@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/login_flow.dart';
@@ -129,6 +130,22 @@ class _MyDataPageState extends State<MyDataPage> {
             ),
           if (_flow.hasMore)
             TextButton(onPressed: _flow.busy ? null : _flow.more, child: const Text('Voir plus')),
+          // Asked by the WAKA team to give someone a function in the administration (never a secret).
+          if (widget.login.session != null) ...[
+            const Divider(height: 32),
+            Text('Identifiant de ton compte', style: Theme.of(context).textTheme.titleMedium),
+            Row(children: [
+              Expanded(child: SelectableText(widget.login.session!.accountId)),
+              IconButton(
+                tooltip: 'Copier l’identifiant',
+                icon: const Icon(Icons.copy),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: widget.login.session!.accountId));
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Identifiant copié.')));
+                },
+              ),
+            ]),
+          ],
         ]),
       );
     },

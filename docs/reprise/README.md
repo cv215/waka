@@ -183,7 +183,7 @@ Par ordre de priorité, au 23 novembre 2026 :
 
 1. **SasPay** : créer le compte bac à sable, enregistrer la clé `sk_test_` et faire un essai complet (recharge, paiement, retrait) avec les numéros d'essai. Puis demander à SasPay les frais pour le Cameroun et les conditions pour passer en réel. Au premier vrai paiement, vérifier que `debited_amount` est bien le prix exact.
 2. **MoneyFusion** (en réserve) : le fondateur finit de créer l'application, avec le nom WAKA, le logo `apps/mobile/web/icons/Icon-512.png` et l'IP du serveur, puis enregistre le lien API et la clé privée. Au **premier vrai paiement** (500 F), vérifier que le montant renvoyé (`Montant`) est bien le prix complet et non le montant après frais. Sinon, ajuster `MoneyFusionProvider.payment`. Les choix prudents à confirmer sont listés dans [docs/decisions/README.md](../decisions/README.md).
-3. **Hébergement** : le choix est en attente du fondateur. Deux pistes :
+3. **Mise en ligne** : tout est prêt dans le dépôt (mode production du serveur, installation du serveur OVH, application signée). Suivre [docs/mise-en-ligne/README.md](../mise-en-ligne/README.md). Ancienne note sur l'hébergement : le choix est en attente du fondateur. Deux pistes :
    - Oracle Cloud « Always Free » : gratuit, 2 processeurs, 12 Go, IP fixe, carte bancaire demandée pour vérification ;
    - OVHcloud VPS-1 : environ 5,40 € par mois sans engagement.
 

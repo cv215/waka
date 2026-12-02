@@ -1,0 +1,30 @@
+[Unit]
+Description=Serveur WAKA
+After=network-online.target mysql.service
+Wants=network-online.target
+Requires=mysql.service
+
+[Service]
+User=waka
+Group=waka
+EnvironmentFile=/etc/waka/waka.env
+ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar /opt/waka/waka-backend.jar --spring.profiles.active=prod --server.port=8080
+Restart=on-failure
+RestartSec=10
+SuccessExitStatus=143
+# Durcissement : le service ne peut ecrire que dans ses donnees.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/waka
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -29,6 +29,18 @@ class LocalApiConfiguration {
     final uri = Uri.tryParse(baseUrl);
     // Test link (web preview only): Cloudflare's temporary https address to this computer.
     final testLink = homeNetwork && uri != null && uri.scheme == 'https' && isTestLinkHost(uri.host);
+    // Production: a release build only, the WAKA server's own https name fixed at build time, standard port.
+    final production = releaseMode &&
+        environment == 'prod' &&
+        uri != null &&
+        uri.scheme == 'https' &&
+        isProductionHost(uri.host) &&
+        !uri.hasPort &&
+        uri.userInfo.isEmpty &&
+        uri.path.isEmpty &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
+    if (production) return LocalApiConfiguration._(uri);
     final valid =
         !releaseMode &&
         environment == 'dev' &&
@@ -47,6 +59,12 @@ class LocalApiConfiguration {
     return LocalApiConfiguration._(valid ? uri : null);
   }
 }
+
+/// A public domain name (letters, digits, hyphens, at least one dot), never an IP address or a test link.
+bool isProductionHost(String host) =>
+    host.length <= 253 &&
+    RegExp(r'^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$').hasMatch(host) &&
+    !isTestLinkHost(host);
 
 /// One random name under trycloudflare.com (a temporary test link), nothing else.
 bool isTestLinkHost(String host) => RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*\.trycloudflare\.com$').hasMatch(host);

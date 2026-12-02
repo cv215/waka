@@ -39,6 +39,8 @@ public final class LocalEnvironmentInitializer
         String database = switch (profiles[0]) {
             case "dev" -> "waka_local";
             case "test" -> "waka_test";
+            // Production: on the WAKA server, behind its HTTPS front (Caddy) on the same machine, with its own database.
+            case "prod" -> "waka_prod";
             default -> throw rejected("PROFILE_NOT_ENABLED");
         };
 
@@ -81,7 +83,7 @@ public final class LocalEnvironmentInitializer
                 "POOL_CONNECTION_TIMEOUT_REQUIRED");
         require(number(binder, "spring.datasource.hikari.validation-timeout") == 3000,
                 "POOL_VALIDATION_TIMEOUT_REQUIRED");
-        require(number(binder, "spring.datasource.hikari.maximum-pool-size") == 3,
+        require(number(binder, "spring.datasource.hikari.maximum-pool-size") == ("prod".equals(profiles[0]) ? 10 : 3),
                 "LOCAL_POOL_SIZE_REQUIRED");
         require(number(binder, "spring.datasource.hikari.minimum-idle") == 1,
                 "LOCAL_POOL_IDLE_REQUIRED");
@@ -179,6 +181,11 @@ public final class LocalEnvironmentInitializer
         for (int depth = 0; current != null && depth < 20; depth++, current = current.getCause()) {
             if (current instanceof RejectedConfiguration rejected) {
                 return rejected.code;
+            }
+            // The production assembly names the real service it is missing; these fixed codes carry no value.
+            if (current instanceof IllegalStateException && current.getMessage() != null
+                    && current.getMessage().matches("PRODUCTION_[A-Z]+_REQUIRED")) {
+                return current.getMessage();
             }
         }
         return "STARTUP_FAILED";

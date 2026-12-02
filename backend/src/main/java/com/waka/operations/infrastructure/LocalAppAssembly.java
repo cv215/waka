@@ -87,16 +87,22 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
  * anywhere else: login codes are written to a private local file unless SmsPro keys are given; distances are estimated
  * from straight lines (x 1.3) instead of a map; payments are simulated unless Fapshi sandbox keys are given.
  * Every key is derived from one private master key held outside Git, so each purpose has its own key.
+ * <p>The same assembly runs the WAKA server in production (profile prod, behind the HTTPS front of the same machine):
+ * there, every stand-in is refused at startup. Real SMS (Cooms), real payments (SasPay with a live key and a signed
+ * notification secret) and real maps (Google) are required, otherwise the server does not start at all.
  */
 @Configuration(proxyBeanMethods = false)
-@Profile("dev")
+@Profile({"dev", "prod"})
 @ConditionalOnProperty(name = "waka.local-app", havingValue = "on")
 public class LocalAppAssembly {
     private final byte[] master;
     private final Path dir;
     private final SecureRandom random = new SecureRandom();
+    /** Profile prod: no stand-in is ever assembled. */
+    private final boolean production;
 
-    public LocalAppAssembly() {
+    public LocalAppAssembly(org.springframework.core.env.Environment environment) {
+        production = environment.matchesProfiles("prod");
         String encoded = System.getenv("WAKA_LOCAL_MASTER_KEY"), folder = System.getenv("WAKA_LOCAL_DIR");
         byte[] key;
         try { key = encoded == null ? null : Base64.getDecoder().decode(encoded); }
@@ -136,13 +142,15 @@ public class LocalAppAssembly {
      * nothing, so the code is also written to the local file. Otherwise the local file only.
      */
     private SmsGateway smsGateway() {
-        SmsGateway file = new LocalFileCodes(dir.resolve("codes-connexion-local.txt"));
         String cooms = System.getenv("WAKA_COOMS_KEY"), gateway = System.getenv("WAKA_COOMS_URL");
         if (cooms != null && !cooms.isBlank() && gateway != null && !gateway.isBlank()) {
             char[] chars = cooms.strip().toCharArray();
             try { return new CoomsSmsGateway(java.net.URI.create(gateway.strip()), chars); }
             finally { java.util.Arrays.fill(chars, '\0'); }
         }
+        // Production never writes login codes to a file, and never uses a trial SMS service.
+        if (production) throw new IllegalStateException("PRODUCTION_SMS_REQUIRED");
+        SmsGateway file = new LocalFileCodes(dir.resolve("codes-connexion-local.txt"));
         String key = System.getenv("WAKA_SMSPRO_KEY"), sender = System.getenv("WAKA_SMSPRO_SENDER");
         if (key == null || key.isBlank() || sender == null || sender.isBlank()) return file;
         char[] chars = key.strip().toCharArray();
@@ -262,7 +270,9 @@ public class LocalAppAssembly {
     private GoogleRoutesProvider routes;
     private synchronized GoogleRoutesProvider routes() {
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
-        if (routes == null && key != null) routes = new GoogleRoutesProvider(key);
+        if (routes == null && key != null && !key.isBlank()) routes = new GoogleRoutesProvider(key.strip());
+        // Real prices need real road distances: never straight lines in production.
+        if (routes == null && production) throw new IllegalStateException("PRODUCTION_MAPS_REQUIRED");
         return routes;
     }
     @Bean PersistentVoyageService voyages(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
@@ -302,7 +312,15 @@ public class LocalAppAssembly {
      * the CamPay demo when its token and webhook key are given (tools/save-campay-keys.ps1); otherwise the Fapshi sandbox
      * when its keys are given; otherwise every payment succeeds at once, for trying the screens.
      */
-    private static PaymentProvider provider() {
+    private PaymentProvider provider() {
+        if (production) {
+            // Production: SasPay with a live key, and the notification secret so its signed notices are checked.
+            String key = System.getenv("WAKA_SASPAY_KEY"), secret = System.getenv("WAKA_SASPAY_WEBHOOK_SECRET"), email = System.getenv("WAKA_SASPAY_EMAIL");
+            if (key == null || !key.strip().startsWith("sk_live_") || secret == null || secret.isBlank() || email == null) {
+                throw new IllegalStateException("PRODUCTION_PAYMENTS_REQUIRED");
+            }
+            return new com.waka.finance.SasPayProvider(key.strip(), secret.strip(), email.strip());
+        }
         // SasPay first (tools/save-saspay-keys.ps1): sandbox with an sk_test_ key, REAL money with an sk_live_ key.
         String saspay = System.getenv("WAKA_SASPAY_KEY");
         if (saspay != null && !saspay.isBlank()) {

@@ -51,6 +51,26 @@ void main() {
     );
   });
 
+  test('Production : seulement une version release, en https, vers un nom de domaine', () {
+    bool ok(String env, String url, bool release) =>
+        LocalApiConfiguration.parse(environment: env, baseUrl: url, releaseMode: release).isConfigured;
+    expect(ok('prod', 'https://waka-cm.com', true), isTrue);
+    expect(ok('prod', 'https://api.waka-cm.com', true), isTrue);
+    expect(ok('prod', 'https://waka-cm.com', false), isFalse, reason: 'jamais dans une version de developpement');
+    expect(ok('dev', 'https://waka-cm.com', true), isFalse);
+    for (final url in [
+      'http://waka-cm.com',
+      'https://waka-cm.com:8443',
+      'https://waka-cm.com/api',
+      'https://203.0.113.7',
+      'https://abc-def.trycloudflare.com',
+      'https://user@waka-cm.com',
+      'https://waka-cm.com?x=1',
+    ]) {
+      expect(ok('prod', url, true), isFalse, reason: url);
+    }
+  });
+
   test('Une erreur ou un corps inattendu ne devient jamais UP', () {
     expect(
       interpretHealthResponse(200, 'application/json', '{"status":"UP"}'),

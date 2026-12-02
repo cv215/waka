@@ -1,0 +1,82 @@
+param(
+    # Le nom de domaine de WAKA, par exemple waka-cm.com (l'application appellera https://<domaine>).
+    [Parameter(Mandatory = $true)][string]$Domain,
+    [Parameter(Mandatory = $true)][string]$JavaHome,
+    [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1')),
+    [string]$Flutter = 'C:\src\flutter\flutter\bin\flutter.bat'
+)
+# Construit les versions de production des trois parties visibles de WAKA, pour le domaine donne :
+#   - l'application Android signee (APK a envoyer aux testeurs) ;
+#   - la version web de l'application (iPhone et navigateurs), servie a https://<domaine> ;
+#   - l'administration web, servie a https://admin.<domaine>.
+# La cle de signature Android est creee une seule fois dans le dossier prive, protegee par Windows.
+# IMPORTANT : la sauvegarder (voir docs/mise-en-ligne/README.md). Perdue, aucune mise a jour de l'application n'est possible.
+$ErrorActionPreference = 'Stop'
+$Domain = $Domain.Trim().ToLowerInvariant()
+if ($Domain -notmatch '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$') { throw 'Nom de domaine invalide (exemple : waka-cm.com).' }
+$repo = Split-Path -Parent $PSScriptRoot
+$secrets = Join-Path $PrivateRoot 'Secrets'
+$androidDir = Join-Path $secrets 'android'
+$null = New-Item -ItemType Directory -Path $androidDir -Force
+$keystore = Join-Path $androidDir 'waka-release.p12'
+$passwordFile = Join-Path $androidDir 'WAKA_ANDROID_KEYSTORE_PASSWORD.dpapi'
+
+function Read-WakaDpapi([string]$Path) {
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR((Get-Content -LiteralPath $Path | ConvertTo-SecureString))
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+
+if (-not (Test-Path -LiteralPath $keystore)) {
+    Write-Host 'Creation de la cle de signature Android (une seule fois)...'
+    $bytes = New-Object byte[] 24
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $password = [Convert]::ToBase64String($bytes) -replace '[+/=]', 'x'
+    [Array]::Clear($bytes, 0, $bytes.Length)
+    ConvertTo-SecureString $password -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $passwordFile
+    $env:WAKA_KS_PASS = $password
+    try {
+        & cmd /c "`"$(Join-Path $JavaHome 'bin\keytool.exe')`" -genkeypair -noprompt -keystore `"$keystore`" -storetype PKCS12 -alias waka -keyalg RSA -keysize 4096 -validity 10000 -dname `"CN=WAKA, O=WAKA, C=CM`" -storepass:env WAKA_KS_PASS >nul 2>nul"
+        if ($LASTEXITCODE -ne 0) { throw 'Creation de la cle de signature impossible.' }
+    } finally { Remove-Item Env:\WAKA_KS_PASS -ErrorAction SilentlyContinue; $password = $null }
+    Write-Host ('Cle creee : ' + $keystore + ' . SAUVEGARDE-LA (cle USB ou coffre) avec le fichier de mot de passe a cote.')
+}
+
+$output = Join-Path $PrivateRoot ('livraisons\' + (Get-Date -Format 'yyyy-MM-dd-HHmm'))
+$null = New-Item -ItemType Directory -Path $output -Force
+$api = 'https://' + $Domain
+$names = 'WAKA_ANDROID_KEYSTORE', 'WAKA_ANDROID_KEYSTORE_PASSWORD', 'WAKA_GOOGLE_MAP_KEY', 'JAVA_HOME'
+$previous = @{}
+foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+try {
+    [Environment]::SetEnvironmentVariable('JAVA_HOME', $JavaHome, 'Process')
+    [Environment]::SetEnvironmentVariable('WAKA_ANDROID_KEYSTORE', $keystore, 'Process')
+    [Environment]::SetEnvironmentVariable('WAKA_ANDROID_KEYSTORE_PASSWORD', (Read-WakaDpapi $passwordFile), 'Process')
+    $mapKey = Join-Path $secrets 'WAKA_GOOGLE_MAP_KEY.dpapi'
+    if (Test-Path -LiteralPath $mapKey) { [Environment]::SetEnvironmentVariable('WAKA_GOOGLE_MAP_KEY', (Read-WakaDpapi $mapKey), 'Process') }
+    else { Write-Host 'Attention : aucune cle Google de carte enregistree (tools\save-google-maps-keys.ps1) ; la carte sera vide.' }
+
+    $defines = "--dart-define=WAKA_ENV=prod --dart-define=WAKA_API_BASE_URL=$api"
+    Push-Location (Join-Path $repo 'apps\mobile')
+    try {
+        Write-Host 'Application Android (signee)...'
+        # Through cmd: Windows PowerShell 5.1 would stop on Java's harmless warnings written to stderr.
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build apk --release $defines 2>&1"
+        if ($LASTEXITCODE -ne 0) { throw 'Construction de l APK en echec.' }
+        Copy-Item 'build\app\outputs\flutter-apk\app-release.apk' (Join-Path $output 'WAKA.apk')
+        Write-Host 'Version web de l application...'
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines 2>&1"
+        if ($LASTEXITCODE -ne 0) { throw 'Construction de la version web en echec.' }
+        Copy-Item 'build\web' (Join-Path $output 'web') -Recurse
+    } finally { Pop-Location }
+    Push-Location (Join-Path $repo 'apps\admin')
+    try {
+        Write-Host 'Administration web...'
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release --dart-define=WAKA_API_BASE_URL=$api 2>&1"
+        if ($LASTEXITCODE -ne 0) { throw 'Construction de l administration en echec.' }
+        Copy-Item 'build\web' (Join-Path $output 'admin') -Recurse
+    } finally { Pop-Location }
+} finally {
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
+}
+Copy-Item (Join-Path $repo 'backend\target\waka-backend-0.0.1-SNAPSHOT.jar') (Join-Path $output 'waka-backend.jar') -ErrorAction SilentlyContinue
+Write-Host ('Pret dans ' + $output + ' : WAKA.apk, web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))

@@ -1,0 +1,41 @@
+# HTTPS automatique (Let's Encrypt). Les noms doivent d'abord pointer vers l'IP du serveur (enregistrements DNS A).
+(securite) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), geolocation=(self), microphone=()"
+		-Server
+	}
+}
+
+# Application (version web pour iPhone et navigateurs) et serveur WAKA sous /api.
+__DOMAIN__ {
+	import securite
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		root * /srv/waka/web
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+www.__DOMAIN__ {
+	redir https://__DOMAIN__{uri} permanent
+}
+
+# Administration web (agents WAKA seulement).
+admin.__DOMAIN__ {
+	import securite
+	encode zstd gzip
+	root * /srv/waka/admin
+	try_files {path} /index.html
+	file_server
+}

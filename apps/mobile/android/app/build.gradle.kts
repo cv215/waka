@@ -31,10 +31,23 @@ android {
         manifestPlaceholders["googleMapsKey"] = System.getenv("WAKA_GOOGLE_MAP_KEY") ?: ""
     }
 
+    // Release signing key from the build environment only (tools/build-android-release.ps1), never from Git.
+    val wakaKeystore = System.getenv("WAKA_ANDROID_KEYSTORE")
+    signingConfigs {
+        if (wakaKeystore != null) {
+            create("waka") {
+                storeFile = file(wakaKeystore)
+                storePassword = System.getenv("WAKA_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "waka"
+                keyPassword = System.getenv("WAKA_ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signature de publication a preparer avant livraison.
-            // Aucun repli automatique sur une cle de debug pour une release.
+            // Aucun repli automatique sur une cle de debug pour une release : sans cle, la release n'est pas signee.
+            if (wakaKeystore != null) signingConfig = signingConfigs.getByName("waka")
         }
     }
 }

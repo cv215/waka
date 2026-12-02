@@ -45,7 +45,7 @@ class LocalEnvironmentInitializerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"prod", "staging", "default", "unknown"})
+    @ValueSource(strings = {"staging", "default", "unknown"})
     void refusesUnpreparedProfiles(String profile) {
         MockEnvironment environment = validEnvironment();
         environment.setActiveProfiles(profile);
@@ -163,6 +163,19 @@ class LocalEnvironmentInitializerTest {
             context.setEnvironment(environment);
             new LocalEnvironmentInitializer().initialize(context);
         }
+    }
+
+    @org.junit.jupiter.api.Test
+    void productionUsesItsOwnDatabaseAndALargerPool() {
+        MockEnvironment environment = validEnvironment();
+        environment.setActiveProfiles("prod");
+        assertThrows(IllegalStateException.class, () -> initialize(environment), "never the local database");
+        environment.setProperty("spring.datasource.url", LOCAL_URL.replace("/waka_local?", "/waka_prod?"));
+        assertThrows(IllegalStateException.class, () -> initialize(environment), "pool of 10 required");
+        environment.setProperty("spring.datasource.hikari.maximum-pool-size", "10");
+        initialize(environment);
+        environment.setProperty("server.address", "0.0.0.0");
+        assertThrows(IllegalStateException.class, () -> initialize(environment), "only behind the local HTTPS front");
     }
 
     private MockEnvironment validEnvironment() {
