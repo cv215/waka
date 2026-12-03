@@ -42,9 +42,10 @@ def check():
         if path.suffix == ".png":
             if not re.fullmatch(r"apps/mobile/android/app/src/main/res/mipmap-(?:mdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)/ic_launcher.png"
                                 r"|apps/mobile/web/favicon.png"
-                                r"|apps/mobile/web/icons/(?:Icon-192|Icon-512|Icon-maskable-512|apple-touch-icon).png", relative):
+                                r"|apps/mobile/web/icons/(?:Icon-192|Icon-512|Icon-maskable-512|apple-touch-icon).png"
+                                r"|apps/admin/web/favicon.png|apps/admin/web/icons/(?:Icon-192|Icon-512|apple-touch-icon).png", relative):
                 raise ValueError("Image non qualifiee dans les sources")
-            continue  # Seules les cinq icones statiques du generateur Flutter sont admises.
+            continue  # Seules les icones statiques de l'application et de l'administration sont admises.
         body = raw.decode("utf-8-sig")
         if "\ufffd" in body or secret_pattern.search(body):
             raise ValueError("Texte corrompu ou motif de secret detecte")
