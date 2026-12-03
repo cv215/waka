@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $secrets = Join-Path $PrivateRoot 'Secrets'
 $null = New-Item -ItemType Directory -Path $secrets -Force
 while ($true) {
-    $value = Read-Host -AsSecureString 'Colle la cle Google "carte web" (limitee au site ouimoon.com)'
+    $value = Read-Host -AsSecureString 'Colle la cle Google "Nouveau Ouimoon carte web" (limitee au site ouimoon.com)'
     $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($value)
     try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
     $plain = $plain.Trim()

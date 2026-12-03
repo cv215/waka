@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 $secrets = Join-Path $PrivateRoot 'Secrets'
 $null = New-Item -ItemType Directory -Path $secrets -Force
 $asks = [ordered]@{
-    'WAKA_GOOGLE_SERVER_KEY' = 'cle "waka-serveur" (Routes, Places, Geocoding)'
-    'WAKA_GOOGLE_MAP_KEY'    = 'cle "waka-carte" (affichage de la carte)'
+    'WAKA_GOOGLE_SERVER_KEY' = 'cle "Nouveau Ouimoon serveur" (itineraires et adresses)'
+    'WAKA_GOOGLE_MAP_KEY'    = 'cle "Ouimoon carte Android" (carte de l application)'
 }
 $first = $null
 foreach ($name in $asks.Keys) {
