@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/config/local_api_configuration.dart';
+import '../../../core/presentation/ouimoon_launch.dart';
 import '../../../core/presentation/waka_logo.dart';
 import '../../home/presentation/home_shell.dart';
 import '../application/login_flow.dart';
@@ -16,8 +17,10 @@ import 'sign_in_page.dart';
 /// then straight to the map. A returning client goes to the map at once. Any unusual session state (storage to retry,
 /// logout to finish, profile to read again…) is left to the full account page, which already handles each case.
 class WelcomePage extends StatefulWidget {
-  const WelcomePage({super.key, this.flow, this.home});
+  const WelcomePage({super.key, this.flow, this.home, this.animateLaunch = false});
   final LoginFlow? flow;
+  final bool animateLaunch;
+
   /// What a signed-in client with a name sees; by default the four tabs (the map first). Tests replace it.
   final Widget Function(BuildContext context, LoginFlow flow)? home;
   @override
@@ -29,6 +32,8 @@ class _WelcomePageState extends State<WelcomePage> {
   final _phone = TextEditingController(), _code = TextEditingController(), _name = TextEditingController();
   String? _phoneError, _nameError;
   bool _hadSession = false;
+  late bool _showLaunch = widget.animateLaunch;
+
   /// Once the main screens are shown they stay, while the session is confirmed: a name being saved or the account being
   /// read again never sends the client back to the first tab.
   bool _homeShown = false;
@@ -41,6 +46,14 @@ class _WelcomePageState extends State<WelcomePage> {
       final known = _flow.attempt?.phone;
       if (mounted && known != null) _phone.text = known.replaceFirst('+237', '');
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context)) {
+      _showLaunch = false;
+    }
   }
 
   @override
@@ -121,7 +134,14 @@ class _WelcomePageState extends State<WelcomePage> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(animation: _flow, builder: (context, _) {
+  Widget build(BuildContext context) {
+    if (_showLaunch) {
+      return OuimoonLaunch(onFinished: () => setState(() => _showLaunch = false));
+    }
+    return AnimatedBuilder(animation: _flow, builder: _buildStep);
+  }
+
+  Widget _buildStep(BuildContext context, Widget? child) {
     final f = _flow;
     if (!f.ready) {
       return f.failure == null ? const _Splash() : _Step(
@@ -143,7 +163,7 @@ class _WelcomePageState extends State<WelcomePage> {
     }
     final challenge = f.attempt?.challenge;
     return challenge == null ? _phoneStep(f) : _codeStep(f, challenge);
-  });
+  }
 
   Widget _phoneStep(LoginFlow f) => _Step(
     top: const WakaLogo(height: 30),
@@ -255,5 +275,5 @@ class _Step extends StatelessWidget {
 class _Splash extends StatelessWidget {
   const _Splash();
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: WakaLogoMark(size: 96)));
+  Widget build(BuildContext context) => const Scaffold(body: Center(child: WakaInfinityMark()));
 }

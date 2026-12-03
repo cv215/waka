@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/app.dart';
+import 'package:waka_mobile/core/presentation/ouimoon_launch.dart';
 import 'package:waka_mobile/core/presentation/theme_choice.dart';
 import 'package:waka_mobile/core/presentation/waka_logo.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
@@ -33,17 +34,61 @@ class SignUpGateway extends Gateway implements ProfileGateway {
   }
 }
 
-Future<SignUpGateway> _open(WidgetTester tester, {MemoryStore? store, SignUpGateway? gateway}) async {
+Future<SignUpGateway> _open(
+  WidgetTester tester, {
+  MemoryStore? store,
+  SignUpGateway? gateway,
+  bool animateLaunch = false,
+}) async {
   final server = gateway ?? SignUpGateway();
   final flow = LoginFlow(server, store ?? MemoryStore());
   addTearDown(flow.dispose);
-  await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow,
+  await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow, animateLaunch: animateLaunch,
       home: (context, f) => Scaffold(body: Text('carte de ${f.profile!.displayName}')))));
   await tester.pumpAndSettle();
   return server;
 }
 
 void main() {
+  testWidgets('au lancement, le mot ouimoon zoome sur la boucle avant le formulaire', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final flow = LoginFlow(SignUpGateway(), MemoryStore());
+    addTearDown(flow.dispose);
+
+    await tester.pumpWidget(WakaApp(flow: flow));
+    expect(find.text('ouim'), findsOneWidget);
+    expect(find.text('n'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    final loop = find.byType(WakaInfinityMark);
+    final initial = tester.getRect(loop);
+
+    await tester.pump(const Duration(milliseconds: 1180));
+    final zoomed = tester.getRect(loop);
+    expect(flow.ready, isTrue);
+    expect(zoomed.width, greaterThan(initial.width * 1.5));
+    expect(zoomed.center.dx, closeTo(160, 1));
+    expect(zoomed.center.dy, closeTo(320, 1));
+
+    await tester.pumpAndSettle();
+    expect(find.byType(OuimoonLaunch), findsNothing);
+    expect(find.text('Ton numéro'), findsOneWidget);
+  });
+
+  testWidgets('la réduction des animations ouvre directement le formulaire', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final flow = LoginFlow(SignUpGateway(), MemoryStore());
+    addTearDown(flow.dispose);
+
+    await tester.pumpWidget(WakaApp(flow: flow));
+    expect(find.byType(OuimoonLaunch), findsNothing);
+    await tester.pump();
+    expect(find.text('Ton numéro'), findsOneWidget);
+  });
+
   testWidgets('numéro, code validé au 6e chiffre, nom complet, puis directement la carte', (tester) async {
     final server = await _open(tester);
     expect(find.byType(WakaLogo), findsOneWidget);
@@ -78,14 +123,14 @@ void main() {
     expect(find.text('carte de Jean-Paul Mballa'), findsOneWidget);
   });
 
-  testWidgets('un client déjà inscrit arrive tout de suite sur la carte', (tester) async {
+  testWidgets('après le lancement, un client déjà inscrit arrive directement sur la carte', (tester) async {
     final store = MemoryStore(), server = SignUpGateway()..name = 'Awa Ngono';
     final first = LoginFlow(server, store);
     await first.initialize();
     await first.request('699000001');
     await first.verify('111111');
     first.dispose();
-    await _open(tester, store: store, gateway: server);
+    await _open(tester, store: store, gateway: server, animateLaunch: true);
     expect(find.text('carte de Awa Ngono'), findsOneWidget);
     expect(find.text('Ton numéro'), findsNothing);
   });

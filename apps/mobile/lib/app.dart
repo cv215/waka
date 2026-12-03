@@ -21,7 +21,7 @@ class WakaApp extends StatelessWidget {
       supportedLocales: const [Locale('fr')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: buildWakaTheme(choice),
-      home: WelcomePage(flow: flow),
+      home: WelcomePage(flow: flow, animateLaunch: true),
     ),
   );
 }

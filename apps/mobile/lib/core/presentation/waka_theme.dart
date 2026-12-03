@@ -10,22 +10,6 @@ enum WakaThemeChoice {
   final String label;
 }
 
-/// The logo's colours in each theme: the road, its centre marking, the departure dot and the arrival ring.
-@immutable
-class WakaBrand extends ThemeExtension<WakaBrand> {
-  const WakaBrand({required this.road, required this.marking, required this.departure, required this.arrivalFill,
-      required this.arrivalRing});
-  final Color road, marking, departure, arrivalFill, arrivalRing;
-
-  @override
-  WakaBrand copyWith({Color? road, Color? marking, Color? departure, Color? arrivalFill, Color? arrivalRing}) => WakaBrand(
-      road: road ?? this.road, marking: marking ?? this.marking, departure: departure ?? this.departure,
-      arrivalFill: arrivalFill ?? this.arrivalFill, arrivalRing: arrivalRing ?? this.arrivalRing);
-
-  @override
-  WakaBrand lerp(WakaBrand? other, double t) => t < 0.5 || other == null ? this : other;
-}
-
 const _ink = Color(0xFF111111), _paper = Color(0xFFFFFFFF), _night = Color(0xFF121212);
 const cameroonGreen = Color(0xFF007A5E), cameroonRed = Color(0xFFCE1126), cameroonYellow = Color(0xFFFCD116);
 
@@ -52,19 +36,11 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
         secondaryContainer: const Color(0xFFFFF4C2), onSecondaryContainer: _ink, tertiary: cameroonRed, onTertiary: _paper,
         surface: _paper, onSurface: _ink, error: cameroonRed, onError: _paper),
   };
-  final brand = switch (choice) {
-    WakaThemeChoice.light => const WakaBrand(road: _ink, marking: _paper, departure: _ink, arrivalFill: _paper, arrivalRing: _ink),
-    WakaThemeChoice.dark => const WakaBrand(road: Color(0xFFF2F2F2), marking: _night, departure: Color(0xFFF2F2F2),
-        arrivalFill: _night, arrivalRing: Color(0xFFF2F2F2)),
-    WakaThemeChoice.cameroon => const WakaBrand(road: cameroonGreen, marking: cameroonYellow, departure: cameroonGreen,
-        arrivalFill: cameroonRed, arrivalRing: cameroonGreen),
-  };
   final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: dark ? Brightness.dark : Brightness.light);
   final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
   const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,
-    extensions: [brand],
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       foregroundColor: scheme.onSurface,

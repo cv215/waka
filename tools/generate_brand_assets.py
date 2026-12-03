@@ -1,133 +1,186 @@
-"""Generates the Ouimoon logo files from one geometry: the W drawn as a road (dashed centre line), a filled dot for the
-departure and a ring for the arrival. Writes the SVG files (docs/marque), the Android launcher vector and the web icons
-(PNG, with Pillow). Run again after any change of shape or colour:
+"""Generate Ouimoon's vector and raster icons from its infinity road geometry.
 
+Uses Pillow for raster output. Run from the repository with:
     python tools/generate_brand_assets.py
 """
 from pathlib import Path
 import math
 
 ROOT = Path(__file__).resolve().parent.parent
-# The road through the W, in a 100 x 100 icon box.
-W = [(20, 34), (35, 70), (50, 44), (65, 70), (80, 34)]
-ROAD, MARK, DOT, RING, RING_LINE = 12, 2, 8, 7.5, 4
-DASH, GAP = 4.5, 3.5
+ROAD, MARK, DOT, RING, RING_LINE = 18, 3.2, 12, 12, 5
+DASH, GAP = 10, 9
+CURVES = [
+    ((48, 30), (10, 30), (10, 96), (48, 96)),
+    ((48, 96), (86, 96), (114, 30), (152, 30)),
+    ((152, 30), (190, 30), (190, 96), (152, 96)),
+    ((152, 96), (114, 96), (86, 30), (48, 30)),
+]
+BRIDGE = ((84.8175, 77.4075), (95.0325, 68.3985), (104.9675, 57.6015), (115.1825, 48.5925))
+DEPARTURE, ARRIVAL = (45, 28), (155, 28)
 THEMES = {
-    # background, road, marking, departure, arrival fill, arrival ring
-    'clair': ('#FFFFFF', '#111111', '#FFFFFF', '#111111', '#FFFFFF', '#111111'),
-    'sombre': ('#111111', '#FFFFFF', '#111111', '#FFFFFF', '#111111', '#FFFFFF'),
-    'cameroun': ('#007A5E', '#FCD116', '#007A5E', '#FCD116', '#CE1126', '#FCD116'),
+    'clair': ('#FFFFFF', '#111111', '#FFFFFF'),
+    'sombre': ('#111111', '#FFFFFF', '#111111'),
+    'cameroun': ('#007A5E', '#FCD116', '#CE1126'),
 }
+INFINITY_PATH = 'M48,30 C10,30 10,96 48,96 C86,96 114,30 152,30 C190,30 190,96 152,96 C114,96 86,30 48,30'
+BRIDGE_PATH = 'M84.8175,77.4075 C95.0325,68.3985 104.9675,57.6015 115.1825,48.5925'
+CRESCENT_PATH = 'M20,64 C33,88 77,81 80,25 C98,83 40,112 20,64 Z'
 
 
-def dashes(points, dash=DASH, gap=GAP):
-    """Dash segments along the polyline, the pattern running on through the corners."""
-    out, phase, on = [], 0.0, True
-    for (x1, y1), (x2, y2) in zip(points, points[1:]):
-        length = math.hypot(x2 - x1, y2 - y1)
+def road_points(curves=CURVES):
+    points = []
+    for curve in curves:
+        for step in range(65):
+            t = step / 64
+            weights = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3)
+            points.append(tuple(sum(weight * point[axis] for weight, point in zip(weights, curve)) for axis in (0, 1)))
+    return points
+
+
+def dashes(points, start_at=10):
+    result, distance = [], 0.0
+    for start, end in zip(points, points[1:]):
+        length = math.dist(start, end)
         at = 0.0
         while at < length:
-            step = min((dash if on else gap) - phase, length - at)
-            if on:
-                a, b = at / length, (at + step) / length
-                out.append(((x1 + (x2 - x1) * a, y1 + (y2 - y1) * a), (x1 + (x2 - x1) * b, y1 + (y2 - y1) * b)))
-            at += step
-            phase += step
-            if phase >= (dash if on else gap) - 1e-9:
-                phase, on = 0.0, not on
-    return out
+            phase = (distance + at - start_at) % (DASH + GAP)
+            span = min((DASH if phase < DASH else DASH + GAP) - phase, length - at)
+            if span < 1e-8:
+                break
+            if distance + at >= start_at and phase < DASH:
+                first, last = at / length, (at + span) / length
+                result.append((tuple(a + (b - a) * first for a, b in zip(start, end)),
+                               tuple(a + (b - a) * last for a, b in zip(start, end))))
+            at += span
+        distance += length
+    return result
 
 
-def svg_icon(theme, size=100):
-    bg, road, mark, dot, ring_fill, ring = THEMES[theme]
-    pts = ' '.join(f'{x},{y}' for x, y in W)
-    (sx, sy), (ex, ey) = W[0], W[-1]
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 100 100">
-  <rect x="0" y="0" width="100" height="100" rx="24" fill="{bg}"/>
-  <polyline points="{pts}" fill="none" stroke="{road}" stroke-width="{ROAD}" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="{pts}" fill="none" stroke="{mark}" stroke-width="{MARK}" stroke-dasharray="{DASH} {GAP}" stroke-linejoin="round"/>
-  <circle cx="{sx}" cy="{sy}" r="{DOT}" fill="{dot}"/>
-  <circle cx="{ex}" cy="{ey}" r="{RING}" fill="{ring_fill}" stroke="{ring}" stroke-width="{RING_LINE}"/>
+def svg_mark(theme='clair'):
+    bg, ink, arrival_fill = THEMES[theme]
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" viewBox="0 0 200 120">
+  <path d="{INFINITY_PATH}" fill="none" stroke="{ink}" stroke-width="18" stroke-linecap="round"/>
+  <path d="{INFINITY_PATH}" fill="none" stroke="{bg}" stroke-width="3.2" stroke-dasharray="10 9" stroke-dashoffset="-10"/>
+  <path d="{BRIDGE_PATH}" fill="none" stroke="{bg}" stroke-width="23"/>
+  <path d="{BRIDGE_PATH}" fill="none" stroke="{ink}" stroke-width="18"/>
+  <path d="{BRIDGE_PATH}" fill="none" stroke="{bg}" stroke-width="3.2" stroke-dasharray="10 9" stroke-dashoffset="-3"/>
+  <circle cx="45" cy="28" r="12" fill="{ink}"/>
+  <circle cx="155" cy="28" r="12" fill="{arrival_fill}" stroke="{ink}" stroke-width="5"/>
 </svg>
 '''
 
 
-def svg_mark():
-    """The symbol alone, transparent, for documents on white."""
-    return svg_icon('clair').replace('<rect x="0" y="0" width="100" height="100" rx="24" fill="#FFFFFF"/>\n  ', '')
+def svg_icon(theme, size=100):
+    bg, _, _ = THEMES[theme]
+    mark = svg_mark(theme).split('>\n', 1)[1].rsplit('</svg>', 1)[0]
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="24" fill="{bg}"/>
+  <g transform="translate(10 23) scale(.4)">{mark}</g>
+</svg>
+'''
+
+
+def svg_crescent():
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+  <path d="{CRESCENT_PATH}" fill="#111111"/>
+  <path d="M45,84 Q51,85 56,82 M69,70 Q74,65 75,59" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="20" cy="64" r="8" fill="#111111"/>
+  <circle cx="80" cy="25" r="8" fill="#FFFFFF" stroke="#111111" stroke-width="4"/>
+</svg>
+'''
 
 
 def android_vector():
-    bg, road, mark, dot, ring_fill, ring = THEMES['clair']
-    k = 1.08  # 100 -> 108 viewport
-    p = lambda x, y: f'{x * k:.2f},{y * k:.2f}'
-    line = 'M' + 'L'.join(p(x, y) for x, y in W)
-    marks = ''.join(f'M{p(*a)}L{p(*b)}' for a, b in dashes(W))
-    (sx, sy), (ex, ey) = W[0], W[-1]
-    circle = lambda x, y, r: f'M{(x - r) * k:.2f},{y * k:.2f}a{r * k:.2f},{r * k:.2f} 0 1,0 {2 * r * k:.2f},0a{r * k:.2f},{r * k:.2f} 0 1,0 {-2 * r * k:.2f},0'
+    points = road_points()
+    position = lambda point: f'{10.8 + point[0] * .432:.3f},{24.84 + point[1] * .432:.3f}'
+    line = 'M' + position(CURVES[0][0]) + ''.join('C' + ' '.join(position(point) for point in curve[1:]) for curve in CURVES)
+    marks = ''.join('M' + position(start) + 'L' + position(end) for start, end in dashes(points))
+    def circle(point, radius):
+        x, y = 10.8 + point[0] * .432, 24.84 + point[1] * .432
+        r = radius * .432
+        return f'M{x-r:.3f},{y:.3f}a{r:.3f},{r:.3f} 0 1,0 {2*r:.3f},0a{r:.3f},{r:.3f} 0 1,0 {-2*r:.3f},0'
+    bridge = road_points([BRIDGE])
+    bridge_line = 'M' + position(BRIDGE[0]) + 'C' + ' '.join(position(point) for point in BRIDGE[1:])
+    bridge_marks = ''.join('M' + position(start) + 'L' + position(end) for start, end in dashes(bridge, start_at=3))
     return f'''<?xml version="1.0" encoding="utf-8"?>
-<!-- Generated by tools/generate_brand_assets.py: the W road logo (light theme). -->
+<!-- Generated by tools/generate_brand_assets.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:fillColor="{bg}" android:pathData="M0,0h108v108h-108z" />
-    <path android:fillColor="@android:color/transparent" android:pathData="{line}" android:strokeColor="{road}"
-        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="{ROAD * k:.2f}" />
-    <path android:fillColor="@android:color/transparent" android:pathData="{marks}" android:strokeColor="{mark}"
-        android:strokeLineCap="butt" android:strokeWidth="{MARK * k:.2f}" />
-    <path android:fillColor="{dot}" android:pathData="{circle(sx, sy, DOT)}" />
-    <path android:fillColor="{ring_fill}" android:pathData="{circle(ex, ey, RING)}" android:strokeColor="{ring}"
-        android:strokeWidth="{RING_LINE * k:.2f}" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <path android:fillColor="#FFFFFF" android:pathData="M0,0h108v108h-108z"/>
+  <path android:fillColor="@android:color/transparent" android:pathData="{line}" android:strokeColor="#111111" android:strokeWidth="{ROAD*.432}" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+  <path android:fillColor="@android:color/transparent" android:pathData="{marks}" android:strokeColor="#FFFFFF" android:strokeWidth="{MARK*.432}"/>
+  <path android:fillColor="@android:color/transparent" android:pathData="{bridge_line}" android:strokeColor="#FFFFFF" android:strokeWidth="{23*.432}"/>
+  <path android:fillColor="@android:color/transparent" android:pathData="{bridge_line}" android:strokeColor="#111111" android:strokeWidth="{18*.432}"/>
+  <path android:fillColor="@android:color/transparent" android:pathData="{bridge_marks}" android:strokeColor="#FFFFFF" android:strokeWidth="{MARK*.432}"/>
+  <path android:fillColor="#111111" android:pathData="{circle(DEPARTURE, DOT)}"/>
+  <path android:fillColor="#FFFFFF" android:pathData="{circle(ARRIVAL, RING)}" android:strokeColor="#111111" android:strokeWidth="{RING_LINE*.432}"/>
 </vector>
 '''
 
 
 def png_icon(theme, size, path, rounded=True):
     from PIL import Image, ImageDraw
-    s = 8  # supersampling, then reduced: smooth edges
-    big = size * s
-    f = big / 100
-    bg, road, mark, dot, ring_fill, ring = THEMES[theme]
-    img = Image.new('RGBA', (big, big), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
+
+    supersampling = 8
+    side = size * supersampling
+    bg, ink, arrival_fill = THEMES[theme]
+    image = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    drawing = ImageDraw.Draw(image)
     if rounded:
-        d.rounded_rectangle((0, 0, big - 1, big - 1), radius=24 * f, fill=bg)
+        drawing.rounded_rectangle((0, 0, side - 1, side - 1), radius=side * .24, fill=bg)
     else:
-        d.rectangle((0, 0, big, big), fill=bg)
-    pts = [(x * f, y * f) for x, y in W]
-    d.line(pts, fill=road, width=round(ROAD * f), joint='curve')
-    for x, y in pts:
-        r = ROAD * f / 2
-        d.ellipse((x - r, y - r, x + r, y + r), fill=road)
-    for a, b in dashes(W):
-        d.line([(a[0] * f, a[1] * f), (b[0] * f, b[1] * f)], fill=mark, width=max(1, round(MARK * f)))
-    (sx, sy), (ex, ey) = pts[0], pts[-1]
-    r = DOT * f
-    d.ellipse((sx - r, sy - r, sx + r, sy + r), fill=dot)
-    r, w = RING * f, RING_LINE * f
-    d.ellipse((ex - r - w / 2, ey - r - w / 2, ex + r + w / 2, ey + r + w / 2), fill=ring)
-    d.ellipse((ex - r + w / 2, ey - r + w / 2, ex + r - w / 2, ey + r - w / 2), fill=ring_fill)
-    img.resize((size, size), Image.LANCZOS).save(path)
+        drawing.rectangle((0, 0, side, side), fill=bg)
+    factor = side / 250
+    def place(point):
+        return (side * .1 + point[0] * factor, side * .23 + point[1] * factor)
+    def circle(point, radius, color):
+        x, y = place(point)
+        radius *= factor
+        drawing.ellipse((x-radius, y-radius, x+radius, y+radius), fill=color)
+    def ribbon(points, width, color):
+        left, right = [], []
+        for index, point in enumerate(points):
+            previous = points[max(0, index - 1)]
+            following = points[min(len(points) - 1, index + 1)]
+            dx, dy = following[0] - previous[0], following[1] - previous[1]
+            distance = math.hypot(dx, dy)
+            offset_x, offset_y = -dy / distance * width / 2, dx / distance * width / 2
+            left.append(place((point[0] + offset_x, point[1] + offset_y)))
+            right.append(place((point[0] - offset_x, point[1] - offset_y)))
+        drawing.polygon(left + list(reversed(right)), fill=color)
+    points = road_points()
+    drawing.line([place(point) for point in points], fill=ink, width=round(ROAD * factor))
+    for point in points:
+        circle(point, ROAD / 2, ink)
+    for start, end in dashes(points):
+        drawing.line([place(start), place(end)], fill=bg, width=max(1, round(MARK * factor)))
+    bridge = road_points([BRIDGE])
+    for color, width in [(bg, 23), (ink, 18)]:
+        ribbon(bridge, width, color)
+    for start, end in dashes(bridge, start_at=3):
+        drawing.line([place(start), place(end)], fill=bg, width=max(1, round(MARK * factor)))
+    circle(DEPARTURE, DOT, ink)
+    circle(ARRIVAL, RING + RING_LINE / 2, ink)
+    circle(ARRIVAL, RING - RING_LINE / 2, arrival_fill)
+    image.resize((size, size), Image.Resampling.LANCZOS).save(path)
 
 
 def main():
     marque = ROOT / 'docs' / 'marque'
     marque.mkdir(parents=True, exist_ok=True)
     (marque / 'ouimoon-symbole.svg').write_text(svg_mark(), encoding='utf-8')
+    (marque / 'ouimoon-croissant.svg').write_text(svg_crescent(), encoding='utf-8')
     for theme in THEMES:
         (marque / f'ouimoon-icone-{theme}.svg').write_text(svg_icon(theme), encoding='utf-8')
     mobile = ROOT / 'apps' / 'mobile'
     (mobile / 'android/app/src/main/res/drawable/waka_launcher.xml').write_text(android_vector(), encoding='utf-8')
     icons = mobile / 'web' / 'icons'
-    icons.mkdir(exist_ok=True)
-    png_icon('clair', 192, icons / 'Icon-192.png')
-    png_icon('clair', 512, icons / 'Icon-512.png')
-    png_icon('clair', 512, icons / 'Icon-maskable-512.png', rounded=False)
-    png_icon('clair', 180, icons / 'apple-touch-icon.png', rounded=False)
-    png_icon('clair', 48, mobile / 'web' / 'favicon.png')
-    print('ok')
+    for name, size in [('Icon-192.png', 192), ('Icon-512.png', 512), ('Icon-maskable-512.png', 512), ('apple-touch-icon.png', 180)]:
+        png_icon('clair', size, icons / name, rounded=name not in {'Icon-maskable-512.png', 'apple-touch-icon.png'})
+    png_icon('clair', 48, mobile / 'web/favicon.png')
+    for density, size in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
+        png_icon('clair', size, mobile / f'android/app/src/main/res/mipmap-{density}/ic_launcher.png')
+    print('Ouimoon icons generated')
 
 
 if __name__ == '__main__':
