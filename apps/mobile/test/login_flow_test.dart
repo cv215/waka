@@ -598,7 +598,7 @@ void main() {
       store.failWrites = false;
       await tester.tap(find.text('Terminer l’effacement local'));
       await tester.pumpAndSettle();
-      expect(find.text('Connecte-toi à WAKA'), findsOneWidget);
+      expect(find.text('Connecte-toi à Ouimoon'), findsOneWidget);
       expect(gateway.accountReads, 1);
       expect(gateway.requestKeys, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());

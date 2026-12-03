@@ -44,7 +44,7 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.wrongCode => 'Ce code ne correspond à aucun passager de ce voyage.',
   PhotoFailure.notPaid => 'Cette réservation n’est pas encore payée : le passager ne peut pas embarquer.',
   PhotoFailure.tooEarly => 'Un passager ne peut être déclaré absent qu’après l’heure de départ prévue.',
-  PhotoFailure.boardingLocked => 'Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance WAKA.',
+  PhotoFailure.boardingLocked => 'Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance Ouimoon.',
   PhotoFailure.notFound => 'Ce voyage n’est plus disponible.',
   PhotoFailure.keyReused => 'Cette demande ne correspond plus au serveur. Recommence.',
   PhotoFailure.unavailable => 'Les voyages sont momentanément indisponibles. Réessaie plus tard.',
@@ -314,7 +314,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       final request = 'incident:$reservationId:${result.$1}:${result.$2}';
       await _gateway.reportIncident(session, client, _key(request), reservationId, result.$1, result.$2);
       _keys.remove(request);
-      _message = 'Signalement envoyé à l’assistance WAKA.';
+      _message = 'Signalement envoyé à l’assistance Ouimoon.';
       await _load();
     });
   }
@@ -337,7 +337,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final incidents = _incidents;
     if (incidents == null) return const WakaLoading();
     if (incidents.isEmpty) return const Center(child: Text('Aucun incident.'));
-    String who(String role) => switch (role) { 'client' => 'Client', 'driver' => 'Chauffeur', _ => 'Assistance WAKA' };
+    String who(String role) => switch (role) { 'client' => 'Client', 'driver' => 'Chauffeur', _ => 'Assistance Ouimoon' };
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       for (final i in incidents)
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -378,7 +378,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         label: const Text('Publier un voyage'),
       ),
       const SizedBox(height: 8),
-      Text('Aucun abonnement n’est demandé pour les voyages. WAKA garde 10 % du prix ; tu es payé à l’embarquement.',
+      Text('Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
       if (mine != null && mine.isEmpty) const Text('Tu n’as publié aucun voyage.'),

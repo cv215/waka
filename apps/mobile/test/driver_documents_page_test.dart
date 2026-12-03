@@ -29,7 +29,7 @@ void main() {
     expect(find.text('Document PAID_TRANSPORT_AUTHORIZATION'), findsNothing);
     expect(find.text('Document USE_AUTHORIZATION'), findsNothing);
     expect(find.text('Explication simple pour INSURANCE.'), findsOneWidget);
-    expect(find.text('En cours de confirmation par WAKA : facultatif pour l’instant'), findsNWidgets(3));
+    expect(find.text('En cours de confirmation par Ouimoon : facultatif pour l’instant'), findsNWidgets(3));
     expect(find.text('À fournir'), findsNWidgets(4));
     final next = find.widgetWithText(FilledButton, 'Continuer');
     await tester.scrollUntilVisible(next, 300, scrollable: find.byType(Scrollable).first);

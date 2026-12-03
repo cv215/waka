@@ -25,7 +25,7 @@ String messageFor(Object error) {
     'INVALID_ADMIN_SESSION' => 'La session d’administration a expiré. Reconnecte-toi.',
     'AUTHENTICATION_REQUIRED' => 'La connexion n’est plus valable. Reconnecte-toi.',
     'CONFLICT_OF_INTEREST' => 'Tu ne peux pas examiner ton propre dossier.',
-    'APPROVAL_NOT_AVAILABLE' => 'Approbation impossible : une exigence du dossier est encore à confirmer par WAKA.',
+    'APPROVAL_NOT_AVAILABLE' => 'Approbation impossible : une exigence du dossier est encore à confirmer par Ouimoon.',
     'INCOMPLETE' => 'Approbation impossible : toutes les photos et pièces doivent être jugées acceptables et valides.',
     'VERSION_CONFLICT' => 'Le dossier a changé depuis ta lecture. Relis-le avant de décider.',
     'IDEMPOTENCY_KEY_REUSED' => 'Cette décision ne correspond plus à la précédente tentative. Relis le dossier.',

@@ -52,7 +52,7 @@ class FapshiProviderTest {
 
     @Test void directPayUsesTheCollectionServiceAndWakaIdsWithTheNationalNumber() throws Exception {
         answers.put("POST /direct-pay", "{\"message\":\"Request successful\",\"transId\":\"Tx8Abc12\",\"dateInitiated\":\"2026-10-30\"}");
-        assertEquals("Tx8Abc12", provider.collect(ours, 5000, "cm.orange", "+237690000000", "Credit WAKA").reference());
+        assertEquals("Tx8Abc12", provider.collect(ours, 5000, "cm.orange", "+237690000000", "Credit Ouimoon").reference());
         String call = seen.getFirst();
         assertTrue(call.startsWith("POST /direct-pay user=collect-user key=collect-key-123 "));
         assertTrue(call.contains("\"amount\":5000") && call.contains("\"phone\":\"690000000\"") && call.contains("\"medium\":\"orange money\"")
@@ -95,7 +95,7 @@ class FapshiProviderTest {
 
     @Test void payoutsUseTheSeparatePayoutService() throws Exception {
         answers.put("POST /payout", "{\"message\":\"ok\",\"transId\":\"Po9\"}");
-        assertEquals("Po9", provider.send(ours, 990, "cm.mtn", "+237670000000", "Retrait WAKA").reference());
+        assertEquals("Po9", provider.send(ours, 990, "cm.mtn", "+237670000000", "Retrait Ouimoon").reference());
         assertTrue(seen.getFirst().startsWith("POST /payout user=payout-user key=payout-key-456 ") && seen.getFirst().contains("\"medium\":\"mobile money\""));
         answers.put("GET /payment-status/Po9", "{\"status\":\"FAILED\",\"reason\":\"x\"}");
         assertEquals(PaymentProvider.State.FAILED, provider.transfer("Po9").state());

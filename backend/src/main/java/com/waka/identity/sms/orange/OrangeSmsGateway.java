@@ -121,7 +121,7 @@ public final class OrangeSmsGateway implements SmsGateway, AutoCloseable {
             String payload = "{\"outboundSMSMessageRequest\":{\"address\":\"tel:" + phone
                     + "\",\"senderAddress\":\"tel:+2370000\""
                     + (senderName == null ? "" : ",\"senderName\":\"" + senderName + "\"")
-                    + ",\"outboundSMSTextMessage\":{\"message\":\"Code WAKA : " + digits
+                    + ",\"outboundSMSTextMessage\":{\"message\":\"Code Ouimoon : " + digits
                     + ". Valable 5 minutes. Ne le partagez pas.\"}}}";
             body = payload.getBytes(StandardCharsets.UTF_8);
             HttpRequest request = request(base.resolve(SEND_PATH))

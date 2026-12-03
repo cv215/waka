@@ -53,12 +53,12 @@ public final class DocumentCatalog {
                     "La carte grise identifie le véhicule et son propriétaire.",
                     BOTH, false, Scope.VEHICLE, Status.ESTABLISHED),
             new Requirement("INSURANCE", "Attestation d'assurance en cours de validité couvrant le transport de passagers proposé",
-                    "L'assurance doit couvrir l'activité que tu proposes avec WAKA, pas seulement un usage personnel.",
+                    "L'assurance doit couvrir l'activité que tu proposes avec Ouimoon, pas seulement un usage personnel.",
                     BOTH, false, Scope.VEHICLE, Status.ESTABLISHED),
             new Requirement("TECHNICAL_INSPECTION", "Certificat de visite technique en cours de validité",
                     "La visite technique montre que le véhicule a été contrôlé récemment.",
                     BOTH, false, Scope.VEHICLE, Status.TO_CONFIRM),
-            new Requirement("USE_AUTHORIZATION", "Autorisation écrite et signée du propriétaire d'utiliser le véhicule pour WAKA",
+            new Requirement("USE_AUTHORIZATION", "Autorisation écrite et signée du propriétaire d'utiliser le véhicule pour Ouimoon",
                     "Le véhicule n'est pas à ton nom : le propriétaire doit autoriser son utilisation.",
                     BOTH, true, Scope.VEHICLE, Status.ESTABLISHED),
             new Requirement("TRANSPORT_LICENCE", "Licence de transport du véhicule, au nom du propriétaire ou exploitant",
@@ -68,7 +68,7 @@ public final class DocumentCatalog {
                     "La carte bleue du taxi est délivrée pour le véhicule à son exploitant.",
                     TAXI, false, Scope.VEHICLE, Status.TO_CONFIRM),
             new Requirement("PAID_TRANSPORT_AUTHORIZATION", "Autorisation applicable au transport rémunéré de passagers avec un véhicule personnel",
-                    "Transporter des passagers contre paiement avec ta voiture peut demander une autorisation : WAKA vérifie laquelle.",
+                    "Transporter des passagers contre paiement avec ta voiture peut demander une autorisation : Ouimoon vérifie laquelle.",
                     Set.of("private"), false, Scope.VEHICLE, Status.TO_CONFIRM));
 
     public static final List<Requirement> V2 = List.of(

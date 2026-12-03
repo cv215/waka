@@ -128,7 +128,7 @@ void main() {
     expect(find.textContaining('Confirme le paiement de 5000 F sur ton téléphone'), findsOneWidget);
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit WAKA.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.tap(find.text('Fermer'));
     await settle(tester);
     expect(find.text('7000 F'), findsOneWidget);
@@ -151,7 +151,7 @@ void main() {
     expect(opened, hasLength(2));
     await tester.tap(find.text('Vérifier'));
     await settle(tester);
-    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit WAKA.'), findsOneWidget);
+    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(find.text('Ouvrir la page de paiement'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -193,7 +193,7 @@ void main() {
     expect(find.text('Frais : 15 F · retiré de la poche : 515 F'), findsOneWidget);
     await tester.tap(find.textContaining('Mes gains (1200 F)'));
     await tester.pump();
-    await tester.enterText(find.widgetWithText(TextField, 'Numéro de mon compte WAKA'), '600000000');
+    await tester.enterText(find.widgetWithText(TextField, 'Numéro de mon compte Ouimoon'), '600000000');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(gateway.calls.last, 'withdraw:earnings:500:cm.mtn:+237600000000');
@@ -214,7 +214,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
     await settle(tester);
     expect(find.text('Montant : 12000 F'), findsOneWidget);
-    await tester.tap(find.textContaining('Mon crédit WAKA (2000 F)'));
+    await tester.tap(find.textContaining('Mon crédit Ouimoon (2000 F)'));
     await tester.pump();
     await tester.tap(find.text('Payer 12000 F'));
     await settle(tester);

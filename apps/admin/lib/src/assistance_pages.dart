@@ -187,7 +187,7 @@ class _AssistancePageState extends State<AssistancePage> {
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('${i.category} · ${i.state} · version ${i.version}', style: Theme.of(context).textTheme.titleSmall),
           for (final m in i.messages)
-            Text(m.$2 == 'decision' ? '${who(m.$1)} — décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
+            Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
                 : '${who(m.$1)} : ${m.$4 ?? ''}'),
           if (i.state != 'decided')
             Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _busy ? null : () => _decide(i), child: const Text('Décider'))),

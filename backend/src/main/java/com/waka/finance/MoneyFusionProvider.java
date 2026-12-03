@@ -92,7 +92,7 @@ public final class MoneyFusionProvider implements PaymentProvider {
         body.put("article", List.of(Map.of(ProviderHttp.label(description, 60), amountXaf)));
         body.put("personal_Info", List.of(Map.of("wakaPayment", ours(reference))));
         body.put("numeroSend", local(phone));
-        body.put("nomclient", "Client WAKA");
+        body.put("nomclient", "Client Ouimoon");
         if (webhookUrl != null) body.put("webhook_url", webhookUrl);
         Reply reply = call(payAddress, body, false);
         if (reply.status >= 400 && reply.status < 500) return new Started(null);

@@ -53,7 +53,7 @@ class NotchPayProviderTest {
         codes.put("POST /payments", 201);
         answers.put("PUT /payments/trx.abc123", "{\"status\":\"Accepted\",\"code\":202}");
         codes.put("PUT /payments/trx.abc123", 202);
-        assertEquals("trx.abc123", provider.collect("our-id", 5100, "cm.mtn", "+237670000000", "Credit WAKA").reference());
+        assertEquals("trx.abc123", provider.collect("our-id", 5100, "cm.mtn", "+237670000000", "Credit Ouimoon").reference());
         assertTrue(seen.get(0).startsWith("POST /payments auth=" + PUBLIC + " grant=null "));
         assertTrue(seen.get(0).contains("\"amount\":5100") && seen.get(0).contains("\"currency\":\"XAF\"")
                 && seen.get(0).contains("\"phone\":\"237670000000\"") && seen.get(0).contains("\"reference\":\"our-id\""));
@@ -87,7 +87,7 @@ class NotchPayProviderTest {
     @Test void transfersUseThePrivateKey() throws Exception {
         answers.put("POST /transfers", "{\"status\":\"Accepted\",\"transfer\":{\"reference\":\"tr.9\"}}");
         codes.put("POST /transfers", 201);
-        assertEquals("tr.9", provider.send("w-1", 990, "cm.mtn", "+237670000000", "Retrait WAKA").reference());
+        assertEquals("tr.9", provider.send("w-1", 990, "cm.mtn", "+237670000000", "Retrait Ouimoon").reference());
         assertTrue(seen.getFirst().contains("grant=" + PRIVATE) && seen.getFirst().contains("\"recipient\":\"237670000000\""));
         answers.put("GET /transfers/tr.9", "{\"transfer\":{\"status\":\"failed\"}}");
         assertEquals(PaymentProvider.State.FAILED, provider.transfer("tr.9").state());

@@ -65,7 +65,7 @@ void main() {
     await tester.tap(find.text('Partager sur WhatsApp'));
     await tester.pump();
     expect(opened.single.host, 'wa.me');
-    expect(opened.single.queryParameters['text'], 'Rejoins WAKA avec mon code de parrainage : ${ReferralFixture.own}');
+    expect(opened.single.queryParameters['text'], 'Rejoins Ouimoon avec mon code de parrainage : ${ReferralFixture.own}');
     final field = find.widgetWithText(TextField, 'Code de mon parrain');
     await tester.enterText(field, 'waka 2345');
     await tester.tap(find.text('Enregistrer ce parrain'));

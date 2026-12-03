@@ -78,7 +78,7 @@ public final class CoomsSmsGateway implements SmsGateway, AutoCloseable {
                 return Submission.REJECTED;
             }
             // Closed alphabets, no quote or control character; plain ASCII so that it stays one 160-character SMS.
-            String payload = "{\"phone\":\"" + phone + "\",\"message\":\"Code WAKA : " + digits
+            String payload = "{\"phone\":\"" + phone + "\",\"message\":\"Code Ouimoon : " + digits
                     + ". Valable 5 minutes. Ne le partagez pas.\",\"priority\":1}";
             body = payload.getBytes(StandardCharsets.US_ASCII);
             HttpRequest request = http.request(base.resolve(SEND_PATH)).header("Content-Type", "application/json")

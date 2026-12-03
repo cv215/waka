@@ -239,7 +239,7 @@ public final class PaymentService {
         String id = (String) first[0];
         PaymentProvider.Started started;
         try {
-            started = provider.send(id, amountXaf, method, number, "Retrait WAKA");
+            started = provider.send(id, amountXaf, method, number, "Retrait Ouimoon");
         } catch (PaymentProvider.ProviderUnavailable unknown) {
             // Unknown outcome: never refunded before the provider gives a final status.
             started = new PaymentProvider.Started(id);
@@ -413,10 +413,10 @@ public final class PaymentService {
     private byte[] phoneAad(String kind, String id) { return ProfileCrypto.aad("waka-" + kind + "-phone-v1", gate, id, crypto.keyId()); }
     private static String description(String purpose) {
         return switch (purpose) {
-            case "ride" -> "Course WAKA";
-            case "voyage" -> "Voyage WAKA";
-            case "subscription" -> "Abonnement chauffeur WAKA";
-            default -> "Credit WAKA";
+            case "ride" -> "Course Ouimoon";
+            case "voyage" -> "Voyage Ouimoon";
+            case "subscription" -> "Abonnement chauffeur Ouimoon";
+            default -> "Credit Ouimoon";
         };
     }
     /** Ceiling of percent of amount, in whole francs. */

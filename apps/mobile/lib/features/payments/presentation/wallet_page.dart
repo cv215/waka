@@ -127,7 +127,7 @@ class _WalletPageState extends State<WalletPage> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(20)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              pocket('Crédit WAKA', wallet.creditXaf, 'Paie tes courses · retrait 3 %'),
+              pocket('Crédit Ouimoon', wallet.creditXaf, 'Paie tes courses · retrait 3 %'),
               const SizedBox(width: 12),
               pocket('Mes gains', wallet.earningsXaf, 'Chauffeur, parrainage · retrait 2 %'),
             ]),
@@ -242,7 +242,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           for (final entry in operatorLabels.entries) RadioListTile<String>(value: entry.key, title: Text(entry.value)),
         ])),
         TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16, decoration: const InputDecoration(
-            labelText: 'Numéro de mon compte WAKA', helperText: 'Seulement le numéro avec lequel tu te connectes.',
+            labelText: 'Numéro de mon compte Ouimoon', helperText: 'Seulement le numéro avec lequel tu te connectes.',
             border: OutlineInputBorder())),
         if (_error != null) Text(_error!),
       ])),

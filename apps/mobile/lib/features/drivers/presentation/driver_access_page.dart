@@ -14,7 +14,7 @@ const _reasonTexts = {
   'NOT_APPROVED': 'Ton dossier n’est pas encore approuvé.',
   'DOCUMENT_EXPIRED': 'Une pièce essentielle a expiré : renouvelle-la pour recevoir de nouvelles réservations.',
   'DOCUMENT_NOT_VALID': 'Une pièce essentielle n’est plus valable : remplace-la.',
-  'REQUIREMENTS_NOT_QUALIFIED': 'Une exigence de ton dossier est en cours de confirmation par WAKA.',
+  'REQUIREMENTS_NOT_QUALIFIED': 'Une exigence de ton dossier est en cours de confirmation par Ouimoon.',
   'SUBSCRIPTION_REQUIRED': 'Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.',
 };
 
@@ -91,7 +91,7 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
         'Tu peux recevoir ta première réservation. L’essai de 7 périodes de 24 h sans abonnement commencera seulement après ta première '
             'course payée et terminée.'),
     'new_reservations_blocked' => ('Nouvelles réservations bloquées',
-        'Les courses déjà acceptées restent suivies par l’assistance WAKA.'),
+        'Les courses déjà acceptées restent suivies par l’assistance Ouimoon.'),
     _ => ('Pas encore d’accès chauffeur', 'L’accès s’ouvre après l’approbation de ton dossier.'),
   };
 

@@ -78,7 +78,7 @@ class _ReferralPageState extends State<ReferralPage> {
     null => null,
     PhotoFailure.selfReferral => 'C’est ton propre code : tu ne peux pas être ton propre parrain.',
     PhotoFailure.codeNotRecognized => 'Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.',
-    PhotoFailure.referrerAlreadySet => 'Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance WAKA.',
+    PhotoFailure.referrerAlreadySet => 'Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.',
     PhotoFailure.mutualReferral => 'Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.',
     PhotoFailure.referralWindowClosed => 'Le parrain ne peut plus être ajouté : il se choisit avant ta première course.',
     PhotoFailure.tooManyAttempts => 'Trop de codes non reconnus. Réessaie dans 24 heures.',
@@ -91,7 +91,7 @@ class _ReferralPageState extends State<ReferralPage> {
 
   /// WhatsApp opens with the message ready; the person chooses to whom it goes.
   Future<void> _share(String code) async {
-    final link = Uri.https('wa.me', '/', {'text': 'Rejoins WAKA avec mon code de parrainage : $code'});
+    final link = Uri.https('wa.me', '/', {'text': 'Rejoins Ouimoon avec mon code de parrainage : $code'});
     final opened = await (widget.openLink ?? ((Uri l) => launchUrl(l, mode: LaunchMode.externalApplication)))(link);
     if (!opened && mounted) setState(() => _message = 'WhatsApp n’a pas pu s’ouvrir : copie ton code.');
   }
@@ -130,7 +130,7 @@ class _ReferralPageState extends State<ReferralPage> {
           const SizedBox(height: 10),
         ],
         Text('Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, '
-            'selon les règles de WAKA ; l’inscription seule ne donne rien.',
+            'selon les règles de Ouimoon ; l’inscription seule ne donne rien.',
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const Divider(height: 32),
         Text('Mon parrain', style: Theme.of(context).textTheme.titleLarge),
@@ -138,7 +138,7 @@ class _ReferralPageState extends State<ReferralPage> {
         if (view != null && view.attached)
           const Text('Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.'),
         if (view != null && !view.attached) ...[
-          const Text('Facultatif : si quelqu’un t’a recommandé WAKA, saisis son code. Ce choix est définitif.'),
+          const Text('Facultatif : si quelqu’un t’a recommandé Ouimoon, saisis son code. Ce choix est définitif.'),
           const SizedBox(height: 8),
           TextField(controller: _code, textCapitalization: TextCapitalization.characters, maxLength: 12,
               decoration: const InputDecoration(labelText: 'Code de mon parrain', border: OutlineInputBorder())),

@@ -1,5 +1,7 @@
-# waka
-application de convoiturage
+# Ouimoon
+application de transport au Cameroun : courses en ville et voyages entre villes ([ouimoon.com](https://ouimoon.com)).
+
+Nom de code interne du projet : **WAKA**. Le nom visible est **Ouimoon** depuis le 3 décembre 2026 ; les noms techniques du code (`com.waka`, `WAKA_...`) restent inchangés.
 
 ## Etat actuel — 15 octobre 2026
 

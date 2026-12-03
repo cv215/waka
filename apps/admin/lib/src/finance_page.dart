@@ -64,7 +64,7 @@ class _FinancePageState extends State<FinancePage> {
     Widget row(String label, int amount) => ListTile(dense: true, title: Text(label), trailing: Text('$amount F'));
     return ListView(padding: const EdgeInsets.all(24), children: [
       Text('Argent', style: theme.textTheme.headlineSmall),
-      const Text('Ce que le registre WAKA attend chez le prestataire doit égaler la somme des soldes réels de ses services '
+      const Text('Ce que le registre Ouimoon attend chez le prestataire doit égaler la somme des soldes réels de ses services '
           '(encaissement et retraits) dans son tableau de bord.'),
       if (o != null) ...[
         Card(child: Column(children: [
@@ -72,7 +72,7 @@ class _FinancePageState extends State<FinancePage> {
           row('Gains des chauffeurs et parrains', o.earningsXaf),
           row('Argent gardé pour des prestations en cours', o.heldXaf),
           row('Retraits en route', o.payoutsInFlightXaf),
-          row('Recettes WAKA', o.revenueXaf),
+          row('Recettes Ouimoon', o.revenueXaf),
           const Divider(),
           ListTile(title: const Text('Attendu chez le prestataire'),
               trailing: Text('${o.expectedAtProviderXaf} F', style: theme.textTheme.titleLarge)),
@@ -126,7 +126,7 @@ class _ResolveDialogState extends State<_ResolveDialog> {
         if (_outcome == 'received') ...[
           TextField(controller: _amount, keyboardType: TextInputType.number, decoration: const InputDecoration(
               labelText: 'Montant réellement reçu (F)', border: OutlineInputBorder())),
-          const Text('Il va dans le crédit WAKA du payeur, jamais directement à la prestation.'),
+          const Text('Il va dans le crédit Ouimoon du payeur, jamais directement à la prestation.'),
         ],
         const SizedBox(height: 8),
         TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)', border: OutlineInputBorder())),

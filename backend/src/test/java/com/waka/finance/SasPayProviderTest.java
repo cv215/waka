@@ -67,7 +67,7 @@ class SasPayProviderTest {
     @Test void collectPushesWithWakaIdAsIdempotencyKey() throws Exception {
         answers.put("POST /api/v1/payments/softpay/", created(theirs, ""));
         codes.put("POST /api/v1/payments/softpay/", 201);
-        var started = provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Recharge WAKA");
+        var started = provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Recharge Ouimoon");
         assertEquals(theirs, started.reference());
         assertNull(started.checkoutUrl(), "MTN: a push to the phone, no page");
         String call = seen.getFirst();
@@ -118,7 +118,7 @@ class SasPayProviderTest {
 
     @Test void aLostAnswerIsSentAgainUnchangedWithTheSameKey() throws Exception {
         codes.put("POST /api/v1/payments/softpay/", 502);
-        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Recharge WAKA"));
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Recharge Ouimoon"));
         codes.put("POST /api/v1/payments/softpay/", 201);
         answers.put("POST /api/v1/payments/softpay/", created(theirs, ""));
         answers.put("GET /api/v1/payments/" + theirs + "/verify/", "{\"data\":{\"status\":\"SUCCESS\",\"debited_amount\":\"5000.00\",\"currency\":\"XAF\"}}");
@@ -131,7 +131,7 @@ class SasPayProviderTest {
     @Test void withdrawalsSendTheFullAmountToTheNationalNumber() throws Exception {
         answers.put("POST /api/v1/payouts/initialize/", "{\"success\":true,\"data\":{\"message\":\"ok\",\"id\":\"" + theirs + "\"}}");
         codes.put("POST /api/v1/payouts/initialize/", 201);
-        assertEquals(theirs, provider.send(ours, 2000, "cm.orange", "+237690000000", "Retrait WAKA").reference());
+        assertEquals(theirs, provider.send(ours, 2000, "cm.orange", "+237690000000", "Retrait Ouimoon").reference());
         String call = seen.getFirst();
         assertTrue(call.contains(" key=" + ours + " ") && call.contains("\"method\":\"orange_cm\"") && call.contains("\"msisdn\":\"690000000\"")
                 && call.contains("\"amount\":\"2000.00\"") && call.contains("\"fee_charge_mode\":\"ADD_ON\""), call);

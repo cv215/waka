@@ -79,7 +79,7 @@ class CoomsSmsGatewayTest {
         }
         assertEquals(1, calls.get());
         assertEquals(new String(KEY), key);
-        assertEquals("{\"phone\":\"+237699000001\",\"message\":\"Code WAKA : 123456. Valable 5 minutes. Ne le partagez pas.\",\"priority\":1}", sent);
+        assertEquals("{\"phone\":\"+237699000001\",\"message\":\"Code Ouimoon : 123456. Valable 5 minutes. Ne le partagez pas.\",\"priority\":1}", sent);
     }
 
     @ParameterizedTest @ValueSource(ints = {400, 401, 402, 403, 422, 429, 503})

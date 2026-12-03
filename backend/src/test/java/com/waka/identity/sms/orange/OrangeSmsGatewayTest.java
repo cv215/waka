@@ -89,7 +89,7 @@ class OrangeSmsGatewayTest {
 
     private OrangeSmsGateway gateway(Duration deadline) {
         return new OrangeSmsGateway(base, "local-test-id".toCharArray(), "local-test-only-secret".toCharArray(),
-                "WAKA", clock, deadline);
+                "Ouimoon", clock, deadline);
     }
 
     private static SmsMessage message() {
@@ -108,9 +108,9 @@ class OrangeSmsGatewayTest {
             assertEquals("grant_type=client_credentials", tokenPayload);
             assertTrue(tokenAuthorization.startsWith("Basic "));
             assertEquals("Bearer test-local-token", sentAuthorization);
-            assertTrue(sentPayload.contains("\"senderName\":\"WAKA\""));
+            assertTrue(sentPayload.contains("\"senderName\":\"Ouimoon\""));
             assertTrue(sentPayload.contains("\"senderAddress\":\"tel:+2370000\""));
-            assertTrue(sentPayload.contains("Code WAKA : " + new String(second.code())));
+            assertTrue(sentPayload.contains("Code Ouimoon : " + new String(second.code())));
             assertFalse(gateway.toString().contains("local-test-only-secret"));
             assertFalse(gateway.toString().contains("test-local-token"));
         }
@@ -219,7 +219,7 @@ class OrangeSmsGatewayTest {
         for (URI invalid : List.of(URI.create("http://api.orange.com"), URI.create("http://localhost:80"),
                 URI.create("http://127.0.0.1:80/path"), URI.create("http://a@127.0.0.1:80"))) {
             assertEquals("INVALID_ORANGE_CONFIGURATION", assertThrows(IllegalArgumentException.class, () ->
-                    new OrangeSmsGateway(invalid, "i".toCharArray(), "s".toCharArray(), "WAKA", clock,
+                    new OrangeSmsGateway(invalid, "i".toCharArray(), "s".toCharArray(), "Ouimoon", clock,
                             Duration.ofSeconds(1))).getMessage());
         }
     }

@@ -290,7 +290,7 @@ void main() {
       await request.drain<void>();
       request.response.statusCode = 502;
       request.response.headers.contentType = ContentType.html;
-      request.response.write('<html>Serveur WAKA local injoignable</html>');
+      request.response.write('<html>Serveur Ouimoon local injoignable</html>');
       await request.response.close();
     });
     final client = LoginClient(LocalApiConfiguration.parse(environment: 'dev', baseUrl: 'http://127.0.0.1:${relay.port}', releaseMode: false));

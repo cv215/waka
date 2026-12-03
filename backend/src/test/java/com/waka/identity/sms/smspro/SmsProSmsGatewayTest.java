@@ -66,7 +66,7 @@ class SmsProSmsGatewayTest {
     }
 
     private SmsProSmsGateway gateway() {
-        return new SmsProSmsGateway(base, KEY, "WAKA", Duration.ofMillis(800));
+        return new SmsProSmsGateway(base, KEY, "Ouimoon", Duration.ofMillis(800));
     }
 
     private static SmsMessage message(String phone, String code) {
@@ -79,7 +79,7 @@ class SmsProSmsGatewayTest {
         }
         assertEquals(1, calls.get());
         assertEquals("Bearer " + new String(KEY), authorization);
-        assertEquals("{\"to\":\"+237699000001\",\"message\":\"Code WAKA : 123456. Valable 5 minutes. Ne le partagez pas.\",\"from\":\"WAKA\"}", sent);
+        assertEquals("{\"to\":\"+237699000001\",\"message\":\"Code Ouimoon : 123456. Valable 5 minutes. Ne le partagez pas.\",\"from\":\"Ouimoon\"}", sent);
     }
 
     @ParameterizedTest @ValueSource(ints = {400, 401, 402, 404, 422, 429})
@@ -138,15 +138,15 @@ class SmsProSmsGatewayTest {
     }
 
     @Test void configurationIsCheckedAndNeverPrinted() {
-        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway(KEY, "WAKA PRO"));
-        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway(KEY, "WAKA\"x"));
-        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway("not-a-key-0123456789".toCharArray(), "WAKA"));
-        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway("smspro_bad key 0123456".toCharArray(), "WAKA"));
+        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway(KEY, "Ouimoon PRO"));
+        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway(KEY, "Ouimoon\"x"));
+        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway("not-a-key-0123456789".toCharArray(), "Ouimoon"));
+        assertThrows(IllegalArgumentException.class, () -> new SmsProSmsGateway("smspro_bad key 0123456".toCharArray(), "Ouimoon"));
         assertThrows(IllegalArgumentException.class,
-                () -> new SmsProSmsGateway(URI.create("https://example.com"), KEY, "WAKA", Duration.ofSeconds(1)));
+                () -> new SmsProSmsGateway(URI.create("https://example.com"), KEY, "Ouimoon", Duration.ofSeconds(1)));
         assertThrows(IllegalArgumentException.class,
-                () -> new SmsProSmsGateway(URI.create("http://127.0.0.1:9/x"), KEY, "WAKA", Duration.ofSeconds(1)));
-        try (var gateway = new SmsProSmsGateway(KEY, "WAKA")) {
+                () -> new SmsProSmsGateway(URI.create("http://127.0.0.1:9/x"), KEY, "Ouimoon", Duration.ofSeconds(1)));
+        try (var gateway = new SmsProSmsGateway(KEY, "Ouimoon")) {
             assertFalse(gateway.toString().contains("smspro_"));
         }
         assertTrue(SmsProSmsGateway.isTestKey(KEY));

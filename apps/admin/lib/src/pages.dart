@@ -19,7 +19,7 @@ class AdminHome extends StatelessWidget {
     animation: session,
     builder: (context, _) => Scaffold(
       appBar: AppBar(
-        title: const Text('WAKA — administration'),
+        title: const Text('Administration Ouimoon'),
         actions: [
           if (session.step != AgentStep.phone)
             TextButton.icon(onPressed: session.logout, icon: const Icon(Icons.logout), label: const Text('Se déconnecter')),
@@ -80,7 +80,7 @@ class _LoginPanelState extends State<LoginPanel> {
   @override
   Widget build(BuildContext context) {
     final (title, help, label, action) = switch (s.step) {
-      AgentStep.phone => ('Connexion agent', 'Saisis le numéro de ton compte WAKA. Un code te sera envoyé par SMS.',
+      AgentStep.phone => ('Connexion agent', 'Saisis le numéro de ton compte Ouimoon. Un code te sera envoyé par SMS.',
           'Numéro de téléphone', 'Recevoir le code'),
       AgentStep.smsCode => ('Code reçu par SMS', 'Code envoyé au ${s.destinationHint ?? 'numéro indiqué'}.', 'Code SMS à 6 chiffres', 'Valider'),
       AgentStep.secondFactor => ('Second facteur', 'Saisis le code à 6 chiffres affiché par ton application d’authentification.',
@@ -184,7 +184,7 @@ class _QueuePageState extends State<QueuePage> {
       if (items != null && items.isEmpty) const Text('Aucun dossier en attente.'),
       for (final item in items ?? const <WorkItem>[])
         Card(child: ListTile(
-          title: Text('Dossier ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'} — version ${item.version}'),
+          title: Text('Dossier ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${item.version}'),
           subtitle: Text('Envoyé le ${item.submittedAt.toLocal().toString().substring(0, 16)}'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () async {
@@ -239,7 +239,7 @@ class _ReviewPageState extends State<ReviewPage> {
         _detail = detail;
         _reviews = [
           for (final view in photoViews)
-            if (detail.photos[view] != null) Review(label: '$view — ${photoLabels[view]}', id: detail.photos[view]!, isPhoto: true, view: view),
+            if (detail.photos[view] != null) Review(label: '$view · ${photoLabels[view]}', id: detail.photos[view]!, isPhoto: true, view: view),
           for (final r in detail.requirements)
             if (r.documentId != null) Review(label: r.document, id: r.documentId!, isPhoto: false),
         ];
@@ -291,7 +291,7 @@ class _ReviewPageState extends State<ReviewPage> {
       return 'Pour une correction, indique l’élément à corriger ou explique-le dans le détail.';
     }
     if (_action == 'approve' && _detail!.hasRequirementToConfirm) {
-      return 'Approbation impossible : une exigence de ce dossier est encore à confirmer par WAKA.';
+      return 'Approbation impossible : une exigence de ce dossier est encore à confirmer par Ouimoon.';
     }
     if (_action == 'approve') {
       if (_reviews.any((r) => r.isPhoto && r.result != 'acceptable') || _detail!.photos.length != photoViews.length) {
@@ -342,7 +342,7 @@ class _ReviewPageState extends State<ReviewPage> {
       body: detail == null
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : ListView(padding: const EdgeInsets.all(24), children: [
-              Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} — version ${detail.version} — état ${detail.state}',
+              Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${detail.version} · état ${detail.state}',
                   style: Theme.of(context).textTheme.titleLarge),
               if (detail.decisionCount > 0) Text('${detail.decisionCount} décision(s) précédente(s) sur ce dossier.'),
               const SizedBox(height: 12),
@@ -351,12 +351,12 @@ class _ReviewPageState extends State<ReviewPage> {
               const Text('Ces informations sont une déclaration : vérifie-les avec la carte grise et les photos.'),
               if (detail.hasRequirementToConfirm)
                 Card(color: Theme.of(context).colorScheme.tertiaryContainer, child: const Padding(padding: EdgeInsets.all(12),
-                    child: Text('Ce parcours comporte une exigence encore à confirmer par WAKA : l’approbation est impossible pour l’instant. '
+                    child: Text('Ce parcours comporte une exigence encore à confirmer par Ouimoon : l’approbation est impossible pour l’instant. '
                         'Tu peux demander une correction ou refuser, avec motif.'))),
               const Divider(height: 32),
               Text('Photos et pièces', style: Theme.of(context).textTheme.titleMedium),
               for (final r in detail.requirements.where((r) => r.documentId == null))
-                Text('• ${r.document} : ${r.established ? 'non fournie' : 'non fournie — exigence à confirmer'}'),
+                Text('• ${r.document} : ${r.established ? 'non fournie' : 'non fournie · exigence à confirmer'}'),
               for (final review in _reviews) _reviewCard(detail, review),
               if (_action == 'approve' && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
                 const SizedBox(height: 12),
@@ -370,7 +370,7 @@ class _ReviewPageState extends State<ReviewPage> {
                         onChanged: (on) => setState(() => on ? _waivers[r.code] = '' : _waivers.remove(r.code))),
                     if (_waivers.containsKey(r.code))
                       TextField(onChanged: (value) => setState(() => _waivers[r.code] = value.trim()),
-                          decoration: InputDecoration(labelText: 'Motif de dérogation — ${r.code}', border: const OutlineInputBorder())),
+                          decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}', border: const OutlineInputBorder())),
                   ]))),
               ],
               const Divider(height: 32),
@@ -405,11 +405,11 @@ class _ReviewPageState extends State<ReviewPage> {
       Text(review.label, style: Theme.of(context).textTheme.titleSmall),
       if (requirement != null)
         Text([
-          requirement.established ? 'Exigence établie' : 'Exigence à confirmer par WAKA',
+          requirement.established ? 'Exigence établie' : 'Exigence à confirmer par Ouimoon',
           'état : ${requirement.reviewState}',
           if (requirement.validUntil != null) 'valable jusqu’au ${requirement.validUntil!.toIso8601String().substring(0, 10)}',
           if (requirement.expired) 'EXPIRÉE',
-        ].join(' — ')),
+        ].join(' · ')),
       if (image == null)
         Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => _show(review),
             icon: const Icon(Icons.visibility_outlined), label: const Text('Afficher (lecture tracée)')))

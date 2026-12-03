@@ -2,7 +2,7 @@
 
 Ce guide permet à une nouvelle personne de reprendre WAKA seule, sur un PC Windows neuf : installer, lancer, tester, comprendre les règles et savoir ce qui reste à faire.
 
-État au 23 novembre 2026, branche `socle-waka` du dépôt `cv215/waka`.
+État au 23 novembre 2026, branche `socle-waka` du dépôt `cv215/ouimoon` (anciennement `cv215/waka`).
 
 ---
 
@@ -76,7 +76,7 @@ Une seule fois. Compte une à deux heures, surtout pour les téléchargements. T
 ### 4.2 Le code
 
 ```powershell
-git clone https://github.com/cv215/waka.git
+git clone https://github.com/cv215/ouimoon.git
 cd waka
 git checkout socle-waka
 ```

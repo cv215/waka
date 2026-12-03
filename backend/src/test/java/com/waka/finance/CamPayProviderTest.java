@@ -59,7 +59,7 @@ class CamPayProviderTest {
 
     @Test void collectSendsWakaIdAsExternalReferenceWithTheInternationalNumber() throws Exception {
         answers.put("POST /api/collect/", "{\"reference\":\"" + theirs + "\",\"ussd_code\":\"*126#\",\"operator\":\"mtn\"}");
-        assertEquals(theirs, provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Course WAKA").reference());
+        assertEquals(theirs, provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Course Ouimoon").reference());
         String call = seen.getFirst();
         assertTrue(call.startsWith("POST /api/collect/ auth=Token " + TOKEN + " "));
         assertTrue(call.contains("\"amount\":\"5000\"") && call.contains("\"currency\":\"XAF\"") && call.contains("\"from\":\"237670000000\"")
@@ -91,7 +91,7 @@ class CamPayProviderTest {
 
     @Test void aLostAnswerIsAskedAgainWithTheSameExternalReferenceNeverANewOne() throws Exception {
         codes.put("POST /api/collect/", 502);
-        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.collect(ours, 700, "cm.orange", "+237690000000", "Course WAKA"));
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.collect(ours, 700, "cm.orange", "+237690000000", "Course Ouimoon"));
         String first = seen.getFirst();
         codes.remove("POST /api/collect/");
         answers.put("POST /api/collect/", "{\"reference\":\"" + theirs + "\"}");
@@ -106,14 +106,14 @@ class CamPayProviderTest {
 
     @Test void aRefusedRepeatStaysPendingNeverFailed() throws Exception {
         codes.put("POST /api/withdraw/", 504);
-        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.send(ours, 990, "cm.mtn", "+237670000000", "Retrait WAKA"));
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.send(ours, 990, "cm.mtn", "+237670000000", "Retrait Ouimoon"));
         codes.put("POST /api/withdraw/", 400);
         assertEquals(PaymentProvider.State.PENDING, provider.transfer(ours).state(), "a duplicate refusal proves nothing: finance reconciles");
     }
 
     @Test void withdrawalsUseTheWithdrawEndpoint() throws Exception {
         answers.put("POST /api/withdraw/", "{\"reference\":\"" + theirs + "\",\"status\":\"PENDING\"}");
-        assertEquals(theirs, provider.send(ours, 990, "cm.mtn", "+237670000000", "Retrait WAKA").reference());
+        assertEquals(theirs, provider.send(ours, 990, "cm.mtn", "+237670000000", "Retrait Ouimoon").reference());
         assertTrue(seen.getFirst().contains("\"to\":\"237670000000\"") && seen.getFirst().contains("\"amount\":\"990\""));
         answers.put("GET /api/transaction/" + theirs + "/", "{\"status\":\"SUCCESSFUL\",\"amount\":\"990.00\",\"currency\":\"XAF\"}");
         assertEquals(PaymentProvider.State.SUCCEEDED, provider.transfer(theirs).state());

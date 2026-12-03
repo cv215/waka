@@ -52,7 +52,7 @@ class MoneyFusionProviderTest {
 
     @Test void collectReturnsTheTokenAndTheProviderPageWithoutTheKey() throws Exception {
         answers.put("POST /app/pay/", "{\"statut\":true,\"token\":\"Tk8aZ31q\",\"message\":\"paiement en cours\",\"url\":\"" + PAGE + "\"}");
-        var started = provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Recharge WAKA");
+        var started = provider.collect(ours, 5000, "cm.mtn", "+237670000000", "Recharge Ouimoon");
         assertEquals("Tk8aZ31q", started.reference());
         assertEquals(PAGE, started.checkoutUrl());
         String call = seen.getFirst();
@@ -97,12 +97,12 @@ class MoneyFusionProviderTest {
 
     @Test void aLostCreationAnswerMeansNoPageWasShownSoTheTopUpFailed() throws Exception {
         assertEquals(PaymentProvider.State.FAILED, provider.payment(ours).state());
-        assertTrue(seen.isEmpty(), "nothing to ask: MoneyFusion has no lookup by WAKA's id");
+        assertTrue(seen.isEmpty(), "nothing to ask: MoneyFusion has no lookup by Ouimoon's id");
     }
 
     @Test void withdrawalsUseThePrivateKeyAndTheCameroonCodes() throws Exception {
         answers.put("POST /api/v1/withdraw", "{\"tokenPay\":\"D0h6fjyjkCfi\",\"statut\":true,\"message\":\"Retrait soumis avec succès\"}");
-        assertEquals("D0h6fjyjkCfi", provider.send(ours, 2000, "cm.orange", "+237690000000", "Retrait WAKA").reference());
+        assertEquals("D0h6fjyjkCfi", provider.send(ours, 2000, "cm.orange", "+237690000000", "Retrait Ouimoon").reference());
         String call = seen.getFirst();
         assertTrue(call.startsWith("POST /api/v1/withdraw key=" + KEY + " "), call);
         assertTrue(call.contains("\"countryCode\":\"cm\"") && call.contains("\"phone\":\"690000000\"") && call.contains("\"amount\":2000")

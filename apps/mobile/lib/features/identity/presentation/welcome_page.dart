@@ -12,7 +12,7 @@ import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
 import 'sign_in_page.dart';
 
-/// Step 1 of the redesign: one question per screen — the number, the code (checked on its sixth digit), the full name —
+/// Step 1 of the redesign: one question per screen · the number, the code (checked on its sixth digit), the full name -
 /// then straight to the map. A returning client goes to the map at once. Any unusual session state (storage to retry,
 /// logout to finish, profile to read again…) is left to the full account page, which already handles each case.
 class WelcomePage extends StatefulWidget {

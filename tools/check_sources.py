@@ -16,7 +16,9 @@ def git(*args):
 
 def check():
     origin = git("remote", "get-url", "origin").decode().strip().removesuffix(".git")
-    if origin not in {"https://github.com/cv215/waka", "git@github.com:cv215/waka"}:
+    # The repository is renamed cv215/ouimoon (3 December 2026); GitHub keeps the old name as a redirect.
+    if origin not in {"https://github.com/cv215/ouimoon", "git@github.com:cv215/ouimoon",
+                      "https://github.com/cv215/waka", "git@github.com:cv215/waka"}:
         raise ValueError("Depot WAKA inattendu")
     git("diff", "--check")
     paths = sorted(set(p.decode("utf-8") for p in git(
@@ -57,7 +59,7 @@ def check():
     for example in [".env", "backend/target/app.jar", "apps/mobile/build/app.apk",
                     "apps/mobile/android/local.properties", "Secrets/test.txt", "private/test.pdf"]:
         git("check-ignore", "--quiet", "--no-index", example)
-    return dict(ok=True, correct_repository="cv215/waka", source_files=len(paths),
+    return dict(ok=True, correct_repository=origin.rsplit("/", 2)[-2] + "/" + origin.rsplit("/", 1)[-1].split(":")[-1], source_files=len(paths),
                 local_links_checked=links, files=manifest)
 
 

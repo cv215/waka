@@ -60,7 +60,7 @@ class _MyDataPageState extends State<MyDataPage> {
     if (kind == 'deletion') {
       final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('Demander la suppression ?'),
-        content: const Text('WAKA examinera ta demande. Les données qui doivent être gardées pour une obligation '
+        content: const Text('Ouimoon examinera ta demande. Les données qui doivent être gardées pour une obligation '
             '(paiements, litiges) seront expliquées. Rien n’est supprimé ni fermé à l’envoi de la demande.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
@@ -93,7 +93,7 @@ class _MyDataPageState extends State<MyDataPage> {
         busy: _flow.busy,
         title: 'Mes données',
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Tu peux demander une copie de tes données ou leur suppression. WAKA te répondra après examen.'),
+          const Text('Tu peux demander une copie de tes données ou leur suppression. Ouimoon te répondra après examen.'),
           const SizedBox(height: 12),
           TextField(
             controller: _details,
@@ -117,7 +117,7 @@ class _MyDataPageState extends State<MyDataPage> {
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!)),
           const Divider(height: 32),
           Row(children: [
-            Expanded(child: Text('Ce que WAKA a enregistré', style: Theme.of(context).textTheme.titleLarge)),
+            Expanded(child: Text('Ce que Ouimoon a enregistré', style: Theme.of(context).textTheme.titleLarge)),
             IconButton(tooltip: 'Actualiser', onPressed: _flow.busy ? null : _flow.refresh, icon: const Icon(Icons.refresh)),
           ]),
           if (items == null) _flow.busy ? const WakaLoading() : const Text('Activité non chargée.'),

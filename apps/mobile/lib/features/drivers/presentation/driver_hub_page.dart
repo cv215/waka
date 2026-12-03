@@ -9,7 +9,7 @@ import 'driver_access_page.dart';
 import 'driver_application_page.dart';
 import 'driver_information_page.dart';
 
-/// Step 4 of the redesign, « Devenir chauffeur »: one driver profile at a time (R16). Without a file, two cards — Taxi
+/// Step 4 of the redesign, « Devenir chauffeur »: one driver profile at a time (R16). Without a file, two cards · Taxi
 /// or Particulier; with one, where it stands; once approved, the driver mode and a change of situation, the approved
 /// profile serving until the new file is decided.
 class DriverHubPage extends StatefulWidget {
@@ -129,7 +129,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
           ),
         ],
         const SizedBox(height: 12),
-        TextButton(onPressed: () => _open(const DriverInformationPage()), child: const Text('Conduire avec WAKA : ce qu’il faut savoir')),
+        TextButton(onPressed: () => _open(const DriverInformationPage()), child: const Text('Conduire avec Ouimoon : ce qu’il faut savoir')),
       ]),
     );
   });

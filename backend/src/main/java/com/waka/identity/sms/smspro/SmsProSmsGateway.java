@@ -95,7 +95,7 @@ public final class SmsProSmsGateway implements SmsGateway, AutoCloseable {
                 return Submission.REJECTED;
             }
             // Every variable field has a closed alphabet without quote or control character; 1 segment, plain ASCII.
-            String payload = "{\"to\":\"" + phone + "\",\"message\":\"Code WAKA : " + digits
+            String payload = "{\"to\":\"" + phone + "\",\"message\":\"Code Ouimoon : " + digits
                     + ". Valable 5 minutes. Ne le partagez pas.\",\"from\":\"" + sender + "\"}";
             body = payload.getBytes(StandardCharsets.US_ASCII);
             HttpRequest request = http.request(base.resolve(SEND_PATH)).header("Content-Type", "application/json")

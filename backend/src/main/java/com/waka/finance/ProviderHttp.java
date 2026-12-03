@@ -74,9 +74,9 @@ final class ProviderHttp {
         return amountXaf;
     }
 
-    /** A label for the provider: no control characters, at most {@code max} characters, "WAKA" when empty. */
+    /** A label for the provider: no control characters, at most {@code max} characters, "Ouimoon" when empty. */
     static String label(String description, int max) {
-        String clean = description == null ? "WAKA" : description.replaceAll("[\\p{Cntrl}]", " ").strip();
-        return clean.isEmpty() ? "WAKA" : clean.substring(0, Math.min(clean.length(), max));
+        String clean = description == null ? "Ouimoon" : description.replaceAll("[\\p{Cntrl}]", " ").strip();
+        return clean.isEmpty() ? "Ouimoon" : clean.substring(0, Math.min(clean.length(), max));
     }
 }

@@ -131,7 +131,7 @@ void main() {
       expect(session.step, AgentStep.secondFactor);
       server.on('POST /api/v1/admin/sessions', (_) => problem(409, 'ENROLLMENT_REQUIRED'));
       server.on('POST /api/v1/admin/second-factor/enrollments', (_) => json(201,
-          {'secret': 'JBSWY3DPEHPK3PXPJBSWY3DP', 'otpauthUri': 'otpauth://totp/WAKA%3Aadministration?secret=JBSWY3DPEHPK3PXPJBSWY3DP'}));
+          {'secret': 'JBSWY3DPEHPK3PXPJBSWY3DP', 'otpauthUri': 'otpauth://totp/Ouimoon%3Aadministration?secret=JBSWY3DPEHPK3PXPJBSWY3DP'}));
       await session.openWithAuthenticator('111111');
       expect(session.step, AgentStep.enrollment);
       expect(session.enrollment!.secret, 'JBSWY3DPEHPK3PXPJBSWY3DP');
@@ -194,13 +194,13 @@ void main() {
       addTearDown(tester.view.reset);
       final app = id();
       await ready(tester, detailJson(app), app);
-      expect(find.textContaining('encore à confirmer par WAKA'), findsWidgets);
+      expect(find.textContaining('encore à confirmer par Ouimoon'), findsWidgets);
       await tester.tap(find.text('Approuver'));
       await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'ALL_CONDITIONS_MET');
       await tester.pump();
       final button = find.widgetWithText(FilledButton, 'Enregistrer la décision');
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
-      expect(find.text('Approbation impossible : une exigence de ce dossier est encore à confirmer par WAKA.'), findsOneWidget);
+      expect(find.text('Approbation impossible : une exigence de ce dossier est encore à confirmer par Ouimoon.'), findsOneWidget);
     });
 
     testWidgets('correction ciblée : une seule pièce, même clé si la réponse se perd', (tester) async {
@@ -270,8 +270,8 @@ void main() {
       await tester.tap(find.textContaining('Approuver sans : Carte bleue du taxi'));
       await tester.tap(find.textContaining('Approuver sans : Attestation d’assurance'));
       await tester.pump();
-      await tester.enterText(find.widgetWithText(TextField, 'Motif de dérogation — PUBLIC_TRANSPORT_CARD'), 'TO_PROVIDE_LATER');
-      await tester.enterText(find.widgetWithText(TextField, 'Motif de dérogation — INSURANCE'), 'TO_PROVIDE_LATER');
+      await tester.enterText(find.widgetWithText(TextField, 'Motif de dérogation · PUBLIC_TRANSPORT_CARD'), 'TO_PROVIDE_LATER');
+      await tester.enterText(find.widgetWithText(TextField, 'Motif de dérogation · INSURANCE'), 'TO_PROVIDE_LATER');
       await tester.pump();
       final button = find.widgetWithText(FilledButton, 'Enregistrer la décision');
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);

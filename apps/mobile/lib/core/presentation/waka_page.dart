@@ -93,7 +93,7 @@ class _BusyNoticeState extends State<BusyNotice> {
       if (_slow) Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Semantics(liveRegion: true, child: Text(
-          'Ça prend un peu de temps : WAKA attend la réponse du serveur. Garde l’app ouverte, rien ne sera fait en double.',
+          'Ça prend un peu de temps : Ouimoon attend la réponse du serveur. Garde l’app ouverte, rien ne sera fait en double.',
           style: TextStyle(color: scheme.onSurfaceVariant))),
       ),
     ]);

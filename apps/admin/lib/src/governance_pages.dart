@@ -108,7 +108,7 @@ class _GrantsPageState extends State<GrantsPage> {
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Attribuer une habilitation', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        const Text('L’agent te communique l’identifiant affiché sur son propre écran WAKA. Son compte doit être actif.'),
+        const Text('L’agent te communique l’identifiant affiché sur son propre écran Ouimoon. Son compte doit être actif.'),
         const SizedBox(height: 12),
         TextField(controller: _account, decoration: const InputDecoration(
             labelText: 'Identifiant du compte de l’agent', border: OutlineInputBorder())),
@@ -132,7 +132,7 @@ class _GrantsPageState extends State<GrantsPage> {
       if (_grants != null && grants.isEmpty) const Text('Aucune habilitation à afficher.'),
       for (final grant in grants)
         Card(child: ListTile(
-          title: Text('${functionLabels[grant.function]} — compte ${grant.accountId}${grant.accountId == own ? ' (toi)' : ''}'),
+          title: Text('${functionLabels[grant.function]} · compte ${grant.accountId}${grant.accountId == own ? ' (toi)' : ''}'),
           subtitle: Text(grant.active
               ? 'Depuis le ${shortDate(grant.grantedAt)} · motif ${grant.reasonCode}'
               : 'Retirée le ${shortDate(grant.revokedAt!)} · motif ${grant.revokeReason}'),
@@ -248,7 +248,7 @@ class _AuditPageState extends State<AuditPage> {
       Card(child: ListTile(
         dense: true,
         title: Text('${shortDate(e.occurredAt)} · ${e.eventType} · ${e.outcome}'),
-        subtitle: SelectableText('Par ${e.actorRef ?? '—'} (${e.actorScope}) · ${e.objectType} ${e.objectRef ?? ''} · motif ${e.reasonCode}'),
+        subtitle: SelectableText('Par ${e.actorRef ?? '-'} (${e.actorScope}) · ${e.objectType} ${e.objectRef ?? ''} · motif ${e.reasonCode}'),
       )),
     if (_more) TextButton(onPressed: _busy ? null : () => _load(reset: false), child: const Text('Entrées plus anciennes')),
   ]);

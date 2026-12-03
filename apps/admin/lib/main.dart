@@ -24,7 +24,7 @@ class WakaAdminApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'WAKA — administration',
+    title: 'Administration Ouimoon',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(colorSchemeSeed: const Color(0xFF0B6E4F), useMaterial3: true),
     home: session == null

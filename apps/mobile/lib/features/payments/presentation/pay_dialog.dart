@@ -16,8 +16,8 @@ String paymentMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
   PhotoFailure.notPayable => 'Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.',
   PhotoFailure.insufficientCredit => 'Le solde de cette poche ne suffit pas.',
-  PhotoFailure.creditLimit => 'Ton crédit WAKA ne peut pas dépasser 300 000 F, recharges en attente comprises.',
-  PhotoFailure.phoneNotAccount => 'Un retrait part seulement vers le numéro de ton compte WAKA.',
+  PhotoFailure.creditLimit => 'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.',
+  PhotoFailure.phoneNotAccount => 'Un retrait part seulement vers le numéro de ton compte Ouimoon.',
   PhotoFailure.driverNotAllowed => 'Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.',
   PhotoFailure.invalid => 'Vérifie le montant et le numéro (9 chiffres commençant par 6).',
   PhotoFailure.unavailable => 'Le paiement est momentanément indisponible. Réessaie plus tard.',
@@ -150,13 +150,13 @@ class _PayDialogState extends State<PayDialog> {
 
   String _status(PaymentView p) => switch (p.state) {
     'pending' when p.checkoutUrl != null => 'Termine le paiement de ${p.chargedXaf} F sur la page MoneyFusion : choisis MTN ou Orange '
-        'puis confirme avec ton code secret Mobile Money. WAKA vérifie automatiquement…',
+        'puis confirme avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…',
     'pending' => 'Confirme le paiement de ${p.chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. '
-        'WAKA vérifie automatiquement…',
-    'succeeded' when p.applied || _topup => _topup ? 'Recharge reçue : ${p.chargedXaf} F ajoutés à ton crédit WAKA.' : 'Paiement confirmé.',
-    'succeeded' => 'Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit WAKA.',
+        'Ouimoon vérifie automatiquement…',
+    'succeeded' when p.applied || _topup => _topup ? 'Recharge reçue : ${p.chargedXaf} F ajoutés à ton crédit Ouimoon.' : 'Paiement confirmé.',
+    'succeeded' => 'Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.',
     'failed' => 'Paiement refusé ou annulé. Aucun argent n’a été pris.',
-    _ => 'Paiement en vérification par WAKA : le montant reçu ne correspond pas. L’assistance te recontactera.',
+    _ => 'Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.',
   };
 
   @override
@@ -176,7 +176,7 @@ class _PayDialogState extends State<PayDialog> {
               for (final entry in operatorLabels.entries)
                 RadioListTile<String>(value: entry.key, title: Text(entry.value)),
               if (!_topup) ...[
-                RadioListTile<String>(value: 'credit', title: Text('Mon crédit WAKA${wallet == null ? '' : ' (${wallet.creditXaf} F)'}')),
+                RadioListTile<String>(value: 'credit', title: Text('Mon crédit Ouimoon${wallet == null ? '' : ' (${wallet.creditXaf} F)'}')),
                 RadioListTile<String>(value: 'earnings', title: Text('Mes gains${wallet == null ? '' : ' (${wallet.earningsXaf} F)'}')),
               ],
             ]),

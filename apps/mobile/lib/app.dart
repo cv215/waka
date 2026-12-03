@@ -15,7 +15,7 @@ class WakaApp extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<WakaThemeChoice>(
     valueListenable: wakaThemeChoice,
     builder: (context, choice, _) => MaterialApp(
-      title: 'WAKA',
+      title: 'Ouimoon',
       debugShowCheckedModeBanner: false,
       locale: const Locale('fr'),
       supportedLocales: const [Locale('fr')],

@@ -37,8 +37,8 @@ Future<List<int>?> pickWithDevice({required bool camera}) async {
   return file?.readAsBytes();
 }
 
-/// The owner's candidature (step 4 of the redesign): while it can be edited, a guided path of four steps — vehicle,
-/// six photos, documents, sending — with a progress bar; once sent, where it stands and the last decision. It shows no
+/// The owner's candidature (step 4 of the redesign): while it can be edited, a guided path of four steps · vehicle,
+/// six photos, documents, sending · with a progress bar; once sent, where it stands and the last decision. It shows no
 /// admission, no driver role and no access by itself.
 class DriverApplicationPage extends StatefulWidget {
   const DriverApplicationPage({super.key, required this.flow, this.pickPhoto = pickWithDevice,
@@ -235,7 +235,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     }
     if (_seats.text.trim().isNotEmpty) {
       if (seats == null || seats < 1 || seats > 5) {
-        errors['seats'] = 'Entre 1 et 5 places : WAKA ne transporte pas plus de 5 passagers.';
+        errors['seats'] = 'Entre 1 et 5 places : Ouimoon ne transporte pas plus de 5 passagers.';
       } else if (total != null && errors['total'] == null && seats > total - 1) {
         errors['seats'] = 'Au plus ${total - 1} : la capacité de $total compte déjà le chauffeur.';
       }
@@ -537,9 +537,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   };
 
   static String _reviewLabel(RequirementView r) {
-    if (!r.established && r.documentId == null) return 'En cours de confirmation par WAKA : facultatif pour l’instant';
+    if (!r.established && r.documentId == null) return 'En cours de confirmation par Ouimoon : facultatif pour l’instant';
     if (r.documentId == null && r.established && !r.requiredForSubmission) {
-      return 'À fournir : tu peux envoyer ton dossier sans elle, WAKA décidera';
+      return 'À fournir : tu peux envoyer ton dossier sans elle, Ouimoon décidera';
     }
     if (r.documentId == null) return 'À fournir';
     if (r.expired) return 'Expirée : à fournir de nouveau';
@@ -549,7 +549,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       _ => 'Reçue, en attente d’examen',
     };
     final until = r.validUntil == null ? '' : ' (valable jusqu’au ${dayText(r.validUntil!)})';
-    return r.established ? '$state$until' : '$state$until – exigence en cours de confirmation par WAKA';
+    return r.established ? '$state$until' : '$state$until – exigence en cours de confirmation par Ouimoon';
   }
 
   String? get _documentError {

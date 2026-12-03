@@ -295,7 +295,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
     await settle(tester);
-    expect(find.text('Signalement envoyé à l’assistance WAKA.'), findsOneWidget);
+    expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
     gateway.incidents
       ..clear()
       ..add(gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
@@ -304,7 +304,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Incidents'));
     await tester.pumpAndSettle();
-    expect(find.text('Assistance WAKA – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
+    expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Contester'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'Pas suffisant');

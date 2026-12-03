@@ -15,8 +15,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.waka.waka_mobile"
+        // Final Play Store identity (founder, 3 December 2026: the brand becomes Ouimoon). It can never change after the
+        // first upload to the Play Store. The code namespace stays com.waka.waka_mobile: users never see it.
+        applicationId = "com.ouimoon.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

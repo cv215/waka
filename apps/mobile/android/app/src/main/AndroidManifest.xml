@@ -8,7 +8,7 @@
         android:allowBackup="false"
         android:fullBackupContent="@xml/waka_backup_rules"
         android:dataExtractionRules="@xml/waka_extraction_rules"
-        android:label="WAKA"
+        android:label="Ouimoon"
         android:name="${applicationName}"
         android:icon="@drawable/waka_launcher">
         <activity

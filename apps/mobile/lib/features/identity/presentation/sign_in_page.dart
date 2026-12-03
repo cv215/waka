@@ -305,7 +305,7 @@ class _SignInPageState extends State<SignInPage> {
               ],
             ] else if (challenge == null) ...[
               Text(
-                'Connecte-toi à WAKA',
+                'Connecte-toi à Ouimoon',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),

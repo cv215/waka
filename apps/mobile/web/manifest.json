@@ -1,11 +1,11 @@
 {
-    "name": "WAKA",
-    "short_name": "WAKA",
+    "name": "Ouimoon",
+    "short_name": "Ouimoon",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
     "theme_color": "#FFFFFF",
-    "description": "WAKA - apercu local (donnees de test)",
+    "description": "Ouimoon : courses en ville et voyages au Cameroun",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

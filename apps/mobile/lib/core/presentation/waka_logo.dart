@@ -10,7 +10,7 @@ class WakaLogoMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'WAKA',
+    label: 'Ouimoon',
     image: true,
     child: CustomPaint(size: Size.square(size), painter: _RoadW(Theme.of(context).extension<WakaBrand>() ??
         buildWakaTheme().extension<WakaBrand>()!)),
@@ -26,8 +26,10 @@ class WakaLogo extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
     WakaLogoMark(size: height * 1.3),
     SizedBox(width: height * 0.25),
-    ExcludeSemantics(child: Text('WAKA', style: TextStyle(fontSize: height * 0.7, fontWeight: FontWeight.w800,
-        letterSpacing: height * 0.08, color: Theme.of(context).colorScheme.onSurface))),
+    // The name shrinks rather than overflowing on a small phone with enlarged text.
+    Flexible(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+        child: ExcludeSemantics(child: Text('Ouimoon', maxLines: 1, style: TextStyle(fontSize: height * 0.7,
+            fontWeight: FontWeight.w800, letterSpacing: height * 0.04, color: Theme.of(context).colorScheme.onSurface))))),
   ]);
 }
 

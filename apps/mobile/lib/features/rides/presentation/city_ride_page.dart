@@ -24,7 +24,7 @@ const yaoundeCentre = RidePoint(3.848, 11.502);
 
 String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-  PhotoFailure.outsideServiceArea => 'WAKA roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.',
+  PhotoFailure.outsideServiceArea => 'Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.',
   PhotoFailure.noRoute => 'Aucune route praticable entre ces deux points. Choisis-en d’autres.',
   PhotoFailure.expired => 'Ce prix a expiré. Redemande le prix.',
   PhotoFailure.notEditable => 'Cette course ne peut plus être modifiée.',
@@ -42,7 +42,7 @@ String rideStateLabel(String state) => switch (state) {
   'confirmed' => 'Ton chauffeur arrive',
   'driver_arrived' => 'Ton chauffeur est là',
   'boarded' => 'Tu es à bord. Bonne route !',
-  'finished' => 'Course terminée. Merci d’avoir voyagé avec WAKA.',
+  'finished' => 'Course terminée. Merci d’avoir voyagé avec Ouimoon.',
   'cancelled_by_client' => 'Course annulée.',
   'cancelled_by_driver' => 'Le chauffeur a annulé : la course est remboursée.',
   'client_absent' => 'Le chauffeur ne t’a pas trouvé au départ.',
@@ -103,14 +103,14 @@ class RidePath {
   static RidePath normal(List<RidePoint> p) => RidePath('normal', p, const Color(0xFF2E7D32), 9);
   static RidePath combined(List<RidePoint> p) => RidePath('combine', p, const Color(0xFFF9A825), 6);
   static RidePath client(List<RidePoint> p) => RidePath('client', p, const Color(0xFF1565C0), 3);
-  /// R15: a client near the driver whose trip leaves his way — red, almost transparent, never hiding the road.
+  /// R15: a client near the driver whose trip leaves his way · red, almost transparent, never hiding the road.
   static RidePath nearby(List<RidePoint> p) => RidePath('nearby', p, const Color(0x40E53935), 4);
   /// The passenger's own trip: the same blue, wider since it is alone on his map.
   static RidePath trip(List<RidePoint> p) => RidePath('client', p, const Color(0xFF1565C0), 6);
 }
 
 /// Builds the map; tests replace it because platform maps need a device. [clients]: clients' pickups (violet pins);
-/// [follow]: navigation view on [driver] — close, tilted, turned to [heading] (degrees from north), the car drawn as an
+/// [follow]: navigation view on [driver] · close, tilted, turned to [heading] (degrees from north), the car drawn as an
 /// arrow pointing where it goes, like a navigation app (the driver's « Démarrer » mode).
 typedef RideMapBuilder = Widget Function(BuildContext context, RidePoint? origin, RidePoint? destination,
     void Function(RidePoint point) onTap, {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow,
@@ -246,7 +246,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
 }
 
 /// « Course en ville » (R13), step 2 of the redesign: a full-screen map and one panel at the bottom that follows the
-/// moment — where to (the pickup is this phone's position), the two prices side by side and one order button, then
+/// moment · where to (the pickup is this phone's position), the two prices side by side and one order button, then
 /// the search, the payment and the driver coming, in the same panel. Nothing about the price is computed on the phone.
 class CityRidePage extends StatefulWidget {
   const CityRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,

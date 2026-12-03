@@ -28,7 +28,7 @@ class DocumentCatalogTest {
         assertEquals(List.of("IDENTITY", "DRIVING_LICENCE", "REGISTRATION_CERTIFICATE", "INSURANCE", "USE_AUTHORIZATION"),
                 codes("private", "authorized_use"));
         assertTrue(DocumentCatalog.CURRENT.stream().noneMatch(r -> r.code().equals("PAID_TRANSPORT_AUTHORIZATION")),
-                "the authorisation is WAKA's own obligation as a platform, not a driver document");
+                "the authorisation is Ouimoon's own obligation as a platform, not a driver document");
     }
 
     @Test void insuranceWordingDependsOnTheRoute() {

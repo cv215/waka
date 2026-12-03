@@ -14,7 +14,7 @@ class DriverInformationPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InformationPanel(
-            title: 'Conduire avec WAKA',
+            title: 'Conduire avec Ouimoon',
             description:
                 'Taxi ou particulier : l’accès dépend de l’examen du dossier, '
                 'du véhicule et des autorisations applicables.',

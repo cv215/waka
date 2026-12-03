@@ -251,7 +251,7 @@ public final class SasPayProvider implements PaymentProvider {
         Map<String, Object> customer = new LinkedHashMap<>();
         customer.put("email", email);
         customer.put("first_name", "Client");
-        customer.put("last_name", "WAKA");
+        customer.put("last_name", "Ouimoon");
         customer.put("phone", international(phone));
         return customer;
     }

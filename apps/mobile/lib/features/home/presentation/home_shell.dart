@@ -18,7 +18,7 @@ import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import '../../voyages/presentation/voyages_page.dart';
 
-/// Step 3 of the redesign: four tabs at the bottom — Course (the map), Voyages, Activité (in progress and history),
+/// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
 /// between Client and Chauffeur at its top.
 class HomeShell extends StatefulWidget {

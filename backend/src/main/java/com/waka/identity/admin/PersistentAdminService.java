@@ -129,8 +129,8 @@ public final class PersistentAdminService {
                         gate, actor, crypto.keyId(), cipher, sql(now));
                 String encoded = Totp.base32(secret);
                 // The label names the service only: no phone number or account identifier.
-                String uri = "otpauth://totp/" + URLEncoder.encode("WAKA:administration", StandardCharsets.UTF_8)
-                        + "?secret=" + encoded + "&issuer=WAKA&algorithm=SHA1&digits=6&period=30";
+                String uri = "otpauth://totp/" + URLEncoder.encode("Ouimoon:administration", StandardCharsets.UTF_8)
+                        + "?secret=" + encoded + "&issuer=Ouimoon&algorithm=SHA1&digits=6&period=30";
                 return new Outcome<>(new Enrollment(encoded, uri), null);
             } finally { Arrays.fill(secret, (byte) 0); }
         }));
