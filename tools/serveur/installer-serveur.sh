@@ -80,7 +80,9 @@ WAKA_LOCAL_DIR=/var/lib/waka/app
 WAKA_DB_URL=jdbc:mysql://127.0.0.1:3306/waka_prod?sslMode=VERIFY_CA&allowPublicKeyRetrieval=false&connectTimeout=5000&socketTimeout=5000&trustCertificateKeyStoreUrl=${STORE_URL}&trustCertificateKeyStorePassword=changeit&trustCertificateKeyStoreType=PKCS12
 WAKA_DB_USER=waka_prod
 WAKA_DB_PASSWORD=${DB_PASSWORD}
-WAKA_ADMIN_WEB_ORIGINS=https://admin.${DOMAIN}
+# Sites autorises a appeler le serveur : l'administration et le site lui-meme. Derriere Caddy, le serveur voit
+# http://127.0.0.1 : sans le site ici, il prend chaque demande du site pour celle d'un autre site et la refuse (403).
+WAKA_ADMIN_WEB_ORIGINS=https://admin.${DOMAIN},https://${DOMAIN}
 # Renseignes par configurer-services.sh :
 WAKA_COOMS_KEY=
 WAKA_COOMS_URL=

@@ -4,6 +4,8 @@ Le dépôt de travail a pour adresse cible `cv215/ouimoon`.
 
 **Nouvelle personne sur le projet** : commencer par le [guide de reprise](reprise/README.md).
 
+Sécurité (décision du fondateur du 3 décembre 2026) : chaque fonction et chaque mise en ligne passent le contrôle en 14 points (administration, accès aux données d'un autre utilisateur par changement d'identifiant, secrets côté client, prix côté client, quantités et données invalides, paiements falsifiés, requêtes répétées et doublons, droits d'administrateur, mots de passe, sessions et force brute, injection de consignes IA, XSS et SQL, fichiers envoyés, `.env` et historique Git, accès aux bases de données). Chaque protection est prouvée par un test ; une faille critique ou élevée ouverte bloque la mise en ligne ; rien n'est publié sans l'accord explicite du fondateur. Les résultats détaillés des audits restent hors de ce dépôt public.
+
 Lire les [regles](specifications/ouimoon_regles_adoptees.md), les trois parcours, [ecrans](specifications/ouimoon_fiches_ecrans.md), [donnees](specifications/ouimoon_modele_donnees.md), [etats](specifications/ouimoon_etats_et_transitions.md), [API](specifications/ouimoon_contrats_api.md), [droits](specifications/ouimoon_acces_et_conservation.md), puis [architecture](architecture/ouimoon_architecture_minimale.md).
 
 Les sources documentaires completes, bilans, budget et Word restent hors de ce depot public. Les copies relatives conservent les regles et limites. Pendant leur revue, corriger les originaux puis reporter ici pour eviter deux references divergentes. Aucun original confidentiel ou export de production ici.
