@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The release version talks to the WAKA server: declared here rather than left to a dependency. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Driver mode only: the position is sent while online, so nearby clients can be proposed (R13). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

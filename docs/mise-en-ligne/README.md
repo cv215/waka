@@ -172,3 +172,20 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 | Nouvelle version | refaire l'étape 4 |
 
 Ne garde pas de copie des sauvegardes sur un PC partagé : elles contiennent des données personnelles, chiffrées par la clé maîtresse.
+
+---
+
+## 9. Publier sur le Play Store (après le vrai test)
+
+État au 3 décembre 2026 : l'application se construit au format Play Store (`WAKA-playstore.aab`, signé de la même clé que l'APK), et vise Android 16 (API 36). Il reste :
+
+| Étape | Qui | Coût |
+|---|---|---|
+| Compte développeur Google Play (https://play.google.com/console), vérification d'identité | toi | 25 $ une seule fois |
+| **Compte personnel** : un test fermé avec **au moins 12 testeurs inscrits pendant 14 jours de suite** avant d'avoir droit à la publication publique. Un compte d'entreprise (numéro D-U-N-S, donc entreprise immatriculée) en est dispensé. Source : https://support.google.com/googleplay/android-developer/answer/14151465 | toi et tes testeurs | 0 |
+| **Nom de paquet définitif** : aujourd'hui `com.waka.waka_mobile`. Il ne pourra **plus jamais changer** après le premier envoi au Play Store : à décider avant. | fondateur | 0 |
+| Fiche : nom, description courte (80 caractères) et longue, icône 512 x 512, bannière 1024 x 500, au moins deux captures d'écran | à préparer | 0 |
+| **Politique de confidentialité** publique (page du domaine) et **page de suppression de compte** (exigée pour une application avec comptes) | à écrire, avec l'e-mail de contact du fondateur | 0 |
+| Questionnaires de la console : sécurité des données, classification du contenu, public visé, fonctions financières (portefeuille, Mobile Money), localisation au premier plan seulement (mode chauffeur) | toi, avec mes réponses préparées | 0 |
+
+**iPhone** : la version web suffit pour le test et le lancement. L'App Store demande un compte Apple Developer (99 $ par an) et un Mac pour construire l'application : à décider plus tard.

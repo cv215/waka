@@ -6,6 +6,7 @@ param(
     [string]$Flutter = 'C:\src\flutter\flutter\bin\flutter.bat'
 )
 # Construit les versions de production des trois parties visibles de WAKA, pour le domaine donne :
+#   - le paquet Play Store (WAKA-playstore.aab), signe de la meme cle ;
 #   - l'application Android signee (APK a envoyer aux testeurs) ;
 #   - la version web de l'application (iPhone et navigateurs), servie a https://<domaine> ;
 #   - l'administration web, servie a https://admin.<domaine>.
@@ -63,6 +64,10 @@ try {
         & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build apk --release $defines 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de l APK en echec.' }
         Copy-Item 'build\app\outputs\flutter-apk\app-release.apk' (Join-Path $output 'WAKA.apk')
+        Write-Host 'Paquet Play Store (.aab, meme signature)...'
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build appbundle --release $defines 2>&1"
+        if ($LASTEXITCODE -ne 0) { throw 'Construction du paquet Play Store en echec.' }
+        Copy-Item 'build\app\outputs\bundle\release\app-release.aab' (Join-Path $output 'WAKA-playstore.aab')
         Write-Host 'Version web de l application...'
         & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de la version web en echec.' }
@@ -79,4 +84,4 @@ try {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
 Copy-Item (Join-Path $repo 'backend\target\waka-backend-0.0.1-SNAPSHOT.jar') (Join-Path $output 'waka-backend.jar') -ErrorAction SilentlyContinue
-Write-Host ('Pret dans ' + $output + ' : WAKA.apk, web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))
+Write-Host ('Pret dans ' + $output + ' : WAKA.apk, WAKA-playstore.aab, web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))
