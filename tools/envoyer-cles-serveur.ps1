@@ -1,8 +1,10 @@
 param(
     # Le compte et l'adresse du serveur, par exemple ubuntu@149.202.45.176.
     [Parameter(Mandatory = $true)][string]$Server,
-    [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1'))
+    [string]$PrivateRoot
 )
+# Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
+if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
 # Envoie au serveur les cles deja enregistrees sur ce poste (Cooms, Google serveur, SasPay reel si presente), sans les
 # retaper : lues depuis la protection Windows, transmises par la connexion SSH chiffree sur l'entree standard, jamais
 # affichees, jamais en argument d'une commande, jamais dans Git ni dans une conversation.

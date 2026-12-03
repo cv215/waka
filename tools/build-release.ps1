@@ -2,9 +2,11 @@ param(
     # Le nom de domaine de Ouimoon, par exemple ouimoon.com (l'application appellera https://<domaine>).
     [Parameter(Mandatory = $true)][string]$Domain,
     [Parameter(Mandatory = $true)][string]$JavaHome,
-    [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1')),
+    [string]$PrivateRoot,
     [string]$Flutter = 'C:\src\flutter\flutter\bin\flutter.bat'
 )
+# Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
+if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
 # Construit les versions de production des trois parties visibles de WAKA, pour le domaine donne :
 #   - le paquet Play Store (Ouimoon-playstore.aab), signe de la meme cle ;
 #   - l'application Android signee (APK a envoyer aux testeurs) ;

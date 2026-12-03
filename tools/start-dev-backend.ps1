@@ -1,6 +1,6 @@
 ﻿param(
     [Parameter(Mandatory = $true)][string]$JavaHome,
-    [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1')),
+    [string]$PrivateRoot,
     [ValidateSet('dev', 'test')][string]$Profile = 'dev',
     [ValidateRange(0, 65535)][int]$Port = 8080,
     # Application complete pour essai sur ce poste : codes de connexion dans un fichier prive, distances estimees,
@@ -11,6 +11,8 @@
     # Avec -LocalApp : aucun SMS meme si Cooms ou SmsPro sont enregistres ; les codes restent dans le fichier local.
     [switch]$CodesInFile
 )
+# Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
+if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
 $ErrorActionPreference = 'Stop'
 $wakaRepository = Split-Path -Parent $PSScriptRoot
 $wakaJar = Join-Path $wakaRepository 'backend\target\waka-backend-0.0.1-SNAPSHOT.jar'

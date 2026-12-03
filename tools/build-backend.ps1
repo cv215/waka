@@ -1,10 +1,13 @@
 param(
     [Parameter(Mandatory = $true)][string]$JavaHome,
     [Parameter(Mandatory = $true)][string]$MavenHome,
-    [string]$CacheDirectory = (Join-Path (& (Join-Path $PSScriptRoot 'private-root.ps1')) 'caches\maven'),
-    [string]$SettingsFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'backend\.mvn\settings.xml'),
+    [string]$CacheDirectory,
+    [string]$SettingsFile,
     [switch]$Offline
 )
+# Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
+if (-not $CacheDirectory) { $CacheDirectory = Join-Path (& (Join-Path $PSScriptRoot 'private-root.ps1')) 'caches\maven' }
+if (-not $PSBoundParameters.ContainsKey('SettingsFile')) { $SettingsFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'backend\.mvn\settings.xml' }
 $ErrorActionPreference = 'Stop'
 $wakaBackend = Join-Path (Split-Path -Parent $PSScriptRoot) 'backend'
 $wakaJar = Join-Path $wakaBackend 'target\waka-backend-0.0.1-SNAPSHOT.jar'

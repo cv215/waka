@@ -3,8 +3,10 @@ param(
     [Parameter(Mandatory = $true)][string]$Server,
     # Le dossier de livraison cree par tools\build-release.ps1 ; par defaut le plus recent.
     [string]$Delivery,
-    [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1'))
+    [string]$PrivateRoot
 )
+# Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
+if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
 # Depose une livraison (serveur, application web, administration) sur le serveur OVH et redemarre WAKA.
 # Utilise ssh et scp de Windows : la connexion demande ta cle SSH ou ton mot de passe OVH, tapes par toi seul.
 $ErrorActionPreference = 'Stop'
