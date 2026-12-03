@@ -145,7 +145,11 @@ void main() {
       expect(session.step, AgentStep.ready);
       expect(session.canExamine, isTrue);
       server.on('POST /api/v1/admin/sessions/current/revocations', (_) => http.Response('', 204, headers: {'cache-control': 'no-store'}));
+      final signedIn = session.client!.sessionId;
+      server.on('POST /api/v1/auth/sessions/$signedIn/revocations', (_) => http.Response('', 204, headers: {'cache-control': 'no-store'}));
       await session.logout();
+      expect(server.requests.where((r) => r.url.path == '/api/v1/auth/sessions/$signedIn/revocations'), hasLength(1),
+          reason: 'la déconnexion ferme aussi la session de connexion');
       expect(session.step, AgentStep.phone);
       expect(session.client, isNull);
       expect(session.admin, isNull);

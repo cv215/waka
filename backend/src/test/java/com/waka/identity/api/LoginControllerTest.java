@@ -111,6 +111,47 @@ class LoginControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test void oneAddressCannotSpendTheSmsBudgetForEveryone() throws Exception {
+        // Behind Caddy every request arrives from 127.0.0.1; the visitor's address is the one Caddy forwards.
+        for (int i = 0; i < 10; i++) {
+            String other = UUID.randomUUID().toString();
+            mvc.perform(json(REQUEST, body().replace(client, other)).header("X-Forwarded-For", "203.0.113.7"))
+                    .andExpect(status().isServiceUnavailable());
+        }
+        mvc.perform(json(REQUEST, body().replace(client, UUID.randomUUID().toString())).header("X-Forwarded-For", "203.0.113.7"))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+        mvc.perform(json(REQUEST, body()).header("X-Forwarded-For", "198.51.100.4"))
+                .andExpect(status().isServiceUnavailable());
+        // A forged header line from the caller does not hide the address Caddy added last.
+        mvc.perform(json(REQUEST, body()).header("X-Forwarded-For", "192.0.2.1, 203.0.113.7"))
+                .andExpect(status().isTooManyRequests());
+        // A request not coming from the local proxy is counted by its own address, whatever header it sends.
+        mvc.perform(json(REQUEST, body()).header("X-Forwarded-For", "198.51.100.9").with(r -> { r.setRemoteAddr("203.0.113.7"); return r; }))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test void theDailyCeilingHoldsAcrossShortWindowsAndIpv6CountsPerNetwork() {
+        var clock = new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+        var limiter = new AddressLimiter(2, java.time.Duration.ofMinutes(15), 3, java.time.Duration.ofDays(1),
+                new java.time.Clock() {
+                    @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                    @Override public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+                    @Override public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(clock.get()); }
+                });
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("2001:db8:1:2:aaaa::1");
+        var neighbour = new org.springframework.mock.web.MockHttpServletRequest();
+        neighbour.setRemoteAddr("2001:db8:1:2:bbbb::9");
+        assertTrue(limiter.allow(request)); assertTrue(limiter.allow(neighbour));
+        assertFalse(limiter.allow(request), "same /64 network, short ceiling reached");
+        clock.addAndGet(java.time.Duration.ofMinutes(16).toMillis());
+        assertTrue(limiter.allow(request));
+        clock.addAndGet(java.time.Duration.ofMinutes(16).toMillis());
+        assertFalse(limiter.allow(request), "daily ceiling reached");
+        clock.addAndGet(java.time.Duration.ofDays(1).toMillis());
+        assertTrue(limiter.allow(request));
+    }
+
     private String body() {
         return "{\"phoneNumber\":\"" + phone + "\",\"purpose\":\"login\",\"clientInstanceRef\":\"" + client + "\"}";
     }

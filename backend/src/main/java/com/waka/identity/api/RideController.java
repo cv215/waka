@@ -238,6 +238,7 @@ public final class RideController {
                 case DRIVER_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case QUOTE_EXPIRED, PROPOSAL_EXPIRED, CAR_BUSY, NOT_PAID, NOT_BOARDED, NOT_ARRIVED, ALREADY_BOARDED, TOO_FAR -> HttpStatus.CONFLICT;
                 case WRONG_CODE, TOO_EARLY -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case BOARDING_LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ProfileHttpException(status, error.code() == RideException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());

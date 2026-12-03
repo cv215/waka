@@ -349,6 +349,13 @@ class AdmissionReviewMySqlVerificationTest {
         var paid = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1);
         jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, paid.reservationId().toString());
         assertNotNull(held);
+        // Security audit of 3 December 2026: many ended reservations never hide a paid one from the seat count.
+        for (int i = 0; i < 105; i++) {
+            var noise = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1);
+            voyages.cancelReservation(rider.token, client, noise.reservationId());
+        }
+        assertEquals(3, voyages.upcoming(rider.token, client).getFirst().availableSeats().get("0-2"),
+                "the paid seat is still counted after 105 newer cancelled reservations");
 
         // Boarding: the driver sees sections and seats only, and boards with the code shown to the client.
         var boardedOne = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1);
@@ -528,6 +535,15 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(7500, p3.priceXaf(), "VIP at 600 F a seat");
         var r3 = rides.respond(driver.token, client, p3.proposalId(), true);
         jdbc.update("UPDATE ride_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, r3.reservationId().toString());
+        // Security audit of 3 December 2026: ten wrong codes lock boarding, so the six digits cannot be tried one by one.
+        String code3 = rides.readSearch(rider.token, client, s3.searchId()).ride().boardingCode();
+        String wrong3 = code3.equals("000000") ? "000001" : "000000";
+        for (int i = 0; i < 10; i++) {
+            assertEquals(com.waka.mobility.ride.RideException.Code.WRONG_CODE,
+                    code.apply(() -> rides.driverAction(driver.token, client, r3.reservationId(), "board", wrong3)));
+        }
+        assertEquals(com.waka.mobility.ride.RideException.Code.BOARDING_LOCKED,
+                code.apply(() -> rides.driverAction(driver.token, client, r3.reservationId(), "board", code3)), "even the right code, once locked");
         var cancelled = rides.cancelByClient(rider.token, client, r3.reservationId());
         assertEquals("cancelled_by_client", cancelled.state());
         assertEquals(7500L, cancelled.refundXaf());

@@ -55,6 +55,12 @@ public final class DriverDocumentService {
             String declaredType, byte[] received, LocalDate validUntil) {
         DocumentCatalog.Requirement requirement = documentType == null ? null : applications.requirement(documentType);
         if (applicationId == null || key == null || requirement == null) throw new FileException(FileException.Code.INVALID_REQUEST);
+        // Session and ownership first: an unknown or foreign caller never makes the server decode an image or write a file.
+        Outcome<Boolean> allowed = sessions.withAuthenticatedSession(token, client, session -> jdbc.query(
+                "SELECT id FROM driver_application WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> rs.getString(1),
+                gate, applicationId.toString(), session.accountId().toString()).isEmpty()
+                ? new Outcome<Boolean>(null, FileException.Code.NOT_FOUND) : new Outcome<>(Boolean.TRUE, null));
+        if (allowed.refusal != null) throw new FileException(allowed.refusal);
         PhotoSanitizer.Sanitized clean = PhotoSanitizer.sanitize(received, declaredType);
         UUID fileId = UUID.randomUUID();
         store.write(fileId, gate, clean.jpeg());

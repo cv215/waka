@@ -153,6 +153,10 @@ class VehiclePhotoMySqlVerificationTest {
         sessions.revoke(me.token, client);
         assertSessionFailure(() -> photos.upload(me.token, client, app, "PH03", UUID.randomUUID(), "image/jpeg", jpeg));
         assertSessionFailure(() -> photos.content(me.token, client, mine.fileId()));
+        // Security audit of 3 December 2026: the session is checked before the image is read. A caller without a
+        // valid session gets the session refusal even for a broken file, so it can never make the server decode one.
+        assertSessionFailure(() -> photos.upload(me.token, client, app, "PH03", UUID.randomUUID(), "image/png", jpeg));
+        assertSessionFailure(() -> photos.upload("x".repeat(43).toCharArray(), client, app, "PH03", UUID.randomUUID(), "image/jpeg", jpeg));
         try (var files = Files.list(storage)) { assertEquals(1, files.count()); }
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM vehicle_photo WHERE gate_hash=?", Integer.class, gate));
     }

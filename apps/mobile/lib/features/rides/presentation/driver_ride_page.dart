@@ -20,6 +20,7 @@ String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notEditable => 'Ta voiture n’a plus de place pour ce client, ou cette étape n’est pas possible maintenant.',
   PhotoFailure.notPaid => 'Le client n’a pas encore payé : attends la confirmation du paiement.',
   PhotoFailure.wrongCode => 'Ce code ne correspond pas : demande au client le code affiché sur son téléphone.',
+  PhotoFailure.boardingLocked => 'Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.',
   PhotoFailure.tooEarly => 'Le client peut être déclaré absent seulement après 5 minutes d’attente.',
   PhotoFailure.notFound => 'Cette course n’existe plus.',
   PhotoFailure.unavailable => 'Le service est momentanément indisponible. Réessaie plus tard.',

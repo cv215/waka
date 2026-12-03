@@ -56,7 +56,13 @@ public final class VehiclePhotoService {
     public PhotoView upload(char[] token, String client, UUID applicationId, String view, UUID key,
             String declaredType, byte[] received) {
         if (applicationId == null || key == null || !VIEWS.contains(view)) throw new FileException(FileException.Code.INVALID_REQUEST);
-        // Checked and cleaned before the session transaction: CPU work stays outside the gate,
+        // Session and ownership first: an unknown or foreign caller never makes the server decode an image or write a file.
+        Outcome<Boolean> allowed = sessions.withAuthenticatedSession(token, client, session -> jdbc.query(
+                "SELECT id FROM driver_application WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> rs.getString(1),
+                gate, applicationId.toString(), session.accountId().toString()).isEmpty()
+                ? new Outcome<Boolean>(null, FileException.Code.NOT_FOUND) : new Outcome<>(Boolean.TRUE, null));
+        if (allowed.refusal != null) throw new FileException(allowed.refusal);
+        // Cleaned outside the session transaction: CPU work stays outside the gate,
         // and a bad file is a 400, not a 503 from the transaction wrapper.
         PhotoSanitizer.Sanitized clean = PhotoSanitizer.sanitize(received, declaredType);
         UUID fileId = UUID.randomUUID();

@@ -53,6 +53,10 @@ class AdminApi {
   Future<void> closeAdmin(ClientSession session, String clientRef, AdminSession admin) =>
       _json('POST', '/api/v1/admin/sessions/current/revocations', 204, session: session, clientRef: clientRef, admin: admin);
 
+  /// Ends the sign-in session itself, so a token left behind after logout is worthless.
+  Future<void> closeClient(ClientSession session, String clientRef, String key) =>
+      _json('POST', '/api/v1/auth/sessions/${uuid(session.sessionId)}/revocations', 204, session: session, clientRef: clientRef, key: key);
+
   Future<List<WorkItem>> workItems(ClientSession session, String clientRef, AdminSession admin) async =>
       WorkItem.parseList(await _json('GET', '/api/v1/admin/work-items?category=admission', 200,
           session: session, clientRef: clientRef, admin: admin));

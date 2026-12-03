@@ -178,7 +178,7 @@ public final class PersistentVoyageService {
                 jdbc.update("UPDATE voyage SET state='cancelled',cancel_reason=?,cancelled_at=? WHERE gate_hash=? AND id=?",
                         reasonCode, sql(now), gate, voyageId.toString());
                 // R11: every passenger is refunded in full; a reservation never paid simply ends.
-                for (var r : reservations("voyage_id", voyageId.toString())) {
+                for (var r : liveReservations(voyageId, now)) {
                     if (!r.active(now)) continue;
                     var settlement = "confirmed".equals(r.state) ? VoyageRules.cancelledByDriver(r.total) : null;
                     end(r.id, "cancelled_by_driver", now, settlement);
@@ -280,7 +280,7 @@ public final class PersistentVoyageService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             if (!owns(session.accountId().toString(), voyageId)) return new Out<List<PassengerView>>(null, VoyageException.Code.NOT_FOUND);
             Instant now = session.serverTime();
-            return new Out<>(reservations("voyage_id", voyageId.toString()).stream()
+            return new Out<>(liveReservations(voyageId, now).stream()
                     .filter(r -> r.active(now) || "boarded".equals(r.state) || "no_show".equals(r.state))
                     .sorted((a, b) -> a.from != b.from ? Integer.compare(a.from, b.from) : a.id.compareTo(b.id))
                     .map(PassengerView::from).toList(), null);
@@ -302,7 +302,7 @@ public final class PersistentVoyageService {
             if ((Integer) voyage.getFirst()[1] >= MAX_BOARDING_FAILURES) return new Out<PassengerView>(null, VoyageException.Code.BOARDING_LOCKED);
             String mac = codeMac(voyageId, code);
             Instant now = session.serverTime();
-            var match = reservations("voyage_id", voyageId.toString()).stream()
+            var match = liveReservations(voyageId, now).stream()
                     .filter(r -> r.codeMac != null && MessageDigest.isEqual(r.codeMac.getBytes(StandardCharsets.US_ASCII), mac.getBytes(StandardCharsets.US_ASCII)))
                     .filter(r -> r.active(now) || "boarded".equals(r.state)).findFirst();
             if (match.isEmpty()) {
@@ -364,15 +364,30 @@ public final class PersistentVoyageService {
         boolean holdsSeat(Instant now) { return active(now) || "boarded".equals(state); }
     }
     private List<Reservation> reservations(String column, String value) {
+        return reservationQuery("r." + column + "=? ORDER BY r.created_at DESC,r.id LIMIT 100", value);
+    }
+    /**
+     * Every reservation of a voyage that still holds, held or lost a seat, with no row limit: seat counts, boarding,
+     * refunds and the passenger list must never miss a paid reservation, however many expired or cancelled ones a
+     * voyage collects. Ended or expired rows are left out in SQL, so the list stays bounded by the voyage seats.
+     */
+    private List<Reservation> liveReservations(UUID voyageId, Instant now) {
+        return reservationQuery("r.voyage_id=? AND (r.state IN ('confirmed','boarded','no_show') "
+                + "OR (r.state='awaiting_payment' AND r.hold_expires_at>?)) ORDER BY r.created_at DESC,r.id", voyageId.toString(), sql(now));
+    }
+    private List<Reservation> reservationQuery(String condition, Object... values) {
+        Object[] arguments = new Object[values.length + 1];
+        arguments[0] = gate;
+        System.arraycopy(values, 0, arguments, 1, values.length);
         return jdbc.query("SELECT r.*,s.planned_at FROM voyage_reservation r JOIN voyage_stop s ON s.gate_hash=r.gate_hash AND s.voyage_id=r.voyage_id "
-                + "AND s.stop_index=r.from_index WHERE r.gate_hash=? AND r." + column + "=? ORDER BY r.created_at DESC,r.id LIMIT 100",
+                + "AND s.stop_index=r.from_index WHERE r.gate_hash=? AND " + condition,
                 (rs, n) -> new Reservation(rs.getString("id"), rs.getString("voyage_id"), rs.getString("client_account_id"),
                         rs.getInt("from_index"), rs.getInt("to_index"), rs.getInt("seats"), rs.getInt("seat_price_xaf"), rs.getInt("total_xaf"),
                         rs.getString("state"), instant(rs.getObject("hold_expires_at", LocalDateTime.class)),
                         instant(rs.getObject("planned_at", LocalDateTime.class)), (Integer) rs.getObject("refund_xaf"),
                         (Integer) rs.getObject("driver_xaf"), (Integer) rs.getObject("waka_xaf"), (Integer) rs.getObject("fee_percent"),
                         rs.getString("boarding_code_mac"), rs.getBytes("boarding_code_cipher"), rs.getString("key_id")),
-                gate, value);
+                arguments);
     }
     private void end(String id, String state, Instant now, VoyageRules.Settlement settlement) {
         jdbc.update("UPDATE voyage_reservation SET state=?,ended_at=?,refund_xaf=?,driver_xaf=?,waka_xaf=?,fee_percent=? WHERE gate_hash=? AND id=?",
@@ -404,7 +419,7 @@ public final class PersistentVoyageService {
     /** Seats held on each leg k (from stop k to stop k+1). */
     private int[] legUse(UUID voyageId, Instant now) {
         int[] used = new int[VoyageRules.MAX_STOPS];
-        for (var r : reservations("voyage_id", voyageId.toString())) {
+        for (var r : liveReservations(voyageId, now)) {
             if (!r.holdsSeat(now)) continue;
             for (int leg = r.from; leg < r.to; leg++) used[leg] += r.seats;
         }

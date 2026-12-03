@@ -136,6 +136,13 @@ class AgentSession extends ChangeNotifier {
         // The administrative session also expires by itself; nothing is kept locally.
       }
     }
+    if (client != null) {
+      try {
+        await api.closeClient(client, clientRef, randomKey());
+      } on ApiProblem {
+        // Nothing is kept locally either; the server ends the session at its own expiry.
+      }
+    }
   }
 
   /// A refused administrative proof sends the agent back to the right step without keeping it.

@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -29,8 +30,14 @@ import tools.jackson.core.json.JsonFactory;
 public final class LoginController {
     private static final JsonFactory JSON = new JsonFactory();
     private final ObjectProvider<LoginService> services;
+    private final AddressLimiter smsLimiter;
 
-    public LoginController(ObjectProvider<LoginService> services) { this.services = services; }
+    @Autowired
+    public LoginController(ObjectProvider<LoginService> services) { this(services, AddressLimiter.forSms()); }
+    LoginController(ObjectProvider<LoginService> services, AddressLimiter smsLimiter) {
+        this.services = services;
+        this.smsLimiter = smsLimiter;
+    }
 
     @PostMapping(path = "/api/v1/auth/phone-challenges", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
@@ -40,6 +47,8 @@ public final class LoginController {
         if (!"login".equals(input.get("purpose"))) throw LoginRequestReader.invalid();
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
         String phone = phone(input.get("phoneNumber"));
+        // Checked after the request is well formed, before any SMS budget is touched.
+        if (!smsLimiter.allow(request)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         var result = invoke(() -> service().request(client, key, phone));
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(new ChallengeResponse(
                 result.id(), result.submission(), result.expiresAt(), "•••••••" + phone.substring(phone.length() - 2)));

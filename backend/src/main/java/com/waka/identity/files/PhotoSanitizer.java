@@ -7,6 +7,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -25,12 +27,23 @@ public final class PhotoSanitizer {
     }
     public static final int MAX_BYTES = 10 * 1024 * 1024;
     static final int MIN_WIDTH = 320, MIN_HEIGHT = 240, MAX_SIDE = 8000;
-    static final long MAX_PIXELS = 40_000_000L;
+    /** The app sends at most 3000 x 3000; 16 million pixels keeps one conversion near 130 MB of memory. */
+    static final long MAX_PIXELS = 16_000_000L;
+    /** At most two conversions at once, whoever sends them: a burst of uploads cannot exhaust the server memory. */
+    private static final Semaphore CONVERSIONS = new Semaphore(2, true);
     private static final byte[] JPEG = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF };
     private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
     private PhotoSanitizer() { }
 
     public static Sanitized sanitize(byte[] input, String declaredType) {
+        boolean acquired;
+        try { acquired = CONVERSIONS.tryAcquire(10, TimeUnit.SECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); acquired = false; }
+        if (!acquired) throw new FileException(FileException.Code.SERVICE_UNAVAILABLE);
+        try { return convert(input, declaredType); } finally { CONVERSIONS.release(); }
+    }
+
+    private static Sanitized convert(byte[] input, String declaredType) {
         if (input == null || input.length == 0 || input.length > MAX_BYTES) throw invalid();
         String format;
         if ("image/jpeg".equals(declaredType) && startsWith(input, JPEG)) format = "jpeg";

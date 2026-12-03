@@ -52,6 +52,8 @@ public final class PersistentRideService {
     public static final int MAX_AWAY_SECONDS = 120;
     /** Stored detours are bounded (database check); longer ones are recorded at this value. */
     private static final int DETOUR_RECORD_LIMIT = 7200;
+    /** Wrong boarding codes accepted per ride before boarding locks (as for voyages). */
+    static final int MAX_BOARDING_FAILURES = 10;
     private static final Set<String> ACTIVE = Set.of("awaiting_payment", "confirmed", "driver_arrived", "boarded");
     /** States in which the client follows the driver coming to the pickup point. */
     private static final Set<String> COMING = Set.of("awaiting_payment", "confirmed", "driver_arrived");
@@ -707,8 +709,8 @@ public final class PersistentRideService {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             expireHolds(now);
-            var rows = jdbc.query("SELECT state,arrived_at,boarding_code_mac,price_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND driver_account_id=? FOR UPDATE",
-                    (rs, n) -> new Object[] { rs.getString(1), rs.getObject(2, LocalDateTime.class), rs.getString(3), rs.getLong(4) },
+            var rows = jdbc.query("SELECT state,arrived_at,boarding_code_mac,price_xaf,boarding_failures FROM ride_reservation WHERE gate_hash=? AND id=? AND driver_account_id=? FOR UPDATE",
+                    (rs, n) -> new Object[] { rs.getString(1), rs.getObject(2, LocalDateTime.class), rs.getString(3), rs.getLong(4), rs.getInt(5) },
                     gate, rideId.toString(), actor);
             if (rows.isEmpty()) return new Out<RideView>(null, RideException.Code.NOT_FOUND);
             String state = (String) rows.getFirst()[0];
@@ -722,7 +724,12 @@ public final class PersistentRideService {
                 case "board" -> {
                     if ("boarded".equals(state)) break;
                     if (!"driver_arrived".equals(state) && !"confirmed".equals(state)) return new Out<RideView>(null, RideException.Code.NOT_PAID);
-                    if (!same((String) rows.getFirst()[2], codeMac(id, code))) return new Out<RideView>(null, RideException.Code.WRONG_CODE);
+                    // Wrong codes are counted under the row lock; after ten the code can no longer be tried (no brute force).
+                    if ((Integer) rows.getFirst()[4] >= MAX_BOARDING_FAILURES) return new Out<RideView>(null, RideException.Code.BOARDING_LOCKED);
+                    if (!same((String) rows.getFirst()[2], codeMac(id, code))) {
+                        jdbc.update("UPDATE ride_reservation SET boarding_failures=boarding_failures+1 WHERE gate_hash=? AND id=?", gate, id);
+                        return new Out<RideView>(null, RideException.Code.WRONG_CODE);
+                    }
                     jdbc.update("UPDATE ride_reservation SET state='boarded',boarded_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
                 }
                 case "finish" -> {
