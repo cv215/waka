@@ -216,6 +216,10 @@ class AdminAccessMySqlVerificationTest {
                 () -> admin.grant(founder.token, client, adminToken, UUID.randomUUID(), AdminFunction.ADMISSION, "STAFFING"));
         assertFailure(AdminException.Code.INVALID_REQUEST,
                 () -> admin.grant(founder.token, client, adminToken, other.account, AdminFunction.ADMISSION, "free text"));
+        assertFailure(AdminException.Code.SUPER_ADMIN_ONLY,
+                () -> admin.grant(founder.token, client, adminToken, other.account, AdminFunction.HABILITATIONS, "STAFFING"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=?",
+                Integer.class, gate, other.account.toString()), "no second super administrator from the administration");
         var granted = admin.grant(founder.token, client, adminToken, other.account, AdminFunction.ADMISSION, "STAFFING");
         assertFalse(granted.idempotentReplay());
         assertEquals(founder.account.toString(), granted.grantedBy());

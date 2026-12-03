@@ -142,7 +142,7 @@ public final class AdminAccessController {
                 case INVALID_SECOND_FACTOR, INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
                 case LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
                 case BOOTSTRAP_ALREADY_DONE, ACCOUNT_NOT_FOUND, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-                case SELF_GRANT_FORBIDDEN -> HttpStatus.FORBIDDEN;
+                case SELF_GRANT_FORBIDDEN, SUPER_ADMIN_ONLY -> HttpStatus.FORBIDDEN;
                 case LAST_HABILITATIONS_HOLDER -> HttpStatus.CONFLICT;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
             };

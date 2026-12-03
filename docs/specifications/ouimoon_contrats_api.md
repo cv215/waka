@@ -472,6 +472,7 @@ K15 réservait l'attribution des habilitations à la maintenance locale. L'attri
 Règles :
 - `reasonCode` est un code en majuscules (`[A-Z][A-Z0-9_]{2,47}`), jamais un texte libre.
 - Personne ne s'attribue ni ne se retire une habilitation : refus 403 `SELF_GRANT_FORBIDDEN`. Un agent ne peut donc pas élever ses propres droits.
+- HABILITATIONS fait le **super administrateur** : lui seul donne et retire les autres accès. Elle ne s'attribue jamais par l'administration (403 `SUPER_ADMIN_ONLY`, décision du fondateur du 3 décembre 2026) ; elle vient seulement de l'attribution initiale du fondateur, en maintenance locale. Un agent simple ou une session volée ne peut donc pas créer un second super administrateur.
 - Le compte cible doit exister et être actif, sinon 404 `RESOURCE_NOT_FOUND`. La même réponse vaut pour une habilitation inconnue.
 - Le dernier titulaire actif de HABILITATIONS ne peut pas perdre cette fonction : 409 `LAST_HABILITATIONS_HOLDER`. Cette garde est défensive : l'interdiction de se retirer sa propre habilitation l'empêche déjà en pratique.
 - L'effet est immédiat : à l'appel suivant, `withAdmin` relit les habilitations dans la même transaction que l'opération.

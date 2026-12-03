@@ -47,7 +47,7 @@ class Workspace extends StatelessWidget {
       if (session.canExamine || !session.canManageGrants && !session.canReadAudit && !session.canHandlePrivacy && !session.canAssist
           && !session.canFinance)
         ('Candidatures', QueuePage(session: session)),
-      if (session.canManageGrants) ('Habilitations', GrantsPage(session: session)),
+      if (session.canManageGrants) ('Accès des agents', GrantsPage(session: session)),
       if (session.canReadAudit) ('Journal', AuditPage(session: session)),
       if (session.canHandlePrivacy) ('Données', PrivacyPage(session: session)),
       if (session.canAssist) ('Assistance', AssistancePage(session: session)),
@@ -129,7 +129,7 @@ class _LoginPanelState extends State<LoginPanel> {
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       if (s.client != null) ...[
         const SizedBox(height: 16),
-        const Text('Ton identifiant de compte (à donner à un agent « Habilitations » pour recevoir des fonctions) :'),
+        const Text('Ton identifiant de compte (à envoyer au super administrateur pour recevoir des accès) :'),
         SelectableText(s.client!.accountId, style: const TextStyle(fontFamily: 'monospace')),
       ],
       const SizedBox(height: 24),

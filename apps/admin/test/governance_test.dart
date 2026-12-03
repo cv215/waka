@@ -110,13 +110,51 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Ton identifiant de compte : $own'), findsOneWidget);
       expect(find.text('Retirer'), findsOneWidget, reason: 'seule l’habilitation d’un autre compte peut être retirée');
+      expect(find.text('Toi · super administrateur'), findsOneWidget);
+      expect(find.text('Super administrateur'), findsOneWidget, reason: 'son propre accès, sans bouton Retirer');
+      expect(find.widgetWithText(CheckboxListTile, 'Super administrateur'), findsNothing,
+          reason: 'le rôle de super administrateur ne se coche pas');
       await tester.enterText(find.widgetWithText(TextField, 'Identifiant du compte de l’agent'), own);
-      await tester.tap(find.text('Attribuer'));
+      await tester.tap(find.text('Donner ces accès'));
+      await tester.pumpAndSettle();
+      expect(find.text('Coche au moins un accès à donner.'), findsOneWidget);
+      expect(server.requests.where((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants'), isEmpty, reason: 'rien n’est envoyé sans accès coché');
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Admissions des chauffeurs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Donner ces accès'));
+      await tester.pumpAndSettle();
+      expect(find.text('Donner ces accès ?'), findsOneWidget, reason: 'une confirmation nomme chaque accès');
+      await tester.tap(find.widgetWithText(FilledButton, 'Donner ces accès').last);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Tu ne peux ni t’attribuer'), findsOneWidget);
+      expect(find.textContaining('Tu ne peux ni te donner ni te retirer'), findsOneWidget);
       final post = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants');
-      expect(jsonDecode(post.body), {'accountId': own, 'function': 'ADMISSION', 'reasonCode': 'NOUVELLE_MISSION'});
+      expect(jsonDecode(post.body), {'accountId': own, 'function': 'ADMISSION', 'reasonCode': 'NOUVEL_AGENT'});
+    });
+
+    testWidgets('attribution partielle : ce qui a été donné est dit et la liste est rechargée', (tester) async {
+      large(tester);
+      final (server, s, own) = (await tester.runAsync(() => ready(['HABILITATIONS'])))!;
+      final agent = id();
+      server.on('GET /api/v1/admin/grants', (_) => json(200, [grantJson(own, 'HABILITATIONS')]));
+      server.on('POST /api/v1/admin/grants', (_) => json(201, grantJson(agent, 'ADMISSION')));
+      server.on('POST /api/v1/admin/grants', (_) => problem(503, 'SERVICE_UNAVAILABLE'));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: GrantsPage(session: s))));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Identifiant du compte de l’agent'), agent);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Admissions des chauffeurs'));
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Finances'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Donner ces accès'));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text(agent)), findsOneWidget, reason: 'la confirmation montre l’identifiant en entier');
+      await tester.tap(find.widgetWithText(FilledButton, 'Donner ces accès').last);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 accès sur 2 donnés : Admissions des chauffeurs. Pas encore donné : Finances'), findsOneWidget);
+      expect(server.requests.where((r) => r.method == 'GET' && r.url.path == '/api/v1/admin/grants').length, 2,
+          reason: 'la liste est rechargée après un envoi partiel');
     });
 
     testWidgets('retrait : motif demandé puis envoyé', (tester) async {
@@ -136,7 +174,7 @@ void main() {
       await tester.pumpAndSettle();
       final revoke = server.requests.lastWhere((r) => r.url.path.endsWith('/revocations'));
       expect(jsonDecode(revoke.body), {'reasonCode': 'FIN_DE_MISSION'});
-      expect(find.text('Habilitation retirée.'), findsOneWidget);
+      expect(find.text('Accès « Finances » retiré.'), findsOneWidget);
     });
 
     testWidgets('journal : page suivante avec le curseur de la dernière entrée', (tester) async {

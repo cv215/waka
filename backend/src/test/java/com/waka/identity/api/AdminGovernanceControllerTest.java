@@ -96,6 +96,15 @@ class AdminGovernanceControllerTest {
         mvc.perform(revoke()).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACTION_NOT_ALLOWED"));
     }
 
+    @Test void theSuperAdministratorAccessIsNeverGrantedFromTheAdministration() throws Exception {
+        var service = mock(PersistentAdminService.class);
+        when(service.grant(any(), eq(client), any(), any(), eq(com.waka.identity.admin.AdminFunction.HABILITATIONS), any()))
+                .thenThrow(new AdminException(AdminException.Code.SUPER_ADMIN_ONLY));
+        mvc(service).perform(admin(post("/api/v1/admin/grants")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accountId\":\"" + UUID.randomUUID() + "\",\"function\":\"HABILITATIONS\",\"reasonCode\":\"NOUVEL_AGENT\"}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SUPER_ADMIN_ONLY"));
+    }
+
     private MockHttpServletRequestBuilder revoke() {
         return admin(post("/api/v1/admin/grants/" + grantId + "/revocations")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reasonCode\":\"LEFT\"}");

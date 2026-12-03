@@ -239,10 +239,14 @@ public final class PersistentAdminService {
     /**
      * Grants a function to another active account. Never to oneself (no self-escalation); an identical
      * active grant is returned as is, so a repeated command has a single effect. Audited.
+     * HABILITATIONS itself is never granted here: it makes the super administrator, who alone gives and removes the
+     * other accesses. It comes only from the founder's one-time bootstrap (local maintenance), so a simple agent, or a
+     * stolen administrative session, can never create another super administrator.
      */
     public GrantView grant(char[] token, String client, char[] adminToken, UUID accountId, AdminFunction function, String reasonCode) {
         if (accountId == null || function == null || reasonCode == null || !reasonCode.matches(REASON)) throw invalid();
         return unwrap(withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+            if (function == AdminFunction.HABILITATIONS) return new Outcome<GrantView>(null, AdminException.Code.SUPER_ADMIN_ONLY);
             if (context.accountId().equals(accountId)) return new Outcome<GrantView>(null, AdminException.Code.SELF_GRANT_FORBIDDEN);
             if (!"ACTIVE".equals(accountStatus(accountId))) return new Outcome<GrantView>(null, AdminException.Code.NOT_FOUND);
             var existing = jdbc.query("SELECT * FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL FOR UPDATE",

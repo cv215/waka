@@ -1,22 +1,43 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'admin_api.dart';
 import 'agent_session.dart';
 import 'models.dart';
 
 const functionLabels = {
-  'ADMISSION': 'Admission des chauffeurs',
+  'ADMISSION': 'Admissions des chauffeurs',
   'ASSISTANCE': 'Assistance',
-  'FINANCE': 'Finance',
-  'AUDIT': 'Lecture du journal',
-  'HABILITATIONS': 'Gestion des habilitations',
-  'PRIVACY': 'Demandes sur les données',
+  'FINANCE': 'Finances',
+  'AUDIT': 'Journal',
+  'HABILITATIONS': 'Super administrateur',
+  'PRIVACY': 'Données personnelles',
 };
+
+/// What each access opens, in the words shown when choosing it.
+const functionDetails = {
+  'ADMISSION': 'Examiner les dossiers des chauffeurs et décider qui peut conduire.',
+  'ASSISTANCE': 'Traiter les signalements et les litiges des courses et des voyages.',
+  'FINANCE': 'Suivre les paiements, les remboursements et les versements aux chauffeurs.',
+  'PRIVACY': 'Traiter les demandes d’accès et de suppression des données des clients.',
+  'AUDIT': 'Lire l’historique des actions sensibles, sans rien pouvoir modifier.',
+  'HABILITATIONS': 'Donner et retirer les accès des agents. Réservé au fondateur.',
+};
+
+/// The accesses a super administrator can give: every one except his own.
+const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT'];
+
+/// Reasons kept in the journal, as server codes with their words.
+const grantReasons = {'NOUVEL_AGENT': 'Nouvel agent', 'NOUVELLE_MISSION': 'Nouvelle mission', 'REMPLACEMENT': 'Remplacement temporaire'};
+const revokeReasons = {'FIN_DE_MISSION': 'Fin de mission', 'DEPART': 'Départ de l’équipe', 'ERREUR': 'Accès donné par erreur',
+    'SECURITE': 'Raison de sécurité'};
 
 String shortDate(DateTime value) => value.toLocal().toString().substring(0, 16);
 
-/// K19: list, grant and revoke. The server refuses self-grants and keeps one manager at least.
+/// A short form of an account id for reading, the full one stays selectable.
+String shortAccount(String id) => id.substring(0, 8);
+
+/// K19, the super administrator's page: give an agent the accesses he chooses, and remove them. The server refuses a
+/// grant to oneself, never gives the super administrator's own access (SUPER_ADMIN_ONLY) and keeps one manager at least.
 class GrantsPage extends StatefulWidget {
   const GrantsPage({super.key, required this.session});
   final AgentSession session;
@@ -25,8 +46,9 @@ class GrantsPage extends StatefulWidget {
 }
 
 class _GrantsPageState extends State<GrantsPage> {
-  final _account = TextEditingController(), _reason = TextEditingController(text: 'NOUVELLE_MISSION');
-  String _function = 'ADMISSION';
+  final _account = TextEditingController();
+  final _chosen = <String>{};
+  String _reason = 'NOUVEL_AGENT';
   List<GrantView>? _grants;
   String? _message;
   bool _busy = false, _showRevoked = false;
@@ -41,7 +63,6 @@ class _GrantsPageState extends State<GrantsPage> {
   @override
   void dispose() {
     _account.dispose();
-    _reason.dispose();
     super.dispose();
   }
 
@@ -63,27 +84,83 @@ class _GrantsPageState extends State<GrantsPage> {
     if (mounted) setState(() => _grants = grants);
   });
 
-  Future<void> _grant() => _run(() async {
-    final account = _account.text.trim().toLowerCase(), reason = _reason.text.trim().toUpperCase();
-    if (!uuidPattern.hasMatch(account)) throw const ApiProblem(400, null);
-    final grant = await s.api.grant(s.client!, s.clientRef, s.admin!, account, _function, reason);
-    _account.clear();
-    final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
-    if (mounted) {
-      setState(() {
-        _grants = grants;
-        _message = 'Habilitation « ${functionLabels[grant.function]} » active pour ce compte.';
-      });
+  /// Checked before anything is sent, then confirmed in a dialog that names every access: nothing is given by one tap.
+  Future<void> _grant() async {
+    final account = _account.text.trim().toLowerCase();
+    if (!uuidPattern.hasMatch(account)) {
+      setState(() => _message = 'Colle l’identifiant complet du compte de l’agent (36 caractères avec des tirets).');
+      return;
     }
-  });
+    if (_chosen.isEmpty) {
+      setState(() => _message = 'Coche au moins un accès à donner.');
+      return;
+    }
+    final functions = [for (final f in grantableFunctions) if (_chosen.contains(f)) f];
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Donner ces accès ?'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Au compte :'),
+        SelectableText(account, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        const Text('Vérifie l’identifiant en entier avant de confirmer.'),
+        const SizedBox(height: 8),
+        const SizedBox(height: 8),
+        for (final f in functions) Text('• ${functionLabels[f]}'),
+        const SizedBox(height: 12),
+        Text('Motif : ${grantReasons[_reason]}. L’agent devra aussi activer une application d’authentification '
+            '(code à 6 chiffres) avant d’entrer. Tu pourras retirer chaque accès à tout moment.'),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Donner ces accès')),
+      ],
+    ));
+    if (ok != true) return;
+    await _run(() async {
+      // One request per access: if one fails, say exactly which were given and refresh the list, never a vague error.
+      final given = <String>[];
+      try {
+        for (final f in functions) {
+          await s.api.grant(s.client!, s.clientRef, s.admin!, account, f, _reason);
+          given.add(f);
+        }
+      } on Object catch (problem) {
+        if (given.isEmpty) rethrow;
+        s.handleSessionLoss(problem);
+        final missing = [for (final f in functions) if (!given.contains(f)) functionLabels[f]];
+        if (mounted) {
+          setState(() {
+            _chosen.removeAll(given);
+            _message = '${given.length} accès sur ${functions.length} donnés : '
+                '${given.map((f) => functionLabels[f]).join(', ')}. Pas encore donné : ${missing.join(', ')} '
+                '(${messageFor(problem)}). Tu peux renvoyer les accès restants.';
+          });
+        }
+        try {
+          final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
+          if (mounted) setState(() => _grants = grants);
+        } on Object catch (_) {/* the message above already tells what was given */}
+        return;
+      }
+      _account.clear();
+      _chosen.clear();
+      final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
+      if (mounted) {
+        setState(() {
+          _grants = grants;
+          _message = 'Accès donnés au compte ${shortAccount(account)}… : ${functions.map((f) => functionLabels[f]).join(', ')}.';
+        });
+      }
+    });
+  }
 
   Future<void> _revoke(GrantView grant) async {
-    final reason = await showDialog<String>(context: context, builder: (_) => const _ReasonDialog());
+    final reason = await showDialog<String>(context: context, builder: (_) => _ReasonDialog(grant: grant));
     if (reason == null) return;
     await _run(() async {
       await s.api.revoke(s.client!, s.clientRef, s.admin!, grant.grantId, reason);
       final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
-      if (mounted) setState(() { _grants = grants; _message = 'Habilitation retirée.'; });
+      if (mounted) setState(() { _grants = grants; _message = 'Accès « ${functionLabels[grant.function]} » retiré.'; });
     });
   }
 
@@ -91,13 +168,19 @@ class _GrantsPageState extends State<GrantsPage> {
   Widget build(BuildContext context) {
     final own = s.client!.accountId;
     final grants = (_grants ?? const <GrantView>[]).where((g) => _showRevoked || g.active).toList();
+    // One block per person: the super administrator first, then the agents.
+    final people = <String, List<GrantView>>{};
+    for (final g in grants) {
+      people.putIfAbsent(g.accountId, () => []).add(g);
+    }
+    final order = people.keys.toList()..sort((a, b) => a == own ? -1 : b == own ? 1 : 0);
     return ListView(padding: const EdgeInsets.all(24), children: [
       Row(children: [
-        Expanded(child: Text('Habilitations', style: Theme.of(context).textTheme.headlineSmall)),
+        Expanded(child: Text('Accès des agents', style: Theme.of(context).textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      const Text('Chaque attribution et chaque retrait sont datés, motivés et inscrits au journal. '
-          'Personne ne peut s’attribuer ou se retirer une habilitation.'),
+      const Text('Tu es le super administrateur : toi seul donnes et retires les accès. Un agent ne voit que les parties '
+          'que tu lui ouvres. Chaque accès donné ou retiré est daté, motivé et inscrit au journal.'),
       const SizedBox(height: 8),
       Row(children: [
         Flexible(child: SelectableText('Ton identifiant de compte : $own')),
@@ -106,65 +189,93 @@ class _GrantsPageState extends State<GrantsPage> {
       ]),
       const SizedBox(height: 16),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Attribuer une habilitation', style: Theme.of(context).textTheme.titleMedium),
+        Text('Donner des accès à un agent', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        const Text('L’agent te communique l’identifiant affiché sur son propre écran Ouimoon. Son compte doit être actif.'),
+        const Text('1. L’agent se connecte une fois à l’application Ouimoon (numéro ou Google), ouvre Compte, puis '
+            'Mes données, et t’envoie « Identifiant de ton compte ».'),
         const SizedBox(height: 12),
         TextField(controller: _account, decoration: const InputDecoration(
             labelText: 'Identifiant du compte de l’agent', border: OutlineInputBorder())),
         const SizedBox(height: 12),
+        const Text('2. Coche seulement ce dont il a besoin :'),
+        for (final f in grantableFunctions)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _chosen.contains(f),
+            onChanged: _busy ? null : (on) => setState(() => on == true ? _chosen.add(f) : _chosen.remove(f)),
+            title: Text(functionLabels[f]!),
+            subtitle: Text(functionDetails[f]!),
+          ),
+        const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          initialValue: _function,
-          decoration: const InputDecoration(labelText: 'Fonction', border: OutlineInputBorder()),
-          items: [for (final f in adminFunctions) DropdownMenuItem(value: f, child: Text(functionLabels[f]!))],
-          onChanged: (value) => setState(() => _function = value ?? _function),
+          initialValue: _reason,
+          decoration: const InputDecoration(labelText: '3. Motif', border: OutlineInputBorder()),
+          items: [for (final r in grantReasons.entries) DropdownMenuItem(value: r.key, child: Text(r.value))],
+          onChanged: (value) => setState(() => _reason = value ?? _reason),
         ),
         const SizedBox(height: 12),
-        TextField(controller: _reason, decoration: const InputDecoration(
-            labelText: 'Motif (code en majuscules, ex. NOUVELLE_MISSION)', border: OutlineInputBorder())),
-        const SizedBox(height: 12),
-        FilledButton(onPressed: _busy ? null : _grant, child: const Text('Attribuer')),
+        FilledButton(onPressed: _busy ? null : _grant, child: const Text('Donner ces accès')),
+        const SizedBox(height: 8),
+        Text('Le rôle de super administrateur ne se donne pas ici : il reste à toi seul.',
+            style: Theme.of(context).textTheme.bodySmall),
       ]))),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
-      SwitchListTile(title: const Text('Afficher aussi les habilitations retirées'), value: _showRevoked,
+      SwitchListTile(title: const Text('Afficher aussi les accès retirés'), value: _showRevoked,
           onChanged: (value) => setState(() => _showRevoked = value)),
-      if (_grants != null && grants.isEmpty) const Text('Aucune habilitation à afficher.'),
-      for (final grant in grants)
-        Card(child: ListTile(
-          title: Text('${functionLabels[grant.function]} · compte ${grant.accountId}${grant.accountId == own ? ' (toi)' : ''}'),
-          subtitle: Text(grant.active
-              ? 'Depuis le ${shortDate(grant.grantedAt)} · motif ${grant.reasonCode}'
-              : 'Retirée le ${shortDate(grant.revokedAt!)} · motif ${grant.revokeReason}'),
-          trailing: grant.active && grant.accountId != own
-              ? TextButton(onPressed: _busy ? null : () => _revoke(grant), child: const Text('Retirer'))
-              : null,
-        )),
+      if (_grants != null && grants.isEmpty) const Text('Aucun accès à afficher.'),
+      for (final person in order)
+        Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ListTile(
+              title: Text(person == own ? 'Toi · super administrateur' : 'Agent ${shortAccount(person)}…'),
+              subtitle: SelectableText('Compte $person'),
+            ),
+            for (final grant in people[person]!)
+              ListTile(
+                dense: true,
+                title: Text(functionLabels[grant.function]!),
+                subtitle: Text(grant.active
+                    ? 'Depuis le ${shortDate(grant.grantedAt)} · ${grantReasons[grant.reasonCode] ?? grant.reasonCode}'
+                    : 'Retiré le ${shortDate(grant.revokedAt!)} · ${revokeReasons[grant.revokeReason] ?? grant.revokeReason}'),
+                trailing: grant.active && grant.accountId != own
+                    ? TextButton(onPressed: _busy ? null : () => _revoke(grant), child: const Text('Retirer'))
+                    : null,
+              ),
+          ],
+        ))),
     ]);
   }
 }
 
 class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog();
+  const _ReasonDialog({required this.grant});
+  final GrantView grant;
   @override
   State<_ReasonDialog> createState() => _ReasonDialogState();
 }
 
 class _ReasonDialogState extends State<_ReasonDialog> {
-  final _reason = TextEditingController(text: 'FIN_DE_MISSION');
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
+  String _reason = 'FIN_DE_MISSION';
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Retirer cette habilitation ?'),
-    content: TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
+    title: const Text('Retirer cet accès ?'),
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('« ${functionLabels[widget.grant.function]} » pour l’agent ${shortAccount(widget.grant.accountId)}…. '
+          'Il le perd tout de suite.'),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        initialValue: _reason,
+        decoration: const InputDecoration(labelText: 'Motif', border: OutlineInputBorder()),
+        items: [for (final r in revokeReasons.entries) DropdownMenuItem(value: r.key, child: Text(r.value))],
+        onChanged: (value) => setState(() => _reason = value ?? _reason),
+      ),
+    ]),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-      FilledButton(onPressed: () => Navigator.pop(context, _reason.text.trim().toUpperCase()), child: const Text('Retirer')),
+      FilledButton(onPressed: () => Navigator.pop(context, _reason), child: const Text('Retirer')),
     ],
   );
 }

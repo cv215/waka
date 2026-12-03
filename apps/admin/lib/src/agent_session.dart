@@ -33,8 +33,9 @@ String messageFor(Object error) {
     'SERVICE_UNAVAILABLE' => 'Service momentanément indisponible.',
     'GOOGLE_REFUSED' => 'Google n’a pas confirmé la connexion. Réessaie, ou utilise ton numéro.',
     'GOOGLE_UNAVAILABLE' => 'Connexion avec Google indisponible pour le moment. Utilise ton numéro.',
-    'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni t’attribuer ni te retirer une habilitation : un autre agent habilité doit le faire.',
-    'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester au moins une personne pouvant gérer les habilitations.',
+    'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
+    'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
+    'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
   };
 }
