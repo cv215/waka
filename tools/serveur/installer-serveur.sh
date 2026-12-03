@@ -44,7 +44,10 @@ collation-server=utf8mb4_0900_ai_ci
 binlog_expire_logs_seconds=259200
 max_connections=40
 EOF
+# umask 077 above: MySQL runs as its own user and must be able to read this file.
+chmod 0644 /etc/mysql/mysql.conf.d/zz-waka.cnf
 systemctl restart mysql
+mysql --protocol=socket -N -e 'SELECT @@require_secure_transport' | grep -qx 1 || { echo "Reglages MySQL non appliques." >&2; exit 1; }
 DB_PASSWORD="$(openssl rand -base64 33 | tr -dc 'A-Za-z0-9' | head -c 32)"
 mysql --protocol=socket <<EOF
 CREATE DATABASE waka_prod CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
