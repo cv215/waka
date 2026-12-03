@@ -36,7 +36,7 @@ if (-not (Test-Path -LiteralPath $keystore)) {
     ConvertTo-SecureString $password -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $passwordFile
     $env:WAKA_KS_PASS = $password
     try {
-        & cmd /c "`"$(Join-Path $JavaHome 'bin\keytool.exe')`" -genkeypair -noprompt -keystore `"$keystore`" -storetype PKCS12 -alias waka -keyalg RSA -keysize 4096 -validity 10000 -dname `"CN=WAKA, O=WAKA, C=CM`" -storepass:env WAKA_KS_PASS >nul 2>nul"
+        & cmd /c "`"$(Join-Path $JavaHome 'bin\keytool.exe')`" -genkeypair -noprompt -keystore `"$keystore`" -storetype PKCS12 -alias waka -keyalg RSA -keysize 4096 -validity 10000 -dname `"CN=Ouimoon, O=Ouimoon, C=CM`" -storepass:env WAKA_KS_PASS >nul 2>nul"
         if ($LASTEXITCODE -ne 0) { throw 'Creation de la cle de signature impossible.' }
     } finally { Remove-Item Env:\WAKA_KS_PASS -ErrorAction SilentlyContinue; $password = $null }
     Write-Host ('Cle creee : ' + $keystore + ' . SAUVEGARDE-LA (cle USB ou coffre) avec le fichier de mot de passe a cote.')
