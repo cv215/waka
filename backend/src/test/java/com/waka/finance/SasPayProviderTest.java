@@ -185,4 +185,31 @@ class SasPayProviderTest {
         assertFalse(SasPayProvider.page("https://saspay.me.evil.example/x"));
         assertEquals("SasPayProvider[REDACTED]", provider.toString());
     }
+
+    /** The Cameroon wallet in XAF, read-only; other countries are ignored, an unusable answer is never a number. */
+    @Test void balanceReadsTheCameroonWalletOnly() throws Exception {
+        String route = "GET /api/v1/merchant-balances/";
+        answers.put(route, "{\"success\":true,\"code\":200,\"data\":{\"count\":2,\"next\":null,\"previous\":null,\"results\":["
+                + "{\"country\":\"SN\",\"currency\":\"XOF\",\"available_amount\":\"999999.00\",\"pending_amount\":\"0.00\",\"frozen_amount\":\"0.00\",\"is_frozen\":false},"
+                + "{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":\"1450300.75\",\"pending_amount\":\"150000.00\",\"frozen_amount\":\"0.00\",\"is_frozen\":false}]}}");
+        PaymentProvider.Balance balance = provider.balance();
+        assertEquals(new PaymentProvider.Balance(1_450_300, 150_000, 0, false), balance, "fractions dropped, never rounded up");
+        assertTrue(seen.getLast().startsWith(route + " auth=Bearer " + KEY), "the merchant key, a plain GET");
+        answers.put(route, "{\"data\":{\"results\":[{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":\"0.00\","
+                + "\"pending_amount\":\"0.00\",\"is_frozen\":true}]}}");
+        assertEquals(new PaymentProvider.Balance(0, 0, 0, true), provider.balance(), "zero is a real balance; a frozen wallet says so");
+        for (String bad : new String[] {
+                "{\"data\":{\"results\":[{\"country\":\"SN\",\"currency\":\"XOF\",\"available_amount\":\"1.00\",\"pending_amount\":\"0\",\"is_frozen\":false}]}}",
+                "{\"data\":{\"results\":[{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":\"-5.00\",\"pending_amount\":\"0\",\"is_frozen\":false}]}}",
+                "{\"data\":{\"results\":[{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":\"1e9\",\"pending_amount\":\"0\",\"is_frozen\":false}]}}",
+                "{\"data\":{\"results\":[{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":\"10.00\",\"pending_amount\":\"0\",\"is_frozen\":\"no\"}]}}",
+                "{\"data\":{\"results\":[{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":\"10.00\",\"pending_amount\":\"0\",\"frozen_amount\":\"abc\",\"is_frozen\":false}]}}",
+                "{\"data\":{\"results\":[{\"country\":\"CM\",\"currency\":\"XAF\",\"available_amount\":1E15,\"pending_amount\":\"0\",\"is_frozen\":false}]}}",
+                "{\"data\":{}}" }) {
+            answers.put(route, bad);
+            assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.balance(), bad);
+        }
+        codes.put(route, 401);
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.balance());
+    }
 }

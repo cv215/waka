@@ -32,6 +32,19 @@ public interface PaymentProvider {
     /** The references a notification mentions; each is only a hint to look the status up again. */
     java.util.Set<String> references(byte[] body);
 
+    /**
+     * WAKA's money at the provider for Cameroon, in whole francs (fractions dropped): what can leave now, what is still
+     * arriving, what the provider holds back, and whether it blocks every outflow.
+     */
+    record Balance(long availableXaf, long pendingXaf, long frozenXaf, boolean frozen) {
+        public Balance {
+            if (availableXaf < 0 || pendingXaf < 0 || frozenXaf < 0) throw new IllegalArgumentException("BALANCE_NEGATIVE");
+        }
+    }
+
+    /** The balance, or null when this provider does not give it through its API (read-only, never moves money). */
+    default Balance balance() throws ProviderUnavailable { return null; }
+
     /** The provider could not be reached or answered something unusable: the outcome is unknown. */
     final class ProviderUnavailable extends Exception {
         public ProviderUnavailable(String message) { super(message, null, false, false); }

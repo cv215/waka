@@ -298,11 +298,15 @@ public class LocalAppAssembly {
 
     // ---- Money ----
 
-    @Bean PaymentService payments(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx, Clock clock) {
-        return new PaymentService(sessions, jdbc, tx, provider(), profileCrypto("payment"), clock);
+    /** One provider for payments and for the finance gauge, so the gauge always follows the provider in use. */
+    @Bean PaymentProvider paymentProvider() { return provider(); }
+    @Bean PaymentService payments(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx, Clock clock,
+            PaymentProvider paymentProvider) {
+        return new PaymentService(sessions, jdbc, tx, paymentProvider, profileCrypto("payment"), clock);
     }
-    @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
-        return new FinanceAdminService(sessions, admin, jdbc);
+    @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PaymentProvider paymentProvider) {
+        return new FinanceAdminService(sessions, admin, jdbc, paymentProvider);
     }
     /** Fapshi never repeats a lost notification, and this computer cannot receive any: pending items are looked up every 30 s. */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments) {

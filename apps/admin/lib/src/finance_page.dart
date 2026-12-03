@@ -5,6 +5,11 @@ import 'governance_pages.dart' show shortDate;
 import 'models.dart';
 
 const _methods = {'cm.mtn': 'MTN', 'cm.orange': 'Orange', 'credit': 'crédit', 'earnings': 'gains'};
+const _providers = {'saspay': 'SasPay', 'campay': 'CamPay', 'fapshi': 'Fapshi', 'notchpay': 'NotchPay', 'moneyfusion': 'MoneyFusion',
+  'fake': 'le prestataire local', 'none': 'aucun prestataire'};
+
+/// 1450300 -> "1 450 300 F".
+String francs(int amount) => '${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '\u202f')} F';
 
 /// FINANCE (R14): the totals of the ledger against the provider, and the cases to settle after checking
 /// the provider's dashboard. Every decision has a reason and is written to the audit journal.
@@ -18,14 +23,37 @@ class FinancePage extends StatefulWidget {
 class _FinancePageState extends State<FinancePage> {
   FinanceOverview? _overview;
   List<FinanceCase>? _cases;
-  String? _message;
-  bool _busy = false;
+  ProviderBalance? _balance;
+  String? _message, _balanceMessage;
+  bool _busy = false, _balanceBusy = false;
   AgentSession get s => widget.session;
 
   @override
   void initState() {
     super.initState();
     _run(_load);
+    _readBalance();
+  }
+
+  /// Apart from the rest: a provider that does not answer never hides the registry or the cases.
+  Future<void> _readBalance([Future<ProviderBalance> Function()? action]) async {
+    if (_balanceBusy) return;
+    setState(() { _balanceBusy = true; _balanceMessage = null; });
+    try {
+      final balance = await (action ?? () => s.api.providerBalance(s.client!, s.clientRef, s.admin!))();
+      if (mounted) setState(() { _balance = balance; if (action != null) _balanceMessage = 'Nouveau départ enregistré et inscrit au journal.'; });
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _balanceMessage = messageFor(problem));
+    } finally {
+      if (mounted) setState(() => _balanceBusy = false);
+    }
+  }
+
+  Future<void> _restart() async {
+    final reason = await showDialog<String>(context: context, builder: (_) => const _RestartDialog());
+    if (reason == null) return;
+    await _readBalance(() => s.api.resetProviderBalance(s.client!, s.clientRef, s.admin!, reason));
   }
 
   Future<void> _load() async {
@@ -78,6 +106,8 @@ class _FinancePageState extends State<FinancePage> {
               trailing: Text('${o.expectedAtProviderXaf} F', style: theme.textTheme.titleLarge)),
         ])),
       ],
+      const SizedBox(height: 16),
+      _gauge(theme, o),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),
@@ -93,6 +123,120 @@ class _FinancePageState extends State<FinancePage> {
         )),
     ]);
   }
+}
+
+extension on _FinancePageState {
+  Widget _gauge(ThemeData theme, FinanceOverview? o) {
+    final b = _balance;
+    final name = b == null ? 'le prestataire' : _providers[b.provider] ?? b.provider;
+    final lines = <Widget>[];
+    Widget alert(String text) => Semantics(liveRegion: true, child: Container(
+      padding: const EdgeInsets.all(12), margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(8)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.warning_amber_rounded, color: theme.colorScheme.onErrorContainer),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(color: theme.colorScheme.onErrorContainer))),
+      ]),
+    ));
+    if (b != null && !b.supported) {
+      lines.add(Text(b.provider == 'none' ? 'Aucun prestataire de paiement n’est branché.'
+          : 'Ce prestataire ne donne pas son solde : suis-le dans son tableau de bord.'));
+    } else if (b != null && b.readAt == null) {
+      lines.add(const Text('Solde pas encore lu : le prestataire ne répond pas. Réessaie dans une minute.'));
+    } else if (b != null) {
+      final available = b.availableXaf!;
+      if (b.referenceXaf == 0) {
+        lines.add(Text('Disponible : ${francs(available)}. La jauge démarre à la première somme reçue.'));
+      } else {
+        final share = (available / b.referenceXaf).clamp(0.0, 1.0);
+        lines.add(Text('${francs(available)} disponibles sur ${francs(b.referenceXaf)} au départ (${b.percent} %)',
+            style: theme.textTheme.titleMedium));
+        lines.add(Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Semantics(
+          label: 'Jauge du solde', value: '${b.percent} pour cent du départ',
+          child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(
+            value: share, minHeight: 12,
+            color: b.low ? theme.colorScheme.error : theme.colorScheme.primary,
+            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+          )),
+        )));
+      }
+      lines.add(Text('En attente : ${francs(b.pendingXaf!)} · bloqué : ${francs(b.frozenXaf!)}', style: theme.textTheme.bodySmall));
+      lines.add(Text([
+        if (b.referenceAt != null) 'départ fixé le ${shortDate(b.referenceAt!)}',
+        'lu le ${shortDate(b.readAt!)}',
+      ].join(' · '), style: theme.textTheme.bodySmall));
+      if (!b.fresh) {
+        lines.add(Text('Le prestataire ne répond pas : ce sont les chiffres de la dernière lecture.', style: theme.textTheme.bodySmall));
+      }
+      if (b.frozen) {
+        lines.add(alert('Le prestataire bloque ce compte. Contacte-le avant de valider des retraits.'));
+      } else if (b.low) {
+        lines.add(alert('Il reste moins de ${ProviderBalance.lowPercent} % du solde de départ. Prévois une recharge '
+            'ou un contact avec le prestataire avant que les retraits ne bloquent.'));
+      }
+    }
+    if (o != null) {
+      lines.add(Padding(padding: const EdgeInsets.only(top: 8),
+          child: Text('Pour comparer : le registre Ouimoon attend ${francs(o.expectedAtProviderXaf)} chez le prestataire.')));
+    }
+    if (_balanceMessage != null) {
+      lines.add(Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_balanceMessage!))));
+    }
+    final canRestart = b != null && b.fresh && (b.availableXaf ?? 0) > 0;
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Solde chez $name', style: theme.textTheme.titleLarge),
+        const Text('Ce que l’API du prestataire annonce, comparé au solde de départ. Chaque prestataire a sa propre jauge : '
+            'en changeant de prestataire, elle repart de son premier solde.'),
+        const SizedBox(height: 8),
+        ...lines,
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton(onPressed: _balanceBusy ? null : _readBalance, child: const Text('Relire le solde')),
+          if (canRestart) TextButton(onPressed: _balanceBusy ? null : _restart, child: const Text('Repartir du solde actuel')),
+        ]),
+      ],
+    )));
+  }
+}
+
+class _RestartDialog extends StatefulWidget {
+  const _RestartDialog();
+  @override
+  State<_RestartDialog> createState() => _RestartDialogState();
+}
+
+class _RestartDialogState extends State<_RestartDialog> {
+  final _reason = TextEditingController(text: 'PROVIDER_TOPPED_UP');
+  String? _error;
+
+  @override
+  void dispose() { _reason.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Repartir du solde actuel'),
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Le solde lu maintenant devient le nouveau départ de la jauge, par exemple après une recharge. '
+          'C’est inscrit au journal.'),
+      const SizedBox(height: 8),
+      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)', border: OutlineInputBorder())),
+      if (_error != null) Text(_error!),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+      FilledButton(onPressed: () {
+        final reason = _reason.text.trim();
+        if (!reasonPattern.hasMatch(reason)) {
+          setState(() => _error = 'Motif en majuscules, par exemple PROVIDER_TOPPED_UP.');
+        } else {
+          Navigator.of(context).pop(reason);
+        }
+      }, child: const Text('Repartir de ce solde')),
+    ],
+  );
 }
 
 class _ResolveDialog extends StatefulWidget {

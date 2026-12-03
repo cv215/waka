@@ -37,6 +37,21 @@ public final class AdminFinanceController {
         return call(request, (token, client, admin) -> service().cases(token, client, admin));
     }
 
+    /** The gauge of WAKA's balance at the provider, against its starting balance; a warning below 20 %. */
+    @GetMapping(path = "/api/v1/admin/finance/provider-balance", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<FinanceAdminService.ProviderBalance> providerBalance(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client, admin) -> service().providerBalance(token, client, admin));
+    }
+
+    /** Body {reasonCode}: the balance read last becomes the starting balance. Audited. */
+    @PostMapping(path = "/api/v1/admin/finance/provider-balance/resets", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<FinanceAdminService.ProviderBalance> resetProviderBalance(HttpServletRequest request) throws IOException {
+        String reason = LoginRequestReader.body(request, Set.of("reasonCode")).get("reasonCode");
+        return call(request, (token, client, admin) -> service().resetProviderBalance(token, client, admin, reason));
+    }
+
     /** Body {outcome: received|not_received, receivedXaf: digits as text ("0" when not received), reasonCode}. */
     @PostMapping(path = "/api/v1/admin/payments/{paymentId}/resolutions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

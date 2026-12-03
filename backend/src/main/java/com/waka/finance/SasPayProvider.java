@@ -226,6 +226,36 @@ public final class SasPayProvider implements PaymentProvider {
         return new Status(state, ProviderHttp.wholeXaf(tx.path(payout ? "net_amount" : "debited_amount")), currency);
     }
 
+    /**
+     * {@code GET merchant-balances/}: one wallet per country; WAKA's is Cameroon in XAF (read on 3 December 2026:
+     * available_amount, pending_amount, frozen_amount as decimal strings, is_frozen). SasPay gives no transaction limit.
+     */
+    @Override public Balance balance() throws ProviderUnavailable {
+        Reply reply = get("merchant-balances/?page_size=100");
+        if (!reply.ok()) throw new ProviderUnavailable("SASPAY_BALANCE");
+        JsonNode rows = data(reply).path("results");
+        if (!rows.isArray()) throw new ProviderUnavailable("SASPAY_BALANCE_SHAPE");
+        for (JsonNode row : rows) {
+            if (!"CM".equals(text(row, "country")) || !"XAF".equals(text(row, "currency"))) continue;
+            JsonNode frozenField = row.path("frozen_amount");
+            Long available = francs(row.path("available_amount")), pending = francs(row.path("pending_amount")),
+                    frozen = frozenField.isMissingNode() || frozenField.isNull() ? Long.valueOf(0) : francs(frozenField);
+            JsonNode blocked = row.path("is_frozen");
+            if (available == null || pending == null || frozen == null || !blocked.isBoolean()) throw new ProviderUnavailable("SASPAY_BALANCE_SHAPE");
+            return new Balance(available, pending, frozen, blocked.asBoolean());
+        }
+        throw new ProviderUnavailable("SASPAY_BALANCE_MISSING");
+    }
+    private static String text(JsonNode row, String field) { return row.path(field).isString() ? row.path(field).asString() : null; }
+    /** "1450300.00" or a number, zero allowed; the fraction is dropped (francs have none). Anything else: null. */
+    static Long francs(JsonNode amount) {
+        java.math.BigDecimal value = amount.isNumber() ? amount.decimalValue()
+                : amount.isString() && amount.asString().matches("[0-9]{1,13}(\\.[0-9]{1,6})?") ? new java.math.BigDecimal(amount.asString()) : null;
+        if (value == null || value.scale() > 6 || value.precision() - value.scale() > 13) return null;
+        if (value.signum() < 0 || value.compareTo(java.math.BigDecimal.valueOf(1_000_000_000_000L)) >= 0) return null;
+        return value.setScale(0, java.math.RoundingMode.DOWN).longValueExact();
+    }
+
     /** SasPay wraps answers in {success, data, code}; some examples show the fields at the top. */
     private static JsonNode data(Reply reply) {
         JsonNode data = reply.body.path("data");

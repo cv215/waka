@@ -338,6 +338,14 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 - **Avis juridique** à obtenir avant d'ouvrir les dépôts au public : un crédit rechargeable et retirable peut relever de la monnaie électronique (CEMAC/COBAC).
 - **Bac à sable d'abord** : la forme réelle des réponses de Fapshi est à confirmer en bac à sable avant toute clé réelle. Les clés ne vont jamais dans Git.
 
+**Jauge du solde chez le prestataire** (décision du fondateur du 3 décembre 2026).
+- L'administration (fonction FINANCE) montre le solde que l'API du prestataire annonce : disponible, en attente et bloqué. Pour SasPay, c'est la ligne Cameroun en XAF de `GET /merchant-balances/`. Les centimes sont retirés, jamais arrondis vers le haut.
+- Le solde est comparé au **solde de départ**, qui est la première lecture au-dessus de zéro. Une **alerte** s'affiche sous 20 % de ce départ, et aussi quand le prestataire bloque le compte.
+- **Chaque prestataire a sa propre jauge** : en changeant de prestataire, la jauge repart de son premier solde.
+- Après une recharge, un agent FINANCE peut **repartir du solde actuel**. Il faut un motif, et l'action est inscrite au journal avec le montant retenu. Elle est impossible sur une lecture de plus d'une minute, et la redemander ne change rien.
+- Le serveur lit le prestataire au plus une fois par minute. S'il ne répond pas, il montre la dernière lecture en le disant, puis attend 30 secondes avant de le redemander. Un prestataire qui ne donne pas son solde est signalé comme tel.
+- SasPay ne publie aucun plafond de transactions : la jauge suit donc le solde, pas un plafond.
+
 ## R15 - Partagé par direction : plusieurs clients dans une voiture (31 octobre 2026)
 
 Cette règle remplace, pour le partagé, le choix « pas de regroupement » de R13.

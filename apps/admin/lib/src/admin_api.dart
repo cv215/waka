@@ -153,6 +153,16 @@ class AdminApi {
   Future<FinanceOverview> financeOverview(ClientSession session, String clientRef, AdminSession admin) async =>
       FinanceOverview.parse(await _json('GET', '/api/v1/admin/finance/overview', 200, session: session, clientRef: clientRef, admin: admin));
 
+  Future<ProviderBalance> providerBalance(ClientSession session, String clientRef, AdminSession admin) async =>
+      ProviderBalance.parse(await _json('GET', '/api/v1/admin/finance/provider-balance', 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// The balance read last becomes the gauge's starting balance (after a top-up, for instance). Audited.
+  Future<ProviderBalance> resetProviderBalance(ClientSession session, String clientRef, AdminSession admin, String reasonCode) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return ProviderBalance.parse(await _json('POST', '/api/v1/admin/finance/provider-balance/resets', 200,
+        session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
+  }
+
   Future<List<FinanceCase>> financeCases(ClientSession session, String clientRef, AdminSession admin) async =>
       FinanceCase.parseList(await _json('GET', '/api/v1/admin/finance/cases', 200, session: session, clientRef: clientRef, admin: admin,
           maxBytes: 131072));

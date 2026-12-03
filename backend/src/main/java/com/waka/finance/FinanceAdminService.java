@@ -25,14 +25,38 @@ public final class FinanceAdminService {
     public record Overview(long creditXaf, long earningsXaf, long heldXaf, long payoutsInFlightXaf, long revenueXaf,
             long expectedAtProviderXaf, int openCases, Instant at) { }
     public record Case(String kind, UUID id, String state, String method, long amountXaf, Instant createdAt) { }
+    /**
+     * The gauge of WAKA's balance at the provider (founder, 3 December 2026). {@code supported} is false when the provider
+     * does not give its balance; {@code fresh} is false when it could not be read just now (the last reading is shown).
+     * {@code percent} compares what can leave now with the starting balance; {@code low} warns below 20 % of it, or when
+     * the provider blocks every outflow.
+     */
+    public record ProviderBalance(String provider, boolean supported, boolean fresh, Long availableXaf, Long pendingXaf, Long frozenXaf,
+            boolean frozen, long referenceXaf, Instant referenceAt, Instant readAt, Integer percent, boolean low) { }
+    /** Below this share of the starting balance, the administration warns. */
+    public static final int LOW_PERCENT = 20;
+    /** A reading younger than this is reused: SasPay allows 300 requests a minute for the whole account. */
+    static final long READ_EVERY_SECONDS = 60;
+    /** After a failed reading, the provider is left alone this long: a provider that is down is not asked on every click. */
+    static final long RETRY_AFTER_SECONDS = 30;
+    /** One reading at a time per provider, so that two agents never ask together nor write an older reading last. */
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> reading = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Instant> failedAt = new java.util.concurrent.ConcurrentHashMap<>();
     private record Out<T>(T value, AdminException.Code refusal) { }
     private static final String REASON = "[A-Z][A-Z0-9_]{2,47}";
 
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final String gate;
+    private final PaymentProvider provider;
 
     public FinanceAdminService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
+        this(sessions, admin, jdbc, null);
+    }
+
+    /** {@code provider} is the one WAKA uses now; null when none is assembled (the gauge then says so). */
+    public FinanceAdminService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, PaymentProvider provider) {
+        this.provider = provider;
         this.admin = Objects.requireNonNull(admin);
         this.jdbc = Objects.requireNonNull(jdbc);
         if (!Objects.requireNonNull(sessions).usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("FINANCE_MISMATCH");
@@ -107,6 +131,90 @@ public final class FinanceAdminService {
             return new Out<>(withdrawal(id), null);
         }, code -> new Out<Case>(null, code)));
     }
+
+    /**
+     * FINANCE: the gauge. The agent is checked first; the provider is then asked (read-only) at most once a minute,
+     * outside any database transaction, and the reading is kept. A provider that cannot be reached leaves the last
+     * reading, marked not fresh.
+     */
+    public ProviderBalance providerBalance(char[] token, String client, char[] adminToken) {
+        Instant now = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE,
+                (session, context) -> new Out<>(session.serverTime().truncatedTo(ChronoUnit.MICROS), null), code -> new Out<Instant>(null, code)));
+        if (provider == null) return new ProviderBalance("none", false, false, null, null, null, false, 0, null, null, null, false);
+        String name = provider.name();
+        synchronized (reading.computeIfAbsent(name, n -> new Object())) {
+            return read(name, now);
+        }
+    }
+
+    private ProviderBalance read(String name, Instant now) {
+        ProviderBalance kept = gauge(name, true);
+        if (kept != null && kept.readAt() != null && kept.readAt().isAfter(now.minusSeconds(READ_EVERY_SECONDS))) return kept;
+        ProviderBalance stale = kept == null ? new ProviderBalance(name, true, false, null, null, null, false, 0, null, null, null, false)
+                : gauge(name, false);
+        Instant failed = failedAt.get(name);
+        if (failed != null && failed.isAfter(now.minusSeconds(RETRY_AFTER_SECONDS))) return stale;
+        PaymentProvider.Balance balance;
+        try {
+            balance = provider.balance();
+        } catch (PaymentProvider.ProviderUnavailable unreachable) {
+            failedAt.put(name, now);
+            return stale;
+        }
+        failedAt.remove(name);
+        if (balance == null) return new ProviderBalance(name, false, false, null, null, null, false, 0, null, null, null, false);
+        // The first reading above zero becomes the starting balance; later readings never move it.
+        jdbc.update("INSERT INTO provider_balance_gauge (gate_hash,provider,reference_xaf,reference_at,available_xaf,pending_xaf,frozen_xaf,is_frozen,read_at) "
+                + "VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE "
+                + "reference_at=IF(reference_xaf=0 AND VALUES(available_xaf)>0, VALUES(read_at), reference_at), "
+                + "reference_xaf=IF(reference_xaf=0, VALUES(available_xaf), reference_xaf), "
+                + "available_xaf=VALUES(available_xaf), pending_xaf=VALUES(pending_xaf), frozen_xaf=VALUES(frozen_xaf), "
+                + "is_frozen=VALUES(is_frozen), read_at=VALUES(read_at)",
+                gate, name, balance.availableXaf(), balance.availableXaf() > 0 ? sql(now) : null, balance.availableXaf(), balance.pendingXaf(),
+                balance.frozenXaf(), balance.frozen(), sql(now));
+        return gauge(name, true);
+    }
+
+    /**
+     * FINANCE: the balance read last becomes the new starting balance (after a top-up, or to restart the gauge). Audited
+     * with its reason and the amount kept; refused while nothing above zero has been read, and on a reading older than a
+     * minute (a provider that does not answer is never the base of a new start). Asking again changes nothing.
+     */
+    public ProviderBalance resetProviderBalance(char[] token, String client, char[] adminToken, String reasonCode) {
+        if (reasonCode == null || !reasonCode.matches(REASON)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) -> {
+            if (provider == null) return new Out<ProviderBalance>(null, AdminException.Code.NOT_FOUND);
+            String name = provider.name();
+            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
+            ProviderBalance current = gauge(name, true);
+            if (current == null || current.availableXaf() == null || current.availableXaf() <= 0 || current.readAt() == null
+                    || !current.readAt().isAfter(now.minusSeconds(READ_EVERY_SECONDS))) {
+                return new Out<ProviderBalance>(null, AdminException.Code.NOT_FOUND);
+            }
+            if (current.referenceXaf() == current.availableXaf()) return new Out<>(current, null);
+            int changed = jdbc.update("UPDATE provider_balance_gauge SET reference_xaf=available_xaf,reference_at=? "
+                    + "WHERE gate_hash=? AND provider=? AND available_xaf=? AND read_at=?", sql(now), gate, name, current.availableXaf(),
+                    sql(current.readAt()));
+            if (changed == 0) return new Out<ProviderBalance>(null, AdminException.Code.NOT_FOUND);
+            jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                    sql(now), "PROVIDER_GAUGE_RESET", context.accountId().toString(), "FINANCE", "provider_balance_gauge",
+                    name + ":" + current.availableXaf(), reasonCode, "APPLIED", context.adminSessionId().toString());
+            return new Out<>(gauge(name, true), null);
+        }, code -> new Out<ProviderBalance>(null, code)));
+    }
+
+    private ProviderBalance gauge(String name, boolean fresh) {
+        var rows = jdbc.query("SELECT * FROM provider_balance_gauge WHERE gate_hash=? AND provider=?", (rs, n) -> {
+            long reference = rs.getLong("reference_xaf"), available = rs.getLong("available_xaf");
+            boolean frozen = rs.getBoolean("is_frozen");
+            Integer percent = reference > 0 ? (int) Math.min(available * 100 / reference, 999) : null;
+            boolean low = frozen || reference > 0 && available * 100 < reference * LOW_PERCENT;
+            return new ProviderBalance(name, true, fresh, available, rs.getLong("pending_xaf"), rs.getLong("frozen_xaf"), frozen, reference,
+                    instant(rs.getObject("reference_at", LocalDateTime.class)), instant(rs.getObject("read_at", LocalDateTime.class)), percent, low);
+        }, gate, name);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+    private static Instant instant(LocalDateTime value) { return value == null ? null : value.toInstant(ZoneOffset.UTC); }
 
     // ---- Helpers ----
 

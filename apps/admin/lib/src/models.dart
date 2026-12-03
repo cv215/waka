@@ -395,6 +395,46 @@ class FinanceOverview {
   }
 }
 
+/// R14: Ouimoon's balance at the payment provider, as its API reports it, against the balance the gauge started from.
+/// Every number is checked against the others: an answer that does not add up is never shown.
+class ProviderBalance {
+  const ProviderBalance(this.provider, this.supported, this.fresh, this.availableXaf, this.pendingXaf, this.frozenXaf, this.frozen,
+      this.referenceXaf, this.referenceAt, this.readAt, this.percent, this.low);
+  final String provider;
+  final bool supported, fresh, frozen, low;
+  final int? availableXaf, pendingXaf, frozenXaf, percent;
+  final int referenceXaf;
+  final DateTime? referenceAt, readAt;
+  static const lowPercent = 20;
+  factory ProviderBalance.parse(Object? value) {
+    final m = exact(value, {'provider', 'supported', 'fresh', 'availableXaf', 'pendingXaf', 'frozenXaf', 'frozen', 'referenceXaf',
+      'referenceAt', 'readAt', 'percent', 'low'});
+    final provider = m['provider'], supported = m['supported'], fresh = m['fresh'], frozen = m['frozen'], low = m['low'];
+    final reference = m['referenceXaf'];
+    if (provider is! String || !RegExp(r'^[a-z][a-z0-9_-]{0,31}$').hasMatch(provider) || supported is! bool || fresh is! bool
+        || frozen is! bool || low is! bool || reference is! int || reference < 0) {
+      throw const ResponseShapeError();
+    }
+    int? amount(String k) {
+      final v = m[k];
+      if (v == null) return null;
+      if (v is! int || v < 0) throw const ResponseShapeError();
+      return v;
+    }
+    final available = amount('availableXaf'), pending = amount('pendingXaf'), frozenXaf = amount('frozenXaf'), percent = amount('percent');
+    final referenceAt = optionalInstant(m['referenceAt']), readAt = optionalInstant(m['readAt']);
+    final read = readAt != null;
+    final consistent = (read == (available != null) && read == (pending != null) && read == (frozenXaf != null))
+        && (supported || (!read && !fresh && !frozen && !low && reference == 0))
+        && (read || (!frozen && !low && reference == 0 && !fresh))
+        && ((reference == 0) == (referenceAt == null))
+        && (reference == 0 ? percent == null : percent == (available! * 100 ~/ reference).clamp(0, 999))
+        && low == (frozen || (reference > 0 && available! * 100 < reference * lowPercent));
+    if (!consistent) throw const ResponseShapeError();
+    return ProviderBalance(provider, supported, fresh, available, pending, frozenXaf, frozen, reference, referenceAt, readAt, percent, low);
+  }
+}
+
 /// A payment or a withdrawal that a person must settle after checking the provider's dashboard.
 class FinanceCase {
   const FinanceCase(this.kind, this.id, this.state, this.method, this.amountXaf, this.createdAt);

@@ -905,12 +905,91 @@ class AdmissionReviewMySqlVerificationTest {
                 Integer.class, odd.paymentId().toString()));
         var after = finance.overview(agent.token, client, adminToken);
         assertEquals(atProvider + 999, after.expectedAtProviderXaf());
+
+        // The gauge of the balance at the provider (founder, 3 December 2026): the first reading above zero is the start,
+        // below 20 % of it the administration warns, and another provider starts its own gauge.
+        var gauged = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, fake);
+        assertEquals(AdminException.Code.INVALID_ADMIN_SESSION, assertThrows(AdminException.class,
+                () -> gauged.providerBalance(agent.token, client, "Z".repeat(43).toCharArray())).code());
+        assertEquals(0, fake.readings.get(), "nobody unchecked reaches the provider");
+        fake.balance = new com.waka.finance.PaymentProvider.Balance(0, 0, 0, false);
+        var empty = gauged.providerBalance(agent.token, client, adminToken);
+        assertTrue(empty.supported() && empty.fresh());
+        assertEquals(0, empty.referenceXaf());
+        assertNull(empty.percent(), "no start yet: an empty account is not 0 %");
+        assertFalse(empty.low());
+        clock.advance(61);
+        fake.balance = new com.waka.finance.PaymentProvider.Balance(100_000, 5_000, 0, false);
+        var start = gauged.providerBalance(agent.token, client, adminToken);
+        assertEquals(100_000, start.referenceXaf());
+        assertEquals(100, start.percent());
+        assertFalse(start.low());
+        fake.balance = new com.waka.finance.PaymentProvider.Balance(10_000, 0, 0, false);
+        assertEquals(100_000L, gauged.providerBalance(agent.token, client, adminToken).availableXaf(), "read at most once a minute");
+        assertEquals(2, fake.readings.get());
+        clock.advance(61);
+        var low = gauged.providerBalance(agent.token, client, adminToken);
+        assertEquals(10_000L, low.availableXaf());
+        assertEquals(100_000, low.referenceXaf(), "a later reading never moves the start");
+        assertEquals(10, low.percent());
+        assertTrue(low.low(), "below 20 % of the start");
+        clock.advance(61);
+        fake.balance = new com.waka.finance.PaymentProvider.Balance(20_000, 0, 0, false);
+        var edge = gauged.providerBalance(agent.token, client, adminToken);
+        assertEquals(20, edge.percent());
+        assertFalse(edge.low(), "exactly 20 % is not below");
+        clock.advance(61);
+        fake.unreachable = true;
+        var stale = gauged.providerBalance(agent.token, client, adminToken);
+        assertFalse(stale.fresh(), "unreachable: the last reading, marked old");
+        assertEquals(20_000L, stale.availableXaf());
+        assertEquals(AdminException.Code.NOT_FOUND, assertThrows(AdminException.class,
+                () -> gauged.resetProviderBalance(agent.token, client, adminToken, "TOPPED_UP")).code(), "never a new start on an old reading");
+        fake.unreachable = false;
+        int asked = fake.readings.get();
+        assertFalse(gauged.providerBalance(agent.token, client, adminToken).fresh());
+        assertEquals(asked, fake.readings.get(), "a provider that has just failed is left alone for 30 s");
+        clock.advance(31);
+        assertTrue(gauged.providerBalance(agent.token, client, adminToken).fresh());
+        assertEquals(asked + 1, fake.readings.get());
+        assertEquals(AdminException.Code.INVALID_REQUEST, assertThrows(AdminException.class,
+                () -> gauged.resetProviderBalance(agent.token, client, adminToken, "topped up")).code());
+        var restarted = gauged.resetProviderBalance(agent.token, client, adminToken, "TOPPED_UP");
+        assertEquals(20_000, restarted.referenceXaf());
+        assertEquals(100, restarted.percent());
+        assertEquals(20_000, gauged.resetProviderBalance(agent.token, client, adminToken, "TOPPED_UP").referenceXaf(), "asking again");
+        assertEquals(List.of("fake:20000"), jdbc.queryForList("SELECT object_ref FROM audit_event WHERE event_type='PROVIDER_GAUGE_RESET' "
+                + "AND reason_code='TOPPED_UP' AND correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", String.class, gate),
+                "once in the journal, with the amount kept");
+        clock.advance(61);
+        fake.balance = new com.waka.finance.PaymentProvider.Balance(30_000, 0, 30_000, true);
+        var frozen = gauged.providerBalance(agent.token, client, adminToken);
+        assertTrue(frozen.frozen() && frozen.low(), "outflows blocked by the provider: a warning whatever the balance");
+        var other = new FakeProvider();
+        other.name = "autre";
+        other.balance = new com.waka.finance.PaymentProvider.Balance(7_000, 0, 0, false);
+        var switched = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, other).providerBalance(agent.token, client, adminToken);
+        assertEquals("autre", switched.provider());
+        assertEquals(7_000, switched.referenceXaf(), "a new provider starts its own gauge");
+        var none = new FakeProvider();
+        none.name = "sans-solde";
+        assertFalse(new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, none).providerBalance(agent.token, client, adminToken).supported());
     }
 
     private static final class FakeProvider implements com.waka.finance.PaymentProvider {
         final Map<String, Long> collected = new java.util.concurrent.ConcurrentHashMap<>();
         final Map<String, Status> statuses = new java.util.concurrent.ConcurrentHashMap<>();
-        @Override public String name() { return "fake"; }
+        final java.util.concurrent.atomic.AtomicInteger readings = new java.util.concurrent.atomic.AtomicInteger();
+        volatile String name = "fake";
+        volatile Balance balance;
+        volatile boolean unreachable;
+        @Override public String name() { return name; }
+        @Override public Balance balance() throws ProviderUnavailable {
+            if (balance == null) return null;
+            readings.incrementAndGet();
+            if (unreachable) throw new ProviderUnavailable("FAKE_UNREACHABLE");
+            return balance;
+        }
         @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
             collected.put(reference, amountXaf);
             return new Started("fk-" + reference);

@@ -95,6 +95,7 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 
   Un dépôt de 3 000 F retiré sans rouler par MTN : le client reçoit 2 718 F, Ouimoon garde 36 F. Un test vérifie chaque montant permis. Les gains gardent le prix de l'opérateur + 1 %.
 - **Minimum de retrait relevé à 2 000 F** (au lieu de 500 F), sur décision du fondateur le même soir. La part fixe pèse ainsi au plus 7,5 % pour les gains. L'application explique qu'un gros retrait coûte moins cher en proportion, avec les vrais chiffres du réseau choisi.
+- **Jauge du solde chez le prestataire**, demandée le même soir. L'administration montre le solde annoncé par l'API, comparé au solde de départ, et alerte sous 20 %. Chaque prestataire a sa propre jauge, et un agent FINANCE peut repartir du solde actuel après une recharge (avec un motif inscrit au journal). SasPay ne publie aucun plafond de transactions : la jauge suit donc le solde. Détails dans R14.
 - Le coût prévu chez le prestataire est enregistré pour le rapprochement :
   - pour chaque paiement : 3,5 % ;
   - pour chaque retrait : son prix de versement.
