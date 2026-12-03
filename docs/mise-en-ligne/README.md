@@ -141,7 +141,7 @@ Les agents suivants sont nommés depuis l'administration (onglet **Habilitations
 
 ## 6. Donner l'application aux testeurs
 
-- **Android** : envoie `WAKA.apk` (dans `%USERPROFILE%\WAKA-local\livraisons\<date>\`) par WhatsApp ou par e-mail. Sur le téléphone : ouvrir le fichier, puis autoriser « installer des applications inconnues » pour WhatsApp ou le navigateur.
+- **Android** : envoie `Ouimoon.apk` (dans `%USERPROFILE%\WAKA-local\livraisons\<date>\`) par WhatsApp ou par e-mail. Sur le téléphone : ouvrir le fichier, puis autoriser « installer des applications inconnues » pour WhatsApp ou le navigateur.
 - **iPhone** : ouvrir `https://<domaine>` dans Safari, puis Partager, puis « Sur l'écran d'accueil ».
 - Les testeurs utilisent leur **vrai numéro** et leur **vrai Mobile Money**.
 
@@ -177,7 +177,7 @@ Ne garde pas de copie des sauvegardes sur un PC partagé : elles contiennent des
 
 ## 9. Publier sur le Play Store (après le vrai test)
 
-État au 3 décembre 2026 : l'application se construit au format Play Store (`WAKA-playstore.aab`, signé de la même clé que l'APK), et vise Android 16 (API 36). Il reste :
+État au 3 décembre 2026 : l'application se construit au format Play Store (`Ouimoon-playstore.aab`, signé de la même clé que l'APK), et vise Android 16 (API 36). Il reste :
 
 | Étape | Qui | Coût |
 |---|---|---|
