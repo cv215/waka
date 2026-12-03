@@ -36,6 +36,10 @@ class AdminApi {
       ClientSession.parse(await _json('POST', '/api/v1/auth/phone-challenges/$challengeId/verifications', 200,
           key: key, body: {'phoneNumber': phone, 'code': code, 'clientInstanceRef': clientRef}));
 
+  /// Google sign-in (founder, 3 December 2026): the same client session as an SMS code; the second factor still follows.
+  Future<ClientSession> googleSession(String idToken, String clientRef) async => ClientSession.parse(
+      await _json('POST', '/api/v1/auth/google-sessions', 200, body: {'idToken': idToken, 'clientInstanceRef': clientRef}));
+
   Future<Enrollment> enroll(ClientSession session, String clientRef) async => Enrollment.parse(
       await _json('POST', '/api/v1/admin/second-factor/enrollments', 201, session: session, clientRef: clientRef));
 

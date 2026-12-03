@@ -11,6 +11,7 @@ import '../data/login_models.dart';
 import '../data/phone_format_client.dart';
 import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
+import 'google_button.dart';
 import 'sign_in_page.dart';
 
 /// Step 1 of the redesign: one question per screen · the number, the code (checked on its sixth digit), the full name -
@@ -32,6 +33,9 @@ class _WelcomePageState extends State<WelcomePage> {
   final _phone = TextEditingController(), _code = TextEditingController(), _name = TextEditingController();
   String? _phoneError, _nameError;
   bool _hadSession = false;
+
+  /// The last attempt was Google's: its failure is shown under its button, not under the number.
+  bool _viaGoogle = false;
   late bool _showLaunch = widget.animateLaunch;
 
   /// Once the main screens are shown they stay, while the session is confirmed: a name being saved or the account being
@@ -86,10 +90,27 @@ class _WelcomePageState extends State<WelcomePage> {
     LoginFailure.uncertain => 'Pas de réponse. Réessaie.',
     LoginFailure.invalidResponse => 'Réponse illisible. Réessaie.',
     LoginFailure.storage => 'Stockage du téléphone indisponible. Réessaie.',
+    LoginFailure.alreadyLinked => 'Ce compte a déjà ce moyen de connexion.',
     null => null,
   };
 
+  String? get _googleError => switch (_flow.failure) {
+    null => null,
+    LoginFailure.denied => 'Google n’a pas confirmé la connexion. Réessaie.',
+    LoginFailure.unavailable => 'Connexion avec Google indisponible pour le moment. Utilise ton numéro.',
+    _ => _loginError,
+  };
+
+  Future<void> _google(String idToken) async {
+    if (_flow.busy) return;
+    setState(() => _viaGoogle = true);
+    await _flow.signInWithGoogle(idToken);
+    // Reads the account and the profile: the name screen or the map follows.
+    if (_flow.session != null) await _flow.checkAccount();
+  }
+
   Future<void> _sendPhone() async {
+    setState(() => _viaGoogle = false);
     final full = '+237${_phone.text.trim()}';
     if (!isValidCameroonMobilePhoneFormat(full)) {
       setState(() => _phoneError = 'Un numéro mobile à 9 chiffres.');
@@ -177,9 +198,20 @@ class _WelcomePageState extends State<WelcomePage> {
       inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
       style: const TextStyle(fontSize: 22, letterSpacing: 1),
       onSubmitted: (_) => _sendPhone(),
-      decoration: InputDecoration(prefixText: '+237  ', hintText: '6XX XX XX XX', errorText: _phoneError ?? _loginError),
+      decoration: InputDecoration(prefixText: '+237  ', hintText: '6XX XX XX XX',
+          errorText: _phoneError ?? (_viaGoogle ? null : _loginError)),
     ),
-    action: FilledButton(onPressed: f.busy ? null : _sendPhone, child: _label(f, f.attempt == null ? 'Continuer' : 'Réessayer')),
+    action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      FilledButton(onPressed: f.busy ? null : _sendPhone, child: _label(f, f.attempt == null ? 'Continuer' : 'Réessayer')),
+      if (googleSignInConfigured && f.gateway is GoogleSignInGateway) ...[
+        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
+        GoogleContinueButton(enabled: !f.busy && f.attempt == null, onToken: _google),
+        if (_viaGoogle && _googleError != null)
+          Padding(padding: const EdgeInsets.only(top: 8),
+              child: Semantics(liveRegion: true, child: Text(_googleError!, textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)))),
+      ],
+    ]),
   );
 
   Widget _codeStep(LoginFlow f, LoginChallenge challenge) {

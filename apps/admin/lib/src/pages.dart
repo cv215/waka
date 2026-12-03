@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
 import 'finance_page.dart';
+import 'google_sign_in_box.dart';
 import 'governance_pages.dart';
 import 'models.dart';
 
@@ -121,6 +122,10 @@ class _LoginPanelState extends State<LoginPanel> {
       ),
       const SizedBox(height: 12),
       FilledButton(onPressed: s.busy ? null : submit, child: Text(action)),
+      if (s.step == AgentStep.phone && googleSignInConfigured) ...[
+        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
+        GoogleSignInBox(enabled: !s.busy, onToken: s.signInWithGoogle),
+      ],
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       if (s.client != null) ...[
         const SizedBox(height: 16),

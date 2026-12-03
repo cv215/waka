@@ -6,6 +6,7 @@ import com.waka.identity.otp.PersistedOtpProofVerifier;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -151,6 +152,129 @@ public final class PersistentSessionService {
         });
     }
 
+    // ---- Google (founder, 3 December 2026) ----
+
+    /**
+     * Opens a session for a Google sign-in already checked by GoogleIdTokenVerifier. The account is the one linked to
+     * this Google account, or a new one. Each Google token opens at most one session, until it expires.
+     */
+    public SessionGrant openGoogle(String googleSubject, String idToken, Instant tokenExpiresAt, String client) {
+        return safe(() -> {
+            validateClient(client);
+            validateGoogle(googleSubject, idToken, tokenExpiresAt);
+            char[] token = crypto.newToken();
+            try {
+                String tokenHash = crypto.tokenHash(token), contextHash = crypto.contextHash(client);
+                Descriptor descriptor = transaction.execute(status -> {
+                    lock();
+                    Instant current = now();
+                    useGoogleToken(idToken, tokenExpiresAt, current);
+                    String googleHash = crypto.googleHash(googleSubject);
+                    var accounts = jdbc.query("SELECT id,status FROM identity_account WHERE gate_hash=? AND google_lookup_mac=? FOR UPDATE",
+                            (rs, n) -> new Account(UUID.fromString(rs.getString("id")), rs.getString("status")), gate, googleHash);
+                    UUID accountId;
+                    if (accounts.isEmpty()) {
+                        accountId = UUID.randomUUID();
+                        jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,?,'ACTIVE',?,NULL,?)",
+                                accountId.toString(), gate, googleHash, sql(current), sql(current));
+                    } else {
+                        if (!"ACTIVE".equals(accounts.getFirst().status)) throw failure(SessionException.Code.INVALID_SESSION);
+                        accountId = accounts.getFirst().id;
+                    }
+                    UUID sessionId = UUID.randomUUID();
+                    Instant absolute = current.plus(policy.absoluteLifetime()), idle = current.plus(policy.idleLifetime());
+                    jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros) VALUES (?,?,?,?,?,'GOOGLE',?,?,?,?,?)",
+                            sessionId.toString(), gate, accountId.toString(), tokenHash, contextHash, sql(current), sql(current),
+                            sql(absolute), sql(idle), policy.idleMicros());
+                    return new Descriptor(sessionId, accountId, absolute, idle);
+                });
+                return new SessionGrant(descriptor.sessionId, descriptor.accountId, descriptor.absolute, descriptor.idle, token);
+            } finally { Arrays.fill(token, '\0'); }
+        });
+    }
+
+    /** Links a Google account to the signed-in account, so that both open it. A Google account opens one account only. */
+    public void linkGoogle(char[] token, String client, String googleSubject, String idToken, Instant tokenExpiresAt) {
+        validateGoogle(googleSubject, idToken, tokenExpiresAt);
+        withAuthenticatedSession(token, client, session -> {
+            useGoogleToken(idToken, tokenExpiresAt, now());
+            String googleHash = crypto.googleHash(googleSubject);
+            var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND google_lookup_mac=? FOR UPDATE",
+                    (rs, n) -> UUID.fromString(rs.getString(1)), gate, googleHash);
+            if (!owners.isEmpty()) {
+                if (owners.getFirst().equals(session.accountId())) return Boolean.TRUE;
+                throw failure(SessionException.Code.GOOGLE_ALREADY_USED);
+            }
+            var current = jdbc.query("SELECT google_lookup_mac FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                    (rs, n) -> rs.getString(1), gate, session.accountId().toString());
+            if (current.isEmpty() || current.getFirst() != null) throw failure(SessionException.Code.ALREADY_LINKED);
+            jdbc.update("UPDATE identity_account SET google_lookup_mac=?,google_linked_at=? WHERE gate_hash=? AND id=?",
+                    googleHash, sql(now()), gate, session.accountId().toString());
+            return Boolean.TRUE;
+        });
+    }
+
+    /**
+     * Adds a number, proved by an SMS code, to a signed-in account that has none (an account opened with Google), so that
+     * withdrawals can go to it. The proof is used once, like for a sign-in.
+     */
+    public void linkPhone(char[] token, String client, PersistentOtpService.Proof proof, String phoneNumber) {
+        withAuthenticatedSession(token, client, session -> {
+            var verified = proofVerifier.lockAndVerify(proof, client, phoneNumber);
+            Instant current = now();
+            if (!current.isBefore(verified.proofExpiresAt())) throw failure(SessionException.Code.INVALID_PROOF);
+            if (!jdbc.query("SELECT id FROM identity_session WHERE source_challenge_id=? OR source_proof_id=?",
+                    (rs, n) -> rs.getString("id"), proof.challengeId().toString(), proof.proofId().toString()).isEmpty()) {
+                throw failure(SessionException.Code.PROOF_ALREADY_USED);
+            }
+            String phoneHash = crypto.phoneHash(verified.normalizedPhone());
+            var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND phone_lookup_mac=? FOR UPDATE",
+                    (rs, n) -> UUID.fromString(rs.getString(1)), gate, phoneHash);
+            if (!owners.isEmpty() && !owners.getFirst().equals(session.accountId())) throw failure(SessionException.Code.PHONE_ALREADY_USED);
+            var currentPhone = jdbc.query("SELECT phone_lookup_mac FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                    (rs, n) -> rs.getString(1), gate, session.accountId().toString());
+            if (currentPhone.isEmpty() || (currentPhone.getFirst() != null && owners.isEmpty())) throw failure(SessionException.Code.ALREADY_LINKED);
+            jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=? WHERE gate_hash=? AND id=?",
+                    phoneHash, sql(current), gate, session.accountId().toString());
+            // A closed session records the proof as used, with the same unique markers as a sign-in.
+            char[] unused = crypto.newToken();
+            String unusedHash;
+            try { unusedHash = crypto.tokenHash(unused); } finally { Arrays.fill(unused, '\0'); }
+            jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,source_challenge_id,source_proof_id,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros,ended_at,end_reason) VALUES (?,?,?,?,?,'PHONE',?,?,?,?,?,?,?,?,'REVOKED')",
+                    UUID.randomUUID().toString(), gate, session.accountId().toString(), unusedHash,
+                    crypto.contextHash(client), proof.challengeId().toString(), proof.proofId().toString(), sql(current), sql(current),
+                    sql(current.plus(Duration.ofSeconds(1))), sql(current.plus(Duration.ofSeconds(1))), 1_000_000L, sql(current));
+            return Boolean.TRUE;
+        });
+    }
+
+    /** How the signed-in account can be opened: its number, its Google account, or both. */
+    public record SignInMethods(boolean phone, boolean google) { }
+    public SignInMethods signInMethods(char[] token, String client) {
+        return withAuthenticatedSession(token, client, session -> jdbc.query(
+                "SELECT phone_lookup_mac IS NOT NULL AS phone, google_lookup_mac IS NOT NULL AS google FROM identity_account WHERE gate_hash=? AND id=?",
+                (rs, n) -> new SignInMethods(rs.getBoolean("phone"), rs.getBoolean("google")), gate, session.accountId().toString()).getFirst());
+    }
+
+    private void validateGoogle(String googleSubject, String idToken, Instant tokenExpiresAt) {
+        if (googleSubject == null || !googleSubject.matches("[0-9]{1,255}") || idToken == null || idToken.length() > 4096
+                || tokenExpiresAt == null) {
+            throw failure(SessionException.Code.INVALID_REQUEST);
+        }
+    }
+
+    /** A Google token is accepted once, until it expires; used tokens are forgotten once expired. */
+    private void useGoogleToken(String idToken, Instant tokenExpiresAt, Instant current) {
+        if (!current.isBefore(tokenExpiresAt)) throw failure(SessionException.Code.INVALID_PROOF);
+        jdbc.update("DELETE FROM identity_google_token_use WHERE gate_hash=? AND expires_at<=?", gate, sql(current));
+        try {
+            jdbc.update("INSERT INTO identity_google_token_use (gate_hash,token_mac,expires_at) VALUES (?,?,?)",
+                    gate, crypto.googleTokenHash(idToken), sql(tokenExpiresAt));
+        } catch (org.springframework.dao.DuplicateKeyException used) {
+            throw failure(SessionException.Code.PROOF_ALREADY_USED);
+        }
+    }
+
     public AuthenticatedSession authenticate(char[] token, String client) {
         return safe(() -> {
             validateClient(client);
@@ -218,7 +342,7 @@ public final class PersistentSessionService {
     public boolean isAccountPhone(UUID accountId, String normalizedPhone) {
         var macs = jdbc.query("SELECT phone_lookup_mac FROM identity_account WHERE gate_hash=? AND id=?",
                 (rs, n) -> rs.getString(1), gate, accountId.toString());
-        return !macs.isEmpty() && java.security.MessageDigest.isEqual(macs.getFirst().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+        return !macs.isEmpty() && macs.getFirst() != null && java.security.MessageDigest.isEqual(macs.getFirst().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
                 crypto.phoneHash(normalizedPhone).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     }
     public boolean reusesIdentityKey(byte[] key) { return crypto.matchesKey(key); }
@@ -377,9 +501,10 @@ public final class PersistentSessionService {
                         rs.getObject("idle_expires_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         rs.getLong("idle_timeout_micros"), rs.getObject("ended_at", LocalDateTime.class),
                         rs.getString("account_status"), rs.getString("token_hash"), rs.getString("end_reason"),
-                        rs.getString("revocation_key_hash"), UUID.fromString(rs.getString("source_challenge_id")),
-                        UUID.fromString(rs.getString("source_proof_id")));
+                        rs.getString("revocation_key_hash"), uuidOrNull(rs.getString("source_challenge_id")),
+                        uuidOrNull(rs.getString("source_proof_id")));
     }
+    private static UUID uuidOrNull(String value) { return value == null ? null : UUID.fromString(value); }
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
     private static LocalDateTime sql(Instant instant) { return LocalDateTime.ofInstant(instant, ZoneOffset.UTC); }
     private static void validateClient(String client) {

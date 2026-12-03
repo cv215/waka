@@ -23,6 +23,8 @@ import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.application.LoginService;
+import com.waka.identity.application.GoogleSignInService;
+import com.waka.identity.google.GoogleIdTokenVerifier;
 import com.waka.identity.files.DriverDocumentService;
 import com.waka.identity.files.PrivateFileStore;
 import com.waka.identity.files.VehiclePhotoService;
@@ -170,6 +172,14 @@ public class LocalAppAssembly {
     }
     @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) { return new LoginService(otp, sessions); }
     @Bean MeService meService(PersistentSessionService sessions) { return new MeService(sessions); }
+    /**
+     * Sign-in with Google (founder, 3 December 2026). WAKA_GOOGLE_OAUTH_CLIENT_IDS lists Ouimoon's OAuth client ids (web
+     * and Android, comma-separated, not secret); without it Google sign-in answers 503 and phone sign-in works as before.
+     */
+    @Bean GoogleSignInService googleSignIn(PersistentSessionService sessions, PersistentOtpService otp) {
+        var ids = GoogleIdTokenVerifier.clientIds(System.getenv("WAKA_GOOGLE_OAUTH_CLIENT_IDS"));
+        return new GoogleSignInService(ids.isEmpty() ? null : new GoogleIdTokenVerifier(ids), sessions, otp);
+    }
     @Bean PersistentAdminService adminService(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx, Clock clock) {
         var admin = new PersistentAdminService(sessions, jdbc, tx, new AdminCrypto(key("admin:enc"), key("admin:mac"), "local-1", random),
                 new AdminPolicy(Duration.ofMinutes(15), Duration.ofHours(1), 5, Duration.ofMinutes(2), Duration.ofMinutes(5)), clock);

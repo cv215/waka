@@ -7,6 +7,7 @@ import '../../drivers/presentation/driver_hub_page.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
+import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
@@ -312,6 +313,8 @@ class _AccountTabState extends State<AccountTab> {
             () => _open(context, DriverHubPage(login: login))),
         if (gateway is ReferralGateway)
           _row(Icons.card_giftcard_outlined, 'Parrainage', () => _open(context, ReferralPage(login: login))),
+        if (gateway is GoogleSignInGateway)
+          _row(Icons.key_outlined, 'Moyens de connexion', () => _open(context, SignInMethodsPage(login: login))),
         _row(Icons.palette_outlined, 'Apparence', () => _appearance(context)),
         if (gateway is PrivacyGateway)
           _row(Icons.privacy_tip_outlined, 'Mes données', () => _open(context, MyDataPage(login: login))),

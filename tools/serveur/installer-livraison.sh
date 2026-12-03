@@ -20,6 +20,34 @@ for part in web admin; do
   fi
 done
 rm -rf "$SRC"
+# Front end (Caddy): the site's security headers follow the template shipped with the delivery, for the domain already
+# served. The previous file is kept; a template Caddy rejects, or a failed reload, leaves the site as it was.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if [[ -f "$HERE/Caddyfile.modele" && -f /etc/caddy/Caddyfile ]]; then
+  DOMAIN="$(sed -n 's/^admin\.\([a-z0-9.-]*\) {$/\1/p' /etc/caddy/Caddyfile | head -1)"
+  if [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$ ]]; then
+    new="$(mktemp /etc/caddy/.Caddyfile.XXXXXX)"
+    sed "s/__DOMAIN__/${DOMAIN}/g" "$HERE/Caddyfile.modele" > "$new"
+    chmod 0644 "$new"
+    if cmp -s "$new" /etc/caddy/Caddyfile; then
+      rm -f "$new"
+    elif caddy validate --config "$new" --adapter caddyfile >/dev/null 2>&1; then
+      cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.precedent
+      mv "$new" /etc/caddy/Caddyfile
+      if systemctl reload caddy; then
+        echo "En-tetes du site mis a jour (ancien fichier : /etc/caddy/Caddyfile.precedent)."
+      else
+        cp -p /etc/caddy/Caddyfile.precedent /etc/caddy/Caddyfile
+        echo "Attention : Caddy n'a pas recharge le nouveau fichier, l'ancien est remis." >&2
+      fi
+    else
+      rm -f "$new"
+      echo "Attention : nouveau Caddyfile refuse par Caddy, l'ancien est garde." >&2
+    fi
+  else
+    echo "Attention : domaine introuvable dans /etc/caddy/Caddyfile, en-tetes du site inchanges." >&2
+  fi
+fi
 # Only what the service writes after this restart: it may have been retrying on its own before.
 since="$(date '+%Y-%m-%d %H:%M:%S')"
 sleep 1

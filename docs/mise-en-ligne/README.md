@@ -189,3 +189,78 @@ Ne garde pas de copie des sauvegardes sur un PC partagé : elles contiennent des
 | Questionnaires de la console : sécurité des données, classification du contenu, public visé, fonctions financières (portefeuille, Mobile Money), localisation au premier plan seulement (mode chauffeur) | toi, avec mes réponses préparées | 0 |
 
 **iPhone** : la version web suffit pour le test et le lancement. L'App Store demande un compte Apple Developer (99 $ par an) et un Mac pour construire l'application : à décider plus tard.
+
+---
+
+## 10. Connexion avec Google (toi, une seule fois, gratuit)
+
+Ce que ça ajoute : un bouton « Continuer avec Google » sur l'écran de connexion de l'application (Android et web) et de l'administration. Le numéro reste possible.
+
+- Un compte créé avec Google ajoute son numéro par code SMS (**Compte > Moyens de connexion**) avant tout retrait Mobile Money.
+- Un compte existant (numéro) peut y associer son compte Google.
+- L'administration demande toujours le code de l'application d'authentification après Google.
+- Ouimoon ne garde que l'identifiant Google du compte : ni e-mail, ni nom, ni photo.
+
+Google ne facture pas la connexion avec Google. Sans les réglages ci-dessous, le bouton n'apparaît pas et tout marche comme avant.
+
+### A. Le projet Google Cloud
+
+1. Ouvre https://console.cloud.google.com avec le compte Google qui a créé les clés de carte.
+2. En haut à gauche, choisis le **même projet** que pour les clés Google Maps.
+
+### B. Le nom affiché aux utilisateurs
+
+1. Ouvre https://console.cloud.google.com/auth/overview. Si Google dit que la plateforme n'est pas encore configurée, clique sur **Commencer**.
+2. Nom de l'application : `Ouimoon`. Adresse e-mail d'assistance : la tienne. Audience : **Externe**. Coordonnées : ta même adresse. Accepte le règlement, puis **Créer**.
+3. Ouvre https://console.cloud.google.com/auth/branding :
+   - **Pas de logo pour l'instant** : un logo n'est affiché qu'après une vérification par Google.
+   - Page d'accueil : `https://ouimoon.com`. Domaines autorisés : `ouimoon.com`.
+   - Règles de confidentialité : laisse vide si Google l'accepte. S'il l'exige, dis-le-moi : la page de confidentialité est de toute façon à écrire pour le Play Store (étape 9).
+   - **Enregistrer**.
+
+### C. Ouvrir la connexion à tous
+
+1. Ouvre https://console.cloud.google.com/auth/audience.
+2. État de publication : **En test**. Clique sur **Publier l'application**, puis confirme. L'état devient **En production**.
+
+En test, seuls 100 comptes listés à la main pourraient se connecter. Ouimoon ne demande que l'identité de base (openid, e-mail, profil) : Google n'exige alors aucune vérification. Sur https://console.cloud.google.com/auth/scopes, **n'ajoute rien**.
+
+### D. Le client « Application Web » (site et administration)
+
+1. Ouvre https://console.cloud.google.com/auth/clients, puis **Créer un client**.
+2. Type d'application : **Application Web**. Nom : `Ouimoon web`.
+3. **Origines JavaScript autorisées** : **Ajouter un URI**, `https://ouimoon.com`, puis encore **Ajouter un URI**, `https://admin.ouimoon.com`. Sans barre `/` à la fin.
+4. **URI de redirection autorisés** : rien.
+5. **Créer**. Google affiche l'**ID client** (il finit par `.apps.googleusercontent.com`) et un **code secret**. Garde seulement l'ID client. Le code secret ne sert pas à Ouimoon : ne le colle nulle part.
+
+Google prévient que les origines peuvent mettre de 5 minutes à quelques heures à fonctionner.
+
+### E. Le client « Android » (l'application installée)
+
+1. Même page, **Créer un client**. Type : **Android**. Nom : `Ouimoon Android`.
+2. Nom du package : `com.ouimoon.app`.
+3. Empreinte SHA-1 : celle de la clé de signature de l'application, la même que pour la clé « carte » (commande `keytool` de l'étape 4).
+4. **Créer**. Rien à copier : Google reconnaît l'application par son nom et son empreinte.
+
+Plus tard, sur le Play Store : Google re-signe l'application avec sa propre clé. Il faudra alors un second client Android avec l'empreinte SHA-1 affichée dans la Play Console (Intégrité de l'application).
+
+### F. Sur ton PC
+
+Dans PowerShell, dans le dossier `WAKA-cv215` :
+
+1. Enregistrer l'ID client (il s'affiche pendant la saisie : ce n'est pas un secret) :
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\save-google-oauth-client-id.ps1
+   ```
+2. L'envoyer au serveur, avec les autres clés déjà enregistrées. Le serveur redémarre :
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\envoyer-cles-serveur.ps1 -Server ubuntu@<IP du serveur>
+   ```
+   Attendu : `WAKA_GOOGLE_OAUTH_CLIENT_IDS : recu`, puis « Ouimoon est demarre. »
+3. Reconstruire et déposer (étape 4). `build-release.ps1` met l'ID client dans l'application et l'administration, et `deployer.ps1` met aussi à jour les en-têtes de sécurité du site pour le bouton Google.
+
+### G. Vérifier
+
+- Sur https://ouimoon.com : le bouton « Continuer avec Google » est sous « Continuer ».
+- Sur Android : installer le nouvel APK, puis toucher **Continuer avec Google**. Le téléphone doit avoir un compte Google.
+- Sur https://admin.ouimoon.com : « Se connecter avec Google », puis le code de l'application d'authentification.

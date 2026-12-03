@@ -68,6 +68,13 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 
 3 décembre 2026, choix de l'identité mobile. La signature est le mot `ouimoon` dont les deux `o` de `moon` forment la boucle à l'infini (« ouim∞n »), sur l'écran de connexion comme à l'intro. Le croissant d'abord proposé est abandonné à la demande du fondateur. Au lancement, les deux `o` de `moon` forment une boucle à l'infini. Un zoom centre cette boucle, qui sert aussi d'icône de l'application.
 
+3 décembre 2026, décisions du fondateur sur la **connexion avec Google** (« que tous aussi puissions se connecter par gmail ») :
+- **Pour tous** : clients, chauffeurs et agents. Le numéro de téléphone reste possible.
+- **Relier les deux** : un compte ouvert par numéro peut y associer son compte Google (Compte > Moyens de connexion).
+- **Ajouter son numéro par SMS** : un compte ouvert par Google ajoute son numéro par code SMS avant tout retrait Mobile Money.
+- Choix prudents de l'équipe : Ouimoon ne garde que l'identifiant Google du compte, ni e-mail, ni nom, ni photo ; un compte Google ou un numéro n'ouvre qu'un seul compte ; l'administration demande toujours le code de l'application d'authentification après Google. Contrat : K40 dans `specifications/ouimoon_contrats_api.md`.
+- Réglages Google Cloud gratuits, faits par le fondateur : étape 10 de `mise-en-ligne/README.md`.
+
 2 décembre 2026, décisions du fondateur pour le vrai test : serveur **OVH VPS-1** (environ 5,40 € par mois, sans engagement), **nom de domaine propre** (environ 10 à 15 € par an), **SasPay** pour l'argent réel, application Android **envoyée directement** aux testeurs (pas de Play Store pour le test), iPhone par la version web. Le fondateur paie ces services lui-même. Le serveur a désormais un mode production (profil `prod`) qui refuse tout substitut d'essai.
 
 23 novembre 2026, décision du fondateur : **SasPay** devient le prestataire de paiement. MoneyFusion, CamPay, Fapshi et Notch Pay restent branchés en réserve.

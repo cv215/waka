@@ -25,6 +25,9 @@ public final class SessionCrypto {
     }
     String gateHash() { return mac("session-gate-v1", ""); }
     String phoneHash(String normalizedPhone) { return mac("identity-phone-lookup-v1", normalizedPhone); }
+    /** Google's stable account number ("sub"), never the e-mail address. */
+    String googleHash(String googleSubject) { return mac("identity-google-lookup-v1", googleSubject); }
+    String googleTokenHash(String idToken) { return mac("identity-google-token-use-v1", idToken); }
     String contextHash(String client) { return mac("session-context-v1", client); }
     String recoveryRequestHash(String client, java.util.UUID key) {
         return mac("session-recovery-request-v1", client, key.toString());

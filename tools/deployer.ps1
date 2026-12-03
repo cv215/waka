@@ -24,7 +24,8 @@ Write-Host ('Livraison : ' + $Delivery)
 if ($LASTEXITCODE -ne 0) { throw 'Connexion SSH au serveur impossible.' }
 & scp -r -q (Join-Path $Delivery 'waka-backend.jar') (Join-Path $Delivery 'web') (Join-Path $Delivery 'admin') ($Server + ':/tmp/waka-livraison/')
 if ($LASTEXITCODE -ne 0) { throw 'Envoi de la livraison impossible.' }
-& scp -q (Join-Path $serveur 'installer-livraison.sh') ($Server + ':/tmp/waka-scripts/')
+# Le modele Caddy suit la livraison : les en-tetes de securite du site (CSP) restent a jour.
+& scp -q (Join-Path $serveur 'installer-livraison.sh') (Join-Path $serveur 'Caddyfile.modele') ($Server + ':/tmp/waka-scripts/')
 if ($LASTEXITCODE -ne 0) { throw 'Envoi du script impossible.' }
 & ssh -t $Server 'sudo bash /tmp/waka-scripts/installer-livraison.sh'
 if ($LASTEXITCODE -ne 0) { throw 'WAKA n a pas demarre sur le serveur : voir les lignes ci-dessus.' }

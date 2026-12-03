@@ -5,7 +5,8 @@ param(
 )
 # Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
 if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
-# Envoie au serveur les cles deja enregistrees sur ce poste (Cooms, Google serveur, SasPay reel si presente), sans les
+# Envoie au serveur les cles deja enregistrees sur ce poste (Cooms, Google serveur, SasPay reel si presente, identifiant
+# de connexion avec Google), sans les
 # retaper : lues depuis la protection Windows, transmises par la connexion SSH chiffree sur l'entree standard, jamais
 # affichees, jamais en argument d'une commande, jamais dans Git ni dans une conversation.
 # Une cle SasPay de bac a sable (sk_test_) n'est jamais envoyee au serveur de production.
@@ -19,6 +20,8 @@ $checks = [ordered]@{
     'WAKA_SASPAY_KEY'            = '^sk_live_[!-~]{8,300}$'
     'WAKA_SASPAY_WEBHOOK_SECRET' = '^[!-~]{8,300}$'
     'WAKA_SASPAY_EMAIL'          = '^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$'
+    # Connexion avec Google : identifiant(s) client OAuth de Ouimoon, separes par des virgules (pas un secret).
+    'WAKA_GOOGLE_OAUTH_CLIENT_IDS' = '^[0-9]{6,20}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com(,[0-9]{6,20}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com){0,4}$'
 }
 $lines = New-Object System.Collections.Generic.List[string]
 foreach ($name in $checks.Keys) {

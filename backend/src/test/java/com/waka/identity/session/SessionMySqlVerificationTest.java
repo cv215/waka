@@ -72,6 +72,7 @@ class SessionMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM identity_session WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_account WHERE gate_hash=?", gate);
+                jdbc.update("DELETE FROM identity_google_token_use WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_session_gate WHERE gate_hash=?", gate);
             }
             if (jdbc != null && otpGate != null) {
@@ -219,6 +220,123 @@ class SessionMySqlVerificationTest {
                 assertFailure(SessionException.Code.INVALID_SESSION, () -> service.open(next, client, contact));
                 assertEquals(1, count("identity_session"));
             } finally { Arrays.fill(token, '\0'); }
+        }
+    }
+
+    // ---- Google (founder, 3 December 2026): Google's own checks are covered by GoogleIdTokenVerifierTest ----
+
+    @Test void googleSignInOpensOneAccountWithoutNumberAndEachTokenOnlyOnce() {
+        String google = "108234567890123456789";
+        Instant expires = clock.instant().plusSeconds(3600);
+        try (SessionGrant first = service.openGoogle(google, "jeton.google.premier", expires, client)) {
+            assertEquals(1, count("identity_account"));
+            assertNull(jdbc.queryForObject("SELECT phone_lookup_mac FROM identity_account WHERE gate_hash=?", String.class, gate));
+            assertEquals("GOOGLE", jdbc.queryForObject("SELECT source_kind FROM identity_session WHERE gate_hash=?", String.class, gate));
+            assertFailure(SessionException.Code.PROOF_ALREADY_USED, () -> service.openGoogle(google, "jeton.google.premier", expires, client));
+            try (SessionGrant second = instance(crypto).openGoogle(google, "jeton.google.second", expires, client)) {
+                assertEquals(first.accountId(), second.accountId());
+            }
+            char[] token = first.token();
+            try {
+                assertEquals(new PersistentSessionService.SignInMethods(false, true), service.signInMethods(token, client));
+                assertEquals(first.accountId(), service.authenticate(token, client).accountId());
+                assertFalse(service.isAccountPhone(first.accountId(), contact), "no number: no Mobile Money withdrawal");
+            } finally { Arrays.fill(token, '\0'); }
+        }
+        assertFailure(SessionException.Code.INVALID_PROOF, () -> service.openGoogle(google, "jeton.google.perime", clock.instant(), client));
+        assertFailure(SessionException.Code.INVALID_REQUEST, () -> service.openGoogle("paul.etoa@gmail.com", "jeton.google.autre", expires, client));
+        assertEquals(1, count("identity_account")); assertEquals(2, count("identity_session"));
+    }
+
+    @Test void phoneAccountLinksItsGoogleAccountThenBothOpenIt() {
+        String google = "108234567890123456780";
+        Instant expires = clock.instant().plusSeconds(3600);
+        UUID account;
+        try (SessionGrant phone = service.open(proof(contact), client, contact)) {
+            account = phone.accountId();
+            char[] token = phone.token();
+            try {
+                service.linkGoogle(token, client, google, "jeton.liaison", expires);
+                assertEquals(new PersistentSessionService.SignInMethods(true, true), service.signInMethods(token, client));
+                service.linkGoogle(token, client, google, "jeton.liaison.encore", expires);
+                assertFailure(SessionException.Code.ALREADY_LINKED,
+                        () -> service.linkGoogle(token, client, "108234567890123456781", "jeton.autre.compte", expires));
+            } finally { Arrays.fill(token, '\0'); }
+        }
+        try (SessionGrant byGoogle = service.openGoogle(google, "jeton.connexion", expires, client)) {
+            assertEquals(account, byGoogle.accountId());
+        }
+        clock.advance(61);
+        try (SessionGrant other = service.open(proof(otherContact), client, otherContact)) {
+            char[] token = other.token();
+            try {
+                assertFailure(SessionException.Code.GOOGLE_ALREADY_USED,
+                        () -> service.linkGoogle(token, client, google, "jeton.deuxieme.compte", expires));
+            } finally { Arrays.fill(token, '\0'); }
+        }
+        assertEquals(2, count("identity_account"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND google_lookup_mac IS NOT NULL",
+                Integer.class, gate));
+    }
+
+    @Test void googleAccountAddsItsNumberBySmsOnceThenTheNumberOpensTheSameAccount() {
+        String google = "108234567890123456782";
+        Instant expires = clock.instant().plusSeconds(3600);
+        UUID account;
+        try (SessionGrant byGoogle = service.openGoogle(google, "jeton.numero", expires, client)) {
+            account = byGoogle.accountId();
+            char[] token = byGoogle.token();
+            try {
+                var proof = proof(contact);
+                assertFailure(SessionException.Code.INVALID_PROOF, () -> service.linkPhone(token, client, proof, otherContact));
+                service.linkPhone(token, client, proof, contact);
+                assertEquals(new PersistentSessionService.SignInMethods(true, true), service.signInMethods(token, client));
+                assertTrue(service.isAccountPhone(account, contact), "the number proved by SMS can receive withdrawals");
+                assertFailure(SessionException.Code.PROOF_ALREADY_USED, () -> service.linkPhone(token, client, proof, contact));
+                assertFailure(SessionException.Code.PROOF_ALREADY_USED, () -> service.open(proof, client, contact));
+            } finally { Arrays.fill(token, '\0'); }
+        }
+        clock.advance(61);
+        try (SessionGrant byPhone = service.open(proof(contact), client, contact)) {
+            assertEquals(account, byPhone.accountId());
+        }
+        assertEquals(1, count("identity_account"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_session WHERE gate_hash=? AND source_kind='PHONE' AND source_challenge_id IS NULL",
+                Integer.class, gate));
+    }
+
+    @Test void numberOfAnotherAccountCannotBeAddedAndANumberIsNeverReplaced() {
+        try (SessionGrant phone = service.open(proof(contact), client, contact)) { assertNotNull(phone.accountId()); }
+        clock.advance(61);
+        Instant expires = clock.instant().plusSeconds(3600);
+        try (SessionGrant byGoogle = service.openGoogle("108234567890123456783", "jeton.conflit", expires, client)) {
+            char[] token = byGoogle.token();
+            try {
+                var taken = proof(contact);
+                assertFailure(SessionException.Code.PHONE_ALREADY_USED, () -> service.linkPhone(token, client, taken, contact));
+                service.linkPhone(token, client, proof(otherContact), otherContact);
+            } finally { Arrays.fill(token, '\0'); }
+        }
+        clock.advance(61);
+        try (SessionGrant phone = service.open(proof(contact), client, contact)) {
+            char[] token = phone.token();
+            try {
+                String free = "+2376" + "0".repeat(7) + "2";
+                var proof = proof(free);
+                assertFailure(SessionException.Code.ALREADY_LINKED, () -> service.linkPhone(token, client, proof, free));
+            } finally { Arrays.fill(token, '\0'); }
+        }
+        assertEquals(2, count("identity_account"));
+    }
+
+    @Test void databaseRefusesAnAccountWithoutAnyWayInAndAGoogleSessionWithACode() {
+        try (SessionGrant grant = service.openGoogle("108234567890123456784", "jeton.contraintes", clock.instant().plusSeconds(3600), client)) {
+            assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.update(
+                    "INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,NULL,'ACTIVE',NOW(6),NULL,NULL)",
+                    UUID.randomUUID().toString(), gate));
+            assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.update(
+                    "UPDATE identity_session SET source_kind='PHONE' WHERE gate_hash=?", gate));
+            assertEquals(1, count("identity_account"));
         }
     }
 

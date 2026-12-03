@@ -7,7 +7,7 @@ umask 077
 ENV="${1:-/etc/waka/waka.env}"
 [[ $EUID -eq 0 ]] || { echo "A lancer avec sudo." >&2; exit 1; }
 [[ -f "$ENV" ]] || { echo "Fichier des secrets absent : lancer d'abord installer-serveur.sh." >&2; exit 1; }
-ALLOWED='^(WAKA_COOMS_KEY|WAKA_COOMS_URL|WAKA_GOOGLE_SERVER_KEY|WAKA_SASPAY_KEY|WAKA_SASPAY_WEBHOOK_SECRET|WAKA_SASPAY_EMAIL)$'
+ALLOWED='^(WAKA_COOMS_KEY|WAKA_COOMS_URL|WAKA_GOOGLE_SERVER_KEY|WAKA_SASPAY_KEY|WAKA_SASPAY_WEBHOOK_SECRET|WAKA_SASPAY_EMAIL|WAKA_GOOGLE_OAUTH_CLIENT_IDS)$'
 count=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%$'\r'}"

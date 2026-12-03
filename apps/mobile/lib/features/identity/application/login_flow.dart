@@ -147,6 +147,22 @@ class LoginFlow extends ChangeNotifier {
     _confirmedNow = true;
   });
 
+  /// Google sign-in (founder, 3 December 2026): the ID token from Google's own sign-in opens the account linked to this
+  /// Google account, or a new one. Each token opens one session only; after a lost answer, a new Google sign-in follows.
+  Future<void> signInWithGoogle(String idToken) => _run(() async {
+    final google = gateway is GoogleSignInGateway ? gateway as GoogleSignInGateway : null;
+    if (google == null || session != null || !isGoogleIdToken(idToken)) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    final granted = await google.googleSession(idToken, _snapshot!.client);
+    _snapshot = LoginSnapshot(_snapshot!.client, session: granted);
+    sessionSaved = false;
+    _forgetConfirmation();
+    await store.write(_snapshot!);
+    sessionSaved = true;
+    _confirmedNow = true;
+  });
+
   Future<void> retrySessionStorage() => _run(() async {
     if (session == null || logoutPending || cleanupPending) {
       throw const LoginProblem(LoginFailure.invalid);

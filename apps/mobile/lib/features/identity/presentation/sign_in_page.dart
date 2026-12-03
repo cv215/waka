@@ -78,6 +78,7 @@ class _SignInPageState extends State<SignInPage> {
       'La réponse n’a pas pu être vérifiée. Réessaie la même demande.',
     LoginFailure.storage =>
       'Le stockage protégé est indisponible. Réessaie avant de poursuivre.',
+    LoginFailure.alreadyLinked => 'Ce compte a déjà son propre moyen de connexion de ce type.',
     null => null,
   };
 

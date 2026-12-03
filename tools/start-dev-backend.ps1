@@ -49,7 +49,7 @@ $wakaStoreUrl = ([Uri]::new($wakaTruststore)).AbsoluteUri
 $wakaDatabase = if ($Profile -eq 'test') { 'waka_test' } else { 'waka_local' }
 $wakaAccount = if ($Profile -eq 'test') { 'waka_test_runner' } else { 'waka_dev' }
 $wakaJdbcUrl = 'jdbc:mysql://127.0.0.1:3306/' + $wakaDatabase + '?sslMode=VERIFY_CA&allowPublicKeyRetrieval=false&connectTimeout=5000&socketTimeout=5000&trustCertificateKeyStoreUrl=' + [Uri]::EscapeDataString($wakaStoreUrl) + '&trustCertificateKeyStorePassword=changeit&trustCertificateKeyStoreType=PKCS12'
-$wakaFapshiNames = @('WAKA_FAPSHI_COLLECT_USER', 'WAKA_FAPSHI_COLLECT_KEY', 'WAKA_FAPSHI_PAYOUT_USER', 'WAKA_FAPSHI_PAYOUT_KEY', 'WAKA_FAPSHI_WEBHOOK_SECRET', 'WAKA_GOOGLE_SERVER_KEY', 'WAKA_SMSPRO_KEY', 'WAKA_SMSPRO_SENDER', 'WAKA_COOMS_KEY', 'WAKA_COOMS_URL', 'WAKA_CAMPAY_TOKEN', 'WAKA_CAMPAY_WEBHOOK_KEY', 'WAKA_MONEYFUSION_PAY_URL', 'WAKA_MONEYFUSION_PRIVATE_KEY', 'WAKA_SASPAY_KEY', 'WAKA_SASPAY_WEBHOOK_SECRET', 'WAKA_SASPAY_EMAIL')
+$wakaFapshiNames = @('WAKA_FAPSHI_COLLECT_USER', 'WAKA_FAPSHI_COLLECT_KEY', 'WAKA_FAPSHI_PAYOUT_USER', 'WAKA_FAPSHI_PAYOUT_KEY', 'WAKA_FAPSHI_WEBHOOK_SECRET', 'WAKA_GOOGLE_SERVER_KEY', 'WAKA_SMSPRO_KEY', 'WAKA_SMSPRO_SENDER', 'WAKA_COOMS_KEY', 'WAKA_COOMS_URL', 'WAKA_CAMPAY_TOKEN', 'WAKA_CAMPAY_WEBHOOK_KEY', 'WAKA_MONEYFUSION_PAY_URL', 'WAKA_MONEYFUSION_PRIVATE_KEY', 'WAKA_SASPAY_KEY', 'WAKA_SASPAY_WEBHOOK_SECRET', 'WAKA_SASPAY_EMAIL', 'WAKA_GOOGLE_OAUTH_CLIENT_IDS')
 $wakaEnvironmentNames = @('WAKA_DB_URL', 'WAKA_DB_USER', 'WAKA_DB_PASSWORD', 'WAKA_LOCAL_APP', 'WAKA_LOCAL_MASTER_KEY', 'WAKA_LOCAL_DIR',
     'WAKA_LOCAL_FOUNDER_ACCOUNT') + $wakaFapshiNames
 if ($LocalApp -and $Profile -ne 'dev') { throw 'L application complete locale ne demarre qu avec le profil dev.' }

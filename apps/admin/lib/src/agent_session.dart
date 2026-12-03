@@ -31,6 +31,8 @@ String messageFor(Object error) {
     'IDEMPOTENCY_KEY_REUSED' => 'Cette décision ne correspond plus à la précédente tentative. Relis le dossier.',
     'RESOURCE_NOT_FOUND' => 'Élément introuvable dans ton périmètre (dossier, fichier, compte actif ou habilitation).',
     'SERVICE_UNAVAILABLE' => 'Service momentanément indisponible.',
+    'GOOGLE_REFUSED' => 'Google n’a pas confirmé la connexion. Réessaie, ou utilise ton numéro.',
+    'GOOGLE_UNAVAILABLE' => 'Connexion avec Google indisponible pour le moment. Utilise ton numéro.',
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni t’attribuer ni te retirer une habilitation : un autre agent habilité doit le faire.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester au moins une personne pouvant gérer les habilitations.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
@@ -82,6 +84,22 @@ class AgentSession extends ChangeNotifier {
     if (!RegExp(r'^[0-9]{6}$').hasMatch(code) || _challenge == null) throw const ApiProblem(400, null);
     final key = _verifyKeys.putIfAbsent('${_challenge!.id}:$code', randomKey);
     _client = await api.verifyCode(_challenge!.id, _phone!, code, clientRef, key);
+    step = AgentStep.secondFactor;
+  });
+
+  /// Google instead of the SMS code; the authenticator code is still required to open the administration.
+  Future<void> signInWithGoogle(String idToken) => _run(() async {
+    if (step != AgentStep.phone || !RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(idToken) ||
+        idToken.length > 4096) {
+      throw const ApiProblem(400, null);
+    }
+    try {
+      _client = await api.googleSession(idToken, clientRef);
+    } on ApiProblem catch (problem) {
+      if (problem.status == 401) throw const ApiProblem(401, 'GOOGLE_REFUSED');
+      if (problem.status == 503) throw const ApiProblem(503, 'GOOGLE_UNAVAILABLE');
+      rethrow;
+    }
     step = AgentStep.secondFactor;
   });
 

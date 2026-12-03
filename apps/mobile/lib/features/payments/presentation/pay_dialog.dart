@@ -17,7 +17,8 @@ String paymentMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notPayable => 'Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.',
   PhotoFailure.insufficientCredit => 'Le solde de cette poche ne suffit pas.',
   PhotoFailure.creditLimit => 'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.',
-  PhotoFailure.phoneNotAccount => 'Un retrait part seulement vers le numéro de ton compte Ouimoon.',
+  PhotoFailure.phoneNotAccount =>
+    'Un retrait part seulement vers le numéro de ton compte Ouimoon. Connecté avec Google ? Ajoute d’abord ton numéro dans Compte > Moyens de connexion.',
   PhotoFailure.driverNotAllowed => 'Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.',
   PhotoFailure.invalid => 'Vérifie le montant et le numéro (9 chiffres commençant par 6).',
   PhotoFailure.unavailable => 'Le paiement est momentanément indisponible. Réessaie plus tard.',

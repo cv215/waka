@@ -14,6 +14,8 @@ enum LoginFailure {
   uncertain,
   invalidResponse,
   storage,
+  /// Linking (Google sign-in): this account already has its own Google account, or its own number.
+  alreadyLinked,
 }
 
 class LoginProblem implements Exception {
@@ -80,6 +82,25 @@ DateTime utcDate(Object? value) {
     throw const LoginProblem(LoginFailure.invalidResponse);
   }
 }
+
+/// How an account can be opened (founder, 3 December 2026): its number, its Google account, or both linked.
+/// [googleAvailable] is false while Google sign-in is not configured on the server.
+class SignInMethods {
+  const SignInMethods(this.phone, this.google, this.googleAvailable);
+  final bool phone, google, googleAvailable;
+  factory SignInMethods.parse(Object? value) {
+    final map = exactObject(value, {'phone', 'google', 'googleAvailable'});
+    final phone = map['phone'], google = map['google'], available = map['googleAvailable'];
+    if (phone is! bool || google is! bool || available is! bool || (!phone && !google)) {
+      throw const LoginProblem(LoginFailure.invalidResponse);
+    }
+    return SignInMethods(phone, google, available);
+  }
+}
+
+/// A Google ID token as Google gives it: three base64url parts. Its content is checked by the server only.
+bool isGoogleIdToken(Object? value) =>
+    value is String && value.length <= 4096 && RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(value);
 
 class LoginChallenge {
   const LoginChallenge(

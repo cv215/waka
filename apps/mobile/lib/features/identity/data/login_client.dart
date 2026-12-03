@@ -22,6 +22,18 @@ abstract interface class LoginGateway {
   void dispose();
 }
 
+/// Google sign-in, and the two ways into one account (founder, 3 December 2026). The ID token comes from Google's own
+/// sign-in on this device; the server checks it and keeps only Google's account number.
+abstract interface class GoogleSignInGateway {
+  Future<LoginSession> googleSession(String idToken, String client);
+  Future<SignInMethods> signInMethods(LoginSession session, String client);
+  /// 409 [LoginFailure.conflict]: this Google account opens another Ouimoon account. 422: this one already has one.
+  Future<void> linkGoogle(LoginSession session, String client, String idToken);
+  /// The code was requested with [LoginGateway.request]; 409: the number opens another account; 422: this account has another.
+  Future<void> linkPhone(LoginSession session, String client, LoginAttempt attempt, String code);
+  void dispose();
+}
+
 abstract interface class ProfileGateway {
   Future<ProfileSnapshot> profile(LoginSession session, String client);
   Future<ProfileSnapshot> updateProfile(LoginSession session, String client, ProfileCommand command);
@@ -147,7 +159,7 @@ abstract interface class DriverDocumentGateway {
 }
 
 class LoginClient
-    implements LoginGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
+    implements LoginGateway, GoogleSignInGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway {
   LoginClient(this.configuration);
 
@@ -782,6 +794,36 @@ class LoginClient
   }
 
   @override
+  Future<LoginSession> googleSession(String idToken, String client) async {
+    if (!isGoogleIdToken(idToken)) throw const LoginProblem(LoginFailure.invalid);
+    return LoginSession.parse(await _send('/api/v1/auth/google-sessions', null, 200, {'idToken': idToken, 'clientInstanceRef': client}));
+  }
+
+  @override
+  Future<SignInMethods> signInMethods(LoginSession session, String client) async => SignInMethods.parse(
+    await _send('/api/v1/me/sign-in-methods', null, 200, null, _bearer(session, client), 'GET'),
+  );
+
+  @override
+  Future<void> linkGoogle(LoginSession session, String client, String idToken) async {
+    if (!isGoogleIdToken(idToken)) throw const LoginProblem(LoginFailure.invalid);
+    await _send('/api/v1/me/google-links', null, 204, {'idToken': idToken}, _bearer(session, client));
+  }
+
+  @override
+  Future<void> linkPhone(LoginSession session, String client, LoginAttempt attempt, String code) async {
+    final challenge = attempt.challenge;
+    if (challenge == null) throw const LoginProblem(LoginFailure.invalid);
+    await _send('/api/v1/me/phone-links', attempt.verificationKey(code), 204,
+        {'challengeId': challenge.id, 'phoneNumber': attempt.phone, 'code': code}, _bearer(session, client));
+  }
+
+  static Map<String, String> _bearer(LoginSession session, String client) => {
+    'Authorization': 'Bearer ${session.token}',
+    'X-Waka-Client-Instance': client,
+  };
+
+  @override
   Future<LoginAccount> me(LoginSession session, String client) async =>
       LoginAccount.parse(
         await _send('/api/v1/me', null, 200, null, {
@@ -827,6 +869,7 @@ class LoginClient
             400 || 413 || 415 => LoginFailure.invalid,
             401 || 403 => LoginFailure.denied,
             409 => LoginFailure.conflict,
+            422 => LoginFailure.alreadyLinked,
             429 => LoginFailure.limited,
             >= 500 => LoginFailure.unavailable,
             _ => LoginFailure.invalidResponse,

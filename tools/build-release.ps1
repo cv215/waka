@@ -59,6 +59,16 @@ try {
     else { Write-Host 'Attention : aucune cle Google de carte enregistree (tools\save-google-maps-keys.ps1) ; la carte sera vide.' }
 
     $defines = "--dart-define=WAKA_ENV=prod --dart-define=WAKA_API_BASE_URL=$api"
+    # Connexion avec Google (pas un secret) : l'identifiant du client OAuth "Application Web", enregistre par
+    # tools\save-google-oauth-client-id.ps1. Sans lui, le bouton Google n'apparait pas et le numero suffit.
+    $googleDefine = ''
+    $googleFile = Join-Path $secrets 'WAKA_GOOGLE_OAUTH_CLIENT_IDS.dpapi'
+    if (Test-Path -LiteralPath $googleFile) {
+        $googleId = ((Read-WakaDpapi $googleFile) -split ',')[0].Trim()
+        if ($googleId -cmatch '^[0-9]{6,20}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com$') { $googleDefine = " --dart-define=WAKA_GOOGLE_WEB_CLIENT_ID=$googleId" }
+        else { Write-Host 'Attention : identifiant Google enregistre illisible ; relancer tools\save-google-oauth-client-id.ps1.' }
+    } else { Write-Host 'Information : connexion avec Google non configuree (tools\save-google-oauth-client-id.ps1) ; le numero suffit.' }
+    $defines += $googleDefine
     Push-Location (Join-Path $repo 'apps\mobile')
     try {
         Write-Host 'Application Android (signee)...'
@@ -85,7 +95,7 @@ try {
     Push-Location (Join-Path $repo 'apps\admin')
     try {
         Write-Host 'Administration web...'
-        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release --dart-define=WAKA_API_BASE_URL=$api 2>&1"
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release --dart-define=WAKA_API_BASE_URL=$api$googleDefine 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de l administration en echec.' }
         Copy-Item 'build\web' (Join-Path $output 'admin') -Recurse
     } finally { Pop-Location }

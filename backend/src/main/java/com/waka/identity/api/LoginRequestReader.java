@@ -25,14 +25,23 @@ final class LoginRequestReader {
     private LoginRequestReader() { }
 
     static Map<String, String> body(HttpServletRequest request, Set<String> expected) throws IOException {
+        return body(request, expected, MAX_BODY, 128);
+    }
+
+    /** A Google ID token is much longer than the other fields: its own bounds, the same strict reading. */
+    static Map<String, String> googleBody(HttpServletRequest request, Set<String> expected) throws IOException {
+        return body(request, expected, 8192, 4096);
+    }
+
+    private static Map<String, String> body(HttpServletRequest request, Set<String> expected, int maxBody, int maxValue) throws IOException {
         requireNoQuery(request);
         String encoding = request.getHeader("Content-Encoding");
         if (encoding != null && !"identity".equalsIgnoreCase(encoding)) throw invalid();
         String charset = request.getCharacterEncoding();
         if (charset != null && !"UTF-8".equalsIgnoreCase(charset)) throw invalid();
-        byte[] bytes = request.getInputStream().readNBytes(MAX_BODY + 1);
+        byte[] bytes = request.getInputStream().readNBytes(maxBody + 1);
         try {
-            if (bytes.length > MAX_BODY) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+            if (bytes.length > maxBody) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
             Map<String, String> fields = new HashMap<>();
             var decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT);
@@ -45,7 +54,7 @@ final class LoginRequestReader {
                     if (!expected.contains(name) || fields.containsKey(name)
                             || parser.nextToken() != JsonToken.VALUE_STRING) throw invalid();
                     String value = parser.getString();
-                    if (value.length() > 128) throw invalid();
+                    if (value.length() > maxValue) throw invalid();
                     fields.put(name, value);
                 }
                 if (!fields.keySet().equals(expected) || parser.nextToken() != null) throw invalid();

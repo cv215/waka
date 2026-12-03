@@ -776,3 +776,16 @@ Les routes sont réservées à la fonction FINANCE, en session d'administration.
 | `GET /api/v1/admin/finance/cases` | Paiements dont le montant ne correspond pas, et paiements ou retraits sans statut final depuis une heure. |
 | `POST /api/v1/admin/payments/{id}/resolutions` | Corps `{outcome: received\|not_received, receivedXaf, reasonCode}`. Après vérification dans le tableau de bord du prestataire, le montant réellement reçu (au plus le montant demandé) va au crédit du payeur. Une seule fois, inscrit au journal ; jamais sur son propre argent. |
 | `POST /api/v1/admin/withdrawals/{id}/resolutions` | Corps `{outcome: sent\|not_sent, reasonCode}`. « Envoyé » clôt le retrait ; « pas envoyé » rend tout, frais compris. |
+
+### K40 - Connexion avec Google et moyens de connexion (A01, A04)
+
+3 décembre 2026, demande du fondateur : chacun peut se connecter avec son compte Google. Le serveur vérifie lui-même le jeton d'identité Google (signature RS256 avec les clés publiées par Google, émetteur `accounts.google.com`, audience égale à un identifiant client OAuth d'Ouimoon, jeton récent). Il ne garde que l'identifiant Google du compte (`sub`), haché : ni e-mail, ni nom, ni photo. Un jeton ne sert qu'une fois. Sans `WAKA_GOOGLE_OAUTH_CLIENT_IDS`, ces adresses répondent 503 et la connexion par numéro reste la seule.
+
+| Adresse | Contrat |
+|---|---|
+| `POST /api/v1/auth/google-sessions` | Corps `{idToken, clientInstanceRef}`, sans clé de reprise. Ouvre la même session qu'un code SMS (même réponse). Le premier passage crée le compte. 401 si Google ne confirme pas le jeton. |
+| `GET /api/v1/me/sign-in-methods` | `{phone, google, googleAvailable}` : les moyens de connexion du compte, et si la connexion Google est configurée. |
+| `POST /api/v1/me/google-links` | Corps `{idToken}`. Associe le compte Google au compte connecté : 204. 409 si ce compte Google ouvre déjà un autre compte ; 422 si ce compte a déjà un compte Google. |
+| `POST /api/v1/me/phone-links` | Corps `{challengeId, phoneNumber, code}` avec `Idempotency-Key`, après un code SMS demandé comme pour la connexion. Ajoute le numéro : 204. 409 si ce numéro ouvre déjà un autre compte ; 422 si ce compte a déjà un autre numéro. |
+
+Un compte a toujours au moins un moyen de connexion (contrainte de la base). Un compte ouvert par Google n'a pas de numéro : un retrait Mobile Money y est refusé (`PHONE_NOT_ACCOUNT`) jusqu'à l'ajout du numéro. L'administration garde son second facteur : après Google, le code de l'application d'authentification est toujours demandé.
