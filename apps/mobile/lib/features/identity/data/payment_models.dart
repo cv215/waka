@@ -15,7 +15,7 @@ const withdrawalPrice = {
   'earnings': {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)},
   'credit': {'cm.mtn': (perMille: 65, fixed: 105), 'cm.orange': (perMille: 80, fixed: 55)},
 };
-const topupMin = 500, topupMax = 200000, withdrawMin = 500, withdrawMax = 200000;
+const topupMin = 500, topupMax = 200000, withdrawMin = 2000, withdrawMax = 200000;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
 int withdrawalFee(String pocket, String method, int amount) {

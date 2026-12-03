@@ -72,7 +72,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   Future<List<SubscriptionPeriodView>> subscriptions(LoginSession s, String c) async => const [];
 }
 
-Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginFlow) page) async {
+Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginFlow) page, {int? earnings}) async {
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -81,6 +81,7 @@ Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginF
     final store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
     final gateway = PayFixture(session);
+    if (earnings != null) gateway.earnings = earnings;
     final login = LoginFlow(gateway, store);
     await login.initialize();
     return (login, gateway);
@@ -106,6 +107,8 @@ void main() {
     expect(() => PaymentView.parse({...ok, 'chargedXaf': -1}), throwsA(isA<PhotoProblem>()));
     expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': [
       {'at': iso(departure), 'pocket': 'savings', 'amountXaf': 5, 'kind': 'deposit'}]}), throwsA(isA<PhotoProblem>()));
+    expect(withdrawMin, 2000, reason: 'founder, 3 December 2026');
+    expect(withdrawalFee('earnings', 'cm.mtn', 2000), 150);
     expect(withdrawalFee('earnings', 'cm.mtn', 500), 113, reason: '2.5 % rounded up, plus 100 F');
     expect(withdrawalFee('earnings', 'cm.mtn', 1001), 126, reason: 'rounded up once');
     expect(withdrawalFee('earnings', 'cm.orange', 500), 71);
@@ -186,30 +189,40 @@ void main() {
   });
 
   testWidgets('retirer : frais annoncés avant (gains et crédit), seulement vers son numéro', (tester) async {
-    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Montant à recevoir (500 à 200000 F)'), '500');
+    final amount = find.widgetWithText(TextField, 'Montant à recevoir (2000 à 200000 F)');
+    await tester.enterText(amount, '1999');
+    await tester.enterText(find.widgetWithText(TextField, 'Numéro de mon compte Ouimoon'), '600000000');
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pump();
-    expect(find.text('Frais : 113 F · retiré de la poche : 613 F'), findsOneWidget);
-    expect(find.textContaining('un seul retrait groupé coûte moins cher'), findsOneWidget);
+    expect(find.text('Entre 2000 et 200000 F.'), findsOneWidget, reason: '2 000 F at least');
+    await tester.enterText(amount, '2000');
+    await tester.pump();
+    expect(find.text('Frais : 150 F · retiré de la poche : 2150 F'), findsOneWidget);
+    expect(find.textContaining('2000 F coûtent 150 F de frais (7,5 %), 10000 F coûtent 350 F (3,5 %)'), findsOneWidget);
+    expect(find.textContaining('Un seul gros retrait coûte moins cher que plusieurs petits'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.orange']!));
     await tester.pump();
-    expect(find.text('Frais : 71 F · retiré de la poche : 571 F'), findsOneWidget);
+    expect(find.text('Frais : 134 F · retiré de la poche : 2134 F'), findsOneWidget);
+    expect(find.textContaining('10000 F coûtent 470 F (4,7 %)'), findsOneWidget);
     await tester.tap(find.text(operatorLabels['cm.mtn']!));
     await tester.pump();
     await tester.tap(find.textContaining('Mon crédit (2000 F)'));
     await tester.pump();
-    expect(find.text('Frais : 138 F · retiré de la poche : 638 F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
+    expect(find.text('Frais : 235 F · retiré de la poche : 2235 F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
     expect(find.textContaining('Le crédit sert à payer tes courses sans aucun frais'), findsOneWidget);
-    await tester.tap(find.textContaining('Mes gains (1200 F)'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pump();
-    await tester.enterText(find.widgetWithText(TextField, 'Numéro de mon compte Ouimoon'), '600000000');
+    expect(find.text('Cette poche ne contient pas 2235 F.'), findsOneWidget);
+    await tester.tap(find.textContaining('Mes gains (5000 F)'));
+    await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
-    expect(gateway.calls.last, 'withdraw:earnings:500:cm.mtn:+237600000000');
-    expect(find.textContaining('Retrait de 500 F en cours (frais 113 F)'), findsOneWidget);
-    expect(find.text('587 F'), findsOneWidget);
+    expect(gateway.calls.last, 'withdraw:earnings:2000:cm.mtn:+237600000000');
+    expect(find.textContaining('Retrait de 2000 F en cours (frais 150 F)'), findsOneWidget);
+    expect(find.text('2850 F'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

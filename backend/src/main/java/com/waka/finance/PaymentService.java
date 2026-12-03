@@ -29,7 +29,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class PaymentService {
     public static final int TOPUP_MIN = 500, TOPUP_MAX = 200_000, CREDIT_MAX = 300_000;
-    public static final int WITHDRAW_MIN = 500, WITHDRAW_MAX = 200_000;
+    /** Founder, 3 December 2026: at least 2 000 F, so the fixed part of the fee stays a small share (7.5 % at most from earnings). */
+    public static final int WITHDRAW_MIN = 2_000, WITHDRAW_MAX = 200_000;
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
      * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from the earnings, the operator's

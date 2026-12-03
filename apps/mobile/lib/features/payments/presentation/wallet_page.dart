@@ -222,6 +222,19 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
 
   int get _available => _pocket == 'earnings' ? widget.wallet.earningsXaf : widget.wallet.creditXaf;
 
+  /// The fixed part weighs less on a larger amount: shown with the real fees of the chosen pocket and network.
+  String _biggerIsCheaper() {
+    String share(int fee, int amount) {
+      final tenths = (fee * 1000 / amount).round();
+      return tenths % 10 == 0 ? '${tenths ~/ 10} %' : '${tenths ~/ 10},${tenths % 10} %';
+    }
+    const big = 10000;
+    final small = withdrawalFee(_pocket, _method, withdrawMin), large = withdrawalFee(_pocket, _method, big);
+    return 'Plus tu retires d’un coup, moins tu paies en proportion : $withdrawMin F coûtent $small F de frais '
+        '(${share(small, withdrawMin)}), $big F coûtent $large F (${share(large, big)}). '
+        'Un seul gros retrait coûte moins cher que plusieurs petits.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final amount = int.tryParse(_amount.text.trim());
@@ -238,10 +251,9 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
         if (amount != null && fee != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text('Frais : $fee F · retiré de la poche : ${amount + fee} F')),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_pocket == 'earnings'
-            ? 'Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F. '
-                'Chaque retrait a une part fixe : un seul retrait groupé coûte moins cher que plusieurs petits.'
-            : 'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F. '
-                'Chaque retrait a une part fixe : un seul retrait groupé coûte moins cher que plusieurs petits.')),
+            ? 'Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.'
+            : 'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.')),
+        Padding(padding: const EdgeInsets.only(top: 4), child: Text(_biggerIsCheaper())),
         const SizedBox(height: 8),
         RadioGroup<String>(groupValue: _method, onChanged: (v) => setState(() => _method = v!), child: Column(children: [
           for (final entry in operatorLabels.entries) RadioListTile<String>(value: entry.key, title: Text(entry.value)),

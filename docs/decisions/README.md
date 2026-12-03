@@ -93,7 +93,8 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
   - MTN : 6,5 % + 105 F ;
   - Orange : 8 % + 55 F.
 
-  Un dépôt de 1 000 F retiré sans rouler par MTN : le client reçoit 840 F, Ouimoon garde 12 F. Un test vérifie chaque montant de 500 à 200 000 F. Les gains gardent le prix de l'opérateur + 1 %.
+  Un dépôt de 3 000 F retiré sans rouler par MTN : le client reçoit 2 718 F, Ouimoon garde 36 F. Un test vérifie chaque montant permis. Les gains gardent le prix de l'opérateur + 1 %.
+- **Minimum de retrait relevé à 2 000 F** (au lieu de 500 F), sur décision du fondateur le même soir. La part fixe pèse ainsi au plus 7,5 % pour les gains. L'application explique qu'un gros retrait coûte moins cher en proportion, avec les vrais chiffres du réseau choisi.
 - Le coût prévu chez le prestataire est enregistré pour le rapprochement :
   - pour chaque paiement : 3,5 % ;
   - pour chaque retrait : son prix de versement.
