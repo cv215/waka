@@ -1,4 +1,4 @@
-name: Verify WAKA
+name: Verify Ouimoon
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: waka-verify-${{ github.ref }}
+  group: ouimoon-verify-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

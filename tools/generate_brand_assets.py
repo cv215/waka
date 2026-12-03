@@ -1,4 +1,4 @@
-"""Generates the WAKA logo files from one geometry: the W drawn as a road (dashed centre line), a filled dot for the
+"""Generates the Ouimoon logo files from one geometry: the W drawn as a road (dashed centre line), a filled dot for the
 departure and a ring for the arrival. Writes the SVG files (docs/marque), the Android launcher vector and the web icons
 (PNG, with Pillow). Run again after any change of shape or colour:
 
@@ -115,9 +115,9 @@ def png_icon(theme, size, path, rounded=True):
 def main():
     marque = ROOT / 'docs' / 'marque'
     marque.mkdir(parents=True, exist_ok=True)
-    (marque / 'waka-symbole.svg').write_text(svg_mark(), encoding='utf-8')
+    (marque / 'ouimoon-symbole.svg').write_text(svg_mark(), encoding='utf-8')
     for theme in THEMES:
-        (marque / f'waka-icone-{theme}.svg').write_text(svg_icon(theme), encoding='utf-8')
+        (marque / f'ouimoon-icone-{theme}.svg').write_text(svg_icon(theme), encoding='utf-8')
     mobile = ROOT / 'apps' / 'mobile'
     (mobile / 'android/app/src/main/res/drawable/waka_launcher.xml').write_text(android_vector(), encoding='utf-8')
     icons = mobile / 'web' / 'icons'

@@ -5,7 +5,7 @@
 ## Chemin de la connexion
 
 1. `LoginRequestReader` limite le corps réel à 1 024 octets, impose JSON UTF-8 avec champs exacts et chaînes, refuse doublons, racines supplémentaires, paramètres URL et en-têtes de commande ambigus. Les UUID sont canoniques minuscules. Le contexte utilise 16 à 128 caractères ASCII autorisés.
-2. `LoginController` transforme une demande valide en appel au composant métier. Le contrôleur ne connaît aucune clé SMS. Les erreurs sont les problèmes génériques de WAKA, sans copie des valeurs reçues. Une acceptation du fournisseur ne signifie pas que le téléphone a reçu le message.
+2. `LoginController` transforme une demande valide en appel au composant métier. Le contrôleur ne connaît aucune clé SMS. Les erreurs sont les problèmes génériques d'Ouimoon, sans copie des valeurs reçues. Une acceptation du fournisseur ne signifie pas que le téléphone a reçu le message.
 3. `LoginService` appelle `verifyBound` : le téléphone répété doit être celui du défi avant toute consommation du code. L'empreinte de la commande lie code, défi, contexte et destination normalisée. Il transmet ensuite la preuve interne au composant de sessions. Une preuve ne vient jamais du JSON reçu.
 4. La réponse de session est écrite directement en JSON. Les copies contrôlées du code et du jeton sont effacées même si l'écriture échoue ; cela ne garantit pas l'effacement de toute copie intermédiaire dans Java/HTTP.
 5. Pour déconnecter, le service vérifie ensemble jeton, contexte, session ciblée et commande persistante. Il ne fait pas d'authentification préalable qui empêcherait de reprendre une déconnexion déjà enregistrée.
@@ -34,4 +34,4 @@ La reprise d'une connexion dure au plus la plus courte des échéances de repris
 
 `LoginControllerTest` contrôle les entrées/refus et l'absence du service sans base ni réseau. `LoginHttpMySqlVerificationTest` traverse contrôleur → OTP → session → MySQL avec transport de capture réservé aux tests : reprise, concurrence, destination, code erroné, déconnexion ciblée et échéances. MVC y est exécuté en mémoire, sans socket HTTP ; le bilan donne séparément les contrôles sur serveur local et leurs résultats réels.
 
-Références consultées : [OWASP sessions](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) pour expiration/invalidation serveur et [OWASP API REST](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html) pour contrôles d'accès et erreurs limitées. Ces références ne constituent pas une certification de WAKA.
+Références consultées : [OWASP sessions](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) pour expiration/invalidation serveur et [OWASP API REST](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html) pour contrôles d'accès et erreurs limitées. Ces références ne constituent pas une certification d'Ouimoon.

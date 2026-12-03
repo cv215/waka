@@ -1,7 +1,7 @@
 param(
     # Le compte et l'adresse du serveur OVH, par exemple ubuntu@51.68.10.20.
     [Parameter(Mandatory = $true)][string]$Server,
-    # Le nom de domaine de WAKA, par exemple waka-cm.com (ses noms doivent deja pointer vers l'IP du serveur).
+    # Le nom de domaine de Ouimoon, par exemple ouimoon.com (ses noms doivent deja pointer vers l'IP du serveur).
     [Parameter(Mandatory = $true)][string]$Domain
 )
 # Premiere mise en place du serveur OVH, une seule fois : envoie les scripts d'installation et lance l'installation.

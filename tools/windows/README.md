@@ -2,7 +2,7 @@
 
 `Initialize-WakaSmsTestAccess.ps1` ouvre une fenetre de saisie locale. Il ne
 contacte pas Orange, ne verifie pas les identifiants et n'envoie aucun SMS.
-Il n'est ni un ecran client de WAKA, ni une configuration de production.
+Il n'est ni un ecran client d'Ouimoon, ni une configuration de production.
 
 Depuis la racine du depot, dans le terminal PowerShell de VS Code :
 
@@ -34,7 +34,7 @@ Les valeurs existantes ne peuvent pas encore etre corrigees par cette interface.
 En cas d'erreur apres enregistrement, conserver le fichier chiffre et traiter sa
 rotation explicitement avant usage ; ne pas le remplacer ou le supprimer a l'aveugle.
 Le lecteur de l'essai personnel ci-dessous refuse une preparation vieille de plus
-de sept jours. Aucun service HTTP WAKA ne charge ces donnees. Le fichier chiffre
+de sept jours. Aucun service HTTP Ouimoon ne charge ces donnees. Le fichier chiffre
 reste sur ce PC ; expiration et fermeture ne l'effacent pas. Une rotation/suppression
 explicite et la sauvegarde independante restent a organiser avant la production.
 
@@ -67,7 +67,7 @@ Ne jamais partager le code, une capture de cette fenetre ou les acces dans le ch
 
 Le worker Java est un processus prive sans serveur HTTP : ses commandes voyagent
 par des flux rediriges, sans secrets en arguments ou variables d'environnement.
-Le nom par defaut est utilise, sans nom WAKA personnalise invente. Un verrou
+Le nom par defaut est utilise, sans nom Ouimoon personnalise invente. Un verrou
 durable `personal-check.lock` sous le meme dossier prive reserve l'essai avant
 toute requete fournisseur. Aucun second envoi, y compris apres erreur, fermeture
 ou redemarrage. Ne pas supprimer ce verrou pour recommencer a l'aveugle.
@@ -78,7 +78,7 @@ encore permettre de verifier un code recu si le worker reste ouvert. Une fermetu
 perd cette verification. Le resultat generique est conserve dans
 `personal-check-result.json`, sans numero, code, acces ni reponse Orange brute.
 
-Cet essai personnel ne cree ni compte ni session WAKA. Il ne remplace pas le
+Cet essai personnel ne cree ni compte ni session Ouimoon. Il ne remplace pas le
 parcours OTP persistant, la qualification commerciale ou les portes de lancement.
 Le controle `-SelfTest` du meme script utilise uniquement des donnees techniques,
 initialise puis ferme le worker sans commande d'envoi et sans lire l'acces reel.
@@ -118,9 +118,9 @@ Le second resultat est `personal-check-retry-02-result.json` dans le meme dossie
 prive. UNKNOWN est ecrit avant soumission : une interruption ne laisse pas READY
 comme faux indice d'absence de tentative ; si l'ecriture echoue, aucun envoi.
 
-Contenu exact : `Code WAKA : [six chiffres aleatoires]. Valable 5 minutes. Ne le partagez pas.`
+Contenu du SMS envoyé par l'adaptateur : `Code Ouimoon : [six chiffres aleatoires]. Valable 5 minutes. Ne le partagez pas.`
 Les chiffres reels ne sont pas dans les journaux. Le nom d'expediteur reste celui
-par defaut d'Orange, et non un nom personnalise WAKA suppose approuve. La fenetre
+par defaut d'Orange, et non un nom personnalise Ouimoon suppose approuve. La fenetre
 sert a verifier le nouveau code sans le partager dans le chat. ACCEPTED signifie
 acceptation fournisseur seulement ; seul un code recu et verifie prouve ce test.
 

@@ -1,10 +1,10 @@
-# Serveur WAKA
+# Serveur Ouimoon
 
-## Évolution 05.04.a — compte courant
+## Évolution 05.04.a - compte courant
 
 `GET /api/v1/me` relit le titulaire et ses échéances après validation de la session. Aucun identifiant reçu dans l'URL ne permet de lire un autre compte. Le seul droit renvoyé ici est CLIENT, dérivé du compte actif ; profil modifiable et admissions restent ouverts. Voir [contrat et explication](src/main/java/com/waka/identity/api/ME.md). Sans assemblage `MeService`, la requête valide reçoit 503 ; sans preuve, 401. Le point n'active aucun canal SMS. Les paragraphes 05.03 ci-dessous conservent leurs résultats datés ; leur ancienne absence de `/me` est historique.
 
-## État actuel — 05.03.b/c, 17 octobre 2026
+## État actuel - 05.03.b/c, 17 octobre 2026
 
 La [connexion HTTP](src/main/java/com/waka/identity/api/README.md) est codée : demande de code, vérification liée au téléphone, ouverture/reprise de session et déconnexion ciblée. La reprise restitue le même jeton pendant une fenêtre bornée, grâce à un chiffré temporaire en base ; elle ne crée pas une deuxième session et ne prolonge pas ses échéances. V5 complète V4 sans réécrire les migrations appliquées.
 
@@ -71,9 +71,9 @@ Flyway est active au demarrage et utilise la meme connexion configuree. Il valid
 
 `audit_event` utilise InnoDB, utf8mb4 et des colonnes structurees : date UTC, type d'evenement, reference opaque d'acteur et fonction, objet, motif code, resultat et correlation. Aucun JSON libre, contenu de piece ou secret n'est attendu dans ces champs. L'identifiant numerique est interne a la table. V1 ne cree aucune ligne et aucune route n'ecrit encore dans cette table ; elle ne constitue donc pas un journal metier actif ou complet. Le minimum de journalisation technique defini en 04.07 est deja en place dans `src/main/resources/logback-spring.xml` : seul le logger operationnel prevu est affiche, sans journaux de fichiers ni piles d'exception des bibliotheques. Ce filtrage reduit les informations techniques exposees ; il ne remplace pas l'audit metier. La migration ne contient aucune suppression ; une erreur DDL devra etre examinee, sans clean ou repair automatique.
 
-## 04.06.a — Garde avant toute connexion
+## 04.06.a - Garde avant toute connexion
 
-**operations/infrastructure/LocalEnvironmentInitializer.java** est enregistre explicitement dans WakaApplication avant run. Spring charge la configuration, puis cet initializer la controle avant le rafraichissement du contexte et la creation du DataSource. Binder lit les proprietes effectives, y compris une surcharge de priorite superieure ; verifier uniquement les variables WAKA ne suffirait pas.
+**operations/infrastructure/LocalEnvironmentInitializer.java** est enregistre explicitement dans WakaApplication avant run. Spring charge la configuration, puis cet initializer la controle avant le rafraichissement du contexte et la creation du DataSource. Binder lit les proprietes effectives, y compris une surcharge de priorite superieure ; verifier uniquement les variables de préfixe WAKA_ ne suffirait pas.
 
 - Un seul profil actif est admis : dev ou test. Aucun profil par defaut ; absent, inconnu, multiple, prod ou staging sont refuses. Le nom de base est determine par le garde, jamais par un indicateur libre du telephone ou du lanceur.
 - L'adresse HTTP doit rester exactement 127.0.0.1. L'URL doit etre une URL MySQL simple vers 127.0.0.1 et la base du profil ; multi-hotes, autre protocole, identifiant dans l'autorite ou parametre user/password sont refuses. Identifiants effectifs obligatoires, non vides et utilisateur root refuse.
@@ -88,7 +88,7 @@ Les erreurs de ce garde contiennent seulement un code fixe, sans valeur privee n
 
 ## Construire et lancer
 
-Prerequis : le JDK 21, Maven et le cache de dependances retenus pour WAKA doivent etre accessibles. Depuis la racine du depot correct, renseigner dans le terminal les variables locales non secretes `$wakaJavaHome`, `$wakaMavenHome` et `$wakaCacheDirectory` avec les chemins des installations et du cache deja prepares. Ne pas ecrire leurs chemins personnels dans le depot. Le script de construction appelle Maven avec `backend/.mvn/settings.xml`, qui dirige les dependances publiques vers Maven Central ; il lance `verify`, utilise le cache configure et peut fonctionner sans reseau lorsque tout est deja en cache. Il refuse de reconstruire le JAR tant que ce meme JAR est actif.
+Prerequis : le JDK 21, Maven et le cache de dependances retenus pour Ouimoon doivent etre accessibles. Depuis la racine du depot correct, renseigner dans le terminal les variables locales non secretes `$wakaJavaHome`, `$wakaMavenHome` et `$wakaCacheDirectory` avec les chemins des installations et du cache deja prepares. Ne pas ecrire leurs chemins personnels dans le depot. Le script de construction appelle Maven avec `backend/.mvn/settings.xml`, qui dirige les dependances publiques vers Maven Central ; il lance `verify`, utilise le cache configure et peut fonctionner sans reseau lorsque tout est deja en cache. Il refuse de reconstruire le JAR tant que ce meme JAR est actif.
 
 ```powershell
 & .\tools\build-backend.ps1 -JavaHome $wakaJavaHome -MavenHome $wakaMavenHome -CacheDirectory $wakaCacheDirectory
@@ -129,4 +129,4 @@ Sources officielles consultees le 15 octobre 2026 :
 - [Initialisation des donnees](https://docs.spring.io/spring-boot/how-to/data-initialization.html) : starter Flyway, support MySQL et migrations au demarrage.
 - [Dependances gerees](https://docs.spring.io/spring-boot/appendix/dependency-versions/coordinates.html) : versions fournies par le BOM 4.1.1.
 
-Voir l'[architecture](../docs/architecture/WAKA_architecture_minimale.md) et les [specifications](../docs/README.md). Les essais reels de connexion/migration et leurs limites sont rapportes par le coordinateur. Ce socle local ne constitue ni une publication, ni une validation commerciale ou de securite de WAKA.
+Voir l'[architecture](../docs/architecture/ouimoon_architecture_minimale.md) et les [specifications](../docs/README.md). Les essais reels de connexion/migration et leurs limites sont rapportes par le coordinateur. Ce socle local ne constitue ni une publication, ni une validation commerciale ou de securite d'Ouimoon.

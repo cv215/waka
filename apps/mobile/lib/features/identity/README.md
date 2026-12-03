@@ -1,6 +1,6 @@
-# Connexion WAKA — lecture du code dans VS Code
+# Connexion Ouimoon - lecture du code dans VS Code
 
-## Évolution 05.04.a — 18 octobre 2026
+## Évolution 05.04.a - 18 octobre 2026
 
 `LoginClient.me` transmet seulement le jeton dans l'en-tête Authorization et son contexte au `GET /api/v1/me`, sans corps, query ni clé de commande. `LoginAccount.parse` exige les sept champs convenus, le même compte et la même session, le seul rôle CLIENT et des dates cohérentes avec l'heure serveur. Il refuse un autre compte, un rôle supplémentaire, un jeton renvoyé, une date impossible ou une durée absolue modifiée.
 
@@ -53,4 +53,4 @@ flutter --no-version-check --suppress-analytics test integration_test/login_andr
 flutter --no-version-check --suppress-analytics build apk --debug --no-pub --dart-define=WAKA_ENV=dev --dart-define=WAKA_API_BASE_URL=http://10.0.2.2:8080
 ```
 
-L'intégration Android utilise un serveur HTTP de test à l'intérieur de l'émulateur et un espace de stockage natif aléatoire réservé au test ; elle ne contacte ni le serveur réel WAKA ni Orange. Nettoyage de la seule clé créée, sans effacement global des données Android. Les tests en mémoire couvrent reprises, clés, code non stocké, stockage indisponible, expiration, doubles clics et écrans. Les essais HTTP locaux traversent réellement les sockets et refusent redirections, réponse trop grande et cache non protégé. Le bilan daté indique précisément les commandes réellement exécutées, leurs résultats et l'APK construit.
+L'intégration Android utilise un serveur HTTP de test à l'intérieur de l'émulateur et un espace de stockage natif aléatoire réservé au test ; elle ne contacte ni le serveur réel Ouimoon ni Orange. Nettoyage de la seule clé créée, sans effacement global des données Android. Les tests en mémoire couvrent reprises, clés, code non stocké, stockage indisponible, expiration, doubles clics et écrans. Les essais HTTP locaux traversent réellement les sockets et refusent redirections, réponse trop grande et cache non protégé. Le bilan daté indique précisément les commandes réellement exécutées, leurs résultats et l'APK construit.

@@ -1,16 +1,16 @@
-# WAKA — premiers contrats d'API
+# Ouimoon - premiers contrats d'API
 
-03.08 v1 — 11 octobre 2026. **Réalisé — à relire à la fin du lot autorisé le 10 octobre.** Ce document prépare les échanges du vrai projet. Les 42 contrats décrits ne sont pas des routes installées ; aucun serveur, SMS, fichier personnel, paiement ni compte prestataire n'est activé.
+03.08 v1 - 11 octobre 2026. **Réalisé - à relire à la fin du lot autorisé le 10 octobre.** Ce document prépare les échanges du vrai projet. Les 42 contrats décrits ne sont pas des routes installées ; aucun serveur, SMS, fichier personnel, paiement ni compte prestataire n'est activé.
 
-## K01 — But et références
+## K01 - But et références
 
 Une API est l'ensemble des demandes que l'application peut adresser au serveur. Une route identifie une opération ; le serveur vérifie qui demande, sur quel objet, avec quelles conditions, puis répond. Le téléphone propose des données et des actions. Il ne s'attribue ni prix, capacité disponible, admission, statut financier, essai ou droit administratif.
 
-Références : [règles R01–R10](WAKA_regles_adoptees.md), [fiches E01–E29](WAKA_fiches_ecrans.md), [objets D01–D42](WAKA_modele_donnees.md), [transitions T01–T40 et règles S01–S08](WAKA_etats_et_transitions.md), [partagé](WAKA_parcours_partage.md), [VIP](WAKA_parcours_vip.md) et [chauffeur](WAKA_parcours_chauffeur.md). Les corrections du modèle concernant les bonus à la fin payée, le garde véhicule et la projection des engagements sur un nouvel itinéraire sont conservées.
+Références : [règles R01–R10](ouimoon_regles_adoptees.md), [fiches E01–E29](ouimoon_fiches_ecrans.md), [objets D01–D42](ouimoon_modele_donnees.md), [transitions T01–T40 et règles S01–S08](ouimoon_etats_et_transitions.md), [partagé](ouimoon_parcours_partage.md), [VIP](ouimoon_parcours_vip.md) et [chauffeur](ouimoon_parcours_chauffeur.md). Les corrections du modèle concernant les bonus à la fin payée, le garde véhicule et la projection des engagements sur un nouvel itinéraire sont conservées.
 
 Le préfixe stable retenu est **/api/v1**. Les noms de routes ci-dessous utilisent l'anglais pour le futur code ; les informations utilisateur restent expliquées en français. La version API ne remplace pas les versions des prix, règles, dossiers ou itinéraires. Un changement incompatible devra être présenté avant modification du contrat.
 
-## K02 — Conventions communes
+## K02 - Conventions communes
 
 | Élément | Contrat |
 |---|---|
@@ -24,7 +24,7 @@ Le préfixe stable retenu est **/api/v1**. Les noms de routes ci-dessous utilise
 | Autres entrées | phoneNumber/payerContact : chaînes normalisées selon territoire/canal qualifiés ; code : chaîne temporaire confidentielle ; clientInstanceRef/eventId/destinationRef : références opaques, sans identifiant matériel collecté par ce contrat. displayName/description/text/details : texte de taille bornée ; marketingChoice : booléen, refus sans perte de service. |
 | Points et catégories | origin/destination : objet contenant un point documenté (référence serveur autorisée ou latitude/longitude corrigibles) et sa provenance ; jamais une distance ou un prix imposés. objectType/category/reasonCode/familyCode : codes de liste autorisée et versionnée. evidenceRefs/documentRefs/photoRefs : tableaux d'ID appartenant au périmètre, jamais URL libre d'un fichier tiers. |
 | Absence de valeur | null n'a de sens que défini : échéance non applicable pour un accès provisoire, par exemple. Un résultat inconnu n'est ni zéro, ni échoué, ni confirmé. |
-| Réponse | Objet métier autorisé, avec id, version si mutable, état métier, serverTime, updatedAt et liens de relecture utiles. Une date extérieure n'est pas une confirmation WAKA. Les listes sont paginées par curseur opaque, avec limite plafonnée côté serveur. |
+| Réponse | Objet métier autorisé, avec id, version si mutable, état métier, serverTime, updatedAt et liens de relecture utiles. Une date extérieure n'est pas une confirmation Ouimoon. Les listes sont paginées par curseur opaque, avec limite plafonnée côté serveur. |
 | Création et attente | 201 pour un objet créé, avec Location ; 200 pour lecture ou commande terminée ; 202 pour un traitement reçu mais non achevé, avec objet/URI de suivi ; 204 pour une révocation terminée sans corps. |
 | Vie privée | Réponses selon rôle et objet ; pas de sérialisation directe des tables. Cache-Control: no-store sur sessions, données privées et finances ; logs sans OTP, code d'embarquement, jeton, pièce, contact intégral ou coordonnées inutiles. |
 
@@ -34,7 +34,7 @@ Les corps sont limités à des champs autorisés. Les tentatives d'envoyer statu
 
 La lecture appartient au titulaire de l'objet ou à l'agent habilité dans son périmètre. Le chauffeur voit l'engagement et sa rémunération utile ; il ne voit pas le compte de paiement, les documents ou les autres réservations privées du client. Le client ne voit pas les autres passagers. L'administration utilise une session renforcée et une fonction explicite : admission, assistance, finance ou audit. Ces fonctions pourront être cumulées par le fondateur, mais sont contrôlées séparément. Leur moyen d'authentification et leurs habilitations seront précisés à 03.09 et construits ensuite ; un OTP client ne suffit pas à obtenir un accès administratif.
 
-## K03 — Objets retournés et reprise
+## K03 - Objets retournés et reprise
 
 Les contrats utilisent les représentations suivantes. Leur contenu complet sera défini lors de chaque fonction, sans changer les responsabilités déjà fixées.
 
@@ -51,9 +51,9 @@ Les contrats utilisent les représentations suivantes. Leur contenu complet sera
 
 **Après une coupure :** conserver localement l'ID obtenu, la clé de commande et son contenu nécessaire à la reprise, dans le stockage protégé à construire. Relire l'objet ; si la réponse initiale a été perdue, répéter la même commande avec la même clé. GET /me/activity fournit les références des engagements et opérations propres non résolus, sans nécessiter une nouvelle recherche ou un nouveau paiement. Les lectures ne donnent aucun ordre de débit, versement ou remboursement. L'écran affiche l'heure du dernier résultat fiable lorsqu'il ne peut pas rafraîchir.
 
-## K04 — Idempotence et concurrence
+## K04 - Idempotence et concurrence
 
-**Idempotency-Key est un contrat WAKA**, requis pour les POST et PATCH des applications et de l'administration ci-dessous. La clé est opaque, liée côté serveur à l'acteur, à l'opération et à l'empreinte des entrées normalisées. Elle n'est ni une authentification ni un secret opérateur. Pour l'authentification initiale, le périmètre est la demande de vérification et son contexte contrôlé ; connaître la clé seule ne donne pas une session. La répétition autorisée ne crée pas deux sessions ou droits ; la délivrance sûre de la preuve de session après réponse perdue sera précisée à 05.03.
+**Idempotency-Key est un contrat Ouimoon**, requis pour les POST et PATCH des applications et de l'administration ci-dessous. La clé est opaque, liée côté serveur à l'acteur, à l'opération et à l'empreinte des entrées normalisées. Elle n'est ni une authentification ni un secret opérateur. Pour l'authentification initiale, le périmètre est la demande de vérification et son contexte contrôlé ; connaître la clé seule ne donne pas une session. La répétition autorisée ne crée pas deux sessions ou droits ; la délivrance sûre de la preuve de session après réponse perdue sera précisée à 05.03.
 
 Même clé et mêmes entrées : retrouver le résultat enregistré ou l'opération en cours, sans répéter l'effet. La réponse rejouée conserve le sens du résultat initial et peut indiquer idempotentReplay=true ; il faut une lecture pour obtenir l'état actuel. Même clé avec contenu différent : 409 IDEMPOTENCY_KEY_REUSED. Une commande encore en traitement renvoie 202 et sa référence ; elle n'est pas exécutée une deuxième fois.
 
@@ -67,77 +67,77 @@ PUT /driver/position porte un eventId unique et une date d'acquisition ; duplica
 
 **La conservation des clés reste à qualifier à 03.09 selon objet, délai de rapprochement et risques.** Aucune expiration arbitraire à 24 heures : une finance inconnue ou un remboursement non résolu ne doit pas redevenir exécutable par purge. Les unicités et références métier restent protégées même lorsqu'une politique de nettoyage est autorisée. La conservation des secrets et celle des preuves de commande sont distinctes.
 
-## K05 — Catalogue des 42 contrats
+## K05 - Catalogue des 42 contrats
 
 Les routes sont toutes précédées de /api/v1. Les erreurs K07 s'appliquent partout ; chaque ligne ajoute les refus métier essentiels. Les familles de commandes à action fermée n'acceptent que les variantes décrites en K06, avec un schéma d'entrée propre à chacune.
 
-### Compte et session — A01 à A07
+### Compte et session - A01 à A07
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
 | A01 POST /auth/phone-challenges | phoneNumber, purpose=login | Demandeur limité par contrôles anti-abus ; 202 : demande identifiée, destination masquée, expiration et état d'envoi | Format invalide ; canal indisponible/limité. Même clé retrouve la demande ; pas d'énumération des comptes ni OTP retourné. |
 | A02 POST /auth/phone-challenges/{challengeId}/verifications | code, clientInstanceRef | Preuve de vérification valide dans contexte de la demande ; 200 : session et profil autorisés | Code incorrect, expiré, consommé hors reprise identifiée ; limites d'essais. Aucun code d'embarquement accepté ici. |
-| A03 POST /auth/sessions/{sessionId}/revocations | — | Titulaire de cette session ; 204 après révocation serveur | La reprise de la révocation identifiée retrouve son résultat ; une autre session n'est pas accessible. |
-| A04 GET /me | — | Session valide ; 200 Profile | Session expirée/révoquée ; changer de vue ne crée pas un rôle. |
+| A03 POST /auth/sessions/{sessionId}/revocations | - | Titulaire de cette session ; 204 après révocation serveur | La reprise de la révocation identifiée retrouve son résultat ; une autre session n'est pas accessible. |
+| A04 GET /me | - | Session valide ; 200 Profile | Session expirée/révoquée ; changer de vue ne crée pas un rôle. |
 | A05 PATCH /me | expectedVersion, displayName?, marketingChoice? | Titulaire ; 200 profil et choix daté | Champs non autorisés ; ni rôle administratif, ni statut chauffeur, ni contact de paiement modifié librement. Changement de téléphone sécurisé traité à la fonction correspondante. |
 | A06 POST /me/privacy-requests | kind=access ou deletion, details? | Titulaire ; 201 demande privée identifiée | Répétition retrouve demande ; aucune suppression totale annoncée à réception. Conservation applicable à qualifier. |
 | A07 GET /me/activity | cursor?, limit? | Titulaire ; 200 références et états propres : demandes, engagements, dossier, achats et opérations non résolues | Aucun objet d'autrui ; lecture pour reprise, sans nouvelle attribution ou ordre financier. |
 
-### Devis, recherche et proposition — A08 à A13
+### Devis, recherche et proposition - A08 à A13
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
 | A08 POST /quotes | mode=shared/vip, passengerCount, origin, destination | Client ; 201 Quote calculé, validité cinq minutes | Quantité, territoire ou route non recevables ; grille non applicable. Aucun prix client accepté. |
 | A09 POST /searches | quoteId | Payeur du devis ; 201 Search avec échéance de deux minutes | Devis expiré, recherche déjà engagée incompatible. Même commande retrouve recherche/réservation gagnante. |
-| A10 GET /searches/{searchId} | — | Payeur ; 200 recherche et reservationId si gagnante | Aucun candidat annoncé réservé sans acceptation serveur ; données minimales. |
+| A10 GET /searches/{searchId} | - | Payeur ; 200 recherche et reservationId si gagnante | Aucun candidat annoncé réservé sans acceptation serveur ; données minimales. |
 | A11 POST /searches/{searchId}/cancellations | expectedVersion, reasonCode | Payeur ; 200 recherche annulée si pas d'acceptation gagnante | Si aboutie, relire la réservation et demander A21 explicitement ; pas d'annulation ambiguë de l'engagement gagné. |
 | A12 GET /driver/proposals | cursor?, limit? | Chauffeur ciblé ; 200 ses propositions et échéances | Accès/position/admission contrôlés ; lecture ne remet pas les délais à zéro. |
 | A13 POST /proposals/{proposalId}/responses | expectedVersion, itineraryVersion, action=accept ou refuse | Chauffeur destinataire ; 201 Reservation + Retenue sur acceptation gagnante, 200 réponse refusée | Fin devis/recherche/réponse, version ou capacité changée, VIP occupé, accès inadmissible. Reprise ne prend ni deuxième chauffeur ni dernière place deux fois. |
 
-### Trajet et position — A14 à A17
+### Trajet et position - A14 à A17
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
 | A14 POST /trips | vehicleId, mode, origin, destination, availabilityWindow | Chauffeur titulaire du véhicule admis ; 201 trajet brouillon | Véhicule non approuvé ou incompatible ; capacité effective vient de l'approbation. Le brouillon ne crée aucun engagement. |
-| A15 GET /trips/{tripId} | — | Chauffeur propriétaire ; 200 trajet, version et réservations utiles | Pas de dossiers/payements privés des clients ; engagements existants accessibles même si abonnement expiré. |
+| A15 GET /trips/{tripId} | - | Chauffeur propriétaire ; 200 trajet, version et réservations utiles | Pas de dossiers/payements privés des clients ; engagements existants accessibles même si abonnement expiré. |
 | A16 POST /trips/{tripId}/actions | expectedVersion, action, données propres à l'action K06 | Chauffeur propriétaire ; 200 trajet après publish/start/finish/cancel | Versions, admission, accès, engagements et sécurité ; terminer trajet ne termine pas chaque réservation. |
 | A17 PUT /driver/position | eventId, acquiredAt, latitude, longitude, accuracyMeters | Chauffeur concerné dans contexte de service autorisé ; 200 mesure reçue et serverTime | Valeurs invalides, acquisition incohérente/ancienne ; localisation ne prouve ni embarquement ni service. Fraîcheur ≤60 s vérifiée pour proposition. |
 
-### Réservation, paiement et assistance — A18 à A25
+### Réservation, paiement et assistance - A18 à A25
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
-| A18 GET /reservations/{reservationId} | — | Payeur, chauffeur engagé ou agent habilité au dossier ; 200 projection Reservation adaptée | Documents/payments d'autrui non exposés ; code uniquement à son payeur. Une retenue expirée reste lisible selon droits. |
+| A18 GET /reservations/{reservationId} | - | Payeur, chauffeur engagé ou agent habilité au dossier ; 200 projection Reservation adaptée | Documents/payments d'autrui non exposés ; code uniquement à son payeur. Une retenue expirée reste lisible selon droits. |
 | A19 POST /reservations/{reservationId}/payments | expectedVersion, operator, payerContact | Payeur ; 201 paiement créé ou 202 instruction/tentative identifiée en cours | Retenue expirée, opérateur non qualifié, montant serveur. Nouveau débit seulement après échec terminal établi et retenue encore active ; inconnu n'autorise pas une nouvelle tentative. |
-| A20 GET /payments/{paymentId} | — | Payeur de la réservation/achat, ou finance habilitée ; 200 Payment | Ne confirme pas une place ; confirmation tardive donne obligation de restitution et suivi distincts. |
+| A20 GET /payments/{paymentId} | - | Payeur de la réservation/achat, ou finance habilitée ; 200 Payment | Ne confirme pas une place ; confirmation tardive donne obligation de restitution et suivi distincts. |
 | A21 POST /reservations/{reservationId}/cancellations | expectedVersion, reasonCode, details? | Payeur ou chauffeur engagé ; 200 réservation annulée et suivi financier existant | Avant embarquement seulement ; intégral si encaissé, pas de pénalité/bonus. Après embarquement : incident, sans prix conservé arbitraire. |
 | A22 POST /reservations/{reservationId}/service-events | expectedVersion, action, données propres K06 | Chauffeur engagé, à l'arrêt ; 200 événement et état contrôlé | Paiement/identité/vehicle/code/pièces/échéance ; arrivée, embarquement et fin distincts. Exception motivée par assistance, pas par GPS seul. |
 | A23 POST /incidents | objectType, objectId, affectedObjectVersion selon action, category, description, evidenceRefs? | Partie de cet objet ; 201 Incident | Objet hors droits, preuve privée d'un tiers non autorisée ; pas de promesse d'assistance permanente. Annulation de période programmée : réception recevable avant début bloque immédiatement son activation, voir K06. |
-| A24 GET /incidents/{incidentId} | — | Déclarant/parties et agents dans leur périmètre ; 200 dossier et décisions autorisées | Filtrage des preuves et notes internes ; prix/état financier ne sont pas changés par lecture. |
+| A24 GET /incidents/{incidentId} | - | Déclarant/parties et agents dans leur périmètre ; 200 dossier et décisions autorisées | Filtrage des preuves et notes internes ; prix/état financier ne sont pas changés par lecture. |
 | A25 POST /incidents/{incidentId}/messages | expectedVersion, kind=reply ou contest, text, evidenceRefs? | Partie autorisée au dossier ; 201 déclaration rattachée | Réponse perdue rejouable ; contestation rouvre l'examen, ne réembarque pas ni ne paie automatiquement. |
 
-### Candidature, véhicule et fichiers — A26 à A31
+### Candidature, véhicule et fichiers - A26 à A31
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
 | A26 POST /driver-applications | requestedCategory=taxi/private | Personne authentifiée ; 201 dossier brouillon | Dossier en cours déjà incompatible ; catégorie déclarée ne donne pas admission. |
-| A27 GET /driver-applications/{applicationId} | — | Titulaire ou vérificateur habilité ; 200 Application | État d'examen, validités et accès séparés ; pas d'objet d'un autre candidat par ID connu. |
+| A27 GET /driver-applications/{applicationId} | - | Titulaire ou vérificateur habilité ; 200 Application | État d'examen, validités et accès séparés ; pas d'objet d'un autre candidat par ID connu. |
 | A28 PATCH /driver-applications/{applicationId} | expectedVersion, vehicleFields?, documentRefs?, photoRefs? | Titulaire, brouillon/correction ou nouvelle version autorisée ; 200 version mise à jour | Huit champs, six vues liées ; aucun approved envoyé. Remplacement n'hérite pas automatiquement de l'examen ancien. |
 | A29 POST /driver-applications/{applicationId}/submissions | expectedVersion | Titulaire ; 200 dossier soumis et références figées d'examen | Champs/pièces/vues nécessaires manquants ; exigences non qualifiées ; pas d'accès commercial par dépôt. |
 | A30 POST /private-files | applicationId, vehicleId? selon usage, purpose, familyCode ou photoView, fichier | Titulaire du dossier ; 201 File privé reçu, contrôle distinct | Taille/type/contenu ou objet non autorisés ; originaux privés, pas d'URL publique. Reprise identifiée ne crée pas deux approbations. |
-| A31 GET /private-files/{fileId}/content | — | Titulaire ou vérificateur au dossier dans portée nécessaire ; contenu contrôlé | Authentification et droit recontrôlés ; fichier rejeté/dangereux non servi. Ni URL Git ni téléchargement anonyme ; lecture tracée selon 03.09. |
+| A31 GET /private-files/{fileId}/content | - | Titulaire ou vérificateur au dossier dans portée nécessaire ; contenu contrôlé | Authentification et droit recontrôlés ; fichier rejeté/dangereux non servi. Ni URL Git ni téléchargement anonyme ; lecture tracée selon 03.09. |
 
-### Accès et gains — A32 à A36
+### Accès et gains - A32 à A36
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
-| A32 GET /driver/access | — | Titulaire chauffeur/candidat ; 200 accès effectif, périodes, historique et achats propres | Taxi sans abonnement ; particulier provisoire puis essai/payé selon règles ; pièce expirée non réparée par achat. |
+| A32 GET /driver/access | - | Titulaire chauffeur/candidat ; 200 accès effectif, périodes, historique et achats propres | Taxi sans abonnement ; particulier provisoire puis essai/payé selon règles ; pièce expirée non réparée par achat. |
 | A33 POST /subscription-purchases | productId, qualifiedChannel, purchaseEvidence? selon canal | Particulier admis ; 201 achat identifié ou 202 vérification en cours | Produit serveur 3 000 XAF/30×24 h ; preuve canal vérifiée, pas de bonus/reconduction. Achat avant première prestation encore à décider ; voir K09, sans nouvelle interdiction métier. |
 | A34 POST /me/referral-linkages | referralCode | Titulaire ; 201 rattachement facultatif ou 200 même rattachement retrouvé | Un niveau, auto-parrainage interdit, relation déjà établie incompatible ; correction exceptionnelle par assistance. |
 | A35 GET /me/earnings | category=driver/referral, cursor?, limit? | Bénéficiaire ; 200 dettes, bonus et opérations propres, états/parts autorisés | Identités et parcours privés des filleuls non publiés ; chauffeur par réservation, seuil seulement referral. |
-| A36 POST /me/referral-withdrawals | requestedAmountXaf, destinationRef | Parrain bénéficiaire ; 201 versement demandé/réservé ou 202 suivi externe | ≥1 000 XAF disponibles ; destination autorisée vérifiée, allocation atomique des dettes ; inconnu garde réservation des fonds, frais WAKA. |
+| A36 POST /me/referral-withdrawals | requestedAmountXaf, destinationRef | Parrain bénéficiaire ; 201 versement demandé/réservé ou 202 suivi externe | ≥1 000 XAF disponibles ; destination autorisée vérifiée, allocation atomique des dettes ; inconnu garde réservation des fonds, frais Ouimoon. |
 
-### Administration et confirmations — A37 à A42
+### Administration et confirmations - A37 à A42
 
 | ID / méthode / route | Entrées | Droit et réponse | Refus ou reprise particulière |
 |---|---|---|---|
@@ -148,7 +148,7 @@ Les routes sont toutes précédées de /api/v1. Les erreurs K07 s'appliquent par
 | A41 GET /admin/audit | objectType?, objectId?, cursor?, limit? | Fonction audit et périmètre habilité ; 200 actions nettoyées et références | Pas de secrets/contenu de pièces ; droit audit n'accorde pas finance ou admission. |
 | A42 POST /provider-events/{providerCode} | Enveloppe fournisseur qualifiée et preuve d'authenticité | Adaptateur fournisseur/compte attendu ; 202 événement reçu pour traitement, 200 doublon identique retrouvé | 401 authentification invalide, 400 enveloppe illisible, 422 contenu incohérent vérifié, 409 même ID/contenu différent ; aucun rejet de callback ne signifie paiement échoué. |
 
-## K06 — Commandes fermées et contrôles utiles
+## K06 - Commandes fermées et contrôles utiles
 
 **Trajet A16 :** publish contrôle admission, pièces, accès, itinéraire, véhicule, capacité et engagements ; start contrôle prise en charge ; finish exige toutes prestations traitées ; cancel porte reasonCode et traite les engagements affectés avec assistance lorsque nécessaire. Une nouvelle version d'itinéraire doit conserver les points convenus et projeter toutes occupations actives. Un changement de véhicule engagé ne se fait pas par une simple modification de body. Les demandes de modification non couvertes ici seront complétées à leur fonction, sans bypass.
 
@@ -164,11 +164,11 @@ Les routes sont toutes précédées de /api/v1. Les erreurs K07 s'appliquent par
 
 **Bonus et accès :** A13 fige P0/C0/D0, tarif/paramètres et versions. Bclient0/Bchauffeur0/W0, bénéficiaires et éligibilité sont établis une seule fois à la fin payée selon R05 ; des parts affichées avant sont conditionnelles. T25 n'est pas une route client : le serveur combine paiement rapproché, fin de service établie et contrôles, même lorsque leurs événements arrivent dans l'ordre inverse. Au nominal terminé, il établit les parts initiales ; pour un service interrompu reconnu, il conserve l'état interrompue, exige décision humaine et remboursement confirmé, puis ouvre uniquement les parts retenues R09, sans crédit automatique intégral. Si ce service interrompu est la toute première prestation, le déclenchement essai/fenêtre reste ouvert comme expliqué en K10. Première fin chauffeur payée nominale : essai unique de 604 800 secondes ; première fin payée nominale dans tout rôle : fenêtre unique de douze mois calendaires. Un achat confirmé attribue une seule période de 2 592 000 secondes, après accès actif et périodes payées déjà programmées, ou depuis confirmation serveur lorsque applicable. A32 donne le provisoire après approbation avant première prestation ; l'inactivité n'utilise pas l'essai.
 
-## K07 — Erreurs compréhensibles
+## K07 - Erreurs compréhensibles
 
-Ces associations constituent les choix du contrat WAKA. La sémantique HTTP suit [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html). Le corps d'erreur suit [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) : son champ status correspond au statut réellement envoyé. Un 202 indique réception pour traitement, sans promettre son succès.
+Ces associations constituent les choix du contrat Ouimoon. La sémantique HTTP suit [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html). Le corps d'erreur suit [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) : son champ status correspond au statut réellement envoyé. Un 202 indique réception pour traitement, sans promettre son succès.
 
-| HTTP | code WAKA stable / cas | Réaction attendue |
+| HTTP | code Ouimoon stable / cas | Réaction attendue |
 |---|---|---|
 | 400 | INVALID_REQUEST, UNSUPPORTED_FIELD, IDEMPOTENCY_KEY_REQUIRED | Corriger format/champs ; aucune mutation métier demandée par champ interdit. |
 | 401 | AUTHENTICATION_REQUIRED, SESSION_INVALID, VERIFICATION_INVALID ; callback PROVIDER_AUTH_INVALID | Reconnexion/vérification selon contexte ; aucune donnée d'autrui. Réponses de connexion évitent d'indiquer l'existence d'un compte. |
@@ -184,7 +184,7 @@ L'API ne renvoie pas 200 avec un corps déclarant un échec HTTP, ni 409 avec st
 
 Un callback est authentifié **avant** d'appliquer un encaissement, remboursement, versement ou achat. Fournisseur/compte, identifiant, référence, montant, devise et statut sont rapprochés. Doublon identique : même effet ; événement ancien : pas de rétrogradation. Rejet, incohérence ou enveloppe suspecte : audit/quarantaine protégée et état attendu inchangé. Le protocole exact de signature, contrôle de replay et accusé réseau est à qualifier par fournisseur : l'adaptateur pourra traduire l'accusé contractuel sans diminuer les contrôles internes. Aucun accès de session client à A42 et aucune clé privée dans les exemples.
 
-## K08 — Exemples documentaires nettoyés
+## K08 - Exemples documentaires nettoyés
 
 Les libellés EXEMPLE_* sont des emplacements de documentation, pas des identifiants acceptables sur un serveur. Aucun téléphone, token, OTP, code d'embarquement ou référence financière réelle, même fictivement ressemblante, n'est fourni. Aucun appel n'a été exécuté.
 
@@ -239,7 +239,7 @@ La répétition autorisée retrouve cette réservation ; son état actuel se lit
 
 Cet exemple illustre le contrat ; il n'est ni une course démontrée ni une preuve de protection exécutée.
 
-## K09 — Matrice de correspondance principale
+## K09 - Matrice de correspondance principale
 
 Une ligne relie une famille de routes à ses écrans, objets et transitions ; elle ne prétend pas qu'une route unique exécute toutes ces transitions. Les échéances, notifications et confirmations internes n'ont pas besoin d'une commande arbitraire du client.
 
@@ -257,7 +257,7 @@ Une ligne relie une famille de routes à ses écrans, objets et transitions ; el
 
 Les 29 fiches, 42 objets et 40 transitions sont des **sources vérifiées**, pas 42 fonctions construites. D37 Avis et D38 PartageSuivi n'ont pas de route dédiée dans ce minimum : leurs contrats seront complétés aux fonctions concernées, avec preuve de prestation ou accès temporaire révoqué. L'authentification administrative, les attributions de droits, l'arrêt des nouveaux engagements, les demandes de changement d'itinéraire, la diffusion des photos sélectionnées et le détail des traitements de confidentialité seront également complétés avant leur code ; les routes présentes ne donnent pas un accès indirect libre à ces actions. D39–D42 sont surtout internes et ne disposent pas d'une API publique de mutation.
 
-## K10 — Limites et suite
+## K10 - Limites et suite
 
 Cette référence ne tranche pas la coordination d'un achat particulier **avant toute première prestation** avec le futur essai. A33/A32 doivent expliquer cette précision encore manquante ; aucune suppression, report ou prolongation d'essai n'est inventé. Le cas reste à arrêter avant activation de sa fonction : POLICY_NOT_READY décrit alors une configuration incomplète, pas une interdiction commerciale adoptée. De même, les combinaisons de remboursement/prolongation d'accès restent à préciser.
 
@@ -269,16 +269,15 @@ Restent extérieurs : contrat Mobile Money et possibilités de redistribution/re
 
 **Coût observé : 0 F d'achat ou service facturable.** Lectures de sources et rédaction avec outils existants ; aucun SMS, géocodage, débit, hébergement ou abonnement activé. Les coûts futurs sont ceux à qualifier et provisionner, sans tarif logiciel supplémentaire inventé.
 
-Dans le dossier documentaire, ouvrir cette référence avec :
+Depuis la racine du dépôt, ouvrir cette référence dans VS Code :
 
 ```powershell
-Set-Location 'DOSSIER_DOCUMENTAIRE_FONDATEUR'
-code 'outputs/WAKA_contrats_api.md'
+code 'docs/specifications/ouimoon_contrats_api.md'
 ```
 
 Ctrl+Maj+V affiche l'aperçu Markdown. Cette commande ouvre du texte ; elle ne démarre pas le serveur. Les contrôles réellement faits sont consignés dans 03.08_bilan.md (reference detaillee conservee hors du depot). Dans le lot autorisé, 03.09 précise les accès/conservation ; 03.10 devra être présenté avant réalisation, puis 04.01 préparera l'organisation documentaire du dépôt. La revue commune reste attendue à la fin du lot.
 
-## K08 — Complément technique P01, réalisé au point 05.01
+## K08 - Complément technique P01, réalisé au point 05.01
 
 15 octobre 2026. Ce précontrôle est distinct des 42 contrats métier précédents ; A01/A02 ne sont pas installés par cette réalisation.
 
@@ -290,7 +289,7 @@ Flutter aide d’abord à corriger la saisie, puis interroge le serveur avec la 
 
 Les sept tests serveur de format/contrôleur, les 14 tests Flutter de la suite courante, les 17 contrôles HTTP réels (dont deux en transfert chunked) et l’émulateur local sont consignés au bilan 05.01. Les tests de préparation et l’émulateur ne prouvent pas une réception de SMS. Le canal, les protections d’envoi et leurs coûts restent à qualifier en 02.11/05.02.
 
-## K11 — Raccordement de connexion, sous-points 05.03.b–d
+## K11 - Raccordement de connexion, sous-points 05.03.b–d
 
 17 octobre 2026. Complément technique implémenté ; activation réelle et contrôle Android natif restent ouverts. Les preuves et limites figurent dans les bilans 05.03.b/c et 05.03.d ; ce paragraphe ne constitue pas un résultat de test. K11 évite toute confusion avec la matrice K09 déjà présente.
 
@@ -308,7 +307,7 @@ Les requêtes refusent doublons/champs inconnus et paramètres URL ; JSON UTF-8 
 
 Le fondateur autorise aussi le développement des intégrations nécessitant ensuite un service payant. Préférer une solution gratuite ou moins chère lorsque qualité/couverture/fiabilité conviennent ; une dépense concrète doit être présentée avant achat. Les accès et qualifications manquants bloquent l'activation réelle concernée, pas la préparation du code. Le SMS reste en attente jusqu'à demande explicite de reprise.
 
-## K12 — Lecture du compte courant, sous-point 05.04.a
+## K12 - Lecture du compte courant, sous-point 05.04.a
 
 18 octobre 2026. A04 est précisé par `GET /api/v1/me`, sans corps ni paramètres d'URL, avec exactement un en-tête Authorization: Bearer et un X-Waka-Client-Instance. Aucun identifiant de compte fourni par le client ne permet de sélectionner une autre personne. Cette lecture authentifiée constitue une activité : elle renouvelle l'inactivité dans la limite de la vie absolue initiale.
 
@@ -318,7 +317,7 @@ La lecture et la révocation sont ordonnées par la garde serveur. Une prélectu
 
 Le mobile contrôle l'appartenance de la réponse à la session envoyée et ne déduit aucun rôle du cache. Une session restaurée reste non confirmée jusqu'au retour valide ; une panne garde cet état. Un refus retire l'accès et déclenche l'effacement protégé local, dont l'échec reste visible. Une déconnexion en attente conserve la priorité. L'heure du téléphone ne remplace pas l'heure du serveur pour valider les échéances reçues. Les bilans datés indiquent les contrôles réellement exécutés, sans qualifier SMS, appareils physiques ou lancement public.
 
-## K13 — Profil modifiable, sous-point 05.04.b
+## K13 - Profil modifiable, sous-point 05.04.b
 
 18 octobre 2026. Contrat précisé pour la réalisation en cours ; les résultats de vérification sont consignés séparément au bilan. A05 reste partiel : seul le nom d'affichage est traité ; marketingChoice est refusé jusqu'à 05.07, sans présumer un consentement ou un refus. Le nom reste facultatif et ne vérifie pas l'identité civile.
 
@@ -334,7 +333,7 @@ Le nom et les résultats enregistrés sont chiffrés avec une clé dédiée, et 
 
 Flutter doit sauvegarder la commande dans son stockage protégé avant tout PATCH. Une réponse perdue conserve la même clé et les mêmes entrées. Déconnexion et session refusée retirent l'accès au profil ; aucune commande d'un ancien compte ne passe à un autre. Après succès/reprise, relire le profil avant une autre édition. Une erreur de stockage, un refus ou un conflit ne doit pas afficher une sauvegarde réussie.
 
-### K14 — Candidature brouillon et véhicule déclaré (05.04.c.1)
+### K14 - Candidature brouillon et véhicule déclaré (05.04.c.1)
 
 Routes réalisées côté serveur, non assemblées par défaut (503 sans configuration qualifiée) : A26 `POST /api/v1/driver-applications` (corps exact `requestedCategory` = `taxi` ou `private`, Idempotency-Key, réponse 201), A27 `GET /api/v1/driver-applications/{applicationId}`, A28 `PATCH /api/v1/driver-applications/{applicationId}` limité à `expectedVersion` et à l'objet `vehicleFields`.
 
@@ -358,7 +357,7 @@ Comportement :
 - les champs véhicule et les résultats de reprise sont chiffrés avec des clés dédiées, liés au compte, au dossier et à la version.
 
 Refusés jusqu'à leur point : `documentRefs` et `photoRefs` (06.03), l'envoi A29, les décisions A38 et les habilitations D02 (05.05), et tout état ou approbation transmis par le client. Un brouillon ne donne ni admission, ni rôle chauffeur, ni accès commercial.
-### K15 — Accès administrateur nominatif (05.05)
+### K15 - Accès administrateur nominatif (05.05)
 
 Routes réalisées côté serveur, non assemblées par défaut :
 
@@ -381,7 +380,7 @@ Codes d'erreur :
 **Exception explicite à l'Idempotency-Key :** l'ouverture de session administrative n'est pas rejouable. Un code TOTP ne sert qu'une fois, aucun jeton n'est conservé de façon récupérable, et une réponse perdue se résout avec un nouveau code ; la session orpheline expire par inactivité.
 
 Aucune attribution d'habilitation par HTTP dans ce point. Le premier accès du fondateur est une opération de maintenance locale, unique et documentée (`identity/admin/README.md`). Les fonctions sont relues à chaque requête : un retrait d'habilitation prend effet immédiatement.
-### K16 — Photos du véhicule et stockage privé (06.03/06.04)
+### K16 - Photos du véhicule et stockage privé (06.03/06.04)
 
 Routes réalisées côté serveur, non assemblées par défaut :
 
@@ -405,7 +404,7 @@ Refus :
 - 409 `IDEMPOTENCY_KEY_REUSED` ou `NOT_EDITABLE`.
 
 Un dépôt n'est jamais une approbation. Une nouvelle photo d'une vue remplace la précédente, qui reste dans l'historique comme `replaced`. Pas d'antivirus à ce stade : c'est une limite à lever avant les vraies données. Les justificatifs (familles de pièces à qualifier) ne passent pas par ces routes.
-### K17 — Envoi du dossier et examen d'admission (06.08.a)
+### K17 - Envoi du dossier et examen d'admission (06.08.a)
 
 Routes réalisées côté serveur, non assemblées par défaut :
 
@@ -428,9 +427,9 @@ Règles de décision :
 - 403 `CONFLICT_OF_INTEREST` si l'agent examine son propre dossier.
 
 États : `draft` → `submitted` → `correction_requested` (modifiable, renvoi possible) ou `refused` (fermé, nouveau dossier possible). La réponse du dossier garde ses onze champs ; seule la liste des états grandit.
-### K18 — Pièces justificatives et approbation (catalogue v1)
+### K18 - Pièces justificatives et approbation (catalogue v1)
 
-Le catalogue des pièces est décrit dans `WAKA_pieces_chauffeur.md`. Chaque exigence est `established` (établie) ou `to_confirm` (à confirmer). Routes réalisées côté serveur, non assemblées par défaut :
+Le catalogue des pièces est décrit dans `ouimoon_pieces_chauffeur.md`. Chaque exigence est `established` (établie) ou `to_confirm` (à confirmer). Routes réalisées côté serveur, non assemblées par défaut :
 
 | Route | Rôle |
 |---|---|
@@ -459,7 +458,7 @@ Décision A38 : elle accepte `documentDecisions: [{documentId, result, reasonCod
 - La version du catalogue est enregistrée avec chaque décision.
 
 Avec le catalogue v1, chaque parcours compte au moins une exigence à confirmer : aucune approbation n'est donc possible avant la décision datée du fondateur.
-### K19 — Habilitations et journal d'audit (06.09)
+### K19 - Habilitations et journal d'audit (06.09)
 
 K15 réservait l'attribution des habilitations à la maintenance locale. L'attribution initiale du fondateur y reste : elle n'est possible qu'une fois, tant qu'aucune habilitation n'existe. Toutes les suivantes passent par HTTP, entre agents déjà habilités. Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503).
 
@@ -481,7 +480,7 @@ Règles :
 - La fonction AUDIT n'accorde ni l'admission ni la finance, et inversement.
 - Paramètres inconnus, répétés ou encodés : 400, sans appel au service.
 
-### K20 — Devis A08 (préparé, non assemblé)
+### K20 - Devis A08 (préparé, non assemblé)
 
 `POST /api/v1/quotes`, réservé au client connecté, exige `Idempotency-Key`. Corps exact : `{mode, passengerCount, origin:{latitude, longitude}, destination:{latitude, longitude}}`.
 
@@ -510,7 +509,7 @@ Refus :
 
 **Non assemblé** tant que trois points restent ouverts : le fournisseur d'itinéraire (API cartographique externe, reportée à la fin par le fondateur), le territoire servi (R10) et la version de grille mise en vente (aucune date de vente adoptée). Le devis ne réserve rien. A09 et la suite restent à faire.
 
-### K21 — Demandes sur ses données (A06) et activité du compte (A07)
+### K21 - Demandes sur ses données (A06) et activité du compte (A07)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503).
 
@@ -524,14 +523,14 @@ Une seule demande ouverte par type et par compte :
 - même clé avec une autre demande : 409 `IDEMPOTENCY_KEY_REUSED` ;
 - nouvelle demande d'un type déjà ouvert : la demande ouverte est rendue en 200, avec `created:false`. Le nouveau texte n'est pas conservé.
 
-**Recevoir une demande de suppression ne supprime rien, ne ferme pas le compte et n'annonce aucune suppression totale.** Le traitement suit la procédure A05 de `WAKA_acces_et_conservation.md`. Les durées de conservation, les exceptions et la fonction habilitée qui traitera les demandes restent à qualifier.
+**Recevoir une demande de suppression ne supprime rien, ne ferme pas le compte et n'annonce aucune suppression totale.** Le traitement suit la procédure A05 de `ouimoon_acces_et_conservation.md`. Les durées de conservation, les exceptions et la fonction habilitée qui traitera les demandes restent à qualifier.
 
 **`GET /api/v1/me/activity`**, paramètres facultatifs `cursor` et `limit` (1 à 50, 20 par défaut).
 - Réponse : `{items:[{objectType, objectId, state, at}], nextCursor}`, les éléments les plus récents d'abord.
 - Contenu : le dossier chauffeur, les demandes sur ses données et les devis (`valid`/`expired`) du seul titulaire. Réservations, paiements et achats s'ajouteront avec leurs points.
 - La lecture ne modifie rien. Un paramètre inconnu ou répété est refusé (400).
 
-### K22 — Code et rattachement de parrainage (A34)
+### K22 - Code et rattachement de parrainage (A34)
 
 Ces routes appliquent R05. Elles sont réalisées côté serveur et ne sont pas assemblées par défaut (503).
 
@@ -553,7 +552,7 @@ Un seul niveau : le parrain est gardé tel quel, sans chaîne. Le rattachement n
 2. Deux comptes peuvent-ils se parrainer mutuellement ? Ce n'est pas un auto-parrainage, et ce n'est pas interdit en l'état.
 3. Faut-il limiter le nombre d'essais de codes par compte ? Il y a environ 850 milliards de codes possibles, mais aucune limite n'est encore appliquée.
 
-### K23 — Accès effectif du chauffeur (A32, lecture seule)
+### K23 - Accès effectif du chauffeur (A32, lecture seule)
 
 `GET /api/v1/driver/access` renvoie `{access, basis, applicationId, category, admissionState, reasons, documentsToRenew, trial, serverTime}` pour le seul titulaire. Comme les routes précédentes, elle est réalisée côté serveur et n'est pas assemblée par défaut (503).
 
@@ -571,9 +570,9 @@ Lire cet accès ne l'accorde pas, ne le prolonge pas et ne consomme pas l'essai.
 
 **Hors de ce point**, parce que les objets correspondants n'existent pas encore : l'essai de sept périodes de 24 h, les périodes payées et les achats (R06, A33), ainsi que les cas ouverts listés dans `docs/decisions/README.md` (achat avant la première prestation, première prestation interrompue, prolongation et remboursement). Ils seront ajoutés avec les réservations et les paiements, sans changer les règles ci-dessus.
 
-### K24 — Catalogue v2 et dérogations à l'approbation (A29, A38)
+### K24 - Catalogue v2 et dérogations à l'approbation (A29, A38)
 
-Les règles suivent la décision du fondateur du 29 octobre 2026, décrite dans `WAKA_pieces_chauffeur.md`.
+Les règles suivent la décision du fondateur du 29 octobre 2026, décrite dans `ouimoon_pieces_chauffeur.md`.
 
 - **A29 (envoi du dossier)** : seules les pièces de la personne (identité, permis) sont `requiredForSubmission`. Elles doivent être présentes et valides. Les pièces du véhicule peuvent manquer au moment de l'envoi ; l'agent les juge ou y déroge. Une pièce marquée `to_correct` doit être remplacée avant le nouvel envoi.
 - **A38 (approbation)** : le champ facultatif `waivers: [{code, reasonCode}]` n'est admis qu'avec `approve`.
@@ -585,7 +584,7 @@ Les règles suivent la décision du fondateur du 29 octobre 2026, décrite dans 
 - **A32 (accès effectif)** : une pièce dérogée par la dernière approbation ne bloque pas l'accès. Elle reste « à fournir » dans la liste des pièces du chauffeur.
 - La version du catalogue enregistrée avec chaque décision vaut désormais `v2`.
 
-### K25 — Voyages entre villes : annonces (R11, première partie)
+### K25 - Voyages entre villes : annonces (R11, première partie)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503). Réservations et paiements viendront avec le prestataire de paiement.
 
@@ -602,9 +601,9 @@ Règles :
 - **Prix** : une valeur par paire d'arrêts (départ avant arrivée), en francs entiers, de 1 à 10 000 F par place. Toute paire manquante ou en trop est refusée (400).
 - **Places** : de 1 à 5, et jamais plus que les places passagers du véhicule approuvé. Au-delà : 422 `TOO_MANY_SEATS`.
 - **Chauffeur** : son accès doit être `active` ou `provisional` (K23). **Aucun abonnement n'est exigé.** Sinon : 403 `DRIVER_NOT_ALLOWED`.
-- **Calculs** (`VoyageRules`, testés) : commission de 10 % arrondie au franc ; versement au chauffeur à l'embarquement ; annulation par le client gratuite à 12 h ou plus du départ, puis 15 % de frais, et 30 % à moins de 3 h, partagés moitié chauffeur (arrondi au franc inférieur), moitié WAKA ; annulation par le chauffeur sans frais. Ces calculs seront branchés sur les réservations.
+- **Calculs** (`VoyageRules`, testés) : commission de 10 % arrondie au franc ; versement au chauffeur à l'embarquement ; annulation par le client gratuite à 12 h ou plus du départ, puis 15 % de frais, et 30 % à moins de 3 h, partagés moitié chauffeur (arrondi au franc inférieur), moitié Ouimoon ; annulation par le chauffeur sans frais. Ces calculs seront branchés sur les réservations.
 
-### K26 — Voyages entre villes : réservation de places (R11, deuxième partie)
+### K26 - Voyages entre villes : réservation de places (R11, deuxième partie)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503). **Aucun paiement réel n'existe encore.**
 
@@ -625,21 +624,21 @@ Règles :
 - La liste des voyages indique, pour chaque paire d'arrêts, les places encore libres (`availableSeats`).
 - **Aucune somme ne bouge** : les montants enregistrés serviront au prestataire de paiement.
 
-### K27 — Voyages entre villes : passagers et embarquement (R11, troisième partie)
+### K27 - Voyages entre villes : passagers et embarquement (R11, troisième partie)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503).
 
 | Route | Rôle |
 |---|---|
 | `GET /api/v1/voyages/{id}/passengers` | Pour le chauffeur de ce voyage seulement : réservations actives et embarquées, avec tronçon, places et état. **Ni l'identité du client ni son code ne sont montrés.** Un autre compte reçoit 404. |
-| `POST /api/v1/voyages/{id}/boardings` | Corps `{boardingCode}` (6 chiffres), saisi par le chauffeur. Une réservation payée passe à `boarded`, et le règlement R11 est enregistré : chauffeur 90 %, WAKA 10 %. Le même code renvoyé retrouve le même embarquement. |
+| `POST /api/v1/voyages/{id}/boardings` | Corps `{boardingCode}` (6 chiffres), saisi par le chauffeur. Une réservation payée passe à `boarded`, et le règlement R11 est enregistré : chauffeur 90 %, Ouimoon 10 %. Le même code renvoyé retrouve le même embarquement. |
 
 Règles :
 - **Code d'embarquement** : à la réservation, le serveur tire un code de 6 chiffres, unique dans le voyage. Il est conservé sous forme d'empreinte à clé (pour la recherche) et chiffré (pour l'affichage). Seul son client le voit (`boardingCode`), et seulement tant que la réservation peut encore embarquer.
 - **Refus** : code inconnu, 422 `WRONG_CODE` (compté) ; réservation non payée, 409 `NOT_PAID` ; après 10 codes erronés sur un voyage, 429 `BOARDING_LOCKED`, et l'assistance doit intervenir. Cette protection empêche de deviner un code.
 - **Argent** : le règlement est seulement calculé et enregistré ; le versement réel au chauffeur viendra avec le prestataire de paiement.
 
-### K28 — Décisions déléguées R12 : parrainage et passager absent
+### K28 - Décisions déléguées R12 : parrainage et passager absent
 
 **`POST /api/v1/me/referral-linkages`** (complète K22) ajoute trois refus :
 - 422 `MUTUAL_REFERRAL` : la personne visée est déjà le filleul de ce compte ;
@@ -647,13 +646,13 @@ Règles :
 - 429 `TOO_MANY_ATTEMPTS` : 5 codes non reconnus en 24 heures glissantes. Le verrou s'applique avant toute recherche, même pour un code valable. Seuls les échecs sont comptés, sans garder le code essayé.
 
 **`POST /api/v1/voyages/{id}/no-shows`**, corps `{reservationId}`, réservé au chauffeur du voyage :
-- une réservation payée passe à `no_show` et le règlement d'une annulation tardive est enregistré : 30 % retenus, moitié chauffeur, moitié WAKA ; 70 % remboursés ;
+- une réservation payée passe à `no_show` et le règlement d'une annulation tardive est enregistré : 30 % retenus, moitié chauffeur, moitié Ouimoon ; 70 % remboursés ;
 - refus avant l'heure prévue à l'arrêt de montée : 422 `TOO_EARLY` ; refus pour une réservation non payée : 409 `NOT_PAID` ;
 - répéter l'opération rend le même résultat.
 
 **Correction de capacité.** Un passager embarqué garde sa place sur son tronçon : elle n'est pas revendue pendant le trajet.
 
-### K29 — Fonction PRIVACY et assistance aux voyages (R12)
+### K29 - Fonction PRIVACY et assistance aux voyages (R12)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503).
 
@@ -666,7 +665,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 
 `PRIVACY` est une nouvelle fonction d'habilitation, attribuée comme les autres (K19).
 
-### K30 — Incidents (A23–A25, A39 ; règle R12)
+### K30 - Incidents (A23–A25, A39 ; règle R12)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503).
 
@@ -680,7 +679,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 
 Les textes font de 1 à 1 000 caractères et sont stockés chiffrés. Aucune pièce jointe n'est acceptée pour l'instant.
 
-### K31 — Courses en ville (R13)
+### K31 - Courses en ville (R13)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503). Elles attendent le fournisseur de cartes (distance du devis, temps de route jusqu'au client) et le paiement.
 
@@ -698,17 +697,17 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 
 Une proposition part au chauffeur recevable le plus proche **en temps de route** (au plus 10 minutes), un seul à la fois. Elle expire au plus tôt des trois échéances : 30 secondes, fin de la recherche, fin du devis. Le prix est celui du devis, recalculé par le moteur de prix R03 et contrôlé.
 
-### K39 — Carte d'un voyage (R16, étape 6)
+### K39 - Carte d'un voyage (R16, étape 6)
 
 - **Voyages** (liste, détail, voyages du chauffeur) : chaque voyage ajoute `driverFirstName`, le prénom du chauffeur (premier mot de son nom), et `vehicle`, la marque et le modèle déclarés dans son dossier. Chacun peut valoir `null`. Jamais de téléphone, de nom complet ni de plaque.
 
-### K38 — Changement de situation du chauffeur (R16)
+### K38 - Changement de situation du chauffeur (R16)
 
 - **`POST /api/v1/driver-applications`** avec l'autre catégorie, pour un compte dont le dossier ouvert est **approuvé** : crée le brouillon du changement au lieu de répondre 409 `APPLICATION_ALREADY_OPEN`. Le dossier approuvé reste en service (accès, places, carte du chauffeur) jusqu'à la décision. Même catégorie, dossier non approuvé ou changement déjà en cours : 409 `APPLICATION_ALREADY_OPEN`, comme avant.
 - **Dossier courant** (`GET /api/v1/me/driver-application`) : le nouveau dossier pendant le changement.
 - **Décision** : approuvé, le nouveau dossier remplace l'ancien, qui passe à l'état `replaced` ; refusé, l'ancien redevient le dossier courant. Un seul dossier approuvé par compte.
 
-### K37 — Partagé par direction (R15)
+### K37 - Partagé par direction (R15)
 
 - **`PUT /api/v1/driver/presence`** accepte aussi `destinationLatitude` et `destinationLongitude`, c'est-à-dire la direction du chauffeur. Elle exige la position et doit être redonnée à chaque mise à jour : l'omettre retire la direction. La réponse ajoute `destination`, qui vaut `null` sans direction, et `route`, le trajet routier du chauffeur jusqu'à sa direction (polyligne encodé, tracé en vert). Ce trajet est recalculé au plus toutes les 5 minutes, ou quand la direction change.
 - **Tournée** (révision du 31 octobre 2026) : la réponse de présence ajoute `plan` et `stops`. `stops` est la liste ordonnée des arrêts des courses en cours (`{kind: pickup|dropoff, reservationId, point}`, 10 au plus ; pas de départ pour un client déjà à bord). `plan` est le trajet routier position → arrêts → direction (polyligne encodé, tracé en jaune), ou `null` sans course en cours. Il est recalculé quand les arrêts changent, sinon au plus toutes les 5 minutes.
@@ -725,9 +724,9 @@ Une proposition part au chauffeur recevable le plus proche **en temps de route**
   - `combined` : le trajet du chauffeur avec ce client.
 
   Le serveur interroge Google au plus une fois par proposition (3 appels au plus, comptés dans le plafond journalier), puis réutilise les tracés. Le trajet du client reprend celui du devis quand il est encore en mémoire, ce qui économise un appel.
-- **Navigation** : l'application ouvre Google Maps ou Waze avec le point à rejoindre déjà rempli. C'est gratuit, et WAKA ne fait aucun appel de navigation.
+- **Navigation** : l'application ouvre Google Maps ou Waze avec le point à rejoindre déjà rempli. C'est gratuit, et Ouimoon ne fait aucun appel de navigation.
 
-### K36 — Suivre le chauffeur et retrouver sa course (R13)
+### K36 - Suivre le chauffeur et retrouver sa course (R13)
 
 - **Course vue par le client** (`GET /api/v1/rides/{id}` et les autres réponses de course) : deux champs s'ajoutent, `driverPosition {latitude, longitude}` et `driverPositionAt`. Ils sont remplis seulement pour le client, de l'acceptation jusqu'à l'embarquement (`awaiting_payment`, `confirmed`, `driver_arrived`), et seulement si la position du chauffeur date de moins d'une minute. Sinon ils valent `null`, et toujours pour le chauffeur.
 - **Carte du chauffeur** : pour le client seulement, une fois la course payée et jusqu'à la dépose (`confirmed`, `driver_arrived`, `boarded`), la course ajoute `driver {firstName, vehicle, color, plate}` : le prénom du chauffeur (premier mot de son nom), la marque et le modèle, la couleur et la plaque déclarés dans son dossier. Chaque champ peut valoir `null`. Jamais de téléphone ni de nom complet ; `driver` vaut `null` avant le paiement et toujours pour le chauffeur. Symétriquement, aux mêmes moments, le chauffeur reçoit `clientFirstName`, le prénom du client (premier mot de son nom), et rien d'autre ; `null` sinon et toujours pour le client.
@@ -735,7 +734,7 @@ Une proposition part au chauffeur recevable le plus proche **en temps de route**
 - **`GET /api/v1/me/rides`** : l'historique du client, ses 20 dernières courses en ville terminées ou annulées (comme client seulement), les plus récentes d'abord : `{reservationId, mode, seats, priceXaf, refundXaf, state, createdAt, dropoff}`. Le point d'arrivée sert à nommer la course sur son téléphone, à partir de ses lieux récents ; une course en cours n'y figure pas.
 - **`GET /api/v1/me/active-ride`** : la course encore en cours du compte, comme client ou comme chauffeur (la plus récente), pour la retrouver après avoir fermé l'application. Répond 404 `RESOURCE_NOT_FOUND` s'il n'y en a pas.
 
-### K35 — Recherche d'adresse pour une course en ville (R13)
+### K35 - Recherche d'adresse pour une course en ville (R13)
 
 Réalisées côté serveur, assemblées seulement quand la clé serveur Google est fournie par l'environnement (sinon 503). Réservées à une session valide. Ce qui est tapé passe dans le corps, jamais dans l'adresse.
 
@@ -746,7 +745,7 @@ Réalisées côté serveur, assemblées seulement quand la clé serveur Google e
 
 Le même jeton regroupe la saisie et le choix final en une seule session facturée ; le téléphone en prend un nouveau après chaque lieu choisi. La clé Google reste sur le serveur. Le serveur fait au plus 300 appels par jour à Google Places et 300 à Google Routes, puis répond 503. La distance du devis (K31) est celle de la route en voiture, sans trafic en direct.
 
-### K32 — Essai et périodes d'abonnement (R06, R12)
+### K32 - Essai et périodes d'abonnement (R06, R12)
 
 - **Essai** : il démarre une seule fois, à la première prestation terminée et payée d'un chauffeur particulier (fin d'une course en ville, ou embarquement d'un voyage), et dure 7 × 24 h.
 - **`POST /api/v1/subscription-purchases`** : corps vide, `Idempotency-Key`. L'achat est réservé au particulier approuvé dont l'essai a commencé ; sinon 409 `TRIAL_NOT_STARTED` ou 403 `NOT_PRIVATE_DRIVER`. La période coûte 3 000 F et reste `awaiting_payment` jusqu'à la confirmation du paiement.
@@ -754,7 +753,7 @@ Le même jeton regroupe la saisie et le choix final en une seule session factur�
 - **`GET /api/v1/driver/subscriptions`** : les périodes du chauffeur.
 - **Accès (K23)**, dans l'ordre : `provisional` avant la première prestation, puis `active` avec `basis: trial`, puis `active` avec `basis: paid_period`, sinon `subscription_required`. Dans ce dernier cas, il n'y a plus de nouvelles courses en ville, mais **les voyages restent possibles** (R11).
 
-### K33 — Paiements, crédit WAKA et retraits (R14)
+### K33 - Paiements, crédit Ouimoon et retraits (R14)
 
 Réalisées côté serveur, non assemblées par défaut (503). Le prestataire Fapshi (ou Notch Pay en remplacement) n'est branché qu'avec ses clés de bac à sable fournies par l'environnement.
 
@@ -767,7 +766,7 @@ Réalisées côté serveur, non assemblées par défaut (503). Le prestataire Fa
 | `GET /api/v1/withdrawals/{id}` | Son titulaire | État : `pending`, `succeeded` ou `failed`. Un retrait échoué est rendu entièrement. |
 | `POST /api/v1/payment-notifications` | Le prestataire | Sans session. Fapshi : secret exact dans `x-wh-secret` (Notch Pay : signature HMAC-SHA256 dans `x-notch-signature`), sinon 401. Répond 204 ; la notification déclenche seulement une relecture du statut. |
 
-### K34 — Finance de l'administration (R14)
+### K34 - Finance de l'administration (R14)
 
 Les routes sont réservées à la fonction FINANCE, en session d'administration. Elles ne sont pas assemblées par défaut (503). Aucune identité ni aucun numéro n'est affiché.
 

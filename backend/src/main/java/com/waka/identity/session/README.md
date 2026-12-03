@@ -1,4 +1,4 @@
-# Sessions persistantes — 05.03.a/b
+# Sessions persistantes - 05.03.a/b
 
 ## Évolution 05.03.b, 17 octobre 2026
 

@@ -1,19 +1,19 @@
-# Reprendre WAKA : guide complet
+# Reprendre Ouimoon : guide complet
 
-Ce guide permet à une nouvelle personne de reprendre WAKA seule, sur un PC Windows neuf : installer, lancer, tester, comprendre les règles et savoir ce qui reste à faire.
+Ce guide permet à une nouvelle personne de reprendre Ouimoon seule, sur un PC Windows neuf : installer, lancer, tester, comprendre les règles et savoir ce qui reste à faire.
 
-État au 23 novembre 2026, branche `socle-waka` du dépôt `cv215/ouimoon` (anciennement `cv215/waka`).
+État technique au 23 novembre 2026. Le code se trouve sur la branche `socle-ouimoon`.
 
 ---
 
-## 1. Ce qu'est WAKA
+## 1. Ce qu'est Ouimoon
 
 Application de transport au Cameroun, lancement à Yaoundé :
 
 - **courses en ville** : partagées ou VIP, en taxi ou avec des particuliers ;
 - **voyages entre villes** ;
 - **portefeuille** : recharge Mobile Money, gains des chauffeurs, retraits ;
-- **parrainage**, **assistance** et **administration web** pour l'équipe WAKA (les « agents »).
+- **parrainage**, **assistance** et **administration web** pour l'équipe Ouimoon (les « agents »).
 
 | Partie | Technologie | Dossier |
 |---|---|---|
@@ -29,17 +29,17 @@ Application de transport au Cameroun, lancement à Yaoundé :
 
 | Pour savoir... | Lire |
 |---|---|
-| Les règles métier (prix, commissions, VIP, abonnements, annulations, argent) | [docs/specifications/WAKA_regles_adoptees.md](../specifications/WAKA_regles_adoptees.md) |
-| Les écrans | [WAKA_fiches_ecrans.md](../specifications/WAKA_fiches_ecrans.md) |
-| Les données et les états | [WAKA_modele_donnees.md](../specifications/WAKA_modele_donnees.md), [WAKA_etats_et_transitions.md](../specifications/WAKA_etats_et_transitions.md) |
-| L'API du serveur | [WAKA_contrats_api.md](../specifications/WAKA_contrats_api.md) |
-| Les droits et la conservation des données | [WAKA_acces_et_conservation.md](../specifications/WAKA_acces_et_conservation.md) |
+| Les règles métier (prix, commissions, VIP, abonnements, annulations, argent) | [docs/specifications/ouimoon_regles_adoptees.md](../specifications/ouimoon_regles_adoptees.md) |
+| Les écrans | [ouimoon_fiches_ecrans.md](../specifications/ouimoon_fiches_ecrans.md) |
+| Les données et les états | [ouimoon_modele_donnees.md](../specifications/ouimoon_modele_donnees.md), [ouimoon_etats_et_transitions.md](../specifications/ouimoon_etats_et_transitions.md) |
+| L'API du serveur | [ouimoon_contrats_api.md](../specifications/ouimoon_contrats_api.md) |
+| Les droits et la conservation des données | [ouimoon_acces_et_conservation.md](../specifications/ouimoon_acces_et_conservation.md) |
 | Les décisions du fondateur et les questions ouvertes | [docs/decisions/README.md](../decisions/README.md) |
 | Tous les scripts | [tools/README.md](../../tools/README.md) |
 | Un essai complet à deux | [docs/essais/README.md](../essais/README.md) |
 | Le serveur en détail | [backend/README.md](../../backend/README.md) |
 
-**Règle d'or :** ne jamais reconstruire une règle de prix ou d'argent de mémoire. Toujours lire `WAKA_regles_adoptees.md`. Calculs intermédiaires exacts, arrondi seulement à la fin.
+**Règle d'or :** ne jamais reconstruire une règle de prix ou d'argent de mémoire. Toujours lire `ouimoon_regles_adoptees.md`. Calculs intermédiaires exacts, arrondi seulement à la fin.
 
 ---
 
@@ -75,10 +75,12 @@ Une seule fois. Compte une à deux heures, surtout pour les téléchargements. T
 
 ### 4.2 Le code
 
+Le nom GitHub retenu est `cv215/ouimoon`. Pendant la transition, remplace la première commande par `git clone https://github.com/cv215/waka.git ouimoon`.
+
 ```powershell
 git clone https://github.com/cv215/ouimoon.git
-cd waka
-git checkout socle-waka
+cd ouimoon
+git checkout socle-ouimoon
 ```
 
 L'historique a été réécrit le 23 novembre 2026. Une copie plus ancienne ne correspond plus : il faut recloner.
@@ -129,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File tools\mysql\run-mysql-tests.ps1 -JavaHo
 
 Résultat attendu : `Tests run: 998, Failures: 0, Errors: 0, Skipped: 0`. Ce résultat a été obtenu le 23 novembre 2026 sur une base installée de zéro avec ces scripts.
 
-### 4.6 Lancer WAKA
+### 4.6 Lancer Ouimoon
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\start-dev-backend.ps1 -JavaHome "C:\Program Files\Eclipse Adoptium\jdk-21.x.x-hotspot" -LocalApp -CodesInFile
@@ -182,7 +184,7 @@ L'ordre de priorité au démarrage local est : SasPay, puis MoneyFusion, puis Ca
 Par ordre de priorité, au 23 novembre 2026 :
 
 1. **SasPay** : créer le compte bac à sable, enregistrer la clé `sk_test_` et faire un essai complet (recharge, paiement, retrait) avec les numéros d'essai. Puis demander à SasPay les frais pour le Cameroun et les conditions pour passer en réel. Au premier vrai paiement, vérifier que `debited_amount` est bien le prix exact.
-2. **MoneyFusion** (en réserve) : le fondateur finit de créer l'application, avec le nom WAKA, le logo `apps/mobile/web/icons/Icon-512.png` et l'IP du serveur, puis enregistre le lien API et la clé privée. Au **premier vrai paiement** (500 F), vérifier que le montant renvoyé (`Montant`) est bien le prix complet et non le montant après frais. Sinon, ajuster `MoneyFusionProvider.payment`. Les choix prudents à confirmer sont listés dans [docs/decisions/README.md](../decisions/README.md).
+2. **MoneyFusion** (en réserve) : le fondateur finit de créer l'application, avec le nom Ouimoon, le logo `apps/mobile/web/icons/Icon-512.png` et l'IP du serveur, puis enregistre le lien API et la clé privée. Au **premier vrai paiement** (500 F), vérifier que le montant renvoyé (`Montant`) est bien le prix complet et non le montant après frais. Sinon, ajuster `MoneyFusionProvider.payment`. Les choix prudents à confirmer sont listés dans [docs/decisions/README.md](../decisions/README.md).
 3. **Mise en ligne** : tout est prêt dans le dépôt (mode production du serveur, installation du serveur OVH, application signée). Suivre [docs/mise-en-ligne/README.md](../mise-en-ligne/README.md). Ancienne note sur l'hébergement : le choix est en attente du fondateur. Deux pistes :
    - Oracle Cloud « Always Free » : gratuit, 2 processeurs, 12 Go, IP fixe, carte bancaire demandée pour vérification ;
    - OVHcloud VPS-1 : environ 5,40 € par mois sans engagement.
@@ -191,7 +193,7 @@ Par ordre de priorité, au 23 novembre 2026 :
 4. **SMS réels** : essayer Cooms avec un vrai numéro camerounais (démarrer sans `-CodesInFile`). L'API SMS d'Orange ferme le 1er décembre 2026.
 5. **Messagerie dans l'application** (demande du fondateur), avec les réglages par défaut retenus :
    - entre chauffeur et client : ouverte dès l'acceptation de la course, active jusqu'à 1 h après la fin, puis en lecture seule, sans numéros de téléphone ;
-   - un fil chauffeur et support WAKA ;
+   - un fil chauffeur et support Ouimoon ;
    - texte seulement, 500 caractères au plus, réponses rapides.
 6. **Play Store** : compte développeur Google (25 $ une fois, accord du fondateur nécessaire), signature de l'application, fiche, **politique de confidentialité**.
 7. **Version web iPhone** en ligne, sur Cloudflare.

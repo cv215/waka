@@ -1,4 +1,4 @@
-# Candidat Orange SMS Cameroun — adaptateur non active
+# Candidat Orange SMS Cameroun - adaptateur non active
 
 **Arrêt annoncé** : Orange indique que l'API SMS Cameroun s'arrête le 1er décembre 2026. Le fournisseur retenu le 22 novembre 2026 est SmsPro (`../smspro/README.md`).
 
@@ -21,7 +21,7 @@ transport ; il ne signifie ni reception du SMS ni verification du proprietaire.
 Le constructeur public exige les credentials serveur et le nom d'expediteur qui
 devra etre reellement approuve. La fabrique explicite `usingDefaultSender`
 omet `senderName` pour utiliser le nom par defaut du compte, seulement si ce mode
-est effectivement autorise au portail. Elle n'invente pas un nom WAKA autorise.
+est effectivement autorise au portail. Elle n'invente pas un nom Ouimoon autorise.
 Le constructeur personnalise continue de refuser un nom absent : aucun repli
 silencieux. La construction des deux modes n'effectue aucun appel.
 Les adresses HTTPS Orange sont fixes, sans

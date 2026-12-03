@@ -1,14 +1,14 @@
-# WAKA — modèle des données et relations
+# Ouimoon - modèle des données et relations
 
-03.06 v1, 10 octobre 2026. **Réalisé — à relire dans le lot 03.05–04.01 autorisé.** Modèle conceptuel du vrai projet ; aucune table ni donnée personnelle créée.
+03.06 v1, 10 octobre 2026. **Réalisé - à relire dans le lot 03.05–04.01 autorisé.** Modèle conceptuel du vrai projet ; aucune table ni donnée personnelle créée.
 
-## M01 — Principes de lecture
+## M01 - Principes de lecture
 
 Un identifiant désigne un objet ; une relation relie deux objets. `1 → N` signifie qu'un objet peut en avoir plusieurs ; `0..1` signifie facultatif. Tous les objets sensibles conservent création et modification serveur, version et provenance utile. Les identifiants externes sont opaques ; connaître un identifiant ne donne aucun droit. Les noms ci-dessous seront conservés dans états, API et modules. XAF est une devise, les montants sont des francs entiers ; les calculs intermédiaires utilisent des fractions exactes ou un décimal exact, jamais un flottant binaire.
 
 Les dates d'événements sont des instants UTC affichés dans un fuseau compréhensible. Les durées d'essai et de période sont en secondes ; les douze mois de parrainage restent calendaires. L'instantané accepté ne change pas lorsqu'une grille, un véhicule ou une catégorie évolue. Un champ absent n'est pas une preuve négative : distinguer inconnu, non applicable et valeur établie.
 
-## M02 — Personnes, accès et admission
+## M02 - Personnes, accès et admission
 
 | ID | Objet | Identité, informations nécessaires et relations | Invariant ou protection |
 |---|---|---|---|
@@ -17,12 +17,12 @@ Les dates d'événements sont des instants UTC affichés dans un fuseau compréh
 | D03 | Session | Personne, appareil utile, identifiant, révocation et échéance ; empreinte des éléments secrets lorsque nécessaire | Aucun jeton ni code OTP dans journal ou Git ; authentification renforcée administration |
 | D04 | DossierChauffeur | Personne, catégorie taxi/particulier demandée, véhicule, version de dossier ; 1 → N décisions | Recevoir n'est pas approuver ; changement véhicule/catégorie crée un examen versionné |
 | D05 | DecisionAdmission | Dossier et version examinée, agent, fonction, résultat, date, motif | Append-only : une correction ajoute une décision ; aucune approbation d'une version différente |
-| D06 | Vehicule | Huit champs C03 : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places WAKA, titulaire/droit ; dossiers et trajets référents | Capacité passagers = min(5, capacité autorisée hors chauffeur) ; changement soumis à approbation |
+| D06 | Vehicule | Huit champs C03 : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places Ouimoon, titulaire/droit ; dossiers et trajets référents | Capacité passagers = min(5, capacité autorisée hors chauffeur) ; changement soumis à approbation |
 | D07 | Justificatif | Dossier/véhicule, famille, fichier privé, dépôt, examen, dates de validité applicables | Résultat d'examen distinct de validité temporelle ; justificatif refusé remplacé sans effacer historique utile |
 | D08 | FichierPrive | Propriétaire, objet lié, clé interne de stockage, type vérifié, taille, empreinte, état du contrôle et conservation | Jamais chemin disque ou URL publique ; autorisation par objet avant accès ; aucun secret dans métadonnées |
 | D09 | PhotoVehicule | Véhicule, version, vue PH01–PH06, fichier privé, décision | Six vues concordantes ; photo ≠ preuve de capacité ou état mécanique ; version admise conservée |
 
-## M03 — Mobilité, prix et occupation
+## M03 - Mobilité, prix et occupation
 
 | ID | Objet | Identité, informations nécessaires et relations | Invariant ou protection |
 |---|---|---|---|
@@ -42,7 +42,7 @@ Le serveur calcule l'occupation depuis les réservations engagées et retenues a
 
 Avant publication d'une nouvelle version d'itinéraire, projeter tous les engagements et retenues encore actifs sur ses segments, avec une association versionnée vers leurs points convenus. Conserver leur version de référence immutable, leur prix et leurs preuves. Si une projection sûre manque, si un point convenu change sans accord ou si une capacité/détour est violé, refuser la nouvelle version. Une insertion ne repart jamais d'une occupation vide parce que les réservations référencent l'ancienne version.
 
-## M04 — Finance et rapprochement
+## M04 - Finance et rapprochement
 
 | ID | Objet | Identité, informations nécessaires et relations | Invariant ou protection |
 |---|---|---|---|
@@ -52,22 +52,22 @@ Avant publication d'une nouvelle version d'itinéraire, projeter tous les engage
 | D24 | DecisionRemboursement | Réservation ou achat, incident/motif, auteur, date, montant demandé et version du calcul ; 1 → N opérations | Vérifier total confirmé + ordres de remboursement non résolus ≤ encaissé ; décider n'est pas payer ; Rtotal ne compte que confirmations |
 | D25 | Remboursement | Décision, paiement d'origine, montant, XAF, référence sortante stable, résultat ; tentatives liées | Pas de deuxième instruction si résultat inconnu ; confirmation prestataire seule annonce remboursé |
 | D26 | DetteBeneficiaire | Réservation et bénéficiaire, nature chauffeur/parrain, montant initial/conservé, état et blocage justifié | Gains ouverts après paiement, prestation et contrôles ; dette ≠ virement externe ; seuls montants contestés suspendus |
-| D27 | Versement | Bénéficiaire, dettes affectées, montant, XAF, destination protégée, référence stable, état | Chauffeur par réservation rapprochée ; seuil 1 000 F réservé au retrait des bonus parrains ; frais WAKA séparés |
+| D27 | Versement | Bénéficiaire, dettes affectées, montant, XAF, destination protégée, référence stable, état | Chauffeur par réservation rapprochée ; seuil 1 000 F réservé au retrait des bonus parrains ; frais Ouimoon séparés |
 | D28 | JournalFinancier | Événement source, version de règle, date, devise ; 1 → N écritures de sens et comptes distincts | Journal immutable équilibré débit/crédit en XAF ; règle d'unicité par événement/effet ; aucune suppression d'écriture exécutée |
-| D29 | EcritureFinanciere | Journal, compte bénéficiaire/WAKA/encaissement/remboursement/frais, sens, montant, lien de compensation | Les sommes dues ne sont pas la trésorerie libre ; corrections par écritures compensatrices ; somme débits = crédits |
+| D29 | EcritureFinanciere | Journal, compte bénéficiaire/Ouimoon/encaissement/remboursement/frais, sens, montant, lien de compensation | Les sommes dues ne sont pas la trésorerie libre ; corrections par écritures compensatrices ; somme débits = crédits |
 
 Les dettes, paiements, frais et journaux gardent des identifiants séparés. Le solde affiché est une projection des écritures confirmées et des dettes disponibles, jamais un montant modifiable envoyé par le mobile. Un verrou ou une contrainte d'unicité protège événement et effet ; les appels externes ne sont pas rejoués par une transaction SQL réessayée.
 
 L'instantané de réservation garde prix/commission initiaux à acceptation ; les bonus initiaux sont établis une seule fois à la fin payée selon l'éligibilité à cet instant, et conservent le bénéficiaire et la fenêtre utilisés. Une annulation intégrale antérieure ne crée aucun bonus. Une correction ultérieure applique R09 à ces données établies, sans chercher le parrain actuel ni recalculer l'ancienne grille.
 
-## M05 — Accès particulier, parrainage et exploitation
+## M05 - Accès particulier, parrainage et exploitation
 
 | ID | Objet | Identité, informations nécessaires et relations | Invariant ou protection |
 |---|---|---|---|
 | D30 | EssaiChauffeur | Personne vérifiée, réservation déclenchante, début/fin, état | Au plus un essai par personne ; première réservation chauffeur payée ET terminée ; 604 800 secondes ; provisoire préalable distingué |
 | D31 | AchatAbonnement | Chauffeur particulier, produit/version, 3 000 XAF, paiement lié, état et période attribuée | Paiement distinct des courses ; pas de bonus ni reconduction automatique ; canal Android à qualifier |
 | D32 | PeriodeAcces | Achat/essai et personne, nature provisoire/essai/payée, début/fin, durée vendue, ajustements liés | 2 592 000 secondes par achat payé ; une période par achat ; périodes payées ordonnées et non dupliquées ; taxi non concerné |
-| D33 | AjustementAcces | Période, décision, motif, durée vérifiée ou remboursement, auteur et date | Incident WAKA complet ≥24 h qualifié avant prolongation ; combinaisons et achat avant première prestation à clarifier avant implémentation |
+| D33 | AjustementAcces | Période, décision, motif, durée vérifiée ou remboursement, auteur et date | Incident Ouimoon complet ≥24 h qualifié avant prolongation ; combinaisons et achat avant première prestation à clarifier avant implémentation |
 | D34 | RattachementParrain | Filleul, parrain facultatif, origine/décision ; fenêtre unique début/fin déclenchée par première réservation payée terminée dans tout rôle | Au plus un parrain/niveau ; douze mois calendaires ; auto-parrainage interdit ; rôles ne redémarrent pas la fenêtre |
 | D35 | BonusParrain | Réservation, côté payeur/chauffeur, parrain, fenêtre, éligibilité finale, montant initial/conservé, dette | Unique (réservation, côté) ; mêmes bénéficiaires possibles pour deux côtés indépendants ; inscriptions/abonnements/gratuité exclus |
 | D36 | Incident | Objet affecté, déclarant, catégorie, preuves minimales, décision et auteur, contestation/état | GPS seul insuffisant ; historique sûr ; décisions financières séparées ; revue humaine des soupçons |
@@ -80,7 +80,7 @@ L'instantané de réservation garde prix/commission initiaux à acceptation ; le
 
 Le retrait parrain utilise Versement avec nature distincte et affectation des dettes disponibles. Pas de compte bancaire ni portefeuille client fictif créé. Un budget marketing ne supprime jamais une dette acquise. Demande de suppression et dossier de droits seront tracés via Incident de type droit des données avec accès restreint, puis traitement consacré à 03.09/17 ; ils ne deviennent pas un incident visible aux participants d'une course.
 
-## M06 — Contraintes à matérialiser plus tard
+## M06 - Contraintes à matérialiser plus tard
 
 | Contrôle | Portée et condition |
 |---|---|
@@ -95,7 +95,7 @@ Le retrait parrain utilise Versement avec nature distincte et affectation des de
 
 Une unique clé SQL ne peut pas prouver une somme de capacité sur plusieurs segments. Les contraintes de domaine exigent transaction/verrou/version, puis des tests réels. Un nom de champ ne crée pas une protection technique.
 
-## M07 — Exemples suivis de bout en bout
+## M07 - Exemples suivis de bout en bout
 
 | Cas abstrait | Chaîne des objets | Vérification documentaire |
 |---|---|---|
@@ -103,12 +103,12 @@ Une unique clé SQL ne peut pas prouver une somme de capacité sur plusieurs seg
 | VIP 3 occupants, p=600 | Même chaîne, Reservation VIP → Retenue/exclusivité véhicule → Paiement(7 500) → Prestation → dettes/journal/versement | Occupants=3 mais P=7 500 pour le véhicule ; C=750 ; D=6 750 ; B=100/50 ; W=600 ; pas de réservation d'un tiers pendant exclusivité |
 | Remboursement VIP cumulé 2 500 | Incident → DecisionRemboursement → Remboursement confirmé → Journal compensateur lié aux montants initiaux | T=5 000 ; Cret=500 ; Dret=4 500 ; Bret=67/33 ; Wret=400 ; 2 500+4 500+67+33+400=7 500 |
 | Première prestation particulier | Dossier approuvé → accès provisoire → fin/payé de Reservation chauffeur → EssaiChauffeur unique → AchatAbonnement confirmé → PeriodeAcces | Essai 7×24 h ; période payée 30×24 h ; gains/course distincts d'abonnement ; achat avant première prestation reste ouvert |
-| Parrain unique, deux rôles | Rattachement → première Reservation payée terminée du filleul client OU chauffeur → fenêtre → Bonus futurs éligibles → Dette → Versement | Fenêtre non redémarrée par changement de rôle ; retrait ≥1 000 F disponibles ; frais réels coût WAKA |
+| Parrain unique, deux rôles | Rattachement → première Reservation payée terminée du filleul client OU chauffeur → fenêtre → Bonus futurs éligibles → Dette → Versement | Fenêtre non redémarrée par changement de rôle ; retrait ≥1 000 F disponibles ; frais réels coût Ouimoon |
 
-## M08 — Lecture dans VS Code, coût et limites
+## M08 - Lecture dans VS Code, coût et limites
 
-Depuis le dossier documentaire : `code outputs/WAKA_modele_donnees.md`, puis **Ctrl+Maj+V** pour l'aperçu. M02–M05 décrivent les objets ; M06 les protections à programmer ; M07 permet la revue concrète. Ce modèle ne réalise ni MySQL ni moteur de tarification ou écriture comptable.
+Depuis la racine du dépôt, ouvrir `code docs/specifications/ouimoon_modele_donnees.md`, puis utiliser **Ctrl+Maj+V** pour l'aperçu. M02–M05 décrivent les objets ; M06 les protections à programmer ; M07 permet la revue concrète. Ce modèle ne réalise ni MySQL ni moteur de tarification ou écriture comptable.
 
-Sources : [règles R01–R10](WAKA_regles_adoptees.md), [partagé P01–P15](WAKA_parcours_partage.md), [VIP V01–V12](WAKA_parcours_vip.md), [chauffeur A01–A10](WAKA_parcours_chauffeur.md), dossier §7.2–7.3 et catalogue 03.06. Les liens relatifs restent utilisables dans la copie du dépôt.
+Sources : [règles R01–R10](ouimoon_regles_adoptees.md), [partagé P01–P15](ouimoon_parcours_partage.md), [VIP V01–V12](ouimoon_parcours_vip.md), [chauffeur A01–A10](ouimoon_parcours_chauffeur.md), dossier §7.2–7.3 et catalogue 03.06. Les liens relatifs restent utilisables dans la copie du dépôt.
 
 **Coût de réalisation documentaire : 0 F.** Champs SQL, index, chiffrement, stockage, rétention et migrations seront vérifiés lors de leur construction. Les preuves transport, prestataire et Android restent à obtenir ; aucune intégration n'est déclarée disponible.

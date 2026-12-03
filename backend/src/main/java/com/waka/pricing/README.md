@@ -1,6 +1,6 @@
-# Calcul des prix WAKA — 07.01 a 07.05
+# Calcul des prix Ouimoon - 07.01 a 07.05
 
-Ce module traduit R03/R04 de `docs/specifications/WAKA_regles_adoptees.md`.
+Ce module traduit R03/R04 de `docs/specifications/ouimoon_regles_adoptees.md`.
 La migration V2 prepare les 19 tranches `launch-v1` en XAF. Elle ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.
 Chaque version doit rester immuable ; une evolution demande une nouvelle version

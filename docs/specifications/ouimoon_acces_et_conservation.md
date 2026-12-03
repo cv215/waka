@@ -1,8 +1,8 @@
-# WAKA — accès, confidentialité et conservation
+# Ouimoon - accès, confidentialité et conservation
 
-03.09 v1 — 11 octobre 2026. **Réalisé — à relire dans le lot autorisé.** Exigences pour les fonctions futures ; aucune protection applicative ni conformité légale déclarée installée.
+03.09 v1 - 11 octobre 2026. **Réalisé - à relire dans le lot autorisé.** Exigences pour les fonctions futures ; aucune protection applicative ni conformité légale déclarée installée.
 
-## A01 — Principe et fonctions
+## A01 - Principe et fonctions
 
 Le serveur refuse par défaut et vérifie chaque opération, y compris un fichier ou une liste filtrée. Le droit dépend de la personne, de la fonction, de l'objet, de sa relation à la réservation et de son état. Un identifiant deviné, un lien conservé ou un bouton masqué ne donnent aucun droit. Ce choix suit les recommandations [OWASP sur l'autorisation](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), consultées le 11 octobre 2026.
 
@@ -10,7 +10,7 @@ Fonctions : titulaire client ; candidat/chauffeur de son propre dossier et traje
 
 Administration : authentification renforcée, session révocable, réauthentification pour opération financière sensible, contrôle serveur du périmètre. Gestion des habilitations ne permet pas de s'accorder librement tous les droits ; attribution/retrait datés et autorisés, récupération séparée. La procédure du fondateur seul doit être documentée avant activation ; aucun deuxième agent fictif n'est imposé comme déjà présent.
 
-## A02 — Matrice des droits
+## A02 - Matrice des droits
 
 « Propre » signifie propriétaire vérifié ; « engagé » désigne les réservations réellement liées au chauffeur et la période utile. Tout droit absent est refusé. Une lecture n'autorise pas une mutation. Les API 03.08 appliquent cette matrice par objet, y compris dans les listes et téléchargements.
 
@@ -26,7 +26,7 @@ Administration : authentification renforcée, session révocable, réauthentific
 | Code embarquement | Présenter pour sa réservation | Vérifier pour réservation engagée ; ne pas lire secret stocké | Aucun | Alternative manuelle motivée | Aucun | Code masqué dans journaux |
 | Paiement/remboursement | Consulter état/montant propre, demander selon règles | Voir état utile et propres gains, pas instrument du payeur | Aucun pouvoir financier | Décider service/motif, pas confirmer virement externe | Rapprocher/instruire selon contrat et droit, réauthentification | Pas de statut confirmé par gestionnaire de droits |
 | Gains/versement chauffeur | Pas de solde d'un tiers | Propre historique et dettes/versements | Aucun | Portée contestée nécessaire | Traitement et rapprochement autorisés | Vue technique masquée |
-| Parrainage/retrait bonus | Propre rattachement et gains ; retrait ≥1 000 F disponibles | Même droit personnel | Pas de réseaux nominaux inutiles | Correction exceptionnelle motivée | Traitement propre aux bonus, frais WAKA | Pas de liste commerciale publique de filleuls |
+| Parrainage/retrait bonus | Propre rattachement et gains ; retrait ≥1 000 F disponibles | Même droit personnel | Pas de réseaux nominaux inutiles | Correction exceptionnelle motivée | Traitement propre aux bonus, frais Ouimoon | Pas de liste commerciale publique de filleuls |
 | Achat/période abonnement | Lecture propre si rôle particulier | Achat volontaire et dates propres | Statut d'accès utile à admission | Décision motivée panne/exception | Confirmation/refund selon contrat | Pas de période gratuite ajoutée par support technique |
 | Incident/preuves | Créer/suivre propre incident, extraits autorisés | Même droit sur objet concerné | Extraits admission nécessaires | Examiner dossier affecté, décision/motif | Partie financière nécessaire | Pas de preuves exposées dans tableau global |
 | Journal des décisions | Résultat/motif qui le concerne | Résultat/motif qui le concerne | Actions admission de son périmètre | Actions assistance de son périmètre | Actions finance de son périmètre | Audit habilité, distinct de pouvoir d'effacement |
@@ -35,7 +35,7 @@ Administration : authentification renforcée, session révocable, réauthentific
 
 Un parrain n'a pas accès aux trajets, pièces, positions ou numéros des filleuls pour vérifier ses bonus. Il voit les éléments minimaux nécessaires à son propre gain. Le partage proche est une capacité dédiée, expirante et révocable ; le jeton de partage ne donne aucun accès au compte.
 
-## A03 — Protéger chaque famille
+## A03 - Protéger chaque famille
 
 | Famille | Exigence opérationnelle à construire | Preuve nécessaire avant données réelles |
 |---|---|---|
@@ -49,9 +49,9 @@ Un parrain n'a pas accès aux trajets, pièces, positions ou numéros des filleu
 | Transport/administration web | HTTPS hors local, origines contrôlées, protections de session et requêtes administratives | Accès sans session/refus inter-objets et requêtes malveillantes contrôlés |
 | Sauvegardes/exports | Chiffrement vérifié, destination privée indépendante, clés récupérables séparément, droits et restauration | Restauration isolée et suppression propagée, inventaire des copies, délais approuvés |
 
-La validation d'upload combine contrôles et stockage privé, plutôt que la seule extension du nom ; cette exigence technique s'appuie sur [OWASP File Upload](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html). Les paramètres précis seront fixés au point 06.03, avant dépôt réel. Les logs ne reçoivent ni mots de passe ni données sensibles inutiles ; leur rôle, accès et protection seront mis en œuvre à 04.07, suivant [OWASP Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html). Sources consultées le 11 octobre 2026 ; elles ne remplacent pas les règles propres à WAKA.
+La validation d'upload combine contrôles et stockage privé, plutôt que la seule extension du nom ; cette exigence technique s'appuie sur [OWASP File Upload](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html). Les paramètres précis seront fixés au point 06.03, avant dépôt réel. Les logs ne reçoivent ni mots de passe ni données sensibles inutiles ; leur rôle, accès et protection seront mis en œuvre à 04.07, suivant [OWASP Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html). Sources consultées le 11 octobre 2026 ; elles ne remplacent pas les règles propres à Ouimoon.
 
-## A04 — Conservation : décision préalable, pas durée inventée
+## A04 - Conservation : décision préalable, pas durée inventée
 
 Chaque famille a un registre : finalité, origine, destinataires, stockage, déclencheur de délai, durée active, archivage, exception de litige, suppression et copies de sauvegarde, décideur et preuve datée. Le modèle livré dans `WAKA_confidentiel/Registres` reste vide et ordinaire. Le remplir ne chiffre pas les fichiers.
 
@@ -71,7 +71,7 @@ Chaque famille a un registre : finalité, origine, destinataires, stockage, déc
 
 Aucune durée légale de dix ans, trente jours ou autre n'est inventée ici. Les durées exactes de conservation et conditions d'hébergement/transfert sont **à qualifier avant collecte réelle/production**, conformément au dossier §3.4. Les durées commerciales adoptées (essai, abonnement, fenêtres) ne sont pas des durées de conservation. L'objectif 02 et le volet confidentialité devront apporter les décisions et leurs preuves ; absence de qualification bloque seulement les fonctions de collecte/exploitation qui en dépendent.
 
-## A05 — Demande de suppression et restauration
+## A05 - Demande de suppression et restauration
 
 1. Identifier le demandeur par procédure sûre et créer une demande privée idempotente ; aucun envoi de secret dans le plan.
 2. Désactiver les accès concernés, révoquer sessions et partages, expliquer engagements/finances en cours ; traiter les réservations en sécurité.
@@ -80,14 +80,14 @@ Aucune durée légale de dix ans, trente jours ou autre n'est inventée ici. Les
 5. Les sauvegardes ne restent pas illimitées. Conserver un registre de suppressions/revocations pour réappliquer les décisions après restauration, sans ressusciter un compte, un lien ou une pièce. Restore isolé, purge/révocation avant remise en service, contrôle de cohérence.
 6. Conserver écritures nécessaires sous accès limité et durée qualifiée ; anonymiser/pseudonymiser lorsque recevable, sans casser rapprochement ou droits des bénéficiaires. Un journal immutable n'autorise pas à garder à jamais toute donnée personnelle.
 
-## A06 — Coffre, copie et ouverture
+## A06 - Coffre, copie et ouverture
 
 La préparation locale du coffre 01.10.a–c est vérifiée. La récupération hors PC et l'usage confidentiel opérationnel 01.10.d sont incomplets ; l'enveloppe Windows seule n'est pas une sauvegarde indépendante. Les originaux chauffeur iront au stockage applicatif privé, les secrets au coffre ; ne pas constituer un deuxième stock sur le poste ou dans Git. Aucun dossier privé réel n'est créé par ce document.
 
 Avant ouverture : habilitations nominatives approuvées, droits inter-objets testés, fichiers et positions protégés, durée/hébergement qualifiés, contrats de sous-traitance applicables, sauvegarde/restauration testées, suppression/revocation réappliquées, réponse à incident et récupération documentées. Ce sont des preuves à obtenir, pas des contrôles déclarés réussis.
 
-## A07 — Cas de refus à tester dans le vrai code
+## A07 - Cas de refus à tester dans le vrai code
 
 Client A lit réservation de B ; chauffeur hors engagement lit position ; ancien lien de partage après révocation ; finance télécharge toute pièce ; candidat se déclare taxi approuvé ; gestionnaire se donne un rôle financier ; fichier hostile ; position ancienne ; journal contenant OTP ; remboursement sans réauthentification ; restauration qui ressuscite une pièce supprimée. Chaque cas doit être refusé ou traité avec la portée et la trace prescrites.
 
-**Sources WAKA :** [R02/R05/R07/R10](WAKA_regles_adoptees.md), dossier §3.4/§7.3, [E04/E20/E25–E29](WAKA_fiches_ecrans.md), [objets D01–D42](WAKA_modele_donnees.md), [transitions S01/S07](WAKA_etats_et_transitions.md), guide confidentiel. **Coût : 0 F.** Lecture : `code outputs/WAKA_acces_et_conservation.md` dans le dossier documentaire ; Ctrl+Maj+V. Aucun compte prestataire, chiffrement applicatif ou test d'autorisation exécuté ici.
+**Sources Ouimoon :** [R02/R05/R07/R10](ouimoon_regles_adoptees.md), dossier §3.4/§7.3, [E04/E20/E25–E29](ouimoon_fiches_ecrans.md), [objets D01–D42](ouimoon_modele_donnees.md), [transitions S01/S07](ouimoon_etats_et_transitions.md), guide confidentiel. **Coût : 0 F.** Depuis la racine du dépôt, ouvrir `code docs/specifications/ouimoon_acces_et_conservation.md`, puis utiliser Ctrl+Maj+V. Aucun compte prestataire, chiffrement applicatif ou test d'autorisation exécuté ici.

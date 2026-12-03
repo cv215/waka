@@ -1,6 +1,6 @@
-# Mettre WAKA en ligne pour le vrai test
+# Mettre Ouimoon en ligne pour le vrai test
 
-Ce guide mène de zéro à WAKA en ligne, avec de vrais SMS, du vrai argent et de vrais utilisateurs. Choix du fondateur (2 décembre 2026) : **serveur OVH VPS-1**, **nom de domaine propre**, **paiements SasPay**, **application Android envoyée directement** aux testeurs (sans Play Store), **iPhone par la version web**.
+Ce guide mène de zéro à Ouimoon en ligne, avec de vrais SMS, du vrai argent et de vrais utilisateurs. Choix du fondateur (2 décembre 2026) : **serveur OVH VPS-1**, **nom de domaine propre**, **paiements SasPay**, **application Android envoyée directement** aux testeurs (sans Play Store), **iPhone par la version web**.
 
 Chaque étape dit qui la fait. « Toi » : le fondateur, ou la personne qui reprend le projet. Les clés ne passent **jamais** par un message : elles se tapent dans les scripts prévus.
 
@@ -11,7 +11,7 @@ Chaque étape dit qui la fait. « Toi » : le fondateur, ou la personne qui repr
 | Achat | Prix indicatif (à vérifier au moment de payer) | Où |
 |---|---|---|
 | Serveur OVH **VPS-1** (2 processeurs, 4 Go, IP fixe), **sans engagement** | ~5,40 € par mois | https://www.ovhcloud.com/fr/vps/ |
-| **Nom de domaine** (par exemple `waka-cm.com`) | ~10 à 15 € par an | Cloudflare Registrar (prix coûtant) ou OVH |
+| **Nom de domaine** `ouimoon.com` | Déjà acheté | Cloudflare Registrar |
 | Crédit **SMS Cooms** | selon ta formule | console Cooms |
 | Frais **SasPay** | un pourcentage par paiement, à demander à SasPay | compte SasPay |
 | Clé **Google Maps** | gratuit jusqu'à un certain volume par mois ; carte bancaire demandée par Google | https://console.cloud.google.com |
@@ -43,10 +43,10 @@ Sur Cloudflare, mets-les d'abord en **« DNS only »** (nuage gris), pour que le
 
 ## 2. Installer le serveur (toi, une commande ; une seule fois)
 
-Depuis le dossier du dépôt sur ton PC, dans PowerShell (remplace l'adresse et le domaine) :
+Depuis le dossier du dépôt sur ton PC, dans PowerShell (remplace l'adresse IP d'exemple par celle de ton serveur) :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\preparer-serveur.ps1 -Server ubuntu@51.68.10.20 -Domain waka-cm.com
+powershell -ExecutionPolicy Bypass -File tools\preparer-serveur.ps1 -Server ubuntu@51.68.10.20 -Domain ouimoon.com
 ```
 
 Le script envoie les fichiers de `tools/serveur/` et installe tout :
@@ -77,9 +77,9 @@ ssh -t ubuntu@51.68.10.20 "sudo bash ~/waka-installation/configurer-services.sh"
 
 | Service | Ce qu'il faut faire dans son tableau de bord |
 |---|---|
-| **SasPay (réel)** | Terminer la vérification du compte (KYC) et obtenir le passage en réel. Créer une clé **`sk_live_...`**. Créer un **webhook** vers `https://<domaine>/api/v1/payment-notifications` et garder son **secret de signature** (montré une seule fois). Déclarer l'**IP du serveur** (obligatoire pour les retraits). Demander que WAKA puisse choisir qui paie les frais (« ALLOW_CLIENT_OVERRIDE »), pour que le client paie exactement le prix. |
+| **SasPay (réel)** | Terminer la vérification du compte (KYC) et obtenir le passage en réel. Créer une clé **`sk_live_...`**. Créer un **webhook** vers `https://<domaine>/api/v1/payment-notifications` et garder son **secret de signature** (montré une seule fois). Déclarer l'**IP du serveur** (obligatoire pour les retraits). Demander qu'Ouimoon puisse choisir qui paie les frais (« ALLOW_CLIENT_OVERRIDE »), pour que le client paie exactement le prix. |
 | **Cooms** | Clé API et adresse de la passerelle, comme sur ton PC. Avoir du crédit SMS. |
-| **Google Maps** | Une clé **serveur** limitée à l'IP du serveur, avec les API Routes et Places. Une clé **carte** pour l'application, limitée à l'application Android `com.waka.waka_mobile` (empreinte SHA-1 ci-dessous) et au site `https://<domaine>/*`. |
+| **Google Maps** | Une clé **serveur** limitée à l'IP du serveur, avec les API Routes et Places. Une clé **carte** pour l'application, limitée à l'application Android `com.ouimoon.app` (empreinte SHA-1 ci-dessous) et au site `https://ouimoon.com/*`. |
 
 **Le serveur refuse de démarrer s'il manque un service réel :** une clé SasPay d'essai, pas de Cooms ou pas de clé Google. Le journal dit lequel :
 
@@ -95,7 +95,7 @@ ssh ubuntu@51.68.10.20 "sudo journalctl -u waka -n 20 --no-pager"
 
 ---
 
-## 4. Construire et déposer WAKA (toi)
+## 4. Construire et déposer Ouimoon (toi)
 
 Sur ton PC, la base locale démarrée :
 
@@ -105,7 +105,7 @@ Sur ton PC, la base locale démarrée :
    ```
 2. Construire l'application Android signée, la version web et l'administration pour ton domaine :
    ```powershell
-   powershell -ExecutionPolicy Bypass -File tools\build-release.ps1 -Domain waka-cm.com -JavaHome "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot"
+   powershell -ExecutionPolicy Bypass -File tools\build-release.ps1 -Domain ouimoon.com -JavaHome "C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot"
    ```
    Au premier lancement, le script crée la **clé de signature Android** dans `%USERPROFILE%\WAKA-local\Secrets\android\`. **Sauvegarde ce dossier** sur une clé USB ou dans ton coffre : sans lui, aucune mise à jour de l'application ne sera possible.
 3. Déposer le tout sur le serveur :
@@ -132,7 +132,7 @@ Le mot de passe demandé est dans `WAKA_ANDROID_KEYSTORE_PASSWORD.dpapi`. Pour l
 
 1. Installe l'application, connecte-toi avec ton numéro (vrai SMS).
 2. Ouvre **Mes données** : en bas, **Identifiant de ton compte**. Copie-le.
-3. Relance `configurer-services.sh` (étape 3). Laisse tout vide sauf la dernière question : colle ton identifiant. WAKA redémarre et te donne toutes les fonctions de l'administration, une seule fois.
+3. Relance `configurer-services.sh` (étape 3). Laisse tout vide sauf la dernière question : colle ton identifiant. Ouimoon redémarre et te donne toutes les fonctions de l'administration, une seule fois.
 4. Ouvre `https://admin.<domaine>`. Connexion : ton numéro, le code SMS, puis l'application d'authentification (Google Authenticator ou Microsoft Authenticator). La clé s'affiche une seule fois au premier accès.
 
 Les agents suivants sont nommés depuis l'administration (onglet **Habilitations**).
@@ -164,7 +164,7 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 
 | Besoin | Commande |
 |---|---|
-| Voir si WAKA tourne | `ssh ubuntu@IP "systemctl status waka --no-pager"` |
+| Voir si Ouimoon tourne | `ssh ubuntu@IP "systemctl status waka --no-pager"` |
 | Lire le journal | `ssh ubuntu@IP "sudo journalctl -u waka -n 50 --no-pager"` |
 | Redémarrer | `ssh ubuntu@IP "sudo systemctl restart waka"` |
 | Revenir à la version précédente du serveur | `ssh ubuntu@IP "sudo cp /opt/waka/waka-backend.jar.precedent /opt/waka/waka-backend.jar && sudo systemctl restart waka"` |
@@ -183,7 +183,7 @@ Ne garde pas de copie des sauvegardes sur un PC partagé : elles contiennent des
 |---|---|---|
 | Compte développeur Google Play (https://play.google.com/console), vérification d'identité | toi | 25 $ une seule fois |
 | **Compte personnel** : un test fermé avec **au moins 12 testeurs inscrits pendant 14 jours de suite** avant d'avoir droit à la publication publique. Un compte d'entreprise (numéro D-U-N-S, donc entreprise immatriculée) en est dispensé. Source : https://support.google.com/googleplay/android-developer/answer/14151465 | toi et tes testeurs | 0 |
-| **Nom de paquet définitif** : aujourd'hui `com.waka.waka_mobile`. Il ne pourra **plus jamais changer** après le premier envoi au Play Store : à décider avant. | fondateur | 0 |
+| **Identifiant Android** : utiliser `com.ouimoon.app` dès le premier envoi au Play Store. | fondateur | 0 |
 | Fiche : nom, description courte (80 caractères) et longue, icône 512 x 512, bannière 1024 x 500, au moins deux captures d'écran | à préparer | 0 |
 | **Politique de confidentialité** publique (page du domaine) et **page de suppression de compte** (exigée pour une application avec comptes) | à écrire, avec l'e-mail de contact du fondateur | 0 |
 | Questionnaires de la console : sécurité des données, classification du contenu, public visé, fonctions financières (portefeuille, Mobile Money), localisation au premier plan seulement (mode chauffeur) | toi, avec mes réponses préparées | 0 |

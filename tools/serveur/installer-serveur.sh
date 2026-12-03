@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installe WAKA sur un serveur Ubuntu neuf (OVH VPS, Ubuntu 24.04 LTS ou plus recent), UNE SEULE FOIS, en root :
-#   sudo bash installer-serveur.sh waka-cm.com
+#   sudo bash installer-serveur.sh ouimoon.com
 # Ce que fait le script :
 #   - mises a jour de securite automatiques, pare-feu (seulement SSH, HTTP, HTTPS) ;
 #   - Java 21, MySQL (ecoute 127.0.0.1 seulement, connexions chiffrees obligatoires), Caddy (HTTPS automatique) ;
@@ -13,7 +13,7 @@ umask 077
 
 DOMAIN="${1:-}"
 if [[ ! "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$ ]]; then
-  echo "Usage : sudo bash installer-serveur.sh <domaine>   (exemple : waka-cm.com)" >&2; exit 1
+  echo "Usage : sudo bash installer-serveur.sh <domaine>   (exemple : ouimoon.com)" >&2; exit 1
 fi
 [[ $EUID -eq 0 ]] || { echo "A lancer avec sudo." >&2; exit 1; }
 [[ -f /etc/waka/waka.env ]] && { echo "WAKA est deja installe sur ce serveur (/etc/waka/waka.env existe) : rien n'est modifie." >&2; exit 1; }

@@ -1,17 +1,17 @@
-# Administration web WAKA
+# Administration web Ouimoon
 
 Application Flutter web distincte, réservée aux agents habilités. Fonctions réalisées : **l'examen des candidatures chauffeur** (`ADMISSION`), **la gestion des habilitations** (`HABILITATIONS`) et **la lecture du journal d'audit** (`AUDIT`). Un onglet s'affiche pour chaque fonction détenue.
 
 ## Ce qu'elle fait
 
-1. **Connexion de l'agent** : numéro du compte WAKA, puis code reçu par SMS (session client), puis code à 6 chiffres de l'application d'authentification (session d'administration).
+1. **Connexion de l'agent** : numéro du compte Ouimoon, puis code reçu par SMS (session client), puis code à 6 chiffres de l'application d'authentification (session d'administration).
    - À la première connexion, la clé de l'application d'authentification est affichée une seule fois. Le premier code la confirme ; le code suivant ouvre l'administration.
    - Sans habilitation active, l'accès est refusé. Le premier accès du fondateur se crée par maintenance locale (voir `backend/.../identity/admin/README.md`).
 2. **File d'attente** : dossiers envoyés à l'examen, jamais le dossier de l'agent lui-même.
 3. **Examen d'un dossier** : véhicule déclaré, six photos et pièces applicables.
    - Chaque image ne s'affiche **qu'à la demande** (« Afficher ») : chaque lecture est inscrite au journal d'audit du serveur.
    - Chaque photo ou pièce peut être jugée « acceptable » ou « à corriger » (avec un code de motif).
-   - **Décision** : demander une correction (seuls les éléments « à corriger » le seront), refuser avec motif, ou approuver. L'approbation est bloquée à l'écran et par le serveur tant qu'une exigence du dossier est « à confirmer par WAKA ».
+   - **Décision** : demander une correction (seuls les éléments « à corriger » le seront), refuser avec motif, ou approuver. L'approbation est bloquée à l'écran et par le serveur tant qu'une exigence du dossier est « à confirmer par Ouimoon ».
    - Si la réponse se perd, la même décision est renvoyée avec la même clé : elle n'est jamais appliquée deux fois.
 4. **Habilitations** : liste des habilitations actives (et retirées sur demande), attribution à un autre compte actif avec un motif, retrait motivé. Ton propre identifiant de compte est affiché pour qu'un collègue puisse te l'attribuer ; personne ne peut s'attribuer ni se retirer une habilitation.
 5. **Journal d'audit** : actions sensibles de la plus récente à la plus ancienne, filtrables par objet. Seulement des références et des codes, jamais de contenu.

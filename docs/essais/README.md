@@ -1,8 +1,8 @@
-# Essai complet de WAKA avec un ami, chacun chez soi
+# Essai complet d'Ouimoon avec un ami, chacun chez soi
 
 Ce guide sert à essayer **toute** l'application à deux, sans être sur le même Wi-Fi :
 
-- **toi (le fondateur)** : le PC qui fait tourner WAKA, l'administration, et un téléphone (iPhone ou Android) côté **client** ;
+- **toi (le fondateur)** : le PC qui fait tourner Ouimoon, l'administration, et un téléphone (iPhone ou Android) côté **client** ;
 - **ton ami** : un téléphone Android, côté **chauffeur**, depuis chez lui.
 
 Tout se passe en **version d'essai** : aucun SMS n'est envoyé, aucun vrai argent ne bouge (bac à sable Fapshi), et la base de données reste sur ton PC.
@@ -18,7 +18,7 @@ Tout se passe en **version d'essai** : aucun SMS n'est envoyé, aucun vrai argen
 
 | Qui | Quoi |
 |---|---|
-| Toi | Le PC allumé, avec le dossier WAKA et le dossier privé `%USERPROFILE%\WAKA-local` |
+| Toi | Le PC allumé, avec le dossier Ouimoon et le dossier privé `%USERPROFILE%\WAKA-local` |
 | Toi | `cloudflared.exe` 2026.10.1 dans `%USERPROFILE%\WAKA-local\tools\cloudflared-2026.10.1\` (voir `tools/README.md`) |
 | Toi | Une application d'authentification gratuite sur ton téléphone (Google Authenticator ou Microsoft Authenticator), pour l'administration |
 | Toi | WhatsApp ouvert avec ton ami : tu lui enverras le lien et ses codes de connexion |
@@ -28,9 +28,9 @@ Compte une heure pour le premier essai complet.
 
 ---
 
-## 1. Démarrer WAKA sur le PC (toi)
+## 1. Démarrer Ouimoon sur le PC (toi)
 
-Ouvre **quatre fenêtres PowerShell** dans le dossier du dépôt WAKA. Chaque fenêtre reste ouverte pendant tout l'essai.
+Ouvre **quatre fenêtres PowerShell** dans le dossier du dépôt Ouimoon. Chaque fenêtre reste ouverte pendant tout l'essai.
 
 **Fenêtre 1 : la base de données**
 ```powershell
@@ -55,13 +55,13 @@ powershell -ExecutionPolicy Bypass -File .\tools\start-test-link.ps1
 ```
 Une adresse `https://…trycloudflare.com` s'affiche. **Envoie-la à ton ami sur WhatsApp**, et ouvre-la aussi sur ton propre téléphone.
 
-**Vérification :** l'adresse s'ouvre et montre l'écran d'accueil de WAKA. Si elle ne s'ouvre pas, relis les fenêtres 2 et 3 : une ligne rouge indique le problème.
+**Vérification :** l'adresse s'ouvre et montre l'écran d'accueil d'Ouimoon. Si elle ne s'ouvre pas, relis les fenêtres 2 et 3 : une ligne rouge indique le problème.
 
 ---
 
 ## 2. Lire un code de connexion (toi, à chaque connexion)
 
-Aucun SMS n'est envoyé. Quand quelqu'un demande un code, WAKA l'écrit dans un fichier sur ton PC. Dans une cinquième fenêtre :
+Aucun SMS n'est envoyé. Quand quelqu'un demande un code, Ouimoon l'écrit dans un fichier sur ton PC. Dans une cinquième fenêtre :
 
 ```powershell
 Get-Content "$env:USERPROFILE\WAKA-local\backend-local\app\codes-connexion-local.txt" -Tail 3
@@ -79,7 +79,7 @@ Prends la dernière ligne dont le numéro finit comme celui qui se connecte. **P
 | 3.2 | Lis ton code (section 2) et saisis-le | Attend ton message WhatsApp avec son code, puis le saisit |
 | 3.3 | Saisis ton nom complet | Saisit son nom complet |
 
-Astuce pour ton ami : dans Chrome, menu ⋮ puis **Ajouter à l'écran d'accueil**, pour ouvrir WAKA comme une app.
+Astuce pour ton ami : dans Chrome, menu ⋮ puis **Ajouter à l'écran d'accueil**, pour ouvrir Ouimoon comme une app.
 
 **À vérifier :** chacun arrive sur l'accueil avec les onglets **Course**, **Voyages**, **Activité**, **Compte**.
 
@@ -114,7 +114,7 @@ Le lien de ton ami reste le même pendant le redémarrage du serveur ; il doit s
 ## 5. Le dossier chauffeur (ton ami, puis toi)
 
 **Ton ami, sur son téléphone :**
-1. Onglet **Compte**, puis **Chauffeur** (écran **Mode chauffeur**). Lire « Conduire avec WAKA : ce qu'il faut savoir ».
+1. Onglet **Compte**, puis **Chauffeur** (écran **Mode chauffeur**). Lire « Conduire avec Ouimoon : ce qu’il faut savoir ».
 2. Choisir **Chauffeur taxi** (sans abonnement, plus simple pour l'essai).
 3. Étape 1 : le véhicule. Chaque champ affiche sa règle en gris dessous. **Essayer exprès une erreur** (par exemple l'année « 88 ») : un message rouge doit apparaître sous le champ et le dossier ne doit pas avancer. Puis corriger.
 4. Étapes suivantes : photographier une feuille pour chaque pièce demandée, puis **Envoyer mon dossier**.
@@ -132,7 +132,7 @@ Le lien de ton ami reste le même pendant le redémarrage du serveur ; il doit s
 
 ## 6. Une course en ville (vous deux en même temps)
 
-WAKA ne propose un client qu'à un chauffeur situé à **10 minutes de route au plus**. Comme vous n'êtes pas au même endroit, **ton ami t'envoie son quartier**, et c'est là que tu places le départ.
+Ouimoon ne propose un client qu'à un chauffeur situé à **10 minutes de route au plus**. Comme vous n'êtes pas au même endroit, **ton ami t'envoie son quartier**, et c'est là que tu places le départ.
 
 | Étape | Ton ami (chauffeur) | Toi (client) |
 |---|---|---|
@@ -195,7 +195,7 @@ Essayez aussi **Annuler la réservation** : elle est gratuite jusqu'à 12 h avan
 | Qui | Action | À vérifier |
 |---|---|---|
 | Toi | **Compte**, **Mon argent**, **Recharger mon crédit** (670000000) | Aucun frais ; le crédit augmente exactement du montant |
-| Toi | Payer une course avec **Mon crédit WAKA** | Le crédit baisse du prix de la course |
+| Toi | Payer une course avec **Mon crédit Ouimoon** | Le crédit baisse du prix de la course |
 | Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont affichés avant de confirmer ; le retrait part seulement vers le numéro de son compte |
 | Toi | Administration, **Argent** | **Attendu chez le prestataire** suit les paiements et retraits ; **À régler** liste ce qui reste à traiter, ou « Rien à régler. » |
 
@@ -205,7 +205,7 @@ Essayez aussi **Annuler la réservation** : elle est gratuite jusqu'à 12 h avan
 
 - **Toi** : **Compte**, **Parrainage**, **Copier mon code**, l'envoyer à ton ami.
 - **Ton ami** : **Parrainage**, **Mon parrain**, coller le code, **Enregistrer ce parrain**. À vérifier : il ne peut plus le changer librement.
-- **Chacun** : **Compte**, **Mes données** : voir ce que WAKA garde sur lui.
+- **Chacun** : **Compte**, **Mes données** : voir ce qu'Ouimoon garde sur lui.
 
 ---
 

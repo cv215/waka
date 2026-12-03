@@ -1,4 +1,4 @@
-# Lecture du compte — 05.04.a
+# Lecture du compte - 05.04.a
 
 `GET /api/v1/me` relit une session courante. La requête porte exactement un
 `Authorization: Bearer` et un `X-Waka-Client-Instance` correspondant au contexte

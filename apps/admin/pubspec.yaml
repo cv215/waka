@@ -1,5 +1,5 @@
 name: waka_admin
-description: "Administration web WAKA pour agents habilites"
+description: "Administration web Ouimoon pour agents habilites"
 publish_to: 'none'
 version: 0.1.0+1
 

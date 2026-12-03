@@ -11,7 +11,7 @@ La session administrative est liée à la session client qui l'a ouverte. Elle s
 
 | Route | Rôle |
 |---|---|
-| `POST /api/v1/admin/second-factor/enrollments` | Personne habilitée : crée ou recrée un enrôlement **non confirmé** et renvoie une seule fois le secret et l'URI `otpauth://` (étiquette « WAKA:administration », sans numéro de téléphone). |
+| `POST /api/v1/admin/second-factor/enrollments` | Personne habilitée : crée ou recrée un enrôlement **non confirmé** et renvoie une seule fois le secret et l'URI `otpauth://` (étiquette « Ouimoon:administration », sans numéro de téléphone). |
 | `POST /api/v1/admin/second-factor/confirmations` `{code}` | Confirme que l'application d'authentification fonctionne. |
 | `POST /api/v1/admin/sessions` `{code}` | Ouvre la session administrative. **Non rejouable** (contrat K15) : une réponse perdue se résout avec un nouveau code. |
 | `GET /api/v1/admin/me` | Avec `Authorization`, `X-Waka-Client-Instance` et `X-Waka-Admin-Session` : renvoie les fonctions actuelles, relues à chaque appel. |

@@ -16,10 +16,10 @@ def git(*args):
 
 def check():
     origin = git("remote", "get-url", "origin").decode().strip().removesuffix(".git")
-    # The repository is renamed cv215/ouimoon (3 December 2026); GitHub keeps the old name as a redirect.
+    # Accept both the canonical name and existing clones configured with the previous URL.
     if origin not in {"https://github.com/cv215/ouimoon", "git@github.com:cv215/ouimoon",
                       "https://github.com/cv215/waka", "git@github.com:cv215/waka"}:
-        raise ValueError("Depot WAKA inattendu")
+        raise ValueError("Depot Ouimoon inattendu")
     git("diff", "--check")
     paths = sorted(set(p.decode("utf-8") for p in git(
         "ls-files", "--cached", "--others", "--exclude-standard", "-z").split(b"\0") if p))

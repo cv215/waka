@@ -5,7 +5,7 @@ Décision du fondateur du 22 novembre 2026 : les codes de connexion partent par 
 ## Ce que fait `SmsProSmsGateway`
 
 - **Envoi** : `POST https://v2.smspro.cm/api/v1/messages` avec `{to, message, from}` et l'en-tête `Authorization: Bearer <clé>` (contrat lu le 22 novembre 2026 sur https://v2.smspro.cm/docs/api).
-- **Code** : WAKA crée et vérifie le code lui-même (`PersistentOtpService`). SmsPro ne fait que transporter le texte « Code WAKA : 123456. Valable 5 minutes. Ne le partagez pas. », en ASCII, sur un seul SMS.
+- **Code** : Ouimoon crée et vérifie le code lui-même (`PersistentOtpService`). SmsPro ne fait que transporter le texte « Code Ouimoon : 123456. Valable 5 minutes. Ne le partagez pas. », en ASCII, sur un seul SMS.
 - **Réponses** :
   - **201** avec `success: true` et un `message_id` : accepté (`ACCEPTED`). Cela ne prouve pas la réception.
   - **400, 401, 402, 404, 422, 429** : refus documenté, rien n'est créé ni facturé (`REJECTED`). L'utilisateur peut redemander un code.

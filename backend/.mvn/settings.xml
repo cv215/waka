@@ -6,7 +6,7 @@
   <mirrors>
     <mirror>
       <id>central</id>
-      <name>WAKA public dependencies</name>
+      <name>Ouimoon public dependencies</name>
       <mirrorOf>*</mirrorOf>
       <url>https://repo.maven.apache.org/maven2</url>
     </mirror>

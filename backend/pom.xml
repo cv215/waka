@@ -15,8 +15,8 @@
   <artifactId>waka-backend</artifactId>
   <version>0.0.1-SNAPSHOT</version>
   <packaging>jar</packaging>
-  <name>WAKA backend</name>
-  <description>Serveur WAKA</description>
+  <name>Ouimoon backend</name>
+  <description>Serveur Ouimoon</description>
 
   <properties>
     <java.version>21</java.version>

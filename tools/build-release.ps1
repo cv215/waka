@@ -1,5 +1,5 @@
 param(
-    # Le nom de domaine de WAKA, par exemple waka-cm.com (l'application appellera https://<domaine>).
+    # Le nom de domaine de Ouimoon, par exemple ouimoon.com (l'application appellera https://<domaine>).
     [Parameter(Mandatory = $true)][string]$Domain,
     [Parameter(Mandatory = $true)][string]$JavaHome,
     [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1')),
@@ -14,7 +14,7 @@ param(
 # IMPORTANT : la sauvegarder (voir docs/mise-en-ligne/README.md). Perdue, aucune mise a jour de l'application n'est possible.
 $ErrorActionPreference = 'Stop'
 $Domain = $Domain.Trim().ToLowerInvariant()
-if ($Domain -notmatch '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$') { throw 'Nom de domaine invalide (exemple : waka-cm.com).' }
+if ($Domain -notmatch '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$') { throw 'Nom de domaine invalide (exemple : ouimoon.com).' }
 $repo = Split-Path -Parent $PSScriptRoot
 $secrets = Join-Path $PrivateRoot 'Secrets'
 $androidDir = Join-Path $secrets 'android'

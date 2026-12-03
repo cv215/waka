@@ -1,6 +1,6 @@
-# WAKA — fiches des écrans utiles
+# Ouimoon - fiches des écrans utiles
 
-03.05 v1 — 10 octobre 2026. **Fiches rédigées — à relire ensemble à la fin du lot autorisé.** Le fondateur a demandé de réaliser 03.05 à 03.10 puis 04.01 inclus. Cet accord permet leur réalisation successive ; il ne valide pas les nouveaux résultats par anticipation.
+03.05 v1 - 10 octobre 2026. **Fiches rédigées - à relire ensemble à la fin du lot autorisé.** Le fondateur a demandé de réaliser 03.05 à 03.10 puis 04.01 inclus. Cet accord permet leur réalisation successive ; il ne valide pas les nouveaux résultats par anticipation.
 
 Ces fiches décrivent les informations, actions, erreurs et accès à construire. Elles ne sont ni des maquettes, ni des écrans exécutables, ni des protections déjà installées. Aucun compte, chauffeur, véhicule ou paiement réel n'est utilisé. Les prix et exemples restent ceux des parcours adoptés.
 
@@ -10,10 +10,10 @@ Une fiche correspond à une tâche utile. Elle peut devenir une page, une partie
 
 | Référence | Document et passages utilisés |
 |---|---|
-| R | [Règles adoptées](WAKA_regles_adoptees.md), R01 à R10 |
-| P | [Parcours partagé](WAKA_parcours_partage.md), P01 à P15, S03 à S10 et exceptions de S07 |
-| V | [Parcours VIP](WAKA_parcours_vip.md), V01 à V12, T03 à T08 et K01 à K10 |
-| A | [Parcours chauffeur](WAKA_parcours_chauffeur.md), A01 à A10, C02 à C10 |
+| R | [Règles adoptées](ouimoon_regles_adoptees.md), R01 à R10 |
+| P | [Parcours partagé](ouimoon_parcours_partage.md), P01 à P15, S03 à S10 et exceptions de S07 |
+| V | [Parcours VIP](ouimoon_parcours_vip.md), V01 à V12, T03 à T08 et K01 à K10 |
+| A | [Parcours chauffeur](ouimoon_parcours_chauffeur.md), A01 à A10, C02 à C10 |
 | D | Dossier de référence (reference detaillee conservee hors du depot), §3, §4, §6 et §7 |
 | L | Catalogue de réalisation (reference detaillee conservee hors du depot), objectifs 05, 06, 08, 10 et 12 à 17 |
 
@@ -31,7 +31,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 ## Accès et compte personnel
 
-### E01 — Saisir le téléphone
+### E01 - Saisir le téléphone
 
 **Rôle et source :** personne qui ouvre une session ; L05.01, L05.08 et A02.
 
@@ -45,7 +45,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** validation du numéro, demande de vérification, résultat du canal et limites d'envoi. Aucun code temporaire ni numéro complet inutile dans les journaux.
 
-### E02 — Vérifier le code temporaire de connexion
+### E02 - Vérifier le code temporaire de connexion
 
 **Rôle et source :** personne concernée par E01 ; L05.02, L05.03 et L05.08. Ce code de connexion est distinct du code d'embarquement E09/E17.
 
@@ -59,7 +59,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** contrôle de validité et d'usage unique, demande identifiée, résultat de vérification et session future. L'intégration SMS reste dépendante de la qualification du canal.
 
-### E03 — Profil, rôle et session
+### E03 - Profil, rôle et session
 
 **Rôle et source :** titulaire authentifié ; R01, A01/A02, L05.03 à L05.06.
 
@@ -73,7 +73,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** utilisateur, profil, session, rôle et approbation/accessibilité du dossier. Un téléphone reconnecté ne reçoit aucun jeton ou droit d'un autre compte.
 
-### E04 — Confidentialité et demandes relatives au compte
+### E04 - Confidentialité et demandes relatives au compte
 
 **Rôle et source :** titulaire ; D§3.4, A/C10 et L05.07.
 
@@ -89,7 +89,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 ## Réservation client : partagé et VIP
 
-### E05 — Choisir départ, destination, mode et quantité
+### E05 - Choisir départ, destination, mode et quantité
 
 **Rôle et source :** client ; P01/P02, V01, R01 et P/E01.
 
@@ -103,7 +103,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** demande, points explicitement choisis, mode, quantité, territoire, calcul routier et grille. La demande ne réserve encore ni places ni véhicule.
 
-### E06 — Lire et accepter le devis
+### E06 - Lire et accepter le devis
 
 **Rôle et source :** client ; P03/P04, V02/V03, R03/R04/R10.
 
@@ -117,7 +117,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** devis, distance, p, quantité, coefficients, montants exacts puis arrondis et échéance. Le serveur calcule ; l'écran n'est pas l'autorité tarifaire.
 
-### E07 — Suivre la recherche
+### E07 - Suivre la recherche
 
 **Rôle et source :** client ; P04 à P07, V03 à V05, P/E02 à P/E05 et V/K01 à K08.
 
@@ -131,7 +131,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** demande identifiée, fenêtres de recherche/réponse, candidats admissibles, réponses et retenue éventuelle. Après coupure, retrouver cette retenue avant d'engager un second chauffeur.
 
-### E08 — Retenue, paiement et résultat financier
+### E08 - Retenue, paiement et résultat financier
 
 **Rôle et source :** payeur ; P07 à P09, V05 à V07, R07/R10, P/E06 à P/E09 et V/J02 à J05.
 
@@ -145,7 +145,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** retenue et échéance, demande de paiement, opérateur, référence, XAF, montant, statut et authenticité ; confirmation unique. Contrat et canal réels restent à obtenir.
 
-### E09 — Rendez-vous, reconnaissance et suivi client
+### E09 - Rendez-vous, reconnaissance et suivi client
 
 **Rôle et source :** participants autorisés ; P10 à P12, V08/V09, P/E11 à P/E14, V/J06/J07.
 
@@ -159,7 +159,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** réservation, rendez-vous, arrivée, code distinct de connexion, embarquement, événements et coordonnées utiles autorisées ; prix accepté conservé.
 
-### E10 — Fin passager et historique de réservation
+### E10 - Fin passager et historique de réservation
 
 **Rôle et source :** client ; P13/P14, V10/V11, P/S10, R10 et L16.02.
 
@@ -173,11 +173,11 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** réservation et versions historiques, événements de fin, décisions, écritures et opérations financières autorisées ; répétition d'une fin sans deuxième gain.
 
-### E11 — Annulation et suivi du remboursement
+### E11 - Annulation et suivi du remboursement
 
 **Rôle et source :** client et chauffeur pour leur engagement ; P/E10/P/E15, P/S08/S09, V/T07/T08, R08/R09.
 
-**Informations :** réservation, état d'embarquement, motif, prix initial, décision, montant demandé et état externe du remboursement. Avant embarquement : prix client intégral, sans pénalité ni bonus acquis ; frais perdus à charge WAKA.
+**Informations :** réservation, état d'embarquement, motif, prix initial, décision, montant demandé et état externe du remboursement. Avant embarquement : prix client intégral, sans pénalité ni bonus acquis ; frais perdus à charge Ouimoon.
 
 **Actions :** demander l'annulation avant embarquement et confirmer cette intention ; suivre le traitement ; après interruption, consulter la décision d'assistance et la contester via E12.
 
@@ -187,7 +187,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** annulation et libération identifiées, paiement, décision humaine, montants initiaux, cumul confirmé et reprises R09 ; écriture interne distincte d'argent remboursé.
 
-### E12 — Aide, incident et décision motivée
+### E12 - Aide, incident et décision motivée
 
 **Rôle et source :** client/chauffeur concernés ; P/S07, V/T06, A/C08 à C10 et L16.04/L16.05.
 
@@ -203,11 +203,11 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 ## Gains et parrainage
 
-### E13 — Parrain facultatif, bonus et retrait
+### E13 - Parrain facultatif, bonus et retrait
 
 **Rôle et source :** titulaire dans l'un ou l'autre rôle ; R05, P14/P15, V11/V12 et L15.01 à L15.06.
 
-**Informations :** rattachement facultatif sur un niveau, fenêtre de douze mois, gains en attente/disponibles/repris/retirés et historique. Seuil de retrait : 1 000 F disponibles, sans condition de courses personnelles ni commission WAKA de 1 % au pilote ; frais prestataire à charge WAKA.
+**Informations :** rattachement facultatif sur un niveau, fenêtre de douze mois, gains en attente/disponibles/repris/retirés et historique. Seuil de retrait : 1 000 F disponibles, sans condition de courses personnelles ni commission Ouimoon de 1 % au pilote ; frais prestataire à charge Ouimoon.
 
 **Actions :** renseigner un code facultatif selon le parcours d'inscription, consulter ses bonus, demander un retrait admissible et suivre son résultat ; correction exceptionnelle par E12.
 
@@ -217,7 +217,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** rattachement unique, éligibilité à la fin payée, montants 10 n/5 n en partagé et 100/50 VIP, écritures, solde disponible et versement. Aucun bonus de simple inscription, achat d'abonnement ou annulation intégrale.
 
-### E14 — Gains chauffeur et versements par réservation
+### E14 - Gains chauffeur et versements par réservation
 
 **Rôle et source :** chauffeur concerné ; P14/P15, V11/V12, R07 et L14.03/L14.07.
 
@@ -233,7 +233,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 ## Travail du chauffeur
 
-### E15 — Trajet et disponibilité chauffeur
+### E15 - Trajet et disponibilité chauffeur
 
 **Rôle et source :** chauffeur admis ; A10, P05/P12/P13, V/T03, D§7.2 et L08.05/L08.06/L13.05.
 
@@ -247,7 +247,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** trajet, véhicule/capacité, dernière position, engagements, accès et exclusivité ; vérification des réservations avant modification ou fin.
 
-### E16 — Proposition reçue et réponse chauffeur
+### E16 - Proposition reçue et réponse chauffeur
 
 **Rôle et source :** chauffeur proposé ; P06/P07, V04/V05 et V/K02 à K08.
 
@@ -261,7 +261,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** proposition identifiée, réponse, échéances et vérification de capacité par segment ou de véhicule exclusif ; une seule acceptation gagne l'engagement concurrent.
 
-### E17 — Réservations du trajet, montée et descente
+### E17 - Réservations du trajet, montée et descente
 
 **Rôle et source :** chauffeur engagé ; P07 à P13, V05 à V10, P/S10 et V/J05/J08.
 
@@ -277,7 +277,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 ## Candidature et accès chauffeur
 
-### E18 — Candidature taxi ou particulier
+### E18 - Candidature taxi ou particulier
 
 **Rôle et source :** candidat ; A01/A02/A06, A/C01/C02, R02.
 
@@ -291,11 +291,11 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** compte, catégorie demandée, candidature identifiée et éléments manquants ; candidature distincte du rôle chauffeur approuvé.
 
-### E19 — Véhicule et capacité à vérifier
+### E19 - Véhicule et capacité à vérifier
 
 **Rôle et source :** candidat ou chauffeur demandant un changement ; A03, A/C03/C08 et R02.
 
-**Informations :** huit champs : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places passagers WAKA et titulaire ou droit d'utilisation. Plafond cinq hors chauffeur ; total cinq occupants donne au maximum quatre passagers.
+**Informations :** huit champs : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places passagers Ouimoon et titulaire ou droit d'utilisation. Plafond cinq hors chauffeur ; total cinq occupants donne au maximum quatre passagers.
 
 **Actions :** renseigner/corriger les informations et soumettre le véhicule au dossier ; demander une nouvelle approbation lors d'un changement.
 
@@ -305,7 +305,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** véhicule déclaré, preuve recevable de capacité/droit d'utilisation, dossier et décisions ; sièges vus sur photo insuffisants pour valider la capacité.
 
-### E20 — Justificatifs privés et validités
+### E20 - Justificatifs privés et validités
 
 **Rôle et source :** candidat/chauffeur ; A04/A08, A/C02/C08/C10, R02.
 
@@ -319,7 +319,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** stockage privé à construire avant dépôts, métadonnées, validité et décision, historique de remplacement ; refus des nouveaux engagements lorsqu'une pièce essentielle expire.
 
-### E21 — Six photos du véhicule inscrit
+### E21 - Six photos du véhicule inscrit
 
 **Rôle et source :** candidat/chauffeur ; A05, A/PH01 à PH06 et R02.
 
@@ -333,7 +333,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** vues attachées au bon dossier/véhicule, réception et décision ; contrôle de fichier, accès et reprise sans duplication d'approbation.
 
-### E22 — Examen, correction et situation du dossier
+### E22 - Examen, correction et situation du dossier
 
 **Rôle et source :** candidat/chauffeur ; A06 à A10, A/C04/C08, R02/R06.
 
@@ -347,7 +347,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** dossier, approbation, auteur/fonction/date/motif et véhicule lié ; pièce expirée : vérifier avant nouvelle prise en charge même si réservée, assistance pour les engagements, aucun arrêt dangereux automatique.
 
-### E23 — Accès particulier, essai et achat programmé
+### E23 - Accès particulier, essai et achat programmé
 
 **Rôle et source :** particulier concerné ; A10, A/C05 à C07, R06 et L12.01 à L12.06.
 
@@ -357,15 +357,15 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Erreurs et reprise :** achat inconnu/échoué, confirmation répétée, accès expiré, canal non qualifié. Aucun renouvellement automatique, bonus d'achat, nouveau débit ou deuxième période pour le même achat.
 
-**Droits et permissions :** particulier titulaire ; taxi affiche absence d'abonnement WAKA et ne reçoit pas une obligation d'achat. Pièce expirée non réparée par paiement.
+**Droits et permissions :** particulier titulaire ; taxi affiche absence d'abonnement Ouimoon et ne reçoit pas une obligation d'achat. Pièce expirée non réparée par paiement.
 
 **Serveur et données :** accès provisoire, événement unique d'essai, achat et dates/conditions ; gains et historique conservés à expiration. **Achat avant première prestation : coordination avec essai encore à décider avant activation de ce cas**, sans report, prolongation ou suppression d'essai inventés.
 
-### E24 — Historique d'accès, remboursement et prolongation
+### E24 - Historique d'accès, remboursement et prolongation
 
 **Rôle et source :** chauffeur concerné ; A/C09, R06 et L12.07.
 
-**Informations :** périodes, achats, décisions et résultat externe. Conditions : remboursement sur demande d'achat programmé non activé ; prolongation de durée vérifiée pour indisponibilité complète WAKA d'au moins vingt-quatre heures ; portion inutilisée remboursée lors de fermeture définitive ou passage taxi validé.
+**Informations :** périodes, achats, décisions et résultat externe. Conditions : remboursement sur demande d'achat programmé non activé ; prolongation de durée vérifiée pour indisponibilité complète Ouimoon d'au moins vingt-quatre heures ; portion inutilisée remboursée lors de fermeture définitive ou passage taxi validé.
 
 **Actions :** consulter, demander le traitement admissible et suivre une décision via E12 ; conserver l'accès à l'historique même sans abonnement actif.
 
@@ -373,11 +373,11 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Droits et permissions :** titulaire, assistance et finance selon fonction ; aucune auto-validation d'indisponibilité ou de changement de statut.
 
-**Serveur et données :** période initiale, début/fin, durée et décision versionnées, secondes inutilisées, opération de remboursement et prolongation ; frais perdus WAKA. Combinaisons encore ouvertes précisées avant 12.07.
+**Serveur et données :** période initiale, début/fin, durée et décision versionnées, secondes inutilisées, opération de remboursement et prolongation ; frais perdus Ouimoon. Combinaisons encore ouvertes précisées avant 12.07.
 
 ## Administration web
 
-### E25 — Connexion administrative et fonction exercée
+### E25 - Connexion administrative et fonction exercée
 
 **Rôle et source :** agent nominatif habilité ; D§7.3, L05.05 et A/C01.
 
@@ -391,7 +391,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** session, habilitations et action auditable ; aucun secret, code temporaire ou jeton dans l'affichage ou le journal.
 
-### E26 — Vérifier le dossier et décider l'admission
+### E26 - Vérifier le dossier et décider l'admission
 
 **Rôle et source :** agent de vérification ; A07 à A09, A/C02 à C04/C08, D§3.3 et L06.08/L06.09.
 
@@ -405,7 +405,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** dossier et version examinés, pièces/vues, décision nominative et validités ; remplacement et décision conservés séparément, accès chauffeur contrôlé.
 
-### E27 — Assistance : traiter le dossier et les engagements
+### E27 - Assistance : traiter le dossier et les engagements
 
 **Rôle et source :** agent d'assistance ; P/E10 à P/E15, V/J06 à J08, A/C08/C09 et D§7.4.
 
@@ -419,11 +419,11 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** incident, responsable, état des engagements, décision et historique ; corrections tracées sans effacer les paiements initiaux ni prétendre une opération externe confirmée.
 
-### E28 — Finance : rapprochement, versement et remboursement
+### E28 - Finance : rapprochement, versement et remboursement
 
 **Rôle et source :** agent finance ; P14/P15, V11/V12, A/C07/C09, R05 à R09, D§6.7 et L14/L15.05.
 
-**Informations :** opérations identifiées, montants/devise/résultats, écarts de rapprochement, parts initiales et cumul confirmé ; fonds dus aux chauffeurs/parrains/remboursements séparés des recettes WAKA. Achats d'accès séparés des commissions.
+**Informations :** opérations identifiées, montants/devise/résultats, écarts de rapprochement, parts initiales et cumul confirmé ; fonds dus aux chauffeurs/parrains/remboursements séparés des recettes Ouimoon. Achats d'accès séparés des commissions.
 
 **Actions :** rapprocher les références prestataire, traiter un paiement inconnu/tardif, exécuter les versements admissibles et remboursements motivés, suivre l'opération existante avant reprise, enregistrer les corrections compensatrices.
 
@@ -433,7 +433,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Serveur et données :** paiements/événements, réservations, achats, parts, solde réservé de retrait parrain, remboursements cumulés, versements et rapprochement ; contrat/minimums/frais/délais restent à obtenir.
 
-### E29 — Droits, journal et suivi d'exploitation
+### E29 - Droits, journal et suivi d'exploitation
 
 **Rôle et source :** fonction administrative habilitée ; D§7.3/§7.5, A/C01/C10 et L17.04/L17.07/L17.10.
 
@@ -451,7 +451,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 Les tableaux suivants relient **les actions des acteurs**, issues des sources, aux fiches. Ce ne sont ni du code ni des tests d'application. La même fiche reçoit plusieurs situations au lieu de multiplier les écrans décoratifs.
 
-### Partagé — P01 à P15
+### Partagé - P01 à P15
 
 | Action source | Fiches utiles | Point à conserver |
 |---|---|---|
@@ -471,7 +471,7 @@ Les tableaux suivants relient **les actions des acteurs**, issues des sources, a
 | P14 | E10, E13, E14, E28 | Parts et disponibilité après contrôles |
 | P15 | E11, E13, E14, E28 | Résultat externe et reprise identifiée |
 
-### VIP — V01 à V12
+### VIP - V01 à V12
 
 | Action source | Fiches utiles | Point à conserver |
 |---|---|---|
@@ -488,7 +488,7 @@ Les tableaux suivants relient **les actions des acteurs**, issues des sources, a
 | V11 | E13, E14, E28 | Commission et bonus VIP inchangés |
 | V12 | E11, E13, E14, E28 | Versement et remboursements suivis |
 
-### Admission — A01 à A10
+### Admission - A01 à A10
 
 | Action source | Fiches utiles | Point à conserver |
 |---|---|---|

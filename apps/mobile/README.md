@@ -1,12 +1,12 @@
-# Application mobile WAKA
+# Application mobile Ouimoon
 
-## Évolution 05.04.a — revalidation du compte
+## Évolution 05.04.a - revalidation du compte
 
 L'application relit maintenant `/me` pour une session restaurée. Elle contrôle le compte et la session de la réponse, puis affiche l'état actif et le seul accès client prévu. Une panne laisse l'accès non confirmé ; une session refusée déclenche un effacement protégé avec reprise explicite en cas d'échec. Les droits ne sont pas tirés du stockage local. Le guide de connexion ci-dessous explique le chemin complet et les limites ; aucune réservation, candidature approuvée ou fonction d'administration n'est ouverte par cette lecture.
 
-## État actuel — 05.03.d
+## État actuel - 05.03.d
 
-Le parcours numéro → code → session → déconnexion utilise maintenant les contrats HTTP WAKA et un stockage Android protégé. Les commandes interrompues gardent leur clé pour reprendre ; aucun SMS n'est envoyé automatiquement au redémarrage. Un envoi incertain, une session seulement restaurée et une panne de stockage sont explicitement distingués d'une connexion confirmée.
+Le parcours numéro → code → session → déconnexion utilise maintenant les contrats HTTP Ouimoon et un stockage Android protégé. Les commandes interrompues gardent leur clé pour reprendre ; aucun SMS n'est envoyé automatiquement au redémarrage. Un envoi incertain, une session seulement restaurée et une panne de stockage sont explicitement distingués d'une connexion confirmée.
 
 Lire le [guide du code de connexion](lib/features/identity/README.md), qui explique les fichiers, les erreurs, les dépendances gratuites et les commandes de contrôle. Le serveur ordinaire n'a pas de canal SMS activé : les demandes valides obtiennent 503. Profil, rôles, candidatures et fonctions commerciales restent à développer. Aucune réponse simulée n'est embarquée dans l'application ; les transports de test restent dans `test` et `integration_test`.
 
@@ -14,9 +14,9 @@ Les paragraphes ci-dessous sont les résultats historiques de 04.04–04.06. Le 
 
 ## Historique 04.04
 
-04.04 — projet Flutter Android créé avec le modèle vide officiel, sans compteur ni données de démonstration. La navigation minimale présente l’accueil WAKA, l’entrée de connexion et les informations chauffeur. Connexion et dépôt des candidatures sont explicitement indisponibles : aucun compte ou rôle n’est simulé.
+04.04 - projet Flutter Android créé avec le modèle vide officiel, sans compteur ni données de démonstration. La navigation minimale présente l’accueil Ouimoon, l’entrée de connexion et les informations chauffeur. Connexion et dépôt des candidatures sont explicitement indisponibles : aucun compte ou rôle n’est simulé.
 
-Le diagnostic technique est une vue séparée, initialement « Vérification non effectuée ». Aucun appel HTTP n’est effectué dans ce point. Le raccordement réel au serveur relève de 04.05 ; il ne représentera pas à lui seul la disponibilité commerciale de WAKA.
+Le diagnostic technique est une vue séparée, initialement « Vérification non effectuée ». Aucun appel HTTP n’est effectué dans ce point. Le raccordement réel au serveur relève de 04.05 ; il ne représentera pas à lui seul la disponibilité commerciale d'Ouimoon.
 
 ## Organisation
 
@@ -25,9 +25,9 @@ Le diagnostic technique est une vue séparée, initialement « Vérification non
 - `lib/core/presentation` contient le thème et le cadre défilant. Le texte agrandi n’est pas limité artificiellement.
 - `lib/features/home`, `identity`, `drivers` et `diagnostics` contiennent les vues nécessaires. `Navigator` ouvre les pages ; le retour Android retrouve la page précédente. Choisir la page chauffeur n’accorde aucun droit.
 - `test/navigation_test.dart` contrôle les parcours, l’absence de saisie prématurée, l’état non vérifié, le petit écran avec texte agrandi et des critères d’accessibilité.
-- `android` provient de Flutter 3.47.6 pour Android uniquement. Le nom affiché est WAKA et l’icône locale est un W vectoriel. L’identifiant interne `com.waka.waka_mobile` ne déclare aucune propriété de domaine Internet. La signature release n’a aucun repli sur les clés debug ; la publication sera préparée séparément.
+- `android` provient de Flutter 3.47.6. Le nom affiché est Ouimoon. L'identifiant de l'application est `com.ouimoon.app` et l'espace de noms du code Kotlin est `com.waka.waka_mobile`. La signature release exige une clé dédiée.
 
-Le README initial a été conservé en mémoire et restauré pendant la création Flutter avant cette mise à jour. Ses principes sont conservés : application client/chauffeur unique, responsabilités sous `lib/core` et `lib/features`, autorité du serveur pour prix, places, paiements et rôles, aucun secret prestataire dans Dart. Voir les [fiches des écrans](../../docs/specifications/WAKA_fiches_ecrans.md), notamment E01/E03 et E18–E22, et les [contrats](../../docs/specifications/WAKA_contrats_api.md).
+Le README initial a été conservé en mémoire et restauré pendant la création Flutter avant cette mise à jour. Ses principes sont conservés : application client/chauffeur unique, responsabilités sous `lib/core` et `lib/features`, autorité du serveur pour prix, places, paiements et rôles, aucun secret prestataire dans Dart. Voir les [fiches des écrans](../../docs/specifications/ouimoon_fiches_ecrans.md), notamment E01/E03 et E18–E22, et les [contrats](../../docs/specifications/ouimoon_contrats_api.md).
 
 ## Commandes
 

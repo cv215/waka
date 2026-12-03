@@ -1,10 +1,10 @@
-# WAKA — référence des règles adoptées
+# Ouimoon - référence des règles adoptées
 
-Version de travail 03.01 v1 — 10 octobre 2026. Issue du dossier WAKA v2 du 8 octobre et des décisions du fondateur. **Référence acceptée pour la poursuite**, par « continuons » après sa livraison le 10 octobre. Elle prépare le futur code ; aucune fonction de l’application n’est créée par ce document.
+Version de travail 03.01 v1 - 10 octobre 2026. Issue du dossier WAKA v2 du 8 octobre et des décisions du fondateur. **Référence acceptée pour la poursuite**, par « continuons » après sa livraison le 10 octobre. Elle prépare le futur code ; aucune fonction de l’application n’est créée par ce document.
 
 Les messages du fondateur priment. Cette fiche rassemble les règles existantes ; le dossier reste leur référence détaillée. Un changement futur exige une décision datée et une version applicable aux nouveaux engagements. Les sommes sont en **XAF**, appelé F dans les exemples.
 
-## R01 — Modes, capacité et exclusivité
+## R01 - Modes, capacité et exclusivité
 
 - Partagé et VIP sont présents dès le premier lancement réel. Aucune gamme de confort ni majoration liée au confort.
 - Une réservation partagée achète de une à cinq places, dans la capacité disponible sur les segments concernés.
@@ -14,7 +14,7 @@ Les messages du fondateur priment. Cette fiche rassemble les règles existantes 
 
 Sources : dossier §1.1, §3.2, §4.3, §6.1 et §7.2 ; restriction du pilote conservée dans le plan §10.02.
 
-## R02 — Taxi, particulier et véhicule admis
+## R02 - Taxi, particulier et véhicule admis
 
 Taxi et particulier ont les mêmes prix clients, la même commission par réservation et le même montant chauffeur avant abonnement. Les deux peuvent assurer partagé et VIP après approbation. Le taxi présente les preuves de son statut professionnel ; le particulier présente également un dossier recevable. Payer un abonnement ne remplace pas une autorisation ou une approbation.
 
@@ -24,7 +24,7 @@ Les justificatifs nécessaires doivent être vérifiés et valides. Le dépôt s
 
 Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission sera traité à 03.04.
 
-## R03 — Prix, commission et répartition
+## R03 - Prix, commission et répartition
 
 | Symbole | Sens |
 |---|---|
@@ -36,7 +36,7 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 | C | Commission brute prélevée sur cette réservation, comprenant les bonus |
 | D | Montant dû au chauffeur avant abonnement |
 | Bclient / Bchauffeur | Parts dues aux parrains éligibles du compte payeur et du chauffeur |
-| W | Reste WAKA avant les autres coûts ; ce montant n’est pas un bénéfice |
+| W | Reste Ouimoon avant les autres coûts ; ce montant n’est pas un bénéfice |
 
 `Arrondi(x)` signifie : franc entier le plus proche, moitié exacte vers le haut. **Les calculs intermédiaires restent exacts ; chaque montant final est arrondi une seule fois.** Ainsi 2 562,50 F devient 2 563 F.
 
@@ -51,7 +51,7 @@ W = C − Bclient − Bchauffeur
 P = D + Bclient + Bchauffeur + W
 ```
 
-Le VIP applique **5 × 2,5 = 12,5** au prix d’une place et au calcul exact de sa commission. Les bonus VIP restent **100 F et 50 F**, selon l’éligibilité. La commission finance déjà ces parts : aucun deuxième prélèvement sur le chauffeur ou ajout au prix client. Une part sans parrain éligible reste à WAKA.
+Le VIP applique **5 × 2,5 = 12,5** au prix d’une place et au calcul exact de sa commission. Les bonus VIP restent **100 F et 50 F**, selon l’éligibilité. La commission finance déjà ces parts : aucun deuxième prélèvement sur le chauffeur ou ajout au prix client. Une part sans parrain éligible reste à Ouimoon.
 
 La commission d’une réservation de plusieurs places se calcule sur l’ensemble avant l’arrondi. À p = 205 F, cinq places donnent C = 168 F ; multiplier la commission unitaire arrondie de 34 F donnerait une somme incorrecte de 170 F.
 
@@ -69,7 +69,7 @@ Le VIP à 7 500 F correspond à la tranche p = 600 F. Les autres tranches donnen
 
 Sources : dossier §6.1–6.2. Les écritures applicatives et le moteur de calcul seront réalisés aux objectifs 07 et 14.
 
-## R04 — Grille et distance de référence
+## R04 - Grille et distance de référence
 
 Le devis utilise la distance routière de référence du passager, arrondie au mètre le plus proche avec une moitié vers le haut. Choisir ensuite la tranche, sans arrondi préalable au kilomètre. La borne basse est incluse, la borne haute exclue ; la dernière inclut **17 900 mètres**. Au-delà de 17 900 mètres après arrondi, aucun devis avant extension adoptée.
 
@@ -97,11 +97,11 @@ C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, r
 | [15 600 ; 16 800[ | 1 130 | 95 | 14 125 | 1 192 |
 | [16 800 ; 17 900] | 1 200 | 100 | 15 000 | 1 250 |
 
-Le prix accepté reste figé. Un détour imposé par l’ajout d’un passager ne l’augmente pas. Un changement de destination demandé par le client exige un nouveau devis explicitement accepté et une trace ; aucun péage ou supplément n’est ajouté silencieusement. Cette grille est le choix WAKA du projet ; elle n’est pas présentée comme un barème réglementaire homologué.
+Le prix accepté reste figé. Un détour imposé par l’ajout d’un passager ne l’augmente pas. Un changement de destination demandé par le client exige un nouveau devis explicitement accepté et une trace ; aucun péage ou supplément n’est ajouté silencieusement. Cette grille est le choix Ouimoon du projet ; elle n’est pas présentée comme un barème réglementaire homologué.
 
 Sources : dossier §4.2 et §6.3.
 
-## R05 — Parrainage et disponibilité des gains
+## R05 - Parrainage et disponibilité des gains
 
 - Un compte personne a au plus un parrain facultatif, sur un niveau. Une correction exceptionnelle après gains nécessite assistance, justification et journal ; aucune réattribution libre.
 - La période dure **douze mois calendaires** depuis la première réservation du filleul payée et terminée, comme client ou chauffeur. Changer de rôle ne redémarre pas la période. Si le jour n’existe pas dans le mois d’arrivée, prendre le dernier jour valide ; une réservation terminée exactement à l’expiration ne produit plus de bonus.
@@ -109,13 +109,13 @@ Sources : dossier §4.2 et §6.3.
 - Aucun bonus acquis pour une simple inscription, un achat d’abonnement, une réservation entièrement annulée, un paiement échoué ou une course totalement gratuite. Toute promotion modifiant l’encaissement exige sa règle et son financement avant activation.
 - Une même personne peut recevoir les deux parts si elle a parrainé indépendamment le payeur et le chauffeur. Auto-parrainage, comptes multiples d’une même personne et courses fabriquées sont interdits. Une adresse ou un téléphone partagé ne prouve pas automatiquement une fraude ; examen humain et motif traçable.
 - Retrait des gains de parrainage à partir de **1 000 F disponibles**, sans nombre minimal de courses personnelles. Ce seuil concerne les parrains ; le versement chauffeur se fait par réservation terminée et rapprochée.
-- Aucune commission WAKA de 1 % sur les retraits de parrainage au pilote. Les frais réels de versement chauffeur et parrains sont des coûts WAKA. L’épuisement d’un budget marketing n’efface pas les bonus acquis ; attente, disponibilité, retrait et reprise après remboursement restent distincts.
+- Aucune commission Ouimoon de 1 % sur les retraits de parrainage au pilote. Les frais réels de versement chauffeur et parrains sont des coûts Ouimoon. L’épuisement d’un budget marketing n’efface pas les bonus acquis ; attente, disponibilité, retrait et reprise après remboursement restent distincts.
 
 Sources : dossier §6.2, §6.5 et §7.4.
 
-## R06 — Abonnement particulier et essai
+## R06 - Abonnement particulier et essai
 
-Le **taxi approuvé n’a pas d’abonnement WAKA**. Le particulier paie **3 000 F pour une période glissante de 30 jours**, en plus des commissions. Aucun volume de clients ou revenu garanti n’est attaché à ce forfait.
+Le **taxi approuvé n’a pas d’abonnement Ouimoon**. Le particulier paie **3 000 F pour une période glissante de 30 jours**, en plus des commissions. Aucun volume de clients ou revenu garanti n’est attaché à ce forfait.
 
 L’essai unique de **sept périodes de vingt-quatre heures par personne vérifiée** commence à sa première réservation effectuée comme chauffeur, réellement terminée et payée. Les commissions et règles de parrainage s’appliquent aussi pendant l’essai.
 
@@ -130,32 +130,32 @@ Conditions déjà adoptées :
 | Situation | Traitement |
 |---|---|
 | Achat programmé, non encore activé | Remboursement intégral sur demande avant le début |
-| Indisponibilité complète imputable à WAKA d’au moins 24 h sur le périmètre vendu | Prolongation de la durée vérifiée |
+| Indisponibilité complète imputable à Ouimoon d’au moins 24 h sur le périmètre vendu | Prolongation de la durée vérifiée |
 | Fermeture définitive ou passage validé au statut taxi | Remboursement de la portion inutilisée : Arrondi(montant payé × secondes restantes / durée payée), borné entre 0 et le montant payé |
 | Faible demande | Aucun revenu garanti ; ce n’est pas une indisponibilité technique |
 | Autre motif, discipline ou droit impératif applicable | Décision humaine avec motif ; aucune confiscation automatique |
 
-WAKA supporte les frais de remboursement non récupérés. L’achat de l’abonnement ne produit aucun bonus supplémentaire. Ses recettes et frais sont suivis séparément des commissions. **Le canal de vente Android de cet accès reste à qualifier** ; le paiement Mobile Money des courses ne le détermine pas à lui seul.
+Ouimoon supporte les frais de remboursement non récupérés. L’achat de l’abonnement ne produit aucun bonus supplémentaire. Ses recettes et frais sont suivis séparément des commissions. **Le canal de vente Android de cet accès reste à qualifier** ; le paiement Mobile Money des courses ne le détermine pas à lui seul.
 
 Sources : dossier §5.2, §6.4 et §7.2 ; plan §12.01–12.02 pour l’accès provisoire.
 
-## R07 — Paiement, confirmation et sommes dues
+## R07 - Paiement, confirmation et sommes dues
 
 Les courses sont payées par Mobile Money, sans espèces. La confirmation du prestataire **côté serveur** doit établir opérateur, référence, devise XAF, montant et statut. Le retour à un écran ne prouve pas le paiement. Une notification répétée ne crée aucune deuxième écriture.
 
 Un paiement réussi après expiration de la réservation déclenche le traitement et le remboursement suivi prévus ; il ne recrée pas une place vendue. Les gains chauffeur sont ouverts après la prestation selon les contrôles, puis versés par réservation terminée et rapprochée selon le contrat applicable.
 
-L’argent encaissé, les sommes dues aux chauffeurs et parrains, les remboursements et les recettes WAKA restent séparés et rapprochés. Les fonds dus à des bénéficiaires ne deviennent pas une trésorerie libre. Aucun portefeuille client rechargeable et retirable n’est prévu au lancement sans étude dédiée. Les contrats prestataires et leurs frais restent à obtenir.
+L’argent encaissé, les sommes dues aux chauffeurs et parrains, les remboursements et les recettes Ouimoon restent séparés et rapprochés. Les fonds dus à des bénéficiaires ne deviennent pas une trésorerie libre. Aucun portefeuille client rechargeable et retirable n’est prévu au lancement sans étude dédiée. Les contrats prestataires et leurs frais restent à obtenir.
 
 Sources : dossier §4.1, §4.3, §5.1, §6.7 et §7.4.
 
-## R08 — Annulation avant embarquement
+## R08 - Annulation avant embarquement
 
-Remboursement intégral du prix client, sans pénalité client et sans bonus acquis. Les frais prestataires non récupérés sont supportés par WAKA. Annulations répétées et absences donnent lieu à examen humain et possibilité de contestation ; aucune amende automatique fondée sur le GPS.
+Remboursement intégral du prix client, sans pénalité client et sans bonus acquis. Les frais prestataires non récupérés sont supportés par Ouimoon. Annulations répétées et absences donnent lieu à examen humain et possibilité de contestation ; aucune amende automatique fondée sur le GPS.
 
 Sources : dossier §4.4 et §6.6.
 
-## R09 — Interruption et remboursements partiels cumulés
+## R09 - Interruption et remboursements partiels cumulés
 
 Après embarquement, l’assistance établit le service réellement fourni, fixe le remboursement et enregistre son motif. Le GPS seul ne suffit pas. Le montant conservé ne dépasse pas le prix initial accepté.
 
@@ -172,17 +172,17 @@ Dret = T − Cret
 Wret = Cret − Bclient_ret − Bchauffeur_ret
 ```
 
-Chaque reprise vaut la part initiale moins sa part conservée. Recalculer depuis le **remboursement cumulé et les montants initiaux**, sans répartir et arrondir séparément chaque remboursement successif. Le chauffeur et WAKA sont les différences d’équilibrage.
+Chaque reprise vaut la part initiale moins sa part conservée. Recalculer depuis le **remboursement cumulé et les montants initiaux**, sans répartir et arrondir séparément chaque remboursement successif. Le chauffeur et Ouimoon sont les différences d’équilibrage.
 
 Contrôles obligatoires : chaque part conservée reste dans sa part initiale ; `Cret ≥ Bclient_ret + Bchauffeur_ret` ; et `P0 = Rtotal + Dret + Bclient_ret + Bchauffeur_ret + Wret`. Les reprises réunies valent exactement Rtotal. Si un futur barème viole le budget des bonus, le mécanisme de limitation et de plus grands restes du §6.6, avec départage documenté, reste applicable avant écriture.
 
-Exemple documentaire : VIP p = 600 F, P0 = 7 500 F et Rtotal = 2 500 F. Restent T = 5 000 F, Cret = 500 F, Dret = 4 500 F, bonus 67/33 F, Wret = 400 F. Les reprises sont 2 250 F chauffeur, 33/17 F parrains et 200 F WAKA : total 2 500 F.
+Exemple documentaire : VIP p = 600 F, P0 = 7 500 F et Rtotal = 2 500 F. Restent T = 5 000 F, Cret = 500 F, Dret = 4 500 F, bonus 67/33 F, Wret = 400 F. Les reprises sont 2 250 F chauffeur, 33/17 F parrains et 200 F Ouimoon : total 2 500 F.
 
-Un retrait antérieur n’efface pas une reprise justifiée. Les gains futurs portent sa trace et le litige est traité humainement ; WAKA finance néanmoins le remboursement client selon ses engagements. Une écriture interne ne remplace pas la confirmation prestataire du remboursement.
+Un retrait antérieur n’efface pas une reprise justifiée. Les gains futurs portent sa trace et le litige est traité humainement ; Ouimoon finance néanmoins le remboursement client selon ses engagements. Une écriture interne ne remplace pas la confirmation prestataire du remboursement.
 
 Sources : dossier §6.6 et §7.4.
 
-## R10 — Versions, paramètres et preuves encore attendues
+## R10 - Versions, paramètres et preuves encore attendues
 
 Chaque réservation conserve son p, sa distance de devis, ses places, m et r, ses montants, ses parrains et leur éligibilité, le statut chauffeur et les versions des règles. Les remboursements utilisent cet instantané. Chaque abonnement conserve montant, confirmation, durée, début, fin et conditions. Changer de grille ou de statut ne réécrit pas les engagements historiques.
 
@@ -199,7 +199,7 @@ Les frais illustratifs et provisions du budget restent des hypothèses. Ni un ta
 
 Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objectif 02. La récupération indépendante du coffre et l’édition de documents réels restent au point 01.10.d.
 
-## R11 — Lancement, zone et voyages entre villes (décisions du fondateur du 29 octobre 2026)
+## R11 - Lancement, zone et voyages entre villes (décisions du fondateur du 29 octobre 2026)
 
 **Zone et grille.**
 - Lancement à **Yaoundé** seulement ; d'autres villes suivront rapidement.
@@ -210,18 +210,18 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
 - **Annonce** : un chauffeur approuvé, taxi ou particulier, publie un voyage avec le lieu et la date de départ, ses escales éventuelles et l'arrivée. **Aucun abonnement n'est exigé pour les voyages**, même d'un particulier.
 - **Places** : au plus les places passagers proposées du véhicule approuvé, et jamais plus de cinq (R01).
 - **Prix** : le chauffeur fixe un prix par place pour **chaque paire départ–arrivée** possible entre ses arrêts. Un passager peut monter et descendre à une escale. Chaque prix est un nombre entier de francs, d'au moins 1 F et d'au plus **10 000 F par place**.
-- **Commission WAKA : 10 %** du prix payé, arrondie au franc (moitié vers le haut) ; le chauffeur reçoit le reste. Pas de bonus de parrainage sur un voyage tant que le fondateur ne l'a pas décidé (R05 ne s'y applique pas automatiquement).
+- **Commission Ouimoon : 10 %** du prix payé, arrondie au franc (moitié vers le haut) ; le chauffeur reçoit le reste. Pas de bonus de parrainage sur un voyage tant que le fondateur ne l'a pas décidé (R05 ne s'y applique pas automatiquement).
 - **Paiement** : le client est débité à la réservation. L'argent n'est versé au chauffeur **qu'à l'embarquement** ; jusque-là, il reste dû au client.
 - **Annulation par le chauffeur** : possible à tout moment avant l'embarquement ; chaque client est remboursé intégralement, sans frais.
-- **Annulation par le client** : possible à tout moment avant l'embarquement. Il est remboursé intégralement si elle a lieu **12 h ou plus avant le départ**. Sinon, des frais sont retenus sur le prix : **15 %** entre 12 h et 3 h avant le départ, **30 %** à moins de 3 h. Ces frais sont partagés **moitié chauffeur, moitié WAKA**. Le reste est remboursé.
-- **Arrondis** : les frais sont arrondis au franc (moitié vers le haut). Le chauffeur reçoit la moitié arrondie au franc inférieur, et WAKA le reste. Ainsi la somme rembourse exactement le prix.
+- **Annulation par le client** : possible à tout moment avant l'embarquement. Il est remboursé intégralement si elle a lieu **12 h ou plus avant le départ**. Sinon, des frais sont retenus sur le prix : **15 %** entre 12 h et 3 h avant le départ, **30 %** à moins de 3 h. Ces frais sont partagés **moitié chauffeur, moitié Ouimoon**. Le reste est remboursé.
+- **Arrondis** : les frais sont arrondis au franc (moitié vers le haut). Le chauffeur reçoit la moitié arrondie au franc inférieur, et Ouimoon le reste. Ainsi la somme rembourse exactement le prix.
 - **Heures** : elles sont celles du serveur, à l'heure de Douala (UTC+1). La limite exacte de 12 h ou de 3 h compte dans le palier le plus favorable au client.
 
 **Porte-monnaie dans l'application.**
 - Le fondateur veut des comptes rechargeables par Mobile Money : les transferts dans l'application sont gratuits, les frais ne s'appliquent qu'aux dépôts et aux retraits.
-- Ce choix **remplace l'exclusion du portefeuille énoncée en R07**, à une condition : l'argent est détenu **par un partenaire agréé** (opérateur Mobile Money ou banque), et WAKA tient le registre.
+- Ce choix **remplace l'exclusion du portefeuille énoncée en R07**, à une condition : l'argent est détenu **par un partenaire agréé** (opérateur Mobile Money ou banque), et Ouimoon tient le registre.
 - Cette fonction sera traitée avec les paiements, à la fin. Elle exige un contrat avec ce partenaire et sa qualification réglementaire (monnaie électronique, COBAC/BEAC). Aucune somme réelle n'est manipulée avant.
-## R12 — Décisions prises sur délégation du fondateur (30 octobre 2026)
+## R12 - Décisions prises sur délégation du fondateur (30 octobre 2026)
 
 Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-dessous est **le plus prudent** des options présentées. C'est un choix de l'équipe, que le fondateur peut changer à tout moment par une nouvelle version de règle.
 
@@ -232,7 +232,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - **Voyages entre villes** : aucun bonus de parrainage pour l'instant.
 
 **Voyages (complète R11).**
-- **Passager absent** : un passager payé qui ne se présente pas est traité **comme une annulation tardive**. 30 % sont retenus (moitié chauffeur, moitié WAKA) et 70 % sont remboursés. Seul le chauffeur peut le déclarer, et seulement après l'heure prévue à l'arrêt de montée.
+- **Passager absent** : un passager payé qui ne se présente pas est traité **comme une annulation tardive**. 30 % sont retenus (moitié chauffeur, moitié Ouimoon) et 70 % sont remboursés. Seul le chauffeur peut le déclarer, et seulement après l'heure prévue à l'arrêt de montée.
 
 **Abonnement particulier (cas ouverts de R06).**
 - **Achat avant la première prestation** : refusé. L'accès provisoire suffit avant la première course, et l'essai doit pouvoir commencer sans être consommé par un achat.
@@ -254,7 +254,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 **Données personnelles (A06).**
 - Les demandes sont traitées par une **habilitation dédiée** `PRIVACY`, distincte de l'assistance aux courses.
 - Les **durées de conservation** relèvent du droit applicable et ne peuvent pas être fixées par l'équipe. Elles restent **à qualifier** avant toute collecte réelle, comme prévu par les règles d'accès et de conservation.
-## R13 — Courses en ville au lancement (décisions par délégation, 30 octobre 2026)
+## R13 - Courses en ville au lancement (décisions par délégation, 30 octobre 2026)
 
 **Paramètres déjà adoptés et repris tels quels** (parcours partagé et VIP) :
 - devis valable 5 minutes ; recherche de 2 minutes ; réponse du chauffeur en 30 secondes ;
@@ -284,7 +284,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 
 Pour la revue, lire d’abord R01, les exemples R03, R05, R06 et R09. La définition des écrans, données, états, API et fonctions reste dans les prochaines étapes ; le contrôle présent porte sur la fidélité du document et les calculs, sans transaction réelle.
 
-## R14 — Argent : paiements, crédit WAKA et retraits (30 octobre 2026)
+## R14 - Argent : paiements, crédit Ouimoon et retraits (30 octobre 2026)
 
 Décisions du fondateur :
 - **Prestataire Fapshi**, ouvert avec un compte de particulier en attendant l'entreprise. Notch Pay reste branché comme solution de remplacement.
@@ -293,13 +293,13 @@ Décisions du fondateur :
 - **Mise à jour du 23 novembre 2026 (fin de journée)** : le prestataire retenu est **SasPay** (bac à sable branché, frais pour le Cameroun à confirmer). MoneyFusion, CamPay, Fapshi et Notch Pay restent en réserve.
 - **Mobile Money MTN et Orange.** Orange Money sort de l'attente ; seuls les SMS y restent.
 - **Argent conservé dans l'application**, sans passer par une banque.
-- **Frais** : WAKA supporte les frais d'encaissement, et les frais apparaissent au retrait (voir plus bas).
+- **Frais** : Ouimoon supporte les frais d'encaissement, et les frais apparaissent au retrait (voir plus bas).
 
 Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 
 **Où est l'argent.**
-- L'argent encaissé reste chez Fapshi, sur le service d'encaissement de WAKA. Les retraits partent d'un service de versement séparé : Fapshi interdit d'encaisser sur un service dont les versements sont activés. Le fondateur approvisionne ce service depuis le tableau de bord Fapshi, car l'interface de Fapshi ne permet pas de le faire automatiquement.
-- **Registre** : WAKA tient un registre (« grand livre »). Chaque mouvement est inscrit une fois, au débit d'un compte et au crédit d'un autre, pour le même montant. Aucun franc n'apparaît ni ne disparaît.
+- L'argent encaissé reste chez Fapshi, sur le service d'encaissement d'Ouimoon. Les retraits partent d'un service de versement séparé : Fapshi interdit d'encaisser sur un service dont les versements sont activés. Le fondateur approvisionne ce service depuis le tableau de bord Fapshi, car l'interface de Fapshi ne permet pas de le faire automatiquement.
+- **Registre** : Ouimoon tient un registre (« grand livre »). Chaque mouvement est inscrit une fois, au débit d'un compte et au crédit d'un autre, pour le même montant. Aucun franc n'apparaît ni ne disparaît.
 - **Rapprochement** : le total que le registre attribue au prestataire doit égaler la somme des soldes réels de ses deux services.
 - **Deux poches par personne** :
   - le **crédit**, qui reçoit les dépôts, les remboursements et les paiements arrivés en retard ;
@@ -311,10 +311,10 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 **Payer une prestation.**
 - **Moyens** : une course, des places de voyage ou une période d'abonnement se paient par MTN, Orange, le crédit ou les gains.
 - **Montant** : c'est toujours celui du serveur.
-- **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. WAKA supporte les 3 % d'encaissement de Fapshi, et le crédit du client reçoit exactement ce qu'il a payé.
+- **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. Ouimoon supporte les 3 % d'encaissement de Fapshi, et le crédit du client reçoit exactement ce qu'il a payé.
 - **Garde** : l'argent d'une prestation payée attend dans sa garde jusqu'au règlement :
   - **course** : à la fin, la part du chauffeur (dans ses gains) et la commission (R03) ;
-  - **voyage** : à l'embarquement, 90 % au chauffeur et 10 % à WAKA (R11) ;
+  - **voyage** : à l'embarquement, 90 % au chauffeur et 10 % à Ouimoon (R11) ;
   - **annulation ou absence** : le règlement de R08, R11 et R12. Le remboursement arrive **immédiatement dans le crédit** du client.
 - **Confirmation (R07)** : un paiement n'est confirmé que par le statut relu chez le prestataire.
   - Ni l'écran du téléphone ni le contenu d'une notification ne suffisent. Une notification authentifiée sert seulement à déclencher cette relecture.
@@ -329,21 +329,21 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
   - **3 % sur le crédit**, pour le client qui regrette un dépôt ou veut sortir un remboursement.
 - Les frais sont arrondis au franc supérieur.
 - **Échec d'un retrait** : tout revient dans la poche, frais compris.
-- **Issue inconnue** : Fapshi ne protège pas contre une demande envoyée deux fois. Si l'issue d'une demande est inconnue, elle n'est **jamais renvoyée** : on la retrouve par l'identifiant WAKA, et rien n'est rendu avant le statut final.
+- **Issue inconnue** : Fapshi ne protège pas contre une demande envoyée deux fois. Si l'issue d'une demande est inconnue, elle n'est **jamais renvoyée** : on la retrouve par l'identifiant Ouimoon, et rien n'est rendu avant le statut final.
 
 **Prudence.**
 - Un enregistrement introuvable chez le prestataire n'est jamais traité comme un échec : la finance le rapproche à la main.
-- **Agrégateurs** : Fapshi indique ne pas accepter les « agrégateurs de paiement », et active le paiement direct en production selon l'usage. WAKA doit être présentée honnêtement comme un service de transport qui encaisse le prix de ses propres courses. Fapshi peut refuser ; Notch Pay reste alors prêt.
+- **Agrégateurs** : Fapshi indique ne pas accepter les « agrégateurs de paiement », et active le paiement direct en production selon l'usage. Ouimoon doit être présentée honnêtement comme un service de transport qui encaisse le prix de ses propres courses. Fapshi peut refuser ; Notch Pay reste alors prêt.
 - **Avis juridique** à obtenir avant d'ouvrir les dépôts au public : un crédit rechargeable et retirable peut relever de la monnaie électronique (CEMAC/COBAC).
 - **Bac à sable d'abord** : la forme réelle des réponses de Fapshi est à confirmer en bac à sable avant toute clé réelle. Les clés ne vont jamais dans Git.
 
-## R15 — Partagé par direction : plusieurs clients dans une voiture (31 octobre 2026)
+## R15 - Partagé par direction : plusieurs clients dans une voiture (31 octobre 2026)
 
 Cette règle remplace, pour le partagé, le choix « pas de regroupement » de R13.
 
 **Décisions du fondateur.**
-- **Partagé** : le chauffeur indique sa **direction**, c'est-à-dire le lieu où il va. WAKA lui propose des clients dont le départ et l'arrivée sont **sur son chemin**. Plusieurs clients qui ne se connaissent pas partagent la voiture, dans la limite des places offertes.
-- **Détour** : ~~5 minutes au plus~~ — remplacé le 31 octobre 2026 (voir « Révision » ci-dessous). Le prix des clients déjà engagés ne change pas (R03 : un détour imposé par l'ajout d'un passager ne l'augmente pas).
+- **Partagé** : le chauffeur indique sa **direction**, c'est-à-dire le lieu où il va. Ouimoon lui propose des clients dont le départ et l'arrivée sont **sur son chemin**. Plusieurs clients qui ne se connaissent pas partagent la voiture, dans la limite des places offertes.
+- **Détour** : ~~5 minutes au plus~~ - remplacé le 31 octobre 2026 (voir « Révision » ci-dessous). Le prix des clients déjà engagés ne change pas (R03 : un détour imposé par l'ajout d'un passager ne l'augmente pas).
 - **VIP inchangé** : la voiture entière, le chauffeur libre le plus proche, aucun autre client.
 
 **Précisions retenues**, chaque fois la plus prudente :
@@ -351,7 +351,7 @@ Cette règle remplace, pour le partagé, le choix « pas de regroupement » de R
 - **Avec une direction**, il ne reçoit que des demandes **partagées**, jamais de VIP. Il peut porter plusieurs réservations partagées en même temps, tant que leurs places additionnées ne dépassent pas ses places offertes.
 - **Calcul du détour**, sur le trajet routier du chauffeur, sans trafic en direct : détour = durée (position → départ du client → arrivée du client → direction) − durée (position → direction). Depuis la révision, il est **affiché** au chauffeur, plus plafonné.
 - Les autres conditions de R13 restent : prise en charge à 10 minutes de route au plus, position fraîche, accès effectif, une proposition à la fois, paiement en 3 minutes, code d'embarquement par client.
-- **Navigation du chauffeur (décision du fondateur, 31 octobre 2026)** : WAKA ouvre Google Maps ou Waze en mode navigation, avec le point à rejoindre déjà rempli. C'est gratuit. Le Navigation SDK de Google, qui intégrerait le guidage dans WAKA, est écarté au lancement : il est gratuit pour les 1 000 premières destinations du mois, puis coûte 25 $ pour 1 000, soit environ 30 F par course, l'équivalent de la commission d'une course courte. Il sera réexaminé avec le volume.
+- **Navigation du chauffeur (décision du fondateur, 31 octobre 2026)** : Ouimoon ouvre Google Maps ou Waze en mode navigation, avec le point à rejoindre déjà rempli. C'est gratuit. Le Navigation SDK de Google, qui intégrerait le guidage dans Ouimoon, est écarté au lancement : il est gratuit pour les 1 000 premières destinations du mois, puis coûte 25 $ pour 1 000, soit environ 30 F par course, l'équivalent de la commission d'une course courte. Il sera réexaminé avec le volume.
 - **Limite connue** : le détour est mesuré pour l'ordre « prendre le nouveau client, le déposer, puis continuer ». La tournée affichée suit un ordre simple (voir ci-dessous) ; la tournée optimale sera une évolution ultérieure.
 
 **Révision du fondateur (31 octobre 2026).** Le test réel a montré qu'un client qui n'est pas exactement sur l'itinéraire du chauffeur ne lui était jamais proposé. Décision : « il faut que ça fonctionne pour un chauffeur situé à moins de 10 minutes du départ du client », pour tous les clients dont l'itinéraire correspond, même approximativement ; le chauffeur voit le client et son trajet en bleu, qui passe en jaune une fois la course acceptée ; il peut démarrer un suivi de route.
@@ -369,16 +369,16 @@ Cette règle remplace, pour le partagé, le choix « pas de regroupement » de R
 - **Rouge, presque transparent** : un client proche dont le parcours **dévie** de l'itinéraire du chauffeur. Il n'est pas proposé, mais **le chauffeur peut le prendre**. Choix du fondateur pour la vie privée : départ et arrivée **arrondis à environ 300 m**, ni nom ni prix ; le détail exact n'arrive qu'une fois la course acceptée. Seuls les clients à 4 km au plus (à vol d'oiseau) sont montrés ; la prise exige 10 minutes de route au plus, des places libres et une demande que personne d'autre n'a en proposition.
 - **Glisser** : à droite, accepter (ou prendre un client rouge) ; à gauche, refuser (ou ignorer). Les boutons restent pour qui préfère toucher.
 - **Un refus n'est pas définitif (fondateur, 1er novembre 2026)** : un client refusé, ou laissé sans réponse pendant les 30 secondes, revient chez ce chauffeur **une minute après**, s'il cherche encore (proposé de nouveau, ou montré en rouge). Le chauffeur a pu se rapprocher ou changer d'avis. Une recherche dure 2 minutes ; une nouvelle recherche du client repart de zéro.
-- **Navigation** : dès qu'un client est accepté, la carte passe d'elle-même en vue de navigation sur la carte de WAKA : rapprochée, inclinée, tournée dans le sens de la marche, la voiture dessinée par une flèche qui indique sa position et sa direction (calculée à partir de ses déplacements, actualisée toutes les 2 secondes).
+- **Navigation** : dès qu'un client est accepté, la carte passe d'elle-même en vue de navigation sur la carte d'Ouimoon : rapprochée, inclinée, tournée dans le sens de la marche, la voiture dessinée par une flèche qui indique sa position et sa direction (calculée à partir de ses déplacements, actualisée toutes les 2 secondes).
 
-## R16 — Refonte de l'application : marque, thèmes, inscription, double profil chauffeur (31 octobre 2026)
+## R16 - Refonte de l'application : marque, thèmes, inscription, double profil chauffeur (31 octobre 2026)
 
 **Décisions du fondateur.**
 - **Refonte par étapes**, chacune montrée en maquette puis validée avant d'être codée : 1 inscription, 2 carte pour commander, 3 navigation en bas (Course, Voyages, Activité, Compte), 4 devenir chauffeur et bascule, 5 écran chauffeur, 6 style commun.
 - **Logo** : le W dessiné comme une route, avec les pointillés du milieu de la chaussée, un point plein au départ et un rond à l'arrivée. Fichiers : `docs/marque/`, générés par `tools/generate_brand_assets.py`.
 - **Trois thèmes** : **clair noir et blanc (par défaut)**, sombre, et Cameroun (vert, rouge, jaune). Le choix se fait dans le compte, rubrique Apparence, et reste enregistré sur l'appareil.
 - **Inscription** (étape 1, épurée) : numéro, puis code (vérifié dès le 6e chiffre, sans bouton), puis **nom complet obligatoire** (prénom et nom), puis directement la carte. Un client déjà inscrit arrive tout de suite sur la carte.
-- ~~Chauffeur taxi et particulier : deux dossiers approuvés au plus~~ — remplacé le 31 octobre 2026 : **un seul profil chauffeur à la fois** (taxi ou particulier). Le chauffeur peut **changer de situation** dans l'application, sans nouveau compte (voir étape 4).
+- ~~Chauffeur taxi et particulier : deux dossiers approuvés au plus~~ - remplacé le 31 octobre 2026 : **un seul profil chauffeur à la fois** (taxi ou particulier). Le chauffeur peut **changer de situation** dans l'application, sans nouveau compte (voir étape 4).
 
 **Étape 4, décisions du fondateur (31 octobre 2026)** : un seul profil chauffeur à la fois ; on peut changer de situation (taxi ↔ particulier) sans créer de nouveau compte.
 
@@ -386,9 +386,9 @@ Cette règle remplace, pour le partagé, le choix « pas de regroupement » de R
 
 **Étape 7, validée par le fondateur (1er novembre 2026)** : finitions du compte. Sous le nom, un chauffeur approuvé voit sa situation (« Chauffeur particulier · actif ») et la ligne devient « Mon profil chauffeur » ; le solde (crédit et gains) s'affiche à côté de « Mon argent ». « Mon accès chauffeur » montre l'état dans un bloc, puis, pour un particulier, les étapes : dossier approuvé, première course payée et terminée, essai, abonnement. « Parrainage » met le code en avant avec « Partager sur WhatsApp » (message prêt, la personne choisit le destinataire) et « Copier mon code ». Les écrans en chargement montrent une petite roue ; « Mes données » parle en mots simples (« Prix demandé · plus valable »). Rien ne change côté serveur.
 
-**Étape 6, validée par le fondateur (1er novembre 2026)** : même style partout. Voyages : deux champs Départ et Arrivée, des pastilles par jour, puis des cartes simples (heure de départ et d'arrivée, prix, prénom du chauffeur, voiture, places libres) ; une carte ouvre la page du voyage, où l'on choisit où monter, où descendre et le nombre de places, avec un seul bouton « Réserver ». Mon argent : un bloc avec les deux soldes (Crédit WAKA, Mes gains), deux boutons Recharger et Retirer, puis les mouvements récents.
+**Étape 6, validée par le fondateur (1er novembre 2026)** : même style partout. Voyages : deux champs Départ et Arrivée, des pastilles par jour, puis des cartes simples (heure de départ et d'arrivée, prix, prénom du chauffeur, voiture, places libres) ; une carte ouvre la page du voyage, où l'on choisit où monter, où descendre et le nombre de places, avec un seul bouton « Réserver ». Mon argent : un bloc avec les deux soldes (Crédit Ouimoon, Mes gains), deux boutons Recharger et Retirer, puis les mouvements récents.
 
-**Étape 5, validée par le fondateur (31 octobre 2026)** : écran chauffeur sur le modèle du client — carte plein écran, gros bouton rond « En ligne », « Où vas-tu ? » dans le panneau (« Où es-tu ? » seulement sans position du téléphone) ; une proposition avec **compte à rebours de 30 secondes**, prix, part, distance, détour, Refuser / Accepter ; chaque course en carte avec l'étape suivante et un seul bouton principal ; « Démarrer » et Waze / Google Maps à portée. Une fois la course payée, le chauffeur voit **le prénom du client seulement**, comme le client voit celui du chauffeur.
+**Étape 5, validée par le fondateur (31 octobre 2026)** : écran chauffeur sur le modèle du client - carte plein écran, gros bouton rond « En ligne », « Où vas-tu ? » dans le panneau (« Où es-tu ? » seulement sans position du téléphone) ; une proposition avec **compte à rebours de 30 secondes**, prix, part, distance, détour, Refuser / Accepter ; chaque course en carte avec l'étape suivante et un seul bouton principal ; « Démarrer » et Waze / Google Maps à portée. Une fois la course payée, le chauffeur voit **le prénom du client seulement**, comme le client voit celui du chauffeur.
 
 **Étape 4 réalisée** : « Devenir chauffeur » montre deux cartes (Taxi, Particulier) sans dossier, sinon le profil et son état ; la candidature se fait en quatre étapes (véhicule, photos, pièces, envoi) avec une barre de progression ; un chauffeur dont l'accès permet les courses bascule l'onglet Course entre **Client** et **Chauffeur** en haut de la carte.
 

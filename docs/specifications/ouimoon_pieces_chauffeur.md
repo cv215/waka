@@ -1,13 +1,13 @@
-# WAKA — pièces justificatives des chauffeurs (catalogue v2 en vigueur)
+# Ouimoon - pièces justificatives des chauffeurs (catalogue v2 en vigueur)
 
 29 octobre 2026. Établi à la demande du fondateur : un dossier simple, adapté à chaque catégorie, sans pièce inutile ni demandée deux fois. **Ce catalogue ne déclare aucune conformité légale obtenue.** Chaque exigence porte un statut :
 
-- **Établie** : obligation générale appuyée par une source, ou règle adoptée par WAKA (C02). Une telle exigence peut être satisfaite par une pièce acceptée par un agent habilité.
-- **À confirmer** : une source existe, mais le texte officiel, la catégorie exacte, le champ d'application ou la pièce recevable restent incertains. Une exigence à confirmer **n'est jamais considérée comme satisfaite**. Tant qu'elle s'applique à un dossier, **l'approbation est impossible**. Elle reste affichée au candidat, avec la mention « en cours de confirmation par WAKA ».
+- **Établie** : obligation générale appuyée par une source, ou règle adoptée par Ouimoon (C02). Une telle exigence peut être satisfaite par une pièce acceptée par un agent habilité.
+- **À confirmer** : une source existe, mais le texte officiel, la catégorie exacte, le champ d'application ou la pièce recevable restent incertains. Une exigence à confirmer **n'est jamais considérée comme satisfaite**. Tant qu'elle s'applique à un dossier, **l'approbation est impossible**. Elle reste affichée au candidat, avec la mention « en cours de confirmation par Ouimoon ».
 
 Passer une exigence de « à confirmer » à « établie » demande une décision datée du fondateur, appuyée par le texte officiel ou une réponse écrite de l'administration. Cela crée une nouvelle version du catalogue. Rien n'est validé par précaution.
 
-## Catalogue v2 en vigueur — décision du fondateur du 29 octobre 2026
+## Catalogue v2 en vigueur - décision du fondateur du 29 octobre 2026
 
 Le fondateur a tranché les quatre exigences « à confirmer » de la v1. Sa décision s'appuie sur les sources [S4][S5][S6][S8] ci-dessous : des sources commerciales et de presse. **Aucun texte officiel n'a été consulté.** La v1 reste décrite plus bas, à titre d'historique ; chaque décision d'admission enregistre la version du catalogue utilisée.
 
@@ -20,7 +20,7 @@ Le fondateur a tranché les quatre exigences « à confirmer » de la v1. Sa dé
 | `TRANSPORT_LICENCE` | **Oui, licence de première catégorie**, au nom du propriétaire ou exploitant | Non | Établie [S6]. |
 | `PUBLIC_TRANSPORT_CARD` | **Oui** (« carte bleue ») | Non | Établie [S6][S8]. |
 | `USE_AUTHORIZATION` | Si `authorized_use` | Si `authorized_use` | Inchangé. |
-| `PAID_TRANSPORT_AUTHORIZATION` | — | **Retirée** | Aucune autorisation n'est demandée au chauffeur. **C'est WAKA, en tant que plateforme, qui doit détenir l'autorisation applicable** (licence S10 ou autre) : c'est une obligation de l'entreprise, à suivre hors de ce catalogue. |
+| `PAID_TRANSPORT_AUTHORIZATION` | - | **Retirée** | Aucune autorisation n'est demandée au chauffeur. **C'est Ouimoon, en tant que plateforme, qui doit détenir l'autorisation applicable** (licence S10 ou autre) : c'est une obligation de l'entreprise, à suivre hors de ce catalogue. |
 
 L'enregistrement communal des taxis à Yaoundé (QR code, numéro de portière) n'est **pas demandé pour l'instant**.
 
@@ -44,7 +44,7 @@ Il est recommandé de confirmer ces trois points par écrit auprès du ministèr
 | Parcours | Situation | Ce qui est évité |
 |---|---|---|
 | **Taxi** | Le véhicule est exploité comme taxi ; le chauffeur peut en être propriétaire ou non. | Les titres d'exploitation qui relèvent du **propriétaire ou exploitant** (licence, carte de transport public) sont demandés comme pièces **du véhicule**. Le chauffeur n'a jamais à les posséder personnellement. |
-| **Voiture personnelle** | Le chauffeur utilise son propre véhicule. | Aucune preuve de statut de taximan. Les autorisations propres au transport rémunéré par un particulier sont identifiées séparément, sans supposer que l'abonnement WAKA les remplace. |
+| **Voiture personnelle** | Le chauffeur utilise son propre véhicule. | Aucune preuve de statut de taximan. Les autorisations propres au transport rémunéré par un particulier sont identifiées séparément, sans supposer que l'abonnement Ouimoon les remplace. |
 
 ## Catalogue
 
@@ -52,15 +52,15 @@ Une **personne** a des pièces réutilisables d'un dossier à l'autre (identité
 
 | Code | Pièce attendue (nom précis) | Phrase affichée au chauffeur | Taxi | Voiture personnelle | Statut |
 |---|---|---|---|---|---|
-| `IDENTITY` | Carte nationale d'identité ou passeport en cours de validité | « Ta pièce d'identité permet de vérifier que le dossier est bien le tien. » | Oui | Oui | **Établie** — règle WAKA C02 (identité vérifiée) |
-| `DRIVING_LICENCE` | Permis de conduire de la catégorie du véhicule, en cours de validité | « Ton permis montre que tu peux conduire ce type de véhicule. » | Oui | Oui | **Établie** — conduire exige un permis valide de la catégorie du véhicule [S4][S5] |
-| `REGISTRATION_CERTIFICATE` | Carte grise (certificat d'immatriculation) du véhicule inscrit | « La carte grise identifie le véhicule et son propriétaire. » | Oui | Oui | **Établie** — pièce exigée pour tout véhicule transportant des passagers [S4][S6] |
-| `INSURANCE` | Attestation d'assurance en cours de validité couvrant le transport de passagers proposé | « L'assurance doit couvrir l'activité que tu proposes avec WAKA, pas seulement un usage personnel. » | Oui | Oui | **Établie** pour l'obligation d'assurance (C02 ; [S4][S5]). **La garantie exacte à exiger pour le transport rémunéré reste à confirmer** auprès d'un assureur ou du régulateur (code CIMA) : l'agent vérifie l'usage mentionné et ne présume jamais qu'une assurance personnelle suffit. |
-| `TECHNICAL_INSPECTION` | Certificat de visite technique en cours de validité | « La visite technique montre que le véhicule a été contrôlé récemment. » | Oui | Oui | **À confirmer** — la visite technique est citée pour les taxis [S4][S5], mais aucune source trouvée ne précise la périodicité ni l'application à un véhicule personnel. |
-| `USE_AUTHORIZATION` | Autorisation écrite et signée du propriétaire de laisser le chauffeur utiliser le véhicule pour WAKA | « Le véhicule n'est pas à ton nom : le propriétaire doit autoriser son utilisation. » | **Seulement** si droit déclaré = `authorized_use` | **Seulement** si droit déclaré = `authorized_use` | **Établie** — règle WAKA C02/C03. Si la carte grise est au nom du chauffeur (`holder`), **rien de plus n'est demandé**. Si l'agent constate que la carte grise n'est pas au nom du chauffeur, il demande la correction du **droit déclaré**, pas une pièce en plus. |
-| `TRANSPORT_LICENCE` | Licence de transport du véhicule, au nom du propriétaire ou exploitant | « Le taxi doit être couvert par la licence de transport de son exploitant ; ce n'est pas un titre personnel du chauffeur. » | Oui | Non | **À confirmer** — titre exigé des transporteurs (décret 2004/0607/PM modifié [S1][S2]) et des propriétaires de taxis à Yaoundé (« licence de première catégorie » [S6]). Catégorie exacte d'un taxi urbain (S1, S5 ou autre [S3][S7]) non vérifiée sur texte officiel. |
-| `PUBLIC_TRANSPORT_CARD` | Carte de transport public (« carte bleue ») du véhicule | « La carte bleue du taxi est délivrée pour le véhicule à son exploitant. » | Oui | Non | **À confirmer** — exigée des propriétaires de taxis à Yaoundé [S6] ; frais de délivrance pour transport public et taxi [S8]. Texte de référence pour les taxis automobiles non consulté. |
-| `PAID_TRANSPORT_AUTHORIZATION` | Autorisation applicable au transport rémunéré de passagers avec un véhicule personnel | « Transporter des passagers contre paiement avec ta voiture peut demander une autorisation : WAKA vérifie laquelle. » | Non | Oui | **À confirmer** — le décret du 10 octobre 2022 aurait créé une licence S10 pour les plateformes numériques de transport et renvoyé ses modalités à un arrêté [S9][S10] ; son application aux chauffeurs eux-mêmes, l'existence de l'arrêté et une autre catégorie citée (S9 [S7]) ne sont pas confirmées. Le décret est contesté par des syndicats [S11]. **L'abonnement WAKA ne remplace aucune autorisation.** |
+| `IDENTITY` | Carte nationale d'identité ou passeport en cours de validité | « Ta pièce d'identité permet de vérifier que le dossier est bien le tien. » | Oui | Oui | **Établie** - règle Ouimoon C02 (identité vérifiée) |
+| `DRIVING_LICENCE` | Permis de conduire de la catégorie du véhicule, en cours de validité | « Ton permis montre que tu peux conduire ce type de véhicule. » | Oui | Oui | **Établie** - conduire exige un permis valide de la catégorie du véhicule [S4][S5] |
+| `REGISTRATION_CERTIFICATE` | Carte grise (certificat d'immatriculation) du véhicule inscrit | « La carte grise identifie le véhicule et son propriétaire. » | Oui | Oui | **Établie** - pièce exigée pour tout véhicule transportant des passagers [S4][S6] |
+| `INSURANCE` | Attestation d'assurance en cours de validité couvrant le transport de passagers proposé | « L'assurance doit couvrir l'activité que tu proposes avec Ouimoon, pas seulement un usage personnel. » | Oui | Oui | **Établie** pour l'obligation d'assurance (C02 ; [S4][S5]). **La garantie exacte à exiger pour le transport rémunéré reste à confirmer** auprès d'un assureur ou du régulateur (code CIMA) : l'agent vérifie l'usage mentionné et ne présume jamais qu'une assurance personnelle suffit. |
+| `TECHNICAL_INSPECTION` | Certificat de visite technique en cours de validité | « La visite technique montre que le véhicule a été contrôlé récemment. » | Oui | Oui | **À confirmer** - la visite technique est citée pour les taxis [S4][S5], mais aucune source trouvée ne précise la périodicité ni l'application à un véhicule personnel. |
+| `USE_AUTHORIZATION` | Autorisation écrite et signée du propriétaire de laisser le chauffeur utiliser le véhicule pour Ouimoon | « Le véhicule n'est pas à ton nom : le propriétaire doit autoriser son utilisation. » | **Seulement** si droit déclaré = `authorized_use` | **Seulement** si droit déclaré = `authorized_use` | **Établie** - règle Ouimoon C02/C03. Si la carte grise est au nom du chauffeur (`holder`), **rien de plus n'est demandé**. Si l'agent constate que la carte grise n'est pas au nom du chauffeur, il demande la correction du **droit déclaré**, pas une pièce en plus. |
+| `TRANSPORT_LICENCE` | Licence de transport du véhicule, au nom du propriétaire ou exploitant | « Le taxi doit être couvert par la licence de transport de son exploitant ; ce n'est pas un titre personnel du chauffeur. » | Oui | Non | **À confirmer** - titre exigé des transporteurs (décret 2004/0607/PM modifié [S1][S2]) et des propriétaires de taxis à Yaoundé (« licence de première catégorie » [S6]). Catégorie exacte d'un taxi urbain (S1, S5 ou autre [S3][S7]) non vérifiée sur texte officiel. |
+| `PUBLIC_TRANSPORT_CARD` | Carte de transport public (« carte bleue ») du véhicule | « La carte bleue du taxi est délivrée pour le véhicule à son exploitant. » | Oui | Non | **À confirmer** - exigée des propriétaires de taxis à Yaoundé [S6] ; frais de délivrance pour transport public et taxi [S8]. Texte de référence pour les taxis automobiles non consulté. |
+| `PAID_TRANSPORT_AUTHORIZATION` | Autorisation applicable au transport rémunéré de passagers avec un véhicule personnel | « Transporter des passagers contre paiement avec ta voiture peut demander une autorisation : Ouimoon vérifie laquelle. » | Non | Oui | **À confirmer** - le décret du 10 octobre 2022 aurait créé une licence S10 pour les plateformes numériques de transport et renvoyé ses modalités à un arrêté [S9][S10] ; son application aux chauffeurs eux-mêmes, l'existence de l'arrêté et une autre catégorie citée (S9 [S7]) ne sont pas confirmées. Le décret est contesté par des syndicats [S11]. **L'abonnement Ouimoon ne remplace aucune autorisation.** |
 
 Ne sont **pas** demandés, faute de nécessité établie : casier judiciaire, photos d'identité, justificatif de domicile, carte professionnelle de chauffeur, enregistrement communal (QR code et numéro de portière à Yaoundé [S6][S12]). Ce dernier est un point à étudier pour un lancement à Yaoundé ; il n'est pas ajouté au dossier.
 
@@ -78,9 +78,9 @@ Les informations du véhicule (huit champs C03) et ses six photos PH01–PH06 re
 
 ## Sources consultées le 29 octobre 2026
 
-- [S1] Décret n° 2004/0607/PM du 17 mars 2004 fixant les conditions d'accès aux professions de transporteur routier — notice de la base NATLEX (OIT) : https://www.ilo.org/dyn/natlex/natlex4.detail?p_isn=68439
-- [S2] Décret n° 2016/4384 du 22 septembre 2016 modifiant le décret de 2004 — Camerlex : https://www.camerlex.com/cameroun-decret-n-20164384-22-septembre-2016-modifiant-completant-certaines-dispositions-decret-n-20040607pm-17-mars2004-fixant-conditions-dacces-aux-professio/
-- [S3] Note du ministre des Transports établissant de nouvelles licences — Lebledparle : https://www.lebledparle.com/transport-routier-le-ministre-des-transports-jean-ernest-massena-ngalle-bibehe-a-signe-une-note-etablissant-de-nouvelles-licences-pour-regir-le-secteur/
+- [S1] Décret n° 2004/0607/PM du 17 mars 2004 fixant les conditions d'accès aux professions de transporteur routier - notice de la base NATLEX (OIT) : https://www.ilo.org/dyn/natlex/natlex4.detail?p_isn=68439
+- [S2] Décret n° 2016/4384 du 22 septembre 2016 modifiant le décret de 2004 - Camerlex : https://www.camerlex.com/cameroun-decret-n-20164384-22-septembre-2016-modifiant-completant-certaines-dispositions-decret-n-20040607pm-17-mars2004-fixant-conditions-dacces-aux-professio/
+- [S3] Note du ministre des Transports établissant de nouvelles licences - Lebledparle : https://www.lebledparle.com/transport-routier-le-ministre-des-transports-jean-ernest-massena-ngalle-bibehe-a-signe-une-note-etablissant-de-nouvelles-licences-pour-regir-le-secteur/
 - [S4] Yango Pro Cameroun, guide des documents du chauffeur (source commerciale) : https://pro.yango.com/cm-fr/yaounde/knowledge-base/taxi/documents-for-cooperation/etre-en-regle-en-tant-que-chauffeur-vtc
 - [S5] TakeTako, devenir chauffeur VTC au Cameroun (source commerciale) : https://taketako.com/blog/chauffeur/devenir-chauffeur-vtc-cameroun/
 - [S6] Camer.be, enregistrement des taxis à Yaoundé (pièces exigées des propriétaires) : https://www.camer.be/index.php/actualites/societe/cameroun-qr-code-obligatoire-yaounde-ne-trouve-plus-ses-taxis
