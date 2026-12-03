@@ -856,20 +856,23 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.finance.PaymentException.Code.INSUFFICIENT_CREDIT,
                 refused.apply(() -> pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 200_000, "cm.mtn", thirdPhone)));
 
-        // A driver withdraws earnings at 2 %.
+        // A driver withdraws earnings at the operator's price plus 1 % (founder, 3 December 2026): MTN 2.5 % + 100 F.
         var earned = pay.withdraw(driver.token, client, UUID.randomUUID(), "earnings", 500, "cm.mtn", candidatePhone);
-        assertEquals(10, earned.feeXaf());
+        assertEquals(113, earned.feeXaf(), "12.5 rounded up, plus 100 F");
+        assertEquals(108, jdbc.queryForObject("SELECT expected_provider_cost_xaf FROM withdrawal WHERE gate_hash=? AND id=?", Integer.class,
+                gate, earned.withdrawalId().toString()), "SasPay MTN payout: 1.5 % rounded up, plus 100 F");
+        assertTrue(earned.feeXaf() > 108, "a withdrawal of earnings never costs WAKA money");
         fake.settle(earned.withdrawalId(), com.waka.finance.PaymentProvider.State.SUCCEEDED, 500L);
         assertEquals("succeeded", pay.readWithdrawal(driver.token, client, earned.withdrawalId()).state());
-        assertEquals(driverShare - 510, pay.wallet(driver.token, client).earningsXaf());
+        assertEquals(driverShare - 613, pay.wallet(driver.token, client).earningsXaf());
 
         // Every franc: what the provider holds for WAKA equals what was collected minus what was sent out,
         // and it is exactly the people's credit plus WAKA's revenue, with no money left in any hold.
         long atProvider = -com.waka.finance.Ledger.balance(jdbc, gate, "provider:fake");
         assertEquals(5000 + price + price - 500 - 500, atProvider);
         long revenue = com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.REVENUE);
-        assertEquals((price - driverShare) + 15 + 10, revenue, "R03 commission, then 3 % and 2 % withdrawal fees");
-        assertEquals(atProvider, (5000 + price - 515) + (driverShare - 510) + revenue);
+        assertEquals((price - driverShare) + 15 + 113, revenue, "R03 commission, then the credit and earnings withdrawal fees");
+        assertEquals(atProvider, (5000 + price - 515) + (driverShare - 613) + revenue);
         assertEquals(0L, jdbc.queryForObject("SELECT COALESCE(SUM(CASE WHEN credit_account LIKE 'hold:%' THEN amount_xaf "
                 + "WHEN debit_account LIKE 'hold:%' THEN -amount_xaf ELSE 0 END),0) FROM ledger_entry WHERE gate_hash=?", Long.class, gate),
                 "no money left in a hold");
@@ -880,7 +883,7 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(atProvider, overview.expectedAtProviderXaf());
         assertEquals(revenue, overview.revenueXaf());
         assertEquals(5000 + price - 515, overview.creditXaf());
-        assertEquals(driverShare - 510, overview.earningsXaf());
+        assertEquals(driverShare - 613, overview.earningsXaf());
         assertEquals(0, overview.heldXaf());
         assertEquals(overview.expectedAtProviderXaf(), overview.creditXaf() + overview.earningsXaf() + overview.heldXaf()
                 + overview.payoutsInFlightXaf() + overview.revenueXaf(), "every franc at the provider belongs to someone");

@@ -58,7 +58,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   @override
   Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int amount, String method, String phone) async {
     calls.add('withdraw:$pocket:$amount:$method:$phone');
-    final fee = withdrawalFee(pocket, amount);
+    final fee = withdrawalFee(pocket, method, amount);
     if (pocket == 'earnings') { earnings -= amount + fee; } else { credit -= amount + fee; }
     return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': amount, 'feeXaf': fee,
       'state': 'pending', 'createdAt': iso(departure), 'settledAt': null, 'idempotentReplay': false});
@@ -106,9 +106,12 @@ void main() {
     expect(() => PaymentView.parse({...ok, 'chargedXaf': -1}), throwsA(isA<PhotoProblem>()));
     expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': [
       {'at': iso(departure), 'pocket': 'savings', 'amountXaf': 5, 'kind': 'deposit'}]}), throwsA(isA<PhotoProblem>()));
-    expect(withdrawalFee('earnings', 500), 10);
-    expect(withdrawalFee('credit', 500), 15);
-    expect(withdrawalFee('credit', 501), 16, reason: 'rounded up to the franc');
+    expect(withdrawalFee('earnings', 'cm.mtn', 500), 113, reason: '2.5 % rounded up, plus 100 F');
+    expect(withdrawalFee('earnings', 'cm.mtn', 1001), 126, reason: 'rounded up once');
+    expect(withdrawalFee('earnings', 'cm.orange', 500), 71);
+    expect(withdrawalFee('earnings', 'cm.orange', 200000), 8450);
+    expect(withdrawalFee('credit', 'cm.mtn', 500), 15);
+    expect(withdrawalFee('credit', 'cm.orange', 501), 16, reason: 'rounded up to the franc');
   });
 
   testWidgets('recharger : aucun frais, confirmation sur le téléphone puis crédit ajouté', (tester) async {
@@ -181,13 +184,19 @@ void main() {
     login.dispose();
   });
 
-  testWidgets('retirer ses gains : 2 % annoncés avant, seulement vers son numéro', (tester) async {
+  testWidgets('retirer ses gains : frais opérateur + 1 % annoncés avant, seulement vers son numéro', (tester) async {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Montant à recevoir (500 à 200000 F)'), '500');
     await tester.pump();
-    expect(find.text('Frais : 10 F · retiré de la poche : 510 F'), findsOneWidget);
+    expect(find.text('Frais : 113 F · retiré de la poche : 613 F'), findsOneWidget);
+    expect(find.textContaining('un seul retrait groupé coûte moins cher'), findsOneWidget);
+    await tester.tap(find.text(operatorLabels['cm.orange']!));
+    await tester.pump();
+    expect(find.text('Frais : 71 F · retiré de la poche : 571 F'), findsOneWidget);
+    await tester.tap(find.text(operatorLabels['cm.mtn']!));
+    await tester.pump();
     await tester.tap(find.textContaining('Mon crédit (2000 F)'));
     await tester.pump();
     expect(find.text('Frais : 15 F · retiré de la poche : 515 F'), findsOneWidget);
@@ -197,8 +206,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await settle(tester);
     expect(gateway.calls.last, 'withdraw:earnings:500:cm.mtn:+237600000000');
-    expect(find.textContaining('Retrait de 500 F en cours (frais 10 F)'), findsOneWidget);
-    expect(find.text('690 F'), findsOneWidget);
+    expect(find.textContaining('Retrait de 500 F en cours (frais 113 F)'), findsOneWidget);
+    expect(find.text('587 F'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

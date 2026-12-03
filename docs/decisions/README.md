@@ -76,6 +76,24 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 - Réglages Google Cloud gratuits, faits par le fondateur : étape 10 de `mise-en-ligne/README.md`. Depuis avril 2026, Google Cloud exige la validation en deux étapes sur le compte du fondateur.
 - **Pas de code par e-mail pour l'instant** (« Oui, garder Google ») : le bouton Google est plus rapide (pas de code à recopier), gratuit et sans service d'envoi d'e-mails. Une personne sans compte Google se connecte avec son numéro. À reconsidérer si des testeurs le demandent.
 
+3 décembre 2026, décision du fondateur : **frais de retrait des gains = prix réel de l'opérateur + 1 %**.
+- Tarifs du compte SasPay, lus le 3 décembre (`GET /pricing/my-rates/`, tarif standard, non négocié) :
+  - encaissement : 3,5 % (MTN et Orange) ;
+  - versement : MTN 1,5 % + 100 F, Orange 3,2 % + 50 F.
+- Avant cette décision, Ouimoon prenait 2 % sur les retraits des gains. Elle perdait donc de l'argent :
+  - sur chaque retrait de moins de 20 000 F par MTN ;
+  - sur tous les retraits par Orange.
+- Retrait des gains désormais :
+  - MTN : 2,5 % + 100 F ;
+  - Orange : 4,2 % + 50 F ;
+  - le montant est calculé exactement, puis arrondi une fois au franc supérieur.
+
+  Un retrait ne coûte donc jamais d'argent à Ouimoon. Le retrait du crédit reste à 3 %.
+- Le coût prévu chez le prestataire est enregistré pour le rapprochement :
+  - pour chaque paiement : 3,5 % ;
+  - pour chaque retrait : son prix de versement.
+- Si SasPay change ses tarifs, il faut les relire et les modifier dans `PaymentService`.
+
 2 décembre 2026, décisions du fondateur pour le vrai test : serveur **OVH VPS-1** (environ 5,40 € par mois, sans engagement), **nom de domaine propre** (environ 10 à 15 € par an), **SasPay** pour l'argent réel, application Android **envoyée directement** aux testeurs (pas de Play Store pour le test), iPhone par la version web. Le fondateur paie ces services lui-même. Le serveur a désormais un mode production (profil `prod`) qui refuse tout substitut d'essai.
 
 23 novembre 2026, décision du fondateur : **SasPay** devient le prestataire de paiement. MoneyFusion, CamPay, Fapshi et Notch Pay restent branchés en réserve.

@@ -32,11 +32,17 @@ public final class PaymentService {
     public static final int WITHDRAW_MIN = 500, WITHDRAW_MAX = 200_000;
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
-     * their credit; the fee is charged at withdrawal: 2 % on earnings (drivers, sponsors), 3 % on the credit.
+     * their credit; the fee is charged at withdrawal. Credit: 3 %. Earnings (founder, 3 December 2026): the
+     * operator's real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}).
      */
-    public static final int CREDIT_WITHDRAW_FEE_PERCENT = 3, EARNINGS_WITHDRAW_FEE_PERCENT = 2;
-    /** Expected provider cost (Fapshi public price: 3 % on collections, 0 % on payouts), kept for reconciliation. */
-    public static final int PROVIDER_COLLECT_PERCENT = 3;
+    public static final int CREDIT_WITHDRAW_FEE_PERCENT = 3, EARNINGS_MARGIN_PER_MILLE = 10;
+    /**
+     * SasPay prices of WAKA's account, read with GET /pricing/my-rates/ on 3 December 2026 (global rate, not
+     * negotiated): collection 3.5 % on MTN and Orange; payout MTN 1.5 % + 100 F, Orange 3.2 % + 50 F. To be read
+     * again and changed here if SasPay changes them. Kept with each payment and withdrawal for reconciliation.
+     */
+    public static final int PROVIDER_COLLECT_PER_MILLE = 35;
+    static final int MTN_PAYOUT_PER_MILLE = 15, MTN_PAYOUT_FIXED_XAF = 100, ORANGE_PAYOUT_PER_MILLE = 32, ORANGE_PAYOUT_FIXED_XAF = 50;
     private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup");
     private static final Set<String> CHANNELS = Set.of("cm.mtn", "cm.orange"), POCKETS = Set.of("credit", "earnings");
 
@@ -116,7 +122,7 @@ public final class PaymentService {
                 jdbc.update("UPDATE payment SET applied=1,settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
                 return new Object[] { view(id, false), null };
             }
-            insert(id, actor, purpose, target, method, charged, credited, fee, percentUp(charged, PROVIDER_COLLECT_PERCENT), "pending", number, request, now);
+            insert(id, actor, purpose, target, method, charged, credited, fee, perMilleUp(charged, PROVIDER_COLLECT_PER_MILLE), "pending", number, request, now);
             return new Object[] { id, null };
         });
         if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
@@ -208,8 +214,9 @@ public final class PaymentService {
     }
 
     /**
-     * Sends money from a pocket to the account's own verified number. The fee (3 % on the credit, 2 % on
-     * earnings) is taken from the same pocket on top of the amount sent. Same key, same withdrawal.
+     * Sends money from a pocket to the account's own verified number. The fee (3 % on the credit; on earnings the
+     * operator's payout price plus 1 %, see {@link #withdrawalFee}) is taken from the same pocket on top of the
+     * amount sent. Same key, same withdrawal.
      */
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
         if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || amountXaf < WITHDRAW_MIN || amountXaf > WITHDRAW_MAX) throw invalid();
@@ -222,12 +229,13 @@ public final class PaymentService {
             if (!sessions.isAccountPhone(session.accountId(), number)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
-            int fee = percentUp(amountXaf, "earnings".equals(pocketName) ? EARNINGS_WITHDRAW_FEE_PERCENT : CREDIT_WITHDRAW_FEE_PERCENT);
+            int fee = withdrawalFee(pocketName, method, amountXaf);
             String pocket = pocket(pocketName, actor);
             if (Ledger.balance(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
             String id = UUID.randomUUID().toString();
-            jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,pocket,amount_xaf,fee_xaf,state,provider,phone_cipher,key_id,request_mac,created_at) "
-                    + "VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?)", gate, id, actor, method, pocketName, amountXaf, fee, provider.name(),
+            jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,pocket,amount_xaf,fee_xaf,expected_provider_cost_xaf,state,provider,"
+                    + "phone_cipher,key_id,request_mac,created_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)",
+                    gate, id, actor, method, pocketName, amountXaf, fee, payoutCost(method, amountXaf), provider.name(),
                     crypto.encrypt(number.getBytes(StandardCharsets.US_ASCII), phoneAad("withdrawal", id)), crypto.keyId(), request, sql(now));
             Ledger.post(jdbc, gate, "withdrawal:" + id, now, List.of(
                     new Ledger.Line(pocket, "payout:" + id, amountXaf),
@@ -421,6 +429,31 @@ public final class PaymentService {
     }
     /** Ceiling of percent of amount, in whole francs. */
     static int percentUp(long amount, int percent) { return (int) ((amount * percent + 99) / 100); }
+
+    /** Ceiling of thousandths of amount, in whole francs. */
+    static int perMilleUp(long amount, int perMille) { return (int) ((amount * perMille + 999) / 1000); }
+
+    /** What the provider charges WAKA to send this amount (rounded up: WAKA's estimate never falls short). */
+    static int payoutCost(String method, long amount) {
+        return switch (method) {
+            case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
+            case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;
+            default -> throw new IllegalArgumentException("METHOD");
+        };
+    }
+
+    /**
+     * The fee taken from the pocket on top of the amount sent. Credit: 3 %. Earnings: the operator's payout price
+     * plus 1 %, computed exactly and rounded up once (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F).
+     */
+    static int withdrawalFee(String pocket, String method, long amount) {
+        if (!"earnings".equals(pocket)) return percentUp(amount, CREDIT_WITHDRAW_FEE_PERCENT);
+        return switch (method) {
+            case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE + EARNINGS_MARGIN_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
+            case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE + EARNINGS_MARGIN_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;
+            default -> throw new IllegalArgumentException("METHOD");
+        };
+    }
     private static <T> T first(List<T> rows) { return rows.isEmpty() ? null : rows.getFirst(); }
     private Instant now() { return micros(clock.instant()); }
     private static Instant micros(Instant value) { return value.truncatedTo(ChronoUnit.MICROS); }

@@ -311,7 +311,7 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 **Payer une prestation.**
 - **Moyens** : une course, des places de voyage ou une période d'abonnement se paient par MTN, Orange, le crédit ou les gains.
 - **Montant** : c'est toujours celui du serveur.
-- **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. Ouimoon supporte les 3 % d'encaissement de Fapshi, et le crédit du client reçoit exactement ce qu'il a payé.
+- **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. Ouimoon supporte les frais d'encaissement du prestataire (3,5 % chez SasPay au 3 décembre 2026, 3 % chez Fapshi à l'origine), et le crédit du client reçoit exactement ce qu'il a payé.
 - **Garde** : l'argent d'une prestation payée attend dans sa garde jusqu'au règlement :
   - **course** : à la fin, la part du chauffeur (dans ses gains) et la commission (R03) ;
   - **voyage** : à l'embarquement, 90 % au chauffeur et 10 % à Ouimoon (R11) ;
@@ -325,9 +325,9 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 **Déposer et retirer.**
 - **Dépôt** : de 500 à 200 000 F, sans frais. Le crédit ne peut pas dépasser 300 000 F, dépôts en attente compris.
 - **Retrait** : de 500 à 200 000 F, et **seulement vers le numéro vérifié du compte**. Les frais sont prélevés en plus sur la même poche :
-  - **2 % sur les gains**, pour les chauffeurs et les parrains ;
+  - **sur les gains**, pour les chauffeurs et les parrains : le prix réel de versement de l'opérateur plus 1 %, soit **MTN 2,5 % + 100 F** et **Orange 4,2 % + 50 F** (décision du fondateur du 3 décembre 2026, qui remplace les 2 %). Un retrait ne coûte ainsi jamais d'argent à Ouimoon. L'application affiche les frais avant la confirmation, et rappelle qu'un retrait groupé coûte moins cher ;
   - **3 % sur le crédit**, pour le client qui regrette un dépôt ou veut sortir un remboursement.
-- Les frais sont arrondis au franc supérieur.
+- Les frais sont calculés exactement, puis arrondis une seule fois au franc supérieur.
 - **Échec d'un retrait** : tout revient dans la poche, frais compris.
 - **Issue inconnue** : Fapshi ne protège pas contre une demande envoyée deux fois. Si l'issue d'une demande est inconnue, elle n'est **jamais renvoyée** : on la retrouve par l'identifiant Ouimoon, et rien n'est rendu avant le statut final.
 
