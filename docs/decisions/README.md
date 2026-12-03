@@ -73,7 +73,8 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 - **Relier les deux** : un compte ouvert par numéro peut y associer son compte Google (Compte > Moyens de connexion).
 - **Ajouter son numéro par SMS** : un compte ouvert par Google ajoute son numéro par code SMS avant tout retrait Mobile Money.
 - Choix prudents de l'équipe : Ouimoon ne garde que l'identifiant Google du compte, ni e-mail, ni nom, ni photo ; un compte Google ou un numéro n'ouvre qu'un seul compte ; l'administration demande toujours le code de l'application d'authentification après Google. Contrat : K40 dans `specifications/ouimoon_contrats_api.md`.
-- Réglages Google Cloud gratuits, faits par le fondateur : étape 10 de `mise-en-ligne/README.md`.
+- Réglages Google Cloud gratuits, faits par le fondateur : étape 10 de `mise-en-ligne/README.md`. Depuis avril 2026, Google Cloud exige la validation en deux étapes sur le compte du fondateur.
+- **Pas de code par e-mail pour l'instant** (« Oui, garder Google ») : le bouton Google est plus rapide (pas de code à recopier), gratuit et sans service d'envoi d'e-mails. Une personne sans compte Google se connecte avec son numéro. À reconsidérer si des testeurs le demandent.
 
 2 décembre 2026, décisions du fondateur pour le vrai test : serveur **OVH VPS-1** (environ 5,40 € par mois, sans engagement), **nom de domaine propre** (environ 10 à 15 € par an), **SasPay** pour l'argent réel, application Android **envoyée directement** aux testeurs (pas de Play Store pour le test), iPhone par la version web. Le fondateur paie ces services lui-même. Le serveur a désormais un mode production (profil `prod`) qui refuse tout substitut d'essai.
 
