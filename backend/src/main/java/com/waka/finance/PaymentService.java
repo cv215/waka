@@ -32,10 +32,10 @@ public final class PaymentService {
     public static final int WITHDRAW_MIN = 500, WITHDRAW_MAX = 200_000;
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
-     * their credit; the fee is charged at withdrawal. Credit: 3 %. Earnings (founder, 3 December 2026): the
-     * operator's real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}).
+     * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from both pockets, the operator's
+     * real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}).
      */
-    public static final int CREDIT_WITHDRAW_FEE_PERCENT = 3, EARNINGS_MARGIN_PER_MILLE = 10;
+    public static final int WITHDRAW_MARGIN_PER_MILLE = 10;
     /**
      * SasPay prices of WAKA's account, read with GET /pricing/my-rates/ on 3 December 2026 (global rate, not
      * negotiated): collection 3.5 % on MTN and Orange; payout MTN 1.5 % + 100 F, Orange 3.2 % + 50 F. To be read
@@ -214,9 +214,8 @@ public final class PaymentService {
     }
 
     /**
-     * Sends money from a pocket to the account's own verified number. The fee (3 % on the credit; on earnings the
-     * operator's payout price plus 1 %, see {@link #withdrawalFee}) is taken from the same pocket on top of the
-     * amount sent. Same key, same withdrawal.
+     * Sends money from a pocket to the account's own verified number. The fee (the operator's payout price plus
+     * 1 %, see {@link #withdrawalFee}) is taken from the same pocket on top of the amount sent. Same key, same withdrawal.
      */
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
         if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || amountXaf < WITHDRAW_MIN || amountXaf > WITHDRAW_MAX) throw invalid();
@@ -229,7 +228,7 @@ public final class PaymentService {
             if (!sessions.isAccountPhone(session.accountId(), number)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
-            int fee = withdrawalFee(pocketName, method, amountXaf);
+            int fee = withdrawalFee(method, amountXaf);
             String pocket = pocket(pocketName, actor);
             if (Ledger.balance(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
             String id = UUID.randomUUID().toString();
@@ -427,9 +426,6 @@ public final class PaymentService {
             default -> "Credit Ouimoon";
         };
     }
-    /** Ceiling of percent of amount, in whole francs. */
-    static int percentUp(long amount, int percent) { return (int) ((amount * percent + 99) / 100); }
-
     /** Ceiling of thousandths of amount, in whole francs. */
     static int perMilleUp(long amount, int perMille) { return (int) ((amount * perMille + 999) / 1000); }
 
@@ -443,14 +439,13 @@ public final class PaymentService {
     }
 
     /**
-     * The fee taken from the pocket on top of the amount sent. Credit: 3 %. Earnings: the operator's payout price
+     * The fee taken from the pocket (credit or earnings) on top of the amount sent: the operator's payout price
      * plus 1 %, computed exactly and rounded up once (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F).
      */
-    static int withdrawalFee(String pocket, String method, long amount) {
-        if (!"earnings".equals(pocket)) return percentUp(amount, CREDIT_WITHDRAW_FEE_PERCENT);
+    static int withdrawalFee(String method, long amount) {
         return switch (method) {
-            case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE + EARNINGS_MARGIN_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
-            case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE + EARNINGS_MARGIN_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;
+            case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
+            case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;
             default -> throw new IllegalArgumentException("METHOD");
         };
     }

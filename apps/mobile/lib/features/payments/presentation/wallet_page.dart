@@ -127,7 +127,7 @@ class _WalletPageState extends State<WalletPage> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(20)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              pocket('Crédit Ouimoon', wallet.creditXaf, 'Paie tes courses · retrait 3 %'),
+              pocket('Crédit Ouimoon', wallet.creditXaf, 'Paie tes courses · frais au retrait'),
               const SizedBox(width: 12),
               pocket('Mes gains', wallet.earningsXaf, 'Chauffeur, parrainage · frais au retrait'),
             ]),
@@ -225,22 +225,20 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
   @override
   Widget build(BuildContext context) {
     final amount = int.tryParse(_amount.text.trim());
-    final fee = amount == null ? null : withdrawalFee(_pocket, _method, amount);
+    final fee = amount == null ? null : withdrawalFee(_method, amount);
     return AlertDialog(
       title: const Text('Retirer vers mon numéro'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         RadioGroup<String>(groupValue: _pocket, onChanged: (v) => setState(() => _pocket = v!), child: Column(children: [
-          RadioListTile<String>(value: 'earnings', title: Text('Mes gains (${widget.wallet.earningsXaf} F)'),
-              subtitle: const Text('MTN : 2,5 % + 100 F · Orange : 4,2 % + 50 F')),
-          RadioListTile<String>(value: 'credit', title: Text('Mon crédit (${widget.wallet.creditXaf} F)'), subtitle: const Text('Frais : 3 %')),
+          RadioListTile<String>(value: 'earnings', title: Text('Mes gains (${widget.wallet.earningsXaf} F)')),
+          RadioListTile<String>(value: 'credit', title: Text('Mon crédit (${widget.wallet.creditXaf} F)')),
         ])),
         TextField(controller: _amount, keyboardType: TextInputType.number,
             decoration: InputDecoration(labelText: 'Montant à recevoir ($withdrawMin à $withdrawMax F)', border: const OutlineInputBorder())),
         if (amount != null && fee != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text('Frais : $fee F · retiré de la poche : ${amount + fee} F')),
-        if (_pocket == 'earnings')
-          const Padding(padding: EdgeInsets.only(top: 4), child: Text(
-              'Chaque retrait a une part fixe : un seul retrait groupé coûte moins cher que plusieurs petits.')),
+        const Padding(padding: EdgeInsets.only(top: 4), child: Text('Frais : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F. '
+            'Chaque retrait a une part fixe : un seul retrait groupé coûte moins cher que plusieurs petits.')),
         const SizedBox(height: 8),
         RadioGroup<String>(groupValue: _method, onChanged: (v) => setState(() => _method = v!), child: Column(children: [
           for (final entry in operatorLabels.entries) RadioListTile<String>(value: entry.key, title: Text(entry.value)),

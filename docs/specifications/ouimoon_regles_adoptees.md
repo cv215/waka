@@ -325,8 +325,8 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 **Déposer et retirer.**
 - **Dépôt** : de 500 à 200 000 F, sans frais. Le crédit ne peut pas dépasser 300 000 F, dépôts en attente compris.
 - **Retrait** : de 500 à 200 000 F, et **seulement vers le numéro vérifié du compte**. Les frais sont prélevés en plus sur la même poche :
-  - **sur les gains**, pour les chauffeurs et les parrains : le prix réel de versement de l'opérateur plus 1 %, soit **MTN 2,5 % + 100 F** et **Orange 4,2 % + 50 F** (décision du fondateur du 3 décembre 2026, qui remplace les 2 %). Un retrait ne coûte ainsi jamais d'argent à Ouimoon. L'application affiche les frais avant la confirmation, et rappelle qu'un retrait groupé coûte moins cher ;
-  - **3 % sur le crédit**, pour le client qui regrette un dépôt ou veut sortir un remboursement.
+  - le prix réel de versement de l'opérateur plus 1 %, soit **MTN 2,5 % + 100 F** et **Orange 4,2 % + 50 F**, sur les gains (chauffeurs, parrains) comme sur le crédit (client qui regrette un dépôt ou veut sortir un remboursement) ;
+  - c'est la décision du fondateur du 3 décembre 2026, qui remplace les anciens 2 % sur les gains et 3 % sur le crédit. Un retrait ne coûte ainsi jamais d'argent à Ouimoon. L'application affiche les frais avant la confirmation, et rappelle qu'un retrait groupé coûte moins cher.
 - Les frais sont calculés exactement, puis arrondis une seule fois au franc supérieur.
 - **Échec d'un retrait** : tout revient dans la poche, frais compris.
 - **Issue inconnue** : Fapshi ne protège pas contre une demande envoyée deux fois. Si l'issue d'une demande est inconnue, elle n'est **jamais renvoyée** : on la retrouve par l'identifiant Ouimoon, et rien n'est rendu avant le statut final.

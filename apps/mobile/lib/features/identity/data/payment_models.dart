@@ -8,16 +8,14 @@ const withdrawalStates = {'pending', 'succeeded', 'failed'};
 const pockets = {'credit', 'earnings'};
 const walletKinds = {'deposit', 'service_payment', 'settlement', 'withdrawal', 'withdrawal_reversed', 'other'};
 /// R14 withdrawal fees, the server's rule shown before confirming (the server's amount always wins).
-/// Credit: 3 %. Earnings (founder, 3 December 2026): the operator's payout price plus 1 %, in thousandths and
-/// francs: MTN 2.5 % + 100 F, Orange 4.2 % + 50 F, rounded up once to the franc.
-const creditWithdrawalPercent = 3;
-const earningsWithdrawalPrice = {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)};
+/// Founder, 3 December 2026: from the credit and from earnings alike, the operator's payout price plus 1 %, in
+/// thousandths and francs: MTN 2.5 % + 100 F, Orange 4.2 % + 50 F, rounded up once to the franc.
+const withdrawalPrice = {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)};
 const topupMin = 500, topupMax = 200000, withdrawMin = 500, withdrawMax = 200000;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
-int withdrawalFee(String pocket, String method, int amount) {
-  if (pocket != 'earnings') return (amount * creditWithdrawalPercent + 99) ~/ 100;
-  final price = earningsWithdrawalPrice[method]!;
+int withdrawalFee(String method, int amount) {
+  final price = withdrawalPrice[method]!;
   return (amount * price.perMille + 999) ~/ 1000 + price.fixed;
 }
 
