@@ -20,10 +20,13 @@ for part in web admin; do
   fi
 done
 rm -rf "$SRC"
+# Only what the service writes after this restart: it may have been retrying on its own before.
+since="$(date '+%Y-%m-%d %H:%M:%S')"
+sleep 1
 systemctl restart waka
 for i in $(seq 1 60); do
-  if journalctl -u waka --since "-2min" --no-pager -o cat | grep -q APPLICATION_READY; then echo "WAKA est en ligne."; exit 0; fi
-  if journalctl -u waka --since "-2min" --no-pager -o cat | grep -qE "APPLICATION_STARTUP_REJECTED|PRODUCTION_[A-Z_]+_REQUIRED"; then break; fi
+  if journalctl -u waka --since "$since" --no-pager -o cat | grep -q APPLICATION_READY; then echo "WAKA est en ligne."; exit 0; fi
+  if journalctl -u waka --since "$since" --no-pager -o cat | grep -qE "APPLICATION_STARTUP_REJECTED|PRODUCTION_[A-Z_]+_REQUIRED"; then break; fi
   sleep 2
 done
 echo "WAKA n'a pas demarre. Les dernieres lignes :" >&2

@@ -27,9 +27,12 @@ done
 unset line value
 echo "$count cle(s) enregistree(s)."
 if [[ "$ENV" == /etc/waka/waka.env && -f /opt/waka/waka-backend.jar ]]; then
+  # Only what the service writes after this restart: it may have been retrying on its own before.
+  since="$(date '+%Y-%m-%d %H:%M:%S')"
+  sleep 1
   systemctl restart waka
   for i in $(seq 1 45); do
-    out="$(journalctl -u waka --since "-1min" --no-pager -o cat 2>/dev/null)"
+    out="$(journalctl -u waka --since "$since" --no-pager -o cat 2>/dev/null)"
     if grep -q APPLICATION_READY <<<"$out"; then echo "Ouimoon est demarre."; exit 0; fi
     code="$(grep -oE "PRODUCTION_[A-Z]+_REQUIRED" <<<"$out" | tail -1)"
     if [[ -n "$code" ]]; then echo "Ouimoon attend encore une cle : $code"; exit 0; fi
