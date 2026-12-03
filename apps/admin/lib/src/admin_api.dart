@@ -145,6 +145,11 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
   }
 
+  /// The notebook may be long: up to 256 KB of text, so the answer may be larger than the usual limit.
+  Future<FounderNotes> founderNotes(ClientSession session, String clientRef, AdminSession admin) async =>
+      FounderNotes.parse(await _json('GET', '/api/v1/admin/founder-notes', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 1 << 20));
+
   Future<FinanceOverview> financeOverview(ClientSession session, String clientRef, AdminSession admin) async =>
       FinanceOverview.parse(await _json('GET', '/api/v1/admin/finance/overview', 200, session: session, clientRef: clientRef, admin: admin));
 

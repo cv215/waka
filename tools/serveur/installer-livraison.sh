@@ -19,6 +19,16 @@ for part in web admin; do
     mv "/srv/waka/$part.nouveau" "/srv/waka/$part"
   fi
 done
+# Founder's notebook: private text, readable by the service only (group waka), shown to the super administrator.
+# Checked first (at most 256 KB, valid UTF-8), then swapped in one move so the service never reads half a file.
+if [[ -f "$SRC/carnet-fondateur.md" && ! -L "$SRC/carnet-fondateur.md" ]]; then
+  if [[ "$(stat -c %s "$SRC/carnet-fondateur.md")" -le 262144 ]] && iconv -f UTF-8 -t UTF-8 "$SRC/carnet-fondateur.md" >/dev/null 2>&1; then
+    install -T -o root -g waka -m 0640 "$SRC/carnet-fondateur.md" /etc/waka/.carnet-fondateur.md.nouveau
+    mv -f /etc/waka/.carnet-fondateur.md.nouveau /etc/waka/carnet-fondateur.md
+  else
+    echo "Attention : carnet du fondateur trop gros ou mal encode, l'ancien est garde." >&2
+  fi
+fi
 rm -rf "$SRC"
 # Front end (Caddy): the site's security headers follow the template shipped with the delivery, for the domain already
 # served. The previous file is kept; a template Caddy rejects, or a failed reload, leaves the site as it was.

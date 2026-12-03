@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
 import 'finance_page.dart';
+import 'founder_notes_page.dart';
 import 'google_sign_in_box.dart';
 import 'governance_pages.dart';
 import 'models.dart';
@@ -48,6 +49,7 @@ class Workspace extends StatelessWidget {
           && !session.canFinance)
         ('Candidatures', QueuePage(session: session)),
       if (session.canManageGrants) ('Accès des agents', GrantsPage(session: session)),
+      if (session.canManageGrants) ('Carnet du fondateur', FounderNotesPage(session: session)),
       if (session.canReadAudit) ('Journal', AuditPage(session: session)),
       if (session.canHandlePrivacy) ('Données', PrivacyPage(session: session)),
       if (session.canAssist) ('Assistance', AssistancePage(session: session)),

@@ -415,3 +415,22 @@ class FinanceCase {
     return List.unmodifiable(value.map(FinanceCase.parse));
   }
 }
+
+/// The founder's private notebook, read by the super administrator only; plain text, never HTML.
+class FounderNotes {
+  const FounderNotes(this.present, this.text, this.updatedAt);
+  final bool present;
+  final String text;
+  final DateTime? updatedAt;
+  static const maxChars = 262144;
+  factory FounderNotes.parse(Object? value) {
+    final m = exact(value, {'present', 'text', 'updatedAt'});
+    final present = m['present'], text = m['text'];
+    if (present is! bool || text is! String || text.length > maxChars || (!present && text.isNotEmpty)) {
+      throw const ResponseShapeError();
+    }
+    final updatedAt = optionalInstant(m['updatedAt']);
+    if (present != (updatedAt != null)) throw const ResponseShapeError();
+    return FounderNotes(present, text, updatedAt);
+  }
+}

@@ -20,10 +20,16 @@ if (-not $Delivery -or -not (Test-Path -LiteralPath (Join-Path $Delivery 'waka-b
 }
 $serveur = Join-Path $PSScriptRoot 'serveur'
 Write-Host ('Livraison : ' + $Delivery)
-& ssh $Server 'rm -rf /tmp/waka-livraison /tmp/waka-scripts && mkdir -p /tmp/waka-livraison /tmp/waka-scripts'
+& ssh $Server 'rm -rf /tmp/waka-livraison /tmp/waka-scripts && mkdir -p -m 700 /tmp/waka-livraison /tmp/waka-scripts'
 if ($LASTEXITCODE -ne 0) { throw 'Connexion SSH au serveur impossible.' }
 & scp -r -q (Join-Path $Delivery 'waka-backend.jar') (Join-Path $Delivery 'web') (Join-Path $Delivery 'admin') ($Server + ':/tmp/waka-livraison/')
 if ($LASTEXITCODE -ne 0) { throw 'Envoi de la livraison impossible.' }
+# Le carnet du fondateur reste hors de Git (dossier prive) ; seul le super administrateur le lit sur le serveur.
+$carnet = Join-Path (Split-Path -Parent $PSScriptRoot) 'prive\carnet-fondateur.md'
+if (Test-Path -LiteralPath $carnet -PathType Leaf) {
+    & scp -q $carnet ($Server + ':/tmp/waka-livraison/carnet-fondateur.md')
+    if ($LASTEXITCODE -ne 0) { throw 'Envoi du carnet du fondateur impossible.' }
+}
 # Le modele Caddy suit la livraison : les en-tetes de securite du site (CSP) restent a jour.
 & scp -q (Join-Path $serveur 'installer-livraison.sh') (Join-Path $serveur 'Caddyfile.modele') ($Server + ':/tmp/waka-scripts/')
 if ($LASTEXITCODE -ne 0) { throw 'Envoi du script impossible.' }
