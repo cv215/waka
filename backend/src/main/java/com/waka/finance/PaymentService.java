@@ -32,10 +32,19 @@ public final class PaymentService {
     public static final int WITHDRAW_MIN = 500, WITHDRAW_MAX = 200_000;
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
-     * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from both pockets, the operator's
-     * real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}).
+     * their credit; the fee is charged at withdrawal. Founder, 3 December 2026: from the earnings, the operator's
+     * real payout price plus 1 %, so a withdrawal never costs WAKA money (see {@link #withdrawalFee}). From the
+     * credit, the same evening: a deposit taken back without riding must still leave WAKA 1 %, after the 3.5 %
+     * collection already paid on it; hence the higher credit prices below.
      */
     public static final int WITHDRAW_MARGIN_PER_MILLE = 10;
+    /**
+     * Credit withdrawal prices: MTN 6.5 % + 105 F, Orange 8 % + 55 F. With F the fee and X the amount sent, the
+     * money that came in was X + F, so WAKA keeps F - payout(X) - 3.5 % of (X + F), at least 1 % of X rounded up
+     * for every amount allowed ({@code WithdrawalFeeTest} checks each one).
+     */
+    static final int MTN_CREDIT_WITHDRAW_PER_MILLE = 65, MTN_CREDIT_WITHDRAW_FIXED_XAF = 105,
+            ORANGE_CREDIT_WITHDRAW_PER_MILLE = 80, ORANGE_CREDIT_WITHDRAW_FIXED_XAF = 55;
     /**
      * SasPay prices of WAKA's account, read with GET /pricing/my-rates/ on 3 December 2026 (global rate, not
      * negotiated): collection 3.5 % on MTN and Orange; payout MTN 1.5 % + 100 F, Orange 3.2 % + 50 F. To be read
@@ -214,8 +223,8 @@ public final class PaymentService {
     }
 
     /**
-     * Sends money from a pocket to the account's own verified number. The fee (the operator's payout price plus
-     * 1 %, see {@link #withdrawalFee}) is taken from the same pocket on top of the amount sent. Same key, same withdrawal.
+     * Sends money from a pocket to the account's own verified number. The fee (see {@link #withdrawalFee}, it
+     * depends on the pocket) is taken from the same pocket on top of the amount sent. Same key, same withdrawal.
      */
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
         if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || amountXaf < WITHDRAW_MIN || amountXaf > WITHDRAW_MAX) throw invalid();
@@ -228,7 +237,7 @@ public final class PaymentService {
             if (!sessions.isAccountPhone(session.accountId(), number)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
-            int fee = withdrawalFee(method, amountXaf);
+            int fee = withdrawalFee(pocketName, method, amountXaf);
             String pocket = pocket(pocketName, actor);
             if (Ledger.balance(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
             String id = UUID.randomUUID().toString();
@@ -439,10 +448,19 @@ public final class PaymentService {
     }
 
     /**
-     * The fee taken from the pocket (credit or earnings) on top of the amount sent: the operator's payout price
-     * plus 1 %, computed exactly and rounded up once (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F).
+     * The fee taken from the pocket on top of the amount sent, computed exactly and rounded up once. Earnings: the
+     * operator's payout price plus 1 % (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F,
+     * Orange 8 % + 55 F, which also pays back the collection fee of the money deposited.
      */
-    static int withdrawalFee(String method, long amount) {
+    static int withdrawalFee(String pocket, String method, long amount) {
+        if ("credit".equals(pocket)) {
+            return switch (method) {
+                case "cm.mtn" -> perMilleUp(amount, MTN_CREDIT_WITHDRAW_PER_MILLE) + MTN_CREDIT_WITHDRAW_FIXED_XAF;
+                case "cm.orange" -> perMilleUp(amount, ORANGE_CREDIT_WITHDRAW_PER_MILLE) + ORANGE_CREDIT_WITHDRAW_FIXED_XAF;
+                default -> throw new IllegalArgumentException("METHOD");
+            };
+        }
+        if (!"earnings".equals(pocket)) throw new IllegalArgumentException("POCKET");
         return switch (method) {
             case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
             case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;

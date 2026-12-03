@@ -839,20 +839,20 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals("review", pay.read(rider.token, client, odd.paymentId()).state());
         assertEquals(5000 + price, pay.wallet(rider.token, client).creditXaf());
 
-        // Withdrawals go only to the account's own number, at the operator's price plus 1 %; a failed transfer gives everything back.
+        // Withdrawals go only to the account's own number; a failed transfer gives everything back.
         assertEquals(com.waka.finance.PaymentException.Code.PHONE_NOT_ACCOUNT,
                 refused.apply(() -> pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 500, "cm.mtn", candidatePhone)));
         var failed = pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 500, "cm.mtn", thirdPhone);
-        assertEquals(113, failed.feeXaf(), "the credit too: MTN 2.5 % rounded up, plus 100 F");
+        assertEquals(138, failed.feeXaf(), "the credit: MTN 6.5 % rounded up, plus 105 F (collection paid back, then 1 %)");
         assertEquals("pending", failed.state());
-        assertEquals(5000 + price - 613, pay.wallet(rider.token, client).creditXaf());
+        assertEquals(5000 + price - 638, pay.wallet(rider.token, client).creditXaf());
         fake.settle(failed.withdrawalId(), com.waka.finance.PaymentProvider.State.FAILED, null);
         assertEquals("failed", pay.readWithdrawal(rider.token, client, failed.withdrawalId()).state());
         assertEquals(5000 + price, pay.wallet(rider.token, client).creditXaf());
         var sent = pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 500, "cm.mtn", thirdPhone);
         fake.settle(sent.withdrawalId(), com.waka.finance.PaymentProvider.State.SUCCEEDED, 500L);
         assertEquals("succeeded", pay.readWithdrawal(rider.token, client, sent.withdrawalId()).state());
-        assertEquals(5000 + price - 613, pay.wallet(rider.token, client).creditXaf());
+        assertEquals(5000 + price - 638, pay.wallet(rider.token, client).creditXaf());
         assertEquals(com.waka.finance.PaymentException.Code.INSUFFICIENT_CREDIT,
                 refused.apply(() -> pay.withdraw(rider.token, client, UUID.randomUUID(), "credit", 200_000, "cm.mtn", thirdPhone)));
 
@@ -871,8 +871,8 @@ class AdmissionReviewMySqlVerificationTest {
         long atProvider = -com.waka.finance.Ledger.balance(jdbc, gate, "provider:fake");
         assertEquals(5000 + price + price - 500 - 500, atProvider);
         long revenue = com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.REVENUE);
-        assertEquals((price - driverShare) + 113 + 113, revenue, "R03 commission, then the credit and earnings withdrawal fees");
-        assertEquals(atProvider, (5000 + price - 613) + (driverShare - 613) + revenue);
+        assertEquals((price - driverShare) + 138 + 113, revenue, "R03 commission, then the credit and earnings withdrawal fees");
+        assertEquals(atProvider, (5000 + price - 638) + (driverShare - 613) + revenue);
         assertEquals(0L, jdbc.queryForObject("SELECT COALESCE(SUM(CASE WHEN credit_account LIKE 'hold:%' THEN amount_xaf "
                 + "WHEN debit_account LIKE 'hold:%' THEN -amount_xaf ELSE 0 END),0) FROM ledger_entry WHERE gate_hash=?", Long.class, gate),
                 "no money left in a hold");
@@ -882,7 +882,7 @@ class AdmissionReviewMySqlVerificationTest {
         var overview = finance.overview(agent.token, client, adminToken);
         assertEquals(atProvider, overview.expectedAtProviderXaf());
         assertEquals(revenue, overview.revenueXaf());
-        assertEquals(5000 + price - 613, overview.creditXaf());
+        assertEquals(5000 + price - 638, overview.creditXaf());
         assertEquals(driverShare - 613, overview.earningsXaf());
         assertEquals(0, overview.heldXaf());
         assertEquals(overview.expectedAtProviderXaf(), overview.creditXaf() + overview.earningsXaf() + overview.heldXaf()
@@ -893,7 +893,7 @@ class AdmissionReviewMySqlVerificationTest {
                 adminToken, odd.paymentId(), "received", 1001, "PROVIDER_DASHBOARD_CHECKED")).code(), "never more than asked");
         assertEquals("succeeded", finance.resolvePayment(agent.token, client, adminToken, odd.paymentId(), "received", 999,
                 "PROVIDER_DASHBOARD_CHECKED").state());
-        assertEquals(5000 + price - 613 + 999, pay.wallet(rider.token, client).creditXaf(), "what really arrived goes to the credit");
+        assertEquals(5000 + price - 638 + 999, pay.wallet(rider.token, client).creditXaf(), "what really arrived goes to the credit");
         assertEquals(AdminException.Code.NOT_FOUND, assertThrows(AdminException.class, () -> finance.resolvePayment(agent.token, client,
                 adminToken, odd.paymentId(), "not_received", 0, "PROVIDER_DASHBOARD_CHECKED")).code(), "settled once");
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PAYMENT_RESOLVED' AND object_ref=?",

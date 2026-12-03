@@ -58,7 +58,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   @override
   Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int amount, String method, String phone) async {
     calls.add('withdraw:$pocket:$amount:$method:$phone');
-    final fee = withdrawalFee(method, amount);
+    final fee = withdrawalFee(pocket, method, amount);
     if (pocket == 'earnings') { earnings -= amount + fee; } else { credit -= amount + fee; }
     return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': amount, 'feeXaf': fee,
       'state': 'pending', 'createdAt': iso(departure), 'settledAt': null, 'idempotentReplay': false});
@@ -106,10 +106,13 @@ void main() {
     expect(() => PaymentView.parse({...ok, 'chargedXaf': -1}), throwsA(isA<PhotoProblem>()));
     expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': [
       {'at': iso(departure), 'pocket': 'savings', 'amountXaf': 5, 'kind': 'deposit'}]}), throwsA(isA<PhotoProblem>()));
-    expect(withdrawalFee('cm.mtn', 500), 113, reason: '2.5 % rounded up, plus 100 F');
-    expect(withdrawalFee('cm.mtn', 1001), 126, reason: 'rounded up once');
-    expect(withdrawalFee('cm.orange', 500), 71);
-    expect(withdrawalFee('cm.orange', 200000), 8450);
+    expect(withdrawalFee('earnings', 'cm.mtn', 500), 113, reason: '2.5 % rounded up, plus 100 F');
+    expect(withdrawalFee('earnings', 'cm.mtn', 1001), 126, reason: 'rounded up once');
+    expect(withdrawalFee('earnings', 'cm.orange', 500), 71);
+    expect(withdrawalFee('earnings', 'cm.orange', 200000), 8450);
+    expect(withdrawalFee('credit', 'cm.mtn', 500), 138, reason: '6.5 % rounded up, plus 105 F');
+    expect(withdrawalFee('credit', 'cm.orange', 500), 95);
+    expect(withdrawalFee('credit', 'cm.mtn', 200000), 13105);
   });
 
   testWidgets('recharger : aucun frais, confirmation sur le téléphone puis crédit ajouté', (tester) async {
@@ -182,7 +185,7 @@ void main() {
     login.dispose();
   });
 
-  testWidgets('retirer ses gains : frais opérateur + 1 % annoncés avant, seulement vers son numéro', (tester) async {
+  testWidgets('retirer : frais annoncés avant (gains et crédit), seulement vers son numéro', (tester) async {
     final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
@@ -197,7 +200,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.textContaining('Mon crédit (2000 F)'));
     await tester.pump();
-    expect(find.text('Frais : 113 F · retiré de la poche : 613 F'), findsOneWidget, reason: 'the credit pays the same price');
+    expect(find.text('Frais : 138 F · retiré de la poche : 638 F'), findsOneWidget, reason: 'the credit also pays back the deposit fee');
+    expect(find.textContaining('Le crédit sert à payer tes courses sans aucun frais'), findsOneWidget);
     await tester.tap(find.textContaining('Mes gains (1200 F)'));
     await tester.pump();
     await tester.enterText(find.widgetWithText(TextField, 'Numéro de mon compte Ouimoon'), '600000000');

@@ -89,6 +89,11 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
   - le montant est calculé exactement, puis arrondi une fois au franc supérieur.
 
   Un retrait ne coûte donc jamais d'argent à Ouimoon.
+- **Mise à jour du même soir, pour le crédit** : un client qui dépose puis retire sans faire de course doit quand même laisser 1 % à Ouimoon, une fois payés les 3,5 % de l'encaissement. Retrait du crédit :
+  - MTN : 6,5 % + 105 F ;
+  - Orange : 8 % + 55 F.
+
+  Un dépôt de 1 000 F retiré sans rouler par MTN : le client reçoit 840 F, Ouimoon garde 12 F. Un test vérifie chaque montant de 500 à 200 000 F. Les gains gardent le prix de l'opérateur + 1 %.
 - Le coût prévu chez le prestataire est enregistré pour le rapprochement :
   - pour chaque paiement : 3,5 % ;
   - pour chaque retrait : son prix de versement.

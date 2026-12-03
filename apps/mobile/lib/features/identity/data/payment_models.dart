@@ -8,14 +8,18 @@ const withdrawalStates = {'pending', 'succeeded', 'failed'};
 const pockets = {'credit', 'earnings'};
 const walletKinds = {'deposit', 'service_payment', 'settlement', 'withdrawal', 'withdrawal_reversed', 'other'};
 /// R14 withdrawal fees, the server's rule shown before confirming (the server's amount always wins).
-/// Founder, 3 December 2026: from the credit and from earnings alike, the operator's payout price plus 1 %, in
-/// thousandths and francs: MTN 2.5 % + 100 F, Orange 4.2 % + 50 F, rounded up once to the franc.
-const withdrawalPrice = {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)};
+/// Founder, 3 December 2026, in thousandths and francs, rounded up once to the franc. Earnings: the operator's
+/// payout price plus 1 % (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F, Orange 8 % + 55 F,
+/// so a deposit taken back without riding still pays the collection fee and leaves Ouimoon 1 %.
+const withdrawalPrice = {
+  'earnings': {'cm.mtn': (perMille: 25, fixed: 100), 'cm.orange': (perMille: 42, fixed: 50)},
+  'credit': {'cm.mtn': (perMille: 65, fixed: 105), 'cm.orange': (perMille: 80, fixed: 55)},
+};
 const topupMin = 500, topupMax = 200000, withdrawMin = 500, withdrawMax = 200000;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
-int withdrawalFee(String method, int amount) {
-  final price = withdrawalPrice[method]!;
+int withdrawalFee(String pocket, String method, int amount) {
+  final price = withdrawalPrice[pocket]![method]!;
   return (amount * price.perMille + 999) ~/ 1000 + price.fixed;
 }
 
