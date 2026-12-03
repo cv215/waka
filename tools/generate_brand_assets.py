@@ -24,9 +24,6 @@ THEMES = {
 }
 INFINITY_PATH = 'M48,30 C10,30 10,96 48,96 C86,96 114,30 152,30 C190,30 190,96 152,96 C114,96 86,30 48,30'
 BRIDGE_PATH = 'M84.8175,77.4075 C95.0325,68.3985 104.9675,57.6015 115.1825,48.5925'
-CRESCENT_PATH = 'M20,64 C33,88 77,81 80,25 C98,83 40,112 20,64 Z'
-
-
 def road_points(curves=CURVES):
     points = []
     for curve in curves:
@@ -76,16 +73,6 @@ def svg_icon(theme, size=100):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 100 100">
   <rect width="100" height="100" rx="24" fill="{bg}"/>
   <g transform="translate(10 23) scale(.4)">{mark}</g>
-</svg>
-'''
-
-
-def svg_crescent():
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
-  <path d="{CRESCENT_PATH}" fill="#111111"/>
-  <path d="M45,84 Q51,85 56,82 M69,70 Q74,65 75,59" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
-  <circle cx="20" cy="64" r="8" fill="#111111"/>
-  <circle cx="80" cy="25" r="8" fill="#FFFFFF" stroke="#111111" stroke-width="4"/>
 </svg>
 '''
 
@@ -169,7 +156,6 @@ def main():
     marque = ROOT / 'docs' / 'marque'
     marque.mkdir(parents=True, exist_ok=True)
     (marque / 'ouimoon-symbole.svg').write_text(svg_mark(), encoding='utf-8')
-    (marque / 'ouimoon-croissant.svg').write_text(svg_crescent(), encoding='utf-8')
     for theme in THEMES:
         (marque / f'ouimoon-icone-{theme}.svg').write_text(svg_icon(theme), encoding='utf-8')
     mobile = ROOT / 'apps' / 'mobile'

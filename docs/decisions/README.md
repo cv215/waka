@@ -66,7 +66,7 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 
 3 décembre 2026, décision du fondateur : la marque devient **Ouimoon** (domaine `ouimoon.com`, acheté chez Cloudflare). Le nouveau nom s'applique aux écrans, au texte des SMS, aux libellés de paiement, à l'application, aux pages web et à l'administration. L'identifiant Android est `com.ouimoon.app`. Le nom choisi pour le dépôt GitHub est `cv215/ouimoon`. Les identifiants techniques existants, dont les paquets Java et les réglages `WAKA_...`, servent à la compatibilité.
 
-3 décembre 2026, choix de l'identité mobile. La signature associe un croissant routier noir au nom `ouimoon`. Au lancement, les deux `o` de `moon` forment une boucle à l'infini. Un zoom centre cette boucle, qui sert aussi d'icône de l'application.
+3 décembre 2026, choix de l'identité mobile. La signature est le mot `ouimoon` dont les deux `o` de `moon` forment la boucle à l'infini (« ouim∞n »), sur l'écran de connexion comme à l'intro. Le croissant d'abord proposé est abandonné à la demande du fondateur. Au lancement, les deux `o` de `moon` forment une boucle à l'infini. Un zoom centre cette boucle, qui sert aussi d'icône de l'application.
 
 2 décembre 2026, décisions du fondateur pour le vrai test : serveur **OVH VPS-1** (environ 5,40 € par mois, sans engagement), **nom de domaine propre** (environ 10 à 15 € par an), **SasPay** pour l'argent réel, application Android **envoyée directement** aux testeurs (pas de Play Store pour le test), iPhone par la version web. Le fondateur paie ces services lui-même. Le serveur a désormais un mode production (profil `prod`) qui refuse tout substitut d'essai.
 

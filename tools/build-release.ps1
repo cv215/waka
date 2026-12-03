@@ -72,6 +72,11 @@ try {
         & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de la version web en echec.' }
         Copy-Item 'build\web' (Join-Path $output 'web') -Recurse
+        # Browser map key (public by design, limited to the domain in the Google console), as the local relay serves it.
+        $mapValue = [Environment]::GetEnvironmentVariable('WAKA_GOOGLE_MAP_KEY', 'Process')
+        if ($mapValue -notmatch '^AIza[0-9A-Za-z_-]{35}$') { $mapValue = '' }
+        [IO.File]::WriteAllText((Join-Path $output 'web\maps-config.js'), ('window.WAKA_MAPS_KEY = "' + $mapValue + '";' + "`n"), (New-Object Text.UTF8Encoding $false))
+        $mapValue = $null
     } finally { Pop-Location }
     Push-Location (Join-Path $repo 'apps\admin')
     try {
