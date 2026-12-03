@@ -1,0 +1,36 @@
+param(
+    # Le compte et l'adresse du serveur, par exemple ubuntu@149.202.45.176.
+    [Parameter(Mandatory = $true)][string]$Server,
+    [string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1'))
+)
+# Envoie au serveur les cles deja enregistrees sur ce poste (Cooms, Google serveur, SasPay reel si presente), sans les
+# retaper : lues depuis la protection Windows, transmises par la connexion SSH chiffree sur l'entree standard, jamais
+# affichees, jamais en argument d'une commande, jamais dans Git ni dans une conversation.
+# Une cle SasPay de bac a sable (sk_test_) n'est jamais envoyee au serveur de production.
+$ErrorActionPreference = 'Stop'
+if ($Server -notmatch '^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9.:-]{3,253}$') { throw 'Serveur attendu sous la forme compte@adresse.' }
+$secrets = Join-Path $PrivateRoot 'Secrets'
+$checks = [ordered]@{
+    'WAKA_COOMS_KEY'             = '^coom_[a-z]+_[A-Za-z0-9]{16,200}$'
+    'WAKA_COOMS_URL'             = '^https://[a-z0-9-]+\.cooms\.app$'
+    'WAKA_GOOGLE_SERVER_KEY'     = '^AIza[0-9A-Za-z_-]{35}$'
+    'WAKA_SASPAY_KEY'            = '^sk_live_[!-~]{8,300}$'
+    'WAKA_SASPAY_WEBHOOK_SECRET' = '^[!-~]{8,300}$'
+    'WAKA_SASPAY_EMAIL'          = '^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$'
+}
+$lines = New-Object System.Collections.Generic.List[string]
+foreach ($name in $checks.Keys) {
+    $file = Join-Path $secrets ($name + '.dpapi')
+    if (-not (Test-Path -LiteralPath $file)) { Write-Host ('  ' + $name + ' : absent de ce poste, non envoye'); continue }
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR((Get-Content -LiteralPath $file | ConvertTo-SecureString))
+    try { $value = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer).Trim() } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+    if ($value -cmatch $checks[$name]) { $lines.Add($name + '=' + $value); Write-Host ('  ' + $name + ' : pret a envoyer') }
+    else { Write-Host ('  ' + $name + ' : format inattendu (par exemple une cle de bac a sable), non envoye') }
+    $value = $null
+}
+if ($lines.Count -eq 0) { throw 'Aucune cle a envoyer.' }
+& scp -q (Join-Path $PSScriptRoot 'serveur\recevoir-cles.sh') ($Server + ':~/waka-installation/recevoir-cles.sh')
+if ($LASTEXITCODE -ne 0) { throw 'Connexion au serveur impossible.' }
+($lines -join "`n") + "`n" | & ssh $Server 'sudo bash ~/waka-installation/recevoir-cles.sh'
+$lines.Clear()
+if ($LASTEXITCODE -ne 0) { throw 'Le serveur a refuse les cles : voir les lignes ci-dessus.' }
