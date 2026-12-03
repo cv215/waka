@@ -10,9 +10,38 @@
 	}
 }
 
-# Application (version web pour iPhone et navigateurs) et serveur WAKA sous /api.
+# Les reponses d'erreur du frontal (404, 502...) portent les memes en-tetes, sans page par defaut.
+(erreurs) {
+	handle_errors {
+		import securite
+		respond "{err.status_code} {err.status_text}"
+	}
+}
+
+# Fichiers caches (.env, .git...) : jamais servis. Les adresses avec une extension (.zip, .php, .json...) ne
+# retombent pas sur la page de l'application : un fichier absent donne un vrai 404.
+(application) {
+	@caches path /.*
+	handle @caches {
+		error 404
+	}
+	handle {
+		root * {args.0}
+		@page {
+			not file
+			not path_regexp \.[A-Za-z0-9]{1,8}$
+		}
+		rewrite @page /index.html
+		file_server
+	}
+}
+
+# Application (version web pour iPhone et navigateurs) et serveur Ouimoon sous /api.
 __DOMAIN__ {
 	import securite
+	import erreurs
+	# CSP en observation : elle signale sans bloquer. Le script integre de index.html est autorise par son empreinte.
+	header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-1ZUwIm6uLA7ohPefTxzmloWIE4uJZOLp+G0qxVMcBU0=' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com; connect-src 'self' https://*.googleapis.com https://fonts.gstatic.com https://www.gstatic.com; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 	encode zstd gzip
 	request_body {
 		max_size 12MB
@@ -20,22 +49,19 @@ __DOMAIN__ {
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8080
 	}
-	handle {
-		root * /srv/waka/web
-		try_files {path} /index.html
-		file_server
-	}
+	import application /srv/waka/web
 }
 
 www.__DOMAIN__ {
 	redir https://__DOMAIN__{uri} permanent
 }
 
-# Administration web (agents WAKA seulement).
+# Administration web (agents seulement) : jamais indexee par les moteurs de recherche.
 admin.__DOMAIN__ {
 	import securite
+	import erreurs
+	header X-Robots-Tag "noindex, nofollow"
+	header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://__DOMAIN__ https://fonts.gstatic.com https://www.gstatic.com; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 	encode zstd gzip
-	root * /srv/waka/admin
-	try_files {path} /index.html
-	file_server
+	import application /srv/waka/admin
 }
