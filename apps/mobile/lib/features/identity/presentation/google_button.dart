@@ -6,6 +6,9 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../data/login_models.dart';
 import 'google_button_android.dart' if (dart.library.js_interop) 'google_button_web.dart' as platform;
+import 'google_wording.dart';
+
+export 'google_wording.dart';
 
 /// Ouimoon's web OAuth client id (Google Cloud), given at build time; not a secret. Without it, no Google button.
 const googleWebClientId = String.fromEnvironment('WAKA_GOOGLE_WEB_CLIENT_ID');
@@ -22,16 +25,16 @@ Future<void> _initializeGoogle() => _initialized ??= GoogleSignIn.instance.initi
   serverClientId: kIsWeb ? null : googleWebClientId,
 );
 
-/// « Continuer avec Google »: Google shows its own account choice, then [onToken] receives the ID token for the server.
+/// The Google button (« S'inscrire avec Google », « Se connecter avec Google »…): Google shows its own account choice, then [onToken] receives the ID token for the server.
 /// On the website the button is Google's own; on Android it opens Google's account choice. Only the most recently shown
 /// button acts, so a page beneath never receives another page's sign-in.
 class GoogleContinueButton extends StatefulWidget {
-  const GoogleContinueButton({super.key, required this.onToken, this.enabled = true, this.link = false});
+  const GoogleContinueButton({super.key, required this.onToken, this.enabled = true, this.wording = GoogleWording.signIn});
   final Future<void> Function(String idToken) onToken;
   final bool enabled;
 
-  /// Linking to the signed-in account rather than signing in: only the wording changes.
-  final bool link;
+  /// Its words: sign up, sign in or link to the signed-in account. Only the words change, never what Google does.
+  final GoogleWording wording;
   @override
   State<GoogleContinueButton> createState() => _GoogleContinueButtonState();
 }
@@ -96,11 +99,11 @@ class _GoogleContinueButtonState extends State<GoogleContinueButton> {
     }
     if (!_ready) return const SizedBox(height: 48);
     // The website's own Google button must be pressed by the person: it is shown only when usable.
-    if (kIsWeb) return widget.enabled ? platform.googleButton(context, link: widget.link) : const SizedBox(height: 48);
+    if (kIsWeb) return widget.enabled ? platform.googleButton(context, wording: widget.wording) : const SizedBox(height: 48);
     return OutlinedButton.icon(
       onPressed: widget.enabled ? _choose : null,
       icon: const _GoogleInitial(),
-      label: Text(widget.link ? 'Associer mon compte Google' : 'Continuer avec Google'),
+      label: Text(widget.wording.label),
     );
   }
 }

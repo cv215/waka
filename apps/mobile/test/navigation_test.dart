@@ -73,7 +73,7 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(find.byType(OuimoonLaunch), findsNothing);
-    expect(find.text('Ton numéro'), findsOneWidget);
+    expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
   });
 
   testWidgets('la réduction des animations ouvre directement le formulaire', (tester) async {
@@ -86,21 +86,26 @@ void main() {
     await tester.pumpWidget(WakaApp(flow: flow));
     expect(find.byType(OuimoonLaunch), findsNothing);
     await tester.pump();
-    expect(find.text('Ton numéro'), findsOneWidget);
+    expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
   });
 
-  testWidgets('numéro, code validé au 6e chiffre, nom complet, puis directement la carte', (tester) async {
+  testWidgets('Créer un compte : numéro, code validé au 6e chiffre, nom complet, puis directement la carte', (tester) async {
     final server = await _open(tester);
     expect(find.byType(WakaLogo), findsOneWidget);
-    expect(find.text('Ton numéro'), findsOneWidget);
+    expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing, reason: 'the welcome asks for a choice first');
+    await tester.tap(find.text('Créer un compte'));
+    await tester.pumpAndSettle();
+    expect(find.text('Crée ton compte'), findsOneWidget);
+    expect(find.text('Déjà un compte ? Se connecter'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '12345');
-    await tester.tap(find.text('Continuer'));
+    await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
     expect(find.text('Un numéro mobile à 9 chiffres.'), findsOneWidget);
     expect(server.requestKeys, isEmpty);
 
     await tester.enterText(find.byType(TextField), '699000001');
-    await tester.tap(find.text('Continuer'));
+    await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
     expect(find.text('Le code reçu'), findsOneWidget);
     expect(find.text('Renvoyer le code'), findsOneWidget);
@@ -112,6 +117,7 @@ void main() {
     expect(server.codes, ['482130'], reason: 'no button: the sixth digit sends it');
 
     expect(find.text('Ton nom complet'), findsOneWidget);
+    expect(find.text('Dernière étape : ton chauffeur verra ce nom.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Jean');
     await tester.tap(find.text('C’est parti'));
     await tester.pumpAndSettle();
@@ -132,7 +138,50 @@ void main() {
     first.dispose();
     await _open(tester, store: store, gateway: server, animateLaunch: true);
     expect(find.text('carte de Awa Ngono'), findsOneWidget);
-    expect(find.text('Ton numéro'), findsNothing);
+    expect(find.text('Bienvenue sur Ouimoon'), findsNothing);
+  });
+
+  testWidgets('J’ai déjà un compte : un client inscrit entre directement, sans redonner son nom', (tester) async {
+    await _open(tester, gateway: SignUpGateway()..name = 'Awa Ngono');
+    await tester.tap(find.text('J’ai déjà un compte'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connecte-toi'), findsOneWidget);
+    expect(find.text('Pas encore de compte ? Créer un compte'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '699000001');
+    await tester.tap(find.text('Se connecter'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '111111');
+    await tester.pumpAndSettle();
+    expect(find.text('carte de Awa Ngono'), findsOneWidget);
+    expect(find.text('Ton nom complet'), findsNothing);
+  });
+
+  testWidgets('J’ai déjà un compte avec un numéro nouveau : le compte est créé et l’écran le dit', (tester) async {
+    await _open(tester);
+    await tester.tap(find.text('J’ai déjà un compte'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '699000001');
+    await tester.tap(find.text('Se connecter'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '111111');
+    await tester.pumpAndSettle();
+    expect(find.text('Ton nom complet'), findsOneWidget);
+    expect(find.text('Ce compte est nouveau : il ne manque que ton nom pour entrer.'), findsOneWidget);
+  });
+
+  testWidgets('les deux écrans se rejoignent et le retour ramène à l’accueil', (tester) async {
+    await _open(tester);
+    await tester.tap(find.text('Créer un compte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Déjà un compte ? Se connecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connecte-toi'), findsOneWidget);
+    await tester.tap(find.text('Pas encore de compte ? Créer un compte'));
+    await tester.pumpAndSettle();
+    expect(find.text('Crée ton compte'), findsOneWidget);
+    await tester.tap(find.byTooltip('Retour'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
   });
 
   testWidgets('changer son nom ne fait pas quitter les écrans principaux', (tester) async {
@@ -157,12 +206,14 @@ void main() {
 
   testWidgets('le retour depuis le code ramène au numéro', (tester) async {
     await _open(tester);
+    await tester.tap(find.text('Créer un compte'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '699000001');
-    await tester.tap(find.text('Continuer'));
+    await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Retour'));
     await tester.pumpAndSettle();
-    expect(find.text('Ton numéro'), findsOneWidget);
+    expect(find.text('Crée ton compte'), findsOneWidget);
   });
 
   testWidgets('trois thèmes : clair noir et blanc par défaut, sombre, Cameroun', (tester) async {
@@ -179,11 +230,11 @@ void main() {
     addTearDown(flow.dispose);
     await tester.pumpWidget(WakaApp(flow: flow));
     await tester.pumpAndSettle();
-    expect(Theme.of(tester.element(find.text('Ton numéro'))).colorScheme.primary, const Color(0xFF111111));
+    expect(Theme.of(tester.element(find.text('Bienvenue sur Ouimoon'))).colorScheme.primary, const Color(0xFF111111));
     wakaThemeChoice.value = WakaThemeChoice.dark;
     addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.light);
     await tester.pumpAndSettle();
-    expect(Theme.of(tester.element(find.text('Ton numéro'))).brightness, Brightness.dark);
+    expect(Theme.of(tester.element(find.text('Bienvenue sur Ouimoon'))).brightness, Brightness.dark);
   });
 
   testWidgets('petit écran et texte agrandi : le premier écran reste utilisable et accessible', (tester) async {
@@ -196,7 +247,12 @@ void main() {
     try {
       await _open(tester);
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.text('Continuer'));
+      await tester.ensureVisible(find.text('J’ai déjà un compte'));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await tester.tap(find.text('Créer un compte'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Créer mon compte'));
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
       await expectLater(tester, meetsGuideline(textContrastGuideline));

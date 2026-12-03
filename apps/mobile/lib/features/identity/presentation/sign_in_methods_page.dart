@@ -129,7 +129,7 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
               const SizedBox(height: 8),
               const Text('Tu pourras ensuite ouvrir ce compte avec Google, sans code SMS.'),
               const SizedBox(height: 16),
-              GoogleContinueButton(link: true, enabled: !_flow.busy, onToken: _flow.linkGoogle),
+              GoogleContinueButton(wording: GoogleWording.link, enabled: !_flow.busy, onToken: _flow.linkGoogle),
             ],
           ],
           if (_error != null)
