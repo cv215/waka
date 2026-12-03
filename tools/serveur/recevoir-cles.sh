@@ -11,6 +11,7 @@ ALLOWED='^(WAKA_COOMS_KEY|WAKA_COOMS_URL|WAKA_GOOGLE_SERVER_KEY|WAKA_SASPAY_KEY|
 count=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%$'\r'}"
+  line="${line#$'\xef\xbb\xbf'}"   # marque UTF-8 (BOM) que Windows PowerShell peut placer devant la premiere ligne
   [[ -z "$line" ]] && continue
   name="${line%%=*}"
   value="${line#*=}"
