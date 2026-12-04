@@ -24,7 +24,7 @@ class RideFixture extends PayFixture implements RideGateway {
   final rideCalls = <String>[];
   String rideState = 'awaiting_payment';
   String searchState = 'searching';
-  bool outside = false, inProgress = false;
+  bool outside = false, inProgress = false, offline = false;
 
   Map<String, Object?> rideJson() => {
     'reservationId': _ride, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 333, 'state': rideState,
@@ -71,16 +71,23 @@ class RideFixture extends PayFixture implements RideGateway {
   Future<RideQuoteView> quoteRide(LoginSession s, String c, String key, String mode, int people, RidePoint o, RidePoint d) async {
     rideCalls.add('quote:$mode:$people:${o.toJson()}:${d.toJson()}');
     if (outside) throw const PhotoProblem(PhotoFailure.outsideServiceArea);
-    return RideQuoteView.parse({'quoteId': _quote, 'mode': mode, 'passengerCount': people, 'distanceMetres': 3677,
+    if (offline) throw const PhotoProblem(PhotoFailure.uncertain);
+    // A new price, a new quote, like the server.
+    quotes++;
+    return RideQuoteView.parse({'quoteId': '${_quote.substring(0, 24)}${(555555555555 + quotes)}', 'mode': mode, 'passengerCount': people, 'distanceMetres': 3677,
       'fareVersion': 'launch-v1', 'bandCode': 'B05', 'placePriceXaf': 370, 'totalXaf': mode == 'vip' ? 4625 : 370 * people, 'currency': 'XAF',
-      'createdAt': iso(departure), 'expiresAt': iso(departure), 'idempotentReplay': false, 'route': _shape});
+      'createdAt': iso(departure), 'expiresAt': iso(DateTime.now().add(const Duration(minutes: 5))), 'idempotentReplay': false, 'route': _shape});
   }
 
   @override
   Future<RideSearchView> startRideSearch(LoginSession s, String c, String key, String quoteId) async {
     rideCalls.add('search:$quoteId');
+    // Like the server: a second search on the same quote gives back the first one, over or not.
+    if (!searchedQuotes.add(quoteId)) return RideSearchView.parse({...searchJson(), 'state': 'expired', 'proposalPending': false});
     return RideSearchView.parse(searchJson());
   }
+  int quotes = 0;
+  final searchedQuotes = <String>{};
 
   @override
   Future<RideSearchView> rideSearch(LoginSession s, String c, String id) async => RideSearchView.parse(searchJson());
@@ -234,6 +241,41 @@ void main() {
     await tester.tap(find.byKey(const Key('carte')));
     await settle(tester);
     expect(find.textContaining('Yaoundé seulement'), findsOneWidget);
+  });
+
+  testWidgets('sans réseau : un bandeau le dit, « Réessayer » redemande les prix', (tester) async {
+    final (_, server) = await _open(tester);
+    server.offline = true;
+    await tester.tap(find.byKey(const Key('carte')));
+    await settle(tester);
+    expect(find.text('Pas de connexion'), findsOneWidget);
+    expect(find.text('Commander · 370 F'), findsNothing, reason: 'no price without the server');
+    server.offline = false;
+    await tester.tap(find.text('Réessayer'));
+    await settle(tester);
+    expect(find.text('Pas de connexion'), findsNothing);
+    expect(find.text('Commander · 370 F'), findsOneWidget);
+  });
+
+  testWidgets('aucun chauffeur à temps : « Chercher encore » relance une nouvelle recherche', (tester) async {
+    final (_, server) = await _open(tester);
+    await tester.tap(find.byKey(const Key('carte')));
+    await settle(tester);
+    server.searchState = 'expired';
+    await tester.tap(find.text('Commander · 370 F'));
+    await settle(tester);
+    expect(find.text('Aucun chauffeur disponible pour l’instant.'), findsOneWidget);
+    expect(find.text('Partagé · une place'), findsOneWidget, reason: 'what was ordered stays in view');
+    server.searchState = 'searching';
+    await tester.tap(find.text('Chercher encore'));
+    // The bar runs while drivers are asked: the screen never settles, a few frames are enough.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Recherche d’un chauffeur proche…'), findsOneWidget);
+    final searches = server.rideCalls.where((c) => c.startsWith('search:')).toList();
+    expect(searches, hasLength(2));
+    expect(searches.toSet(), hasLength(2), reason: 'a fresh price first: the server gives back the old search for the old one');
   });
 
   test('une réponse illisible demande de recharger, pas de vérifier le trajet', () {

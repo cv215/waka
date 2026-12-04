@@ -269,11 +269,16 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   }
 
   @override
-  Widget build(BuildContext context) => GoogleMap(
+  Widget build(BuildContext context) {
+    final night = Theme.of(context).brightness == Brightness.dark;
+    return GoogleMap(
+    // With a map ID the day and night looks only apply when the map opens: a theme change opens it again.
+    key: ValueKey(_mapId.isEmpty ? 'carte' : 'carte-${night ? 'nuit' : 'jour'}'),
     // A quiet grey map (founder, 4 December 2026: the look of Uber): the routes and pins are the only colours on it.
-    // With a map ID the style is set in Google Cloud: both together are refused.
+    // With a map ID the style is set in Google Cloud (its day and night variants): both together are refused.
     mapId: _mapId.isEmpty ? null : _mapId,
-    style: _mapId.isNotEmpty ? null : Theme.of(context).brightness == Brightness.dark ? _darkMapStyle : _lightMapStyle,
+    colorScheme: _mapId.isEmpty ? null : night ? MapColorScheme.dark : MapColorScheme.light,
+    style: _mapId.isNotEmpty ? null : night ? _darkMapStyle : _lightMapStyle,
     initialCameraPosition: _camera,
     onMapCreated: (controller) => _controller = controller,
     onCameraMove: (position) => _camera = position,
@@ -314,6 +319,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
             icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueViolet)),
     },
   );
+  }
 }
 
 /// « Course en ville » (R13), step 2 of the redesign: a full-screen map and one panel at the bottom that follows the
@@ -355,6 +361,8 @@ class _CityRidePageState extends State<CityRidePage> {
   RideSearchView? _search;
   CityRideView? _ride;
   String? _message;
+  /// The last failure: no network (or a server restarting) gets its own banner with « Réessayer ».
+  PhotoFailure? _failure;
   bool _busy = false;
   /// Same request after a lost answer: same key, so the server never records it twice.
   final Map<String, String> _keys = {};
@@ -397,11 +405,11 @@ class _CityRidePageState extends State<CityRidePage> {
 
   Future<void> _run(Future<void> Function() action, {bool quiet = false}) async {
     if (_busy && !quiet) return;
-    if (!quiet) setState(() { _busy = true; _message = null; });
+    if (!quiet) setState(() { _busy = true; _message = null; _failure = null; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = rideMessage(problem.failure));
+      if (mounted) setState(() { _message = rideMessage(problem.failure); _failure = problem.failure; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
@@ -482,10 +490,12 @@ class _CityRidePageState extends State<CityRidePage> {
     _prices();
   }
 
-  Future<void> _order() => _run(() async {
+  /// [fresh]: a new price first, as after a search that found nobody (the server gives back the old search for the old
+  /// price, and ends any other search of this client when a new one starts: never two at once).
+  Future<void> _order({bool fresh = false}) => _run(() async {
     final (session, client) = _context();
     var quote = _quotes[_mode]!;
-    if (!DateTime.now().toUtc().isBefore(quote.expiresAt)) {
+    if (fresh || !DateTime.now().toUtc().isBefore(quote.expiresAt)) {
       // A price is valid five minutes: ask it again before ordering, never order on a stale one.
       final request = 'quote:$_mode:$_people:${_origin!.toJson()}:${_destination!.toJson()}';
       quote = await _gateway.quoteRide(session, client, _key(request), _mode, _people, _origin!, _destination!);
@@ -516,10 +526,10 @@ class _CityRidePageState extends State<CityRidePage> {
     // A fresh answer clears a message left by an earlier failed refresh (a server restarting, a lost network).
     if (ride != null) {
       final fresh = await _gateway.cityRide(session, client, ride.reservationId);
-      if (mounted) setState(() { _ride = fresh; _message = null; });
+      if (mounted) setState(() { _ride = fresh; _message = null; _failure = null; });
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);
-      if (mounted) setState(() { _search = search; _ride = search.ride; _message = null; });
+      if (mounted) setState(() { _search = search; _ride = search.ride; _message = null; _failure = null; });
     }
   }
 
@@ -593,7 +603,10 @@ class _CityRidePageState extends State<CityRidePage> {
     final trip = ride?.route ?? (_quotes[_mode] ?? _quotes.values.firstOrNull)?.route;
     final scheme = Theme.of(context).colorScheme;
     // At rest, Uber-like: only the search and the recent places float over the map, in glass (founder, 4 December 2026).
-    final compact = choosing && !priced && !_editing && _message == null && _active == _Field.destination && _origin != null;
+    // No network: a banner of its own at the top, the rest of the screen unchanged under it.
+    final offline = _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable;
+    final compact = choosing && !priced && !_editing && (_message == null || offline) && _active == _Field.destination &&
+        _origin != null;
     // The phone's back button closes the search or leaves the prices before it leaves the app.
     final backHere = priced || (choosing && _editing);
     return PopScope(
@@ -619,6 +632,7 @@ class _CityRidePageState extends State<CityRidePage> {
             for (final action in widget.actions ?? const <Widget>[]) _round(action),
           ]),
         )),
+        if (offline) _offlineBanner(),
         if (compact)
           Align(alignment: Alignment.bottomCenter, child: SafeArea(top: false, minimum: const EdgeInsets.only(bottom: 12),
               child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: _compactWhere())))
@@ -649,7 +663,7 @@ class _CityRidePageState extends State<CityRidePage> {
                     else if (priced) ..._pricePanel()
                     else ..._wherePanel(),
                     BusyNotice(busy: _busy),
-                    if (_message != null) Padding(
+                    if (_message != null && !offline) Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: Text(_message!, style: TextStyle(color: scheme.error)),
                     ),
@@ -660,6 +674,53 @@ class _CityRidePageState extends State<CityRidePage> {
           ))),
       ]),
     ));
+  }
+
+  /// No answer from the server: said plainly at the top, with one action to try again.
+  Widget _offlineBanner() {
+    final scheme = Theme.of(context).colorScheme;
+    final down = _failure == PhotoFailure.unavailable;
+    return SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(
+      padding: const EdgeInsets.fromLTRB(ouimoonEdge, 68, ouimoonEdge, 0),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: PointerInterceptor(child: Semantics(
+        liveRegion: true,
+        child: OuimoonGlass(radius: OuimoonRadius.large, padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+          child: Material(type: MaterialType.transparency, child: Row(children: [
+            Icon(Icons.wifi_off, color: scheme.onSurface),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(down ? 'Service momentanément indisponible' : 'Pas de connexion',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onSurface)),
+              Text(down ? 'Réessaie dans un instant.' : 'Vérifie ton réseau.',
+                  style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+            ])),
+            TextButton(onPressed: _busy ? null : _retryNow, child: const Text('Réessayer')),
+          ])),
+        ),
+      ))),
+    )));
+  }
+
+  /// The car in profile: light grey for a shared place, dark for the whole car (VIP).
+  Widget _car({required bool vip}) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return CustomPaint(size: const Size(62, 30), painter: CarSilhouette(
+        body: vip ? (dark ? const Color(0xFFE8E8E8) : const Color(0xFF111111)) : (dark ? const Color(0xFF6A6A6A) : const Color(0xFFD4D4D4)),
+        window: vip && !dark ? const Color(0xB3A0BED2) : const Color(0x73000000)));
+  }
+
+  /// No driver accepted in time: the same trip, a new price from the server, a new search.
+  void _searchAgain() => _order(fresh: true);
+
+  /// Asks again what was lost: the ride or the search in progress, else the prices.
+  void _retryNow() {
+    if (_ride != null || _search != null) {
+      _run(_refreshNow);
+    } else if (_origin != null && _destination != null) {
+      _prices();
+    } else {
+      setState(() { _failure = null; _message = null; });
+    }
   }
 
   /// A round glass button over the map (back, account): 48 pixels.
@@ -835,7 +896,6 @@ class _CityRidePageState extends State<CityRidePage> {
   Widget _option(String mode, String title, String? price, String detail, {required bool vip}) {
     final theme = Theme.of(context);
     final on = _mode == mode;
-    final dark = theme.brightness == Brightness.dark;
     return Semantics(
       selected: on,
       button: true,
@@ -850,9 +910,7 @@ class _CityRidePageState extends State<CityRidePage> {
             border: Border.all(color: on ? theme.colorScheme.primary : Colors.transparent, width: 2),
           ),
           child: Row(children: [
-            CustomPaint(size: const Size(62, 30), painter: CarSilhouette(
-                body: vip ? (dark ? const Color(0xFFE8E8E8) : const Color(0xFF111111)) : (dark ? const Color(0xFF6A6A6A) : const Color(0xFFD4D4D4)),
-                window: vip && !dark ? const Color(0xB3A0BED2) : const Color(0x73000000))),
+            _car(vip: vip),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -870,22 +928,42 @@ class _CityRidePageState extends State<CityRidePage> {
   List<Widget> _searchPanel(RideSearchView search) {
     final theme = Theme.of(context);
     final searching = search.state == 'searching';
+    final quote = _quotes[_mode];
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return [
-      Row(children: [
-        if (searching) const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3))
-        else const Icon(Icons.search_off),
-        const SizedBox(width: 14),
-        Expanded(child: Text(switch (search.state) {
-          'searching' => 'Recherche d’un chauffeur proche…',
-          'expired' => 'Aucun chauffeur disponible pour l’instant.',
-          _ => 'Recherche annulée.',
-        }, style: theme.textTheme.titleMedium)),
-      ]),
+      // Like Uber: a firm title, a thin bar that runs while drivers are asked, what was ordered underneath.
+      Text(switch (search.state) {
+        'searching' => 'Recherche d’un chauffeur proche…',
+        'expired' => 'Aucun chauffeur disponible pour l’instant.',
+        _ => 'Recherche annulée.',
+      }, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 22)),
+      const SizedBox(height: 14),
+      if (searching)
+        ClipRRect(borderRadius: BorderRadius.circular(2),
+            child: const LinearProgressIndicator(minHeight: 4, semanticsLabel: 'Recherche en cours'))
+      else
+        Divider(height: 4, thickness: 1, color: theme.colorScheme.outlineVariant),
+      const SizedBox(height: 14),
+      if (quote != null)
+        Row(children: [
+          _car(vip: quote.mode == 'vip'),
+          const SizedBox(width: 12),
+          Expanded(child: Text(quote.mode == 'vip' ? 'VIP · voiture entière'
+              : 'Partagé · ${quote.passengerCount == 1 ? 'une place' : '${quote.passengerCount} places'}', style: muted)),
+          Text('${quote.totalXaf} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
+              fontFeatures: const [ui.FontFeature.tabularFigures()])),
+        ]),
       const SizedBox(height: 16),
       if (searching)
-        OutlinedButton(onPressed: _busy ? null : _cancel, child: const Text('Annuler'))
-      else
-        FilledButton(onPressed: _restart, child: const Text('Nouvelle course')),
+        OutlinedButton(onPressed: _busy ? null : _cancel, child: const Text('Annuler la recherche'))
+      else ...[
+        if (search.state == 'expired' && quote != null)
+          FilledButton(onPressed: _busy ? null : _searchAgain, child: const Text('Chercher encore')),
+        if (search.state == 'expired' && quote != null) const SizedBox(height: 10),
+        (search.state == 'expired' && quote != null)
+            ? OutlinedButton(onPressed: _restart, child: const Text('Nouvelle course'))
+            : FilledButton(onPressed: _restart, child: const Text('Nouvelle course')),
+      ],
     ];
   }
 
