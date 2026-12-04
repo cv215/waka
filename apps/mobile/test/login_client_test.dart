@@ -53,6 +53,9 @@ void main() {
     });
     final gateway = clientFor(server);
     try {
+      final opened = await gateway.emailRegister(' $paulEmail ', paulPassword, context);
+      expect(opened.token, token);
+      expect(seen['/api/v1/auth/email-accounts'], {'email': paulEmail, 'password': paulPassword, 'clientInstanceRef': context});
       expect(await gateway.emailSignUp(' $paulEmail ', paulPassword, context), signupId);
       expect(seen['/api/v1/auth/email-signups'], {'email': paulEmail, 'password': paulPassword, 'clientInstanceRef': context});
       final created = await gateway.confirmEmailSignUp(signupId, '135790', context);
@@ -98,6 +101,9 @@ void main() {
     final context = randomLoginId();
     try {
       final cases = <(int, Future<Object?> Function(), LoginFailure)>[
+        (422, () => gateway.emailRegister(paulEmail, paulPassword, context), LoginFailure.passwordRefused),
+        (409, () => gateway.emailRegister(paulEmail, paulPassword, context), LoginFailure.conflict),
+        (429, () => gateway.emailRegister(paulEmail, paulPassword, context), LoginFailure.limited),
         (422, () => gateway.emailSignUp(paulEmail, paulPassword, context), LoginFailure.passwordRefused),
         (503, () => gateway.emailSignUp(paulEmail, paulPassword, context), LoginFailure.emailUnavailable),
         (503, () => gateway.passwordReset(paulEmail, context), LoginFailure.emailUnavailable),

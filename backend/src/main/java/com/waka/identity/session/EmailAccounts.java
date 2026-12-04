@@ -22,8 +22,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * K41 (founder, 4 December 2026): an account opens with an e-mail address and a password, or with Google. A code sent
- * by e-mail confirms the address at sign-up, lets a forgotten password be replaced, and sets the withdrawal number.
+ * K41 (founder, 4 December 2026): an account opens with an e-mail address and a password, or with Google. Since the
+ * founder's decision of 4 December 2026 (« plus de code, vérification plus tard ») the account opens at once, its
+ * address not yet verified; a code sent by e-mail lets a forgotten password be replaced and sets the withdrawal number,
+ * and either of them verifies the address. An unverified address never opens the administration, and a Google sign-in
+ * on an account whose address was never verified takes that account over (its password and other sessions end), so
+ * that nobody can hold an account under someone else's address.
  * <ul>
  *   <li>Answers never say whether an address has an account: a sign-up for a used address sends a "you already have an
  *   account" e-mail, a reset for an unknown address sends nothing, and both answer like a normal request.</li>
@@ -73,6 +77,42 @@ public final class EmailAccounts {
     public boolean sending() { return sender != null; }
 
     // ---- Sign-up ----
+
+    /**
+     * Opens the account at once with its address (not yet verified) and password, and its first session. A used
+     * address is refused (409): the person signs in or asks for a new password. Five openings per address per hour.
+     * Works without any e-mail service: nothing is sent.
+     */
+    public SessionGrant register(String email, char[] password, String client) {
+        return guarded(() -> {
+            PersistentSessionService.checkClient(client);
+            String address = address(email);
+            if (!PasswordHasher.acceptable(password, address)) throw failure(EmailException.Code.WEAK_PASSWORD);
+            String emailMac = crypto.emailHash(address), context = crypto.contextHash(client);
+            if (recentCodes(emailMac, "SIGNUP", sessions.currentTime()) >= policy.codesPerHour()) throw failure(EmailException.Code.RATE_LIMITED);
+            String hash = passwords.hash(password);
+            byte[] cipher = vault.encrypt(address.getBytes(StandardCharsets.UTF_8), aad(emailMac));
+            char[] token = crypto.newToken();
+            try {
+                String tokenHash = crypto.tokenHash(token);
+                Outcome outcome = transaction.execute(status -> {
+                    sessions.lockGate();
+                    Instant now = sessions.currentTime();
+                    limitCodes(emailMac, "SIGNUP", now);
+                    // Counted like a sign-up code (none is kept): the same hourly limit per address.
+                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at,used_at) VALUES (?,?,'SIGNUP',?,NULL,?,NULL,0,?,?,?)",
+                            UUID.randomUUID().toString(), gate, emailMac, context, sql(now), sql(now.plus(policy.codeLifetime())), sql(now));
+                    if (!jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? FOR UPDATE",
+                            (rs, n) -> rs.getString(1), gate, emailMac).isEmpty()) return Outcome.refused(EmailException.Code.EMAIL_ALREADY_USED);
+                    UUID accountId = UUID.randomUUID();
+                    jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,email_lookup_mac,email_cipher,email_key_id,email_verified_at,password_hash,password_changed_at,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,NULL,?,?,?,NULL,?,?,'ACTIVE',?,NULL,NULL)",
+                            accountId.toString(), gate, emailMac, cipher, vault.keyId(), hash, sql(now), sql(now));
+                    return Outcome.opened(accountId, sessions.insertSession(accountId, "EMAIL", tokenHash, context, now));
+                });
+                return outcome.grant(token);
+            } finally { Arrays.fill(token, '\0'); }
+        });
+    }
 
     /** Sends a code to confirm the address (or a "you already have an account" e-mail); the answer is the same. */
     public UUID startSignup(String email, char[] password, String client) {
@@ -238,8 +278,9 @@ public final class EmailAccounts {
                     // The code stays valid: the person can choose another password.
                     if (!PasswordHasher.acceptable(newPassword, address)) return Outcome.refused(EmailException.Code.WEAK_PASSWORD);
                     markUsed(row.id, now);
-                    jdbc.update("UPDATE identity_account SET password_hash=?,password_changed_at=? WHERE gate_hash=? AND id=?",
-                            hash, sql(now), gate, row.accountId.toString());
+                    // The code reached the address: it is verified from now on.
+                    jdbc.update("UPDATE identity_account SET password_hash=?,password_changed_at=?,email_verified_at=COALESCE(email_verified_at,?) WHERE gate_hash=? AND id=?",
+                            hash, sql(now), sql(now), gate, row.accountId.toString());
                     jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, row.emailMac);
                     // Other codes still waiting for this address stop working too.
                     jdbc.update("UPDATE identity_email_code SET used_at=?,code_mac=NULL,pending_password=NULL,pending_email_cipher=NULL,pending_email_key_id=NULL WHERE gate_hash=? AND email_mac=? AND purpose IN ('SIGNUP','RESET') AND used_at IS NULL",
@@ -307,8 +348,9 @@ public final class EmailAccounts {
                 }
                 var cipher = jdbc.query("SELECT email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
                         (rs, n) -> rs.getBytes(1), gate, row.accountId.toString());
-                jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=? WHERE gate_hash=? AND id=?",
-                        row.pendingPhoneMac, sql(now), gate, row.accountId.toString());
+                // The code reached the account's address: the address is verified too.
+                jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=?,email_verified_at=COALESCE(email_verified_at,?) WHERE gate_hash=? AND id=?",
+                        row.pendingPhoneMac, sql(now), sql(now), gate, row.accountId.toString());
                 return new Object[] { null, decrypt(cipher.getFirst(), row.emailMac) };
             });
             if (outcome[0] != null) throw failure((EmailException.Code) outcome[0]);
@@ -360,8 +402,19 @@ public final class EmailAccounts {
                         // The address already belongs to an account opened with another Google account.
                         if (account.googleMac != null) return Outcome.refused(EmailException.Code.EMAIL_ALREADY_USED);
                         accountId = account.id;
-                        jdbc.update("UPDATE identity_account SET google_lookup_mac=?,google_linked_at=? WHERE gate_hash=? AND id=?",
-                                googleMac, sql(now), gate, accountId.toString());
+                        Boolean verified = jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM identity_account WHERE gate_hash=? AND id=?",
+                                Boolean.class, gate, accountId.toString());
+                        if (Boolean.TRUE.equals(verified)) {
+                            jdbc.update("UPDATE identity_account SET google_linked_at=?,google_lookup_mac=? WHERE gate_hash=? AND id=?",
+                                    sql(now), googleMac, gate, accountId.toString());
+                        } else {
+                            // Google proves the address; whoever opened the account under it without proof loses it:
+                            // its password and every session end, and the address is now verified.
+                            jdbc.update("UPDATE identity_account SET google_lookup_mac=?,google_linked_at=?,email_verified_at=?,password_hash=NULL,password_changed_at=NULL WHERE gate_hash=? AND id=?",
+                                    googleMac, sql(now), sql(now), gate, accountId.toString());
+                            jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, emailMac);
+                            sessions.endAllSessions(accountId, now);
+                        }
                     } else {
                         accountId = UUID.randomUUID();
                         jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,email_lookup_mac,email_cipher,email_key_id,email_verified_at,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,?,?,?,?,?,'ACTIVE',?,NULL,?)",

@@ -129,6 +129,61 @@ class EmailAccountsMySqlVerificationTest {
         assertFalse(sessions.hasVerifiedEmail(account, AMINA));
     }
 
+    /** Founder, 4 December 2026: no code at sign-up; the address is verified later, by a code it really receives. */
+    @Test void anAccountOpensAtOnceAndItsAddressIsVerifiedLater() {
+        int mails = mailbox.sent.size();
+        UUID account;
+        char[] first;
+        try (SessionGrant grant = emails.register("  Paul.Etoa@Gmail.com ", PASSWORD, client)) {
+            account = grant.accountId(); first = grant.token().clone();
+        }
+        assertEquals(mails, mailbox.sent.size(), "nothing is sent at sign-up");
+        assertEquals(account, sessions.authenticate(first, client).accountId(), "the first session works at once");
+        assertFalse(sessions.hasVerifiedEmail(account, PAUL), "the address is not verified yet");
+        try (SessionGrant grant = emails.signIn(PAUL, PASSWORD, otherClient)) { assertEquals(account, grant.accountId()); }
+        assertCode(EmailException.Code.EMAIL_ALREADY_USED, () -> emails.register(PAUL, NEW_PASSWORD, client), "one account per address");
+        assertCode(EmailException.Code.WEAK_PASSWORD, () -> emails.register(AMINA, "1234".toCharArray(), client));
+        assertCode(EmailException.Code.INVALID_REQUEST, () -> emails.register("pas une adresse", PASSWORD, client));
+        assertEquals(1, count("identity_account"));
+
+        // An unverified address never opens the administration.
+        var policy = new AdminPolicy(Duration.ofSeconds(60), Duration.ofSeconds(300), 3, Duration.ofSeconds(120), Duration.ofSeconds(300));
+        var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(adminEnc, adminMac, "cle-locale", random), policy, clock, PAUL);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(first, client), "an unproven address is not the founder's");
+
+        // The forgotten-password code reaches the address: it is verified from then on.
+        UUID reset = emails.startReset(PAUL, client);
+        try (SessionGrant grant = emails.confirmReset(reset, mailbox.code(), NEW_PASSWORD, client)) { assertEquals(account, grant.accountId()); }
+        assertTrue(sessions.hasVerifiedEmail(account, PAUL));
+
+        // Five openings per address per hour, counted even when they are refused.
+        for (int i = 0; i < 4; i++) {
+            try (SessionGrant ignored = emails.register("client" + i + ".douala@gmail.com", PASSWORD, client)) { /* other addresses: allowed */ }
+        }
+        for (int i = 0; i < 3; i++) assertCode(EmailException.Code.EMAIL_ALREADY_USED, () -> emails.register(PAUL, PASSWORD, client));
+        assertCode(EmailException.Code.RATE_LIMITED, () -> emails.register(PAUL, PASSWORD, client));
+    }
+
+    /** Someone opened an account under Amina's address without proof: Google proves it is hers and takes it back. */
+    @Test void googleTakesBackAnAccountOpenedUnderTheAddressWithoutProof() {
+        UUID account;
+        char[] intruder;
+        try (SessionGrant grant = emails.register(AMINA, PASSWORD, otherClient)) { account = grant.accountId(); intruder = grant.token().clone(); }
+        try (SessionGrant grant = emails.openGoogle("108234567890123456785", AMINA, googleToken(), clock.instant().plusSeconds(600), client)) {
+            assertEquals(account, grant.accountId());
+            assertEquals(account, sessions.authenticate(grant.token(), client).accountId());
+        }
+        assertTrue(sessions.hasVerifiedEmail(account, AMINA));
+        assertThrows(RuntimeException.class, () -> sessions.authenticate(intruder, otherClient), "the earlier session ended");
+        assertCode(EmailException.Code.INVALID_CREDENTIALS, () -> emails.signIn(AMINA, PASSWORD, otherClient), "the earlier password no longer works");
+
+        // A verified account keeps its password when Google is linked.
+        char[] paul = open(PAUL);
+        try (SessionGrant ignored = emails.openGoogle("108234567890123456786", PAUL, googleToken(), clock.instant().plusSeconds(600), client)) { }
+        assertNotNull(sessions.authenticate(paul, client));
+        try (SessionGrant ignored = emails.signIn(PAUL, PASSWORD, client)) { }
+    }
+
     @Test void aTakenAddressAnswersTheSameAndCreatesNothing() {
         open(PAUL);
         int sent = mailbox.sent.size();

@@ -123,7 +123,18 @@ class LoginFlow extends ChangeNotifier {
     }
   }
 
-  /// Sends the sign-up code to [email]. The account exists only once the code is confirmed.
+  /// Founder, 4 December 2026: opens the account at once with [email] and [password], no code to type.
+  Future<void> register(String email, String password) => _run(() async {
+    final address = email.trim();
+    if (_email == null || session != null || !isEmailAddress(address) || !isAcceptablePassword(password, email: address)) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    _forgetEmailSteps();
+    await _open(await _email!.emailRegister(address, password, _snapshot!.client));
+  });
+
+  /// Sends the sign-up code to [email]. The account exists only once the code is confirmed (the earlier way, kept for
+  /// the server route that still accepts it).
   Future<void> startSignUp(String email, String password) => _run(() async {
     final address = email.trim();
     if (_email == null || session != null || !isEmailAddress(address) || !isAcceptablePassword(password, email: address)) {

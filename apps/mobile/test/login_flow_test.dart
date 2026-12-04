@@ -72,6 +72,16 @@ class Gateway implements LoginGateway, EmailSignInGateway {
         );
   }
 
+  /// Founder, 4 December 2026: the account opens at once (`register:<email>`).
+  LoginFailure? registerFailure;
+  @override
+  Future<LoginSession> emailRegister(String email, String password, String client) async {
+    requests.add('register:$email');
+    passwords.add(password);
+    if (registerFailure != null) throw LoginProblem(registerFailure!);
+    return session;
+  }
+
   @override
   Future<String> emailSignUp(String email, String password, String client) async {
     requests.add('signup:$email');

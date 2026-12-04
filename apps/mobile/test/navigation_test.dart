@@ -88,7 +88,7 @@ void main() {
     expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
   });
 
-  testWidgets('Créer un compte : adresse, mot de passe, code validé au 6e chiffre, nom complet, puis la carte', (tester) async {
+  testWidgets('Créer un compte : adresse et mot de passe, sans code, nom complet, puis la carte', (tester) async {
     final server = await _open(tester);
     expect(find.byType(WakaLogo), findsOneWidget);
     expect(find.text('Bienvenue sur Ouimoon'), findsOneWidget);
@@ -111,15 +111,9 @@ void main() {
     await tester.enterText(_password, paulPassword);
     await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
-    expect(server.requests, ['signup:$paulEmail']);
-    expect(find.text('Entre le code envoyé à $paulEmail'), findsOneWidget);
-    expect(find.text('Renvoyer le code dans 60 s'), findsOneWidget);
-    await tester.enterText(_code, '48213');
-    await tester.pumpAndSettle();
-    expect(server.codes, isEmpty, reason: 'nothing sent before the sixth digit');
-    await tester.enterText(_code, '482130');
-    await tester.pumpAndSettle();
-    expect(server.codes, ['482130'], reason: 'no button: the sixth digit sends it');
+    expect(server.requests, ['register:$paulEmail'], reason: 'one request, no code to wait for');
+    expect(_code, findsNothing);
+    expect(find.textContaining('Entre le code'), findsNothing);
 
     expect(find.text('Ton nom complet'), findsOneWidget);
     expect(find.text('Dernière étape : ton chauffeur verra ce nom.'), findsOneWidget);
@@ -134,62 +128,29 @@ void main() {
     expect(find.text('carte de Paul Etoa'), findsOneWidget);
   });
 
-  testWidgets('le code : renvoi après 60 secondes avec le même mot de passe, code faux effacé, retour à l’adresse',
-      (tester) async {
+  testWidgets('une adresse déjà inscrite ou un mot de passe refusé sont dits clairement, avec la suite à faire', (tester) async {
     final server = await _open(tester);
     await tester.tap(find.text('Créer un compte'));
     await tester.pumpAndSettle();
     await tester.enterText(_email, paulEmail);
     await tester.enterText(_password, paulPassword);
-    await tester.tap(find.text('Créer mon compte'));
-    await tester.pumpAndSettle();
-    final waiting = find.widgetWithText(TextButton, 'Renvoyer le code dans 60 s');
-    expect(tester.widget<TextButton>(waiting).onPressed, isNull);
-    await tester.pump(const Duration(seconds: 30));
-    expect(find.text('Renvoyer le code dans 30 s'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 31));
-    await tester.tap(find.text('Renvoyer le code'));
-    await tester.pumpAndSettle();
-    expect(server.requests, ['signup:$paulEmail', 'signup:$paulEmail']);
-    expect(server.passwords, [paulPassword, paulPassword]);
-
-    server.codeFailure = LoginFailure.denied;
-    await tester.enterText(_code, '111111');
-    await tester.pumpAndSettle();
-    expect(find.text('Code incorrect ou expiré.'), findsOneWidget);
-    expect(tester.widget<TextField>(_code).controller!.text, isEmpty);
-
-    await tester.tap(find.byTooltip('Retour'));
-    await tester.pumpAndSettle();
-    expect(find.text('Crée ton compte'), findsOneWidget);
-    expect(tester.widget<TextField>(_email).controller!.text, paulEmail, reason: 'the address stays, to correct it');
-  });
-
-  testWidgets('une adresse déjà inscrite, un mot de passe refusé ou un e-mail fermé sont dits clairement', (tester) async {
-    final server = await _open(tester);
-    await tester.tap(find.text('Créer un compte'));
-    await tester.pumpAndSettle();
-    await tester.enterText(_email, paulEmail);
-    await tester.enterText(_password, paulPassword);
-    server.signUpFailure = LoginFailure.emailUnavailable;
-    await tester.tap(find.text('Créer mon compte'));
-    await tester.pumpAndSettle();
-    expect(find.text('L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.'), findsOneWidget);
-    server.signUpFailure = LoginFailure.passwordRefused;
+    server.registerFailure = LoginFailure.passwordRefused;
     await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
     expect(find.text(passwordRule), findsOneWidget);
-    server.signUpFailure = null;
+    server.registerFailure = LoginFailure.limited;
     await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
-    server.codeFailure = LoginFailure.conflict;
-    await tester.enterText(_code, '135790');
+    expect(find.text('Trop d’essais. Réessaie dans 15 minutes.'), findsOneWidget);
+    server.registerFailure = LoginFailure.conflict;
+    await tester.tap(find.text('Créer mon compte'));
     await tester.pumpAndSettle();
-    expect(find.text('Cette adresse a déjà un compte. Connecte-toi.'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Se connecter'));
+    expect(find.text('Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Me connecter avec cette adresse'));
     await tester.pumpAndSettle();
     expect(find.text('Connecte-toi'), findsOneWidget);
-    expect(tester.widget<TextField>(_email).controller!.text, paulEmail);
+    expect(tester.widget<TextField>(_email).controller!.text, paulEmail, reason: 'the address stays');
+    expect(find.text('Mot de passe oublié ?'), findsOneWidget);
   });
 
   testWidgets('après le lancement, un client déjà inscrit arrive directement sur la carte', (tester) async {

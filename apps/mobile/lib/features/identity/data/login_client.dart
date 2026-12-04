@@ -23,6 +23,10 @@ abstract interface class LoginGateway {
 /// Accounts by e-mail address and password (K41, founder, 4 December 2026). A 6-digit code sent to the address confirms
 /// it at sign-up and replaces a forgotten password. The password is sent once, in the body, and never kept.
 abstract interface class EmailSignInGateway {
+  /// Founder, 4 December 2026: the account opens at once, without a code; its address is verified later (a
+  /// forgotten-password or withdrawal-number code). 409 [LoginFailure.conflict]: the address already has an account;
+  /// 422 [LoginFailure.passwordRefused]; 429 [LoginFailure.limited].
+  Future<LoginSession> emailRegister(String email, String password, String client);
   /// 202 {signupId}. 422 [LoginFailure.passwordRefused]; 503 [LoginFailure.emailUnavailable].
   Future<String> emailSignUp(String email, String password, String client);
   /// The account is created. 401 [LoginFailure.denied]: wrong or expired code; 409 [LoginFailure.conflict]: address taken.
@@ -780,6 +784,13 @@ class LoginClient
   /// code (the others keep the plain unavailable answer).
   static const _passwordRefused = {422: LoginFailure.passwordRefused};
   static const _codeSending = {422: LoginFailure.passwordRefused, 503: LoginFailure.emailUnavailable};
+
+  @override
+  Future<LoginSession> emailRegister(String email, String password, String client) async {
+    if (!isEmailAddress(email) || password.isEmpty || password.length > 128) throw const LoginProblem(LoginFailure.invalid);
+    return LoginSession.parse(await _send('/api/v1/auth/email-accounts', null, 200,
+        {'email': email.trim(), 'password': password, 'clientInstanceRef': client}, const {}, 'POST', _passwordRefused));
+  }
 
   @override
   Future<String> emailSignUp(String email, String password, String client) async {

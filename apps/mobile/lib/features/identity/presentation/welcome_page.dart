@@ -18,8 +18,8 @@ import 'sign_in_page.dart';
 const passwordRule = 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.';
 
 /// The first screens (founder, 4 December 2026): a welcome with two clear choices (« Créer un compte » or « J'ai déjà un
-/// compte »), then the e-mail address and a password, or Google. A new account confirms its address with a 6-digit code
-/// (checked on its sixth digit), gives its full name, then goes straight to the map. « Mot de passe oublié » sends a code
+/// compte »), then the e-mail address and a password, or Google. A new account opens at once, without a code (founder,
+/// 4 December 2026), gives its full name, then goes straight to the map. « Mot de passe oublié » sends a code
 /// to the address and sets a new password. A returning client goes to the map at once. Any unusual session state
 /// (storage to retry, logout to finish, profile to read again…) is left to the full account page, which handles each case.
 class WelcomePage extends StatefulWidget {
@@ -95,7 +95,7 @@ class _WelcomePageState extends State<WelcomePage> {
     null => null,
     LoginFailure.denied => signIn ? 'Adresse ou mot de passe incorrect.' : 'Code incorrect ou expiré.',
     LoginFailure.passwordRefused => passwordRule,
-    LoginFailure.conflict => 'Cette adresse a déjà un compte. Connecte-toi.',
+    LoginFailure.conflict => 'Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».',
     LoginFailure.limited => 'Trop d’essais. Réessaie dans 15 minutes.',
     LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
     LoginFailure.invalid => 'Vérifie ce que tu as saisi.',
@@ -147,8 +147,8 @@ class _WelcomePageState extends State<WelcomePage> {
     setState(() => _passwordError = password ? null : passwordRule);
     if (!address || !password) return;
     FocusScope.of(context).unfocus();
-    await _flow.startSignUp(_email.text, _password.text);
-    _code.clear();
+    await _flow.register(_email.text, _password.text);
+    if (_flow.session != null) await _opened();
   }
 
   Future<void> _confirmSignUp(String code) async {
@@ -315,6 +315,11 @@ class _WelcomePageState extends State<WelcomePage> {
     ])),
     action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       FilledButton(onPressed: f.busy ? null : _signUp, child: BusyLabel('Créer mon compte', busy: f.busy)),
+      // The address already has an account: the way out is right here.
+      if (f.failure == LoginFailure.conflict && !_viaGoogle) ...[
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: f.busy ? null : () => _choose(_Path.signIn), child: const Text('Me connecter avec cette adresse')),
+      ],
       if (_googleShown) _googleBlock(f, GoogleWording.signUp),
       const SizedBox(height: 8),
       TextButton(

@@ -23,7 +23,9 @@ class _OuimoonLaunchState extends State<OuimoonLaunch>
     super.initState();
     _timeline = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1350),
+      // Founder, 4 December 2026: a car drives one figure eight on the loop while the word zooms in on it (the zoom
+      // ends at 1.18 s as before; the car finishes its turn on the big loop).
+      duration: const Duration(milliseconds: 2300),
     )..forward();
     _timeline.addStatusListener(_onStatus);
   }
@@ -64,11 +66,15 @@ class _OuimoonLaunchState extends State<OuimoonLaunch>
                     style: lettering,
                     textScaler: TextScaler.noScaling,
                   ),
-                  WakaInfinityMark(
-                    width: 96,
-                    color: colors.onSurface,
-                    backgroundColor: colors.surface,
-                    semanticLabel: false,
+                  AnimatedBuilder(
+                    animation: _timeline,
+                    builder: (context, _) => WakaInfinityMark(
+                      width: 96,
+                      color: colors.onSurface,
+                      backgroundColor: colors.surface,
+                      semanticLabel: false,
+                      car: Curves.easeInOutSine.transform(_timeline.value),
+                    ),
                   ),
                   Text('n', style: lettering, textScaler: TextScaler.noScaling),
                 ],
@@ -100,16 +106,17 @@ class _LogoZoom extends FlowDelegate {
     final loopLeft = leading.width + gap;
     final trailingLeft = loopLeft + loop.width + gap;
     final wordWidth = trailingLeft + trailing.width;
+    // The same moments as the 1.35 s opening before the car: zoom from 0.34 s to 1.18 s, letters gone by 0.97 s.
     final zoom = const Interval(
-      0.25,
-      0.87,
+      337 / 2300,
+      1175 / 2300,
       curve: Curves.easeInOutCubic,
     ).transform(timeline.value);
     final letterOpacity =
         1 -
         const Interval(
-          0.36,
-          0.72,
+          486 / 2300,
+          972 / 2300,
           curve: Curves.easeOut,
         ).transform(timeline.value);
     final startScale = math.min(
