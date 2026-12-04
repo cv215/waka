@@ -63,8 +63,23 @@ public final class PersistentAdminService {
     private final String gate;
     private final TransactionTemplate maintenance;
 
+    /** The founder's e-mail address (K41), from the server's private configuration; null when none is configured. */
+    private final String founderEmail;
+
     public PersistentAdminService(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager manager,
             AdminCrypto crypto, AdminPolicy policy, Clock clock) {
+        this(sessions, jdbc, manager, crypto, policy, clock, null);
+    }
+
+    /**
+     * @param founderEmail founder, 4 December 2026: "le compte admin ne puisse être créé qu'avec mon adresse mail". While
+     * no grant has ever existed, the account whose verified address is this one, and only it, receives every function
+     * when it first asks to enroll. The address is never written in Git: it comes from the server's environment.
+     */
+    public PersistentAdminService(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager manager,
+            AdminCrypto crypto, AdminPolicy policy, Clock clock, String founderEmail) {
+        this.founderEmail = founderEmail == null || founderEmail.isBlank() ? null
+                : com.waka.identity.email.EmailAddress.normalize(founderEmail);
         this.sessions = Objects.requireNonNull(sessions);
         this.jdbc = Objects.requireNonNull(jdbc);
         this.crypto = Objects.requireNonNull(crypto);
@@ -99,6 +114,21 @@ public final class PersistentAdminService {
         }));
     }
 
+    /**
+     * Inside the enrollment transaction: the first grants, once, for the founder's verified address only. Any other
+     * account, or any later request once a grant has ever existed, changes nothing.
+     */
+    private void bootstrapByFounderEmail(UUID accountId, Instant now) {
+        if (founderEmail == null || !sessions.hasVerifiedEmail(accountId, founderEmail)) return;
+        lockGate();
+        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate);
+        if (existing != null && existing > 0) return;
+        for (AdminFunction function : AdminFunction.values()) {
+            jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
+                    gate, UUID.randomUUID().toString(), accountId.toString(), function.name(), sql(now), FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP);
+        }
+    }
+
     /** Lost phone: removes the second factor and ends open administrative sessions; grants are kept. */
     public void resetSecondFactor(UUID accountId) {
         if (accountId == null) throw invalid();
@@ -117,6 +147,7 @@ public final class PersistentAdminService {
     public Enrollment enroll(char[] token, String client) {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
+            if (activeFunctions(actor).isEmpty()) bootstrapByFounderEmail(session.accountId(), session.serverTime());
             if (activeFunctions(actor).isEmpty()) return new Outcome<Enrollment>(null, AdminException.Code.NOT_AUTHORIZED);
             TotpRow row = totp(actor);
             if (row != null && "active".equals(row.state)) return new Outcome<Enrollment>(null, AdminException.Code.ALREADY_ENROLLED);

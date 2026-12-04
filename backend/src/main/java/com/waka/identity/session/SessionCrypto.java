@@ -28,6 +28,9 @@ public final class SessionCrypto {
     /** Google's stable account number ("sub"), never the e-mail address. */
     String googleHash(String googleSubject) { return mac("identity-google-lookup-v1", googleSubject); }
     String googleTokenHash(String idToken) { return mac("identity-google-token-use-v1", idToken); }
+    /** K41: the lookup value of a normalized e-mail address, and of one e-mail code (bound to its own id). */
+    String emailHash(String normalizedEmail) { return mac("identity-email-lookup-v1", normalizedEmail); }
+    String emailCodeHash(String codeId, String code) { return mac("identity-email-code-v1", codeId, code); }
     String contextHash(String client) { return mac("session-context-v1", client); }
     String recoveryRequestHash(String client, java.util.UUID key) {
         return mac("session-recovery-request-v1", client, key.toString());

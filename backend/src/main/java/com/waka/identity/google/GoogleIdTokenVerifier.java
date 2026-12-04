@@ -46,7 +46,10 @@ public final class GoogleIdTokenVerifier {
     private static final int MAX_TOKEN = 4096, MAX_CERTS = 65536;
 
     /** A verified Google sign-in. */
-    public record Identity(String subject, Instant expiresAt) { }
+    public record Identity(String subject, Instant expiresAt, String verifiedEmail) {
+        public Identity(String subject, Instant expiresAt) { this(subject, expiresAt, null); }
+        @Override public String toString() { return "GoogleIdentity[REDACTED]"; }
+    }
 
     public static final class Failure extends Exception {
         /** INVALID: refuse the sign-in. UNAVAILABLE: Google's keys could not be read, try again later. */
@@ -105,7 +108,11 @@ public final class GoogleIdTokenVerifier {
         if (!now.isBefore(expires.plus(SKEW)) || issued.isAfter(now.plus(SKEW)) || issued.isBefore(now.minus(Duration.ofHours(2)))) {
             throw new Failure(Failure.Code.INVALID);
         }
-        return new Identity(sub.asString(), expires.plus(SKEW));
+        // K41: the address only when Google says it is verified (a boolean, or the string "true" in older tokens).
+        JsonNode email = claims.path("email"), verified = claims.path("email_verified");
+        boolean confirmed = verified.isBoolean() ? verified.asBoolean() : "true".equals(verified.asString(""));
+        String address = confirmed && email.isString() && email.asString().length() <= 254 ? email.asString() : null;
+        return new Identity(sub.asString(), expires.plus(SKEW), address);
     }
 
     private static JsonNode decode(String part) throws Failure {

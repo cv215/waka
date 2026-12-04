@@ -33,6 +33,11 @@ final class LoginRequestReader {
         return body(request, expected, 8192, 4096);
     }
 
+    /** K41: an address may have 254 characters and a password 128 characters of up to 4 bytes each. */
+    static Map<String, String> emailBody(HttpServletRequest request, Set<String> expected) throws IOException {
+        return body(request, expected, 2048, 520);
+    }
+
     private static Map<String, String> body(HttpServletRequest request, Set<String> expected, int maxBody, int maxValue) throws IOException {
         requireNoQuery(request);
         String encoding = request.getHeader("Content-Encoding");

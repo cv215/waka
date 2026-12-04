@@ -65,7 +65,8 @@ public class GoogleSignInController {
         }
     }
 
-    public record Methods(boolean phone, boolean google, boolean googleAvailable) { }
+    /** K41: {@code phone} is now the withdrawal number; {@code email} and {@code password} tell what the account has. */
+    public record Methods(boolean phone, boolean google, boolean googleAvailable, boolean email, boolean password) { }
 
     @GetMapping(path = "/api/v1/me/sign-in-methods", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Methods> methods(HttpServletRequest request) throws IOException {
@@ -74,7 +75,8 @@ public class GoogleSignInController {
         try {
             String client = MeRequestReader.client(request);
             var methods = invoke(() -> service().methods(token, client));
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Methods(methods.phone(), methods.google(), service().available()));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Methods(methods.phone(), methods.google(), service().available(),
+                    methods.email(), methods.password()));
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -120,6 +122,7 @@ public class GoogleSignInController {
         try { return operation.get(); }
         catch (GoogleSignInService.Unavailable unavailable) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE); }
         catch (GoogleSignInService.Refused refused) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED); }
+        catch (com.waka.identity.email.EmailException error) { throw EmailSignInController.status(error); }
         catch (OtpException error) {
             throw new ResponseStatusException(switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;

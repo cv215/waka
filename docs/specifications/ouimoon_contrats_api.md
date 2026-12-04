@@ -792,3 +792,22 @@ Les routes sont réservées à la fonction FINANCE, en session d'administration.
 | `POST /api/v1/me/phone-links` | Corps `{challengeId, phoneNumber, code}` avec `Idempotency-Key`, après un code SMS demandé comme pour la connexion. Ajoute le numéro : 204. 409 si ce numéro ouvre déjà un autre compte ; 422 si ce compte a déjà un autre numéro. |
 
 Un compte a toujours au moins un moyen de connexion (contrainte de la base). Un compte ouvert par Google n'a pas de numéro : un retrait Mobile Money y est refusé (`PHONE_NOT_ACCOUNT`) jusqu'à l'ajout du numéro. L'administration garde son second facteur : après Google, le code de l'application d'authentification est toujours demandé.
+
+### K41 - Compte par e-mail et mot de passe, numéro de retrait par code e-mail (A01, A04)
+
+4 décembre 2026, décisions du fondateur : « je ne veux plus la création par numéro mais uniquement par adresse mail avec mot de passe », la connexion Google reste, et un code par e-mail quand il le faut (inscription et mot de passe oublié). Le numéro de retrait ne passe plus par un SMS : il se confirme par un code envoyé à l'adresse du compte. Les e-mails partent par Cloudflare Email Service (offre Workers payante, au moins 5 $ par mois, 3 000 e-mails inclus). Sans `WAKA_CLOUDFLARE_EMAIL_TOKEN` et `WAKA_CLOUDFLARE_ACCOUNT_ID`, les adresses qui envoient un code répondent 503 ; la connexion Google marche quand même.
+
+| Adresse | Contrat |
+|---|---|
+| `POST /api/v1/auth/email-signups` | Corps `{email, password, clientInstanceRef}`. 202 `{signupId}` : un code à 6 chiffres part à l'adresse. Si l'adresse a déjà un compte, la réponse est la même et l'e-mail dit « tu as déjà un compte ». 422 mot de passe refusé. |
+| `POST /api/v1/auth/email-signups/{signupId}/verifications` | Corps `{code, clientInstanceRef}`. 200 : la même session qu'une connexion Google ; le compte est créé. 401 code faux, périmé ou déjà servi. 409 l'adresse a été prise entre-temps. |
+| `POST /api/v1/auth/email-sessions` | Corps `{email, password, clientInstanceRef}`. 200 session. 401 adresse ou mot de passe faux, sans dire lequel. 429 après 10 échecs en 15 minutes pour cette adresse. |
+| `POST /api/v1/auth/password-resets` | Corps `{email, clientInstanceRef}`. 202 `{resetId}`, la même réponse pour une adresse inconnue : elle reçoit un e-mail sans code qui dit qu'aucun compte n'utilise cette adresse ; les autres codes en attente pour l'adresse cessent de servir après le changement. |
+| `POST /api/v1/auth/password-resets/{resetId}/verifications` | Corps `{code, password, clientInstanceRef}`. 200 session ; toutes les autres sessions du compte se ferment. 422 mot de passe refusé (le code reste valable). Un compte ouvert par Google s'en sert pour choisir un mot de passe. |
+| `POST /api/v1/me/payout-number-codes` | Session et `X-Waka-Client-Instance`. Corps `{phoneNumber}`. 202 `{codeId}` : le code part à l'adresse du compte. 409 le numéro appartient à un autre compte, ou le compte n'a pas d'adresse. |
+| `POST /api/v1/me/payout-number-codes/{codeId}/verifications` | Corps `{code}`. 204 : les retraits vont désormais à ce numéro. Un e-mail prévient du changement. |
+| `GET /api/v1/me/sign-in-methods` | `{phone, google, googleAvailable, email, password}` : `phone` est le numéro de retrait. |
+
+Règles : l'adresse est gardée chiffrée (pour envoyer les codes) avec une valeur de recherche à clé ; le mot de passe seulement sous forme d'empreinte lente salée (PBKDF2-HMAC-SHA256, 600 000 tours). Mot de passe : 10 à 128 caractères, au moins 4 caractères différents, ni l'adresse, ni un mot de passe très courant. Codes : 6 chiffres, 15 minutes, 5 essais, 5 codes par adresse, par heure et par type (inscription, mot de passe, numéro de retrait) ; au plus quelques empreintes lentes calculées à la fois ; codes et échecs anciens effacés au fil de l'eau. Les codes sont liés à l'appareil qui les a demandés. Limites par adresse IP en plus. Les routes de code SMS (`phone-challenges`, `phone-links`) répondent 503.
+
+Google : une adresse que Google déclare vérifiée ouvre le compte de la même adresse (il est alors relié), et un nouveau compte Google garde son adresse. Administration : tant qu'aucune habilitation n'existe, seul le compte dont l'adresse vérifiée est celle du fondateur (`WAKA_FOUNDER_EMAIL`, configuration privée du serveur, jamais dans Git) reçoit toutes les fonctions au premier enrôlement ; le code de l'application d'authentification reste toujours demandé.

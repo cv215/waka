@@ -41,6 +41,10 @@ import com.waka.identity.privacy.PrivacyAdminService;
 import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
+import com.waka.identity.session.EmailAccounts;
+import com.waka.identity.email.CloudflareEmailSender;
+import com.waka.identity.email.EmailSender;
+import com.waka.identity.email.PasswordHasher;
 import com.waka.identity.session.SessionCrypto;
 import com.waka.identity.session.SessionPolicy;
 import com.waka.identity.session.SessionRecoveryCrypto;
@@ -90,8 +94,9 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
  * from straight lines (x 1.3) instead of a map; payments are simulated unless Fapshi sandbox keys are given.
  * Every key is derived from one private master key held outside Git, so each purpose has its own key.
  * <p>The same assembly runs the WAKA server in production (profile prod, behind the HTTPS front of the same machine):
- * there, every stand-in is refused at startup. Real SMS (Cooms), real payments (SasPay with a live key and a signed
- * notification secret) and real maps (Google) are required, otherwise the server does not start at all.
+ * there, every stand-in is refused at startup. Real payments (SasPay with a live key and a signed notification secret)
+ * and real maps (Google) are required, otherwise the server does not start at all. Since K41 (4 December 2026) codes go
+ * by e-mail (Cloudflare Email Service), no longer by SMS.
  */
 @Configuration(proxyBeanMethods = false)
 @Profile({"dev", "prod"})
@@ -150,8 +155,9 @@ public class LocalAppAssembly {
             try { return new CoomsSmsGateway(java.net.URI.create(gateway.strip()), chars); }
             finally { java.util.Arrays.fill(chars, '\0'); }
         }
-        // Production never writes login codes to a file, and never uses a trial SMS service.
-        if (production) throw new IllegalStateException("PRODUCTION_SMS_REQUIRED");
+        // Production never writes login codes to a file, and never uses a trial SMS service. Since K41 (4 December
+        // 2026) nothing is sent by SMS: without Cooms, every SMS is simply refused.
+        if (production) return message -> SmsGateway.Submission.REJECTED;
         SmsGateway file = new LocalFileCodes(dir.resolve("codes-connexion-local.txt"));
         String key = System.getenv("WAKA_SMSPRO_KEY"), sender = System.getenv("WAKA_SMSPRO_SENDER");
         if (key == null || key.isBlank() || sender == null || sender.isBlank()) return file;
@@ -170,19 +176,55 @@ public class LocalAppAssembly {
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
     }
-    @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) { return new LoginService(otp, sessions); }
+    /** K41: no sign-in by number any more, unless WAKA_PHONE_SIGN_IN=on on this computer (never in production). */
+    @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) {
+        return new LoginService(otp, sessions, !production && "on".equals(System.getenv("WAKA_PHONE_SIGN_IN")));
+    }
+
+    /**
+     * K41 (founder, 4 December 2026): accounts by e-mail and password. Codes go through Cloudflare Email Service when
+     * its token and account id are saved (tools/save-cloudflare-email-key.ps1); without them, on this computer the codes
+     * are written to a private local file, and in production the e-mail routes answer 503 (Google still works).
+     */
+    @Bean EmailAccounts emailAccounts(PersistentSessionService sessions) {
+        return new EmailAccounts(sessions, profileCrypto("email"), new PasswordHasher(PasswordHasher.PRODUCTION_ITERATIONS, random),
+                emailSender(), EmailAccounts.Policy.standard(), random);
+    }
+
+    private EmailSender emailSender() {
+        String token = System.getenv("WAKA_CLOUDFLARE_EMAIL_TOKEN"), account = System.getenv("WAKA_CLOUDFLARE_ACCOUNT_ID");
+        if (token != null && !token.isBlank() && account != null && !account.isBlank()) {
+            char[] chars = token.strip().toCharArray();
+            try { return new CloudflareEmailSender(account.strip(), chars, System.getenv("WAKA_EMAIL_FROM")); }
+            finally { java.util.Arrays.fill(chars, '\0'); }
+        }
+        if (production) return null;
+        return new LocalFileEmails(dir.resolve("codes-email-local.txt"));
+    }
+
+    /** This computer only: each e-mail's subject (which carries the code) is written to a private local file. */
+    static final class LocalFileEmails implements EmailSender {
+        private final Path file;
+        LocalFileEmails(Path file) { this.file = file; }
+        @Override public synchronized void send(Message message) throws IOException {
+            Files.writeString(file, Instant.now() + "  " + message.subject() + System.lineSeparator(), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        }
+    }
     @Bean MeService meService(PersistentSessionService sessions) { return new MeService(sessions); }
     /**
      * Sign-in with Google (founder, 3 December 2026). WAKA_GOOGLE_OAUTH_CLIENT_IDS lists Ouimoon's OAuth client ids (web
      * and Android, comma-separated, not secret); without it Google sign-in answers 503 and phone sign-in works as before.
      */
-    @Bean GoogleSignInService googleSignIn(PersistentSessionService sessions, PersistentOtpService otp) {
+    @Bean GoogleSignInService googleSignIn(PersistentSessionService sessions, PersistentOtpService otp, EmailAccounts emails) {
         var ids = GoogleIdTokenVerifier.clientIds(System.getenv("WAKA_GOOGLE_OAUTH_CLIENT_IDS"));
-        return new GoogleSignInService(ids.isEmpty() ? null : new GoogleIdTokenVerifier(ids), sessions, otp);
+        return new GoogleSignInService(ids.isEmpty() ? null : new GoogleIdTokenVerifier(ids), sessions, otp, emails);
     }
     @Bean PersistentAdminService adminService(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx, Clock clock) {
         var admin = new PersistentAdminService(sessions, jdbc, tx, new AdminCrypto(key("admin:enc"), key("admin:mac"), "local-1", random),
-                new AdminPolicy(Duration.ofMinutes(15), Duration.ofHours(1), 5, Duration.ofMinutes(2), Duration.ofMinutes(5)), clock);
+                new AdminPolicy(Duration.ofMinutes(15), Duration.ofHours(1), 5, Duration.ofMinutes(2), Duration.ofMinutes(5)), clock,
+                // K41: only the founder's verified address (private environment, never Git) may become the first admin.
+                System.getenv("WAKA_FOUNDER_EMAIL"));
         bootstrapLocalFounder(admin);
         return admin;
     }

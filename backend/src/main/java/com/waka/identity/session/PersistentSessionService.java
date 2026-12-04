@@ -248,12 +248,49 @@ public final class PersistentSessionService {
         });
     }
 
-    /** How the signed-in account can be opened: its number, its Google account, or both. */
-    public record SignInMethods(boolean phone, boolean google) { }
+    /**
+     * How the signed-in account can be opened, and what it has: a withdrawal number ({@code phone}), a Google account,
+     * an e-mail address and a password (K41).
+     */
+    public record SignInMethods(boolean phone, boolean google, boolean email, boolean password) {
+        public SignInMethods(boolean phone, boolean google) { this(phone, google, false, false); }
+    }
     public SignInMethods signInMethods(char[] token, String client) {
         return withAuthenticatedSession(token, client, session -> jdbc.query(
-                "SELECT phone_lookup_mac IS NOT NULL AS phone, google_lookup_mac IS NOT NULL AS google FROM identity_account WHERE gate_hash=? AND id=?",
-                (rs, n) -> new SignInMethods(rs.getBoolean("phone"), rs.getBoolean("google")), gate, session.accountId().toString()).getFirst());
+                "SELECT phone_lookup_mac IS NOT NULL AS phone, google_lookup_mac IS NOT NULL AS google, email_lookup_mac IS NOT NULL AS email, password_hash IS NOT NULL AS pw FROM identity_account WHERE gate_hash=? AND id=?",
+                (rs, n) -> new SignInMethods(rs.getBoolean("phone"), rs.getBoolean("google"), rs.getBoolean("email"), rs.getBoolean("pw")),
+                gate, session.accountId().toString()).getFirst());
+    }
+
+    // ---- Hooks for EmailAccounts (K41): same package, same gate, same transactions ----
+
+    JdbcTemplate jdbcTemplate() { return jdbc; }
+    TransactionTemplate transactionTemplate() { return transaction; }
+    SessionCrypto sessionCrypto() { return crypto; }
+    void lockGate() { lock(); }
+    Instant currentTime() { return now(); }
+    static void checkClient(String client) { validateClient(client); }
+    void useGoogle(String googleSubject, String idToken, Instant tokenExpiresAt, Instant current) {
+        validateGoogle(googleSubject, idToken, tokenExpiresAt);
+        useGoogleToken(idToken, tokenExpiresAt, current);
+    }
+    record Opened(UUID sessionId, Instant absolute, Instant idle) { }
+    /** Inside the caller's transaction, after the gate lock: a new session of an active account. */
+    Opened insertSession(UUID accountId, String kind, String tokenHash, String contextHash, Instant current) {
+        if (!"EMAIL".equals(kind) && !"GOOGLE".equals(kind)) throw failure(SessionException.Code.INVALID_REQUEST);
+        UUID sessionId = UUID.randomUUID();
+        Instant absolute = current.plus(policy.absoluteLifetime()), idle = current.plus(policy.idleLifetime());
+        jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                sessionId.toString(), gate, accountId.toString(), tokenHash, contextHash, kind, sql(current), sql(current),
+                sql(absolute), sql(idle), policy.idleMicros());
+        return new Opened(sessionId, absolute, idle);
+    }
+    /** Inside the caller's transaction: ends every open session of the account (a new password closes them all). */
+    void endAllSessions(UUID accountId, Instant current) {
+        jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=? AND r.token_cipher IS NOT NULL",
+                gate, accountId.toString());
+        jdbc.update("UPDATE identity_session SET ended_at=?,end_reason='REVOKED' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                sql(current), gate, accountId.toString());
     }
 
     private void validateGoogle(String googleSubject, String idToken, Instant tokenExpiresAt) {
@@ -344,6 +381,13 @@ public final class PersistentSessionService {
                 (rs, n) -> rs.getString(1), gate, accountId.toString());
         return !macs.isEmpty() && macs.getFirst() != null && java.security.MessageDigest.isEqual(macs.getFirst().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
                 crypto.phoneHash(normalizedPhone).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    }
+    /** K41: whether the account's verified e-mail address is this normalized one (the founder's admin bootstrap). */
+    public boolean hasVerifiedEmail(UUID accountId, String normalizedEmail) {
+        var macs = jdbc.query("SELECT email_lookup_mac FROM identity_account WHERE gate_hash=? AND id=? AND email_verified_at IS NOT NULL AND status='ACTIVE'",
+                (rs, n) -> rs.getString(1), gate, accountId.toString());
+        return !macs.isEmpty() && macs.getFirst() != null && java.security.MessageDigest.isEqual(macs.getFirst().getBytes(StandardCharsets.US_ASCII),
+                crypto.emailHash(normalizedEmail).getBytes(StandardCharsets.US_ASCII));
     }
     public boolean reusesIdentityKey(byte[] key) { return crypto.matchesKey(key); }
     public boolean reusesSessionKey(byte[] key) {

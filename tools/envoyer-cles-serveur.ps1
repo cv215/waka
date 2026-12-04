@@ -22,6 +22,10 @@ $checks = [ordered]@{
     'WAKA_SASPAY_EMAIL'          = '^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$'
     # Connexion avec Google : identifiant(s) client OAuth de Ouimoon, separes par des virgules (pas un secret).
     'WAKA_GOOGLE_OAUTH_CLIENT_IDS' = '^[0-9]{6,20}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com(,[0-9]{6,20}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com){0,4}$'
+    # Codes par e-mail (K41) : Cloudflare Email Service, et la seule adresse qui peut ouvrir l'administration.
+    'WAKA_CLOUDFLARE_EMAIL_TOKEN' = '^[A-Za-z0-9_.-]{20,200}$'
+    'WAKA_CLOUDFLARE_ACCOUNT_ID'  = '^[0-9a-f]{32}$'
+    'WAKA_FOUNDER_EMAIL'          = '^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$'
 }
 $lines = New-Object System.Collections.Generic.List[string]
 foreach ($name in $checks.Keys) {
