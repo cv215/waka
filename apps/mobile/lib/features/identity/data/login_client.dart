@@ -15,22 +15,43 @@ import 'vehicle_photo_models.dart';
 import 'voyage_models.dart';
 
 abstract interface class LoginGateway {
-  Future<LoginChallenge> request(LoginAttempt attempt, String client);
-  Future<LoginSession> verify(LoginAttempt attempt, String client, String code);
   Future<LoginAccount> me(LoginSession session, String client);
   Future<void> revoke(LoginSession session, String client, String key);
   void dispose();
 }
 
-/// Google sign-in, and the two ways into one account (founder, 3 December 2026). The ID token comes from Google's own
+/// Accounts by e-mail address and password (K41, founder, 4 December 2026). A 6-digit code sent to the address confirms
+/// it at sign-up and replaces a forgotten password. The password is sent once, in the body, and never kept.
+abstract interface class EmailSignInGateway {
+  /// 202 {signupId}. 422 [LoginFailure.passwordRefused]; 503 [LoginFailure.emailUnavailable].
+  Future<String> emailSignUp(String email, String password, String client);
+  /// The account is created. 401 [LoginFailure.denied]: wrong or expired code; 409 [LoginFailure.conflict]: address taken.
+  Future<LoginSession> confirmEmailSignUp(String signupId, String code, String client);
+  /// 401 [LoginFailure.denied]: wrong address or password, never which one; 429 after 10 failures in 15 minutes.
+  Future<LoginSession> emailSession(String email, String password, String client);
+  /// 202 {resetId}, the same answer for an unknown address.
+  Future<String> passwordReset(String email, String client);
+  /// Every other session of the account ends. 422: password refused, the code stays valid.
+  Future<LoginSession> confirmPasswordReset(String resetId, String code, String password, String client);
+  void dispose();
+}
+
+/// Google sign-in, and the ways into one account (founder, 3 December 2026). The ID token comes from Google's own
 /// sign-in on this device; the server checks it and keeps only Google's account number.
 abstract interface class GoogleSignInGateway {
   Future<LoginSession> googleSession(String idToken, String client);
   Future<SignInMethods> signInMethods(LoginSession session, String client);
   /// 409 [LoginFailure.conflict]: this Google account opens another Ouimoon account. 422: this one already has one.
   Future<void> linkGoogle(LoginSession session, String client, String idToken);
-  /// The code was requested with [LoginGateway.request]; 409: the number opens another account; 422: this account has another.
-  Future<void> linkPhone(LoginSession session, String client, LoginAttempt attempt, String code);
+  void dispose();
+}
+
+/// The withdrawal number (Mobile Money payouts), confirmed by a code sent to the account's e-mail address (K41).
+abstract interface class PayoutNumberGateway {
+  /// 202 {codeId}. 409 [LoginFailure.conflict]: the number belongs to another account, or this one has no address.
+  Future<String> requestPayoutNumberCode(LoginSession session, String client, String phoneNumber);
+  /// 204: withdrawals now go to this number. 401 [LoginFailure.denied]: wrong or expired code.
+  Future<void> confirmPayoutNumber(LoginSession session, String client, String codeId, String code);
   void dispose();
 }
 
@@ -159,7 +180,7 @@ abstract interface class DriverDocumentGateway {
 }
 
 class LoginClient
-    implements LoginGateway, GoogleSignInGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
+    implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway {
   LoginClient(this.configuration);
 
@@ -755,29 +776,58 @@ class LoginClient
     finally { http.close(force: true); _active.remove(http); }
   }
 
-  @override
-  Future<LoginChallenge> request(LoginAttempt attempt, String client) async =>
-      LoginChallenge.parse(
-        await _send('/api/v1/auth/phone-challenges', attempt.requestKey, 202, {
-          'phoneNumber': attempt.phone,
-          'purpose': 'login',
-          'clientInstanceRef': client,
-        }),
-      );
+  /// The answers of the e-mail routes: 422 is a refused password, 503 a closed e-mail service on the routes that send a
+  /// code (the others keep the plain unavailable answer).
+  static const _passwordRefused = {422: LoginFailure.passwordRefused};
+  static const _codeSending = {422: LoginFailure.passwordRefused, 503: LoginFailure.emailUnavailable};
 
   @override
-  Future<LoginSession> verify(
-    LoginAttempt attempt,
-    String client,
-    String code,
-  ) async => LoginSession.parse(
-    await _send(
-      '/api/v1/auth/phone-challenges/${attempt.challenge!.id}/verifications',
-      attempt.verificationKey(code),
-      200,
-      {'phoneNumber': attempt.phone, 'code': code, 'clientInstanceRef': client},
-    ),
-  );
+  Future<String> emailSignUp(String email, String password, String client) async {
+    if (!isEmailAddress(email) || password.isEmpty || password.length > 128) throw const LoginProblem(LoginFailure.invalid);
+    return parseStartedId(await _send('/api/v1/auth/email-signups', null, 202,
+        {'email': email.trim(), 'password': password, 'clientInstanceRef': client}, const {}, 'POST', _codeSending), 'signupId');
+  }
+
+  @override
+  Future<LoginSession> confirmEmailSignUp(String signupId, String code, String client) async {
+    if (!isLoginUuid(signupId) || !isEmailCode(code)) throw const LoginProblem(LoginFailure.invalid);
+    return LoginSession.parse(await _send('/api/v1/auth/email-signups/$signupId/verifications', null, 200,
+        {'code': code, 'clientInstanceRef': client}));
+  }
+
+  @override
+  Future<LoginSession> emailSession(String email, String password, String client) async {
+    if (!isEmailAddress(email) || password.isEmpty || password.length > 128) throw const LoginProblem(LoginFailure.invalid);
+    return LoginSession.parse(await _send('/api/v1/auth/email-sessions', null, 200,
+        {'email': email.trim(), 'password': password, 'clientInstanceRef': client}, const {}, 'POST', _passwordRefused));
+  }
+
+  @override
+  Future<String> passwordReset(String email, String client) async {
+    if (!isEmailAddress(email)) throw const LoginProblem(LoginFailure.invalid);
+    return parseStartedId(await _send('/api/v1/auth/password-resets', null, 202,
+        {'email': email.trim(), 'clientInstanceRef': client}, const {}, 'POST', _codeSending), 'resetId');
+  }
+
+  @override
+  Future<LoginSession> confirmPasswordReset(String resetId, String code, String password, String client) async {
+    if (!isLoginUuid(resetId) || !isEmailCode(code) || password.isEmpty || password.length > 128) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    return LoginSession.parse(await _send('/api/v1/auth/password-resets/$resetId/verifications', null, 200,
+        {'code': code, 'password': password, 'clientInstanceRef': client}, const {}, 'POST', _passwordRefused));
+  }
+
+  @override
+  Future<String> requestPayoutNumberCode(LoginSession session, String client, String phoneNumber) async =>
+      parseStartedId(await _send('/api/v1/me/payout-number-codes', null, 202,
+          {'phoneNumber': normalizeLoginPhone(phoneNumber)}, _bearer(session, client), 'POST', _codeSending), 'codeId');
+
+  @override
+  Future<void> confirmPayoutNumber(LoginSession session, String client, String codeId, String code) async {
+    if (!isLoginUuid(codeId) || !isEmailCode(code)) throw const LoginProblem(LoginFailure.invalid);
+    await _send('/api/v1/me/payout-number-codes/$codeId/verifications', null, 204, {'code': code}, _bearer(session, client));
+  }
 
   @override
   Future<void> revoke(LoginSession session, String client, String key) async {
@@ -810,14 +860,6 @@ class LoginClient
     await _send('/api/v1/me/google-links', null, 204, {'idToken': idToken}, _bearer(session, client));
   }
 
-  @override
-  Future<void> linkPhone(LoginSession session, String client, LoginAttempt attempt, String code) async {
-    final challenge = attempt.challenge;
-    if (challenge == null) throw const LoginProblem(LoginFailure.invalid);
-    await _send('/api/v1/me/phone-links', attempt.verificationKey(code), 204,
-        {'challengeId': challenge.id, 'phoneNumber': attempt.phone, 'code': code}, _bearer(session, client));
-  }
-
   static Map<String, String> _bearer(LoginSession session, String client) => {
     'Authorization': 'Bearer ${session.token}',
     'X-Waka-Client-Instance': client,
@@ -840,6 +882,7 @@ class LoginClient
     Map<String, Object>? body, [
     Map<String, String> extra = const {},
     String method = 'POST',
+    Map<int, LoginFailure> failures = const {},
   ]) async {
     if (_closed || !configuration.isConfigured) {
       throw const LoginProblem(LoginFailure.unavailable);
@@ -865,7 +908,7 @@ class LoginClient
         }
         final response = await request.close();
         if (response.statusCode != expected) {
-          throw LoginProblem(switch (response.statusCode) {
+          throw LoginProblem(failures[response.statusCode] ?? switch (response.statusCode) {
             400 || 413 || 415 => LoginFailure.invalid,
             401 || 403 => LoginFailure.denied,
             409 => LoginFailure.conflict,

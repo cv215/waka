@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
-
 import 'phone_format_client.dart';
 
 enum LoginFailure {
@@ -14,8 +12,12 @@ enum LoginFailure {
   uncertain,
   invalidResponse,
   storage,
-  /// Linking (Google sign-in): this account already has its own Google account, or its own number.
+  /// Linking (Google sign-in): this account already has its own Google account.
   alreadyLinked,
+  /// 422 on an e-mail route: the password is refused (too short, too simple, the address itself, very common).
+  passwordRefused,
+  /// 503 on a route that sends a code by e-mail: the e-mail service is not open yet.
+  emailUnavailable,
 }
 
 class LoginProblem implements Exception {
@@ -83,69 +85,51 @@ DateTime utcDate(Object? value) {
   }
 }
 
-/// How an account can be opened (founder, 3 December 2026): its number, its Google account, or both linked.
-/// [googleAvailable] is false while Google sign-in is not configured on the server.
+/// How an account opens (founder, 4 December 2026): its e-mail address with a password, its Google account, or both.
+/// [phone] is the withdrawal number (Mobile Money payouts), no longer a way in. [googleAvailable] is false while Google
+/// sign-in is not configured on the server.
 class SignInMethods {
-  const SignInMethods(this.phone, this.google, this.googleAvailable);
-  final bool phone, google, googleAvailable;
+  const SignInMethods({required this.phone, required this.google, required this.googleAvailable, required this.email,
+      required this.password});
+  final bool phone, google, googleAvailable, email, password;
   factory SignInMethods.parse(Object? value) {
-    final map = exactObject(value, {'phone', 'google', 'googleAvailable'});
-    final phone = map['phone'], google = map['google'], available = map['googleAvailable'];
-    if (phone is! bool || google is! bool || available is! bool || (!phone && !google)) {
+    final map = exactObject(value, {'phone', 'google', 'googleAvailable', 'email', 'password'});
+    final values = [map['phone'], map['google'], map['googleAvailable'], map['email'], map['password']];
+    if (values.any((v) => v is! bool) || (map['password'] == true && map['email'] != true)) {
       throw const LoginProblem(LoginFailure.invalidResponse);
     }
-    return SignInMethods(phone, google, available);
+    return SignInMethods(phone: map['phone'] as bool, google: map['google'] as bool,
+        googleAvailable: map['googleAvailable'] as bool, email: map['email'] as bool, password: map['password'] as bool);
   }
+}
+
+/// An e-mail address as typed, trimmed. Only its shape is checked here; the server decides the rest.
+bool isEmailAddress(String value) {
+  final text = value.trim();
+  return text.length >= 6 && text.length <= 254 && RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(text);
+}
+
+/// The server's password rules that the phone can check before sending: 10 to 128 characters, at least 4 different
+/// ones, not the address itself. Very common passwords are refused by the server only (422).
+bool isAcceptablePassword(String password, {String? email}) =>
+    password.length >= 10 &&
+    password.length <= 128 &&
+    password.split('').toSet().length >= 4 &&
+    (email == null || password.toLowerCase() != email.trim().toLowerCase());
+
+/// The 6 digits of a code sent by e-mail.
+bool isEmailCode(String value) => RegExp(r'^[0-9]{6}$').hasMatch(value);
+
+/// The single identifier of a started sign-up, reset or withdrawal-number code (`{signupId}`, `{resetId}`, `{codeId}`).
+String parseStartedId(Object? value, String field) {
+  final map = exactObject(value, {field});
+  if (!isLoginUuid(map[field])) throw const LoginProblem(LoginFailure.invalidResponse);
+  return map[field] as String;
 }
 
 /// A Google ID token as Google gives it: three base64url parts. Its content is checked by the server only.
 bool isGoogleIdToken(Object? value) =>
     value is String && value.length <= 4096 && RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(value);
-
-class LoginChallenge {
-  const LoginChallenge(
-    this.id,
-    this.submission,
-    this.expiresAt,
-    this.destinationHint,
-  );
-  final String id, submission, destinationHint;
-  final DateTime expiresAt;
-  factory LoginChallenge.parse(Object? value) {
-    final map = exactObject(value, {
-      'challengeId',
-      'submission',
-      'expiresAt',
-      'destinationHint',
-    });
-    if (!isLoginUuid(map['challengeId']) ||
-        !const {
-          'SENDING',
-          'ACCEPTED',
-          'REJECTED',
-          'UNKNOWN',
-        }.contains(map['submission']) ||
-        map['destinationHint'] is! String ||
-        (map['destinationHint'] as String).length != 9 ||
-        !RegExp(r'^•{7}[0-9]{2}$').hasMatch(map['destinationHint'] as String)) {
-      throw const LoginProblem(LoginFailure.invalidResponse);
-    }
-    return LoginChallenge(
-      map['challengeId'] as String,
-      map['submission'] as String,
-      utcDate(map['expiresAt']),
-      map['destinationHint'] as String,
-    );
-  }
-  Map<String, Object> toJson() => {
-    'challengeId': id,
-    'submission': submission,
-    'expiresAt': expiresAt.toIso8601String(),
-    'destinationHint': destinationHint,
-  };
-  @override
-  String toString() => 'LoginChallenge[REDACTED]';
-}
 
 class LoginSession {
   const LoginSession(
@@ -271,71 +255,4 @@ class LoginAccount {
 
   @override
   String toString() => 'LoginAccount[REDACTED]';
-}
-
-class LoginAttempt {
-  const LoginAttempt(this.phone, this.requestKey, this.seed, this.challenge);
-  final String phone, requestKey, seed;
-  final LoginChallenge? challenge;
-  factory LoginAttempt.start(String phone) {
-    final random = Random.secure();
-    return LoginAttempt(
-      normalizeLoginPhone(phone),
-      randomLoginId(),
-      base64Url.encode(List.generate(32, (_) => random.nextInt(256))),
-      null,
-    );
-  }
-  // Re-entering the same code after a lost response/process restart derives the same command.
-  // The OTP itself is never written to storage. The seed belongs only in protected storage.
-  String verificationKey(String code) {
-    if (challenge == null ||
-        code.length != 6 ||
-        !RegExp(r'^[0-9]{6}$').hasMatch(code)) {
-      throw const LoginProblem(LoginFailure.invalid);
-    }
-    final bytes = Hmac(
-      sha256,
-      base64Url.decode(seed),
-    ).convert(utf8.encode('waka-login-v1:${challenge!.id}:$code')).bytes;
-    return _uuid(bytes.take(16).toList());
-  }
-
-  LoginAttempt withChallenge(LoginChallenge value) =>
-      LoginAttempt(phone, requestKey, seed, value);
-  Map<String, Object?> toJson() => {
-    'phone': phone,
-    'requestKey': requestKey,
-    'seed': seed,
-    'challenge': challenge?.toJson(),
-  };
-  factory LoginAttempt.parse(Object? value) {
-    final map = exactObject(value, {
-      'phone',
-      'requestKey',
-      'seed',
-      'challenge',
-    });
-    if (map['phone'] is! String ||
-        !isLoginUuid(map['requestKey']) ||
-        map['seed'] is! String) {
-      throw const LoginProblem(LoginFailure.storage);
-    }
-    final seed = map['seed'] as String;
-    try {
-      if (seed.length != 44 || base64Url.decode(seed).length != 32) {
-        throw const FormatException();
-      }
-    } on FormatException {
-      throw const LoginProblem(LoginFailure.storage);
-    }
-    return LoginAttempt(
-      normalizeLoginPhone(map['phone'] as String),
-      map['requestKey'] as String,
-      seed,
-      map['challenge'] == null ? null : LoginChallenge.parse(map['challenge']),
-    );
-  }
-  @override
-  String toString() => 'LoginAttempt[REDACTED]';
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'src/admin_api.dart';
+import 'src/admin_theme.dart';
 import 'src/agent_session.dart';
 import 'src/pages.dart';
 
@@ -26,7 +27,7 @@ class WakaAdminApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Administration Ouimoon',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF0B6E4F), useMaterial3: true),
+    theme: buildAdminTheme(),
     home: session == null
         ? const Scaffold(body: Center(child: Text('Adresse du serveur non configurée ou refusée (http seulement en local, sinon https).')))
         : AdminHome(session: session!),

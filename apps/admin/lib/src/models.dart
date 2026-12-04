@@ -45,19 +45,6 @@ DateTime? day(Object? value) {
   return DateTime.parse('${value}T00:00:00Z');
 }
 
-class Challenge {
-  const Challenge(this.id, this.expiresAt, this.hint);
-  final String id, hint;
-  final DateTime expiresAt;
-  factory Challenge.parse(Object? value) {
-    final m = exact(value, {'challengeId', 'submission', 'expiresAt', 'destinationHint'});
-    if (!{'SENDING', 'ACCEPTED', 'REJECTED', 'UNKNOWN'}.contains(m['submission']) || m['destinationHint'] is! String) {
-      throw const ResponseShapeError();
-    }
-    return Challenge(uuid(m['challengeId']), instant(m['expiresAt']), m['destinationHint'] as String);
-  }
-}
-
 /// The client session: necessary, never sufficient, for administration.
 class ClientSession {
   const ClientSession(this.sessionId, this.accountId, this.token);

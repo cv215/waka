@@ -11,14 +11,12 @@ import 'profile_models.dart';
 class LoginSnapshot {
   const LoginSnapshot(
     this.client, {
-    this.attempt,
     this.session,
     this.logoutKey,
     this.profileCommand,
     this.applicationCommand,
   });
   final String client;
-  final LoginAttempt? attempt;
   final LoginSession? session;
   final String? logoutKey;
   final ProfileCommand? profileCommand;
@@ -26,7 +24,8 @@ class LoginSnapshot {
   Map<String, Object?> toJson() => {
     'version': 3,
     'client': client,
-    'attempt': attempt?.toJson(),
+    // Kept empty: the SMS sign-in is gone (founder, 4 December 2026). Nothing about an e-mail sign-up is ever stored.
+    'attempt': null,
     'session': session?.toJson(),
     'logoutKey': logoutKey,
     'profileCommand': profileCommand?.toJson(),
@@ -53,7 +52,8 @@ class LoginSnapshot {
     profileCommand: profileCommand,
     applicationCommand: command,
   );
-  /// Reads v1 (login only), v2 (+ profile command) and v3 (+ candidature command) without reset.
+  /// Reads v1 (login only), v2 (+ profile command) and v3 (+ candidature command) without reset. A number waiting for
+  /// its SMS code in an older record is dropped: that sign-in no longer exists.
   factory LoginSnapshot.parse(String raw) {
     if (raw.length > 16384) throw const LoginProblem(LoginFailure.storage);
     final decoded = jsonDecode(raw);
@@ -68,7 +68,6 @@ class LoginSnapshot {
     if ((version != 1 && version != 2 && version != 3) ||
         !isLoginUuid(map['client']) ||
         (map['logoutKey'] != null && !isLoginUuid(map['logoutKey'])) ||
-        (map['session'] != null && map['attempt'] != null) ||
         (map['logoutKey'] != null && map['session'] == null) ||
         (map['profileCommand'] != null && map['session'] == null) ||
         (map['applicationCommand'] != null && map['session'] == null)) {
@@ -76,9 +75,6 @@ class LoginSnapshot {
     }
     return LoginSnapshot(
       map['client'] as String,
-      attempt: map['attempt'] == null
-          ? null
-          : LoginAttempt.parse(map['attempt']),
       session: map['session'] == null
           ? null
           : LoginSession.parse(map['session']),

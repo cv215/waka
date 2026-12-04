@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/presentation/theme_choice.dart';
@@ -19,7 +18,6 @@ import '../application/login_flow.dart';
 import '../data/login_client.dart';
 import '../data/login_models.dart';
 import '../data/platform_login_store.dart';
-import '../data/phone_format_client.dart';
 import '../data/profile_models.dart';
 
 class SignInPage extends StatefulWidget {
@@ -30,8 +28,6 @@ class SignInPage extends StatefulWidget {
 }
 
 class _SignInPageState extends State<SignInPage> {
-  final _form = GlobalKey<FormState>();
-  final _phone = TextEditingController(), _code = TextEditingController();
   final _profileName = TextEditingController();
   late final LoginFlow _flow =
       widget.flow ??
@@ -45,7 +41,6 @@ class _SignInPageState extends State<SignInPage> {
     super.initState();
     _flow.initialize().then((_) {
       if (mounted) {
-        _phone.text = _flow.attempt?.phone ?? '';
         _profileName.text = _flow.profile?.displayName ?? '';
         setState(() {});
       }
@@ -58,8 +53,6 @@ class _SignInPageState extends State<SignInPage> {
   @override
   void dispose() {
     _clock?.cancel();
-    _phone.dispose();
-    _code.dispose();
     _profileName.dispose();
     if (widget.flow == null) _flow.dispose();
     super.dispose();
@@ -67,8 +60,8 @@ class _SignInPageState extends State<SignInPage> {
 
   String? get _error => switch (_flow.failure) {
     LoginFailure.invalid => 'Vérifie les informations saisies.',
-    LoginFailure.denied => 'Le code ou la session n’est plus accepté. Vérifie le code ou recommence la connexion.',
-    LoginFailure.conflict => 'Cette tentative ne correspond pas à la précédente. Vérifie le code saisi.',
+    LoginFailure.denied => 'La session n’est plus acceptée. Recommence la connexion.',
+    LoginFailure.conflict => 'Cette demande ne correspond pas à l’état du compte. Recommence la connexion.',
     LoginFailure.limited =>
       'Trop de tentatives rapprochées. Patiente avant de réessayer.',
     LoginFailure.unavailable =>
@@ -79,6 +72,8 @@ class _SignInPageState extends State<SignInPage> {
     LoginFailure.storage =>
       'Le stockage protégé est indisponible. Réessaie avant de poursuivre.',
     LoginFailure.alreadyLinked => 'Ce compte a déjà son propre moyen de connexion de ce type.',
+    LoginFailure.passwordRefused => 'Ce mot de passe est refusé. Choisis-en un plus long et moins courant.',
+    LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
     null => null,
   };
 
@@ -96,22 +91,10 @@ class _SignInPageState extends State<SignInPage> {
     null => null,
   };
 
-  Future<void> _restart() async {
-    await _flow.restart();
-    if (mounted && _flow.attempt == null && _flow.failure == null) {
-      _code.clear();
-      _phone.clear();
-    }
-  }
-
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _flow,
     builder: (context, _) {
-      final challenge = _flow.attempt?.challenge;
-      final expired =
-          challenge != null &&
-          !DateTime.now().toUtc().isBefore(challenge.expiresAt);
       return WakaPage(
         busy: _flow.busy,
         title: 'Connexion',
@@ -274,9 +257,9 @@ class _SignInPageState extends State<SignInPage> {
                     maxLength: 80,
                     maxLines: 1,
                     readOnly: _flow.busy || !_flow.canEditProfile || _flow.pendingProfile != null,
-                    decoration: const InputDecoration(labelText: 'Nom complet', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(labelText: 'Nom complet'),
                   ),
-                  const Text('Ton chauffeur voit ce nom. Il ne change ni ton numéro ni tes droits.'),
+                  const Text('Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.'),
                 ],
                 if (_flow.profileNeedsReview || _flow.profile == null)
                   OutlinedButton(onPressed: _flow.busy ? null : () async { await _flow.refreshProfile(); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: const Text('Relire mon profil')),
@@ -304,136 +287,22 @@ class _SignInPageState extends State<SignInPage> {
                   ),
                 ),
               ],
-            ] else if (challenge == null) ...[
+            ] else ...[
               Text(
                 'Connecte-toi à Ouimoon',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
               const Text(
-                'Saisis ton numéro mobile camerounais. Un code temporaire te permettra de vérifier ton accès.',
+                'Reviens à l’accueil pour te connecter avec ton adresse e-mail et ton mot de passe, ou avec Google.',
               ),
-              const SizedBox(height: 20),
-              Form(
-                key: _form,
-                child: TextFormField(
-                  controller: _phone,
-                  readOnly: _flow.busy || _flow.attempt != null,
-                  keyboardType: TextInputType.phone,
-                  maxLength: 40,
-                  autofillHints: const [AutofillHints.telephoneNumber],
-                  decoration: const InputDecoration(
-                    labelText: 'Numéro mobile Cameroun',
-                    hintText: '+237…',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.isEmpty
-                      ? 'Saisis un numéro mobile.'
-                      : !isValidCameroonMobilePhoneFormat(value)
-                      ? 'Vérifie le format du numéro mobile camerounais.'
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _flow.busy
-                    ? null
-                    : () {
-                        if (_form.currentState!.validate()) {
-                          FocusScope.of(context).unfocus();
-                          _flow.request(_phone.text);
-                        }
-                      },
-                icon: const Icon(Icons.sms_outlined),
-                label: Text(
-                  _flow.attempt == null
-                      ? 'Recevoir un code'
-                      : 'Réessayer la demande',
-                ),
-              ),
-              if (_flow.attempt != null)
-                TextButton(
-                  onPressed: _flow.busy ? null : _restart,
-                  child: const Text('Changer de numéro'),
-                ),
-              if (!_flow.ready && !_flow.busy)
+              if (!_flow.ready && !_flow.busy) ...[
+                const SizedBox(height: 20),
                 OutlinedButton(
                   onPressed: _flow.initialize,
                   child: const Text('Réessayer le stockage protégé'),
                 ),
-            ] else ...[
-              Text(
-                'Saisis le code',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Numéro se terminant par ${challenge.destinationHint.substring(7)}',
-              ),
-              const SizedBox(height: 8),
-              Text(
-                expired
-                    ? 'Le code a expiré. Recommence la connexion pour demander un nouveau code.'
-                    : switch (challenge.submission) {
-                        'UNKNOWN' => 'L’envoi n’est pas confirmé. Si tu as reçu un code, saisis-le.',
-                        'SENDING' => 'La demande d’envoi est encore en cours.',
-                        'REJECTED' => 'La demande n’a pas abouti. Tu peux recommencer plus tard.',
-                        _ => 'Saisis le code reçu sur ton téléphone.',
-                      },
-              ),
-              const SizedBox(height: 16),
-              Form(
-                key: _form,
-                child: TextFormField(
-                  controller: _code,
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  readOnly: _flow.busy || expired,
-                  maxLength: 6,
-                  keyboardType: TextInputType.number,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp('[0-9]')),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: 'Code à 6 chiffres',
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (value) => value == null || value.length != 6
-                      ? 'Saisis les 6 chiffres du code.'
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed:
-                    _flow.busy ||
-                        expired ||
-                        !const {
-                          'ACCEPTED',
-                          'UNKNOWN',
-                        }.contains(challenge.submission)
-                    ? null
-                    : () async {
-                        if (!_form.currentState!.validate()) return;
-                        FocusScope.of(context).unfocus();
-                        await _flow.verify(_code.text);
-                        if (mounted && _flow.session != null) _code.clear();
-                      },
-                child: const Text('Vérifier le code'),
-              ),
-              if (challenge.submission == 'SENDING')
-                OutlinedButton(
-                  onPressed: _flow.busy
-                      ? null
-                      : () => _flow.request(_flow.attempt!.phone),
-                  child: const Text('Vérifier la demande'),
-                ),
-              TextButton(
-                onPressed: _flow.busy ? null : _restart,
-                child: const Text('Recommencer la connexion'),
-              ),
+              ],
             ],
             if (_flow.busy)
               const Padding(

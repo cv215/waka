@@ -10,35 +10,73 @@ enum WakaThemeChoice {
   final String label;
 }
 
-const _ink = Color(0xFF111111), _paper = Color(0xFFFFFFFF), _night = Color(0xFF121212);
+// Ouimoon's own tokens (founder, 4 December 2026: "les couleurs de l'app comme celles d'Uber"). The idea is borrowed,
+// not the brand: pure black for every action, white ouimoonPaper, a neutral grey scale, and one rare accent (links, the
+// client's route, the selected item). Colour never carries a meaning alone: a word or an icon goes with it.
+const ouimoonInk = Color(0xFF000000), ouimoonPaper = Color(0xFFFFFFFF);
+const _gray50 = Color(0xFFF6F6F6), _gray100 = Color(0xFFEEEEEE), _gray150 = Color(0xFFE8E8E8), _gray200 = Color(0xFFE2E2E2);
+const _gray400 = Color(0xFF8E8E8E), _gray600 = Color(0xFF5E5E5E);
+/// The rare accent: links and the client's route (5.5:1 on white).
+const ouimoonAccent = Color(0xFF1D5FD6);
+/// Positive amounts and confirmations (5.2:1 on white), always with a sign or a word.
+const ouimoonSuccess = Color(0xFF0A7A3B);
+/// Errors (5.0:1 on white).
+const ouimoonError = Color(0xFFD0190F);
+const _night = Color(0xFF000000), _night1 = Color(0xFF121212), _night2 = Color(0xFF1C1C1C), _night3 = Color(0xFF262626),
+    _night4 = Color(0xFF303030);
 const cameroonGreen = Color(0xFF007A5E), cameroonRed = Color(0xFFCE1126), cameroonYellow = Color(0xFFFCD116);
+
+/// Corner radii: one small scale for the whole app (fields and buttons, cards, sheets).
+abstract final class OuimoonRadius {
+  static const small = 8.0, medium = 12.0, large = 16.0;
+}
+
+/// Positive amounts: green on light themes, a lighter green on the dark one.
+Color successColor(ColorScheme scheme) => scheme.brightness == Brightness.dark ? const Color(0xFF3CCB7F) : ouimoonSuccess;
+
+/// The accent of the current theme (the national green replaces it on the Cameroon theme).
+Color accentColor(ColorScheme scheme) => scheme.brightness == Brightness.dark ? const Color(0xFF7AA7FF) : ouimoonAccent;
 
 ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
   final dark = choice == WakaThemeChoice.dark;
   final scheme = switch (choice) {
-    WakaThemeChoice.light => ColorScheme.fromSeed(seedColor: _ink, brightness: Brightness.light).copyWith(
-        primary: _ink, onPrimary: _paper, primaryContainer: const Color(0xFFEDEDED), onPrimaryContainer: _ink,
-        secondary: const Color(0xFF555555), onSecondary: _paper, secondaryContainer: const Color(0xFFF1F1F1),
-        onSecondaryContainer: _ink, surface: _paper, onSurface: _ink, onSurfaceVariant: const Color(0xFF5C5C5C),
-        surfaceContainerLowest: _paper, surfaceContainerLow: const Color(0xFFF7F7F7), surfaceContainer: const Color(0xFFF3F3F3),
-        surfaceContainerHigh: const Color(0xFFEEEEEE), surfaceContainerHighest: const Color(0xFFE8E8E8),
-        outline: const Color(0xFFBDBDBD), outlineVariant: const Color(0xFFE0E0E0), error: const Color(0xFFB3261E)),
-    WakaThemeChoice.dark => ColorScheme.fromSeed(seedColor: _ink, brightness: Brightness.dark).copyWith(
-        primary: const Color(0xFFF2F2F2), onPrimary: _ink, primaryContainer: const Color(0xFF2A2A2A),
-        onPrimaryContainer: const Color(0xFFF2F2F2), secondary: const Color(0xFFBDBDBD), onSecondary: _ink,
-        secondaryContainer: const Color(0xFF262626), onSecondaryContainer: const Color(0xFFF2F2F2), surface: _night,
-        onSurface: const Color(0xFFF2F2F2), onSurfaceVariant: const Color(0xFFB0B0B0), surfaceContainerLowest: const Color(0xFF0B0B0B),
-        surfaceContainerLow: const Color(0xFF1A1A1A), surfaceContainer: const Color(0xFF1E1E1E),
-        surfaceContainerHigh: const Color(0xFF242424), surfaceContainerHighest: const Color(0xFF2C2C2C),
-        outline: const Color(0xFF5A5A5A), outlineVariant: const Color(0xFF333333), error: const Color(0xFFF2B8B5)),
+    WakaThemeChoice.light => ColorScheme.fromSeed(seedColor: ouimoonInk, brightness: Brightness.light).copyWith(
+        primary: ouimoonInk, onPrimary: ouimoonPaper, primaryContainer: _gray100, onPrimaryContainer: ouimoonInk,
+        secondary: _gray600, onSecondary: ouimoonPaper, secondaryContainer: _gray100, onSecondaryContainer: ouimoonInk,
+        tertiary: ouimoonAccent, onTertiary: ouimoonPaper,
+        surface: ouimoonPaper, onSurface: ouimoonInk, onSurfaceVariant: _gray600,
+        surfaceContainerLowest: ouimoonPaper, surfaceContainerLow: _gray50, surfaceContainer: const Color(0xFFF3F3F3),
+        surfaceContainerHigh: _gray100, surfaceContainerHighest: _gray150,
+        outline: _gray400, outlineVariant: _gray200, error: ouimoonError, onError: ouimoonPaper,
+        inverseSurface: ouimoonInk, onInverseSurface: ouimoonPaper),
+    WakaThemeChoice.dark => ColorScheme.fromSeed(seedColor: ouimoonInk, brightness: Brightness.dark).copyWith(
+        primary: ouimoonPaper, onPrimary: ouimoonInk, primaryContainer: _night3, onPrimaryContainer: ouimoonPaper,
+        secondary: const Color(0xFFB3B3B3), onSecondary: ouimoonInk, secondaryContainer: _night3, onSecondaryContainer: ouimoonPaper,
+        tertiary: const Color(0xFF7AA7FF), onTertiary: ouimoonInk,
+        surface: _night, onSurface: ouimoonPaper, onSurfaceVariant: const Color(0xFFB3B3B3),
+        surfaceContainerLowest: _night, surfaceContainerLow: _night1, surfaceContainer: _night2,
+        surfaceContainerHigh: _night3, surfaceContainerHighest: _night4,
+        outline: const Color(0xFF7A7A7A), outlineVariant: const Color(0xFF333333), error: const Color(0xFFFF8A80), onError: ouimoonInk,
+        inverseSurface: ouimoonPaper, onInverseSurface: ouimoonInk),
     WakaThemeChoice.cameroon => ColorScheme.fromSeed(seedColor: cameroonGreen, brightness: Brightness.light).copyWith(
-        primary: cameroonGreen, onPrimary: _paper, secondary: cameroonYellow, onSecondary: _ink,
-        secondaryContainer: const Color(0xFFFFF4C2), onSecondaryContainer: _ink, tertiary: cameroonRed, onTertiary: _paper,
-        surface: _paper, onSurface: _ink, error: cameroonRed, onError: _paper),
+        primary: cameroonGreen, onPrimary: ouimoonPaper, secondary: cameroonYellow, onSecondary: ouimoonInk,
+        secondaryContainer: const Color(0xFFFFF4C2), onSecondaryContainer: ouimoonInk, tertiary: cameroonRed, onTertiary: ouimoonPaper,
+        surface: ouimoonPaper, onSurface: ouimoonInk, error: cameroonRed, onError: ouimoonPaper,
+        surfaceContainerLow: _gray50, surfaceContainerHigh: _gray100),
   };
   final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: dark ? Brightness.dark : Brightness.light);
-  final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+  final small = BorderRadius.circular(OuimoonRadius.small);
+  final buttonShape = RoundedRectangleBorder(borderRadius: small);
   const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
+  final text = base.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
+  // Titles set firmly, like signs read on the move; body text stays regular.
+  final firm = text.copyWith(
+    headlineLarge: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.5),
+    headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.4),
+    headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3),
+    titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+    titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+  );
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
@@ -47,16 +85,24 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
       centerTitle: false,
       elevation: 0,
       scrolledUnderElevation: 0,
+      titleTextStyle: firm.titleLarge,
     ),
-    textTheme: base.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface),
+    textTheme: firm,
+    // Fields: a grey block whose name stays inside it; a firm line of the action colour underneath once selected.
     inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: scheme.primary, width: 2)),
+      filled: true,
+      fillColor: scheme.surfaceContainerHigh,
+      floatingLabelStyle: TextStyle(color: scheme.onSurface),
+      border: UnderlineInputBorder(borderRadius: small, borderSide: BorderSide.none),
+      enabledBorder: UnderlineInputBorder(borderRadius: small, borderSide: BorderSide.none),
+      focusedBorder: UnderlineInputBorder(borderRadius: small, borderSide: BorderSide(color: scheme.primary, width: 2)),
+      errorBorder: UnderlineInputBorder(borderRadius: small, borderSide: BorderSide(color: scheme.error, width: 1.5)),
+      focusedErrorBorder: UnderlineInputBorder(borderRadius: small, borderSide: BorderSide(color: scheme.error, width: 2)),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
       color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -66,6 +112,7 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
         shape: buttonShape,
       ),
     ),
+    // The second action: a grey block, the same size as the first one, no frame.
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 56),
@@ -73,8 +120,35 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
         textStyle: buttonText,
         shape: buttonShape,
         foregroundColor: scheme.onSurface,
+        backgroundColor: scheme.surfaceContainerHigh,
+        side: BorderSide.none,
       ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: scheme.onSurface)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: scheme.onSurface, shape: buttonShape)),
+    chipTheme: base.chipTheme.copyWith(shape: RoundedRectangleBorder(borderRadius: small), side: BorderSide.none,
+        backgroundColor: scheme.surfaceContainerHigh),
+    segmentedButtonTheme: SegmentedButtonThemeData(style: SegmentedButton.styleFrom(
+        selectedBackgroundColor: scheme.primary, selectedForegroundColor: scheme.onPrimary,
+        shape: buttonShape, side: BorderSide(color: scheme.outlineVariant))),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: scheme.surface,
+      indicatorColor: scheme.surfaceContainerHigh,
+      indicatorShape: RoundedRectangleBorder(borderRadius: small),
+      surfaceTintColor: Colors.transparent,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(OuimoonRadius.large))),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.large)),
+    ),
+    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: scheme.inverseSurface,
+        contentTextStyle: TextStyle(color: scheme.onInverseSurface),
+        shape: RoundedRectangleBorder(borderRadius: small)),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );
 }

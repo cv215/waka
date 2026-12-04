@@ -1,5 +1,14 @@
 # Connexion Ouimoon - lecture du code dans VS Code
 
+## Évolution du 4 décembre 2026 : adresse e-mail et mot de passe, ou Google
+
+Décision du fondateur : un compte s'ouvre seulement avec une adresse e-mail et un mot de passe, ou avec Google. Le code par SMS n'est plus utilisé ; les routes `/auth/phone-challenges` et `/me/phone-links` ne sont plus appelées. Les sections plus bas qui parlent du numéro, du code SMS et de `LoginAttempt` sont historiques.
+
+- `presentation/welcome_page.dart` : accueil, « Créer un compte » (adresse, mot de passe avec l'œil, code de 6 chiffres envoyé à l'adresse et vérifié au 6e chiffre, renvoi possible après 60 s), « Se connecter », « Mot de passe oublié ? » (adresse, puis code et nouveau mot de passe), puis l'étape du prénom.
+- `presentation/account_fields.dart` : champs partagés (adresse, mot de passe, code, bouton de renvoi, libellé qui garde sa largeur pendant une demande).
+- `application/login_flow.dart` : le mot de passe reste seulement en mémoire, le temps de renvoyer un code ; il est oublié après la connexion ou au retour. Il n'est jamais écrit dans le stockage protégé ni dans les journaux. L'ancien enregistrement d'une demande SMS est relu puis abandonné.
+- `presentation/sign_in_methods_page.dart` : Compte > Moyens de connexion montre l'adresse, Google et le numéro de retrait. Le numéro de retrait se confirme par un code envoyé à l'adresse e-mail du compte (`/me/payout-number-codes`), jamais par SMS.
+
 ## Évolution 05.04.a - 18 octobre 2026
 
 `LoginClient.me` transmet seulement le jeton dans l'en-tête Authorization et son contexte au `GET /api/v1/me`, sans corps, query ni clé de commande. `LoginAccount.parse` exige les sept champs convenus, le même compte et la même session, le seul rôle CLIENT et des dates cohérentes avec l'heure serveur. Il refuse un autre compte, un rôle supplémentaire, un jeton renvoyé, une date impossible ou une durée absolue modifiée.

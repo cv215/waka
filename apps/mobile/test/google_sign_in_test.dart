@@ -1,20 +1,29 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/application/sign_in_methods_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/presentation/sign_in_methods_page.dart';
 
 import 'login_flow_test.dart' show Gateway, MemoryStore;
 
-class GoogleGateway extends Gateway implements GoogleSignInGateway {
-  final linkedCodes = <String>[];
-  final googleTokens = <String>[];
-  SignInMethods methods = const SignInMethods(false, true, true);
-  LoginFailure? linkFailure;
+/// The widget tests of this file replace HttpClient with one that answers 400; the HTTP contract tests use the real one
+/// against their loopback server.
+class _RealHttp extends HttpOverrides {}
+
+Future<void> withRealHttp(Future<void> Function() body) => HttpOverrides.runWithHttpOverrides(body, _RealHttp());
+
+class GoogleGateway extends Gateway implements GoogleSignInGateway, PayoutNumberGateway {
+  final googleTokens = <String>[], payoutPhones = <String>[], payoutCodes = <String>[];
+  SignInMethods methods = const SignInMethods(phone: false, google: true, googleAvailable: true, email: true, password: false);
+  LoginFailure? linkFailure, payoutFailure, confirmFailure;
+  String? codeId;
   @override
   Future<LoginSession> googleSession(String idToken, String client) async {
     googleTokens.add(idToken);
@@ -25,18 +34,27 @@ class GoogleGateway extends Gateway implements GoogleSignInGateway {
   @override
   Future<void> linkGoogle(LoginSession session, String client, String idToken) async {
     if (linkFailure != null) throw LoginProblem(linkFailure!);
-    methods = SignInMethods(methods.phone, true, true);
+    methods = SignInMethods(phone: methods.phone, google: true, googleAvailable: true, email: methods.email,
+        password: methods.password);
   }
   @override
-  Future<void> linkPhone(LoginSession session, String client, LoginAttempt attempt, String code) async {
-    attempt.verificationKey(code);
-    if (linkFailure != null) throw LoginProblem(linkFailure!);
-    linkedCodes.add(code);
-    methods = SignInMethods(true, methods.google, true);
+  Future<String> requestPayoutNumberCode(LoginSession session, String client, String phoneNumber) async {
+    payoutPhones.add(phoneNumber);
+    if (payoutFailure != null) throw LoginProblem(payoutFailure!);
+    return codeId = randomLoginId();
+  }
+  @override
+  Future<void> confirmPayoutNumber(LoginSession session, String client, String codeId, String code) async {
+    expect(codeId, this.codeId);
+    payoutCodes.add(code);
+    if (confirmFailure != null) throw LoginProblem(confirmFailure!);
+    methods = SignInMethods(phone: true, google: methods.google, googleAvailable: true, email: methods.email,
+        password: methods.password);
   }
 }
 
-/// Google sign-in (founder, 3 December 2026): the client talks to a local HTTP server, never to Google or Ouimoon.
+/// Google sign-in and the withdrawal number (founder, 3 and 4 December 2026): the client talks to a local HTTP server,
+/// never to Google or Ouimoon.
 void main() {
   final idToken = '${base64Url.encode(utf8.encode('{"alg":"RS256"}')).replaceAll('=', '')}.'
       '${base64Url.encode(utf8.encode('{"sub":"108234567890123456789"}')).replaceAll('=', '')}.c2lnbmF0dXJl';
@@ -58,7 +76,7 @@ void main() {
   LoginSession session() => LoginSession(randomLoginId(), randomLoginId(), token,
       DateTime.now().toUtc().add(const Duration(hours: 1)), DateTime.now().toUtc().add(const Duration(minutes: 10)));
 
-  test('une connexion Google donne la même session qu’un code SMS, sans clé de reprise', () async {
+  test('une connexion Google donne la même session qu’une connexion par e-mail, sans clé de reprise', () => withRealHttp(() async {
     final context = randomLoginId();
     final now = DateTime.now().toUtc();
     final (server, client) = await serve((request) async {
@@ -81,81 +99,108 @@ void main() {
       client.dispose();
       await server.close(force: true);
     }
-  });
+  }));
 
-  test('ajouter son numéro envoie le code avec sa clé, et les refus de liaison se distinguent', () async {
-    final context = randomLoginId(), challengeId = randomLoginId();
+  test('numéro de retrait : le code part à l’adresse du compte, puis 204 ; les refus se distinguent', () => withRealHttp(() async {
+    final context = randomLoginId(), codeId = randomLoginId();
     final signedIn = session();
-    var status = 204;
+    var status = 202;
+    final paths = <String>[];
     final (server, client) = await serve((request) async {
       expect(request.headers.value('Authorization'), 'Bearer $token');
       expect(request.headers.value('X-Waka-Client-Instance'), context);
+      expect(request.headers.value('Idempotency-Key'), isNull);
+      paths.add(request.uri.path);
       if (request.uri.path == '/api/v1/me/sign-in-methods') {
-        request.response.write(jsonEncode({'phone': false, 'google': true, 'googleAvailable': true}));
+        request.response.write(jsonEncode({'phone': false, 'google': true, 'googleAvailable': true, 'email': true, 'password': false}));
         return;
       }
-      expect(request.uri.path, '/api/v1/me/phone-links');
-      expect(request.headers.value('Idempotency-Key'), isNotNull);
       final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map;
-      expect(body, {'challengeId': challengeId, 'phoneNumber': '+237600000000', 'code': '135790'});
+      if (request.uri.path == '/api/v1/me/payout-number-codes') {
+        expect(body, {'phoneNumber': '+237690000001'});
+        request.response.statusCode = status;
+        if (status == 202) request.response.write(jsonEncode({'codeId': codeId}));
+        return;
+      }
+      expect(request.uri.path, '/api/v1/me/payout-number-codes/$codeId/verifications');
+      expect(body, {'code': '135790'});
       request.response.statusCode = status;
     });
     try {
       final methods = await client.signInMethods(signedIn, context);
-      expect([methods.phone, methods.google, methods.googleAvailable], [false, true, true]);
-      final attempt = LoginAttempt.start('6${'0' * 8}').withChallenge(LoginChallenge.parse({
-        'challengeId': challengeId, 'submission': 'ACCEPTED',
-        'expiresAt': DateTime.now().toUtc().add(const Duration(minutes: 5)).toIso8601String(), 'destinationHint': '•••••••00',
-      }));
-      await client.linkPhone(signedIn, context, attempt, '135790');
-      status = 409;
-      await expectLater(client.linkPhone(signedIn, context, attempt, '135790'),
-          throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', LoginFailure.conflict)));
-      status = 422;
-      await expectLater(client.linkPhone(signedIn, context, attempt, '135790'),
-          throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', LoginFailure.alreadyLinked)));
+      expect([methods.phone, methods.google, methods.googleAvailable, methods.email, methods.password],
+          [false, true, true, true, false]);
+      expect(await client.requestPayoutNumberCode(signedIn, context, '690 00 00 01'), codeId);
+      status = 204;
+      await client.confirmPayoutNumber(signedIn, context, codeId, '135790');
+      for (final (code, failure) in [
+        (409, LoginFailure.conflict),
+        (503, LoginFailure.emailUnavailable),
+        (429, LoginFailure.limited),
+      ]) {
+        status = code;
+        await expectLater(client.requestPayoutNumberCode(signedIn, context, '690000001'),
+            throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', failure)));
+      }
+      status = 401;
+      await expectLater(client.confirmPayoutNumber(signedIn, context, codeId, '135790'),
+          throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', LoginFailure.denied)));
+      final count = paths.length;
+      await expectLater(client.requestPayoutNumberCode(signedIn, context, '590000001'),
+          throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', LoginFailure.invalid)));
+      await expectLater(client.confirmPayoutNumber(signedIn, context, codeId, '1357'),
+          throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', LoginFailure.invalid)));
+      expect(paths.length, count, reason: 'nothing malformed is sent');
+      expect(paths.any((p) => p.contains('phone-links') || p.contains('phone-challenges')), isFalse);
     } finally {
       client.dispose();
       await server.close(force: true);
     }
-  });
+  }));
 
   test('une réponse incohérente sur les moyens de connexion est refusée', () {
-    expect(() => SignInMethods.parse({'phone': false, 'google': false, 'googleAvailable': true}), throwsA(isA<LoginProblem>()));
-    expect(() => SignInMethods.parse({'phone': true, 'google': false}), throwsA(isA<LoginProblem>()));
+    expect(() => SignInMethods.parse({'phone': false, 'google': false, 'googleAvailable': true, 'email': false, 'password': true}),
+        throwsA(isA<LoginProblem>()));
+    expect(() => SignInMethods.parse({'phone': true, 'google': false, 'googleAvailable': true}), throwsA(isA<LoginProblem>()));
+    expect(() => SignInMethods.parse({'phone': true, 'google': false, 'googleAvailable': true, 'email': 'oui', 'password': false}),
+        throwsA(isA<LoginProblem>()));
     expect(isGoogleIdToken(idToken), isTrue);
     expect(isGoogleIdToken('a.b'), isFalse);
     expect(isGoogleIdToken('${'a' * 4100}.b.c'), isFalse);
   });
 
-  test('Google ouvre la session, puis le numéro s’ajoute par code SMS ; un refus relit le compte', () async {
+  test('Google ouvre la session, puis le numéro de retrait se confirme par code e-mail ; un refus relit le compte', () async {
     final gateway = GoogleGateway(), store = MemoryStore();
     final login = LoginFlow(gateway, store);
     await login.initialize();
     await login.signInWithGoogle(idToken);
     expect(login.session?.id, gateway.session.id);
     expect(gateway.googleTokens, [idToken]);
-    expect(store.raw, contains(gateway.session.id));
     await login.checkAccount();
     expect(login.confirmedNow, isTrue);
 
     final methods = SignInMethodsFlow(login);
     await methods.read();
     expect(methods.methods?.phone, isFalse);
-    await methods.requestCode('6${'0' * 8}');
-    expect(methods.phoneAttempt?.challenge, isNotNull);
-    gateway.linkFailure = LoginFailure.denied;
+    await methods.requestPayoutCode('690000001');
+    expect(gateway.payoutPhones, ['+237690000001']);
+    expect(methods.payoutCodeId, gateway.codeId);
+    gateway.confirmFailure = LoginFailure.denied;
     final reads = gateway.accountReads;
-    await methods.confirmCode('111111');
+    await methods.confirmPayoutCode('111111');
     expect(methods.failure, LoginFailure.denied);
     expect(gateway.accountReads, reads + 1, reason: 'a refusal reads the account again');
     expect(login.session, isNotNull);
-    gateway.linkFailure = null;
-    await methods.confirmCode('135790');
-    expect(gateway.linkedCodes, ['135790']);
+    expect(methods.payoutCodeId, isNotNull, reason: 'a wrong code keeps the number: the person types it again');
+    gateway.confirmFailure = null;
+    await methods.resendPayoutCode();
+    expect(gateway.payoutPhones, ['+237690000001', '+237690000001']);
+    await methods.confirmPayoutCode('135790');
+    expect(gateway.payoutCodes, ['111111', '135790']);
     expect(methods.methods?.phone, isTrue);
-    expect(methods.phoneAttempt, isNull);
-    expect(methods.notice, contains('Mobile Money'));
+    expect(methods.payoutCodeId, isNull);
+    expect(methods.notice, 'Tes retraits iront à ce numéro.');
+    expect(store.raw!.contains('690000001'), isFalse, reason: 'the number waiting for its code is never stored');
     methods.dispose();
     login.dispose();
   });
@@ -171,5 +216,94 @@ void main() {
     expect(login.failure, LoginFailure.invalid);
     expect(gateway.googleTokens, [idToken]);
     login.dispose();
+  });
+
+  group('Compte > Moyens de connexion', () {
+    Future<GoogleGateway> open(WidgetTester tester, {SignInMethods? methods, bool payoutFirst = false}) async {
+      final gateway = GoogleGateway();
+      if (methods != null) gateway.methods = methods;
+      final login = LoginFlow(gateway, MemoryStore());
+      addTearDown(login.dispose);
+      await login.initialize();
+      await login.signInWithGoogle(idToken);
+      await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(),
+          home: SignInMethodsPage(login: login, payoutFirst: payoutFirst)));
+      await tester.pumpAndSettle();
+      return gateway;
+    }
+
+    testWidgets('ajouter son numéro de retrait : numéro, code envoyé à l’adresse, confirmé au 6e chiffre', (tester) async {
+      final gateway = await open(tester);
+      expect(find.text('Adresse e-mail'), findsOneWidget);
+      expect(find.text('Sans mot de passe'), findsOneWidget);
+      expect(find.text('Numéro de retrait'), findsOneWidget);
+      await tester.tap(find.text('Ajouter mon numéro de retrait'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '59000');
+      await tester.tap(find.text('Recevoir un code par e-mail'));
+      await tester.pumpAndSettle();
+      expect(find.text('Un numéro mobile à 9 chiffres, commençant par 6.'), findsOneWidget);
+      expect(gateway.payoutPhones, isEmpty);
+
+      await tester.enterText(find.byType(TextField), '690000001');
+      await tester.tap(find.text('Recevoir un code par e-mail'));
+      await tester.pumpAndSettle();
+      expect(find.text('Entre le code envoyé à ton adresse e-mail pour le +237690000001.'), findsOneWidget);
+      expect(find.text('Renvoyer le code dans 60 s'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '13579');
+      await tester.pumpAndSettle();
+      expect(gateway.payoutCodes, isEmpty, reason: 'nothing sent before the sixth digit');
+      await tester.enterText(find.byType(TextField), '135790');
+      await tester.pumpAndSettle();
+      expect(gateway.payoutCodes, ['135790']);
+      expect(find.text('Tes retraits iront à ce numéro.'), findsOneWidget);
+      expect(find.text('Changer de numéro'), findsOneWidget);
+      expect(find.text('Enregistré'), findsOneWidget);
+    });
+
+    testWidgets('renvoyer le code après 60 secondes ; un code faux s’efface ; un numéro pris est dit clairement',
+        (tester) async {
+      final gateway = await open(tester, payoutFirst: true);
+      await tester.enterText(find.byType(TextField), '690000001');
+      await tester.tap(find.text('Recevoir un code par e-mail'));
+      await tester.pumpAndSettle();
+      final resend = find.widgetWithText(TextButton, 'Renvoyer le code dans 60 s');
+      expect(tester.widget<TextButton>(resend).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 61));
+      await tester.tap(find.text('Renvoyer le code'));
+      await tester.pumpAndSettle();
+      expect(gateway.payoutPhones, hasLength(2));
+      expect(find.text('Renvoyer le code dans 60 s'), findsOneWidget, reason: 'a new code restarts the wait');
+
+      gateway.confirmFailure = LoginFailure.denied;
+      await tester.enterText(find.byType(TextField), '111111');
+      await tester.pumpAndSettle();
+      expect(find.text('Code incorrect ou expiré.'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+
+      await tester.scrollUntilVisible(find.text('Changer de numéro'), 100, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Changer de numéro'));
+      await tester.pumpAndSettle();
+      gateway.payoutFailure = LoginFailure.conflict;
+      await tester.enterText(find.byType(TextField), '690000002');
+      await tester.tap(find.text('Recevoir un code par e-mail'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ce numéro est déjà utilisé par un autre compte.'), findsOneWidget);
+      gateway.payoutFailure = LoginFailure.emailUnavailable;
+      await tester.tap(find.text('Recevoir un code par e-mail'));
+      await tester.pumpAndSettle();
+      expect(find.text('L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.'), findsOneWidget);
+    });
+
+    testWidgets('un compte sans adresse e-mail apprend pourquoi le code ne part pas', (tester) async {
+      final gateway = await open(tester, payoutFirst: true,
+          methods: const SignInMethods(phone: false, google: true, googleAvailable: true, email: false, password: false));
+      gateway.payoutFailure = LoginFailure.conflict;
+      await tester.enterText(find.byType(TextField), '690000001');
+      await tester.tap(find.text('Recevoir un code par e-mail'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ton compte n’a pas encore d’adresse e-mail : le code ne peut pas t’être envoyé.'), findsOneWidget);
+      expect(find.text('Pas encore ajoutée'), findsOneWidget);
+    });
   });
 }

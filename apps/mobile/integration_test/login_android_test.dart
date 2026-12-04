@@ -62,19 +62,14 @@ void main() {
     (tester) async {
       final store = NativeTestStore();
       try {
-        final first = LoginSnapshot(
-          randomLoginId(),
-          attempt: LoginAttempt.start('6${'0' * 8}'),
-        );
+        final first = LoginSnapshot(randomLoginId());
         await store.write(first);
         final reopened = FlutterSecureStorage(aOptions: store.storage.aOptions);
-        final actual = LoginSnapshot.parse(
-          (await reopened.read(key: NativeTestStore.key))!,
-        );
+        final stored = (await reopened.read(key: NativeTestStore.key))!;
+        final actual = LoginSnapshot.parse(stored);
         expect(actual.client, first.client);
-        expect(actual.attempt!.requestKey, first.attempt!.requestKey);
-        await store.write(LoginSnapshot(first.client));
-        expect((await store.read())!.attempt, isNull);
+        expect(actual.session, isNull);
+        expect(stored.contains('Ndole'), isFalse, reason: 'no password is ever stored');
         await store.clean();
         expect(await store.read(), isNull);
       } finally {
@@ -89,44 +84,38 @@ void main() {
       final store = NativeTestStore();
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final now = DateTime.now().toUtc();
-      var requests = 0, verifications = 0, revocations = 0;
+      var signIns = 0, revocations = 0;
       final token = base64Url.encode(List.filled(32, 9)).replaceAll('=', '');
       final subscription = server.listen((request) async {
-        await request.drain<void>();
+        final body = await utf8.decoder.bind(request).join();
         request.response.headers.set('Cache-Control', 'no-store');
         request.response.headers.contentType = ContentType.json;
-        if (request.uri.path.endsWith('/verifications')) {
-          verifications++;
+        if (request.uri.path == '/api/v1/auth/email-sessions') {
+          signIns++;
+          final sent = jsonDecode(body) as Map<String, dynamic>;
+          final known = sent['email'] == 'paul.etoa@gmail.com' && sent['password'] == 'Ndole-et-plantain-2026';
+          request.response.statusCode = known ? 200 : 401;
           request.response.write(
-            jsonEncode({
-              'sessionId': randomLoginId(),
-              'accountId': randomLoginId(),
-              'tokenType': 'Bearer',
-              'token': token,
-              'absoluteExpiresAt': now
-                  .add(const Duration(hours: 1))
-                  .toIso8601String(),
-              'idleExpiresAt': now
-                  .add(const Duration(minutes: 10))
-                  .toIso8601String(),
-            }),
+            known
+                ? jsonEncode({
+                    'sessionId': randomLoginId(),
+                    'accountId': randomLoginId(),
+                    'tokenType': 'Bearer',
+                    'token': token,
+                    'absoluteExpiresAt': now
+                        .add(const Duration(hours: 1))
+                        .toIso8601String(),
+                    'idleExpiresAt': now
+                        .add(const Duration(minutes: 10))
+                        .toIso8601String(),
+                  })
+                : jsonEncode({'status': 401}),
           );
         } else if (request.uri.path.endsWith('/revocations')) {
           revocations++;
           request.response.statusCode = 204;
         } else {
-          requests++;
-          request.response.statusCode = 202;
-          request.response.write(
-            jsonEncode({
-              'challengeId': randomLoginId(),
-              'submission': 'UNKNOWN',
-              'expiresAt': now
-                  .add(const Duration(minutes: 5))
-                  .toIso8601String(),
-              'destinationHint': '•••••••00',
-            }),
-          );
+          request.response.statusCode = 404;
         }
         await request.response.close();
       });
@@ -158,54 +147,24 @@ void main() {
               '${flow.failure?.name ?? 'état prêt absent'}',
         );
         await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextFormField), '6${'0' * 8}');
-        await tester.ensureVisible(find.text('Recevoir un code'));
-        await tester.tap(find.text('Recevoir un code'));
-        await pumpUntil(
-          tester,
-          () =>
-              !flow.busy &&
-              (flow.attempt?.challenge != null || flow.failure != null),
-          description: 'la réponse du serveur HTTP local à la demande de code',
-          diagnostic: () =>
-              'busy=${flow.busy}, '
-              'challenge=${flow.attempt?.challenge != null}, '
-              'failure=${flow.failure?.name ?? 'aucune'}, requests=$requests',
-        );
-        expect(
-          flow.failure,
-          isNull,
-          reason:
-              'La demande HTTP locale a échoué: '
-              '${flow.failure?.name ?? 'erreur inconnue'}',
-        );
-        expect(flow.attempt?.challenge, isNotNull);
-        expect(flow.busy, isFalse);
-        await tester.pumpAndSettle();
-        expect(find.text('Saisis le code'), findsOneWidget);
-        expect(
-          find.text(
-            'L’envoi n’est pas confirmé. Si tu as reçu un code, saisis-le.',
-          ),
-          findsOneWidget,
-        );
-        await tester.enterText(find.byType(TextFormField), '135790');
-        await tester.ensureVisible(find.text('Vérifier le code'));
-        await tester.tap(find.text('Vérifier le code'));
+        expect(find.text('Connecte-toi à Ouimoon'), findsOneWidget);
+        await flow.signInWithEmail('paul.etoa@gmail.com', 'pas-le-bon-2026');
+        expect(flow.failure, LoginFailure.denied);
+        expect(flow.session, isNull);
+        await flow.signInWithEmail('paul.etoa@gmail.com', 'Ndole-et-plantain-2026');
         await pumpUntil(
           tester,
           () => !flow.busy && (flow.session != null || flow.failure != null),
-          description: 'la réponse du serveur HTTP local à la vérification',
+          description: 'la réponse du serveur HTTP local à la connexion',
           diagnostic: () =>
               'busy=${flow.busy}, session=${flow.session != null}, '
-              'failure=${flow.failure?.name ?? 'aucune'}, '
-              'verifications=$verifications',
+              'failure=${flow.failure?.name ?? 'aucune'}, signIns=$signIns',
         );
         expect(
           flow.failure,
           isNull,
           reason:
-              'La vérification HTTP locale a échoué: '
+              'La connexion HTTP locale a échoué: '
               '${flow.failure?.name ?? 'erreur inconnue'}',
         );
         expect(flow.session, isNotNull);
@@ -235,7 +194,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Déconnexion confirmée.'), findsOneWidget);
         expect((await store.read())!.session, isNull);
-        expect([requests, verifications, revocations], [1, 1, 1]);
+        expect([signIns, revocations], [2, 1]);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         flow.dispose();

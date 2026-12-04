@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/login_flow.dart';
@@ -128,7 +129,7 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
           // Step 7 of the redesign: the state in one block, then where a private driver stands.
           Container(
             padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(20)),
+            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('État', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
               Semantics(header: true, child: Text(_summary(view).$1,

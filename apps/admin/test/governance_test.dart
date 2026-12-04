@@ -12,7 +12,6 @@ import 'package:waka_admin/src/models.dart';
 String now() => DateTime.now().toUtc().toIso8601String();
 String id() => randomKey();
 final token = 'T' * 43, adminToken = 'A' * 43;
-const challengeId = '00000000-0000-4000-8000-000000000001';
 
 http.Response json(int status, Object? body, {String type = 'application/json'}) =>
     http.Response(jsonEncode(body), status, headers: {'content-type': type, 'cache-control': 'no-store'});
@@ -46,14 +45,11 @@ class Server {
 Future<(Server, AgentSession, String)> ready(List<String> functions) async {
   final server = Server(), account = id();
   final session = AgentSession(server.api());
-  server.on('POST /api/v1/auth/phone-challenges', (_) => json(202,
-      {'challengeId': challengeId, 'submission': 'ACCEPTED', 'expiresAt': now(), 'destinationHint': '•••••••01'}));
-  server.on('POST /api/v1/auth/phone-challenges/$challengeId/verifications', (_) => json(200,
+  server.on('POST /api/v1/auth/email-sessions', (_) => json(200,
       {'sessionId': id(), 'accountId': account, 'tokenType': 'Bearer', 'token': token, 'absoluteExpiresAt': now(), 'idleExpiresAt': now()}));
   server.on('POST /api/v1/admin/sessions', (_) => json(201, {'adminSessionToken': adminToken, 'adminSessionId': id(),
     'functions': functions, 'idleExpiresAt': now(), 'absoluteExpiresAt': now(), 'serverTime': now()}));
-  await session.requestCode('600000001');
-  await session.verifySms('135790');
+  await session.signIn('paul.etoa@gmail.com', 'Ndole-et-plantain-2026');
   await session.openWithAuthenticator('123456');
   return (server, session, account);
 }

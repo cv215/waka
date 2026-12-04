@@ -55,8 +55,22 @@ class LoginFlow extends ChangeNotifier {
   String? notice;
   /// Identifier of this installation's context, sent with every authenticated request.
   String? get clientInstance => _snapshot?.client;
-  LoginAttempt? get attempt => _snapshot?.attempt;
   LoginSession? get session => _snapshot?.session;
+
+  /// An e-mail sign-up waiting for its code, or a forgotten password being replaced (K41). Memory only: the password is
+  /// kept just long enough to send the code again, never written anywhere, and forgotten as soon as the code is used or
+  /// the person goes back. After a restart, the person starts again.
+  String? _signUpEmail, _signUpPassword, _signUpId, _resetEmail, _resetId;
+
+  EmailSignInGateway? get _email => gateway is EmailSignInGateway ? gateway as EmailSignInGateway : null;
+  bool get emailSupported => _email != null;
+  /// The address the sign-up code was sent to, while that code waits.
+  String? get signUpEmail => _signUpId == null ? null : _signUpEmail;
+  /// Changes with each code sent, so a screen can restart its « send again » wait.
+  String? get signUpCodeId => _signUpId;
+  /// The address a password-reset code was sent to, while that code waits.
+  String? get resetEmail => _resetId == null ? null : _resetEmail;
+  String? get resetCodeId => _resetId;
   bool get logoutPending => _snapshot?.logoutKey != null;
   /// Only shown while the current session is confirmed; never carried to another account.
   ProfileSnapshot? get profile => confirmedNow ? _profile : null;
@@ -109,43 +123,99 @@ class LoginFlow extends ChangeNotifier {
     }
   }
 
-  Future<void> request(String phone) => _run(() async {
-    if (session != null) throw const LoginProblem(LoginFailure.invalid);
-    final normalized = normalizeLoginPhone(phone);
-    final command = attempt ?? LoginAttempt.start(normalized);
-    if (command.phone != normalized) {
+  /// Sends the sign-up code to [email]. The account exists only once the code is confirmed.
+  Future<void> startSignUp(String email, String password) => _run(() async {
+    final address = email.trim();
+    if (_email == null || session != null || !isEmailAddress(address) || !isAcceptablePassword(password, email: address)) {
       throw const LoginProblem(LoginFailure.invalid);
     }
-    final pending = LoginSnapshot(_snapshot!.client, attempt: command);
-    await store.write(pending);
-    _snapshot = pending;
-    final challenge = await gateway.request(command, pending.client);
-    final received = LoginSnapshot(
-      pending.client,
-      attempt: command.withChallenge(challenge),
-    );
-    _snapshot = received;
-    await store.write(received);
+    _forgetEmailSteps();
+    final id = await _email!.emailSignUp(address, password, _snapshot!.client);
+    _signUpEmail = address;
+    _signUpPassword = password;
+    _signUpId = id;
   });
 
-  Future<void> verify(String code) => _run(() async {
-    final command = attempt;
-    if (command?.challenge == null || session != null) {
+  /// A new code to the same address, with the same password kept in memory.
+  Future<void> resendSignUpCode() => _run(() async {
+    final address = _signUpEmail, password = _signUpPassword;
+    if (_email == null || session != null || address == null || password == null) {
       throw const LoginProblem(LoginFailure.invalid);
     }
-    command!.verificationKey(code);
-    if (!DateTime.now().toUtc().isBefore(command.challenge!.expiresAt)) {
-      throw const LoginProblem(LoginFailure.denied);
-    }
-    await store.write(_snapshot!);
-    final granted = await gateway.verify(command, _snapshot!.client, code);
-    _snapshot = LoginSnapshot(_snapshot!.client, session: granted);
-    sessionSaved = false;
-    _forgetConfirmation();
-    await store.write(_snapshot!);
-    sessionSaved = true;
-    _confirmedNow = true;
+    _signUpId = await _email!.emailSignUp(address, password, _snapshot!.client);
   });
+
+  Future<void> confirmSignUp(String code) => _run(() async {
+    final id = _signUpId;
+    if (_email == null || session != null || id == null || !isEmailCode(code)) throw const LoginProblem(LoginFailure.invalid);
+    final granted = await _email!.confirmEmailSignUp(id, code, _snapshot!.client);
+    _forgetEmailSteps();
+    await _open(granted);
+  });
+
+  /// Back to the address: the code waiting is abandoned and the password forgotten.
+  void cancelSignUp() {
+    if (busy) return;
+    _forgetEmailSteps();
+    failure = null;
+    _changed();
+  }
+
+  Future<void> signInWithEmail(String email, String password) => _run(() async {
+    final address = email.trim();
+    if (_email == null || session != null || !isEmailAddress(address) || password.isEmpty) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    _forgetEmailSteps();
+    await _open(await _email!.emailSession(address, password, _snapshot!.client));
+  });
+
+  /// « Mot de passe oublié » : a code to [email]. The answer is the same for an address without an account.
+  Future<void> requestPasswordReset(String email) => _run(() async {
+    final address = email.trim();
+    if (_email == null || session != null || !isEmailAddress(address)) throw const LoginProblem(LoginFailure.invalid);
+    _forgetEmailSteps();
+    final id = await _email!.passwordReset(address, _snapshot!.client);
+    _resetEmail = address;
+    _resetId = id;
+  });
+
+  Future<void> resendResetCode() => _run(() async {
+    final address = _resetEmail;
+    if (_email == null || session != null || address == null) throw const LoginProblem(LoginFailure.invalid);
+    _resetId = await _email!.passwordReset(address, _snapshot!.client);
+  });
+
+  /// The code and the new password together; on success the account opens and its other sessions end. A refused
+  /// password (422) keeps the code: the person types another password.
+  Future<void> confirmPasswordReset(String code, String password) => _run(() async {
+    final id = _resetId, address = _resetEmail;
+    if (_email == null || session != null || id == null || !isEmailCode(code) ||
+        !isAcceptablePassword(password, email: address)) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    final granted = await _email!.confirmPasswordReset(id, code, password, _snapshot!.client);
+    _forgetEmailSteps();
+    await _open(granted);
+  });
+
+  void cancelPasswordReset() {
+    if (busy) return;
+    _forgetEmailSteps();
+    failure = null;
+    _changed();
+  }
+
+  /// A new screen starts without the previous screen's refusal.
+  void clearFailure() {
+    if (busy || failure == null) return;
+    failure = null;
+    _changed();
+  }
+
+  void _forgetEmailSteps() {
+    _signUpEmail = _signUpPassword = _signUpId = _resetEmail = _resetId = null;
+  }
 
   /// Google sign-in (founder, 3 December 2026): the ID token from Google's own sign-in opens the account linked to this
   /// Google account, or a new one. Each token opens one session only; after a lost answer, a new Google sign-in follows.
@@ -154,14 +224,19 @@ class LoginFlow extends ChangeNotifier {
     if (google == null || session != null || !isGoogleIdToken(idToken)) {
       throw const LoginProblem(LoginFailure.invalid);
     }
-    final granted = await google.googleSession(idToken, _snapshot!.client);
+    _forgetEmailSteps();
+    await _open(await google.googleSession(idToken, _snapshot!.client));
+  });
+
+  /// A session received from the server: saved in protected storage before anything relies on it.
+  Future<void> _open(LoginSession granted) async {
     _snapshot = LoginSnapshot(_snapshot!.client, session: granted);
     sessionSaved = false;
     _forgetConfirmation();
     await store.write(_snapshot!);
     sessionSaved = true;
     _confirmedNow = true;
-  });
+  }
 
   Future<void> retrySessionStorage() => _run(() async {
     if (session == null || logoutPending || cleanupPending) {
@@ -479,13 +554,6 @@ class LoginFlow extends ChangeNotifier {
         : 'Déconnexion confirmée.';
   }
 
-  Future<void> restart() => _run(() async {
-    if (session != null) throw const LoginProblem(LoginFailure.invalid);
-    final cleared = LoginSnapshot(_snapshot!.client);
-    await store.write(cleared);
-    _snapshot = cleared;
-  });
-
   Future<void> _run(Future<void> Function() operation) async {
     if (busy || !ready || _closed) return;
     busy = true;
@@ -529,6 +597,7 @@ class LoginFlow extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _forgetEmailSteps();
     _forgetConfirmation();
     gateway.dispose();
     if (!identical(profileGateway, gateway)) profileGateway?.dispose();

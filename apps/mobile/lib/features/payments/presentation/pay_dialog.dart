@@ -18,7 +18,8 @@ String paymentMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.insufficientCredit => 'Le solde de cette poche ne suffit pas.',
   PhotoFailure.creditLimit => 'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.',
   PhotoFailure.phoneNotAccount =>
-    'Un retrait part seulement vers le numéro de ton compte Ouimoon. Connecté avec Google ? Ajoute d’abord ton numéro dans Compte > Moyens de connexion.',
+    'Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : '
+    'un code est envoyé à ton adresse e-mail.',
   PhotoFailure.driverNotAllowed => 'Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.',
   PhotoFailure.invalid => 'Vérifie le montant et le numéro (9 chiffres commençant par 6).',
   PhotoFailure.unavailable => 'Le paiement est momentanément indisponible. Réessaie plus tard.',
@@ -184,7 +185,7 @@ class _PayDialogState extends State<PayDialog> {
           ),
           if (operatorLabels.containsKey(_method))
             TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16,
-                decoration: const InputDecoration(labelText: 'Numéro qui paie (6XXXXXXXX)', border: OutlineInputBorder())),
+                decoration: const InputDecoration(labelText: 'Numéro qui paie (6XXXXXXXX)')),
         ],
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
         BusyNotice(busy: _busy),

@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'admin_api.dart';
 import 'models.dart';
 
-enum AgentStep { phone, smsCode, secondFactor, enrollment, ready }
+/// [signIn]: e-mail address and password, or Google. [reset]: « Mot de passe oublié », the address then the code with a
+/// new password. Then the authenticator steps, unchanged.
+enum AgentStep { signIn, reset, secondFactor, enrollment, ready }
 
 String randomKey() {
   final random = Random.secure();
@@ -31,8 +33,14 @@ String messageFor(Object error) {
     'IDEMPOTENCY_KEY_REUSED' => 'Cette décision ne correspond plus à la précédente tentative. Relis le dossier.',
     'RESOURCE_NOT_FOUND' => 'Élément introuvable dans ton périmètre (dossier, fichier, compte actif ou habilitation).',
     'SERVICE_UNAVAILABLE' => 'Service momentanément indisponible.',
-    'GOOGLE_REFUSED' => 'Google n’a pas confirmé la connexion. Réessaie, ou utilise ton numéro.',
-    'GOOGLE_UNAVAILABLE' => 'Connexion avec Google indisponible pour le moment. Utilise ton numéro.',
+    'GOOGLE_REFUSED' => 'Google n’a pas confirmé la connexion. Réessaie, ou utilise ton adresse e-mail.',
+    'GOOGLE_UNAVAILABLE' => 'Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.',
+    'EMAIL_REFUSED' => 'Adresse ou mot de passe incorrect.',
+    'CODE_REFUSED' => 'Code incorrect ou expiré.',
+    'PASSWORD_REFUSED' => 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.',
+    'TOO_MANY_TRIES' => 'Trop d’essais. Réessaie dans 15 minutes.',
+    'EMAIL_UNAVAILABLE' => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
+    'EMAIL_INVALID' => 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.',
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
     'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
@@ -40,22 +48,22 @@ String messageFor(Object error) {
   };
 }
 
-/// Agent login: client session by SMS code, then an active grant and a single-use authenticator code.
-/// Tokens live in memory only; reloading the page means logging in again.
+/// Agent login: client session by e-mail address and password (or Google), then an active grant and a single-use
+/// authenticator code. Tokens live in memory only; reloading the page means logging in again. No account is created
+/// here: an administration account is opened in the Ouimoon app, then enrolled.
 class AgentSession extends ChangeNotifier {
   AgentSession(this.api);
   final AdminApi api;
   final String clientRef = randomKey().replaceAll('-', '');
-  AgentStep step = AgentStep.phone;
+  AgentStep step = AgentStep.signIn;
   bool busy = false;
   String? error;
-  String? _phone, _requestKey;
-  Challenge? _challenge;
-  final Map<String, String> _verifyKeys = {};
+  String? _resetEmail, _resetId;
   ClientSession? _client;
   AdminSession? _admin;
   Enrollment? enrollment;
-  String? get destinationHint => _challenge?.hint;
+  /// The address a reset code was sent to, while that code waits.
+  String? get resetEmail => _resetId == null ? null : _resetEmail;
   ClientSession? get client => _client;
   AdminSession? get admin => _admin;
   bool get canExamine => _admin?.functions.contains('ADMISSION') ?? false;
@@ -65,32 +73,78 @@ class AgentSession extends ChangeNotifier {
   bool get canAssist => _admin?.functions.contains('ASSISTANCE') ?? false;
   bool get canFinance => _admin?.functions.contains('FINANCE') ?? false;
 
-  static String? normalizePhone(String input) {
-    final compact = input.replaceAll(RegExp(r'[ ()-]'), '');
-    final local = compact.startsWith('+237') ? compact.substring(4) : compact.startsWith('00237') ? compact.substring(5) : compact;
-    return RegExp(r'^6[0-9]{8}$').hasMatch(local) ? '+237$local' : null;
-  }
+  static bool isEmail(String value) =>
+      value.length >= 6 && value.length <= 254 && RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(value);
 
-  Future<void> requestCode(String input) => _run(() async {
-    final phone = normalizePhone(input);
-    if (phone == null) throw const ApiProblem(400, null);
-    // The same request is replayed with the same key until a new number is typed.
-    if (phone != _phone) _requestKey = randomKey();
-    _phone = phone;
-    _challenge = await api.requestCode(phone, clientRef, _requestKey!);
-    step = AgentStep.smsCode;
-  });
+  /// The server's password rules that can be checked before sending; very common passwords are refused by the server.
+  static bool isAcceptablePassword(String password, String? email) =>
+      password.length >= 10 && password.length <= 128 && password.split('').toSet().length >= 4 &&
+      password.toLowerCase() != (email ?? '').toLowerCase();
 
-  Future<void> verifySms(String code) => _run(() async {
-    if (!RegExp(r'^[0-9]{6}$').hasMatch(code) || _challenge == null) throw const ApiProblem(400, null);
-    final key = _verifyKeys.putIfAbsent('${_challenge!.id}:$code', randomKey);
-    _client = await api.verifyCode(_challenge!.id, _phone!, code, clientRef, key);
+  Future<void> signIn(String email, String password) => _run(() async {
+    final address = email.trim();
+    if (step != AgentStep.signIn) throw const ApiProblem(400, null);
+    if (!isEmail(address)) throw const ApiProblem(400, 'EMAIL_INVALID');
+    if (password.isEmpty || password.length > 128) throw const ApiProblem(400, null);
+    _client = await _email(() => api.emailSession(address, password, clientRef), denied: 'EMAIL_REFUSED');
     step = AgentStep.secondFactor;
   });
 
-  /// Google instead of the SMS code; the authenticator code is still required to open the administration.
+  /// « Mot de passe oublié ? »: the address is asked first.
+  void startReset() {
+    if (busy || step != AgentStep.signIn) return;
+    error = null;
+    step = AgentStep.reset;
+    notifyListeners();
+  }
+
+  Future<void> requestReset(String email) => _run(() async {
+    final address = email.trim();
+    if (step != AgentStep.reset) throw const ApiProblem(400, null);
+    if (!isEmail(address)) throw const ApiProblem(400, 'EMAIL_INVALID');
+    final id = await _email(() => api.passwordReset(address, clientRef), denied: 'CODE_REFUSED');
+    _resetEmail = address;
+    _resetId = id;
+  });
+
+  /// A refused password (422) keeps the code: another password can be typed.
+  Future<void> confirmReset(String code, String password) => _run(() async {
+    if (step != AgentStep.reset || _resetId == null || !RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+      throw const ApiProblem(400, null);
+    }
+    if (!isAcceptablePassword(password, _resetEmail)) throw const ApiProblem(422, 'PASSWORD_REFUSED');
+    _client = await _email(() => api.confirmPasswordReset(_resetId!, code, password, clientRef), denied: 'CODE_REFUSED');
+    _resetEmail = _resetId = null;
+    step = AgentStep.secondFactor;
+  });
+
+  /// Back to the sign-in; a code waiting is abandoned.
+  void backToSignIn() {
+    if (busy || (step != AgentStep.reset)) return;
+    _resetEmail = _resetId = null;
+    error = null;
+    step = AgentStep.signIn;
+    notifyListeners();
+  }
+
+  /// The e-mail routes' refusals, in the agent's words.
+  static Future<T> _email<T>(Future<T> Function() call, {required String denied}) async {
+    try {
+      return await call();
+    } on ApiProblem catch (problem) {
+      throw switch (problem.status) {
+        401 => ApiProblem(401, denied),
+        422 => const ApiProblem(422, 'PASSWORD_REFUSED'),
+        429 => const ApiProblem(429, 'TOO_MANY_TRIES'),
+        503 => const ApiProblem(503, 'EMAIL_UNAVAILABLE'),
+        _ => problem,
+      };
+    }
+  }
+
+  /// Google instead of the e-mail address; the authenticator code is still required to open the administration.
   Future<void> signInWithGoogle(String idToken) => _run(() async {
-    if (step != AgentStep.phone || !RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(idToken) ||
+    if (step != AgentStep.signIn || !RegExp(r'^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$').hasMatch(idToken) ||
         idToken.length > 4096) {
       throw const ApiProblem(400, null);
     }
@@ -164,14 +218,12 @@ class AgentSession extends ChangeNotifier {
   }
 
   void _forget() {
-    _phone = null;
-    _requestKey = null;
-    _challenge = null;
-    _verifyKeys.clear();
+    _resetEmail = null;
+    _resetId = null;
     _client = null;
     _admin = null;
     enrollment = null;
-    step = AgentStep.phone;
+    step = AgentStep.signIn;
   }
 
   Future<void> _run(Future<void> Function() action) async {

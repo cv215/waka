@@ -74,7 +74,7 @@ class _HomeShellState extends State<HomeShell> {
               child: PointerInterceptor(child: Material(
                 color: Theme.of(context).colorScheme.surface,
                 elevation: 3,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(OuimoonRadius.medium),
                 child: Padding(padding: const EdgeInsets.all(4), child: SegmentedButton<bool>(
                   segments: const [ButtonSegment(value: false, label: Text('Client')), ButtonSegment(value: true, label: Text('Chauffeur'))],
                   selected: {_driving},
@@ -204,7 +204,7 @@ class _ActivityTabState extends State<ActivityTab> {
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
           if (current != null)
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: theme.colorScheme.primary, width: 2)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.primary, width: 2)),
               child: ListTile(
                 title: Text('En cours', style: theme.textTheme.bodySmall),
                 subtitle: Text('${nameNear(_places, current.dropoff) ?? 'Course en ville'} · ${rideStateLabel(current.state)}',

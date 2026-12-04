@@ -106,29 +106,23 @@ void main() {
   });
 
   group('Connexion agent', () {
-    const challengeId = '00000000-0000-4000-8000-0000000000aa';
-    Server scripted() {
-      final server = Server();
-      server.on('POST /api/v1/auth/phone-challenges', (_) => json(202,
-          {'challengeId': challengeId, 'submission': 'ACCEPTED', 'expiresAt': now(), 'destinationHint': '•••••••01'}));
-      return server;
-    }
+    const resetId = '00000000-0000-4000-8000-0000000000aa';
+    const email = 'paul.etoa@gmail.com', password = 'Ndole-et-plantain-2026';
+    http.Response sessionAnswer() => json(200, {'sessionId': id(), 'accountId': id(), 'tokenType': 'Bearer', 'token': token,
+      'absoluteExpiresAt': now(), 'idleExpiresAt': now()});
 
-    test('SMS puis enrôlement puis code : session d’administration en mémoire seulement', () async {
-      final server = scripted();
-      final verify = json(200, {'sessionId': id(), 'accountId': id(), 'tokenType': 'Bearer', 'token': token,
-        'absoluteExpiresAt': now(), 'idleExpiresAt': now()});
+    test('adresse et mot de passe, puis enrôlement puis code : session d’administration en mémoire seulement', () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => sessionAnswer());
       final session = AgentSession(server.api());
-      await session.requestCode('6 00 00 00 01');
-      expect(session.step, AgentStep.smsCode);
-      final challenge = jsonDecode(server.requests.single.body) as Map;
-      expect(challenge['phoneNumber'], '+237600000001');
-      server.on('POST /api/v1/auth/phone-challenges/$challengeId/verifications', (_) => verify);
-      await session.verifySms('135790');
-      await session.verifySms('135790');
-      final verifyKeys = server.requests.where((r) => r.url.path.endsWith('/verifications')).map((r) => r.headers['Idempotency-Key']);
-      expect(verifyKeys.toSet(), hasLength(1), reason: 'même code, même clé');
+      expect(session.step, AgentStep.signIn);
+      await session.signIn(' $email ', password);
+      final signIn = server.requests.single;
+      expect(jsonDecode(signIn.body), {'email': email, 'password': password, 'clientInstanceRef': session.clientRef});
+      expect(signIn.headers['Idempotency-Key'], isNull);
+      expect(signIn.url.query, isEmpty, reason: 'nothing private in the address');
       expect(session.step, AgentStep.secondFactor);
+      expect(session.admin, isNull, reason: 'no administration without the authenticator code');
       server.on('POST /api/v1/admin/sessions', (_) => problem(409, 'ENROLLMENT_REQUIRED'));
       server.on('POST /api/v1/admin/second-factor/enrollments', (_) => json(201,
           {'secret': 'JBSWY3DPEHPK3PXPJBSWY3DP', 'otpauthUri': 'otpauth://totp/Ouimoon%3Aadministration?secret=JBSWY3DPEHPK3PXPJBSWY3DP'}));
@@ -150,22 +144,91 @@ void main() {
       await session.logout();
       expect(server.requests.where((r) => r.url.path == '/api/v1/auth/sessions/$signedIn/revocations'), hasLength(1),
           reason: 'la déconnexion ferme aussi la session de connexion');
-      expect(session.step, AgentStep.phone);
+      expect(session.step, AgentStep.signIn);
       expect(session.client, isNull);
       expect(session.admin, isNull);
     });
 
-    test('une demande répétée garde la même clé ; un mauvais code ne ferme pas la session client', () async {
-      final server = scripted();
+    test('un refus ne dit pas si l’adresse ou le mot de passe est faux ; trop d’essais ; adresse mal formée jamais envoyée',
+        () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => problem(401, 'AUTHENTICATION_REQUIRED'));
+      server.on('POST /api/v1/auth/email-sessions', (_) => problem(429, 'RATE_LIMITED'));
       final session = AgentSession(server.api());
-      await session.requestCode('600000001');
-      await session.requestCode('600000001');
-      final keys = server.requests.map((r) => r.headers['Idempotency-Key']).toSet();
-      expect(keys, hasLength(1));
-      await session.requestCode('600000002');
-      expect(server.requests.map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(2));
-      await session.requestCode('12345');
-      expect(session.error, contains('vérifie'));
+      await session.signIn(email, 'pas-le-bon-2026');
+      expect(session.error, 'Adresse ou mot de passe incorrect.');
+      expect(session.step, AgentStep.signIn);
+      await session.signIn(email, 'pas-le-bon-2026');
+      expect(session.error, 'Trop d’essais. Réessaie dans 15 minutes.');
+      await session.signIn('paul.etoa', password);
+      expect(session.error, contains('Vérifie ton adresse e-mail'));
+      await session.signIn(email, '');
+      expect(server.requests, hasLength(2));
+    });
+
+    test('mot de passe oublié : code à l’adresse, mot de passe refusé garde le code, puis second facteur', () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/password-resets', (_) => json(202, {'resetId': resetId}));
+      server.on('POST /api/v1/auth/password-resets/$resetId/verifications', (_) => problem(401, 'AUTHENTICATION_REQUIRED'));
+      server.on('POST /api/v1/auth/password-resets/$resetId/verifications', (_) => problem(422, 'INVALID_REQUEST'));
+      server.on('POST /api/v1/auth/password-resets/$resetId/verifications', (_) => sessionAnswer());
+      final session = AgentSession(server.api());
+      session.startReset();
+      expect(session.step, AgentStep.reset);
+      await session.requestReset(email);
+      expect(jsonDecode(server.requests.single.body), {'email': email, 'clientInstanceRef': session.clientRef});
+      expect(session.resetEmail, email);
+      await session.confirmReset('135790', 'court');
+      expect(session.error, contains('au moins 10 caractères'));
+      expect(server.requests, hasLength(1), reason: 'a password too short is never sent');
+      await session.confirmReset('135790', password);
+      expect(session.error, 'Code incorrect ou expiré.');
+      await session.confirmReset('246801', 'motdepasse123');
+      expect(session.error, contains('pas trop courant'));
+      expect(session.resetEmail, email, reason: 'the code stays valid');
+      await session.confirmReset('246801', password);
+      final last = jsonDecode(server.requests.last.body) as Map;
+      expect(last, {'code': '246801', 'password': password, 'clientInstanceRef': session.clientRef});
+      expect(session.step, AgentStep.secondFactor);
+      expect(session.resetEmail, isNull);
+      expect(session.admin, isNull);
+    });
+
+    test('un service d’e-mail fermé est dit clairement ; le retour abandonne le code', () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/password-resets', (_) => problem(503, 'SERVICE_UNAVAILABLE'));
+      server.on('POST /api/v1/auth/password-resets', (_) => json(202, {'resetId': resetId}));
+      final session = AgentSession(server.api());
+      session.startReset();
+      await session.requestReset(email);
+      expect(session.error, 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.');
+      await session.requestReset(email);
+      expect(session.resetEmail, email);
+      session.backToSignIn();
+      expect(session.step, AgentStep.signIn);
+      expect(session.resetEmail, isNull);
+    });
+
+    testWidgets('l’écran de connexion : adresse, mot de passe masqué avec l’œil, mot de passe oublié', (tester) async {
+      final server = Server();
+      final session = AgentSession(server.api());
+      await tester.pumpWidget(MaterialApp(home: AdminHome(session: session)));
+      expect(find.text('Connexion agent'), findsOneWidget);
+      expect(find.textContaining('SMS'), findsNothing);
+      expect(find.textContaining('numéro'), findsNothing);
+      final passwordField = find.byKey(const ValueKey('Mot de passe'));
+      expect(tester.widget<TextField>(passwordField).obscureText, isTrue);
+      await tester.tap(find.byTooltip('Afficher le mot de passe'));
+      await tester.pump();
+      expect(tester.widget<TextField>(passwordField).obscureText, isFalse);
+      expect(find.text('Se déconnecter'), findsNothing);
+      await tester.tap(find.text('Mot de passe oublié ?'));
+      await tester.pump();
+      expect(find.text('Mot de passe oublié'), findsOneWidget);
+      expect(find.text('Recevoir un code'), findsOneWidget);
+      await tester.tap(find.text('Retour à la connexion'));
+      await tester.pump();
+      expect(find.text('Connexion agent'), findsOneWidget);
     });
   });
 
@@ -175,14 +238,11 @@ void main() {
       final session = AgentSession(server.api());
       // Directly in the ready state, as after a successful login.
       await tester.runAsync(() async {
-        server.on('POST /api/v1/auth/phone-challenges', (_) => json(202,
-            {'challengeId': '00000000-0000-4000-8000-000000000001', 'submission': 'ACCEPTED', 'expiresAt': now(), 'destinationHint': '•••••••01'}));
-        server.on('POST /api/v1/auth/phone-challenges/00000000-0000-4000-8000-000000000001/verifications', (_) => json(200,
+        server.on('POST /api/v1/auth/email-sessions', (_) => json(200,
             {'sessionId': id(), 'accountId': id(), 'tokenType': 'Bearer', 'token': token, 'absoluteExpiresAt': now(), 'idleExpiresAt': now()}));
         server.on('POST /api/v1/admin/sessions', (_) => json(201, {'adminSessionToken': adminToken, 'adminSessionId': id(),
           'functions': ['ADMISSION'], 'idleExpiresAt': now(), 'absoluteExpiresAt': now(), 'serverTime': now()}));
-        await session.requestCode('600000001');
-        await session.verifySms('135790');
+        await session.signIn('paul.etoa@gmail.com', 'Ndole-et-plantain-2026');
         await session.openWithAuthenticator('123456');
       });
       server.on('GET /api/v1/admin/driver-applications/$app', (_) => json(200, detail));

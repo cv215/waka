@@ -4,22 +4,24 @@ import '../data/login_client.dart';
 import '../data/login_models.dart';
 import 'login_flow.dart';
 
-/// The ways into the signed-in account (founder, 3 December 2026): its number, its Google account, or both linked.
-/// An account opened with Google adds its number, proved by an SMS code, before any Mobile Money withdrawal.
+/// The ways into the signed-in account (e-mail address, Google) and its withdrawal number (founder, 4 December 2026).
+/// The withdrawal number is confirmed by a code sent to the account's e-mail address, never by SMS.
 class SignInMethodsFlow extends ChangeNotifier {
   SignInMethodsFlow(this.login);
   final LoginFlow login;
   SignInMethods? methods;
 
-  /// The number being added and its code request. Kept in memory only: after a restart, a new code is asked.
-  LoginAttempt? phoneAttempt;
+  /// The number being set and its code. Kept in memory only: after a restart, a new code is asked.
+  String? payoutPhone, payoutCodeId;
   LoginFailure? failure;
   String? notice;
   bool busy = false;
   bool _closed = false;
 
   GoogleSignInGateway? get _gateway => login.gateway is GoogleSignInGateway ? login.gateway as GoogleSignInGateway : null;
+  PayoutNumberGateway? get _payout => login.gateway is PayoutNumberGateway ? login.gateway as PayoutNumberGateway : null;
   bool get supported => _gateway != null;
+  bool get payoutSupported => _payout != null;
 
   Future<void> read() => _run((session, client) async {
     methods = await _gateway!.signInMethods(session, client);
@@ -31,26 +33,37 @@ class SignInMethodsFlow extends ChangeNotifier {
     methods = await _gateway!.signInMethods(session, client);
   });
 
-  Future<void> requestCode(String phone) => _run((session, client) async {
+  /// Sends a code to the account's e-mail address for this number.
+  Future<void> requestPayoutCode(String phone) => _run((session, client) async {
+    if (_payout == null) throw const LoginProblem(LoginFailure.invalid);
     final normalized = normalizeLoginPhone(phone);
-    final attempt = phoneAttempt != null && phoneAttempt!.phone == normalized ? phoneAttempt! : LoginAttempt.start(normalized);
-    phoneAttempt = attempt;
-    phoneAttempt = attempt.withChallenge(await login.gateway.request(attempt, client));
+    payoutCodeId = null;
+    payoutCodeId = await _payout!.requestPayoutNumberCode(session, client, normalized);
+    payoutPhone = normalized;
   });
 
-  Future<void> confirmCode(String code) => _run((session, client) async {
-    final attempt = phoneAttempt;
-    if (attempt?.challenge == null) throw const LoginProblem(LoginFailure.invalid);
-    await _gateway!.linkPhone(session, client, attempt!, code);
-    phoneAttempt = null;
-    notice = 'Ton numéro est ajouté : il ouvre aussi ce compte, et tes retraits Mobile Money peuvent partir vers lui.';
-    methods = await _gateway!.signInMethods(session, client);
+  /// A new code for the same number.
+  Future<void> resendPayoutCode() => _run((session, client) async {
+    final phone = payoutPhone;
+    if (_payout == null || phone == null) throw const LoginProblem(LoginFailure.invalid);
+    payoutCodeId = await _payout!.requestPayoutNumberCode(session, client, phone);
   });
 
-  /// Another number, or a new code: the previous request is forgotten.
-  void restartCode() {
+  Future<void> confirmPayoutCode(String code) => _run((session, client) async {
+    final id = payoutCodeId;
+    if (_payout == null || id == null || !isEmailCode(code)) throw const LoginProblem(LoginFailure.invalid);
+    await _payout!.confirmPayoutNumber(session, client, id, code);
+    payoutCodeId = null;
+    payoutPhone = null;
+    notice = 'Tes retraits iront à ce numéro.';
+    if (supported) methods = await _gateway!.signInMethods(session, client);
+  });
+
+  /// Another number: the code waiting is forgotten.
+  void restartPayout() {
     if (busy) return;
-    phoneAttempt = null;
+    payoutCodeId = null;
+    payoutPhone = null;
     failure = null;
     _changed();
   }

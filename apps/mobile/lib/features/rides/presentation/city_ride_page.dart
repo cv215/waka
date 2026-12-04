@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -121,6 +122,35 @@ Widget googleRideMap(BuildContext context, RidePoint? origin, RidePoint? destina
     _GoogleRideMap(origin: origin, destination: destination, driver: driver, paths: paths ?? const [], clients: clients ?? const [],
         follow: follow, heading: heading, onTap: onTap);
 
+/// Map styling (free, done on the phone; no Map ID): greys, white roads, shop icons hidden, street names kept.
+const _lightMapStyle = '['
+    '{"elementType":"geometry","stylers":[{"color":"#f2f2f2"}]},'
+    '{"elementType":"labels.text.fill","stylers":[{"color":"#5e5e5e"}]},'
+    '{"elementType":"labels.text.stroke","stylers":[{"color":"#ffffff"}]},'
+    '{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":20}]},'
+    '{"featureType":"poi.business","stylers":[{"visibility":"off"}]},'
+    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#e3ebe3"}]},'
+    '{"featureType":"road","elementType":"geometry","stylers":[{"color":"#ffffff"}]},'
+    '{"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#ffffff"}]},'
+    '{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#dedede"}]},'
+    '{"featureType":"road","elementType":"labels.icon","stylers":[{"saturation":-100}]},'
+    '{"featureType":"transit","elementType":"geometry","stylers":[{"color":"#e5e5e5"}]},'
+    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#c9d3dc"}]}'
+    ']';
+const _darkMapStyle = '['
+    '{"elementType":"geometry","stylers":[{"color":"#1c1c1c"}]},'
+    '{"elementType":"labels.text.fill","stylers":[{"color":"#a0a0a0"}]},'
+    '{"elementType":"labels.text.stroke","stylers":[{"color":"#000000"}]},'
+    '{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":-30}]},'
+    '{"featureType":"poi.business","stylers":[{"visibility":"off"}]},'
+    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1f2a22"}]},'
+    '{"featureType":"road","elementType":"geometry","stylers":[{"color":"#333333"}]},'
+    '{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#454545"}]},'
+    '{"featureType":"road","elementType":"labels.icon","stylers":[{"saturation":-100}]},'
+    '{"featureType":"transit","elementType":"geometry","stylers":[{"color":"#2a2a2a"}]},'
+    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1a24"}]}'
+    ']';
+
 /// The car seen from above: a dark arrow on a white disc, drawn once and turned by the marker.
 Future<BitmapDescriptor> _carArrow() async {
   const size = 96.0;
@@ -209,6 +239,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
 
   @override
   Widget build(BuildContext context) => GoogleMap(
+    // A quiet grey map (founder, 4 December 2026: the look of Uber): the routes and pins are the only colours on it.
+    style: Theme.of(context).brightness == Brightness.dark ? _darkMapStyle : _lightMapStyle,
     initialCameraPosition: CameraPosition(target: _at(yaoundeCentre), zoom: 13),
     onMapCreated: (controller) => _controller = controller,
     // In navigation the panel covers the bottom of the screen: the car is centred in the part left visible.
@@ -569,7 +601,7 @@ class _CityRidePageState extends State<CityRidePage> {
           prefixIcon: const Icon(Icons.search),
           filled: true,
           fillColor: theme.colorScheme.surfaceContainerHigh,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none),
           suffixIcon: editingOrigin
               ? IconButton(tooltip: 'Ma position', icon: const Icon(Icons.my_location), onPressed: _busy ? null : _here)
               : null,
@@ -648,12 +680,12 @@ class _CityRidePageState extends State<CityRidePage> {
       selected: on,
       button: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(OuimoonRadius.medium),
         onTap: () => setState(() => _mode = mode),
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(OuimoonRadius.medium),
             border: Border.all(color: on ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: on ? 2 : 1),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -714,7 +746,7 @@ class _CityRidePageState extends State<CityRidePage> {
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.small)),
           child: Column(children: [
             Text('Ton code à donner au chauffeur', style: theme.textTheme.bodySmall),
             SelectableText(ride.boardingCode!, style: theme.textTheme.headlineMedium?.copyWith(letterSpacing: 6, fontWeight: FontWeight.w700)),

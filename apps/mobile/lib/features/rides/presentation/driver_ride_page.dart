@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -437,7 +438,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           prefixIcon: Icon(icon),
           filled: true,
           fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none),
           suffixIcon: chosen == null
               ? null
               : spot == _Spot.there
@@ -473,7 +474,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(16),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(OuimoonRadius.medium),
           border: Border.all(color: ride.active ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: ride.active ? 2 : 1)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (count > 1) Text('Course ${index + 1} sur $count', style: theme.textTheme.bodySmall),
@@ -533,7 +534,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     Widget side(Alignment at, Color color, IconData icon, String label) => Container(
       alignment: at,
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, color: Colors.white),
         const SizedBox(width: 6),
@@ -542,7 +543,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     );
     return Padding(padding: const EdgeInsets.only(bottom: 8), child: Dismissible(
       key: ValueKey(key),
-      background: side(Alignment.centerLeft, const Color(0xFF2E7D32), Icons.check, right),
+      background: side(Alignment.centerLeft, successColor(scheme), Icons.check, right),
       secondaryBackground: side(Alignment.centerRight, scheme.error, Icons.close, left),
       confirmDismiss: (direction) => direction == DismissDirection.startToEnd ? onRight() : onLeft(),
       child: child,
@@ -554,7 +555,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final km = here == null ? null : _kilometres(here, n.pickup);
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: theme.colorScheme.surface, borderRadius: BorderRadius.circular(16),
+      decoration: BoxDecoration(color: theme.colorScheme.surface, borderRadius: BorderRadius.circular(OuimoonRadius.medium),
           border: Border.all(color: const Color(0x66E53935))),
       child: Row(children: [
         const Icon(Icons.alt_route, color: Color(0xAAE53935)),

@@ -6,7 +6,7 @@ import 'package:waka_admin/src/agent_session.dart';
 
 import 'admin_test.dart' show Server, json, now, problem, id, token;
 
-/// Google sign-in for agents (founder, 3 December 2026): it replaces the SMS code only; the authenticator code remains.
+/// Google sign-in for agents (founder, 3 December 2026): it replaces the e-mail address and password only; the authenticator code remains.
 void main() {
   final idToken = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMDgyMzQ1Njc4OTAxMjM0NTY3ODkifQ.c2lnbmF0dXJl';
 
@@ -33,11 +33,11 @@ void main() {
     final session = AgentSession(server.api());
     await session.signInWithGoogle(idToken);
     expect(session.error, contains('Google n’a pas confirmé'));
-    expect(session.step, AgentStep.phone);
+    expect(session.step, AgentStep.signIn);
     await session.signInWithGoogle(idToken);
     expect(session.error, contains('indisponible'));
     await session.signInWithGoogle('pas un jeton');
-    expect(session.step, AgentStep.phone);
+    expect(session.step, AgentStep.signIn);
     expect(server.requests.whereType<http.Request>().length, 2);
   });
 }

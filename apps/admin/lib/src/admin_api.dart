@@ -28,15 +28,25 @@ class AdminApi {
   final http.Client _client;
   static const _timeout = Duration(seconds: 10);
 
-  Future<Challenge> requestCode(String phone, String clientRef, String key) async => Challenge.parse(await _json(
-      'POST', '/api/v1/auth/phone-challenges', 202,
-      key: key, body: {'phoneNumber': phone, 'purpose': 'login', 'clientInstanceRef': clientRef}));
+  /// E-mail address and password (K41, founder, 4 December 2026): the client session; the second factor still follows.
+  /// No idempotency key: the password is sent once and never kept.
+  Future<ClientSession> emailSession(String email, String password, String clientRef) async => ClientSession.parse(
+      await _json('POST', '/api/v1/auth/email-sessions', 200,
+          body: {'email': email, 'password': password, 'clientInstanceRef': clientRef}));
 
-  Future<ClientSession> verifyCode(String challengeId, String phone, String code, String clientRef, String key) async =>
-      ClientSession.parse(await _json('POST', '/api/v1/auth/phone-challenges/$challengeId/verifications', 200,
-          key: key, body: {'phoneNumber': phone, 'code': code, 'clientInstanceRef': clientRef}));
+  /// « Mot de passe oublié » : a 6-digit code to the address; the same answer for an unknown address.
+  Future<String> passwordReset(String email, String clientRef) async {
+    final value = exact(await _json('POST', '/api/v1/auth/password-resets', 202,
+        body: {'email': email, 'clientInstanceRef': clientRef}), {'resetId'});
+    return uuid(value['resetId']);
+  }
 
-  /// Google sign-in (founder, 3 December 2026): the same client session as an SMS code; the second factor still follows.
+  /// The code and the new password together open the client session; every other session of the account ends.
+  Future<ClientSession> confirmPasswordReset(String resetId, String code, String password, String clientRef) async =>
+      ClientSession.parse(await _json('POST', '/api/v1/auth/password-resets/${uuid(resetId)}/verifications', 200,
+          body: {'code': code, 'password': password, 'clientInstanceRef': clientRef}));
+
+  /// Google sign-in (founder, 3 December 2026): the same client session as an e-mail sign-in; the second factor still follows.
   Future<ClientSession> googleSession(String idToken, String clientRef) async => ClientSession.parse(
       await _json('POST', '/api/v1/auth/google-sessions', 200, body: {'idToken': idToken, 'clientInstanceRef': clientRef}));
 

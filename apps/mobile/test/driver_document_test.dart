@@ -119,10 +119,6 @@ class Gateway implements LoginGateway, DriverApplicationGateway, DriverDocumentG
     }, s);
   }
   @override
-  Future<LoginChallenge> request(LoginAttempt attempt, String client) async => throw const LoginProblem(LoginFailure.invalid);
-  @override
-  Future<LoginSession> verify(LoginAttempt attempt, String client, String code) async => session;
-  @override
   Future<void> revoke(LoginSession s, String client, String key) async {}
   @override
   void dispose() {}

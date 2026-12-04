@@ -99,7 +99,7 @@ class _MyDataPageState extends State<MyDataPage> {
             controller: _details,
             maxLength: 500,
             maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Précision (facultatif)', border: OutlineInputBorder()),
+            decoration: const InputDecoration(labelText: 'Précision (facultatif)'),
           ),
           const SizedBox(height: 8),
           FilledButton.tonal(onPressed: _flow.busy ? null : () => _ask('access'), child: const Text('Demander mes données')),

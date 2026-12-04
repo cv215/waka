@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
 
@@ -240,7 +241,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final theme = Theme.of(context);
     InputDecoration field(String hint, IconData icon) => InputDecoration(hintText: hint, prefixIcon: Icon(icon), filled: true,
         fillColor: theme.colorScheme.surfaceContainerHigh,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none));
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       TextField(controller: _fromText, onChanged: (_) => setState(() {}), decoration: field('Départ', Icons.trip_origin)),
       const SizedBox(height: 8),
@@ -258,7 +259,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
             ? 'Aucun voyage à venir pour l’instant.' : 'Aucun voyage pour cette recherche.'))),
       for (final (v, (a, b)) in shown)
         Card(child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(OuimoonRadius.medium),
           onTap: _busy ? null : () => _openReservation(v, from: a, to: b),
           child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(_route(v), style: theme.textTheme.bodySmall),
@@ -649,7 +650,7 @@ class _PassengersPageState extends State<PassengersPage> {
         const Text('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.'),
         const SizedBox(height: 8),
         TextField(controller: _code, keyboardType: TextInputType.number, maxLength: 6,
-            decoration: const InputDecoration(labelText: 'Code du passager', border: OutlineInputBorder())),
+            decoration: const InputDecoration(labelText: 'Code du passager')),
         FilledButton(onPressed: _busy ? null : _board, child: const Text('Embarquer')),
         BusyNotice(busy: _busy),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),

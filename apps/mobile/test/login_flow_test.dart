@@ -9,7 +9,6 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/presentation/sign_in_page.dart';
 
-String get technicalPhone => '6${'0' * 8}';
 LoginSession grant() => LoginSession(
   randomLoginId(),
   randomLoginId(),
@@ -43,22 +42,25 @@ class MemoryStore implements LoginStore {
   }
 }
 
-class Gateway implements LoginGateway {
-  final requestKeys = <String>[],
-      verifyKeys = <String>[],
-      logoutKeys = <String>[];
-  LoginFailure? requestFailure, verifyFailure, logoutFailure, accountFailure;
+/// The K41 e-mail routes as a fake server. It keeps every address and password it receives, so a test can prove what
+/// was sent and that nothing of it reached the protected storage.
+class Gateway implements LoginGateway, EmailSignInGateway {
+  /// Every e-mail call, in order: `signup:<email>`, `code:<code>`, `signin:<email>`, `reset:<email>`, `newpassword:<code>`.
+  final requests = <String>[], passwords = <String>[], logoutKeys = <String>[];
+  final issuedIds = <String>[];
+  LoginFailure? signUpFailure, codeFailure, signInFailure, resetFailure, logoutFailure, accountFailure;
   int accountReads = 0;
   DateTime? accountServerTime;
   Completer<LoginAccount>? delayedAccount;
-  Completer<LoginChallenge>? delayedRequest;
-  LoginChallenge challenge = LoginChallenge(
-    randomLoginId(),
-    'ACCEPTED',
-    DateTime.now().toUtc().add(const Duration(minutes: 5)),
-    '•••••••00',
-  );
+  Completer<String>? delayedSignUp;
   final session = grant();
+
+  String _issue() {
+    final id = randomLoginId();
+    issuedIds.add(id);
+    return id;
+  }
+
   @override
   Future<LoginAccount> me(LoginSession session, String client) async {
     accountReads++;
@@ -71,20 +73,42 @@ class Gateway implements LoginGateway {
   }
 
   @override
-  Future<LoginChallenge> request(LoginAttempt attempt, String client) async {
-    requestKeys.add(attempt.requestKey);
-    if (requestFailure != null) throw LoginProblem(requestFailure!);
-    return delayedRequest?.future ?? challenge;
+  Future<String> emailSignUp(String email, String password, String client) async {
+    requests.add('signup:$email');
+    passwords.add(password);
+    if (signUpFailure != null) throw LoginProblem(signUpFailure!);
+    return delayedSignUp?.future ?? _issue();
   }
 
   @override
-  Future<LoginSession> verify(
-    LoginAttempt attempt,
-    String client,
-    String code,
-  ) async {
-    verifyKeys.add(attempt.verificationKey(code));
-    if (verifyFailure != null) throw LoginProblem(verifyFailure!);
+  Future<LoginSession> confirmEmailSignUp(String signupId, String code, String client) async {
+    requests.add('code:$code');
+    expect(signupId, issuedIds.last, reason: 'the latest code sent is the one confirmed');
+    if (codeFailure != null) throw LoginProblem(codeFailure!);
+    return session;
+  }
+
+  @override
+  Future<LoginSession> emailSession(String email, String password, String client) async {
+    requests.add('signin:$email');
+    passwords.add(password);
+    if (signInFailure != null) throw LoginProblem(signInFailure!);
+    return session;
+  }
+
+  @override
+  Future<String> passwordReset(String email, String client) async {
+    requests.add('reset:$email');
+    if (resetFailure != null) throw LoginProblem(resetFailure!);
+    return _issue();
+  }
+
+  @override
+  Future<LoginSession> confirmPasswordReset(String resetId, String code, String password, String client) async {
+    requests.add('newpassword:$code');
+    passwords.add(password);
+    expect(resetId, issuedIds.last);
+    if (codeFailure != null) throw LoginProblem(codeFailure!);
     return session;
   }
 
@@ -98,63 +122,140 @@ class Gateway implements LoginGateway {
   void dispose() {}
 }
 
-void main() {
-  test(
-    'Une requête perdue conserve son identifiant après redémarrage',
-    () async {
-      final store = MemoryStore(),
-          gateway = Gateway()..requestFailure = LoginFailure.uncertain;
-      final flow = LoginFlow(gateway, store);
-      await flow.initialize();
-      await flow.request(technicalPhone);
-      expect(flow.session, isNull);
-      expect(flow.failure, LoginFailure.uncertain);
-      flow.dispose();
-      gateway.requestFailure = null;
-      final restored = LoginFlow(gateway, store);
-      await restored.initialize();
-      await restored.request(technicalPhone);
-      expect(gateway.requestKeys.toSet().length, 1);
-      expect(restored.attempt!.challenge, isNotNull);
-      expect(gateway.verifyKeys, isEmpty);
-      restored.dispose();
-    },
-  );
+const paulEmail = 'paul.etoa@gmail.com', paulPassword = 'Ndole-et-plantain-2026';
 
-  test('Code non stocké, même vérification après fermeture et nouvelle clé si code changé', () async {
-    final store = MemoryStore(),
-        gateway = Gateway()..verifyFailure = LoginFailure.uncertain;
+/// A signed-in flow, opened by e-mail address and password.
+Future<LoginFlow> signedIn(Gateway gateway, MemoryStore store) async {
+  final flow = LoginFlow(gateway, store);
+  await flow.initialize();
+  await flow.signInWithEmail(paulEmail, paulPassword);
+  return flow;
+}
+
+void main() {
+  test('Inscription : le code part à l’adresse, le mot de passe reste en mémoire, le compte s’ouvre au bon code', () async {
+    final store = MemoryStore(), gateway = Gateway();
     final flow = LoginFlow(gateway, store);
     await flow.initialize();
-    await flow.request(technicalPhone);
-    await flow.verify('135790');
-    expect(
-      (jsonDecode(store.raw!) as Map)['attempt'].keys,
-      unorderedEquals(['phone', 'requestKey', 'seed', 'challenge']),
-    );
-    expect(store.raw!.contains('135790'), isFalse);
-    expect(flow.confirmedNow, isFalse);
+    await flow.startSignUp('  $paulEmail ', paulPassword);
+    expect(gateway.requests, ['signup:$paulEmail']);
+    expect(flow.signUpEmail, paulEmail);
+    expect(flow.session, isNull);
+    expect(store.raw!.contains(paulPassword), isFalse, reason: 'the password is never stored');
+    expect(store.raw!.contains(paulEmail), isFalse, reason: 'nothing of the sign-up is stored');
+    final firstCode = flow.signUpCodeId;
+
+    await flow.resendSignUpCode();
+    expect(gateway.requests.last, 'signup:$paulEmail');
+    expect(gateway.passwords, [paulPassword, paulPassword], reason: 'the same password is sent again from memory');
+    expect(flow.signUpCodeId, isNot(firstCode));
+
+    gateway.codeFailure = LoginFailure.denied;
+    await flow.confirmSignUp('135790');
+    expect(flow.failure, LoginFailure.denied);
+    expect(flow.session, isNull);
+    expect(flow.signUpEmail, paulEmail, reason: 'a wrong code keeps the sign-up: the person types it again');
+
+    gateway.codeFailure = null;
+    await flow.confirmSignUp('246801');
+    expect(flow.confirmedNow, isTrue);
+    expect(flow.session!.id, gateway.session.id);
+    expect(flow.signUpEmail, isNull);
+    expect(store.raw, contains(gateway.session.id));
+    expect(store.raw!.contains(paulPassword), isFalse);
+    await flow.resendSignUpCode();
+    expect(flow.failure, LoginFailure.invalid, reason: 'the password was forgotten with the sign-up');
     flow.dispose();
-    final restored = LoginFlow(gateway, store);
-    await restored.initialize();
-    await restored.verify('135790');
-    expect(gateway.verifyKeys[0], gateway.verifyKeys[1]);
-    await restored.verify('246801');
-    expect(gateway.verifyKeys.last, isNot(gateway.verifyKeys.first));
-    gateway.verifyFailure = null;
-    await restored.verify('135790');
-    expect(restored.confirmedNow, isTrue);
-    expect(restored.session!.id, gateway.session.id);
-    expect(gateway.requestKeys.length, 1);
-    restored.dispose();
+  });
+
+  test('Un mot de passe trop faible ou une adresse mal formée ne partent jamais', () async {
+    final gateway = Gateway();
+    final flow = LoginFlow(gateway, MemoryStore());
+    await flow.initialize();
+    for (final (email, password) in [
+      (paulEmail, 'court'),
+      (paulEmail, 'aaaaabbbbbaaaaabbbbb'),
+      (paulEmail, paulEmail),
+      ('paul.etoa', paulPassword),
+      ('paul etoa@gmail.com', paulPassword),
+      (paulEmail, 'x' * 129),
+    ]) {
+      await flow.startSignUp(email, password);
+      expect(flow.failure, LoginFailure.invalid, reason: '$email / ${password.length}');
+    }
+    await flow.confirmSignUp('12345');
+    expect(flow.failure, LoginFailure.invalid);
+    expect(gateway.requests, isEmpty);
+    expect(isAcceptablePassword('abcdabcdab'), isTrue);
+    expect(isAcceptablePassword('PAUL.ETOA@gmail.com', email: paulEmail), isFalse);
+    flow.dispose();
+  });
+
+  test('Un mot de passe refusé, une adresse prise ou un e-mail fermé restent des refus distincts', () async {
+    final gateway = Gateway();
+    final flow = LoginFlow(gateway, MemoryStore());
+    await flow.initialize();
+    for (final failure in [LoginFailure.passwordRefused, LoginFailure.emailUnavailable, LoginFailure.limited]) {
+      gateway.signUpFailure = failure;
+      await flow.startSignUp(paulEmail, paulPassword);
+      expect(flow.failure, failure);
+      expect(flow.signUpEmail, isNull);
+    }
+    gateway.signUpFailure = null;
+    await flow.startSignUp(paulEmail, paulPassword);
+    gateway.codeFailure = LoginFailure.conflict;
+    await flow.confirmSignUp('135790');
+    expect(flow.failure, LoginFailure.conflict);
+    flow.cancelSignUp();
+    expect(flow.signUpEmail, isNull);
+    expect(flow.failure, isNull);
+    flow.dispose();
+  });
+
+  test('Connexion : un refus ne dit pas si l’adresse ou le mot de passe est faux, puis la session s’enregistre', () async {
+    final store = MemoryStore(), gateway = Gateway()..signInFailure = LoginFailure.denied;
+    final flow = LoginFlow(gateway, store);
+    await flow.initialize();
+    await flow.signInWithEmail(paulEmail, 'mauvais-mot-de-passe');
+    expect(flow.failure, LoginFailure.denied);
+    expect(flow.session, isNull);
+    await flow.signInWithEmail(paulEmail, '');
+    expect(flow.failure, LoginFailure.invalid);
+    expect(gateway.requests, ['signin:$paulEmail']);
+    gateway.signInFailure = null;
+    await flow.signInWithEmail(paulEmail, paulPassword);
+    expect(flow.confirmedNow, isTrue);
+    expect(store.raw!.contains(paulPassword), isFalse);
+    await flow.signInWithEmail(paulEmail, paulPassword);
+    expect(flow.failure, LoginFailure.invalid, reason: 'no second sign-in over an open session');
+    flow.dispose();
+  });
+
+  test('Mot de passe oublié : code puis nouveau mot de passe ; un mot de passe refusé garde le code', () async {
+    final gateway = Gateway(), store = MemoryStore();
+    final flow = LoginFlow(gateway, store);
+    await flow.initialize();
+    await flow.requestPasswordReset(paulEmail);
+    expect(flow.resetEmail, paulEmail);
+    await flow.confirmPasswordReset('135790', 'court');
+    expect(flow.failure, LoginFailure.invalid, reason: 'checked on the phone before sending');
+    gateway.codeFailure = LoginFailure.passwordRefused;
+    await flow.confirmPasswordReset('135790', 'motdepasse123');
+    expect(flow.failure, LoginFailure.passwordRefused);
+    expect(flow.resetEmail, paulEmail, reason: 'the code stays valid: another password can be typed');
+    await flow.resendResetCode();
+    expect(gateway.requests.where((r) => r.startsWith('reset:')), hasLength(2));
+    gateway.codeFailure = null;
+    await flow.confirmPasswordReset('135790', paulPassword);
+    expect(flow.confirmedNow, isTrue);
+    expect(flow.resetEmail, isNull);
+    expect(store.raw!.contains(paulPassword), isFalse);
+    flow.dispose();
   });
 
   test('Déconnexion incertaine conservée, aucune reconnexion locale après redémarrage', () async {
     final store = MemoryStore(), gateway = Gateway();
-    final flow = LoginFlow(gateway, store);
-    await flow.initialize();
-    await flow.request(technicalPhone);
-    await flow.verify('135790');
+    final flow = await signedIn(gateway, store);
     gateway.logoutFailure = LoginFailure.uncertain;
     await flow.revoke();
     expect(flow.logoutPending, isTrue);
@@ -164,8 +265,8 @@ void main() {
     await restored.initialize();
     expect(restored.logoutPending, isTrue);
     expect(restored.confirmedNow, isFalse);
-    await restored.request(technicalPhone);
-    expect(gateway.requestKeys.length, 1);
+    await restored.signInWithEmail(paulEmail, paulPassword);
+    expect(gateway.requests.length, 1);
     gateway.logoutFailure = null;
     await restored.revoke();
     expect(gateway.logoutKeys.toSet().length, 1);
@@ -175,17 +276,17 @@ void main() {
     restored.dispose();
   });
 
-  test('Un stockage indisponible bloque l’envoi et un échec après ouverture reste explicite', () async {
+  test('Un stockage indisponible bloque tout envoi et un échec après ouverture reste explicite', () async {
     final store = MemoryStore()..failWrites = true, gateway = Gateway();
     final flow = LoginFlow(gateway, store);
     await flow.initialize();
-    await flow.request(technicalPhone);
-    expect(gateway.requestKeys, isEmpty);
+    await flow.startSignUp(paulEmail, paulPassword);
+    expect(gateway.requests, isEmpty);
     store.failWrites = false;
     await flow.initialize();
-    await flow.request(technicalPhone);
+    await flow.startSignUp(paulEmail, paulPassword);
     store.failSessionWrite = true;
-    await flow.verify('135790');
+    await flow.confirmSignUp('135790');
     expect(flow.sessionSaved, isFalse);
     expect(flow.confirmedNow, isFalse);
     expect(flow.failure, LoginFailure.storage);
@@ -194,6 +295,34 @@ void main() {
     expect(flow.sessionSaved, isTrue);
     expect(flow.confirmedNow, isFalse);
     flow.dispose();
+  });
+
+  test('Double appui bloqué : une seule inscription envoyée', () async {
+    final gateway = Gateway()..delayedSignUp = Completer<String>();
+    final flow = LoginFlow(gateway, MemoryStore());
+    await flow.initialize();
+    final pending = flow.startSignUp(paulEmail, paulPassword);
+    await Future<void>.delayed(Duration.zero);
+    await flow.startSignUp(paulEmail, paulPassword);
+    expect(gateway.requests.length, 1);
+    final id = randomLoginId();
+    gateway.issuedIds.add(id);
+    gateway.delayedSignUp!.complete(id);
+    await pending;
+    expect(flow.signUpCodeId, id);
+    flow.dispose();
+  });
+
+  test('Un ancien enregistrement avec un numéro en attente de SMS se relit sans ce numéro', () async {
+    final client = randomLoginId();
+    final restored = LoginSnapshot.parse(jsonEncode({
+      'version': 3, 'client': client, 'session': null, 'logoutKey': null, 'profileCommand': null,
+      'applicationCommand': null,
+      'attempt': {'phone': '+237600000000', 'requestKey': randomLoginId(), 'seed': 'x', 'challenge': null},
+    }));
+    expect(restored.client, client);
+    expect(restored.session, isNull);
+    expect(jsonEncode(restored.toJson()).contains('+237'), isFalse);
   });
 
   test(
@@ -216,50 +345,23 @@ void main() {
       expect(flow.confirmedNow, isTrue);
       expect(flow.account, isNotNull);
       expect(gateway.accountReads, 1);
-      expect(gateway.requestKeys, isEmpty);
+      expect(gateway.requests, isEmpty);
       flow.dispose();
     },
   );
-
-  test('Double clic bloqué et expiration locale sans nouvel appel', () async {
-    final store = MemoryStore(),
-        gateway = Gateway()..delayedRequest = Completer<LoginChallenge>();
-    final flow = LoginFlow(gateway, store);
-    await flow.initialize();
-    final pending = flow.request(technicalPhone);
-    await Future<void>.delayed(Duration.zero);
-    await flow.request(technicalPhone);
-    expect(gateway.requestKeys.length, 1);
-    gateway.delayedRequest!.complete(
-      LoginChallenge(
-        randomLoginId(),
-        'ACCEPTED',
-        DateTime.now().toUtc().subtract(const Duration(seconds: 1)),
-        '•••••••00',
-      ),
-    );
-    await pending;
-    await flow.verify('135790');
-    expect(gateway.verifyKeys, isEmpty);
-    expect(flow.failure, LoginFailure.denied);
-    flow.dispose();
-  });
 
   test(
     'A02 ne fournit aucun droit et la vérification du compte reste explicite',
     () async {
       final gateway = Gateway(), store = MemoryStore();
-      final flow = LoginFlow(gateway, store);
-      await flow.initialize();
-      await flow.request(technicalPhone);
-      await flow.verify('135790');
+      final flow = await signedIn(gateway, store);
       expect(flow.confirmedNow, isTrue);
       expect(flow.account, isNull);
       expect(gateway.accountReads, 0);
       await flow.checkAccount();
       expect(flow.account?.accountId, gateway.session.accountId);
       expect(gateway.accountReads, 1);
-      expect(gateway.requestKeys.length, 1);
+      expect(gateway.requests.length, 1);
       final saved = jsonDecode(store.raw!) as Map;
       expect(
         saved.keys,
@@ -329,7 +431,7 @@ void main() {
   );
 
   test(
-    'Une session révoquée ou expirée est effacée sans nouvelle demande SMS',
+    'Une session révoquée ou expirée est effacée sans nouvelle demande de connexion',
     () async {
       for (final expired in [false, true]) {
         final source = grant();
@@ -353,7 +455,7 @@ void main() {
         expect((await store.read())!.session, isNull);
         expect(store.raw!.contains(source.token), isFalse);
         expect(gateway.accountReads, 1);
-        expect(gateway.requestKeys, isEmpty);
+        expect(gateway.requests, isEmpty);
         expect(flow.notice, contains('n’est plus acceptée'));
         flow.dispose();
       }
@@ -383,7 +485,7 @@ void main() {
       gateway.accountFailure = null;
       await flow.checkAccount();
       expect(flow.account, isNotNull);
-      expect(gateway.requestKeys, isEmpty);
+      expect(gateway.requests, isEmpty);
       flow.dispose();
     }
   });
@@ -500,13 +602,10 @@ void main() {
         expect(() => LoginSession.parse(value), throwsA(isA<LoginProblem>()));
       }
       expect(session.toString().contains(session.token), isFalse);
-      expect(
-        () => LoginChallenge.parse({
-          ...Gateway().challenge.toJson(),
-          'destinationHint': '•••••••00\n',
-        }),
-        throwsA(isA<LoginProblem>()),
-      );
+      expect(parseStartedId({'signupId': session.id}, 'signupId'), session.id);
+      for (final value in [null, {}, {'signupId': 'pas-un-identifiant'}, {'signupId': session.id, 'email': paulEmail}]) {
+        expect(() => parseStartedId(value, 'signupId'), throwsA(isA<LoginProblem>()));
+      }
       expect(
         () => LoginSnapshot.parse(
           jsonEncode({
@@ -522,34 +621,24 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Le formulaire réel suit les réponses, sans afficher code ou jeton',
-    (tester) async {
-      final gateway = Gateway();
-      final visible = LoginFlow(gateway, MemoryStore());
-      await tester.pumpWidget(MaterialApp(home: SignInPage(flow: visible)));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Recevoir un code'));
-      await tester.pumpAndSettle();
-      expect(find.text('Saisis un numéro mobile.'), findsOneWidget);
-      expect(gateway.requestKeys, isEmpty);
-      await tester.enterText(find.byType(TextFormField), technicalPhone);
-      await tester.tap(find.text('Recevoir un code'));
-      await tester.pumpAndSettle();
-      expect(find.text('Saisis le code'), findsOneWidget);
-      expect(find.text('Connexion confirmée'), findsNothing);
-      await tester.enterText(find.byType(TextFormField), '135790');
-      await tester.tap(find.text('Vérifier le code'));
-      await tester.pumpAndSettle();
-      expect(find.text('Connexion confirmée'), findsOneWidget);
-      expect(find.text(gateway.session.token), findsNothing);
-      await tester.tap(find.text('Se déconnecter'));
-      await tester.pumpAndSettle();
-      expect(find.text('Déconnexion confirmée.'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-      visible.dispose();
-    },
-  );
+  testWidgets('La page du compte suit la session, sans afficher le jeton', (tester) async {
+    final gateway = Gateway();
+    final visible = LoginFlow(gateway, MemoryStore());
+    await tester.pumpWidget(MaterialApp(home: SignInPage(flow: visible)));
+    await tester.pumpAndSettle();
+    expect(find.text('Connecte-toi à Ouimoon'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing, reason: 'no SMS form any more');
+    await visible.signInWithEmail(paulEmail, paulPassword);
+    await tester.pumpAndSettle();
+    expect(find.text('Connexion confirmée'), findsOneWidget);
+    expect(find.text(gateway.session.token), findsNothing);
+    expect(find.textContaining(paulPassword), findsNothing);
+    await tester.tap(find.text('Se déconnecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Déconnexion confirmée.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    visible.dispose();
+  });
 
   testWidgets(
     'La reprise réseau affiche seulement un compte confirmé et masque les identifiants',
@@ -572,7 +661,7 @@ void main() {
       expect(find.text(gateway.session.accountId), findsNothing);
       expect(find.text(gateway.session.id), findsNothing);
       expect(find.text(gateway.session.token), findsNothing);
-      expect(gateway.requestKeys, isEmpty);
+      expect(gateway.requests, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       flow.dispose();
     },
@@ -600,28 +689,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Connecte-toi à Ouimoon'), findsOneWidget);
       expect(gateway.accountReads, 1);
-      expect(gateway.requestKeys, isEmpty);
-      await tester.pumpWidget(const SizedBox.shrink());
-      flow.dispose();
-    },
-  );
-
-  testWidgets(
-    'Une panne affiche une reprise et ne prétend pas envoyer un code',
-    (tester) async {
-      final gateway = Gateway()..requestFailure = LoginFailure.unavailable;
-      final flow = LoginFlow(gateway, MemoryStore());
-      await tester.pumpWidget(MaterialApp(home: SignInPage(flow: flow)));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), technicalPhone);
-      await tester.tap(find.text('Recevoir un code'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Connexion momentanément indisponible. Réessaie plus tard.'),
-        findsOneWidget,
-      );
-      expect(find.text('Réessayer la demande'), findsOneWidget);
-      expect(find.text('Saisis le code'), findsNothing);
+      expect(gateway.requests, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       flow.dispose();
     },

@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'agent_session.dart';
 import 'assistance_pages.dart';
@@ -23,7 +23,7 @@ class AdminHome extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Administration Ouimoon'),
         actions: [
-          if (session.step != AgentStep.phone)
+          if (session.client != null)
             TextButton.icon(onPressed: session.logout, icon: const Icon(Icons.logout), label: const Text('Se déconnecter')),
         ],
       ),
@@ -71,35 +71,42 @@ class LoginPanel extends StatefulWidget {
 }
 
 class _LoginPanelState extends State<LoginPanel> {
-  final _input = TextEditingController();
+  final _input = TextEditingController(), _email = TextEditingController(), _password = TextEditingController();
+  bool _showPassword = false;
   AgentSession get s => widget.session;
 
   @override
   void dispose() {
     _input.dispose();
+    _email.dispose();
+    _password.dispose();
     super.dispose();
+  }
+
+  /// The client session is open: the typed password and code leave the page.
+  void _forgetSecrets() {
+    if (s.client != null) {
+      _password.clear();
+      _input.clear();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (s.step == AgentStep.signIn || s.step == AgentStep.reset) return _credentials(context);
     final (title, help, label, action) = switch (s.step) {
-      AgentStep.phone => ('Connexion agent', 'Saisis le numéro de ton compte Ouimoon. Un code te sera envoyé par SMS.',
-          'Numéro de téléphone', 'Recevoir le code'),
-      AgentStep.smsCode => ('Code reçu par SMS', 'Code envoyé au ${s.destinationHint ?? 'numéro indiqué'}.', 'Code SMS à 6 chiffres', 'Valider'),
       AgentStep.secondFactor => ('Second facteur', 'Saisis le code à 6 chiffres affiché par ton application d’authentification.',
           'Code de l’application', 'Ouvrir l’administration'),
       AgentStep.enrollment => ('Première configuration', 'Ajoute ce compte dans ton application d’authentification, puis saisis le premier code affiché.',
           'Premier code de l’application', 'Confirmer'),
-      AgentStep.ready => ('', '', '', ''),
+      _ => ('', '', '', ''),
     };
     Future<void> submit() async {
       final value = _input.text.trim();
       switch (s.step) {
-        case AgentStep.phone: await s.requestCode(value);
-        case AgentStep.smsCode: await s.verifySms(value);
         case AgentStep.secondFactor: await s.openWithAuthenticator(value);
         case AgentStep.enrollment: await s.confirmEnrollment(value);
-        case AgentStep.ready: break;
+        case AgentStep.signIn || AgentStep.reset || AgentStep.ready: break;
       }
       _input.clear();
     }
@@ -119,15 +126,11 @@ class _LoginPanelState extends State<LoginPanel> {
         controller: _input,
         decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
         keyboardType: TextInputType.number,
-        obscureText: s.step != AgentStep.phone,
+        obscureText: true,
         onSubmitted: (_) => submit(),
       ),
       const SizedBox(height: 12),
-      FilledButton(onPressed: s.busy ? null : submit, child: Text(action)),
-      if (s.step == AgentStep.phone && googleSignInConfigured) ...[
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
-        GoogleSignInBox(enabled: !s.busy, onToken: s.signInWithGoogle),
-      ],
+      FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       if (s.client != null) ...[
         const SizedBox(height: 16),
@@ -137,6 +140,112 @@ class _LoginPanelState extends State<LoginPanel> {
       const SizedBox(height: 24),
       const Text('Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'),
     ]);
+  }
+
+  /// The label keeps its width while a request runs: the words stay in place, hidden, under the spinner.
+  Widget _busyLabel(String text) => Stack(alignment: Alignment.center, children: [
+    Opacity(opacity: s.busy ? 0 : 1, child: Text(text)),
+    if (s.busy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5)),
+  ]);
+
+  Widget _passwordField({required String label, required bool newPassword, required VoidCallback onSubmitted}) => TextField(
+    key: ValueKey(label),
+    controller: _password,
+    obscureText: !_showPassword,
+    autocorrect: false,
+    enableSuggestions: false,
+    maxLength: 128,
+    autofillHints: [newPassword ? AutofillHints.newPassword : AutofillHints.password],
+    onSubmitted: (_) => onSubmitted(),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: newPassword ? '10 caractères minimum' : null,
+      counterText: '',
+      border: const OutlineInputBorder(),
+      suffixIcon: IconButton(
+        tooltip: _showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe',
+        onPressed: () => setState(() => _showPassword = !_showPassword),
+        icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+      ),
+    ),
+  );
+
+  Widget _credentials(BuildContext context) {
+    final reset = s.step == AgentStep.reset, codeSent = s.resetEmail != null;
+    Future<void> submit() async {
+      if (!reset) {
+        await s.signIn(_email.text, _password.text);
+      } else if (!codeSent) {
+        await s.requestReset(_email.text);
+        _input.clear();
+        _password.clear();
+      } else {
+        await s.confirmReset(_input.text.trim(), _password.text);
+        if (s.error == 'Code incorrect ou expiré.') _input.clear();
+      }
+      if (s.client != null) TextInput.finishAutofillContext();
+      _forgetSecrets();
+    }
+
+    final (title, help, action) = !reset
+        ? ('Connexion agent', 'Saisis l’adresse e-mail et le mot de passe de ton compte Ouimoon.', 'Se connecter')
+        : !codeSent
+        ? ('Mot de passe oublié', 'Saisis l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.', 'Recevoir un code')
+        : ('Nouveau mot de passe', 'Saisis le code envoyé à ${s.resetEmail}, puis ton nouveau mot de passe.', 'Changer le mot de passe');
+    return AutofillGroup(child: ListView(padding: const EdgeInsets.all(24), shrinkWrap: true, children: [
+      Text(title, style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 8),
+      Text(help),
+      const SizedBox(height: 16),
+      if (!codeSent) ...[
+        TextField(
+          key: const ValueKey('email'),
+          controller: _email,
+          readOnly: s.busy,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          autofillHints: const [AutofillHints.email],
+          maxLength: 254,
+          onSubmitted: (_) => reset ? submit() : null,
+          decoration: const InputDecoration(labelText: 'Adresse e-mail', counterText: '', border: OutlineInputBorder()),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (reset && codeSent) ...[
+        TextField(
+          key: const ValueKey('code'),
+          controller: _input,
+          readOnly: s.busy,
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+          decoration: const InputDecoration(labelText: 'Code à 6 chiffres', border: OutlineInputBorder()),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (!reset) _passwordField(label: 'Mot de passe', newPassword: false, onSubmitted: submit),
+      if (reset && codeSent) _passwordField(label: 'Nouveau mot de passe', newPassword: true, onSubmitted: submit),
+      const SizedBox(height: 12),
+      FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
+      if (!reset)
+        Align(alignment: Alignment.centerLeft, child: TextButton(
+          onPressed: s.busy ? null : () { _password.clear(); s.startReset(); },
+          child: const Text('Mot de passe oublié ?'),
+        )),
+      if (reset)
+        Align(alignment: Alignment.centerLeft, child: TextButton(
+          onPressed: s.busy ? null : () { _input.clear(); _password.clear(); s.backToSignIn(); },
+          child: const Text('Retour à la connexion'),
+        )),
+      if (!reset && googleSignInConfigured) ...[
+        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
+        GoogleSignInBox(enabled: !s.busy, onToken: s.signInWithGoogle),
+      ],
+      if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
+      const SizedBox(height: 24),
+      const Text('Un compte d’administration s’ouvre d’abord dans l’application Ouimoon, puis il est habilité ici.'),
+      const Text('Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'),
+    ]));
   }
 }
 

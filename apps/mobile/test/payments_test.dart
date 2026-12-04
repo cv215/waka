@@ -194,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     final amount = find.widgetWithText(TextField, 'Montant à recevoir (2000 à 200000 F)');
     await tester.enterText(amount, '1999');
-    await tester.enterText(find.widgetWithText(TextField, 'Numéro de mon compte Ouimoon'), '600000000');
+    await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
     await tester.pump();
     expect(find.text('Entre 2000 et 200000 F.'), findsOneWidget, reason: '2 000 F at least');

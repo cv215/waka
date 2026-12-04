@@ -8,17 +8,20 @@ import '../../home/presentation/home_shell.dart';
 import '../application/login_flow.dart';
 import '../data/login_client.dart';
 import '../data/login_models.dart';
-import '../data/phone_format_client.dart';
 import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
+import 'account_fields.dart';
 import 'google_button.dart';
 import 'sign_in_page.dart';
 
-/// The first screens: a welcome with two clear choices (« Créer un compte » or « J'ai déjà un compte »), then one question
-/// per screen · the number, the code (checked on its sixth digit), the full name for a new account - then straight to the
-/// map. Both choices open the same sign-in behind (a number or a Google account opens its account, creating it the first
-/// time): only the words differ, so nobody is stuck on the wrong screen. A returning client goes to the map at once. Any unusual session state (storage to retry,
-/// logout to finish, profile to read again…) is left to the full account page, which already handles each case.
+/// The password rules, said simply; also the answer to a refused password (422).
+const passwordRule = 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.';
+
+/// The first screens (founder, 4 December 2026): a welcome with two clear choices (« Créer un compte » or « J'ai déjà un
+/// compte »), then the e-mail address and a password, or Google. A new account confirms its address with a 6-digit code
+/// (checked on its sixth digit), gives its full name, then goes straight to the map. « Mot de passe oublié » sends a code
+/// to the address and sets a new password. A returning client goes to the map at once. Any unusual session state
+/// (storage to retry, logout to finish, profile to read again…) is left to the full account page, which handles each case.
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key, this.flow, this.home, this.animateLaunch = false});
   final LoginFlow? flow;
@@ -32,14 +35,15 @@ class WelcomePage extends StatefulWidget {
 
 class _WelcomePageState extends State<WelcomePage> {
   late final LoginFlow _flow = widget.flow ?? LoginFlow(LoginClient(LocalApiConfiguration.fromDefines()), platformLoginStore());
-  final _phone = TextEditingController(), _code = TextEditingController(), _name = TextEditingController();
-  String? _phoneError, _nameError;
+  final _email = TextEditingController(), _password = TextEditingController(), _code = TextEditingController(),
+      _name = TextEditingController();
+  String? _emailError, _passwordError, _codeError, _nameError;
   bool _hadSession = false;
 
   /// The choice made on the welcome screen; null while it is shown.
   _Path? _path;
 
-  /// The last attempt was Google's: its failure is shown under its button, not under the number.
+  /// The last attempt was Google's: its failure is shown under its button, not under the address.
   bool _viaGoogle = false;
   late bool _showLaunch = widget.animateLaunch;
 
@@ -51,15 +55,7 @@ class _WelcomePageState extends State<WelcomePage> {
   void initState() {
     super.initState();
     _flow.addListener(_changed);
-    _flow.initialize().then((_) {
-      final known = _flow.attempt?.phone;
-      if (mounted && known != null) {
-        setState(() {
-          _phone.text = known.replaceFirst('+237', '');
-          _path ??= _Path.signIn;
-        });
-      }
-    });
+    _flow.initialize();
   }
 
   @override
@@ -73,7 +69,8 @@ class _WelcomePageState extends State<WelcomePage> {
   @override
   void dispose() {
     _flow.removeListener(_changed);
-    _phone.dispose();
+    _email.dispose();
+    _password.dispose();
     _code.dispose();
     _name.dispose();
     if (widget.flow == null) _flow.dispose();
@@ -86,30 +83,37 @@ class _WelcomePageState extends State<WelcomePage> {
     if (_hadSession && !has && mounted) {
       Navigator.of(context).popUntil((route) => route.isFirst);
       _code.clear();
+      _password.clear();
       _homeShown = false;
       _path = null;
     }
     _hadSession = has;
   }
 
-  String? get _loginError => switch (_flow.failure) {
+  /// The refusal of the last e-mail action, in plain words. [signIn]: a 401 is a wrong address or password, not a code.
+  String? _failure({bool signIn = false}) => _viaGoogle ? null : switch (_flow.failure) {
+    null => null,
+    LoginFailure.denied => signIn ? 'Adresse ou mot de passe incorrect.' : 'Code incorrect ou expiré.',
+    LoginFailure.passwordRefused => passwordRule,
+    LoginFailure.conflict => 'Cette adresse a déjà un compte. Connecte-toi.',
+    LoginFailure.limited => 'Trop d’essais. Réessaie dans 15 minutes.',
+    LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
     LoginFailure.invalid => 'Vérifie ce que tu as saisi.',
-    LoginFailure.denied => 'Code incorrect ou expiré.',
-    LoginFailure.conflict => 'Ce code ne correspond pas à la demande. Vérifie-le.',
-    LoginFailure.limited => 'Trop d’essais. Patiente un peu.',
     LoginFailure.unavailable => 'Service indisponible. Réessaie plus tard.',
     LoginFailure.uncertain => 'Pas de réponse. Réessaie.',
     LoginFailure.invalidResponse => 'Réponse illisible. Réessaie.',
     LoginFailure.storage => 'Stockage du téléphone indisponible. Réessaie.',
     LoginFailure.alreadyLinked => 'Ce compte a déjà ce moyen de connexion.',
-    null => null,
   };
 
   String? get _googleError => switch (_flow.failure) {
     null => null,
     LoginFailure.denied => 'Google n’a pas confirmé la connexion. Réessaie.',
-    LoginFailure.unavailable => 'Connexion avec Google indisponible pour le moment. Utilise ton numéro.',
-    _ => _loginError,
+    LoginFailure.unavailable => 'Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.',
+    LoginFailure.limited => 'Trop d’essais. Réessaie dans 15 minutes.',
+    LoginFailure.uncertain => 'Pas de réponse. Réessaie.',
+    LoginFailure.storage => 'Stockage du téléphone indisponible. Réessaie.',
+    _ => 'Connexion avec Google impossible pour le moment. Réessaie.',
   };
 
   Future<void> _google(String idToken) async {
@@ -120,34 +124,83 @@ class _WelcomePageState extends State<WelcomePage> {
     if (_flow.session != null) await _flow.checkAccount();
   }
 
-  Future<void> _sendPhone() async {
-    setState(() => _viaGoogle = false);
-    final full = '+237${_phone.text.trim()}';
-    if (!isValidCameroonMobilePhoneFormat(full)) {
-      setState(() => _phoneError = 'Un numéro mobile à 9 chiffres.');
-      return;
-    }
-    setState(() => _phoneError = null);
-    await _flow.request(full);
+  /// A session is open: the typed password and code leave the screen, and the phone may offer to save the password.
+  Future<void> _opened() async {
+    _password.clear();
+    _code.clear();
+    TextInput.finishAutofillContext();
+    // Reads the account and the profile: the name screen or the map follows.
+    await _flow.checkAccount();
   }
 
-  Future<void> _verify(String code) async {
+  bool _checkAddress() {
+    final ok = isEmailAddress(_email.text);
+    setState(() => _emailError = ok ? null : 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.');
+    return ok;
+  }
+
+  Future<void> _signUp() async {
+    if (_flow.busy) return;
+    setState(() => _viaGoogle = false);
+    final address = _checkAddress();
+    final password = isAcceptablePassword(_password.text, email: _email.text);
+    setState(() => _passwordError = password ? null : passwordRule);
+    if (!address || !password) return;
+    FocusScope.of(context).unfocus();
+    await _flow.startSignUp(_email.text, _password.text);
+    _code.clear();
+  }
+
+  Future<void> _confirmSignUp(String code) async {
     if (code.length != 6 || _flow.busy) return;
-    await _flow.verify(code);
+    await _flow.confirmSignUp(code);
     if (_flow.session != null) {
-      _code.clear();
-      // Reads the account and the profile: the name screen or the map follows.
-      await _flow.checkAccount();
+      await _opened();
     } else if (_flow.failure == LoginFailure.denied || _flow.failure == LoginFailure.conflict) {
       _code.clear();
     }
   }
 
-  Future<void> _resend() async {
-    final phone = _flow.attempt?.phone;
-    await _flow.restart();
+  Future<void> _resendSignUp() async {
     _code.clear();
-    if (phone != null && _flow.attempt == null && _flow.failure == null) await _flow.request(phone);
+    await _flow.resendSignUpCode();
+  }
+
+  Future<void> _signIn() async {
+    if (_flow.busy) return;
+    setState(() => _viaGoogle = false);
+    final address = _checkAddress();
+    setState(() => _passwordError = _password.text.isEmpty ? 'Saisis ton mot de passe.' : null);
+    if (!address || _password.text.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    await _flow.signInWithEmail(_email.text, _password.text);
+    if (_flow.session != null) await _opened();
+  }
+
+  Future<void> _requestReset() async {
+    if (_flow.busy || !_checkAddress()) return;
+    FocusScope.of(context).unfocus();
+    await _flow.requestPasswordReset(_email.text);
+    _code.clear();
+    _password.clear();
+  }
+
+  Future<void> _confirmReset() async {
+    if (_flow.busy) return;
+    final code = _code.text.length == 6;
+    final password = isAcceptablePassword(_password.text, email: _flow.resetEmail);
+    setState(() {
+      _codeError = code ? null : 'Saisis les 6 chiffres du code.';
+      _passwordError = password ? null : passwordRule;
+    });
+    if (!code || !password) return;
+    FocusScope.of(context).unfocus();
+    await _flow.confirmPasswordReset(_code.text, _password.text);
+    if (_flow.session != null) {
+      await _opened();
+    } else if (_flow.failure == LoginFailure.denied) {
+      _code.clear();
+    }
   }
 
   Future<void> _saveName() async {
@@ -178,7 +231,7 @@ class _WelcomePageState extends State<WelcomePage> {
     if (!f.ready) {
       return f.failure == null ? const _Splash() : _Step(
         title: 'Démarrage impossible',
-        field: Text(_loginError ?? ''),
+        field: Text(_failure() ?? ''),
         action: FilledButton(onPressed: f.busy ? null : f.initialize, child: const Text('Réessayer')),
       );
     }
@@ -193,10 +246,14 @@ class _WelcomePageState extends State<WelcomePage> {
       if (f.busy) return const _Splash();
       return SignInPage(flow: f);
     }
-    final challenge = f.attempt?.challenge;
-    if (challenge != null) return _codeStep(f, challenge);
-    final path = _path;
-    return path == null && f.attempt == null ? _choiceStep(f) : _phoneStep(f, path ?? _Path.signIn);
+    if (f.signUpEmail != null) return _signUpCodeStep(f, f.signUpEmail!);
+    if (f.resetEmail != null) return _resetCodeStep(f, f.resetEmail!);
+    return switch (_path) {
+      null => _choiceStep(f),
+      _Path.signUp => _signUpStep(f),
+      _Path.signIn => _signInStep(f),
+      _Path.reset => _resetStep(f),
+    };
   }
 
   /// The welcome: what Ouimoon is, and one clear choice. « Créer un compte » is the main action.
@@ -211,98 +268,143 @@ class _WelcomePageState extends State<WelcomePage> {
     ]),
   );
 
-  void _choose(_Path path) => setState(() {
-    _path = path;
-    _phoneError = null;
-    _viaGoogle = false;
-  });
+  void _choose(_Path? path) {
+    _flow.clearFailure();
+    setState(() {
+      _path = path;
+      _emailError = _passwordError = _codeError = null;
+      _viaGoogle = false;
+    });
+  }
 
-  Widget _phoneStep(LoginFlow f, _Path path) {
-    final signUp = path == _Path.signUp;
-    final other = signUp ? _Path.signIn : _Path.signUp;
-    return _Step(
-      back: f.busy ? null : () => setState(() { _path = null; _phoneError = null; _viaGoogle = false; }),
-      title: signUp ? 'Crée ton compte' : 'Connecte-toi',
-      subtitle: signUp
-          ? 'Avec ton numéro mobile du Cameroun ou ton compte Google.'
-          : 'Avec le numéro ou le compte Google de ton compte Ouimoon.',
-      field: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          controller: _phone,
-          autofocus: true,
-          readOnly: f.busy,
-          keyboardType: TextInputType.phone,
-          autofillHints: const [AutofillHints.telephoneNumberNational],
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
-          style: const TextStyle(fontSize: 22, letterSpacing: 1),
-          onSubmitted: (_) => _sendPhone(),
-          decoration: InputDecoration(labelText: 'Numéro mobile', prefixText: '+237  ', hintText: '6XX XX XX XX',
-              errorText: _phoneError ?? (_viaGoogle ? null : _loginError)),
+  /// The refusal under the fields, read aloud when it appears.
+  Widget _problem(String? text) => text == null ? const SizedBox.shrink() : Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Semantics(liveRegion: true, child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+  );
+
+  bool get _googleShown => googleSignInConfigured && _flow.gateway is GoogleSignInGateway;
+
+  Widget _googleBlock(LoginFlow f, GoogleWording wording) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
+      GoogleContinueButton(
+        // A new key per screen: the website redraws Google's button with the matching words.
+        key: ValueKey(wording),
+        wording: wording,
+        enabled: !f.busy,
+        onToken: _google,
+      ),
+      if (_viaGoogle && _googleError != null)
+        Padding(padding: const EdgeInsets.only(top: 8),
+            child: Semantics(liveRegion: true, child: Text(_googleError!, textAlign: TextAlign.center,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)))),
+    ],
+  );
+
+  Widget _signUpStep(LoginFlow f) => _Step(
+    back: f.busy ? null : () => _choose(null),
+    title: 'Crée ton compte',
+    subtitle: 'Avec ton adresse e-mail ou ton compte Google.',
+    field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError),
+      const SizedBox(height: 16),
+      PasswordField(controller: _password, newPassword: true, readOnly: f.busy, helperText: '10 caractères minimum',
+          errorText: _passwordError, onSubmitted: (_) => _signUp()),
+      _problem(_failure()),
+    ])),
+    action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      FilledButton(onPressed: f.busy ? null : _signUp, child: BusyLabel('Créer mon compte', busy: f.busy)),
+      if (_googleShown) _googleBlock(f, GoogleWording.signUp),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: f.busy ? null : () => _choose(_Path.signIn),
+        child: const Text('Déjà un compte ? Se connecter'),
+      ),
+    ]),
+  );
+
+  Widget _signUpCodeStep(LoginFlow f, String address) => _Step(
+    // Back to the address and the password, still typed, to correct them.
+    back: f.busy ? null : () { _code.clear(); f.cancelSignUp(); },
+    title: 'Entre le code envoyé à $address',
+    subtitle: 'Il est valable 15 minutes. Pense à regarder dans les courriers indésirables.',
+    field: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      CodeField(controller: _code, readOnly: f.busy, onChanged: _confirmSignUp, errorText: _failure()),
+      if (f.busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
+    ]),
+    action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (f.failure == LoginFailure.conflict)
+        OutlinedButton(
+          onPressed: f.busy ? null : () { _code.clear(); f.cancelSignUp(); _choose(_Path.signIn); },
+          child: const Text('Se connecter'),
         ),
-        const SizedBox(height: 8),
-        Text('Un code par SMS confirme que ce numéro est bien le tien.', style: Theme.of(context).textTheme.bodySmall),
-      ]),
+      ResendCodeButton(codeKey: f.signUpCodeId, onResend: f.busy ? null : _resendSignUp),
+    ]),
+  );
+
+  Widget _signInStep(LoginFlow f) => _Step(
+    back: f.busy ? null : () => _choose(null),
+    title: 'Connecte-toi',
+    subtitle: 'Avec l’adresse e-mail ou le compte Google de ton compte Ouimoon.',
+    field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError),
+      const SizedBox(height: 16),
+      PasswordField(controller: _password, readOnly: f.busy, errorText: _passwordError, onSubmitted: (_) => _signIn()),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(onPressed: f.busy ? null : () => _choose(_Path.reset), child: const Text('Mot de passe oublié ?')),
+      ),
+      _problem(_failure(signIn: true)),
+    ])),
+    action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      FilledButton(onPressed: f.busy ? null : _signIn, child: BusyLabel('Se connecter', busy: f.busy)),
+      if (_googleShown) _googleBlock(f, GoogleWording.signIn),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: f.busy ? null : () => _choose(_Path.signUp),
+        child: const Text('Pas encore de compte ? Créer un compte'),
+      ),
+    ]),
+  );
+
+  Widget _resetStep(LoginFlow f) => _Step(
+    back: f.busy ? null : () => _choose(_Path.signIn),
+    title: 'Mot de passe oublié',
+    subtitle: 'Entre l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.',
+    field: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError,
+          onSubmitted: (_) => _requestReset()),
+      _problem(_failure()),
+    ]),
+    action: FilledButton(onPressed: f.busy ? null : _requestReset, child: BusyLabel('Recevoir un code', busy: f.busy)),
+  );
+
+  Widget _resetCodeStep(LoginFlow f, String address) {
+    final failure = _failure();
+    final passwordProblem = f.failure == LoginFailure.passwordRefused;
+    return _Step(
+      back: f.busy ? null : () { _code.clear(); _password.clear(); f.cancelPasswordReset(); },
+      title: 'Entre le code envoyé à $address',
+      subtitle: 'Puis choisis ton nouveau mot de passe. Le code est valable 15 minutes.',
+      field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        CodeField(controller: _code, readOnly: f.busy, label: 'Code à 6 chiffres',
+            errorText: _codeError ?? (passwordProblem ? null : failure)),
+        const SizedBox(height: 16),
+        PasswordField(controller: _password, label: 'Nouveau mot de passe', newPassword: true, readOnly: f.busy,
+            helperText: '10 caractères minimum', errorText: _passwordError ?? (passwordProblem ? failure : null),
+            onSubmitted: (_) => _confirmReset()),
+      ])),
       action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        FilledButton(onPressed: f.busy ? null : _sendPhone,
-            child: _label(f, f.attempt != null ? 'Réessayer' : signUp ? 'Créer mon compte' : 'Se connecter')),
-        if (googleSignInConfigured && f.gateway is GoogleSignInGateway) ...[
-          const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
-          GoogleContinueButton(
-            // A new key per choice: the website redraws Google's button with the matching words.
-            key: ValueKey(path),
-            wording: signUp ? GoogleWording.signUp : GoogleWording.signIn,
-            enabled: !f.busy && f.attempt == null,
-            onToken: _google,
-          ),
-          if (_viaGoogle && _googleError != null)
-            Padding(padding: const EdgeInsets.only(top: 8),
-                child: Semantics(liveRegion: true, child: Text(_googleError!, textAlign: TextAlign.center,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error)))),
-        ],
+        FilledButton(onPressed: f.busy ? null : _confirmReset, child: BusyLabel('Changer le mot de passe', busy: f.busy)),
         const SizedBox(height: 8),
-        TextButton(
-          onPressed: f.busy || f.attempt != null ? null : () => _choose(other),
-          child: Text(signUp ? 'Déjà un compte ? Se connecter' : 'Pas encore de compte ? Créer un compte'),
-        ),
+        ResendCodeButton(codeKey: f.resetCodeId, onResend: f.busy ? null : () { _code.clear(); f.resendResetCode(); }),
       ]),
     );
   }
 
-  Widget _codeStep(LoginFlow f, LoginChallenge challenge) {
-    final expired = !DateTime.now().toUtc().isBefore(challenge.expiresAt);
-    final note = expired
-        ? 'Ce code a expiré.'
-        : switch (challenge.submission) {
-            'SENDING' => 'Envoi en cours…',
-            'REJECTED' => 'L’envoi a échoué.',
-            _ => null,
-          };
-    return _Step(
-      back: f.busy ? null : () { _code.clear(); f.restart(); },
-      title: 'Le code reçu',
-      field: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          controller: _code,
-          autofocus: true,
-          readOnly: f.busy || expired,
-          keyboardType: TextInputType.number,
-          autofillHints: const [AutofillHints.oneTimeCode],
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-          style: const TextStyle(fontSize: 30, letterSpacing: 14, fontWeight: FontWeight.w600),
-          onChanged: _verify,
-          decoration: InputDecoration(hintText: '······', errorText: _loginError),
-        ),
-        if (note != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(note)),
-        if (f.busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
-      ]),
-      action: challenge.submission == 'SENDING' && !expired
-          ? TextButton(onPressed: f.busy ? null : () => f.request(f.attempt!.phone), child: const Text('Vérifier l’envoi'))
-          : TextButton(onPressed: f.busy ? null : _resend, child: const Text('Renvoyer le code')),
-    );
-  }
-
-  /// A new account: its name is the last step. Chosen « J'ai déjà un compte » with a new number or Google account, the
-  /// account has just been created: the screen says so rather than failing.
+  /// A new account: its name is the last step. Chosen « J'ai déjà un compte » with a new Google account, the account has
+  /// just been created: the screen says so rather than failing.
   Widget _nameStep(LoginFlow f) => _Step(
     title: 'Ton nom complet',
     subtitle: _path == _Path.signIn
@@ -319,12 +421,8 @@ class _WelcomePageState extends State<WelcomePage> {
       onSubmitted: (_) => _saveName(),
       decoration: InputDecoration(hintText: 'Prénom Nom', counterText: '', errorText: _nameError),
     ),
-    action: FilledButton(onPressed: f.busy ? null : _saveName, child: _label(f, 'C’est parti')),
+    action: FilledButton(onPressed: f.busy ? null : _saveName, child: BusyLabel('C’est parti', busy: f.busy)),
   );
-
-  Widget _label(LoginFlow f, String text) => f.busy
-      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-      : Text(text);
 }
 
 /// One screen of the sign-up: an optional logo or back arrow, a title, one field, one action at the bottom.
@@ -368,8 +466,8 @@ class _Step extends StatelessWidget {
   );
 }
 
-/// The two choices of the welcome screen.
-enum _Path { signUp, signIn }
+/// The two choices of the welcome screen, and the forgotten password reached from the sign-in.
+enum _Path { signUp, signIn, reset }
 
 class _Splash extends StatelessWidget {
   const _Splash();

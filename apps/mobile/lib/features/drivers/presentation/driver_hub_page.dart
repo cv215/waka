@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
@@ -147,7 +148,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
   );
 
   Widget _profileCard(ThemeData theme, String title, String state, {bool selected = false, VoidCallback? onTap}) => Card(
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium),
         side: BorderSide(color: selected ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: selected ? 2 : 1)),
     child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),

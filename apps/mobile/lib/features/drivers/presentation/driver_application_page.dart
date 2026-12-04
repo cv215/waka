@@ -475,7 +475,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final editable = !busy && _flow.canEditVehicle;
     // Each field shows its rule underneath at all times (grey); a wrong value turns it into the red message.
     // The character counters are hidden: the length limits stay, the rule says what matters.
-    InputDecoration label(String text, String field, String rule) => InputDecoration(labelText: text, border: const OutlineInputBorder(),
+    InputDecoration label(String text, String field, String rule) => InputDecoration(labelText: text,
         helperText: rule, helperMaxLines: 3, errorText: _fieldErrors[field], errorMaxLines: 3, counterText: '');
     Widget gap() => const SizedBox(height: 14);
     final digits = [FilteringTextInputFormatter.digitsOnly];

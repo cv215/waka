@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/login_flow.dart';
@@ -6,6 +7,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/presentation/sign_in_methods_page.dart';
 import 'pay_dialog.dart';
 
 const _kindLabels = {
@@ -34,6 +36,8 @@ class _WalletPageState extends State<WalletPage> {
   /// The same withdrawal after a lost answer keeps its key: the money is never sent twice.
   final Map<String, String> _keys = {};
   bool _busy = false;
+  /// The last withdrawal was refused for want of a withdrawal number: the way to add it is shown.
+  bool _needsNumber = false;
 
   @override
   void initState() {
@@ -49,11 +53,16 @@ class _WalletPageState extends State<WalletPage> {
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _needsNumber = false; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = paymentMessage(problem.failure));
+      if (mounted) {
+        setState(() {
+          _message = paymentMessage(problem.failure);
+          _needsNumber = problem.failure == PhotoFailure.phoneNotAccount;
+        });
+      }
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -125,7 +134,7 @@ class _WalletPageState extends State<WalletPage> {
           // Step 6 of the redesign: one block with both pockets, two buttons, then the latest movements.
           Container(
             padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(20)),
+            decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               pocket('Crédit Ouimoon', wallet.creditXaf, 'Paie tes courses · frais au retrait'),
               const SizedBox(width: 12),
@@ -144,6 +153,12 @@ class _WalletPageState extends State<WalletPage> {
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
+        if (_needsNumber && widget.login.gateway is GoogleSignInGateway && widget.login.gateway is PayoutNumberGateway)
+          Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton(
+            onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => SignInMethodsPage(login: widget.login, payoutFirst: true))),
+            child: const Text('Ajouter mon numéro de retrait'),
+          )),
         if (wallet != null) ...[
           const SizedBox(height: 20),
           Text('Récent', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -155,7 +170,7 @@ class _WalletPageState extends State<WalletPage> {
               title: Text('${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? 'gains' : 'crédit'}'),
               subtitle: Text(line.at.toLocal().toString().substring(0, 16)),
               trailing: Text('${line.amountXaf > 0 ? '+' : ''}${line.amountXaf} F', style: theme.textTheme.titleSmall?.copyWith(
-                  color: line.amountXaf > 0 ? const Color(0xFF2E7D32) : scheme.onSurface)),
+                  color: line.amountXaf > 0 ? successColor(scheme) : scheme.onSurface)),
             ),
         ],
       ]),
@@ -178,7 +193,7 @@ class _AmountDialogState extends State<_AmountDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Recharger mon crédit'),
     content: TextField(controller: _amount, keyboardType: TextInputType.number, decoration: InputDecoration(
-        labelText: 'Montant en F ($topupMin à $topupMax)', errorText: _error, border: const OutlineInputBorder())),
+        labelText: 'Montant en F ($topupMin à $topupMax)', errorText: _error)),
     actions: [
       TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
       FilledButton(onPressed: () {
@@ -247,7 +262,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           RadioListTile<String>(value: 'credit', title: Text('Mon crédit (${widget.wallet.creditXaf} F)')),
         ])),
         TextField(controller: _amount, keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: 'Montant à recevoir ($withdrawMin à $withdrawMax F)', border: const OutlineInputBorder())),
+            decoration: InputDecoration(labelText: 'Montant à recevoir ($withdrawMin à $withdrawMax F)')),
         if (amount != null && fee != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text('Frais : $fee F · retiré de la poche : ${amount + fee} F')),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_pocket == 'earnings'
@@ -259,8 +274,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           for (final entry in operatorLabels.entries) RadioListTile<String>(value: entry.key, title: Text(entry.value)),
         ])),
         TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16, decoration: const InputDecoration(
-            labelText: 'Numéro de mon compte Ouimoon', helperText: 'Seulement le numéro avec lequel tu te connectes.',
-            border: OutlineInputBorder())),
+            labelText: 'Mon numéro de retrait', helperText: 'Celui enregistré dans Compte > Moyens de connexion.')),
         if (_error != null) Text(_error!),
       ])),
       actions: [

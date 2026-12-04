@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/waka_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -115,7 +116,7 @@ class _ReferralPageState extends State<ReferralPage> {
           // Step 7 of the redesign: the code first, then the two ways to pass it on.
           Container(
             padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(OuimoonRadius.medium),
                 border: Border.all(color: theme.colorScheme.primary, width: 1.5)),
             child: Column(children: [
               Text('Mon code', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
@@ -141,7 +142,7 @@ class _ReferralPageState extends State<ReferralPage> {
           const Text('Facultatif : si quelqu’un t’a recommandé Ouimoon, saisis son code. Ce choix est définitif.'),
           const SizedBox(height: 8),
           TextField(controller: _code, textCapitalization: TextCapitalization.characters, maxLength: 12,
-              decoration: const InputDecoration(labelText: 'Code de mon parrain', border: OutlineInputBorder())),
+              decoration: const InputDecoration(labelText: 'Code de mon parrain')),
           FilledButton(onPressed: _busy ? null : _attach, child: const Text('Enregistrer ce parrain')),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
