@@ -178,6 +178,17 @@ void main() {
     expect(RidePath.trip(plan, aboard: true, black: black).color, black);
   });
 
+  test('carte 3D : sur la position ou le départ, la caméra descend parmi les bâtiments, inclinée', () {
+    final close = placeCamera(const RidePoint(3.8667, 11.5167));
+    expect(close.target.latitude, 3.8667);
+    expect(close.target.longitude, 11.5167);
+    expect(close.zoom, 18, reason: 'Google raises the buildings from zoom 17: 18 shows them large');
+    expect(close.tilt, 67.5, reason: 'the most Google allows');
+    expect(close.bearing, 20, reason: 'turned a little, the sides of the buildings show');
+    expect(cityCamera.zoom, greaterThanOrEqualTo(17), reason: 'the city itself already in relief');
+    expect(cityCamera.tilt, 67.5);
+  });
+
   test('la voiture du chauffeur : sa couleur écrite, et la direction où elle roule', () {
     expect(carPaint('Grise'), carPaint('gris'));
     expect(carPaint('Blanche'), const Color(0xFFF4F4F2));
@@ -268,7 +279,11 @@ void main() {
 
   testWidgets('sans GPS, le départ est demandé après la destination ; hors zone, le message du serveur est expliqué', (tester) async {
     final (_, server) = await _open(tester, gps: null);
-    expect(find.text('Départ : à choisir'), findsOneWidget);
+    expect(find.text('Où vas-tu ?'), findsOneWidget, reason: 'without GPS too, only the glass search floats over the map');
+    expect(find.text('Départ : à choisir'), findsNothing, reason: 'no white panel over half the map at rest');
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
+    expect(find.text('Départ : à choisir'), findsOneWidget, reason: 'the search says the pickup is still to choose');
     server.outside = true;
     await tester.tap(find.byKey(const Key('carte')));
     await settle(tester);

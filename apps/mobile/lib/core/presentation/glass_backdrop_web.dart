@@ -18,8 +18,8 @@ Widget glassBackdrop({required double radius}) {
     isVisible: true,
     onElementCreated: (Object element) {
       final style = (element as web.HTMLElement).style;
-      // Strong blur and a little more colour, the look of glass; the tint itself is drawn by Flutter above.
-      const filter = 'blur(18px) saturate(170%)';
+      // Strong blur, more colour and a touch of light, the look of glass; the tint itself is drawn by Flutter above.
+      const filter = 'blur(22px) saturate(185%) brightness(1.04)';
       if (blur) {
         style.setProperty('backdrop-filter', filter);
         style.setProperty('-webkit-backdrop-filter', filter);

@@ -329,8 +329,22 @@ const _mapId = kIsWeb ? String.fromEnvironment('OUIMOON_GOOGLE_MAP_ID') : '';
 /// permanent comme sur les maquettes »). Google allows 67.5° only from zoom 16; farther out it lowers the tilt itself
 /// (41° at zoom 13, 45° at 14, 60° at 15, measured on ouimoon.com), so the map is asked for the most and kept close.
 const _mapTilt = 67.5;
-/// Close enough for the buildings in relief, as on the mockups.
-const _homeZoom = 16.0;
+/// The city before any place is known: close enough for the buildings in relief (Google raises them from zoom 17).
+const _homeZoom = 17.0;
+/// One place known (this phone's position, the pickup or the destination alone): the map comes down onto it, among the
+/// buildings (founder, 4 December 2026: « le mode 3D dès l'entrée de sa localisation [...] les buildings représentés
+/// assez grand »).
+const _placeZoom = 18.0;
+/// Turned a little from north on a single place, so the buildings show their sides and not only their roofs.
+const _placeBearing = 20.0;
+
+/// The camera on one place: down among the buildings, tilted, turned a little.
+CameraPosition placeCamera(RidePoint place) =>
+    CameraPosition(target: LatLng(place.latitude, place.longitude), zoom: _placeZoom, tilt: _mapTilt, bearing: _placeBearing);
+
+/// The camera on the city before any place is known.
+CameraPosition get cityCamera =>
+    CameraPosition(target: LatLng(yaoundeCentre.latitude, yaoundeCentre.longitude), zoom: _homeZoom, tilt: _mapTilt);
 
 class _GoogleRideMapState extends State<_GoogleRideMap> {
   GoogleMapController? _controller;
@@ -338,8 +352,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   Color? _carDrawn;
   // Where the passenger's driver goes, from the last two positions it sent: the car is turned that way.
   double _carHeading = 0;
-  CameraPosition _camera = CameraPosition(target: LatLng(yaoundeCentre.latitude, yaoundeCentre.longitude), zoom: _homeZoom,
-      tilt: _mapTilt);
+  // Opens on the place already known, else on the city centre.
+  late CameraPosition _camera;
   // Framing on bounds lays the map flat: it is tilted again once the camera stops.
   bool _tiltWhenIdle = false;
   // The tilt asked for after the last stop: when the map cannot tilt more there, it is not asked again (no loop).
@@ -364,6 +378,51 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     if (_camera.tilt < _mapTilt - 1 && _tiltAsked != _camera.zoom) _tilt(zoom: _camera.zoom);
   }
 
+  /// Down onto one place, tilted among the buildings.
+  void _closeOn(RidePoint place) => _controller?.animateCamera(CameraUpdate.newCameraPosition(placeCamera(place)));
+
+  /// The map is ready. In a browser Google only takes the centre and the zoom from the first position, so the map opens
+  /// flat: it is tilted here, and brought onto the place already known when the position came before the map.
+  void _created(GoogleMapController controller) {
+    _controller = controller;
+    final o = widget.origin, d = widget.destination, car = widget.driver;
+    if (widget.follow) {
+      if (car != null) _navigate(car);
+    } else if (widget.paths.isNotEmpty) {
+      _framePaths();
+    } else if (o != null && d != null) {
+      _frameTrip(o, d);
+    } else if (o != null || d != null) {
+      _closeOn((o ?? d)!);
+    } else {
+      controller.moveCamera(CameraUpdate.newCameraPosition(
+          CameraPosition(target: _camera.target, zoom: _camera.zoom, tilt: _mapTilt, bearing: _camera.bearing)));
+    }
+  }
+
+  /// Navigation view: close, tilted, the road ahead at the top.
+  void _navigate(RidePoint car) => _controller?.animateCamera(CameraUpdate.newCameraPosition(
+      CameraPosition(target: _at(car), zoom: 17, tilt: _mapTilt, bearing: widget.heading ?? 0)));
+
+  /// Every drawn route on screen.
+  void _framePaths() {
+    final all = [for (final p in widget.paths) ...p.points];
+    double minLat = all.first.latitude, maxLat = minLat, minLon = all.first.longitude, maxLon = minLon;
+    for (final p in all) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLon) minLon = p.longitude;
+      if (p.longitude > maxLon) maxLon = p.longitude;
+    }
+    _frame(LatLngBounds(southwest: LatLng(minLat, minLon), northeast: LatLng(maxLat, maxLon)), 32);
+  }
+
+  /// The pickup and the destination on screen.
+  void _frameTrip(RidePoint o, RidePoint d) => _frame(LatLngBounds(
+    southwest: LatLng(o.latitude < d.latitude ? o.latitude : d.latitude, o.longitude < d.longitude ? o.longitude : d.longitude),
+    northeast: LatLng(o.latitude > d.latitude ? o.latitude : d.latitude, o.longitude > d.longitude ? o.longitude : d.longitude),
+  ), 48);
+
   void _tilt({required double zoom}) {
     _tiltAsked = zoom;
     _controller?.animateCamera(CameraUpdate.newCameraPosition(
@@ -373,6 +432,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   @override
   void initState() {
     super.initState();
+    final place = widget.origin ?? widget.destination;
+    _camera = place != null && !(widget.origin != null && widget.destination != null) ? placeCamera(place) : cityCamera;
     _carArrow().then((icon) { if (mounted) setState(() => _arrow = icon); });
     _personFigure(RidePath.blue).then((icon) { if (mounted) setState(() => _client = icon); });
     _personFigure(RidePath.orange).then((icon) { if (mounted) setState(() => _prospect = icon); });
@@ -406,31 +467,16 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     if (widget.follow) {
       _tiltWhenIdle = false;
       // Navigation view: close, tilted, the road ahead at the top, whatever else changes.
-      if (car != null && (!old.follow || car != old.driver || widget.heading != old.heading)) {
-        _controller?.animateCamera(CameraUpdate.newCameraPosition(
-            CameraPosition(target: _at(car), zoom: 17, tilt: _mapTilt, bearing: widget.heading ?? 0)));
-      }
+      if (car != null && (!old.follow || car != old.driver || widget.heading != old.heading)) _navigate(car);
     } else if (widget.paths.isNotEmpty && _signature(widget.paths) != _signature(old.paths)) {
       // Frame every drawn route once, when they arrive.
-      final all = [for (final p in widget.paths) ...p.points];
-      double minLat = all.first.latitude, maxLat = minLat, minLon = all.first.longitude, maxLon = minLon;
-      for (final p in all) {
-        if (p.latitude < minLat) minLat = p.latitude;
-        if (p.latitude > maxLat) maxLat = p.latitude;
-        if (p.longitude < minLon) minLon = p.longitude;
-        if (p.longitude > maxLon) maxLon = p.longitude;
-      }
-      _frame(LatLngBounds(southwest: LatLng(minLat, minLon), northeast: LatLng(maxLat, maxLon)), 32);
+      _framePaths();
     } else if (o != null && d != null && (o != old.origin || d != old.destination)) {
-      final bounds = LatLngBounds(
-        southwest: LatLng(o.latitude < d.latitude ? o.latitude : d.latitude, o.longitude < d.longitude ? o.longitude : d.longitude),
-        northeast: LatLng(o.latitude > d.latitude ? o.latitude : d.latitude, o.longitude > d.longitude ? o.longitude : d.longitude),
-      );
-      _frame(bounds, 48);
+      _frameTrip(o, d);
     } else if (o != null && o != old.origin) {
-      _controller?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(o), zoom: _homeZoom, tilt: _mapTilt)));
+      _closeOn(o);
     } else if (d != null && d != old.destination) {
-      _controller?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(d), zoom: _homeZoom, tilt: _mapTilt)));
+      _closeOn(d);
     } else if (old.follow && !widget.follow) {
       // Out of navigation: back to the tilted view from above, without the heading.
       _controller?.animateCamera(CameraUpdate.newCameraPosition(
@@ -450,7 +496,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     colorScheme: _mapId.isEmpty ? null : night ? MapColorScheme.dark : MapColorScheme.light,
     style: _mapId.isNotEmpty ? null : night ? _darkMapStyle : _lightMapStyle,
     initialCameraPosition: _camera,
-    onMapCreated: (controller) => _controller = controller,
+    onMapCreated: _created,
     onCameraMove: (position) => _camera = position,
     onCameraIdle: _idle,
     buildingsEnabled: true,
@@ -782,8 +828,9 @@ class _CityRidePageState extends State<CityRidePage> {
     // At rest, Uber-like: only the search and the recent places float over the map, in glass (founder, 4 December 2026).
     // No network: a banner of its own at the top, the rest of the screen unchanged under it.
     final offline = _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable;
-    final compact = choosing && !priced && !_editing && (_message == null || offline) && _active == _Field.destination &&
-        _origin != null;
+    // Also while the position is read, or when the phone cannot give it: the pickup is asked once the search opens
+    // (founder, 4 December 2026: the glass over the map must really be seen, not a white panel over half the screen).
+    final compact = choosing && !priced && !_editing && (_message == null || offline) && _active == _Field.destination;
     // The phone's back button closes the search or leaves the prices before it leaves the app.
     final backHere = priced || (choosing && _editing);
     return PopScope(
