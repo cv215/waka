@@ -81,12 +81,20 @@ class Workspace extends StatefulWidget {
   State<Workspace> createState() => _WorkspaceState();
 }
 
-class _WorkspaceState extends State<Workspace> {
+class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMixin {
   late final TaskBoard _board = TaskBoard(widget.session);
   late List<AdminSection> _sections = sectionsFor(widget.session);
   late AdminSection _section = _sections.first;
   AdminTask? _selected;
   AgentSession get s => widget.session;
+  /// The pages already opened stay alive, so coming back shows at once what they read; one left for more than a
+  /// minute is built again, which reads the server again.
+  final Map<AdminSection, Key> _kept = {};
+  final Map<AdminSection, DateTime> _left = {};
+  static const _fresh = Duration(seconds: 60);
+  /// The page just opened fades in over a fifth of a second (founder, 4 December 2026: fluide, pas gênant).
+  late final AnimationController _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
+  late final Animation<double> _opacity = CurvedAnimation(parent: _fade, curve: Curves.easeOut);
 
   @override
   void initState() {
@@ -97,10 +105,17 @@ class _WorkspaceState extends State<Workspace> {
   @override
   void dispose() {
     _board.dispose();
+    _fade.dispose();
     super.dispose();
   }
 
   void _go(AdminSection section) {
+    if (section != _section) {
+      _left[_section] = DateTime.now();
+      final left = _left[section];
+      if (left != null && DateTime.now().difference(left) > _fresh) _kept[section] = UniqueKey();
+      if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) _fade.forward(from: 0);
+    }
     setState(() { _section = section; _selected = null; });
     if (section == AdminSection.today || section == AdminSection.tasks) _board.load();
   }
@@ -118,6 +133,17 @@ class _WorkspaceState extends State<Workspace> {
     AdminSection.audit => AuditPage(session: s),
     AdminSection.upcoming => ComingSoonPage(session: s),
   };
+
+  /// Every page opened so far, the current one on top; the others wait, hidden and still.
+  Widget _pages(Widget Function(Widget page) frame) {
+    _kept.putIfAbsent(_section, UniqueKey.new);
+    return FadeTransition(opacity: _opacity, child: Stack(fit: StackFit.expand, children: [
+      for (final MapEntry(key: section, value: key) in _kept.entries)
+        KeyedSubtree(key: key, child: Offstage(offstage: section != _section, child: TickerMode(enabled: section == _section,
+            // Each page scrolls on its own: hidden pages must not share the screen's scroll controller.
+            child: PrimaryScrollController.none(child: frame(_page(section)))))),
+    ]));
+  }
 
   /// Reading pages keep a comfortable line length on a wide screen.
   Widget _framed(Widget page) => Align(alignment: Alignment.topCenter,
@@ -163,7 +189,7 @@ class _WorkspaceState extends State<Workspace> {
             const VerticalDivider(width: 1),
             Expanded(child: _detail()),
           ])
-        : KeyedSubtree(key: ValueKey(_section), child: _framed(_page(_section)));
+        : _pages(_framed);
     return Scaffold(body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(width: 280, child: _Sidebar(sections: _sections, current: _section, board: _board, session: s, onGo: _go,
           onDevices: s.api.remembersDevices ? _devices : null)),
@@ -199,7 +225,7 @@ class _WorkspaceState extends State<Workspace> {
     return Scaffold(
       body: SafeArea(bottom: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _TopBar(session: s, onDevices: s.api.remembersDevices ? _devices : null),
-        Expanded(child: KeyedSubtree(key: ValueKey(_section), child: _page(_section))),
+        Expanded(child: _pages((page) => page)),
       ])),
       bottomNavigationBar: ordered.length < 2 ? null : AnimatedBuilder(animation: _board, builder: (context, _) => DecoratedBox(
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
@@ -360,15 +386,15 @@ class TodayPage extends StatelessWidget {
             : ', dont $urgent ${urgent == 1 ? 'urgente' : 'urgentes'}.'}';
     final tiles = <Widget>[
       if (s.canFinance)
-        _StatTile(label: 'Chez le prestataire', value: finance == null ? '…' : francs(finance.expectedAtProviderXaf),
+        _StatTile(label: 'Chez le prestataire', value: finance == null ? '' : francs(finance.expectedAtProviderXaf),
             foot: finance == null ? '' : finance.openCases == 0 ? 'attendus, aucun dossier ouvert'
                 : '${finance.openCases} dossier${finance.openCases == 1 ? '' : 's'} d’argent ouvert${finance.openCases == 1 ? '' : 's'}',
             footUrgency: (finance?.openCases ?? 0) > 0 ? Urgency.soon : Urgency.normal, onTap: () => onGo(AdminSection.finance)),
       if (s.canExamine)
-        _StatTile(label: 'Candidatures', value: tasks == null ? '…' : '${board.count(AdminSection.applications)}',
+        _StatTile(label: 'Candidatures', value: tasks == null ? '' : '${board.count(AdminSection.applications)}',
             foot: 'à examiner', onTap: () => onGo(AdminSection.applications)),
       if (s.canAssist)
-        _StatTile(label: 'Assistance', value: tasks == null ? '…' : '${board.count(AdminSection.assistance)}',
+        _StatTile(label: 'Assistance', value: tasks == null ? '' : '${board.count(AdminSection.assistance)}',
             foot: 'incidents et voyages bloqués', onTap: () => onGo(AdminSection.assistance)),
       if (team != null)
         _StatTile(label: 'Équipe', value: '${team.members.length}',
@@ -391,6 +417,7 @@ class TodayPage extends StatelessWidget {
       ]),
       const SizedBox(height: 4),
       if (tasks != null && tasks.isEmpty) const _AllClear(),
+      if (tasks == null && board.loading) LoadingRows(count: narrow ? 3 : 4),
       for (final (i, task) in top.indexed) ...[
         if (i > 0) const Divider(indent: 66),
         TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill, urgency: task.urgency,
@@ -434,7 +461,9 @@ class _StatTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.labelMedium?.copyWith(color: AdminColors.mute)),
           const SizedBox(height: 6),
-          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, maxLines: 1,
+          // Not read yet: a grey bar the height of the figure, so nothing jumps when it arrives.
+          if (value.isEmpty) const SizedBox(height: 35, child: Align(alignment: Alignment.centerLeft, child: LoadingBar(width: 72, height: 26)))
+          else FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, maxLines: 1,
               style: const TextStyle(fontSize: 32, height: 1.1, fontWeight: FontWeight.w700, letterSpacing: -0.6,
                   fontFeatures: [FontFeature.tabularFigures()]))),
           const SizedBox(height: 4),
@@ -531,6 +560,7 @@ class _TasksPageState extends State<TasksPage> {
         SizedBox(height: 2, child: board.loading ? const LinearProgressIndicator(minHeight: 2) : null),
         const SizedBox(height: 6),
         if (all != null && shown.isEmpty) const _AllClear(),
+        if (all == null && board.loading) const LoadingRows(count: 5),
         for (final (i, task) in shown.indexed) ...[
           if (i > 0) const Divider(indent: 66),
           TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill, urgency: task.urgency,

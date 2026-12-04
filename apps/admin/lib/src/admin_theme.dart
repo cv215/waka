@@ -53,6 +53,10 @@ ThemeData buildAdminTheme() {
   ).apply(bodyColor: ink, displayColor: ink);
   return base.copyWith(
     textTheme: text,
+    // The same short page change everywhere, phone or computer (the admin is a web page: no iPhone swipe to keep).
+    pageTransitionsTheme: PageTransitionsTheme(builders: {
+      for (final platform in TargetPlatform.values) platform: const AdminPageTransitions(),
+    }),
     scaffoldBackgroundColor: paper,
     appBarTheme: AppBarTheme(backgroundColor: paper, foregroundColor: ink, elevation: 0, scrolledUnderElevation: 0,
         centerTitle: false, titleTextStyle: text.titleLarge),
@@ -110,4 +114,25 @@ ThemeData buildAdminTheme() {
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink,
         shape: RoundedRectangleBorder(borderRadius: AdminRadii.control)),
   );
+}
+
+/// A new page fades in while rising a few pixels, in about a fifth of a second; nothing moves when the device asks for
+/// less motion.
+class AdminPageTransitions extends PageTransitionsBuilder {
+  const AdminPageTransitions();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 220);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation, Widget child) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return FadeTransition(opacity: curved, child: SlideTransition(
+        position: Tween(begin: const Offset(0, 0.02), end: Offset.zero).animate(curved), child: child));
+  }
 }

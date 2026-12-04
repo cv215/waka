@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -32,9 +33,12 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMixin {
   int _tab = 0;
-  /// Bumped each time Activité is opened, so it reads the server again.
+  /// The tab just opened fades in over a fifth of a second (not the map: a browser cannot fade it).
+  late final AnimationController _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
+  late final Animation<double> _opacity = Tween(begin: 0.4, end: 1.0).animate(CurvedAnimation(parent: _fade, curve: Curves.easeOut));
+  /// Bumped each time Activité is opened, so it reads the server again (what it showed stays meanwhile).
   int _activityVisit = 0;
   /// Bumped each time Compte is opened, so the driver state and the balance are read again.
   int _accountVisit = 0;
@@ -45,6 +49,25 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     _readAccess();
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  void _select(int i) {
+    if (i != _tab) {
+      HapticFeedback.selectionClick();
+      if (i != 0 && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) _fade.forward(from: 0);
+    }
+    setState(() {
+      if (i == 2 && _tab != 2) _activityVisit++;
+      if (i == 3 && _tab != 3) _accountVisit++;
+      _tab = i;
+    });
+    if (i == 0) _readAccess();
   }
 
   /// Read again when the Course tab is shown: an approval or a change of situation shows up without restarting.
@@ -66,7 +89,7 @@ class _HomeShellState extends State<HomeShell> {
       // On the map the tabs float over it, in glass; the ride panel stays above them.
       // Not while driving: the navigation panel needs all its height, above a bar of its own.
       extendBody: _tab == 0 && !_driving,
-      body: IndexedStack(index: _tab, children: [
+      body: FadeTransition(opacity: _tab == 0 ? kAlwaysCompleteAnimation : _opacity, child: IndexedStack(index: _tab, children: [
         Stack(children: [
           Positioned.fill(child: _driving
               ? widget.driver ?? DriverRidePage(login: login, title: '')
@@ -87,20 +110,10 @@ class _HomeShellState extends State<HomeShell> {
             ))),
         ]),
         widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login) : const SizedBox.shrink()),
-        ActivityTab(key: ValueKey(_activityVisit), login: login, openRide: () => setState(() => _tab = 0)),
-        AccountTab(key: ValueKey(_accountVisit), login: login),
-      ]),
-      bottomNavigationBar: FloatingTabs(
-        selected: _tab,
-        onSelected: (i) {
-          setState(() {
-            if (i == 2 && _tab != 2) _activityVisit++;
-            if (i == 3 && _tab != 3) _accountVisit++;
-            _tab = i;
-          });
-          if (i == 0) _readAccess();
-        },
-      ),
+        ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0)),
+        AccountTab(visit: _accountVisit, login: login),
+      ])),
+      bottomNavigationBar: FloatingTabs(selected: _tab, onSelected: _select),
     );
   }
 }
@@ -181,9 +194,11 @@ String _outcome(String state, int? refund) => switch (state) {
 
 /// Activité: the ride in progress at the top (a touch opens it on the map), then the past rides and trips.
 class ActivityTab extends StatefulWidget {
-  const ActivityTab({super.key, required this.login, required this.openRide});
+  const ActivityTab({super.key, required this.login, required this.openRide, this.visit = 0});
   final LoginFlow login;
   final VoidCallback openRide;
+  /// A new value reads the server again, keeping what is shown until the answer arrives.
+  final int visit;
   @override
   State<ActivityTab> createState() => _ActivityTabState();
 }
@@ -204,6 +219,14 @@ class _ActivityTabState extends State<ActivityTab> {
     _load();
   }
 
+  @override
+  void didUpdateWidget(ActivityTab old) {
+    super.didUpdateWidget(old);
+    if (old.visit != widget.visit) _load();
+  }
+
+  bool _read = false;
+
   Future<void> _load() async {
     final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
     setState(() { _loading = true; _problem = null; });
@@ -219,7 +242,7 @@ class _ActivityTabState extends State<ActivityTab> {
         rides = await ridesGateway.pastRides(session, client);
       }
       if (gateway is VoyageGateway) trips = await (gateway as VoyageGateway).myVoyageReservations(session, client);
-      if (mounted) setState(() { _current = current; _rides = rides; _trips = trips; });
+      if (mounted) setState(() { _current = current; _rides = rides; _trips = trips; _read = true; });
     } on PhotoProblem {
       if (mounted) setState(() => _problem = 'L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.');
     } finally {
@@ -253,7 +276,8 @@ class _ActivityTabState extends State<ActivityTab> {
         )),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
     return Scaffold(
-      appBar: AppBar(title: const Text('Activité')),
+      appBar: AppBar(title: const Text('Activité'), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
+          child: _loading && _read ? const LinearProgressIndicator(minHeight: 2) : const SizedBox(height: 2))),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
@@ -274,7 +298,8 @@ class _ActivityTabState extends State<ActivityTab> {
           ],
           if (!_loading && current == null && past.isEmpty && _problem == null)
             const Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text('Tes courses et tes voyages apparaîtront ici.'))),
-          if (_loading) const Padding(padding: EdgeInsets.only(top: 24), child: Center(child: CircularProgressIndicator())),
+          // The first reading shows the shape of the list; a later one keeps the list and only a thin line moves.
+          if (_loading && !_read) const LoadingRows(),
           if (_problem != null) Padding(padding: const EdgeInsets.only(top: 24), child: Text(_problem!)),
         ]),
       ),
@@ -285,8 +310,10 @@ class _ActivityTabState extends State<ActivityTab> {
 /// Compte: who you are, then each part of the account in one list; signing out returns to the first screen. Step 7: a
 /// driver sees his profile in service under his name and « Mon profil chauffeur »; the balance stands beside « Mon argent ».
 class AccountTab extends StatefulWidget {
-  const AccountTab({super.key, required this.login});
+  const AccountTab({super.key, required this.login, this.visit = 0});
   final LoginFlow login;
+  /// A new value reads the driver state and the balance again; the rows stay as they are meanwhile.
+  final int visit;
   @override
   State<AccountTab> createState() => _AccountTabState();
 }
@@ -300,6 +327,12 @@ class _AccountTabState extends State<AccountTab> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(AccountTab old) {
+    super.didUpdateWidget(old);
+    if (old.visit != widget.visit) _load();
   }
 
   /// Both only decorate the list: without them, the rows stay as they are.
@@ -428,5 +461,31 @@ class _AccountTabState extends State<AccountTab> {
     ));
     field.dispose();
     if (name != null && name.split(' ').length >= 2 && name != login.profile?.displayName) await login.saveDisplayName(name);
+  }
+}
+
+/// Three grey rows the size of the real ones, shown while a list is read for the first time, instead of an empty
+/// screen or a spinning wheel.
+class LoadingRows extends StatelessWidget {
+  const LoadingRows({super.key, this.count = 3});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final shade = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.07);
+    Widget bar(double width, double height) =>
+        Container(width: width, height: height, decoration: BoxDecoration(color: shade, borderRadius: BorderRadius.circular(6)));
+    return Semantics(label: 'Chargement', child: ExcludeSemantics(child: Column(children: [
+      for (var i = 0; i < count; i++)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [
+          bar(24, 24),
+          const SizedBox(width: 16),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FractionallySizedBox(widthFactor: i.isEven ? 0.55 : 0.4, child: bar(double.infinity, 14)),
+            const SizedBox(height: 8),
+            FractionallySizedBox(widthFactor: 0.75, child: bar(double.infinity, 12)),
+          ])),
+        ])),
+    ])));
   }
 }

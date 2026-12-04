@@ -54,7 +54,7 @@ void main() {
   });
 
   testWidgets('Activité : la course en cours en haut (un toucher la rouvre), puis l’historique', (tester) async {
-    await _open(tester, before: (server) {
+    final (_, server) = await _open(tester, before: (server) {
       server.inProgress = true;
       server.rideState = 'confirmed';
       server.past = [
@@ -74,6 +74,18 @@ void main() {
     await tester.tap(find.text('En cours'));
     await settle(tester);
     expect(find.text('carte des courses'), findsOneWidget, reason: 'the ride opens on the map tab');
+
+    // Coming back keeps the list on screen while it is read again (founder, 4 December 2026: no empty screen).
+    server.inProgress = false;
+    server.past = [...server.past, {'reservationId': '71111111-2222-4333-8444-555555555555', 'mode': 'shared', 'seats': 2,
+      'priceXaf': 740, 'refundXaf': null, 'state': 'finished', 'createdAt': iso(departure), 'dropoff': null}];
+    await tester.tap(find.text('Activité'));
+    await tester.pump();
+    expect(find.textContaining('370 F · Terminée'), findsOneWidget, reason: 'what was read stays during the new reading');
+    expect(find.byType(LoadingRows), findsNothing);
+    await settle(tester);
+    expect(find.textContaining('740 F · Terminée'), findsOneWidget, reason: 'then the new answer replaces it');
+    expect(find.text('En cours'), findsNothing);
   });
 
   testWidgets('Compte : l’apparence change le thème ; se déconnecter efface la session', (tester) async {

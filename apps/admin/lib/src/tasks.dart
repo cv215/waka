@@ -263,3 +263,38 @@ class TaskRow extends StatelessWidget {
     );
   }
 }
+
+/// A grey block standing for text not read yet.
+class LoadingBar extends StatelessWidget {
+  const LoadingBar({super.key, required this.width, this.height = 14});
+  final double width, height;
+
+  @override
+  Widget build(BuildContext context) => Container(width: width, height: height,
+      decoration: BoxDecoration(color: AdminColors.chip, borderRadius: BorderRadius.circular(6)));
+}
+
+/// Rows the shape of [TaskRow], shown while the list is read for the first time instead of an empty page.
+class LoadingRows extends StatelessWidget {
+  const LoadingRows({super.key, this.count = 3});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Semantics(label: 'Chargement', child: ExcludeSemantics(child: Column(children: [
+    for (var i = 0; i < count; i++) ...[
+      if (i > 0) const Divider(indent: 66),
+      ConstrainedBox(constraints: const BoxConstraints(minHeight: 68), child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        child: Row(children: [
+          Container(width: 40, height: 40, decoration: BoxDecoration(color: AdminColors.chip, borderRadius: AdminRadii.tile)),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FractionallySizedBox(widthFactor: i.isEven ? 0.5 : 0.38, child: const LoadingBar(width: double.infinity)),
+            const SizedBox(height: 8),
+            const FractionallySizedBox(widthFactor: 0.7, child: LoadingBar(width: double.infinity, height: 12)),
+          ])),
+        ]),
+      )),
+    ],
+  ])));
+}

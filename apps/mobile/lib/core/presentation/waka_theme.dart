@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 /// The three looks chosen by the founder: light black and white (the default), dark, and the national colours.
@@ -87,6 +88,15 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
   );
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,
+    // Short and soft (founder, 4 December 2026: « fluide … mais pas gênant »); the iPhone keeps its swipe back.
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: OuimoonPageTransitions(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.windows: OuimoonPageTransitions(),
+      TargetPlatform.linux: OuimoonPageTransitions(),
+      TargetPlatform.fuchsia: OuimoonPageTransitions(),
+    }),
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
       foregroundColor: scheme.onSurface,
@@ -159,4 +169,30 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
         shape: RoundedRectangleBorder(borderRadius: small)),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );
+}
+
+/// A new screen fades in while rising a few pixels, in about a fifth of a second; nothing moves when the phone asks
+/// for less motion.
+class OuimoonPageTransitions extends PageTransitionsBuilder {
+  const OuimoonPageTransitions();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 220);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation, Widget child) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween(begin: const Offset(0, 0.025), end: Offset.zero).animate(curved),
+        child: child,
+      ),
+    );
+  }
 }

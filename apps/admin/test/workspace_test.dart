@@ -120,4 +120,35 @@ void main() {
     expect(find.text('Incidents'), findsOneWidget, reason: 'l’assistance s’ouvre à droite de la file');
     expect(find.text('Comportement signalé'), findsOneWidget, reason: 'la file reste visible');
   });
+
+  testWidgets('une rubrique déjà ouverte revient aussitôt, sans relire le serveur, et des lignes grises à la première lecture', (tester) async {
+    var reads = 0;
+    final s = await session(tester, ['ASSISTANCE', 'PRIVACY'], (server) {
+      server.on('GET /api/v1/admin/incidents', (_) { reads++; return g.json(200, [incident('behaviour', 'open', const Duration(hours: 2))]); });
+      server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, []));
+    });
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: Workspace(session: s)));
+    expect(find.byType(LoadingRows), findsOneWidget, reason: 'la forme de la liste, pas une page vide');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoadingRows), findsNothing);
+
+    Future<void> go(String label) async {
+      await tester.tap(find.text(label).first);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pumpAndSettle();
+    }
+    final boardOnly = reads;
+    await go('Assistance');
+    final afterFirstVisit = reads;
+    expect(afterFirstVisit, greaterThan(boardOnly), reason: 'la première visite lit l’assistance');
+    await go('Données personnelles');
+    await go('Assistance');
+    expect(reads, afterFirstVisit, reason: 'revenue dans la minute : ce qui était lu reste affiché');
+    expect(find.text('Incidents'), findsOneWidget, reason: 'la page d’assistance est de nouveau à l’écran');
+  });
 }
