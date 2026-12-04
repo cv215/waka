@@ -1,5 +1,9 @@
 package com.waka.identity.admin;
 
-/** Separate administrative functions (03.09 A01); one person may hold several, each checked separately. */
-/** PRIVACY (R12) handles requests about personal data, separately from ride assistance. */
-public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY }
+/**
+ * Separate administrative functions (03.09 A01); one person may hold several, each checked separately.
+ * PRIVACY (R12) handles requests about personal data, separately from ride assistance.
+ * K42 (founder, 4 December 2026): TEAM manages the team within the limits of one's post (StaffPost); STATISTICS and
+ * MEDIA open the marketing and design tools. HABILITATIONS is the super administrator's, who holds every function.
+ */
+public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA }

@@ -55,6 +55,9 @@ public final class PersistentAdminService {
     }
     private record Outcome<T>(T value, AdminException.Code refusal) { }
     public static final String FOUNDER_BOOTSTRAP = "FOUNDER_BOOTSTRAP";
+    static final String SUPER_ADMIN_ALL = "SUPER_ADMIN_ALL";
+    /** Prefix of the reason of every grant that comes from a post, so leaving the post removes exactly those. */
+    static final String POST_REASON = "POST_";
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
     private final AdminCrypto crypto;
@@ -129,6 +132,86 @@ public final class PersistentAdminService {
         }
     }
 
+    /**
+     * K42: inside the enrollment or opening transaction, for an account without any function, the pending invitation of
+     * its verified address gives the invited post. Only a verified, active address counts; an expired invitation is
+     * closed instead. The grants carry the inviter as author and the post as reason.
+     */
+    private void acceptInvitation(UUID accountId, Instant now) {
+        var macs = jdbc.query("SELECT email_lookup_mac FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' AND email_verified_at IS NOT NULL AND email_lookup_mac IS NOT NULL",
+                (rs, n) -> rs.getString(1), gate, accountId.toString());
+        if (macs.isEmpty()) return;
+        lockGate();
+        record Pending(String id, StaffPost post, StaffPost.Level level, String invitedBy, Instant expires) { }
+        var rows = jdbc.query("SELECT id,post,post_level,invited_by,expires_at FROM admin_invitation WHERE gate_hash=? AND email_mac=? AND state='pending' FOR UPDATE",
+                (rs, n) -> new Pending(rs.getString(1), StaffPost.parse(rs.getString(2)), StaffPost.parseLevel(rs.getString(3)),
+                        rs.getString(4), instant(rs.getObject(5, LocalDateTime.class))), gate, macs.getFirst());
+        if (rows.isEmpty()) return;
+        Pending invitation = rows.getFirst();
+        if (!now.isBefore(invitation.expires) || invitation.post == null || invitation.level == null) {
+            jdbc.update("UPDATE admin_invitation SET state='expired',open_marker=NULL,closed_at=?,closed_by='EXPIRED' WHERE gate_hash=? AND id=? AND state='pending'",
+                    sql(now), gate, invitation.id);
+            return;
+        }
+        // The inviter must still be allowed to give this post today: rights taken away since then end their invitations.
+        if (!inviterMayGive(invitation.invitedBy, invitation.post, invitation.level)) {
+            jdbc.update("UPDATE admin_invitation SET state='cancelled',open_marker=NULL,closed_at=?,closed_by='INVITER_RIGHTS' WHERE gate_hash=? AND id=? AND state='pending'",
+                    sql(now), gate, invitation.id);
+            auditEvent(now, "ADMIN_INVITATION_CANCELLED", invitation.invitedBy, "TEAM", "admin_invitation", invitation.id, "INVITER_RIGHTS", null);
+            return;
+        }
+        String actor = accountId.toString(), reason = POST_REASON + invitation.post.name();
+        // A post row left without any function (rights taken away by hand) is replaced by the new post.
+        jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, actor);
+        jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,invitation_id,assigned_at,assigned_by) VALUES (?,?,?,?,?,?,?)",
+                gate, actor, invitation.post.name(), invitation.level.name(), invitation.id, sql(now), invitation.invitedBy);
+        for (AdminFunction function : invitation.post.functions(invitation.level)) {
+            insertGrantIfMissing(actor, function, invitation.invitedBy, reason, now);
+        }
+        jdbc.update("UPDATE admin_invitation SET state='accepted',open_marker=NULL,closed_at=?,closed_by=?,accepted_account=? WHERE gate_hash=? AND id=?",
+                sql(now), actor, actor, gate, invitation.id);
+        auditEvent(now, "ADMIN_INVITATION_ACCEPTED", actor, "TEAM", "admin_invitation", invitation.id, reason, null);
+    }
+
+    /** The super administrator, or a TEAM holder whose current post may give this post (K42). */
+    private boolean inviterMayGive(String inviter, StaffPost post, StaffPost.Level level) {
+        if (inviter == null) return false;
+        List<AdminFunction> functions = activeFunctions(inviter);
+        if (functions.contains(AdminFunction.HABILITATIONS)) return post.accepts(level);
+        if (!functions.contains(AdminFunction.TEAM)) return false;
+        var rows = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
+                (rs, n) -> new Object[] { StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)) }, gate, inviter);
+        return !rows.isEmpty() && StaffPost.mayManage((StaffPost) rows.getFirst()[0], (StaffPost.Level) rows.getFirst()[1], post, level);
+    }
+
+    // ---- Shared with AdminTeam (same package), always inside a transaction opened here ----
+
+    JdbcTemplate jdbc() { return jdbc; }
+    String gate() { return gate; }
+    AdminCrypto crypto() { return crypto; }
+    PersistentSessionService sessions() { return sessions; }
+    void lockGateShared() { lockGate(); }
+    List<AdminFunction> functionsOf(String account) { return activeFunctions(account); }
+    /** Runs in its own short transaction (after a commit, for instance when an e-mail could not leave). */
+    <T> T inNewTransaction(java.util.function.Supplier<T> work) { return maintenance.execute(status -> { lockGate(); return work.get(); }); }
+
+    /** An identical active grant is kept as it is; otherwise one is added. */
+    void insertGrantIfMissing(String account, AdminFunction function, String grantedBy, String reason, Instant now) {
+        Integer active = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL",
+                Integer.class, gate, account, function.name());
+        if (active != null && active > 0) return;
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
+                gate, id, account, function.name(), sql(now), grantedBy, reason);
+    }
+
+    /** Opaque references and codes only, never an address or content. */
+    void auditEvent(Instant now, String event, String actor, String scope, String objectType, String objectRef, String reason,
+            String correlation) {
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(now), event, actor, scope, objectType, objectRef, reason, "APPLIED", correlation);
+    }
+
     /** Lost phone: removes the second factor and ends open administrative sessions; grants are kept. */
     public void resetSecondFactor(UUID accountId) {
         if (accountId == null) throw invalid();
@@ -148,6 +231,7 @@ public final class PersistentAdminService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             if (activeFunctions(actor).isEmpty()) bootstrapByFounderEmail(session.accountId(), session.serverTime());
+            if (activeFunctions(actor).isEmpty()) acceptInvitation(session.accountId(), session.serverTime());
             if (activeFunctions(actor).isEmpty()) return new Outcome<Enrollment>(null, AdminException.Code.NOT_AUTHORIZED);
             TotpRow row = totp(actor);
             if (row != null && "active".equals(row.state)) return new Outcome<Enrollment>(null, AdminException.Code.ALREADY_ENROLLED);
@@ -194,12 +278,24 @@ public final class PersistentAdminService {
                 bootstrapByFounderEmail(session.accountId(), session.serverTime());
                 functions = activeFunctions(actor);
             }
+            if (functions.isEmpty()) {
+                acceptInvitation(session.accountId(), session.serverTime());
+                functions = activeFunctions(actor);
+            }
             if (functions.isEmpty()) return new Outcome<AdminGrant>(null, AdminException.Code.NOT_AUTHORIZED);
             TotpRow row = totp(actor);
             if (row == null || !"active".equals(row.state)) return new Outcome<AdminGrant>(null, AdminException.Code.ENROLLMENT_REQUIRED);
             Instant now = session.serverTime();
             AdminException.Code refusal = checkCode(actor, row, code, now);
             if (refusal != null) return new Outcome<AdminGrant>(null, refusal);
+            // K42: the super administrator holds every function, including those added after the first grants.
+            if (functions.contains(AdminFunction.HABILITATIONS) && functions.size() < AdminFunction.values().length) {
+                for (AdminFunction missing : EnumSet.complementOf(EnumSet.copyOf(functions))) {
+                    insertGrantIfMissing(actor, missing, actor, SUPER_ADMIN_ALL, now);
+                }
+                auditEvent(now, "ADMIN_SUPER_ADMIN_FUNCTIONS", actor, "HABILITATIONS", "identity_account", actor, SUPER_ADMIN_ALL, null);
+                functions = activeFunctions(actor);
+            }
             char[] adminToken = crypto.newToken();
             UUID id = UUID.randomUUID();
             Instant absolute = earliest(now.plus(policy.absoluteLifetime()), session.absoluteExpiresAt());
@@ -282,6 +378,8 @@ public final class PersistentAdminService {
      */
     public GrantView grant(char[] token, String client, char[] adminToken, UUID accountId, AdminFunction function, String reasonCode) {
         if (accountId == null || function == null || reasonCode == null || !reasonCode.matches(REASON)) throw invalid();
+        // K42: these reasons mark grants that a post change or the super administrator sync manages; never typed by hand.
+        if (reasonCode.startsWith(POST_REASON) || reasonCode.equals(SUPER_ADMIN_ALL)) throw invalid();
         return unwrap(withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
             if (function == AdminFunction.HABILITATIONS) return new Outcome<GrantView>(null, AdminException.Code.SUPER_ADMIN_ONLY);
             if (context.accountId().equals(accountId)) return new Outcome<GrantView>(null, AdminException.Code.SELF_GRANT_FORBIDDEN);

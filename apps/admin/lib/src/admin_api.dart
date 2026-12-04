@@ -117,6 +117,30 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
   }
 
+  /// K42: the team as the viewer may see it, and the posts the viewer may give.
+  Future<TeamView> team(ClientSession session, String clientRef, AdminSession admin) async =>
+      TeamView.parse(await _json('GET', '/api/v1/admin/team', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 262144));
+
+  /// The person opens an Ouimoon account with this address; the e-mail carries no link and no code.
+  Future<TeamInvitation> invite(ClientSession session, String clientRef, AdminSession admin, String email, AssignablePost post) async {
+    if (!emailPattern.hasMatch(email) || email.length > 254) throw const ApiProblem(400, 'EMAIL_INVALID');
+    return TeamInvitation.parse(await _json('POST', '/api/v1/admin/team/invitations', 201, session: session, clientRef: clientRef,
+        admin: admin, body: {'email': email, 'post': post.post, 'level': post.level}));
+  }
+
+  Future<TeamInvitation> cancelInvitation(ClientSession session, String clientRef, AdminSession admin, String invitationId) async =>
+      TeamInvitation.parse(await _json('POST', '/api/v1/admin/team/invitations/${uuid(invitationId)}/cancellations', 200,
+          session: session, clientRef: clientRef, admin: admin));
+
+  Future<TeamMember> changePost(ClientSession session, String clientRef, AdminSession admin, String accountId,
+      AssignablePost post) async => TeamMember.parse(await _json('POST', '/api/v1/admin/team/members/${uuid(accountId)}/post-changes',
+      200, session: session, clientRef: clientRef, admin: admin, body: {'post': post.post, 'level': post.level}));
+
+  Future<TeamMember> removeMember(ClientSession session, String clientRef, AdminSession admin, String accountId) async =>
+      TeamMember.parse(await _json('POST', '/api/v1/admin/team/members/${uuid(accountId)}/removals', 200,
+          session: session, clientRef: clientRef, admin: admin));
+
   /// A41: newest first; [cursor] is the id of the last entry already shown.
   Future<List<AuditEntry>> audit(ClientSession session, String clientRef, AdminSession admin,
       {String? objectType, String? objectId, int? cursor, int limit = 50}) async {

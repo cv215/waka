@@ -85,6 +85,14 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 - **Administration** (« fais pareil pour le compte admin » ; « le compte admin ne puisse être créé qu'avec mon adresse mail ») : connexion par e-mail et mot de passe ou Google, puis toujours le code de l'application d'authentification. Les premiers droits ne sont donnés qu'au compte dont l'adresse vérifiée est celle du fondateur, une seule fois. Cette adresse est réglée sur le serveur (`WAKA_FOUNDER_EMAIL`), jamais écrite dans Git.
 - Choix prudents de l'équipe : mot de passe d'au moins 10 caractères, refus des mots de passe courants et de l'adresse elle-même ; seule une empreinte lente est gardée ; 10 échecs en 15 minutes bloquent l'adresse pour le reste de la période ; un nouveau mot de passe ferme toutes les autres sessions ; les réponses ne disent jamais si une adresse a un compte. Contrat : K41 dans `specifications/ouimoon_contrats_api.md`.
 
+4 décembre 2026, décisions du fondateur sur **l'équipe** (« Les postes d'équipe », « parmi les poste des admin supléant aussi », « vas'y code pour tous ») :
+- **Des postes avec deux niveaux, responsable et membre** : administrateur suppléant, examinateur, service client, finances, ressources humaines, marketing, publicité, design, graphisme, audit. Chaque poste n'ouvre que les parties utiles à son travail.
+- **Invitation par adresse e-mail.** La personne crée son compte Ouimoon avec cette adresse, se connecte à l'administration et reçoit son poste. **Le code à 6 chiffres est obligatoire pour tout le monde**, sans exception.
+- **Le fondateur reste le seul super administrateur** et reçoit automatiquement toutes les fonctions, y compris les futures.
+- **Le suppléant n'a pas accès à l'argent par défaut** (pas de réponse du fondateur sur ce point, choix prudent) ; il peut être ajouté plus tard. Le suppléant, les finances et l'audit ne se donnent que par le fondateur.
+- Choix prudents de l'équipe : un responsable n'invite que des membres de son service ; les ressources humaines gèrent les autres postes sans pouvoir créer un autre responsable RH ; personne n'agit sur soi-même ni sur le fondateur ; e-mail sans lien ; 7 jours de validité ; 20 invitations par personne et par jour ; tout est inscrit au journal. Contrat : K42 dans `specifications/ouimoon_contrats_api.md`.
+- **À venir (partie 2)** : médiathèque, statistiques globales, préparation des notifications (Firebase demande l'accord du fondateur).
+
 3 décembre 2026, décision du fondateur : **frais de retrait = prix réel de l'opérateur + 1 %**, sur les gains comme sur le crédit.
 - Tarifs du compte SasPay, lus le 3 décembre (`GET /pricing/my-rates/`, tarif standard, non négocié) :
   - encaissement : 3,5 % (MTN et Orange) ;

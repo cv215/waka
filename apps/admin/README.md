@@ -15,6 +15,7 @@ Application Flutter web distincte, réservée aux agents habilités. Fonctions r
    - Si la réponse se perd, la même décision est renvoyée avec la même clé : elle n'est jamais appliquée deux fois.
 4. **Habilitations** : liste des habilitations actives (et retirées sur demande), attribution à un autre compte actif avec un motif, retrait motivé. Ton propre identifiant de compte est affiché pour qu'un collègue puisse te l'attribuer ; personne ne peut s'attribuer ni se retirer une habilitation.
 5. **Journal d'audit** : actions sensibles de la plus récente à la plus ancienne, filtrables par objet. Seulement des références et des codes, jamais de contenu.
+6. **Équipe** (`TEAM`, K42) : les membres visibles, les invitations en attente, un formulaire d'invitation par adresse e-mail limité aux postes que le serveur autorise, « Changer de poste » et « Retirer de l'équipe » avec confirmation. Chaque envoi demande une confirmation qui nomme le poste et ce qu'il ouvre. Une personne dont les outils ne sont pas encore prêts (statistiques, médiathèque) voit « Tes outils arrivent bientôt ».
 
 ## Sécurité
 

@@ -18,6 +18,7 @@ import com.waka.identity.admin.AdminCrypto;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.AdminPolicy;
+import com.waka.identity.admin.AdminTeam;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
@@ -228,6 +229,9 @@ public class LocalAppAssembly {
         bootstrapLocalFounder(admin);
         return admin;
     }
+
+    /** K42: the team page; invitations leave through the same e-mail service as the sign-up codes. */
+    @Bean AdminTeam adminTeam(PersistentAdminService admin) { return new AdminTeam(admin, emailSender()); }
 
     /**
      * Local maintenance (dev profile only): the first agent of this computer's database, named by its account id in

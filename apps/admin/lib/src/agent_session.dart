@@ -39,12 +39,17 @@ String messageFor(Object error) {
     'CODE_REFUSED' => 'Code incorrect ou expiré.',
     'CODE_FORMAT' => 'Saisis les 6 chiffres affichés par l’application, par exemple 123456.',
     'ALREADY_ENROLLED' => 'Ton application d’authentification est déjà configurée : saisis le code qu’elle affiche.',
-    'ENROLLMENT_REQUIRED' => 'Première connexion : touche « Afficher le QR code » pour configurer ton application.',    'PASSWORD_REFUSED' => 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.',
+    'ENROLLMENT_REQUIRED' => 'Première connexion : touche « Afficher le QR code » pour configurer ton application.',
+    'PASSWORD_REFUSED' => 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.',
     'TOO_MANY_TRIES' => 'Trop d’essais. Réessaie dans 15 minutes.',
     'EMAIL_UNAVAILABLE' => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
     'EMAIL_INVALID' => 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.',
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
+    'ALREADY_IN_TEAM' => 'Cette adresse fait déjà partie de l’équipe. Pour changer son rôle, utilise « Changer de poste ».',
+    'ALREADY_INVITED' => 'Une invitation attend déjà cette adresse. Annule-la d’abord pour en envoyer une autre.',
+    'TOO_MANY_INVITATIONS' => 'Trop d’invitations pour aujourd’hui (20 par personne, 2 par adresse). Réessaie demain.',
+    'POST_NOT_ALLOWED' => 'Ton poste ne te permet pas de donner ou de modifier ce rôle.',
     'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
   };
@@ -74,6 +79,9 @@ class AgentSession extends ChangeNotifier {
   bool get canHandlePrivacy => _admin?.functions.contains('PRIVACY') ?? false;
   bool get canAssist => _admin?.functions.contains('ASSISTANCE') ?? false;
   bool get canFinance => _admin?.functions.contains('FINANCE') ?? false;
+  bool get canManageTeam => _admin?.functions.contains('TEAM') ?? false;
+  bool get canSeeStatistics => _admin?.functions.contains('STATISTICS') ?? false;
+  bool get canManageMedia => _admin?.functions.contains('MEDIA') ?? false;
 
   static bool isEmail(String value) =>
       value.length >= 6 && value.length <= 254 && RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(value);

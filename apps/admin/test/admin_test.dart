@@ -397,4 +397,114 @@ void main() {
       expect(body['documentDecisions'], isEmpty, reason: 'la pièce dérogée n’est pas jugée en plus');
       expect(body['photoDecisions'], hasLength(6));
     });  });
+
+  group('Équipe (K42)', () {
+    Map<String, Object?> member(String post, String? level, {String? email, bool you = false, bool manageable = false}) => {
+      'accountId': id(), 'email': email, 'post': post, 'level': level, 'since': post == 'SUPER_ADMIN' ? null : now(),
+      'secondFactorActive': true, 'lastAdminSessionAt': now(), 'you': you, 'manageable': manageable,
+    };
+    Map<String, Object?> invitation(String email, String post, String level) => {
+      'invitationId': id(), 'email': email, 'post': post, 'level': level, 'createdAt': now(), 'expiresAt': now(),
+      'state': 'pending', 'cancellable': true,
+    };
+
+    Future<(Server, AgentSession)> ready(WidgetTester tester, List<String> functions, Map<String, Object?> team) async {
+      final server = Server();
+      final session = AgentSession(server.api());
+      await tester.runAsync(() async {
+        server.on('POST /api/v1/auth/email-sessions', (_) => json(200,
+            {'sessionId': id(), 'accountId': id(), 'tokenType': 'Bearer', 'token': token, 'absoluteExpiresAt': now(), 'idleExpiresAt': now()}));
+        server.on('POST /api/v1/admin/sessions', (_) => json(201, {'adminSessionToken': adminToken, 'adminSessionId': id(),
+          'functions': functions, 'idleExpiresAt': now(), 'absoluteExpiresAt': now(), 'serverTime': now()}));
+        await session.signIn('paul.etoa@gmail.com', 'Ndole-et-plantain-2026');
+        await session.openWithAuthenticator('123456');
+      });
+      server.on('GET /api/v1/admin/team', (_) => json(200, team));
+      server.on('GET /api/v1/admin/work-items', (_) => json(200, []));
+      server.on('GET /api/v1/admin/grants', (_) => json(200, []));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Workspace(session: session))));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      return (server, session);
+    }
+
+    test('lecture stricte : le fondateur et ses nouvelles fonctions sont acceptés, un poste inconnu refusé', () {
+      final session = AdminSession.parse({'adminSessionToken': adminToken, 'adminSessionId': id(),
+        'functions': ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA'],
+        'idleExpiresAt': now(), 'absoluteExpiresAt': now(), 'serverTime': now()});
+      expect(session.functions, hasLength(9), reason: 'sans cela la connexion du fondateur serait refusée');
+      final view = {'members': [member('SUPER_ADMIN', null, you: true)], 'invitations': [], 'assignable': []};
+      expect(TeamView.parse(view).members.single.superAdmin, isTrue);
+      for (final bad in [
+        {...view, 'members': [member('DIRECTEUR', 'CHEF')]},
+        {...view, 'members': [{...member('SUPER_ADMIN', null), 'manageable': true}]},
+        {...view, 'members': [member('SERVICE_CLIENT', 'GRAND_CHEF')]},
+        {...view, 'assignable': [{'post': 'SUPPLEANT', 'level': 'CHEF', 'label': 'x', 'extra': 1}]},
+        {...view, 'members': [member('RH', 'MEMBRE', email: 'pas une adresse')]},
+      ]) {
+        expect(() => TeamView.parse(bad), throwsA(isA<ResponseShapeError>()));
+      }
+    });
+
+    testWidgets('un responsable invite un membre de son service, après confirmation', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final (server, _) = await ready(tester, ['ASSISTANCE', 'TEAM'], {
+        'members': [member('SERVICE_CLIENT', 'CHEF', email: 'paul.etoa@gmail.com', you: true),
+          member('SERVICE_CLIENT', 'MEMBRE', email: 'amina.nkoulou@yahoo.fr', manageable: true)],
+        'invitations': [],
+        'assignable': [{'post': 'SERVICE_CLIENT', 'level': 'MEMBRE', 'label': 'Service client'}],
+      });
+      expect(find.text('Équipe'), findsWidgets);
+      expect(find.textContaining('amina.nkoulou@yahoo.fr'), findsOneWidget);
+      expect(find.text('Changer de poste'), findsOneWidget, reason: 'seulement pour la personne qu’il peut gérer');
+      await tester.enterText(find.widgetWithText(TextField, 'Son adresse e-mail'), 'Carine.Fouda@gmail.com');
+      await tester.tap(find.byType(DropdownButtonFormField<AssignablePost>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Service client · membre').last);
+      await tester.pumpAndSettle();
+      server.on('POST /api/v1/admin/team/invitations', (request) => json(201, invitation('carine.fouda@gmail.com', 'SERVICE_CLIENT', 'MEMBRE')));
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer l’invitation'));
+      await tester.pumpAndSettle();
+      expect(find.text('Envoyer cette invitation ?'), findsOneWidget);
+      expect(server.requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/invitations')), isEmpty,
+          reason: 'rien ne part sans confirmation');
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer l’invitation').last);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      final sent = server.requests.singleWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/team/invitations');
+      expect(jsonDecode(sent.body), {'email': 'carine.fouda@gmail.com', 'post': 'SERVICE_CLIENT', 'level': 'MEMBRE'});
+      expect(sent.headers['X-Waka-Admin-Session'], adminToken);
+      expect(find.textContaining('Invitation envoyée à carine.fouda@gmail.com'), findsOneWidget);
+    });
+
+    testWidgets('un refus du serveur est expliqué en français', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final (server, _) = await ready(tester, ['TEAM'], {
+        'members': [], 'invitations': [],
+        'assignable': [{'post': 'MARKETING', 'level': 'MEMBRE', 'label': 'Marketing'}],
+      });
+      await tester.enterText(find.widgetWithText(TextField, 'Son adresse e-mail'), 'bruno.mbarga@gmail.com');
+      await tester.tap(find.byType(DropdownButtonFormField<AssignablePost>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Marketing · membre').last);
+      await tester.pumpAndSettle();
+      server.on('POST /api/v1/admin/team/invitations', (_) => problem(409, 'ALREADY_INVITED'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer l’invitation'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer l’invitation').last);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Une invitation attend déjà cette adresse'), findsOneWidget);
+    });
+
+    testWidgets('un poste sans outil encore prêt voit « Tes outils arrivent bientôt »', (tester) async {
+      await ready(tester, ['MEDIA'], {'members': [], 'invitations': [], 'assignable': []});
+      expect(find.text('Tes outils arrivent bientôt'), findsOneWidget);
+      expect(find.text('Candidatures'), findsNothing);
+    });
+  });
 }

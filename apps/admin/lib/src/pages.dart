@@ -9,6 +9,7 @@ import 'finance_page.dart';
 import 'founder_notes_page.dart';
 import 'google_sign_in_box.dart';
 import 'governance_pages.dart';
+import 'team_page.dart';
 import 'models.dart';
 import 'qr_square.dart';
 
@@ -45,16 +46,19 @@ class Workspace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final upcomingOnly = !session.canExamine && !session.canManageGrants && !session.canReadAudit && !session.canHandlePrivacy
+        && !session.canAssist && !session.canFinance && !session.canManageTeam;
     final tabs = <(String, Widget)>[
-      if (session.canExamine || !session.canManageGrants && !session.canReadAudit && !session.canHandlePrivacy && !session.canAssist
-          && !session.canFinance)
+      if (session.canExamine || upcomingOnly && !session.canSeeStatistics && !session.canManageMedia)
         ('Candidatures', QueuePage(session: session)),
+      if (session.canManageTeam) ('Équipe', TeamPage(session: session)),
       if (session.canManageGrants) ('Accès des agents', GrantsPage(session: session)),
       if (session.canManageGrants) ('Carnet du fondateur', FounderNotesPage(session: session)),
       if (session.canReadAudit) ('Journal', AuditPage(session: session)),
       if (session.canHandlePrivacy) ('Données', PrivacyPage(session: session)),
       if (session.canAssist) ('Assistance', AssistancePage(session: session)),
       if (session.canFinance) ('Finance', FinancePage(session: session)),
+      if (upcomingOnly && (session.canSeeStatistics || session.canManageMedia)) ('Mes outils', ComingSoonPage(session: session)),
     ];
     if (tabs.length == 1) return tabs.single.$2;
     return DefaultTabController(length: tabs.length, child: Column(children: [

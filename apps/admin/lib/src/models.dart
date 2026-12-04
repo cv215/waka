@@ -77,7 +77,111 @@ class Enrollment {
   String toString() => 'Enrollment[REDACTED]';
 }
 
-const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY'};
+/// Every function the server can put in a session. K42 (4 December 2026) adds TEAM, STATISTICS and MEDIA: the
+/// founder holds them all, so a session listing one this page does not know would be refused at sign-in.
+const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA'};
+
+/// K42 posts, as the server names them, with the words shown to the team.
+const staffPosts = {
+  'SUPPLEANT': 'Administrateur suppléant',
+  'EXAMINATEUR': 'Examinateur',
+  'SERVICE_CLIENT': 'Service client',
+  'FINANCES': 'Finances',
+  'RH': 'Ressources humaines',
+  'MARKETING': 'Marketing',
+  'PUBLICITAIRE': 'Publicité',
+  'DESIGNER': 'Design',
+  'GRAPHISTE': 'Graphisme',
+  'AUDITEUR': 'Audit',
+};
+const staffLevels = {'CHEF', 'MEMBRE'};
+final emailPattern = RegExp(r'^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$');
+
+String? _optionalEmail(Object? value) {
+  if (value == null) return null;
+  if (value is! String || value.length > 254 || !emailPattern.hasMatch(value)) throw const ResponseShapeError();
+  return value;
+}
+
+/// One person of the team. [post] is SUPER_ADMIN for the super administrator, who has no level and is never manageable.
+class TeamMember {
+  const TeamMember(this.accountId, this.email, this.post, this.level, this.since, this.secondFactorActive,
+      this.lastAdminSessionAt, this.you, this.manageable);
+  final String accountId, post;
+  final String? email, level;
+  final DateTime? since, lastAdminSessionAt;
+  final bool secondFactorActive, you, manageable;
+  bool get superAdmin => post == 'SUPER_ADMIN';
+  factory TeamMember.parse(Object? value) {
+    final m = exact(value, {'accountId', 'email', 'post', 'level', 'since', 'secondFactorActive', 'lastAdminSessionAt', 'you',
+      'manageable'});
+    final post = m['post'], level = m['level'];
+    final superAdmin = post == 'SUPER_ADMIN';
+    if (!(superAdmin || staffPosts.containsKey(post)) || (superAdmin ? level != null : !staffLevels.contains(level)) ||
+        m['secondFactorActive'] is! bool || m['you'] is! bool || m['manageable'] is! bool ||
+        (superAdmin && m['manageable'] == true)) {
+      throw const ResponseShapeError();
+    }
+    return TeamMember(uuid(m['accountId']), _optionalEmail(m['email']), post as String, level as String?,
+        optionalInstant(m['since']), m['secondFactorActive'] as bool, optionalInstant(m['lastAdminSessionAt']), m['you'] as bool,
+        m['manageable'] as bool);
+  }
+}
+
+class TeamInvitation {
+  const TeamInvitation(this.invitationId, this.email, this.post, this.level, this.createdAt, this.expiresAt, this.state,
+      this.cancellable);
+  final String invitationId, post, level, state;
+  final String? email;
+  final DateTime createdAt, expiresAt;
+  final bool cancellable;
+  factory TeamInvitation.parse(Object? value) {
+    final m = exact(value, {'invitationId', 'email', 'post', 'level', 'createdAt', 'expiresAt', 'state', 'cancellable'});
+    if (!staffPosts.containsKey(m['post']) || !staffLevels.contains(m['level']) || m['cancellable'] is! bool ||
+        !{'pending', 'accepted', 'cancelled', 'expired'}.contains(m['state'])) {
+      throw const ResponseShapeError();
+    }
+    return TeamInvitation(uuid(m['invitationId']), _optionalEmail(m['email']), m['post'] as String, m['level'] as String,
+        instant(m['createdAt']), instant(m['expiresAt']), m['state'] as String, m['cancellable'] as bool);
+  }
+}
+
+/// A post and level the viewer may give; the server decides the list.
+class AssignablePost {
+  const AssignablePost(this.post, this.level);
+  final String post, level;
+  String get label => post == 'SUPPLEANT' ? staffPosts[post]! : '${staffPosts[post]} · ${level == 'CHEF' ? 'responsable' : 'membre'}';
+  @override
+  bool operator ==(Object other) => other is AssignablePost && other.post == post && other.level == level;
+  @override
+  int get hashCode => Object.hash(post, level);
+}
+
+class TeamView {
+  const TeamView(this.members, this.invitations, this.assignable);
+  final List<TeamMember> members;
+  final List<TeamInvitation> invitations;
+  final List<AssignablePost> assignable;
+  factory TeamView.parse(Object? value) {
+    final m = exact(value, {'members', 'invitations', 'assignable'});
+    final members = m['members'], invitations = m['invitations'], assignable = m['assignable'];
+    if (members is! List || members.length > 500 || invitations is! List || invitations.length > 200 ||
+        assignable is! List || assignable.length > 40) {
+      throw const ResponseShapeError();
+    }
+    return TeamView(
+      List.unmodifiable(members.map(TeamMember.parse)),
+      List.unmodifiable(invitations.map(TeamInvitation.parse)),
+      List.unmodifiable(assignable.map((item) {
+        final a = exact(item, {'post', 'level', 'label'});
+        if (!staffPosts.containsKey(a['post']) || !staffLevels.contains(a['level']) || a['label'] is! String) {
+          throw const ResponseShapeError();
+        }
+        return AssignablePost(a['post'] as String, a['level'] as String);
+      })),
+    );
+  }
+}
 
 class AdminSession {
   const AdminSession(this.token, this.functions);

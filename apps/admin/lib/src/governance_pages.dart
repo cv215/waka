@@ -11,6 +11,9 @@ const functionLabels = {
   'AUDIT': 'Journal',
   'HABILITATIONS': 'Super administrateur',
   'PRIVACY': 'Données personnelles',
+  'TEAM': 'Équipe',
+  'STATISTICS': 'Statistiques',
+  'MEDIA': 'Médiathèque',
 };
 
 /// What each access opens, in the words shown when choosing it.
@@ -21,6 +24,9 @@ const functionDetails = {
   'PRIVACY': 'Traiter les demandes d’accès et de suppression des données des clients.',
   'AUDIT': 'Lire l’historique des actions sensibles, sans rien pouvoir modifier.',
   'HABILITATIONS': 'Donner et retirer les accès des agents. Réservé au fondateur.',
+  'TEAM': 'Inviter des personnes et gérer les postes de l’équipe, dans les limites de son propre poste.',
+  'STATISTICS': 'Consulter les statistiques globales, sans aucune donnée personnelle.',
+  'MEDIA': 'Gérer les images et les visuels de Ouimoon.',
 };
 
 /// The accesses a super administrator can give: every one except his own.
@@ -30,6 +36,17 @@ const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AU
 const grantReasons = {'NOUVEL_AGENT': 'Nouvel agent', 'NOUVELLE_MISSION': 'Nouvelle mission', 'REMPLACEMENT': 'Remplacement temporaire'};
 const revokeReasons = {'FIN_DE_MISSION': 'Fin de mission', 'DEPART': 'Départ de l’équipe', 'ERREUR': 'Accès donné par erreur',
     'SECURITE': 'Raison de sécurité'};
+
+/// Words for a reason kept by the server, including those written by the team page (K42).
+String reasonLabel(String? code) {
+  if (code == null) return '';
+  if (code.startsWith('POST_') && staffPosts.containsKey(code.substring(5))) return 'Poste ${staffPosts[code.substring(5)]}';
+  return grantReasons[code] ?? revokeReasons[code] ?? const {
+    'SUPER_ADMIN_ALL': 'Super administrateur',
+    'TEAM_POST_CHANGE': 'Changement de poste',
+    'TEAM_REMOVAL': 'Retrait de l’équipe',
+  }[code] ?? code;
+}
 
 String shortDate(DateTime value) => value.toLocal().toString().substring(0, 16);
 
@@ -237,8 +254,8 @@ class _GrantsPageState extends State<GrantsPage> {
                 dense: true,
                 title: Text(functionLabels[grant.function]!),
                 subtitle: Text(grant.active
-                    ? 'Depuis le ${shortDate(grant.grantedAt)} · ${grantReasons[grant.reasonCode] ?? grant.reasonCode}'
-                    : 'Retiré le ${shortDate(grant.revokedAt!)} · ${revokeReasons[grant.revokeReason] ?? grant.revokeReason}'),
+                    ? 'Depuis le ${shortDate(grant.grantedAt)} · ${reasonLabel(grant.reasonCode)}'
+                    : 'Retiré le ${shortDate(grant.revokedAt!)} · ${reasonLabel(grant.revokeReason)}'),
                 trailing: grant.active && grant.accountId != own
                     ? TextButton(onPressed: _busy ? null : () => _revoke(grant), child: const Text('Retirer'))
                     : null,

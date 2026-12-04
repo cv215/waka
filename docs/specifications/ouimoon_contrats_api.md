@@ -811,3 +811,26 @@ Un compte a toujours au moins un moyen de connexion (contrainte de la base). Un 
 Règles : l'adresse est gardée chiffrée (pour envoyer les codes) avec une valeur de recherche à clé ; le mot de passe seulement sous forme d'empreinte lente salée (PBKDF2-HMAC-SHA256, 600 000 tours). Mot de passe : 10 à 128 caractères, au moins 4 caractères différents, ni l'adresse, ni un mot de passe très courant. Codes : 6 chiffres, 15 minutes, 5 essais, 5 codes par adresse, par heure et par type (inscription, mot de passe, numéro de retrait) ; au plus quelques empreintes lentes calculées à la fois ; codes et échecs anciens effacés au fil de l'eau. Les codes sont liés à l'appareil qui les a demandés. Limites par adresse IP en plus. Les routes de code SMS (`phone-challenges`, `phone-links`) répondent 503.
 
 Google : une adresse que Google déclare vérifiée ouvre le compte de la même adresse (il est alors relié), et un nouveau compte Google garde son adresse. Administration : tant qu'aucune habilitation n'existe, seul le compte dont l'adresse vérifiée est celle du fondateur (`WAKA_FOUNDER_EMAIL`, configuration privée du serveur, jamais dans Git) reçoit toutes les fonctions au premier enrôlement ; le code de l'application d'authentification reste toujours demandé.
+
+### K42 - Postes de l'équipe et invitations par e-mail (A01)
+
+4 décembre 2026, décisions du fondateur : des postes avec un niveau responsable ou membre, dont un « Administrateur suppléant » ; des invitations par adresse e-mail ; une page Équipe ; le fondateur (super administrateur) garde toutes les fonctions, y compris celles ajoutées plus tard ; le code à 6 chiffres reste obligatoire pour tout le monde (« vas'y code pour tous »). Nouvelles fonctions : `TEAM` (gérer l'équipe), `STATISTICS` et `MEDIA` (outils à venir).
+
+| Poste | Fonctions | Qui peut le donner |
+|---|---|---|
+| `SUPPLEANT` (responsable seulement) | `ADMISSION`, `ASSISTANCE`, `PRIVACY`, `AUDIT`, `TEAM`, `STATISTICS`, `MEDIA`, jamais `FINANCE` ni `HABILITATIONS` | le super administrateur seul |
+| `FINANCES`, `AUDITEUR` | `FINANCE` ; `AUDIT` | le super administrateur seul |
+| `RH` | `TEAM` | le super administrateur, le suppléant ; un responsable RH donne aussi un poste RH membre |
+| `EXAMINATEUR`, `SERVICE_CLIENT`, `MARKETING`, `PUBLICITAIRE`, `DESIGNER`, `GRAPHISTE` | `ADMISSION` ; `ASSISTANCE` ; `STATISTICS` ; `STATISTICS` et `MEDIA` ; `MEDIA` ; `MEDIA` | le super administrateur, le suppléant, un responsable RH ; un membre RH donne le niveau membre ; le responsable d'un service donne le niveau membre de son service |
+
+Le niveau responsable ajoute `TEAM`. Personne n'agit sur soi-même ni sur le super administrateur ; un membre ne gère personne.
+
+| Adresse | Contrat |
+|---|---|
+| `GET /api/v1/admin/team` | Session client, session d'administration et `TEAM`. `{members, invitations, assignable}` : les personnes visibles (le super administrateur et toute l'équipe pour le suppléant et les RH, son seul service pour un responsable), les invitations en attente, les postes que l'on peut donner. |
+| `POST /api/v1/admin/team/invitations` | Corps `{email, post, level}`. 201 l'invitation. 403 `POST_NOT_ALLOWED`, 409 `ALREADY_IN_TEAM` ou `ALREADY_INVITED`, 429 `TOO_MANY_INVITATIONS`, 503 si l'e-mail ne part pas (l'invitation est alors annulée). |
+| `POST /api/v1/admin/team/invitations/{id}/cancellations` | 200 ; répéter ne change rien. 404 pour une invitation hors de son périmètre. |
+| `POST /api/v1/admin/team/members/{accountId}/post-changes` | Corps `{post, level}`. 200 ; les fonctions de l'ancien poste qui ne servent plus sont retirées. 403 sur soi-même, sur le super administrateur ou hors de ses droits ; 404 hors de son périmètre. |
+| `POST /api/v1/admin/team/members/{accountId}/removals` | 200 ; fonctions du poste retirées, si plus aucune fonction ne reste, sessions d'administration fermées et application d'authentification effacée (une nouvelle invitation demandera un nouvel enrôlement) ; invitations envoyées par la personne annulées. |
+
+Règles : l'invitation est liée à l'adresse (valeur de recherche à clé, adresse chiffrée), vaut 7 jours, une seule en attente par adresse, 2 au plus par adresse et par jour, 20 par personne et par jour, 30 en attente par personne, 100 en attente en tout. L'e-mail ne contient ni lien ni code. Au moment de l'acceptation, le serveur vérifie que la personne qui a invité peut encore donner ce poste ; sinon l'invitation est annulée (`INVITER_RIGHTS`). Les motifs `POST_…` et `SUPER_ADMIN_ALL` sont refusés sur la page des habilitations. La personne crée son compte Ouimoon avec cette adresse, se connecte à l'administration, et reçoit son poste au moment de l'enrôlement ou de la connexion si son adresse vérifiée correspond et qu'elle n'a encore aucune fonction ; le code de l'application d'authentification reste exigé avant toute session d'administration. Les fonctions données par un poste portent le motif `POST_<POSTE>` et le nom de la personne qui a invité ; chaque invitation, acceptation, annulation, changement et retrait est inscrit au journal. À chaque connexion, le super administrateur reçoit les fonctions qui lui manqueraient (motif `SUPER_ADMIN_ALL`).

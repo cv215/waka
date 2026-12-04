@@ -1,0 +1,65 @@
+package com.waka.identity.admin;
+
+import com.waka.identity.admin.StaffPost.Level;
+import org.junit.jupiter.api.Test;
+
+import static com.waka.identity.admin.StaffPost.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** K42: who may give which post, decided on the server only. */
+class StaffPostTest {
+
+    @Test void noPostEverGivesTheSuperAdministratorFunctionAndTheDeputyHasNoMoney() {
+        for (StaffPost post : values()) {
+            for (Level level : Level.values()) {
+                assertFalse(post.functions(level).contains(AdminFunction.HABILITATIONS), post + " " + level);
+            }
+        }
+        assertFalse(SUPPLEANT.functions(Level.CHEF).contains(AdminFunction.FINANCE), "founder, 4 December 2026: no money by default");
+        assertTrue(SUPPLEANT.functions(Level.CHEF).containsAll(java.util.EnumSet.of(AdminFunction.ADMISSION, AdminFunction.ASSISTANCE,
+                AdminFunction.PRIVACY, AdminFunction.AUDIT, AdminFunction.TEAM)));
+        assertFalse(SUPPLEANT.accepts(Level.MEMBRE), "a single deputy level");
+        assertTrue(SERVICE_CLIENT.functions(Level.CHEF).contains(AdminFunction.TEAM));
+        assertFalse(SERVICE_CLIENT.functions(Level.MEMBRE).contains(AdminFunction.TEAM));
+        assertFalse(DESIGNER.functions(Level.CHEF).contains(AdminFunction.ASSISTANCE), "no personal data for design");
+    }
+
+    @Test void deputyFinancesAndAuditAreGivenByTheSuperAdministratorOnly() {
+        for (StaffPost actor : values()) {
+            for (Level actorLevel : Level.values()) {
+                for (StaffPost reserved : new StaffPost[] { SUPPLEANT, FINANCES, AUDITEUR }) {
+                    for (Level level : Level.values()) {
+                        assertFalse(mayManage(actor, actorLevel, reserved, level), actor + " " + actorLevel + " -> " + reserved);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void eachPostRecruitsOnlyBelowItself() {
+        assertTrue(mayManage(SUPPLEANT, Level.CHEF, RH, Level.CHEF));
+        assertTrue(mayManage(SUPPLEANT, Level.CHEF, MARKETING, Level.MEMBRE));
+
+        assertTrue(mayManage(RH, Level.CHEF, RH, Level.MEMBRE));
+        assertFalse(mayManage(RH, Level.CHEF, RH, Level.CHEF), "an HR chief never makes another HR chief");
+        assertTrue(mayManage(RH, Level.CHEF, EXAMINATEUR, Level.CHEF));
+        assertTrue(mayManage(RH, Level.MEMBRE, EXAMINATEUR, Level.MEMBRE));
+        assertFalse(mayManage(RH, Level.MEMBRE, EXAMINATEUR, Level.CHEF), "an HR member gives member posts only");
+        assertFalse(mayManage(RH, Level.MEMBRE, RH, Level.MEMBRE));
+
+        assertTrue(mayManage(SERVICE_CLIENT, Level.CHEF, SERVICE_CLIENT, Level.MEMBRE));
+        assertFalse(mayManage(SERVICE_CLIENT, Level.CHEF, SERVICE_CLIENT, Level.CHEF));
+        assertFalse(mayManage(SERVICE_CLIENT, Level.CHEF, EXAMINATEUR, Level.MEMBRE), "a chief recruits in their own service only");
+        assertFalse(mayManage(SERVICE_CLIENT, Level.MEMBRE, SERVICE_CLIENT, Level.MEMBRE), "a member recruits nobody");
+        assertFalse(mayManage(null, null, MARKETING, Level.MEMBRE));
+        assertFalse(mayManage(SUPPLEANT, Level.CHEF, SUPPLEANT, Level.MEMBRE));
+    }
+
+    @Test void theInvitationEmailHasNoLinkAndNamesThePost() {
+        String text = AdminTeam.invitationText(SERVICE_CLIENT, Level.CHEF);
+        assertFalse(text.contains("http"), "no link in an e-mail: links are what phishing copies");
+        assertTrue(text.contains("Service client, responsable"));
+        assertTrue(text.contains("admin.ouimoon.com"));
+        assertTrue(text.length() < 4000);
+    }
+}

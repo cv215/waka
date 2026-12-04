@@ -389,6 +389,11 @@ public final class PersistentSessionService {
         return !macs.isEmpty() && macs.getFirst() != null && java.security.MessageDigest.isEqual(macs.getFirst().getBytes(StandardCharsets.US_ASCII),
                 crypto.emailHash(normalizedEmail).getBytes(StandardCharsets.US_ASCII));
     }
+    /**
+     * K42: the keyed lookup value of a normalized address, the same as {@code identity_account.email_lookup_mac}, so an
+     * invitation can be matched to the account whose verified address it is without storing the address in clear.
+     */
+    public String emailLookupHash(String normalizedEmail) { return crypto.emailHash(normalizedEmail); }
     public boolean reusesIdentityKey(byte[] key) { return crypto.matchesKey(key); }
     public boolean reusesSessionKey(byte[] key) {
         return crypto.matchesKey(key) || (recoveryCrypto != null && recoveryCrypto.matchesKey(key));
