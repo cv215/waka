@@ -69,6 +69,16 @@ try {
         else { Write-Host 'Attention : identifiant Google enregistre illisible ; relancer tools\save-google-oauth-client-id.ps1.' }
     } else { Write-Host 'Information : connexion avec Google non configuree (tools\save-google-oauth-client-id.ps1) ; le numero suffit.' }
     $defines += $googleDefine
+    # Carte vectorielle en relief dans le navigateur (pas un secret) : l'identifiant de carte cree dans Google Cloud,
+    # donne par la variable OUIMOON_GOOGLE_MAP_ID. Sans lui, la carte web reste grise et plate ; Android s'incline quand meme.
+    # Seulement pour la version web de l'application (ni Android, ni l'administration).
+    $mapDefine = ''
+    $mapId = [Environment]::GetEnvironmentVariable('OUIMOON_GOOGLE_MAP_ID')
+    if ($mapId) {
+        $mapId = $mapId.Trim()
+        if ($mapId -cmatch '\A[A-Za-z0-9_-]{8,64}\z') { $mapDefine = " --dart-define=OUIMOON_GOOGLE_MAP_ID=$mapId" }
+        else { Write-Host 'Attention : OUIMOON_GOOGLE_MAP_ID illisible ; carte sans relief dans le navigateur.' }
+    }
     Push-Location (Join-Path $repo 'apps\mobile')
     try {
         Write-Host 'Application Android (signee)...'
@@ -81,7 +91,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Construction du paquet Play Store en echec.' }
         Copy-Item 'build\app\outputs\bundle\release\app-release.aab' (Join-Path $output 'Ouimoon-playstore.aab')
         Write-Host 'Version web de l application...'
-        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines 2>&1"
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines$mapDefine 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de la version web en echec.' }
         Copy-Item 'build\web' (Join-Path $output 'web') -Recurse
         # Browser map key (public by design, limited to the domain in the Google console), as the local relay serves it.

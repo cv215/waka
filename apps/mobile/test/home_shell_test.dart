@@ -36,10 +36,13 @@ void main() {
     await _open(tester, before: (server) => server.access = 'none');
     expect(find.text('carte des courses'), findsOneWidget);
     for (final tab in ['Course', 'Voyages', 'Activité', 'Compte']) {
-      expect(find.widgetWithText(NavigationDestination, tab), findsOneWidget);
+      expect(find.descendant(of: find.byType(FloatingTabs), matching: find.text(tab)), findsOneWidget);
     }
-    await tester.tap(find.text('Compte'));
+    // A screen reader opens a tab with its own touch, not only a finger on the screen.
+    final semantics = tester.ensureSemantics();
+    tester.semantics.tap(find.semantics.byLabel('Compte'));
     await settle(tester);
+    semantics.dispose();
     for (final row in ['Mon argent', 'Devenir chauffeur', 'Apparence', 'Se déconnecter']) {
       expect(find.text(row), findsWidgets, reason: row);
     }

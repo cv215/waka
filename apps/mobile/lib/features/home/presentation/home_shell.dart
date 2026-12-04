@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
+import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/theme_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_hub_page.dart';
@@ -62,6 +63,9 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final login = widget.login;
     return Scaffold(
+      // On the map the tabs float over it, in glass; the ride panel stays above them.
+      // Not while driving: the navigation panel needs all its height, above a bar of its own.
+      extendBody: _tab == 0 && !_driving,
       body: IndexedStack(index: _tab, children: [
         Stack(children: [
           Positioned.fill(child: _driving
@@ -71,16 +75,14 @@ class _HomeShellState extends State<HomeShell> {
             SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(
               padding: const EdgeInsets.only(top: 10),
               // In a browser the map would take the touches meant for the switch drawn over it.
-              child: PointerInterceptor(child: Material(
-                color: Theme.of(context).colorScheme.surface,
-                elevation: 3,
-                borderRadius: BorderRadius.circular(OuimoonRadius.medium),
-                child: Padding(padding: const EdgeInsets.all(4), child: SegmentedButton<bool>(
+              child: PointerInterceptor(child: OuimoonGlass(
+                radius: OuimoonRadius.medium + 4,
+                child: Material(type: MaterialType.transparency, child: Padding(padding: const EdgeInsets.all(4), child: SegmentedButton<bool>(
                   segments: const [ButtonSegment(value: false, label: Text('Client')), ButtonSegment(value: true, label: Text('Chauffeur'))],
                   selected: {_driving},
                   showSelectedIcon: false,
                   onSelectionChanged: (s) => setState(() => _driving = s.first),
-                )),
+                ))),
               )),
             ))),
         ]),
@@ -88,9 +90,9 @@ class _HomeShellState extends State<HomeShell> {
         ActivityTab(key: ValueKey(_activityVisit), login: login, openRide: () => setState(() => _tab = 0)),
         AccountTab(key: ValueKey(_accountVisit), login: login),
       ]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) {
+      bottomNavigationBar: FloatingTabs(
+        selected: _tab,
+        onSelected: (i) {
           setState(() {
             if (i == 2 && _tab != 2) _activityVisit++;
             if (i == 3 && _tab != 3) _accountVisit++;
@@ -98,14 +100,67 @@ class _HomeShellState extends State<HomeShell> {
           });
           if (i == 0) _readAccess();
         },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.local_taxi_outlined), selectedIcon: Icon(Icons.local_taxi), label: 'Course'),
-          NavigationDestination(icon: Icon(Icons.route_outlined), selectedIcon: Icon(Icons.route), label: 'Voyages'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Activité'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Compte'),
-        ],
       ),
     );
+  }
+}
+
+/// The four tabs in one floating glass bar (founder, 4 December 2026: « liquid glass », close to Uber); the open tab
+/// is marked by a filled background, and each tab is a 48-pixel touch target at least.
+class FloatingTabs extends StatelessWidget {
+  const FloatingTabs({super.key, required this.selected, required this.onSelected});
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  static const _tabs = [
+    (Icons.local_taxi_outlined, Icons.local_taxi, 'Course'),
+    (Icons.route_outlined, Icons.route, 'Voyages'),
+    (Icons.receipt_long_outlined, Icons.receipt_long, 'Activité'),
+    (Icons.person_outline, Icons.person, 'Compte'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(top: false, minimum: const EdgeInsets.only(bottom: 12), child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge),
+      // In a browser the map would take the touches meant for the bar drawn over it.
+      child: PointerInterceptor(child: OuimoonGlass(
+        radius: 32,
+        padding: const EdgeInsets.all(6),
+        // Large system text stays readable: the labels grow up to 1.4 times, the bar grows with them.
+        child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: Material(type: MaterialType.transparency,
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 52), child: IntrinsicHeight(child: Row(children: [
+          for (final (i, (icon, on, label)) in _tabs.indexed)
+            Expanded(child: Semantics(
+              selected: i == selected,
+              button: true,
+              label: label,
+              // The touch stays reachable by a screen reader once the inner nodes are merged away.
+              onTap: () => onSelected(i),
+              excludeSemantics: true,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(26),
+                onTap: () => onSelected(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  decoration: BoxDecoration(
+                    color: i == selected ? scheme.onSurface.withValues(alpha: 0.08) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(26),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+                    Icon(i == selected ? on : icon, size: 22, color: i == selected ? scheme.onSurface : scheme.onSurfaceVariant),
+                    const SizedBox(height: 2),
+                    Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
+                        color: i == selected ? scheme.onSurface : scheme.onSurfaceVariant)),
+                  ]),
+                ),
+              ),
+            )),
+        ]))))),
+      )),
+    ));
   }
 }
 

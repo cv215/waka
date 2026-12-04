@@ -152,6 +152,9 @@ void main() {
   testWidgets('départ = ma position ; une destination donne Partagé et VIP côte à côte ; commander et payer', (tester) async {
     final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1));
     expect(find.text('Où vas-tu ?'), findsOneWidget);
+    expect(find.text('Départ : Ma position'), findsNothing, reason: 'at rest only the glass search floats over the map');
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
     expect(find.text('Départ : Ma position'), findsOneWidget, reason: 'the pickup is the phone position, no field to fill');
     expect(find.text('carte D-'), findsOneWidget);
     await _type(tester, 'Chercher un lieu', 'Bast');
@@ -170,7 +173,7 @@ void main() {
     await settle(tester);
     expect(find.text('Commander · 4625 F'), findsOneWidget);
     await tester.tap(find.text('Partagé'));
-    await tester.tap(find.byTooltip('Plus'));
+    await tester.tap(find.byKey(const ValueKey('personnes-2')));
     await settle(tester);
     expect(find.text('Commander · 740 F'), findsOneWidget, reason: 'two places, priced again by the server');
 
@@ -184,7 +187,7 @@ void main() {
     await tester.pump();
     expect(find.text('Chauffeur trouvé : paie pour confirmer'), findsOneWidget);
     expect(find.text('048213'), findsNothing, reason: 'no code before payment');
-    expect(find.text('Paul · Toyota Yaris'), findsNothing, reason: 'no driver card before payment');
+    expect(find.text('LT 123 AB'), findsNothing, reason: 'no driver card before payment');
     await tester.tap(find.text('Payer 370 F'));
     await settle(tester);
     expect(find.text('Payer la course'), findsOneWidget);
@@ -193,15 +196,25 @@ void main() {
 
   testWidgets('la destination choisie revient en raccourci ; le départ se change', (tester) async {
     await _open(tester);
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
     await _type(tester, 'Chercher un lieu', 'Bast');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     await tester.tap(find.byTooltip('Retour'));
     await settle(tester);
+    expect(find.text('Bastos'), findsOneWidget, reason: 'the recent place as a shortcut over the map');
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
     expect(find.widgetWithIcon(ListTile, Icons.history), findsOneWidget);
     await tester.tap(find.text('Changer'));
     await settle(tester);
     expect(find.text('D’où pars-tu ?'), findsOneWidget);
+    await tester.tap(find.byTooltip('Annuler'));
+    await settle(tester);
+    expect(find.text('Départ : Ma position'), findsOneWidget, reason: 'giving up the change keeps the pickup');
+    await tester.tap(find.text('Changer'));
+    await settle(tester);
     await _type(tester, 'Chercher un lieu', 'Poste');
     await tester.tap(find.widgetWithText(ListTile, 'Poste centrale'));
     await settle(tester);
@@ -231,8 +244,9 @@ void main() {
     await _open(tester, before: (server) { server.inProgress = true; server.rideState = 'confirmed'; });
     expect(find.text('Ton chauffeur arrive'), findsOneWidget);
     expect(find.text('carte DAC client:3'), findsOneWidget, reason: 'pickup, drop-off, the driver and the trip in blue');
-    expect(find.text('Paul · Toyota Yaris'), findsOneWidget);
-    expect(find.text('Grise · LT 123 AB'), findsOneWidget);
+    expect(find.text('Paul'), findsOneWidget);
+    expect(find.text('Toyota Yaris · Grise'), findsOneWidget);
+    expect(find.text('LT 123 AB'), findsOneWidget);
     expect(find.text('048213'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsNothing);
   });

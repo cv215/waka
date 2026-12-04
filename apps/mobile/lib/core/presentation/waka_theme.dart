@@ -26,10 +26,13 @@ const _night = Color(0xFF000000), _night1 = Color(0xFF121212), _night2 = Color(0
     _night4 = Color(0xFF303030);
 const cameroonGreen = Color(0xFF007A5E), cameroonRed = Color(0xFFCE1126), cameroonYellow = Color(0xFFFCD116);
 
-/// Corner radii: one small scale for the whole app (fields and buttons, cards, sheets).
+/// Corner radii: one small scale for the whole app (fields and buttons, cards, dialogs, the panels over the map).
 abstract final class OuimoonRadius {
-  static const small = 8.0, medium = 12.0, large = 16.0;
+  static const small = 8.0, medium = 12.0, large = 16.0, sheet = 24.0;
 }
+
+/// Space between the screen edge and what floats over the map (search, tabs, round buttons).
+const ouimoonEdge = 16.0;
 
 /// Positive amounts: green on light themes, a lighter green on the dark one.
 Color successColor(ColorScheme scheme) => scheme.brightness == Brightness.dark ? const Color(0xFF3CCB7F) : ouimoonSuccess;
@@ -64,18 +67,23 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
         surface: ouimoonPaper, onSurface: ouimoonInk, error: cameroonRed, onError: ouimoonPaper,
         surfaceContainerLow: _gray50, surfaceContainerHigh: _gray100),
   };
-  final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: dark ? Brightness.dark : Brightness.light);
+  // Manrope (founder, 4 December 2026: « le plus proche d'Uber »): the free geometric grotesque closest to Uber Move,
+  // bundled in the app (assets/fonts, SIL Open Font License).
+  final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: dark ? Brightness.dark : Brightness.light,
+      fontFamily: 'Manrope');
   final small = BorderRadius.circular(OuimoonRadius.small);
   final buttonShape = RoundedRectangleBorder(borderRadius: small);
-  const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
+  // A button style replaces the theme's text style whole: the font is named again here.
+  const buttonText = TextStyle(fontFamily: 'Manrope', fontSize: 16, fontWeight: FontWeight.w600);
   final text = base.textTheme.apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
   // Titles set firmly, like signs read on the move; body text stays regular.
   final firm = text.copyWith(
     headlineLarge: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.5),
     headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.4),
     headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.3),
-    titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+    titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2),
     titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    labelLarge: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
   );
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,

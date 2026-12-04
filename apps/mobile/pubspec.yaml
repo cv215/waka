@@ -32,3 +32,15 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Manrope (SIL Open Font License 1.1, assets/fonts/Manrope-OFL.txt): bundled, never fetched at run time.
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-400.ttf
+          weight: 400
+        - asset: assets/fonts/Manrope-500.ttf
+          weight: 500
+        - asset: assets/fonts/Manrope-600.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-700.ttf
+          weight: 700
