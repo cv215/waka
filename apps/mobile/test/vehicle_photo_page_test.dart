@@ -121,11 +121,31 @@ void main() {
     await tester.scrollUntilVisible(find.text('PH06 – Habitacle arrière'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('PH06 – Habitacle arrière'), findsOneWidget);
     expect(find.text('Manquante'), findsNWidgets(6));
+    await tester.ensureVisible(find.byTooltip('Prendre une photo').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Prendre une photo').first);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     expect(gateway.uploads.single.view, 'PH01');
     expect(find.text('Reçue, non examinée'), findsOneWidget);
+    expect(find.textContaining('Tu n’as pas toutes les photos'), findsOneWidget);
+    // The founder's dead end of 4 December 2026: six photos received, the step must follow at once.
+    for (var i = 1; i < 6; i++) {
+      final camera = find.byTooltip('Prendre une photo').at(i);
+      await tester.ensureVisible(camera);
+      await tester.pumpAndSettle();
+      await tester.tap(camera);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Reçue, non examinée'), findsNWidgets(6));
+    expect(find.textContaining('Tu n’as pas toutes les photos'), findsNothing, reason: 'the page follows the photos');
+    final next = find.widgetWithText(FilledButton, 'Continuer');
+    await tester.ensureVisible(next);
+    await tester.pumpAndSettle();
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Étape 3 sur 4'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

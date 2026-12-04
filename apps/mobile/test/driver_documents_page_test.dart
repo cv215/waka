@@ -6,8 +6,11 @@ import 'package:waka_mobile/features/identity/application/login_flow.dart';
 
 import 'driver_document_test.dart' as fixture;
 
-Future<LoginFlow> _show(WidgetTester tester, String category, String? usageRight, {int step = 2}) async {
-  final (login, _, documents) =
+Future<LoginFlow> _show(WidgetTester tester, String category, String? usageRight, {int step = 2}) async =>
+    (await _open(tester, category, usageRight, step: step)).$1;
+
+Future<(LoginFlow, fixture.Gateway)> _open(WidgetTester tester, String category, String? usageRight, {int step = 2}) async {
+  final (login, gateway, documents) =
       await tester.runAsync(() => fixture.ready(category, usageRight)) as (LoginFlow, fixture.Gateway, dynamic);
   documents.dispose();
   await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(
@@ -18,12 +21,13 @@ Future<LoginFlow> _show(WidgetTester tester, String category, String? usageRight
   )));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   await tester.pumpAndSettle();
-  return login;
+  return (login, gateway);
 }
 
 void main() {
-  testWidgets('L’écran taxi n’affiche que les pièces du taxi, avec les exigences à confirmer signalées', (tester) async {
-    final login = await _show(tester, 'taxi', 'holder');
+  testWidgets('L’écran taxi n’affiche que les pièces du taxi ; un dossier incomplet part avec une réponse pour chaque manque',
+      (tester) async {
+    final (login, gateway) = await _open(tester, 'taxi', 'holder');
     expect(find.text('Document TRANSPORT_LICENCE'), findsOneWidget);
     expect(find.text('Document PUBLIC_TRANSPORT_CARD'), findsOneWidget);
     expect(find.text('Document PAID_TRANSPORT_AUTHORIZATION'), findsNothing);
@@ -36,9 +40,58 @@ void main() {
     await tester.tap(next);
     await tester.pumpAndSettle();
     expect(find.text('Étape 4 sur 4'), findsOneWidget);
-    expect(find.textContaining('Il manque encore'), findsOneWidget);
+    expect(find.textContaining('recontactera'), findsNothing, reason: 'said only once the file is sent');
+    // Six vehicle fields are empty and the four established documents are absent; the three to confirm are not asked.
+    expect(find.textContaining('Il manque 10 éléments'), findsOneWidget);
+    expect(find.text('Document TRANSPORT_LICENCE'), findsNothing);
+    expect(find.text('Je ne l’ai pas'), findsNWidgets(10));
     final send = find.widgetWithText(FilledButton, 'Envoyer mon dossier');
-    expect(tester.widget<FilledButton>(send).onPressed, isNull, reason: 'dossier incomplet : envoi impossible');
+    await tester.scrollUntilVisible(send, 300, scrollable: find.byType(Scrollable).first);
+    expect(tester.widget<FilledButton>(send).onPressed, isNotNull, reason: 'never a disabled button');
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(gateway.submissions, isEmpty, reason: 'one answer is needed for each missing piece');
+    expect(find.text('Choisis une réponse pour les 10 éléments en rouge.'), findsOneWidget);
+    for (var i = 0; i < 10; i++) {
+      final chip = find.text(i.isEven ? 'Je ne l’ai pas' : 'Je ne peux pas maintenant').at(i);
+      await tester.scrollUntilVisible(chip, 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+    }
+    await tester.scrollUntilVisible(send, 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(send);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    final declarations = gateway.submissions.single.declarations;
+    expect(declarations, hasLength(10));
+    expect(declarations['brand'], 'absent');
+    expect(declarations['model'], 'unable');
+    expect(declarations.keys, containsAll(['IDENTITY', 'DRIVING_LICENCE', 'REGISTRATION_CERTIFICATE', 'INSURANCE']));
+    expect(declarations.keys, isNot(contains('TRANSPORT_LICENCE')));
+    expect(find.text('Dossier envoyé'), findsOneWidget);
+    expect(find.text('Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('« Ajouter » ramène à l’étape où l’élément manquant se complète', (tester) async {
+    final login = await _show(tester, 'taxi', 'holder', step: 3);
+    await tester.tap(find.widgetWithText(TextButton, 'Ajouter').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Étape 1 sur 4'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('véhicule : des champs vides ne bloquent pas l’étape', (tester) async {
+    final login = await _show(tester, 'taxi', 'holder', step: 0);
+    expect(find.text('Étape 1 sur 4'), findsOneWidget);
+    final next = find.widgetWithText(FilledButton, 'Continuer');
+    await tester.scrollUntilVisible(next, 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(next);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.text('À remplir.'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

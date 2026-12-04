@@ -255,7 +255,8 @@ sealed class ApplicationCommand {
         value,
         switch (kind) {
           'create' => {'kind', 'key', 'accountId', 'requestedCategory'},
-          'submit' => {'kind', 'key', 'accountId', 'applicationId', 'expectedVersion'},
+          'submit' => {'kind', 'key', 'accountId', 'applicationId', 'expectedVersion',
+              if (value is Map && value.containsKey('declarations')) 'declarations'},
           _ => {'kind', 'key', 'accountId', 'applicationId', 'expectedVersion', 'vehicleFields'},
         },
       );
@@ -269,8 +270,20 @@ sealed class ApplicationCommand {
             (m['expectedVersion'] as int) < 1 || (m['expectedVersion'] as int) > 9007199254740991) {
           throw const FormatException();
         }
+        final declared = m['declarations'];
+        final declarations = <String, String>{};
+        if (declared != null) {
+          if (declared is! Map || declared.length > SubmitApplicationCommand.maxDeclarations) throw const FormatException();
+          for (final entry in declared.entries) {
+            if (entry.key is! String || !SubmitApplicationCommand.isItem(entry.key as String) ||
+                !SubmitApplicationCommand.answers.contains(entry.value)) {
+              throw const FormatException();
+            }
+            declarations[entry.key as String] = entry.value as String;
+          }
+        }
         return SubmitApplicationCommand(m['key'] as String, m['accountId'] as String, m['applicationId'] as String,
-            m['expectedVersion'] as int);
+            m['expectedVersion'] as int, declarations: declarations);
       }
       if (kind != 'vehicle' ||
           !isLoginUuid(m['applicationId']) ||
@@ -311,11 +324,28 @@ class CreateApplicationCommand extends ApplicationCommand {
   };
 }
 
-/// Sends the exact version to examination; never an approval.
+/// Sends the exact version to examination, with the candidate's answer about each missing piece
+/// ('absent': he does not have it, 'unable': he cannot provide it now); never an approval.
 class SubmitApplicationCommand extends ApplicationCommand {
-  const SubmitApplicationCommand(super.key, super.accountId, this.applicationId, this.expectedVersion);
+  const SubmitApplicationCommand(super.key, super.accountId, this.applicationId, this.expectedVersion,
+      {this.declarations = const {}});
   final String applicationId;
   final int expectedVersion;
+  /// Missing piece (vehicle field name, photo view or document code) to the candidate's answer.
+  final Map<String, String> declarations;
+  static const answers = {'absent', 'unable'};
+  static const maxDeclarations = 40;
+  static bool isItem(String item) => RegExp(r'^[A-Za-z][A-Za-z0-9_]{1,39}$').hasMatch(item);
+
+  /// The request body: the answers sorted, so that a resent request is byte for byte the same.
+  Map<String, Object?> body() => {
+    'expectedVersion': expectedVersion,
+    if (declarations.isNotEmpty)
+      'declarations': [
+        for (final item in (declarations.keys.toList()..sort())) {'item': item, 'answer': declarations[item]},
+      ],
+  };
+
   @override
   Map<String, Object?> toJson() => {
     'kind': 'submit',
@@ -323,6 +353,7 @@ class SubmitApplicationCommand extends ApplicationCommand {
     'accountId': accountId,
     'applicationId': applicationId,
     'expectedVersion': expectedVersion,
+    if (declarations.isNotEmpty) 'declarations': declarations,
   };
 }
 

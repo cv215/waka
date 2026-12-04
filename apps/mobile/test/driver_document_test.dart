@@ -42,6 +42,9 @@ class Gateway implements LoginGateway, DriverApplicationGateway, DriverDocumentG
   final uploads = <({String code, String key, DateTime? until})>[];
   final answers = <Object>[];
   final decisionsJson = <Map<String, Object?>>[];
+  final submissions = <SubmitApplicationCommand>[];
+  String state = 'draft';
+  int version = 2;
   LoginFailure? accountFailure;
 
   static const _catalogue = [
@@ -102,14 +105,32 @@ class Gateway implements LoginGateway, DriverApplicationGateway, DriverDocumentG
   @override
   Future<DriverApplicationSnapshot?> currentApplication(LoginSession s, String client) async =>
       DriverApplicationSnapshot.parse({
-        'applicationId': applicationId, 'accountId': s.accountId, 'requestedCategory': category, 'state': 'draft',
-        'version': 2, 'vehicleFields': VehicleData(usageRight: usageRight, registration: 'AB 12').toJson(),
+        'applicationId': applicationId, 'accountId': s.accountId, 'requestedCategory': category, 'state': state,
+        'version': version, 'vehicleFields': VehicleData(usageRight: usageRight, registration: 'AB 12').toJson(),
         'missingVehicleFields': VehicleData(usageRight: usageRight, registration: 'AB 12').missing,
         'createdAt': now(), 'updatedAt': now(), 'serverTime': now(), 'idempotentReplay': false,
       }, s);
   @override
-  Future<DriverApplicationSnapshot> sendApplication(LoginSession s, String client, ApplicationCommand c) =>
-      throw const ApplicationProblem(ApplicationFailure.invalid);
+  Future<DriverApplicationSnapshot> sendApplication(LoginSession s, String client, ApplicationCommand c) async {
+    // Like the server since 4 December 2026: a sending is never refused as incomplete.
+    if (c is VehicleApplicationCommand) {
+      return DriverApplicationSnapshot.parse({
+        'applicationId': applicationId, 'accountId': s.accountId, 'requestedCategory': category, 'state': 'draft',
+        'version': c.expectedVersion + 1, 'vehicleFields': c.vehicle.toJson(), 'missingVehicleFields': c.vehicle.missing,
+        'createdAt': now(), 'updatedAt': now(), 'serverTime': now(), 'idempotentReplay': false,
+      }, s, command: c);
+    }
+    if (c is! SubmitApplicationCommand) throw const ApplicationProblem(ApplicationFailure.invalid);
+    submissions.add(c);
+    state = 'submitted';
+    version = c.expectedVersion + 1;
+    return DriverApplicationSnapshot.parse({
+      'applicationId': applicationId, 'accountId': s.accountId, 'requestedCategory': category, 'state': 'submitted',
+      'version': c.expectedVersion + 1, 'vehicleFields': VehicleData(usageRight: usageRight, registration: 'AB 12').toJson(),
+      'missingVehicleFields': VehicleData(usageRight: usageRight, registration: 'AB 12').missing,
+      'createdAt': now(), 'updatedAt': now(), 'serverTime': now(), 'idempotentReplay': false,
+    }, s, command: c);
+  }
   @override
   Future<LoginAccount> me(LoginSession s, String client) async {
     if (accountFailure != null) throw LoginProblem(accountFailure!);

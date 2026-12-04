@@ -39,7 +39,9 @@ Future<List<int>?> pickWithDevice({required bool camera}) async {
 
 /// The owner's candidature (step 4 of the redesign): while it can be edited, a guided path of four steps · vehicle,
 /// six photos, documents, sending · with a progress bar; once sent, where it stands and the last decision. It shows no
-/// admission, no driver role and no access by itself.
+/// admission, no driver role and no access by itself. No step ever blocks (founder's decision of 4 December 2026):
+/// whatever is missing is listed on the last step, where the candidate says for each piece that he does not have it
+/// or cannot provide it now; the team decides, and only then is he told he will be contacted.
 class DriverApplicationPage extends StatefulWidget {
   const DriverApplicationPage({super.key, required this.flow, this.pickPhoto = pickWithDevice,
       this.pickDate = pickValidity, this.initialStep = 0});
@@ -60,6 +62,10 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   final _total = TextEditingController(), _seats = TextEditingController();
   String? _usageRight;
   int? _shownVersion;
+  /// The candidate's answer for each missing piece: 'absent' (he does not have it) or 'unable' (not now).
+  final Map<String, String> _answers = {};
+  /// Set when « Envoyer » was tapped with a missing piece left without an answer: those are shown in red.
+  bool _askAnswers = false;
   /// The step shown while the file can be edited: 0 vehicle, 1 photos, 2 documents, 3 sending.
   late int _step = widget.initialStep.clamp(0, 3);
   static const _steps = ['Ton véhicule', 'Photos du véhicule', 'Tes pièces', 'Envoi'];
@@ -107,8 +113,8 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     if (mounted) await _documents?.upload(code, bytes, validUntil);
   }
 
-  Future<void> _submit() async {
-    await _flow.submitApplication();
+  Future<void> _submit(Map<String, String> declarations) async {
+    await _flow.submitApplication(declarations: declarations);
     if (mounted) {
       _fill();
       await _documents?.refresh();
@@ -247,10 +253,6 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     return errors;
   }
 
-  /// Server field names (VehicleFields.NAMES) to the form's error keys.
-  static const _fieldOf = {'brand': 'brand', 'model': 'model', 'year': 'year', 'color': 'color', 'registration': 'plate',
-      'authorizedTotalCapacity': 'total', 'offeredPassengerSeats': 'seats', 'usageRight': 'usage'};
-
   void _recheck() {
     if (_fieldErrors.isEmpty) return;
     // Keeps « À remplir » on fields still empty; a filled one loses it.
@@ -292,14 +294,15 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     ApplicationFailure.storage => 'Le stockage protégé n’a pas accepté la demande. Rien n’a été envoyé.',
     ApplicationFailure.invalid => 'Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).',
     ApplicationFailure.rejected => 'Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.',
-    ApplicationFailure.incomplete => 'Le dossier n’est pas encore complet : vérifie les informations, les six photos et les pièces marquées « à fournir ».',
+    ApplicationFailure.incomplete => 'Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».',
     ApplicationFailure.notEditable => 'Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.',
     null => null,
   };
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _flow,
+    // The photos and documents are listened to as well: « Continuer » and « Envoyer » follow what was just received.
+    animation: Listenable.merge([_flow, ?_photos, ?_documents]),
     builder: (context, _) {
       final current = _flow.application;
       final busy = _flow.busy;
@@ -380,8 +383,8 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   );
 
   List<Widget> _wizard(DriverApplicationSnapshot current, bool busy) {
-    final photos = _photos?.views;
-    final photosMissing = photos == null ? 6 : photos.where((v) => !v.received).length;
+    final photosMissing = (_photos?.views ?? const []).where((v) => !v.received).length;
+    final hint = Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
     return [
       ..._header(),
       if (current.state == 'correction_requested') ...[
@@ -391,21 +394,17 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       ],
       ...switch (_step) {
         0 => [..._vehicle(current, busy), _nav(next: busy || !_flow.canEditVehicle ? null : () async {
+            // Only a wrong value stops here (its red message says how to write it); an empty field never does.
             final errors = _check();
             setState(() => _fieldErrors = errors);
             if (errors.isNotEmpty) return;
             await _save();
-            // Saved, but some fields are still empty: say which ones instead of staying on the step without a word.
-            final missing = _flow.applicationFailure == null ? _flow.application?.missing ?? const <String>[] : const <String>[];
-            if (mounted && missing.isNotEmpty) {
-              setState(() => _fieldErrors = {
-                for (final name in missing) _fieldOf[name] ?? name: 'À remplir.',
-              });
-            }
-            if (mounted && _flow.applicationFailure == null && (_flow.application?.missing.isEmpty ?? false)) setState(() => _step = 1);
+            if (mounted && _flow.applicationFailure == null) setState(() => _step = 1);
           })],
-        1 => [..._photoSection(), _nav(next: photosMissing == 0 ? () => setState(() => _step = 2) : null,
-            label: photosMissing == 0 ? 'Continuer' : 'Encore $photosMissing photo(s)')],
+        1 => [..._photoSection(),
+            if (photosMissing > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
+                'Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.', style: hint)),
+            _nav(next: () => setState(() => _step = 2))],
         2 => [..._documentSection(current), _nav(next: () => setState(() => _step = 3))],
         _ => [..._sending(current), _sendNav(current)],
       },
@@ -419,26 +418,91 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     return last.details ?? last.reasonCode;
   }
 
-  /// Sending: what is still missing, or the button that sends the file to an agent.
+  static const _fieldLabels = {'brand': 'Marque', 'model': 'Modèle', 'year': 'Année', 'color': 'Couleur',
+      'registration': 'Immatriculation', 'authorizedTotalCapacity': 'Capacité totale autorisée',
+      'offeredPassengerSeats': 'Places passagers proposées', 'usageRight': 'Droit d’utiliser le véhicule'};
+
+  /// What is still missing, in the order of the steps: (code for the server, label, step where it is added). A document
+  /// Ouimoon is still confirming is optional and never asked about.
+  List<(String, String, int)> _missingItems(DriverApplicationSnapshot current) => [
+    for (final name in current.missing) (name, _fieldLabels[name] ?? name, 0),
+    for (final v in _photos?.views ?? const <PhotoViewStatus>[])
+      if (!v.received) (v.view, '${v.view} – ${vehiclePhotoLabels[v.view]}', 1),
+    for (final r in _documents?.requirements ?? const <RequirementView>[])
+      if ((r.established || r.documentId != null) && (r.documentId == null || r.expired || r.reviewState == 'to_correct'))
+        (r.code, r.document, 2),
+  ];
+
+  /// Sending: what is still missing, each with « Je ne l’ai pas » or « Je ne peux pas maintenant », then the button.
   List<Widget> _sending(DriverApplicationSnapshot current) {
-    final missing = _documents?.missingForSubmission ?? const [];
-    final photosMissing = (_photos?.views ?? const []).where((v) => !v.received).length;
-    final ready = current.missing.isEmpty && photosMissing == 0 && missing.isEmpty && _photos?.views != null;
-    return [Text(ready
-        ? 'Tout est prêt. Un agent examine ton dossier ; tu verras sa décision ici.'
-        : 'Il manque encore : ${[
-            if (current.missing.isNotEmpty) '${current.missing.length} information(s) du véhicule',
-            if (photosMissing > 0) '$photosMissing photo(s)',
-            if (missing.isNotEmpty) '${missing.length} pièce(s)',
-          ].join(', ')}.')];
+    final theme = Theme.of(context);
+    final items = _missingItems(current);
+    final unanswered = items.where((i) => !_answers.containsKey(i.$1)).length;
+    return [
+      if ((_photos != null && _photos.views == null) || (_documents != null && _documents.requirements == null)) ...[
+        const Text('L’état des photos ou des pièces n’a pas pu être lu.'),
+        Align(alignment: Alignment.centerLeft,
+            child: TextButton(onPressed: _flow.busy ? null : _refreshParts, child: const Text('Relire mon dossier'))),
+      ],
+      if (items.isEmpty)
+        const Text('Ton dossier est complet. Il ne reste qu’à l’envoyer.')
+      else ...[
+        Text(items.length == 1
+            ? 'Il manque un élément. Ce n’est pas grave : dis-nous si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.'
+            : 'Il manque ${items.length} éléments. Ce n’est pas grave : dis-nous pour chacun si tu ne l’as pas '
+              'ou si tu ne peux pas le fournir maintenant.'),
+        for (final (code, label, step) in items) _missingRow(code, label, step),
+        if (_askAnswers && unanswered > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Semantics(liveRegion: true, child: Text(
+                unanswered == 1 ? 'Choisis une réponse pour l’élément en rouge.' : 'Choisis une réponse pour les $unanswered éléments en rouge.',
+                style: TextStyle(color: theme.colorScheme.error))),
+          ),
+      ],
+    ];
   }
 
-  Widget _sendNav(DriverApplicationSnapshot current) {
-    final missing = _documents?.missingForSubmission ?? const [];
-    final photosMissing = (_photos?.views ?? const []).where((v) => !v.received).length;
-    final ready = current.missing.isEmpty && photosMissing == 0 && missing.isEmpty && _photos?.views != null;
-    return _nav(next: ready && !_flow.busy && _flow.canEditVehicle ? _submit : null, label: 'Envoyer mon dossier');
+  Widget _missingRow(String code, String label, int step) {
+    final theme = Theme.of(context);
+    final answer = _answers[code];
+    final red = _askAnswers && answer == null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(label, style: theme.textTheme.titleSmall?.copyWith(color: red ? theme.colorScheme.error : null))),
+          TextButton(onPressed: _flow.busy ? null : () => setState(() => _step = step), child: const Text('Ajouter')),
+        ]),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (final (value, text) in const [('absent', 'Je ne l’ai pas'), ('unable', 'Je ne peux pas maintenant')])
+            ChoiceChip(
+              label: Text(text),
+              selected: answer == value,
+              onSelected: _flow.busy ? null : (on) => setState(() {
+                if (on) {
+                  _answers[code] = value;
+                } else {
+                  _answers.remove(code);
+                }
+              }),
+            ),
+        ]),
+      ]),
+    );
   }
+
+  Widget _sendNav(DriverApplicationSnapshot current) => _nav(
+    next: _flow.busy || !_flow.canEditVehicle ? null : () {
+      final items = _missingItems(current);
+      if (items.any((i) => !_answers.containsKey(i.$1))) {
+        setState(() => _askAnswers = true);
+        return;
+      }
+      _submit({for (final (code, _, _) in items) code: _answers[code]!});
+    },
+    label: 'Envoyer mon dossier',
+  );
 
   /// Once sent: where the file stands and the last decision.
   List<Widget> _status(DriverApplicationSnapshot current) {
@@ -454,7 +518,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       }, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
       Text(switch (current.state) {
-        'submitted' => 'Un agent examine ton dossier. Tu verras sa décision ici.',
+        'submitted' => 'Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.',
         'approved' => 'Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.',
         _ => '',
       }),
@@ -538,9 +602,6 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
 
   static String _reviewLabel(RequirementView r) {
     if (!r.established && r.documentId == null) return 'En cours de confirmation par Ouimoon : facultatif pour l’instant';
-    if (r.documentId == null && r.established && !r.requiredForSubmission) {
-      return 'À fournir : tu peux envoyer ton dossier sans elle, Ouimoon décidera';
-    }
     if (r.documentId == null) return 'À fournir';
     if (r.expired) return 'Expirée : à fournir de nouveau';
     final state = switch (r.reviewState) {
@@ -564,7 +625,8 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
 
   String? _photoErrorFor(PhotoFailure failure) => switch (failure) {
     PhotoFailure.notApplicable => 'Cette pièce n’est pas demandée pour ta situation.',
-    PhotoFailure.registrationRequired => 'Renseigne d’abord l’immatriculation du véhicule.',
+    PhotoFailure.registrationRequired => 'Cette pièce se rattache à l’immatriculation : ajoute-la à l’étape 1, ou continue '
+        'et indique à la dernière étape que tu ne peux pas la fournir.',
     PhotoFailure.expired => 'La date de fin de validité est déjà passée : il faut une pièce en cours de validité.',
     PhotoFailure.selfReferral || PhotoFailure.codeNotRecognized || PhotoFailure.referrerAlreadySet ||
     PhotoFailure.driverNotAllowed || PhotoFailure.notEnoughSeats || PhotoFailure.ownVoyage || PhotoFailure.departed ||
@@ -584,7 +646,8 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final documents = _documents;
     if (documents == null) return const [];
     return [
-      const Text('Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée.'),
+      const Text('Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. '
+          'Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.'),
       const SizedBox(height: 8),
       AnimatedBuilder(
         animation: documents,

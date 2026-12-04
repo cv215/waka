@@ -101,7 +101,7 @@ class _ClosureDialogState extends State<_ClosureDialog> {
         onSelectionChanged: (value) => setState(() => _outcome = value.first),
       ),
       TextField(controller: _reason, onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
+          decoration: reasonDecoration('Motif (code en majuscules)', _reason.text, 'DEMANDE_TRAITEE')),
     ]),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
@@ -197,7 +197,9 @@ class _AssistancePageState extends State<AssistancePage> {
       const Text('Après 10 codes d’embarquement faux, un voyage est bloqué. Vérifie la situation avec le chauffeur, '
           'puis débloque avec un motif : l’action est inscrite au journal.'),
       const SizedBox(height: 12),
-      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif du déblocage (code)')),
+      // Rebuilt at each letter: « Débloquer » follows the code as it is typed.
+      TextField(controller: _reason, onChanged: (_) => setState(() {}),
+          decoration: reasonDecoration('Motif du déblocage (code)', _reason.text, 'VERIFIE_AVEC_CHAUFFEUR')),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
       const SizedBox(height: 12),
       if (voyages != null && voyages.isEmpty) const Text('Aucun voyage bloqué.'),
@@ -243,7 +245,8 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         items: [for (final e in incidentDecisionLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (value) => setState(() => _decision = value!),
       ),
-      TextField(controller: _reason, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Motif (code)')),
+      TextField(controller: _reason, onChanged: (_) => setState(() {}),
+          decoration: reasonDecoration('Motif (code)', _reason.text, 'AUCUN_MANQUEMENT')),
       TextField(controller: _text, maxLength: 1000, maxLines: 3,
           decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)')),
     ]),
@@ -256,5 +259,19 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         child: const Text('Enregistrer'),
       ),
     ],
+  );
+}
+
+/// A reason code field that always says how to write it, and why its button waits, instead of a silent grey button.
+InputDecoration reasonDecoration(String label, String text, String example) {
+  final value = text.trim();
+  return InputDecoration(
+    labelText: label,
+    helperText: 'En majuscules, sans espace ni accent, par exemple $example.',
+    helperMaxLines: 2,
+    errorText: value.isEmpty || reasonPattern.hasMatch(value)
+        ? null
+        : 'Majuscules, chiffres et _ seulement, 3 caractères au moins (par exemple $example).',
+    errorMaxLines: 2,
   );
 }

@@ -190,6 +190,16 @@ class _VoyagesPageState extends State<VoyagesPage> {
     return published;
   }
 
+  /// A list that could not be read says so and offers to try again, instead of an endless loading wheel.
+  Widget _notLoaded() => Center(child: Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('Cette liste n’a pas pu être lue. Vérifie ta connexion puis réessaie.', textAlign: TextAlign.center),
+      const SizedBox(height: 12),
+      OutlinedButton(onPressed: _refresh, child: const Text('Réessayer')),
+    ]),
+  ));
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
     key: ValueKey(_driver),
@@ -217,7 +227,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   /// Step 6 of the redesign: where from, where to, which day, then simple cards; one opens the trip.
   Widget _find() {
     final voyages = _upcoming;
-    if (voyages == null) return const WakaLoading();
+    if (voyages == null) return _busy ? const WakaLoading() : _notLoaded();
     final from = _fromText.text.trim().toLowerCase(), to = _toText.text.trim().toLowerCase();
     // The stops a trip serves for this search: the first one matching the departure, a later one matching the arrival.
     (int, int)? section(VoyageView v) {
@@ -287,7 +297,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Widget _myReservations() {
     final reservations = _reservations;
-    if (reservations == null) return const WakaLoading();
+    if (reservations == null) return _busy ? const WakaLoading() : _notLoaded();
     if (reservations.isEmpty) return const Center(child: Text('Aucune réservation.'));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       for (final r in reservations)
@@ -336,7 +346,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Widget _myIncidents() {
     final incidents = _incidents;
-    if (incidents == null) return const WakaLoading();
+    if (incidents == null) return _busy ? const WakaLoading() : _notLoaded();
     if (incidents.isEmpty) return const Center(child: Text('Aucun incident.'));
     String who(String role) => switch (role) { 'client' => 'Client', 'driver' => 'Chauffeur', _ => 'Assistance Ouimoon' };
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [

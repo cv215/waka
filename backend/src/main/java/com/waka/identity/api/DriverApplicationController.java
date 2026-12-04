@@ -83,18 +83,18 @@ public final class DriverApplicationController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
-    /** A29: body is exactly {"expectedVersion": n}; refused while document requirements are not qualified. */
+    /** A29: {"expectedVersion": n} and, optionally, the candidate's answers about missing pieces; never refused as incomplete. */
     @PostMapping(path = "/api/v1/driver-applications/{applicationId}/submissions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentDriverApplicationService.ApplicationView> submit(@PathVariable String applicationId,
             HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(applicationId);
         UUID key = LoginRequestReader.key(request);
-        long version = DriverApplicationRequestReader.expectedVersionOnly(request);
+        var input = DriverApplicationRequestReader.submission(request);
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ok(invoke(() -> service().submit(token, client, id, key, version)));
+            return ok(invoke(() -> service().submit(token, client, id, key, input.expectedVersion(), input.declarations())));
         } finally { Arrays.fill(token, '\0'); }
     }
 

@@ -415,6 +415,13 @@ class _ReviewPageState extends State<ReviewPage> {
       'waivers': [for (final e in _waivers.entries) {'code': e.key, 'reasonCode': e.value}],
   };
 
+  /// The candidate's own words about a missing piece, after its line.
+  static String _declared(Detail detail, String code) => switch (detail.declarations[code]) {
+    'absent' => ' · le candidat dit ne pas l’avoir',
+    'unable' => ' · le candidat dit ne pas pouvoir le fournir pour l’instant',
+    _ => '',
+  };
+
   bool _waivedDocument(Review review) => _action == 'approve' &&
       _detail!.requirements.any((q) => q.documentId == review.id && _waivers.containsKey(q.code));
 
@@ -486,7 +493,16 @@ class _ReviewPageState extends State<ReviewPage> {
               if (detail.decisionCount > 0) Text('${detail.decisionCount} décision(s) précédente(s) sur ce dossier.'),
               const SizedBox(height: 12),
               Text('Véhicule déclaré', style: Theme.of(context).textTheme.titleMedium),
-              for (final entry in detail.vehicle.entries) Text('${_vehicleLabel(entry.key)} : ${entry.value ?? 'non renseigné'}'),
+              if (detail.declarations.isNotEmpty)
+                Card(color: Theme.of(context).colorScheme.secondaryContainer, child: Padding(padding: const EdgeInsets.all(12),
+                    child: Text(detail.declarations.length == 1
+                        ? 'Le candidat a envoyé son dossier sans un élément, qu’il dit ne pas avoir ou ne pas pouvoir fournir pour '
+                          'l’instant (indiqué ci-dessous). À toi de décider : demander une correction, refuser, ou approuver quand tout est réuni.'
+                        : 'Le candidat a envoyé son dossier sans ${detail.declarations.length} éléments, qu’il dit ne pas avoir ou ne pas '
+                          'pouvoir fournir pour l’instant (indiqués ci-dessous). À toi de décider : demander une correction, refuser, '
+                          'ou approuver quand tout est réuni.'))),
+              for (final entry in detail.vehicle.entries)
+                Text('${_vehicleLabel(entry.key)} : ${entry.value ?? 'non renseigné'}${_declared(detail, entry.key)}'),
               const Text('Ces informations sont une déclaration : vérifie-les avec la carte grise et les photos.'),
               if (detail.hasRequirementToConfirm)
                 Card(color: Theme.of(context).colorScheme.tertiaryContainer, child: const Padding(padding: EdgeInsets.all(12),
@@ -494,8 +510,10 @@ class _ReviewPageState extends State<ReviewPage> {
                         'Tu peux demander une correction ou refuser, avec motif.'))),
               const Divider(height: 32),
               Text('Photos et pièces', style: Theme.of(context).textTheme.titleMedium),
+              for (final view in photoViews.where((v) => detail.photos[v] == null))
+                Text('• $view · ${photoLabels[view]} : non fournie${_declared(detail, view)}'),
               for (final r in detail.requirements.where((r) => r.documentId == null))
-                Text('• ${r.document} : ${r.established ? 'non fournie' : 'non fournie · exigence à confirmer'}'),
+                Text('• ${r.document} : ${r.established ? 'non fournie' : 'non fournie · exigence à confirmer'}${_declared(detail, r.code)}'),
               for (final review in _reviews) _reviewCard(detail, review),
               if (_action == 'approve' && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
                 const SizedBox(height: 12),

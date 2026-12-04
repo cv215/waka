@@ -100,22 +100,33 @@ class AdmissionReviewControllerTest {
                 .andExpect(jsonPath("$.code").value("ACTION_NOT_ALLOWED"));
     }
 
-    @Test void candidateSubmissionBodyIsExactAndNotQualifiedIsExplicit() throws Exception {
+    @Test void candidateSubmissionBodyIsStrictAndCarriesTheAnswersAboutMissingPieces() throws Exception {
         var applications = mock(PersistentDriverApplicationService.class);
-        when(applications.submit(any(), eq(client), eq(app), any(UUID.class), eq(2L)))
-                .thenThrow(new AdmissionException(AdmissionException.Code.REQUIREMENTS_NOT_QUALIFIED))
-                .thenThrow(new AdmissionException(AdmissionException.Code.INCOMPLETE));
+        when(applications.submit(any(), eq(client), eq(app), any(UUID.class), eq(2L), eq(List.of())))
+                .thenThrow(new AdmissionException(AdmissionException.Code.REQUIREMENTS_NOT_QUALIFIED));
+        var answers = List.of(new PersistentDriverApplicationService.Declaration("PH03", "absent"),
+                new PersistentDriverApplicationService.Declaration("registration", "unable"));
+        when(applications.submit(any(), eq(client), eq(app), any(UUID.class), eq(2L), eq(answers)))
+                .thenThrow(new AdmissionException(AdmissionException.Code.NOT_FOUND));
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("applications", applications);
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new DriverApplicationController(
                         beans.getBeanProvider(PersistentDriverApplicationService.class), beans.getBeanProvider(AdmissionReviewService.class)))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
-        for (String body : new String[] { "{}", "{\"expectedVersion\":2,\"state\":\"submitted\"}", "{\"expectedVersion\":0}", "[]" }) {
+        String many = "{\"expectedVersion\":2,\"declarations\":[" + String.join(",", java.util.Collections.nCopies(41,
+                "{\"item\":\"PH01\",\"answer\":\"absent\"}")) + "]}";
+        for (String body : new String[] { "{}", "{\"expectedVersion\":2,\"state\":\"submitted\"}", "{\"expectedVersion\":0}", "[]",
+                "{\"expectedVersion\":2,\"declarations\":{}}",
+                "{\"expectedVersion\":2,\"declarations\":[{\"item\":\"PH01\"}]}",
+                "{\"expectedVersion\":2,\"declarations\":[{\"item\":\"PH01\",\"answer\":1}]}",
+                "{\"expectedVersion\":2,\"declarations\":[{\"item\":\"PH01\",\"answer\":\"absent\",\"approved\":\"yes\"}]}",
+                "{\"expectedVersion\":2,\"declarations\":[],\"declarations\":[]}", many }) {
             mvc.perform(submit(body)).andExpect(status().isBadRequest());
         }
         mvc.perform(submit("{\"expectedVersion\":2}")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REQUIREMENTS_NOT_QUALIFIED"));
-        mvc.perform(submit("{\"expectedVersion\":2}")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INCOMPLETE"));
+        mvc.perform(submit("{\"expectedVersion\":2,\"declarations\":[{\"item\":\"PH03\",\"answer\":\"absent\"},"
+                + "{\"answer\":\"unable\",\"item\":\"registration\"}]}")).andExpect(status().isNotFound());
         mvc.perform(withClient(get("/api/v1/driver-applications/" + app + "/decisions"))).andExpect(status().isServiceUnavailable());
     }
 

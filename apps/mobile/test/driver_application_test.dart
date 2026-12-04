@@ -526,4 +526,20 @@ void main() {
       expect(await failure(), ApplicationFailure.uncertain);
     });
   });
+
+  test('Les réponses sur les pièces manquantes sont gardées telles quelles et renvoyées dans le même ordre', () {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const command = SubmitApplicationCommand(id, id, id, 3, declarations: {'registration': 'absent', 'PH05': 'unable'});
+    final kept = ApplicationCommand.parse(jsonDecode(jsonEncode(command.toJson()))) as SubmitApplicationCommand;
+    expect(kept.declarations, {'registration': 'absent', 'PH05': 'unable'});
+    expect(jsonEncode(kept.body()), '{"expectedVersion":3,"declarations":[{"item":"PH05","answer":"unable"},'
+        '{"item":"registration","answer":"absent"}]}');
+    final older = ApplicationCommand.parse({'kind': 'submit', 'key': id, 'accountId': id, 'applicationId': id, 'expectedVersion': 3});
+    expect((older as SubmitApplicationCommand).declarations, isEmpty, reason: 'a command kept before this version still loads');
+    expect(jsonEncode(older.body()), '{"expectedVersion":3}');
+    for (final declarations in [{'PH05': 'maybe'}, {'<b>': 'absent'}, {'PH05': 1}]) {
+      expect(() => ApplicationCommand.parse({'kind': 'submit', 'key': id, 'accountId': id, 'applicationId': id,
+          'expectedVersion': 3, 'declarations': declarations}), throwsA(isA<ApplicationProblem>()));
+    }
+  });
 }

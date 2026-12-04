@@ -129,7 +129,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("ledger_entry", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("ledger_entry", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -159,17 +159,18 @@ class AdmissionReviewMySqlVerificationTest {
         assertFile(FileException.Code.EXPIRED, () -> v1.documents.upload(candidate.token, client, taxi, "INSURANCE",
                 UUID.randomUUID(), "image/jpeg", jpeg, LocalDate.of(2020, 1, 1)));
         for (String view : AdmissionReviewService.VIEWS) photos.upload(candidate.token, client, taxi, view, UUID.randomUUID(), "image/jpeg", jpeg);
-        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> v1.applications.submit(candidate.token, client, taxi, UUID.randomUUID(), 2));
         upload(v1, candidate, taxi, "IDENTITY");
-        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> v1.applications.submit(candidate.token, client, taxi, UUID.randomUUID(), 2),
-                "identity and licence are always required to send the file");
-        // Since catalogue v2, vehicle documents may be missing at submission: the agent judges or waives them.
-        upload(v1, candidate, taxi, "DRIVING_LICENCE");
         // Requirements still to be confirmed are shown, optional for submission and never satisfied.
         var statuses = v1.applications.requirements(candidate.token, client, taxi);
         assertTrue(statuses.stream().filter(s -> "to_confirm".equals(s.status())).noneMatch(RequirementStatus::requiredForSubmission));
         assertTrue(statuses.stream().noneMatch(RequirementStatus::satisfied), "received is never accepted");
-        assertEquals("submitted", v1.applications.submit(candidate.token, client, taxi, UUID.randomUUID(), 2).state());
+        // Since 4 December 2026 a file is never refused as incomplete: the candidate says what he lacks, the agent decides.
+        var sent = v1.applications.submit(candidate.token, client, taxi, UUID.randomUUID(), 2, List.of(
+                new PersistentDriverApplicationService.Declaration("DRIVING_LICENCE", "absent"),
+                new PersistentDriverApplicationService.Declaration("INSURANCE", "unable"),
+                new PersistentDriverApplicationService.Declaration("IDENTITY", "absent")));
+        assertEquals("submitted", sent.state());
+        assertEquals(List.of("DRIVING_LICENCE:absent", "INSURANCE:unable"), declared(taxi), "only answers about pieces really missing are kept");
 
         clock.advance(61);
         Login other = login(thirdPhone);
@@ -181,6 +182,48 @@ class AdmissionReviewMySqlVerificationTest {
         assertFile(FileException.Code.NOT_APPLICABLE, () -> upload(v1, other, personal, "PUBLIC_TRANSPORT_CARD"));
         assertEquals("received", upload(v1, other, personal, "USE_AUTHORIZATION").reviewState());
         assertFile(FileException.Code.NOT_FOUND, () -> upload(v1, other, taxi, "IDENTITY"));
+    }
+
+    @Test void anEmptyFileIsSentWithTheCandidatesAnswersAndApprovalKeepsItsConditions() {
+        Login candidate = login(candidatePhone);
+        UUID app = established.applications.create(candidate.token, client, UUID.randomUUID(), "taxi").applicationId();
+        // Invalid answers are refused before anything is read or written.
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> established.applications.submit(candidate.token, client, app,
+                UUID.randomUUID(), 1, List.of(new PersistentDriverApplicationService.Declaration("PH01", "maybe"))));
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> established.applications.submit(candidate.token, client, app,
+                UUID.randomUUID(), 1, List.of(new PersistentDriverApplicationService.Declaration("PH01", "absent"),
+                        new PersistentDriverApplicationService.Declaration("PH01", "unable"))), "one answer per piece");
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> established.applications.submit(candidate.token, client, app,
+                UUID.randomUUID(), 1, List.of(new PersistentDriverApplicationService.Declaration("<b>", "absent"))));
+        assertEquals("draft", established.applications.read(candidate.token, client, app).state());
+        // Nothing filled, no photo, no document: the file is sent all the same.
+        UUID key = UUID.randomUUID();
+        var answers = List.of(new PersistentDriverApplicationService.Declaration("registration", "absent"),
+                new PersistentDriverApplicationService.Declaration("PH05", "unable"),
+                new PersistentDriverApplicationService.Declaration("IDENTITY", "unable"));
+        var sent = established.applications.submit(candidate.token, client, app, key, 1, answers);
+        assertEquals("submitted", sent.state());
+        assertEquals(8, sent.missingVehicleFields().size());
+        assertEquals(List.of("IDENTITY:unable", "PH05:unable", "registration:absent"), declared(app));
+        // The same request is found again; the same key with other answers is refused.
+        assertTrue(established.applications.submit(candidate.token, client, app, key, 1, answers).idempotentReplay());
+        assertAdmission(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> established.applications.submit(candidate.token, client, app,
+                key, 1, List.of(new PersistentDriverApplicationService.Declaration("registration", "unable"))));
+        assertAdmission(AdmissionException.Code.NOT_EDITABLE, () -> established.applications.submit(candidate.token, client, app,
+                UUID.randomUUID(), sent.version(), List.of()), "a sent file waits for the agent");
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = established.reviews.detail(agent.token, client, adminToken, app);
+        assertEquals(List.of("IDENTITY:unable", "PH05:unable", "registration:absent"),
+                detail.declarations().stream().map(d -> d.item() + ":" + d.answer()).toList(), "the agent sees what the candidate said");
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.reviews.decide(agent.token, client, adminToken, app,
+                UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null, List.of(), List.of()),
+                "approval still needs the vehicle, the six photos and the identity documents");
+        var correction = established.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(),
+                "request_correction", "FILE_INCOMPLETE", "Ajoute les informations du véhicule et les photos.", List.of(), List.of());
+        assertEquals("correction_requested", established.applications.read(candidate.token, client, app).state());
+        assertEquals("request_correction", correction.action());
     }
 
     @Test void catalogueV1KeepsApprovalBlockedWhileRequirementsAreToConfirm() {
@@ -229,8 +272,6 @@ class AdmissionReviewMySqlVerificationTest {
         assertTrue(mine.stream().filter(s -> !s.code().equals("INSURANCE")).allMatch(RequirementStatus::satisfied),
                 "every other piece stays accepted");
         long version = established.applications.readCurrent(candidate.token, client).version();
-        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.applications.submit(candidate.token, client, app, UUID.randomUUID(), version),
-                "the piece to correct must be replaced first");
         UUID newInsurance = upload(established, candidate, app, "INSURANCE").documentId();
         long resubmitted = established.applications.submit(candidate.token, client, app, UUID.randomUUID(), version).version();
 
@@ -1141,6 +1182,10 @@ class AdmissionReviewMySqlVerificationTest {
     }
     private static VehicleFields car(String right, String plate) {
         return new VehicleFields("Marque", "Modele", 2020, "Bleu", plate, 5, 4, right);
+    }
+    private List<String> declared(UUID app) {
+        return jdbc.query("SELECT item_code,answer FROM admission_declaration WHERE gate_hash=? AND application_id=? ORDER BY item_code",
+                (rs, n) -> rs.getString(1) + ":" + rs.getString(2), gate, app.toString());
     }
     private static List<String> codes(List<RequirementStatus> statuses) { return statuses.stream().map(RequirementStatus::code).toList(); }
     private static RequirementStatus statusOf(List<RequirementStatus> statuses, String code) {

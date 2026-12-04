@@ -79,6 +79,20 @@ void main() {
       expect(Detail.parse(detailJson(app)).hasRequirementToConfirm, isTrue);
       expect(Detail.parse(detailJson(app, toConfirm: false)).hasRequirementToConfirm, isFalse);
       expect(() => Detail.parse({...detailJson(app), 'agentNote': 'x'}), throwsA(isA<ResponseShapeError>()));
+      // What the candidate said about the missing pieces (4 December 2026); an older answer without it still reads.
+      expect(Detail.parse(detailJson(app)).declarations, isEmpty);
+      final declared = Detail.parse({...detailJson(app), 'declarations': [
+        {'item': 'registration', 'answer': 'absent'}, {'item': 'PH05', 'answer': 'unable'},
+      ]});
+      expect(declared.declarations, {'registration': 'absent', 'PH05': 'unable'});
+      for (final bad in [
+        [{'item': 'PH05', 'answer': 'maybe'}],
+        [{'item': '<b>', 'answer': 'absent'}],
+        [{'item': 'PH05', 'answer': 'absent'}, {'item': 'PH05', 'answer': 'unable'}],
+        [{'item': 'PH05', 'answer': 'absent', 'approved': true}],
+      ]) {
+        expect(() => Detail.parse({...detailJson(app), 'declarations': bad}), throwsA(isA<ResponseShapeError>()));
+      }
     });
 
     test('en-têtes de preuve, no-store exigé, codes de refus lus, image JPEG vérifiée', () async {

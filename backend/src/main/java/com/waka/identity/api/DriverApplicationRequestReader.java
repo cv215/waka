@@ -1,5 +1,6 @@
 package com.waka.identity.api;
 
+import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -7,9 +8,11 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
@@ -75,8 +78,14 @@ final class DriverApplicationRequestReader {
         } finally { Arrays.fill(body, (byte) 0); }
     }
 
-    /** Exactly {"expectedVersion": n}, under the same strict limits as the vehicle body. */
-    static long expectedVersionOnly(HttpServletRequest request) throws IOException {
+    record Submission(long expectedVersion, List<PersistentDriverApplicationService.Declaration> declarations) { }
+
+    /**
+     * {"expectedVersion": n} with, optionally, "declarations": [{"item": code, "answer": "absent"|"unable"}],
+     * at most 40 of them, under the same strict limits as the vehicle body (4096 bytes, UTF-8, no other field).
+     * The service checks codes and answers again.
+     */
+    static Submission submission(HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         if (request.getCharacterEncoding() != null && !"UTF-8".equalsIgnoreCase(request.getCharacterEncoding())) {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
@@ -88,22 +97,46 @@ final class DriverApplicationRequestReader {
                 throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
             }
         }
-        byte[] body = request.getInputStream().readNBytes(257);
+        byte[] body = request.getInputStream().readNBytes(4097);
         try {
-            if (body.length > 256) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+            if (body.length > 4096) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
             var decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT);
             try (var reader = new InputStreamReader(new ByteArrayInputStream(body), decoder);
                     JsonParser parser = JSON.createParser(reader)) {
-                if (parser.nextToken() != JsonToken.START_OBJECT || parser.nextToken() != JsonToken.PROPERTY_NAME
-                        || !"expectedVersion".equals(parser.getString()) || parser.nextToken() != JsonToken.VALUE_NUMBER_INT) {
-                    throw LoginRequestReader.invalid();
+                if (parser.nextToken() != JsonToken.START_OBJECT) throw LoginRequestReader.invalid();
+                Long version = null;
+                List<PersistentDriverApplicationService.Declaration> declarations = null;
+                while (parser.nextToken() != JsonToken.END_OBJECT) {
+                    if (parser.currentToken() != JsonToken.PROPERTY_NAME) throw LoginRequestReader.invalid();
+                    String field = parser.getString();
+                    JsonToken value = parser.nextToken();
+                    if ("expectedVersion".equals(field) && version == null && value == JsonToken.VALUE_NUMBER_INT) {
+                        version = integer(parser.getText(), 16);
+                        if (version > 9007199254740991L) throw LoginRequestReader.invalid();
+                    } else if ("declarations".equals(field) && declarations == null && value == JsonToken.START_ARRAY) {
+                        declarations = new ArrayList<>();
+                        while (parser.nextToken() != JsonToken.END_ARRAY) {
+                            if (parser.currentToken() != JsonToken.START_OBJECT
+                                    || declarations.size() >= PersistentDriverApplicationService.MAX_DECLARATIONS) {
+                                throw LoginRequestReader.invalid();
+                            }
+                            String item = null, answer = null;
+                            while (parser.nextToken() != JsonToken.END_OBJECT) {
+                                if (parser.currentToken() != JsonToken.PROPERTY_NAME) throw LoginRequestReader.invalid();
+                                String name = parser.getString();
+                                if (parser.nextToken() != JsonToken.VALUE_STRING) throw LoginRequestReader.invalid();
+                                if ("item".equals(name) && item == null) item = parser.getString();
+                                else if ("answer".equals(name) && answer == null) answer = parser.getString();
+                                else throw LoginRequestReader.invalid();
+                            }
+                            if (item == null || answer == null) throw LoginRequestReader.invalid();
+                            declarations.add(new PersistentDriverApplicationService.Declaration(item, answer));
+                        }
+                    } else throw LoginRequestReader.invalid();
                 }
-                long version = integer(parser.getText(), 16);
-                if (version > 9007199254740991L || parser.nextToken() != JsonToken.END_OBJECT || parser.nextToken() != null) {
-                    throw LoginRequestReader.invalid();
-                }
-                return version;
+                if (version == null || parser.nextToken() != null) throw LoginRequestReader.invalid();
+                return new Submission(version, declarations == null ? List.of() : List.copyOf(declarations));
             } catch (JacksonException | IllegalArgumentException | IOException hidden) { throw LoginRequestReader.invalid(); }
         } finally { Arrays.fill(body, (byte) 0); }
     }

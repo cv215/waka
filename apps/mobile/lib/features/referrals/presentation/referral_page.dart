@@ -111,7 +111,12 @@ class _ReferralPageState extends State<ReferralPage> {
       title: 'Parrainage',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (view == null && _busy) const WakaLoading(),
-        if (view == null && !_busy) const Text('Code non chargé.'),
+        if (view == null && !_busy) ...[
+          const Text('Ton code n’a pas pu être chargé. Vérifie ta connexion puis réessaie.'),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
+          const SizedBox(height: 12),
+        ],
         if (view != null) ...[
           // Step 7 of the redesign: the code first, then the two ways to pass it on.
           Container(

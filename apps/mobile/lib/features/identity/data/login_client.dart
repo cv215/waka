@@ -642,7 +642,7 @@ class LoginClient
           command: c, body: {'expectedVersion': c.expectedVersion, 'vehicleFields': c.vehicle.toJson()}),
       SubmitApplicationCommand c => await _applicationSend(session, client, 'POST',
           '/api/v1/driver-applications/${c.applicationId}/submissions',
-          command: c, body: {'expectedVersion': c.expectedVersion}),
+          command: c, body: c.body()),
     };
     if (status != (command is CreateApplicationCommand ? 201 : 200)) {
       throw const ApplicationProblem(ApplicationFailure.invalidResponse);

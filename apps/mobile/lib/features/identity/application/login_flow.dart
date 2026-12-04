@@ -446,14 +446,16 @@ class LoginFlow extends ChangeNotifier {
     ));
   });
 
-  /// Sends the exact version shown to examination; the server checks fields, photos and documents.
-  Future<void> submitApplication() => _run(() async {
+  /// Sends the exact version shown to examination, whatever is still missing: [declarations] says, for each missing
+  /// piece, whether the candidate does not have it ('absent') or cannot provide it now ('unable'). The agent decides.
+  Future<void> submitApplication({Map<String, String> declarations = const {}}) => _run(() async {
     if (!canEditVehicle) throw const ApplicationProblem(ApplicationFailure.invalid);
     await _persistAndSend(SubmitApplicationCommand(
       randomLoginId(),
       session!.accountId,
       application!.applicationId,
       application!.version,
+      declarations: Map.unmodifiable(declarations),
     ));
   });
 

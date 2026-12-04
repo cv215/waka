@@ -40,7 +40,7 @@ public final class AdmissionReviewService {
     }
     public record Detail(PersistentDriverApplicationService.ApplicationView application, Instant submittedAt,
             List<PhotoRef> photos, List<PersistentDriverApplicationService.RequirementStatus> requirements,
-            List<Decision> decisions) {
+            List<Decision> decisions, List<PersistentDriverApplicationService.Declaration> declarations) {
         @Override public String toString() { return "AdmissionDetail[REDACTED]"; }
     }
     private record Out<T>(T value, AdmissionException.Code refusal) { }
@@ -82,7 +82,7 @@ public final class AdmissionReviewService {
                     .map(e -> new PhotoRef(e.getKey(), e.getValue())).sorted((a, b) -> a.view.compareTo(b.view)).toList();
             return new Out<>(new Detail(examined.view(), examined.submittedAt(), photos,
                     applications.requirementsLocked(examined.candidate(), applicationId, session.serverTime()),
-                    decisions(applicationId)), null);
+                    decisions(applicationId), applications.declarationsLocked(applicationId)), null);
         }, AdmissionReviewService::refusedByAdmin));
     }
 

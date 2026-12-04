@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -65,6 +66,11 @@ public final class PersistentDriverApplicationService {
     public record RequirementStatus(String code, String document, String explanation, String status,
             boolean requiredForSubmission, UUID documentId, String reviewState, LocalDate validUntil,
             boolean expired, boolean satisfied) { }
+    /** The candidate's answer about one missing piece: "absent" (he does not have it) or "unable" (not now). */
+    public record Declaration(String item, String answer) { }
+    public static final Set<String> ANSWERS = Set.of("absent", "unable");
+    /** Eight vehicle fields, six views and the documents of one situation stay well under this bound. */
+    public static final int MAX_DECLARATIONS = 40;
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
     private final AdmissionCrypto crypto;
@@ -202,19 +208,33 @@ public final class PersistentDriverApplicationService {
         }));
     }
 
-    /**
-     * A29: sends a complete draft (or corrected file) to examination. Requires the eight vehicle fields,
-     * the six current photos and qualified document requirements; never an approval or an access.
-     */
+    /** A29 without any answer about missing pieces. */
     public ApplicationView submit(char[] token, String client, UUID applicationId, UUID key, long expectedVersion) {
+        return submit(token, client, applicationId, key, expectedVersion, List.of());
+    }
+
+    /**
+     * A29: sends a draft (or corrected file) to examination, whatever is still missing (founder's decision of
+     * 4 December 2026: the candidate is never blocked, the agent decides). For each missing piece the candidate
+     * may say he does not have it ("absent") or cannot provide it now ("unable"); only answers about pieces that
+     * are really missing at that moment are kept, and they replace those of an earlier sending. Never an
+     * approval or an access: approval keeps its own conditions.
+     */
+    public ApplicationView submit(char[] token, String client, UUID applicationId, UUID key, long expectedVersion,
+            List<Declaration> declarationList) {
         if (applicationId == null || key == null || expectedVersion < 1 || expectedVersion > MAX_VERSION) throw invalid();
+        List<Declaration> declarations = declarations(declarationList);
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             UUID account = session.accountId();
             String actor = account.toString();
             Instant now = session.serverTime();
             String request = crypto.mac("admission-request-v1", actor,
                     "POST /api/v1/driver-applications/" + applicationId + "/submissions", key.toString());
-            String payload = crypto.mac("admission-submit-v1", actor, applicationId.toString(), Long.toString(expectedVersion));
+            // Without answers the payload stays the v1 one, so earlier sendings are still found on replay.
+            String payload = declarations.isEmpty()
+                    ? crypto.mac("admission-submit-v1", actor, applicationId.toString(), Long.toString(expectedVersion))
+                    : crypto.mac("admission-submit-v2", actor, applicationId.toString(), Long.toString(expectedVersion),
+                            canonical(declarations));
             Outcome replay = replay(account, request, payload, now);
             if (replay != null) return replay;
             Row row = owned(account, applicationId);
@@ -222,17 +242,21 @@ public final class PersistentDriverApplicationService {
             if (!EDITABLE.contains(row.state)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (expectedVersion != row.version || row.version == MAX_VERSION) return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
             VehicleFields fields = current(account, row, now).vehicleFields();
-            Integer photos = jdbc.queryForObject("SELECT COUNT(*) FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND current_marker=1",
-                    Integer.class, gate, applicationId.toString());
-            if (!fields.missing().isEmpty() || photos == null || photos != 6) return new Outcome(null, AdmissionException.Code.INCOMPLETE);
-            // Identity and licence must be present, valid and not waiting for a correction; vehicle
-            // documents may be missing here (the agent judges or waives them); to-confirm ones are never satisfied.
-            // A document the agent asked to correct must be replaced first, waivable or not.
-            var statuses = statuses(account, row.category, fields, now);
-            boolean documentsReady = statuses.stream().filter(RequirementStatus::requiredForSubmission)
-                    .allMatch(s -> s.documentId() != null && !s.expired())
-                    && statuses.stream().noneMatch(s -> "to_correct".equals(s.reviewState()));
-            if (!documentsReady) return new Outcome(null, AdmissionException.Code.INCOMPLETE);
+            // What is still missing now: empty vehicle fields, absent views, documents absent, expired or to correct.
+            Set<String> missing = new HashSet<>(fields.missing());
+            Set<String> received = new HashSet<>(jdbc.queryForList(
+                    "SELECT photo_view FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND current_marker=1",
+                    String.class, gate, applicationId.toString()));
+            for (String view : AdmissionReviewService.VIEWS) if (!received.contains(view)) missing.add(view);
+            for (RequirementStatus status : statuses(account, row.category, fields, now)) {
+                if (status.documentId() == null || status.expired() || "to_correct".equals(status.reviewState())) missing.add(status.code());
+            }
+            jdbc.update("DELETE FROM admission_declaration WHERE gate_hash=? AND application_id=?", gate, applicationId.toString());
+            for (Declaration declaration : declarations) {
+                if (!missing.contains(declaration.item())) continue;
+                jdbc.update("INSERT INTO admission_declaration (gate_hash,application_id,item_code,answer,declared_at) VALUES (?,?,?,?,?)",
+                        gate, applicationId.toString(), declaration.item(), declaration.answer(), sql(now));
+            }
             long next = reencrypt(actor, row, fields, now);
             jdbc.update("UPDATE driver_application SET state='submitted',submitted_at=? WHERE gate_hash=? AND id=?",
                     sql(now), gate, applicationId.toString());
@@ -240,6 +264,27 @@ public final class PersistentDriverApplicationService {
             remember(actor, request, payload, view, now);
             return new Outcome(view, null);
         }));
+    }
+
+    /** The candidate's answers kept with the last sending, for the agent who examines the file. */
+    public List<Declaration> declarationsLocked(UUID applicationId) {
+        return jdbc.query("SELECT item_code,answer FROM admission_declaration WHERE gate_hash=? AND application_id=? ORDER BY item_code",
+                (rs, n) -> new Declaration(rs.getString(1), rs.getString(2)), gate, applicationId.toString());
+    }
+
+    private static List<Declaration> declarations(List<Declaration> input) {
+        if (input == null) return List.of();
+        if (input.size() > MAX_DECLARATIONS) throw invalid();
+        Set<String> seen = new HashSet<>();
+        for (Declaration declaration : input) {
+            if (declaration == null || declaration.item() == null || !declaration.item().matches("[A-Za-z][A-Za-z0-9_]{1,39}")
+                    || !ANSWERS.contains(declaration.answer()) || !seen.add(declaration.item())) throw invalid();
+        }
+        return input.stream().sorted((x, y) -> x.item().compareTo(y.item())).toList();
+    }
+
+    private static String canonical(List<Declaration> declarations) {
+        return declarations.stream().map(d -> d.item() + ":" + d.answer()).collect(java.util.stream.Collectors.joining(","));
     }
 
     /** The documents of the caller's own file, only those that apply to the declared situation. */

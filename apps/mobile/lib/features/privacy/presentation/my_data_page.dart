@@ -120,7 +120,7 @@ class _MyDataPageState extends State<MyDataPage> {
             Expanded(child: Text('Ce que Ouimoon a enregistré', style: Theme.of(context).textTheme.titleLarge)),
             IconButton(tooltip: 'Actualiser', onPressed: _flow.busy ? null : _flow.refresh, icon: const Icon(Icons.refresh)),
           ]),
-          if (items == null) _flow.busy ? const WakaLoading() : const Text('Activité non chargée.'),
+          if (items == null) _flow.busy ? const WakaLoading() : const Text('L’activité n’a pas pu être lue : appuie sur l’icône Actualiser pour réessayer.'),
           if (items != null && items.isEmpty) const Text('Aucune activité pour l’instant.'),
           for (final item in items ?? const <ActivityItem>[])
             ListTile(

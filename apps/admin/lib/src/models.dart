@@ -261,6 +261,7 @@ class Detail {
     required this.photos,
     required this.requirements,
     required this.decisionCount,
+    this.declarations = const {},
   });
   final String applicationId, category, state;
   final int version;
@@ -270,11 +271,15 @@ class Detail {
   final Map<String, String> photos;
   final List<Requirement> requirements;
   final int decisionCount;
+  /// What the candidate said about each missing piece when sending: 'absent' (he does not have it) or 'unable'.
+  final Map<String, String> declarations;
 
   bool get hasRequirementToConfirm => requirements.any((r) => !r.established);
 
   factory Detail.parse(Object? value) {
-    final m = exact(value, {'application', 'submittedAt', 'photos', 'requirements', 'decisions'});
+    // 'declarations' arrived on 4 December 2026; an older server answer without it is still read.
+    final m = exact(value, {'application', 'submittedAt', 'photos', 'requirements', 'decisions',
+        if (value is Map && value.containsKey('declarations')) 'declarations'});
     final a = exact(m['application'], {
       'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields', 'missingVehicleFields',
       'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay',
@@ -291,6 +296,17 @@ class Detail {
       final p = exact(photo, {'view', 'fileId'});
       if (!photoViews.contains(p['view']) || photos.containsKey(p['view'])) throw const ResponseShapeError();
       photos[p['view'] as String] = uuid(p['fileId']);
+    }
+    final declarations = <String, String>{};
+    final declared = m['declarations'] ?? const [];
+    if (declared is! List) throw const ResponseShapeError();
+    for (final item in declared) {
+      final d = exact(item, {'item', 'answer'});
+      if (d['item'] is! String || !RegExp(r'^[A-Za-z][A-Za-z0-9_]{1,39}$').hasMatch(d['item'] as String) ||
+          !{'absent', 'unable'}.contains(d['answer']) || declarations.containsKey(d['item'])) {
+        throw const ResponseShapeError();
+      }
+      declarations[d['item'] as String] = d['answer'] as String;
     }
     final requirements = (m['requirements'] as List).map((item) {
       final r = exact(item, {
@@ -317,6 +333,7 @@ class Detail {
       photos: Map.unmodifiable(photos),
       requirements: List.unmodifiable(requirements),
       decisionCount: (m['decisions'] as List).length,
+      declarations: Map.unmodifiable(declarations),
     );
   }
 }

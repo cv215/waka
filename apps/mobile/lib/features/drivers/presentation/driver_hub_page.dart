@@ -33,8 +33,12 @@ class _DriverHubPageState extends State<DriverHubPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _load(); });
   }
 
+  /// Set once the first read ended, so that its failure (and only then) offers « Réessayer ».
+  bool _loaded = false;
+
   Future<void> _load() async {
     await _login.refreshApplication();
+    if (mounted && !_loaded) setState(() => _loaded = true);
     final gateway = _login.gateway, session = _login.session, client = _login.clientInstance;
     if (gateway is DriverAccessGateway && session != null && client != null) {
       try {
@@ -95,7 +99,19 @@ class _DriverHubPageState extends State<DriverHubPage> {
       appBar: AppBar(title: Text(approved ? 'Mon profil chauffeur' : 'Devenir chauffeur')),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         if (_login.busy && file == null) const LinearProgressIndicator(),
-        if (_login.noApplication) ...[
+        // Never a page without an action: a request left waiting is resumed, a failed read is tried again.
+        if (_login.pendingApplication != null && !_login.busy) ...[
+          Text('Ta dernière demande n’a pas reçu de réponse. Reprends-la pour continuer.', style: theme.textTheme.bodyLarge),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: () async { await _login.resumeApplication(); if (mounted) await _load(); },
+              child: const Text('Reprendre ma demande')),
+        ] else if (_loaded && file == null && !_login.noApplication && !_login.busy) ...[
+          Text(_login.confirmedNow ? 'Ton dossier n’a pas pu être lu. Vérifie ta connexion puis réessaie.'
+              : 'Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.', style: theme.textTheme.bodyLarge),
+          const SizedBox(height: 12),
+          if (_login.confirmedNow) FilledButton(onPressed: _load, child: const Text('Réessayer')),
+        ],
+        if (_login.noApplication && _login.pendingApplication == null) ...[
           Text('Choisis ton type de chauffeur. Un seul profil à la fois.', style: theme.textTheme.bodyLarge),
           const SizedBox(height: 16),
           _choice(Icons.local_taxi_outlined, 'Taxi', 'Sans abonnement', () => _start('taxi')),
