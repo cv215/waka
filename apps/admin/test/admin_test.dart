@@ -149,6 +149,55 @@ void main() {
       expect(session.admin, isNull);
     });
 
+    test('première connexion : QR code demandé directement, sans code à inventer ; code mal saisi jamais envoyé', () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => sessionAnswer());
+      server.on('POST /api/v1/admin/second-factor/enrollments', (_) => problem(409, 'ALREADY_ENROLLED'));
+      server.on('POST /api/v1/admin/second-factor/enrollments', (_) => json(201,
+          {'secret': 'JBSWY3DPEHPK3PXPJBSWY3DP', 'otpauthUri': 'otpauth://totp/Ouimoon%3Aadministration?secret=JBSWY3DPEHPK3PXPJBSWY3DP'}));
+      final session = AgentSession(server.api());
+      await session.signIn(email, password);
+      await session.openWithAuthenticator('12345');
+      expect(session.error, contains('Saisis les 6 chiffres'));
+      await session.openWithAuthenticator('12a456');
+      expect(server.requests, hasLength(1), reason: 'a malformed code never reaches the server');
+      expect(AgentSession.digitsOnly(' 123 456 '), '123456');
+      expect(AgentSession.digitsOnly('123-456'), '123456');
+      await session.startEnrollment();
+      expect(session.step, AgentStep.secondFactor, reason: 'an authenticator already configured is never replaced here');
+      expect(session.error, contains('déjà configurée'));
+      await session.startEnrollment();
+      expect(session.step, AgentStep.enrollment);
+      expect(server.requests.last.body, isEmpty);
+      expect(server.requests.last.headers['Authorization'], 'Bearer $token');
+      session.backToSecondFactor();
+      expect(session.step, AgentStep.secondFactor);
+      expect(session.enrollment, isNull, reason: 'the secret leaves memory when the QR code is closed');
+    });
+
+    testWidgets('le QR code s’affiche avec la clé de secours et se lit sans service extérieur', (tester) async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => sessionAnswer());
+      server.on('POST /api/v1/admin/second-factor/enrollments', (_) => json(201,
+          {'secret': 'JBSWY3DPEHPK3PXPJBSWY3DP', 'otpauthUri': 'otpauth://totp/Ouimoon%3Aadministration?secret=JBSWY3DPEHPK3PXPJBSWY3DP&issuer=Ouimoon&algorithm=SHA1&digits=6&period=30'}));
+      final session = AgentSession(server.api());
+      tester.view.physicalSize = const Size(900, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() => session.signIn(email, password));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListenableBuilder(listenable: session,
+          builder: (_, _) => LoginPanel(session: session)))));
+      expect(find.text('Première connexion : afficher le QR code'), findsOneWidget);
+      await tester.tap(find.text('Première connexion : afficher le QR code'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(session.step, AgentStep.enrollment);
+      expect(find.bySemanticsLabel(RegExp('QR code de configuration')), findsOneWidget);
+      expect(find.text('JBSWY3DPEHPK3PXPJBSWY3DP'), findsOneWidget);
+      expect(find.text('Mon application est déjà configurée'), findsOneWidget);
+      expect(server.requests.where((r) => r.url.host != 'localhost'), isEmpty);
+    });
+
     test('un refus ne dit pas si l’adresse ou le mot de passe est faux ; trop d’essais ; adresse mal formée jamais envoyée',
         () async {
       final server = Server();

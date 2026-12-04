@@ -10,6 +10,7 @@ import 'founder_notes_page.dart';
 import 'google_sign_in_box.dart';
 import 'governance_pages.dart';
 import 'models.dart';
+import 'qr_square.dart';
 
 /// Login steps, then the admission queue once an administrative session is open.
 class AdminHome extends StatelessWidget {
@@ -95,14 +96,16 @@ class _LoginPanelState extends State<LoginPanel> {
   Widget build(BuildContext context) {
     if (s.step == AgentStep.signIn || s.step == AgentStep.reset) return _credentials(context);
     final (title, help, label, action) = switch (s.step) {
-      AgentStep.secondFactor => ('Second facteur', 'Saisis le code à 6 chiffres affiché par ton application d’authentification.',
+      AgentStep.secondFactor => ('Second facteur', 'Saisis le code à 6 chiffres affiché par ton application d’authentification '
+          '(Google Authenticator, Microsoft Authenticator…). Première connexion : affiche d’abord le QR code.',
           'Code de l’application', 'Ouvrir l’administration'),
-      AgentStep.enrollment => ('Première configuration', 'Ajoute ce compte dans ton application d’authentification, puis saisis le premier code affiché.',
+      AgentStep.enrollment => ('Première configuration', 'Dans ton application d’authentification, touche « + » puis « Scanner un QR code », '
+          'vise le carré ci-dessous, puis saisis le premier code à 6 chiffres qu’elle affiche.',
           'Premier code de l’application', 'Confirmer'),
       _ => ('', '', '', ''),
     };
     Future<void> submit() async {
-      final value = _input.text.trim();
+      final value = AgentSession.digitsOnly(_input.text);
       switch (s.step) {
         case AgentStep.secondFactor: await s.openWithAuthenticator(value);
         case AgentStep.enrollment: await s.confirmEnrollment(value);
@@ -116,8 +119,15 @@ class _LoginPanelState extends State<LoginPanel> {
       const SizedBox(height: 8),
       Text(help),
       if (s.enrollment != null) ...[
+        const SizedBox(height: 16),
+        Center(child: Semantics(
+          label: 'QR code de configuration de l’application d’authentification',
+          image: true,
+          child: QrSquare(data: s.enrollment!.uri, size: 232),
+        )),
         const SizedBox(height: 12),
-        const Text('Clé à saisir dans l’application (affichée une seule fois, ne la note nulle part ailleurs) :'),
+        const Text('Le QR code ne passe pas ? Choisis « Saisir une clé » dans l’application et recopie (affichée une seule fois, '
+            'ne la note nulle part ailleurs) :'),
         SelectableText(s.enrollment!.secret, style: const TextStyle(fontFamily: 'monospace', fontSize: 18)),
         const Text('Type : basé sur le temps, 6 chiffres, 30 secondes.'),
       ],
@@ -131,6 +141,19 @@ class _LoginPanelState extends State<LoginPanel> {
       ),
       const SizedBox(height: 12),
       FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
+      if (s.step == AgentStep.secondFactor) ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: s.busy ? null : () { _input.clear(); s.startEnrollment(); },
+          icon: const Icon(Icons.qr_code_2),
+          label: const Text('Première connexion : afficher le QR code'),
+        ),
+      ],
+      if (s.step == AgentStep.enrollment) ...[
+        const SizedBox(height: 8),
+        TextButton(onPressed: s.busy ? null : () { _input.clear(); s.backToSecondFactor(); },
+            child: const Text('Mon application est déjà configurée')),
+      ],
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       if (s.client != null) ...[
         const SizedBox(height: 16),

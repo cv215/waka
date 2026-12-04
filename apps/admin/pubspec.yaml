@@ -14,6 +14,8 @@ dependencies:
   # Connexion avec Google (fondateur, 3 decembre 2026) : le bouton officiel de Google. Memes versions que l'application.
   google_sign_in: 7.2.0
   google_sign_in_web: 1.1.3
+  # QR code de la premiere configuration du second facteur (fondateur, 4 decembre 2026). Pur Dart, licence BSD, sans reseau.
+  qr: 4.0.1
 
 dev_dependencies:
   flutter_test:

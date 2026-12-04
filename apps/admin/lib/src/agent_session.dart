@@ -37,7 +37,9 @@ String messageFor(Object error) {
     'GOOGLE_UNAVAILABLE' => 'Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.',
     'EMAIL_REFUSED' => 'Adresse ou mot de passe incorrect.',
     'CODE_REFUSED' => 'Code incorrect ou expiré.',
-    'PASSWORD_REFUSED' => 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.',
+    'CODE_FORMAT' => 'Saisis les 6 chiffres affichés par l’application, par exemple 123456.',
+    'ALREADY_ENROLLED' => 'Ton application d’authentification est déjà configurée : saisis le code qu’elle affiche.',
+    'ENROLLMENT_REQUIRED' => 'Première connexion : touche « Afficher le QR code » pour configurer ton application.',    'PASSWORD_REFUSED' => 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.',
     'TOO_MANY_TRIES' => 'Trop d’essais. Réessaie dans 15 minutes.',
     'EMAIL_UNAVAILABLE' => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
     'EMAIL_INVALID' => 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.',
@@ -158,6 +160,28 @@ class AgentSession extends ChangeNotifier {
     step = AgentStep.secondFactor;
   });
 
+  /// First sign-in: the QR code is asked for directly, with no code to invent first. An authenticator already
+  /// configured is kept: its code is then simply typed.
+  Future<void> startEnrollment() => _run(() async {
+    if (step != AgentStep.secondFactor || _client == null) throw const ApiProblem(400, null);
+    try {
+      enrollment = await api.enroll(_client!, clientRef);
+      step = AgentStep.enrollment;
+    } on ApiProblem catch (problem) {
+      if (problem.code == 'ALREADY_ENROLLED') throw const ApiProblem(409, 'ALREADY_ENROLLED');
+      rethrow;
+    }
+  });
+
+  /// Back from the QR code to the code step, for instance when the authenticator was already configured elsewhere.
+  void backToSecondFactor() {
+    if (busy || step != AgentStep.enrollment) return;
+    enrollment = null;
+    error = null;
+    step = AgentStep.secondFactor;
+    notifyListeners();
+  }
+
   Future<void> openWithAuthenticator(String code) => _run(() async {
     _requireCode(code);
     try {
@@ -214,8 +238,12 @@ class AgentSession extends ChangeNotifier {
   }
 
   void _requireCode(String code) {
-    if (!RegExp(r'^[0-9]{6}$').hasMatch(code) || _client == null) throw const ApiProblem(400, null);
+    if (_client == null) throw const ApiProblem(400, null);
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) throw const ApiProblem(400, 'CODE_FORMAT');
   }
+
+  /// What the agent types: spaces and dashes, as authenticators display them (« 123 456 »), are removed.
+  static String digitsOnly(String typed) => typed.replaceAll(RegExp(r'[\s-]'), '');
 
   void _forget() {
     _resetEmail = null;
