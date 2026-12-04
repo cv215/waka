@@ -260,10 +260,13 @@ class EmailAccountsMySqlVerificationTest {
         var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(adminEnc, adminMac, "cle-locale", random), policy, clock,
                 " Fondateur.Ouimoon@Gmail.com ");
         char[] amina = open(AMINA);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.open(amina, client, "123456"));
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(amina, client));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate));
 
+        // Same order as the administration app: the code first, then the enrollment it asks for (4 December 2026).
         char[] founder = open(FOUNDER);
+        assertAdmin(AdminException.Code.ENROLLMENT_REQUIRED, () -> admin.open(founder, client, "123456"));
         assertNotNull(admin.enroll(founder, client).secret(), "the second factor is still required");
         assertEquals(AdminFunction.values().length, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND granted_by='FOUNDER_BOOTSTRAP'", Integer.class, gate));

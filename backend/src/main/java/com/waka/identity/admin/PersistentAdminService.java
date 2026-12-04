@@ -188,6 +188,12 @@ public final class PersistentAdminService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             List<AdminFunction> functions = activeFunctions(actor);
+            // The administration app asks for the code first and enrolls only on ENROLLMENT_REQUIRED, so the founder's
+            // first grants must also be possible here, or the founder is refused before ever reaching the enrollment.
+            if (functions.isEmpty()) {
+                bootstrapByFounderEmail(session.accountId(), session.serverTime());
+                functions = activeFunctions(actor);
+            }
             if (functions.isEmpty()) return new Outcome<AdminGrant>(null, AdminException.Code.NOT_AUTHORIZED);
             TotpRow row = totp(actor);
             if (row == null || !"active".equals(row.state)) return new Outcome<AdminGrant>(null, AdminException.Code.ENROLLMENT_REQUIRED);
