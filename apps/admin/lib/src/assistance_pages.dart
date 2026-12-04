@@ -185,7 +185,7 @@ class _AssistancePageState extends State<AssistancePage> {
       if (_incidents != null && _incidents!.isEmpty) const Text('Aucun incident.'),
       for (final i in _incidents ?? const <AdminIncident>[])
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${i.category} · ${i.state} · version ${i.version}', style: Theme.of(context).textTheme.titleSmall),
+          Text('${incidentCategoryLabels[i.category]} · ${incidentStateLabels[i.state]} · version ${i.version}', style: Theme.of(context).textTheme.titleSmall),
           for (final m in i.messages)
             Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
                 : '${who(m.$1)} : ${m.$4 ?? ''}'),
@@ -197,7 +197,7 @@ class _AssistancePageState extends State<AssistancePage> {
       const Text('Après 10 codes d’embarquement faux, un voyage est bloqué. Vérifie la situation avec le chauffeur, '
           'puis débloque avec un motif : l’action est inscrite au journal.'),
       const SizedBox(height: 12),
-      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif du déblocage (code)', border: OutlineInputBorder())),
+      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif du déblocage (code)')),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
       const SizedBox(height: 12),
       if (voyages != null && voyages.isEmpty) const Text('Aucun voyage bloqué.'),

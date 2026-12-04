@@ -453,11 +453,32 @@ const incidentDecisionLabels = {
   'account_review': 'Revue du compte',
 };
 
+/// What the agent reads instead of the server's codes.
+const incidentCategoryLabels = {
+  'no_show_dispute': 'Absence contestée',
+  'safety': 'Sécurité',
+  'behaviour': 'Comportement',
+  'payment': 'Paiement',
+  'vehicle': 'Véhicule',
+  'other': 'Autre',
+};
+/// The title of an incident in a work list: short enough for a small phone.
+const incidentTitles = {
+  'no_show_dispute': 'Absence contestée',
+  'safety': 'Incident de sécurité',
+  'behaviour': 'Comportement signalé',
+  'payment': 'Problème de paiement',
+  'vehicle': 'Problème de véhicule',
+  'other': 'Autre incident',
+};
+const incidentStateLabels = {'open': 'À décider', 'decided': 'Décidé', 'contested': 'Contesté'};
+
 /// An incident as ASSISTANCE sees it (K30): roles and texts, never the parties' identities.
 class AdminIncident {
-  const AdminIncident(this.incidentId, this.category, this.state, this.version, this.messages);
+  const AdminIncident(this.incidentId, this.category, this.state, this.version, this.messages, this.createdAt);
   final String incidentId, category, state;
   final int version;
+  final DateTime createdAt;
   /// (authorRole, kind, decision, text)
   final List<(String, String, String?, String?)> messages;
   factory AdminIncident.parse(Object? value) {
@@ -470,7 +491,7 @@ class AdminIncident {
       throw const ResponseShapeError();
     }
     uuid(m['reservationId']);
-    instant(m['createdAt']);
+    final createdAt = instant(m['createdAt']);
     return AdminIncident(uuid(m['incidentId']), m['category'] as String, m['state'] as String, m['version'] as int,
         List.unmodifiable(messages.map((item) {
           final x = exact(item, {'kind', 'authorRole', 'decision', 'reasonCode', 'text', 'at'});
@@ -479,7 +500,7 @@ class AdminIncident {
             throw const ResponseShapeError();
           }
           return (x['authorRole'] as String, x['kind'] as String, x['decision'] as String?, x['text'] as String?);
-        })));
+        })), createdAt);
   }
   static List<AdminIncident> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();

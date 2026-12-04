@@ -138,7 +138,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
     expect(find.text('6025 F'), findsOneWidget);
-    expect(find.textContaining('Paiement · 1000 F · MTN · review'), findsOneWidget);
+    expect(find.textContaining('Paiement · 1000 F · MTN · à vérifier'), findsOneWidget);
     await tester.tap(find.text('Régler'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Montant réellement reçu (F)'), '1001');

@@ -4,16 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'agent_session.dart';
-import 'assistance_pages.dart';
-import 'finance_page.dart';
-import 'founder_notes_page.dart';
 import 'google_sign_in_box.dart';
-import 'governance_pages.dart';
-import 'team_page.dart';
 import 'models.dart';
 import 'qr_square.dart';
+import 'shell.dart';
+import 'tasks.dart';
 
-/// Login steps, then the admission queue once an administrative session is open.
+export 'shell.dart' show Workspace, Wordmark;
+
+/// The sign-in steps on a plain white page, then the administration itself (see shell.dart).
 class AdminHome extends StatelessWidget {
   const AdminHome({super.key, required this.session});
   final AgentSession session;
@@ -21,57 +20,16 @@ class AdminHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: session,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: const Text('Administration Ouimoon'),
-        actions: [
-          if (session.step == AgentStep.ready && session.api.remembersDevices)
-            IconButton(
-              tooltip: 'Mes appareils de confiance',
-              onPressed: () => showDialog<void>(context: context, builder: (_) => DevicesDialog(session: session)),
-              icon: const Icon(Icons.devices_outlined),
-            ),
-          if (session.client != null)
-            TextButton.icon(onPressed: session.logout, icon: const Icon(Icons.logout), label: const Text('Se déconnecter')),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: session.step == AgentStep.ready ? Workspace(session: session) : LoginPanel(session: session),
-        ),
-      ),
-    ),
+    builder: (context, _) => session.step == AgentStep.ready
+        ? Workspace(session: session)
+        : Scaffold(body: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Padding(padding: EdgeInsets.fromLTRB(24, 18, 24, 0), child: Wordmark()),
+            Expanded(child: Center(child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: LoginPanel(session: session),
+            ))),
+          ]))),
   );
-}
-
-/// One tab per function held by the session; the server checks each call again.
-class Workspace extends StatelessWidget {
-  const Workspace({super.key, required this.session});
-  final AgentSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final upcomingOnly = !session.canExamine && !session.canManageGrants && !session.canReadAudit && !session.canHandlePrivacy
-        && !session.canAssist && !session.canFinance && !session.canManageTeam;
-    final tabs = <(String, Widget)>[
-      if (session.canExamine || upcomingOnly && !session.canSeeStatistics && !session.canManageMedia)
-        ('Candidatures', QueuePage(session: session)),
-      if (session.canManageTeam) ('Équipe', TeamPage(session: session)),
-      if (session.canManageGrants) ('Accès des agents', GrantsPage(session: session)),
-      if (session.canManageGrants) ('Carnet du fondateur', FounderNotesPage(session: session)),
-      if (session.canReadAudit) ('Journal', AuditPage(session: session)),
-      if (session.canHandlePrivacy) ('Données', PrivacyPage(session: session)),
-      if (session.canAssist) ('Assistance', AssistancePage(session: session)),
-      if (session.canFinance) ('Finance', FinancePage(session: session)),
-      if (upcomingOnly && (session.canSeeStatistics || session.canManageMedia)) ('Mes outils', ComingSoonPage(session: session)),
-    ];
-    if (tabs.length == 1) return tabs.single.$2;
-    return DefaultTabController(length: tabs.length, child: Column(children: [
-      TabBar(tabs: [for (final tab in tabs) Tab(text: tab.$1)]),
-      Expanded(child: TabBarView(children: [for (final tab in tabs) tab.$2])),
-    ]));
-  }
 }
 
 class LoginPanel extends StatefulWidget {
@@ -151,7 +109,7 @@ class _LoginPanelState extends State<LoginPanel> {
       const SizedBox(height: 16),
       TextField(
         controller: _input,
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        decoration: InputDecoration(labelText: label),
         keyboardType: TextInputType.number,
         obscureText: true,
         onSubmitted: (_) => submit(),
@@ -213,7 +171,6 @@ class _LoginPanelState extends State<LoginPanel> {
       labelText: label,
       helperText: newPassword ? '10 caractères minimum' : null,
       counterText: '',
-      border: const OutlineInputBorder(),
       suffixIcon: IconButton(
         tooltip: _showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe',
         onPressed: () => setState(() => _showPassword = !_showPassword),
@@ -259,7 +216,7 @@ class _LoginPanelState extends State<LoginPanel> {
           autofillHints: const [AutofillHints.email],
           maxLength: 254,
           onSubmitted: (_) => reset ? submit() : null,
-          decoration: const InputDecoration(labelText: 'Adresse e-mail', counterText: '', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: 'Adresse e-mail', counterText: ''),
         ),
         const SizedBox(height: 12),
       ],
@@ -271,7 +228,7 @@ class _LoginPanelState extends State<LoginPanel> {
           keyboardType: TextInputType.number,
           autofillHints: const [AutofillHints.oneTimeCode],
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-          decoration: const InputDecoration(labelText: 'Code à 6 chiffres', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: 'Code à 6 chiffres'),
         ),
         const SizedBox(height: 12),
       ],
@@ -295,8 +252,13 @@ class _LoginPanelState extends State<LoginPanel> {
       ],
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       const SizedBox(height: 24),
-      const Text('Un compte d’administration s’ouvre d’abord dans l’application Ouimoon, puis il est habilité ici.'),
-      const Text('Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'),
+      Text('Un compte d’administration s’ouvre d’abord dans l’application Ouimoon, puis il est habilité ici.',
+          style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 6),
+      Text(s.api.remembersDevices
+          ? 'Après le code de ton application d’authentification, tu pourras choisir « Rester connecté sur cet appareil ».'
+          : 'Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.',
+          style: Theme.of(context).textTheme.bodySmall),
     ]));
   }
 }
@@ -340,35 +302,43 @@ class _QueuePageState extends State<QueuePage> {
       return const Padding(padding: EdgeInsets.all(24),
           child: Text('Ta session est ouverte, mais tu n’as pas la fonction ADMISSION : aucun dossier à examiner.'));
     }
-    final items = _items;
-    return ListView(padding: const EdgeInsets.all(24), children: [
+    final items = _items, text = Theme.of(context).textTheme, now = DateTime.now();
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    return ListView(padding: EdgeInsets.fromLTRB(side, 24, side, 32), children: [
       Row(children: [
-        Expanded(child: Text('Dossiers envoyés à l’examen', style: Theme.of(context).textTheme.headlineSmall)),
+        Expanded(child: Text('Candidatures à examiner', style: text.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('Fonctions de ta session : ${s.admin!.functions.join(', ')}. Ton propre dossier n’apparaît jamais ici.'),
+      Text('La plus ancienne en tête. Ton propre dossier n’apparaît jamais ici.', style: text.bodySmall),
       const SizedBox(height: 12),
       if (_error != null) Text(_error!),
-      if (items != null && items.isEmpty) const Text('Aucun dossier en attente.'),
-      for (final item in items ?? const <WorkItem>[])
-        Card(child: ListTile(
-          title: Text('Dossier ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${item.version}'),
-          subtitle: Text('Envoyé le ${item.submittedAt.toLocal().toString().substring(0, 16)}'),
-          trailing: const Icon(Icons.chevron_right),
+      if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text('Aucun dossier en attente.', textAlign: TextAlign.center)),
+      for (final (i, item) in ([...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt))).indexed) ...[
+        if (i > 0) const Divider(indent: 66),
+        TaskRow(
+          icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
+          title: 'Dossier ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
+          detail: 'Envoyé ${waited(item.submittedAt, now)} · version ${item.version}',
+          pill: waitedShort(item.submittedAt, now),
+          urgency: byAge(item.submittedAt, now),
           onTap: () async {
             await Navigator.of(context).push(MaterialPageRoute<void>(
                 builder: (_) => ReviewPage(session: s, applicationId: item.applicationId)));
             if (mounted) await _load();
           },
-        )),
+        ),
+      ],
     ]);
   }
 }
 
 class ReviewPage extends StatefulWidget {
-  const ReviewPage({super.key, required this.session, required this.applicationId});
+  const ReviewPage({super.key, required this.session, required this.applicationId, this.onDone});
   final AgentSession session;
   final String applicationId;
+  /// Shown beside the work list: called once the decision is saved, instead of leaving the page.
+  final VoidCallback? onDone;
   @override
   State<ReviewPage> createState() => _ReviewPageState();
 }
@@ -493,7 +463,8 @@ class _ReviewPageState extends State<ReviewPage> {
       await s.api.decide(s.client!, s.clientRef, s.admin!, widget.applicationId, _decisionKey!, body);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Décision enregistrée.')));
-      Navigator.of(context).pop();
+      final done = widget.onDone;
+      done == null ? Navigator.of(context).pop() : done();
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
       if (mounted) setState(() => _error = messageFor(problem));
@@ -538,7 +509,7 @@ class _ReviewPageState extends State<ReviewPage> {
                         onChanged: (on) => setState(() => on ? _waivers[r.code] = '' : _waivers.remove(r.code))),
                     if (_waivers.containsKey(r.code))
                       TextField(onChanged: (value) => setState(() => _waivers[r.code] = value.trim()),
-                          decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}', border: const OutlineInputBorder())),
+                          decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}')),
                   ]))),
               ],
               const Divider(height: 32),
@@ -554,11 +525,10 @@ class _ReviewPageState extends State<ReviewPage> {
               ),
               const SizedBox(height: 12),
               TextField(controller: _reason, onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Motif (code)', helperText: 'Ex. DOCUMENT_UNREADABLE, PLATE_UNREADABLE, VEHICLE_NOT_ELIGIBLE',
-                      border: OutlineInputBorder())),
+                  decoration: const InputDecoration(labelText: 'Motif (code)', helperText: 'Ex. DOCUMENT_UNREADABLE, PLATE_UNREADABLE, VEHICLE_NOT_ELIGIBLE')),
               const SizedBox(height: 12),
               TextField(controller: _details, maxLength: 500, maxLines: 3, onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)', border: OutlineInputBorder())),
+                  decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)')),
               if (_formProblem != null) Text(_formProblem!),
               FilledButton(onPressed: _busy || _formProblem != null ? null : _decide, child: const Text('Enregistrer la décision')),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
@@ -593,7 +563,7 @@ class _ReviewPageState extends State<ReviewPage> {
       ]),
       if (review.result == 'to_correct')
         TextField(onChanged: (value) => setState(() => review.reason = value.trim()),
-            decoration: const InputDecoration(labelText: 'Motif de correction (code)', border: OutlineInputBorder())),
+            decoration: const InputDecoration(labelText: 'Motif de correction (code)')),
     ])));
   }
 

@@ -5,6 +5,7 @@ import 'governance_pages.dart' show shortDate;
 import 'models.dart';
 
 const _methods = {'cm.mtn': 'MTN', 'cm.orange': 'Orange', 'credit': 'crédit', 'earnings': 'gains'};
+const financeStateLabels = {'pending': 'en attente', 'sent': 'envoyé', 'review': 'à vérifier', 'succeeded': 'réussi', 'failed': 'échoué'};
 const _providers = {'saspay': 'SasPay', 'campay': 'CamPay', 'fapshi': 'Fapshi', 'notchpay': 'NotchPay', 'moneyfusion': 'MoneyFusion',
   'fake': 'le prestataire local', 'none': 'aucun prestataire'};
 
@@ -117,7 +118,7 @@ class _FinancePageState extends State<FinancePage> {
       if (_cases != null && _cases!.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Rien à régler.')),
       for (final c in _cases ?? const <FinanceCase>[])
         Card(child: ListTile(
-          title: Text('${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${c.amountXaf} F · ${_methods[c.method]} · ${c.state}'),
+          title: Text('${c.kind == 'payment' ? 'Paiement' : 'Retrait'} · ${c.amountXaf} F · ${_methods[c.method]} · ${financeStateLabels[c.state]}'),
           subtitle: Text('${shortDate(c.createdAt)} · ${c.id}'),
           trailing: TextButton(onPressed: _busy ? null : () => _resolve(c), child: const Text('Régler')),
         )),
@@ -222,7 +223,7 @@ class _RestartDialogState extends State<_RestartDialog> {
       const Text('Le solde lu maintenant devient le nouveau départ de la jauge, par exemple après une recharge. '
           'C’est inscrit au journal.'),
       const SizedBox(height: 8),
-      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)', border: OutlineInputBorder())),
+      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
       if (_error != null) Text(_error!),
     ]),
     actions: [
@@ -269,11 +270,11 @@ class _ResolveDialogState extends State<_ResolveDialog> {
         ])),
         if (_outcome == 'received') ...[
           TextField(controller: _amount, keyboardType: TextInputType.number, decoration: const InputDecoration(
-              labelText: 'Montant réellement reçu (F)', border: OutlineInputBorder())),
+              labelText: 'Montant réellement reçu (F)')),
           const Text('Il va dans le crédit Ouimoon du payeur, jamais directement à la prestation.'),
         ],
         const SizedBox(height: 8),
-        TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)', border: OutlineInputBorder())),
+        TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
         if (_error != null) Text(_error!),
       ])),
       actions: [

@@ -26,3 +26,15 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Manrope (licence SIL OFL, fichier joint) : la même police que l'application, servie avec le site, sans appel à Google.
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-400.ttf
+          weight: 400
+        - asset: assets/fonts/Manrope-500.ttf
+          weight: 500
+        - asset: assets/fonts/Manrope-600.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-700.ttf
+          weight: 700

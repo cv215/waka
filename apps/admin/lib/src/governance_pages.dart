@@ -212,7 +212,7 @@ class _GrantsPageState extends State<GrantsPage> {
             'Mes données, et t’envoie « Identifiant de ton compte ».'),
         const SizedBox(height: 12),
         TextField(controller: _account, decoration: const InputDecoration(
-            labelText: 'Identifiant du compte de l’agent', border: OutlineInputBorder())),
+            labelText: 'Identifiant du compte de l’agent')),
         const SizedBox(height: 12),
         const Text('2. Coche seulement ce dont il a besoin :'),
         for (final f in grantableFunctions)
@@ -227,7 +227,7 @@ class _GrantsPageState extends State<GrantsPage> {
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           initialValue: _reason,
-          decoration: const InputDecoration(labelText: '3. Motif', border: OutlineInputBorder()),
+          decoration: const InputDecoration(labelText: '3. Motif'),
           items: [for (final r in grantReasons.entries) DropdownMenuItem(value: r.key, child: Text(r.value))],
           onChanged: (value) => setState(() => _reason = value ?? _reason),
         ),
@@ -285,7 +285,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
       const SizedBox(height: 12),
       DropdownButtonFormField<String>(
         initialValue: _reason,
-        decoration: const InputDecoration(labelText: 'Motif', border: OutlineInputBorder()),
+        decoration: const InputDecoration(labelText: 'Motif'),
         items: [for (final r in revokeReasons.entries) DropdownMenuItem(value: r.key, child: Text(r.value))],
         onChanged: (value) => setState(() => _reason = value ?? _reason),
       ),
@@ -361,12 +361,12 @@ class _AuditPageState extends State<AuditPage> {
       SizedBox(width: 300, child: DropdownButtonFormField<String>(
         isExpanded: true,
         initialValue: _objectType,
-        decoration: const InputDecoration(labelText: 'Objet', border: OutlineInputBorder()),
+        decoration: const InputDecoration(labelText: 'Objet'),
         items: [for (final e in objectTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (value) => setState(() => _objectType = value ?? ''),
       )),
       SizedBox(width: 360, child: TextField(controller: _objectId,
-          decoration: const InputDecoration(labelText: 'Référence de l’objet (facultatif)', border: OutlineInputBorder()))),
+          decoration: const InputDecoration(labelText: 'Référence de l’objet (facultatif)'))),
       FilledButton(onPressed: _busy ? null : () => _load(reset: true), child: const Text('Filtrer')),
     ]),
     if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),

@@ -456,6 +456,10 @@ void main() {
         'invitations': [],
         'assignable': [{'post': 'SERVICE_CLIENT', 'level': 'MEMBRE', 'label': 'Service client'}],
       });
+      expect(find.text('Assistance'), findsWidgets, reason: 'l’agent arrive sur son travail : l’assistance');
+      await tester.tap(find.text('Équipe'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
       expect(find.text('Équipe'), findsWidgets);
       expect(find.textContaining('amina.nkoulou@yahoo.fr'), findsOneWidget);
       expect(find.text('Changer de poste'), findsOneWidget, reason: 'seulement pour la personne qu’il peut gérer');

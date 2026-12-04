@@ -1,0 +1,548 @@
+import 'package:flutter/material.dart';
+
+import 'admin_theme.dart';
+import 'agent_session.dart';
+import 'assistance_pages.dart';
+import 'finance_page.dart' show FinancePage;
+import 'founder_notes_page.dart';
+import 'governance_pages.dart';
+import 'pages.dart';
+import 'tasks.dart';
+import 'team_page.dart';
+
+/// Direction B, « File de travail » (founder, 4 December 2026): every agent lands on the work that waits for them. The
+/// founder starts on « Aujourd'hui »; an agent with several kinds of work on « À traiter »; an agent with one kind of work
+/// straight on it. A computer shows a sidebar grouped by job, a phone four tabs at most.
+class _Info {
+  const _Info(this.label, this.short, this.icon, this.selected);
+  final String label, short;
+  final IconData icon, selected;
+}
+
+const _infos = {
+  AdminSection.today: _Info('Aujourd’hui', 'Aujourd’hui', Icons.wb_sunny_outlined, Icons.wb_sunny),
+  AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
+  AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
+  AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
+  AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
+  AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
+  AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
+  AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),
+  AdminSection.notes: _Info('Carnet du fondateur', 'Carnet', Icons.menu_book_outlined, Icons.menu_book),
+  AdminSection.audit: _Info('Journal', 'Journal', Icons.receipt_long_outlined, Icons.receipt_long),
+  AdminSection.upcoming: _Info('Mes outils', 'Mes outils', Icons.construction_outlined, Icons.construction),
+};
+
+const _groups = [
+  ('Pilotage', [AdminSection.today, AdminSection.tasks]),
+  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.privacy]),
+  ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.notes, AdminSection.audit, AdminSection.upcoming]),
+];
+
+/// The sections this session may open, in the sidebar's order. The server checks every call again.
+List<AdminSection> sectionsFor(AgentSession s) {
+  final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
+  final upcomingOnly = kindsOfWork == 0 && !s.canManageGrants && !s.canReadAudit && !s.canManageTeam;
+  final held = {
+    if (s.canManageGrants) AdminSection.today,
+    if (s.canManageGrants || kindsOfWork >= 2) AdminSection.tasks,
+    if (s.canExamine || upcomingOnly && !s.canSeeStatistics && !s.canManageMedia) AdminSection.applications,
+    if (s.canAssist) AdminSection.assistance,
+    if (s.canFinance) AdminSection.finance,
+    if (s.canHandlePrivacy) AdminSection.privacy,
+    if (s.canManageTeam) AdminSection.team,
+    if (s.canManageGrants) AdminSection.grants,
+    if (s.canManageGrants) AdminSection.notes,
+    if (s.canReadAudit) AdminSection.audit,
+    if (upcomingOnly && (s.canSeeStatistics || s.canManageMedia)) AdminSection.upcoming,
+  };
+  return [for (final group in _groups) ...group.$2.where(held.contains)];
+}
+
+/// The phone's tabs: the daily work first; the founder keeps « Équipe » at hand.
+List<AdminSection> phoneOrder(List<AdminSection> sections) {
+  final first = [AdminSection.today, AdminSection.tasks, if (sections.contains(AdminSection.today)) AdminSection.team];
+  return [...first.where(sections.contains), ...sections.where((s) => !first.contains(s))];
+}
+
+String _today(DateTime now) {
+  const days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre',
+    'décembre'];
+  final d = days[now.weekday - 1];
+  return '${d[0].toUpperCase()}${d.substring(1)} ${now.day} ${months[now.month - 1]}';
+}
+
+/// The administration once an administrative session is open.
+class Workspace extends StatefulWidget {
+  const Workspace({super.key, required this.session});
+  final AgentSession session;
+  @override
+  State<Workspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends State<Workspace> {
+  late final TaskBoard _board = TaskBoard(widget.session);
+  late List<AdminSection> _sections = sectionsFor(widget.session);
+  late AdminSection _section = _sections.first;
+  AdminTask? _selected;
+  AgentSession get s => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_sections.contains(AdminSection.today) || _sections.contains(AdminSection.tasks)) _board.load();
+  }
+
+  @override
+  void dispose() {
+    _board.dispose();
+    super.dispose();
+  }
+
+  void _go(AdminSection section) {
+    setState(() { _section = section; _selected = null; });
+    if (section == AdminSection.today || section == AdminSection.tasks) _board.load();
+  }
+
+  Widget _page(AdminSection section) => switch (section) {
+    AdminSection.today => TodayPage(board: _board, onOpen: _open, onGo: _go),
+    AdminSection.tasks => TasksPage(board: _board, onOpen: _open, selected: _selected?.key),
+    AdminSection.applications => QueuePage(session: s),
+    AdminSection.assistance => AssistancePage(session: s),
+    AdminSection.finance => FinancePage(session: s),
+    AdminSection.privacy => PrivacyPage(session: s),
+    AdminSection.team => TeamPage(session: s),
+    AdminSection.grants => GrantsPage(session: s),
+    AdminSection.notes => FounderNotesPage(session: s),
+    AdminSection.audit => AuditPage(session: s),
+    AdminSection.upcoming => ComingSoonPage(session: s),
+  };
+
+  /// Reading pages keep a comfortable line length on a wide screen.
+  Widget _framed(Widget page) => Align(alignment: Alignment.topCenter,
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 880), child: page));
+
+  /// A task opens where it is handled: beside the list on a wide screen, as its own page on a phone.
+  Future<void> _open(AdminTask task) async {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width >= 1180 && _section == AdminSection.tasks) {
+      setState(() => _selected = task);
+      return;
+    }
+    if (task.applicationId != null) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => ReviewPage(session: s, applicationId: task.applicationId!)));
+    } else if (width >= 900 || (width >= 700 && MediaQuery.sizeOf(context).height < 500)) {
+      _go(task.section);
+      return;
+    } else {
+      final info = _infos[task.section]!;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
+          appBar: AppBar(title: Text(info.label)), body: _page(task.section))));
+    }
+    if (mounted) await _board.load();
+  }
+
+  void _devices() => showDialog<void>(context: context, builder: (_) => DevicesDialog(session: s));
+
+  @override
+  Widget build(BuildContext context) {
+    _sections = sectionsFor(s);
+    if (!_sections.contains(_section)) _section = _sections.first;
+    // A phone held sideways is too low for two bars: it gets the sidebar, like a computer.
+    return LayoutBuilder(builder: (context, box) =>
+        box.maxWidth >= 900 || (box.maxWidth >= 700 && box.maxHeight < 500) ? _wide(box.maxWidth) : _narrow());
+  }
+
+  // Computer: the sidebar, then the page (and, for « À traiter » on a large screen, the task beside its list).
+  Widget _wide(double width) {
+    final page = _section == AdminSection.tasks && width >= 1180
+        ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(width: 440, child: _page(AdminSection.tasks)),
+            const VerticalDivider(width: 1),
+            Expanded(child: _detail()),
+          ])
+        : KeyedSubtree(key: ValueKey(_section), child: _framed(_page(_section)));
+    return Scaffold(body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(width: 280, child: _Sidebar(sections: _sections, current: _section, board: _board, session: s, onGo: _go,
+          onDevices: s.api.remembersDevices ? _devices : null)),
+      const VerticalDivider(width: 1),
+      Expanded(child: page),
+    ]));
+  }
+
+  Widget _detail() {
+    final task = _selected;
+    if (task == null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.touch_app_outlined, size: 36, color: AdminColors.mute),
+        const SizedBox(height: 12),
+        Text('Choisis une ligne pour la traiter ici.', style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
+        const SizedBox(height: 4),
+        Text('La liste reste visible à gauche.', style: Theme.of(context).textTheme.bodySmall),
+      ])));
+    }
+    if (task.applicationId != null) {
+      return ReviewPage(key: ValueKey(task.key), session: s, applicationId: task.applicationId!,
+          onDone: () { setState(() => _selected = null); _board.load(); });
+    }
+    return KeyedSubtree(key: ValueKey('detail-${task.section}'), child: _framed(_page(task.section)));
+  }
+
+  // Phone: the name and the account at the top, the page, then four tabs at most (« Plus » holds the rest).
+  Widget _narrow() {
+    final ordered = phoneOrder(_sections);
+    final overflow = ordered.length > 4;
+    final bar = overflow ? ordered.take(3).toList() : ordered;
+    final index = bar.indexOf(_section);
+    return Scaffold(
+      body: SafeArea(bottom: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _TopBar(session: s, onDevices: s.api.remembersDevices ? _devices : null),
+        Expanded(child: KeyedSubtree(key: ValueKey(_section), child: _page(_section))),
+      ])),
+      bottomNavigationBar: ordered.length < 2 ? null : AnimatedBuilder(animation: _board, builder: (context, _) => DecoratedBox(
+        decoration: const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
+        child: NavigationBar(
+          selectedIndex: index < 0 ? bar.length : index,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          onDestinationSelected: (i) => i < bar.length ? _go(bar[i]) : _more(ordered.skip(3).toList()),
+          destinations: [
+            for (final section in bar) _destination(section),
+            if (overflow) const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Plus'),
+          ],
+        ),
+      )),
+    );
+  }
+
+  NavigationDestination _destination(AdminSection section) {
+    final info = _infos[section]!;
+    final count = section == AdminSection.tasks ? _board.tasks?.length ?? 0 : 0;
+    Widget badge(IconData icon) => Badge(isLabelVisible: count > 0, backgroundColor: AdminColors.ink,
+        label: Text(count > 99 ? '99+' : '$count'), child: Icon(icon));
+    return NavigationDestination(icon: badge(info.icon), selectedIcon: badge(info.selected), label: info.short);
+  }
+
+  Future<void> _more(List<AdminSection> rest) async {
+    final picked = await showModalBottomSheet<AdminSection>(context: context, isScrollControlled: true,
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9), builder: (context) => SafeArea(
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
+        for (final section in rest)
+          ListTile(leading: Icon(_infos[section]!.icon), title: Text(_infos[section]!.label), selected: section == _section,
+              selectedColor: AdminColors.ink, selectedTileColor: AdminColors.wash, onTap: () => Navigator.of(context).pop(section)),
+        const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Divider()),
+        if (s.api.remembersDevices)
+          ListTile(leading: const Icon(Icons.devices_outlined), title: const Text('Mes appareils de confiance'),
+              onTap: () { Navigator.of(context).pop(); _devices(); }),
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Se déconnecter'),
+            onTap: () { Navigator.of(context).pop(); s.logout(); }),
+      ]),
+    ));
+    if (picked != null) _go(picked);
+  }
+}
+
+class Wordmark extends StatelessWidget {
+  const Wordmark({super.key});
+  @override
+  Widget build(BuildContext context) => const Text.rich(TextSpan(children: [
+    TextSpan(text: 'Ouimoon', style: TextStyle(fontWeight: FontWeight.w700)),
+    TextSpan(text: ' Admin', style: TextStyle(fontWeight: FontWeight.w500, color: AdminColors.mute)),
+  ]), style: TextStyle(fontSize: 20, letterSpacing: -0.4, color: AdminColors.ink));
+}
+
+String _who(AgentSession s) => s.canManageGrants ? 'Super administrateur' : 'Agent Ouimoon';
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.session, required this.onDevices});
+  final AgentSession session;
+  final VoidCallback? onDevices;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
+    child: SizedBox(height: 48, child: Row(children: [
+      const Wordmark(),
+      const Spacer(),
+      PopupMenuButton<String>(
+        tooltip: 'Mon compte',
+        position: PopupMenuPosition.under,
+        onSelected: (value) => value == 'devices' ? onDevices?.call() : session.logout(),
+        itemBuilder: (_) => [
+          PopupMenuItem(enabled: false, child: Text(_who(session), style: Theme.of(context).textTheme.bodySmall)),
+          if (onDevices != null)
+            const PopupMenuItem(value: 'devices', child: ListTile(contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.devices_outlined), title: Text('Mes appareils de confiance'))),
+          const PopupMenuItem(value: 'logout', child: ListTile(contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.logout), title: Text('Se déconnecter'))),
+        ],
+        child: const Padding(padding: EdgeInsets.all(4), child: CircleAvatar(radius: 18, backgroundColor: AdminColors.chip,
+            child: Icon(Icons.person_outline, color: AdminColors.ink, size: 22))),
+      ),
+    ])),
+  );
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.sections, required this.current, required this.board, required this.session,
+      required this.onGo, required this.onDevices});
+  final List<AdminSection> sections;
+  final AdminSection current;
+  final TaskBoard board;
+  final AgentSession session;
+  final ValueChanged<AdminSection> onGo;
+  final VoidCallback? onDevices;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    Widget item(IconData icon, String label, {bool selected = false, int count = 0, bool urgent = false, VoidCallback? onTap}) =>
+        Padding(padding: const EdgeInsets.symmetric(vertical: 1), child: Material(
+          color: selected ? AdminColors.chip : Colors.transparent,
+          borderRadius: AdminRadii.control,
+          child: InkWell(onTap: onTap, borderRadius: AdminRadii.control, child: SizedBox(height: 44, child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: [
+              Icon(icon, size: 21, color: selected ? AdminColors.ink : const Color(0xFF333333)),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: text.titleSmall?.copyWith(fontWeight: selected ? FontWeight.w700 : FontWeight.w500))),
+              if (count > 0) UrgencyPill('$count', urgent ? Urgency.urgent : Urgency.normal),
+            ]),
+          ))),
+        ));
+    return ColoredBox(color: AdminColors.paper, child: SafeArea(right: false, child: AnimatedBuilder(animation: board,
+      builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Padding(padding: EdgeInsets.fromLTRB(24, 22, 16, 18), child: Wordmark()),
+        Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+          for (final group in _groups)
+            if (group.$2.any(sections.contains)) ...[
+              Padding(padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
+                  child: Text(group.$1, style: text.labelMedium?.copyWith(color: AdminColors.mute))),
+              for (final section in group.$2.where(sections.contains))
+                item(section == current ? _infos[section]!.selected : _infos[section]!.icon, _infos[section]!.label,
+                    selected: section == current,
+                    count: section == AdminSection.today ? 0
+                        : section == AdminSection.tasks ? board.tasks?.length ?? 0 : board.count(section),
+                    urgent: section == AdminSection.tasks ? board.urgent > 0
+                        : board.tasks?.any((t) => t.section == section && t.urgency == Urgency.urgent) ?? false,
+                    onTap: () => onGo(section)),
+            ],
+        ])),
+        const Divider(),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (onDevices != null) item(Icons.devices_outlined, 'Mes appareils de confiance', onTap: onDevices),
+          item(Icons.logout, 'Se déconnecter', onTap: session.logout),
+          Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Text(_who(session), style: text.bodySmall)),
+        ])),
+      ]),
+    )));
+  }
+}
+
+/// The founder's morning: what waits, the money expected at the provider, the team, and the most urgent lines.
+class TodayPage extends StatelessWidget {
+  const TodayPage({super.key, required this.board, required this.onOpen, required this.onGo});
+  final TaskBoard board;
+  final ValueChanged<AdminTask> onOpen;
+  final ValueChanged<AdminSection> onGo;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(animation: board, builder: (context, _) {
+    final text = Theme.of(context).textTheme;
+    final s = board.session, tasks = board.tasks, finance = board.finance, team = board.team;
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final total = tasks?.length ?? 0, urgent = board.urgent;
+    final summary = tasks == null ? 'Lecture de ce qui t’attend…'
+        : total == 0 ? 'Rien n’attend. Tout est à jour.'
+        : '$total ${total == 1 ? 'chose attend' : 'choses attendent'}${urgent == 0 ? ', rien d’urgent.'
+            : ', dont $urgent ${urgent == 1 ? 'urgente' : 'urgentes'}.'}';
+    final tiles = <Widget>[
+      if (s.canFinance)
+        _StatTile(label: 'Chez le prestataire', value: finance == null ? '…' : francs(finance.expectedAtProviderXaf),
+            foot: finance == null ? '' : finance.openCases == 0 ? 'attendus, aucun dossier ouvert'
+                : '${finance.openCases} dossier${finance.openCases == 1 ? '' : 's'} d’argent ouvert${finance.openCases == 1 ? '' : 's'}',
+            footUrgency: (finance?.openCases ?? 0) > 0 ? Urgency.soon : Urgency.normal, onTap: () => onGo(AdminSection.finance)),
+      if (s.canExamine)
+        _StatTile(label: 'Candidatures', value: tasks == null ? '…' : '${board.count(AdminSection.applications)}',
+            foot: 'à examiner', onTap: () => onGo(AdminSection.applications)),
+      if (s.canAssist)
+        _StatTile(label: 'Assistance', value: tasks == null ? '…' : '${board.count(AdminSection.assistance)}',
+            foot: 'incidents et voyages bloqués', onTap: () => onGo(AdminSection.assistance)),
+      if (team != null)
+        _StatTile(label: 'Équipe', value: '${team.members.length}',
+            foot: () {
+              final waiting = team.invitations.where((i) => i.state == 'pending').length;
+              return waiting == 0 ? 'personne${team.members.length == 1 ? '' : 's'}'
+                  : '$waiting invitation${waiting == 1 ? '' : 's'} en attente';
+            }(), onTap: () => onGo(AdminSection.team)),
+    ];
+    final top = (tasks ?? const <AdminTask>[]).take(narrow ? 3 : 5).toList();
+    final grid = LayoutBuilder(builder: (context, box) {
+      final columns = box.maxWidth >= 760 ? 4 : box.maxWidth >= 520 ? 3 : 2;
+      final width = (box.maxWidth - 12 * (columns - 1)) / columns;
+      return Wrap(spacing: 12, runSpacing: 12, children: [for (final t in tiles) SizedBox(width: width, child: t)]);
+    });
+    final urgentList = <Widget>[
+      Row(children: [
+        Expanded(child: Text('Le plus urgent', style: text.titleLarge)),
+        if (total > top.length) TextButton(onPressed: () => onGo(AdminSection.tasks), child: Text('Tout voir ($total)')),
+      ]),
+      const SizedBox(height: 4),
+      if (tasks != null && tasks.isEmpty) const _AllClear(),
+      for (final (i, task) in top.indexed) ...[
+        if (i > 0) const Divider(indent: 66),
+        TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill, urgency: task.urgency,
+            onTap: () => onOpen(task)),
+      ],
+      for (final problem in board.problems) _Problem(problem),
+    ];
+    return RefreshIndicator(onRefresh: board.load, color: AdminColors.ink, child: ListView(
+      padding: EdgeInsets.fromLTRB(narrow ? 16 : 32, narrow ? 12 : 32, narrow ? 16 : 32, 32),
+      children: [
+        Text(_today(board.now), style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+        const SizedBox(height: 4),
+        Text('Bonjour', style: text.headlineMedium),
+        const SizedBox(height: 6),
+        Text(summary, style: text.bodyLarge?.copyWith(color: AdminColors.mute)),
+        const SizedBox(height: 20),
+        // A phone shows what to do first, then the figures; a computer has room for the figures on top.
+        if (narrow) ...[...urgentList, if (tiles.isNotEmpty) ...[const SizedBox(height: 28),
+          Text('En chiffres', style: text.titleLarge), const SizedBox(height: 12), grid]]
+        else ...[if (tiles.isNotEmpty) ...[grid, const SizedBox(height: 32)], ...urgentList],
+      ],
+    ));
+  });
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.label, required this.value, required this.foot, this.footUrgency = Urgency.normal,
+      required this.onTap});
+  final String label, value, foot;
+  final Urgency footUrgency;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final footColor = switch (footUrgency) {
+      Urgency.urgent => AdminColors.red, Urgency.soon => AdminColors.amber, Urgency.normal => AdminColors.mute };
+    return Material(color: AdminColors.wash, borderRadius: AdminRadii.tile, child: InkWell(
+      onTap: onTap, borderRadius: AdminRadii.tile,
+      child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+          const SizedBox(height: 6),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, maxLines: 1,
+              style: const TextStyle(fontSize: 32, height: 1.1, fontWeight: FontWeight.w700, letterSpacing: -0.6,
+                  fontFeatures: [FontFeature.tabularFigures()]))),
+          const SizedBox(height: 4),
+          Text(foot, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: text.bodySmall?.copyWith(color: footColor, fontWeight: footUrgency == Urgency.normal ? null : FontWeight.w600)),
+        ],
+      )),
+    ));
+  }
+}
+
+class _AllClear extends StatelessWidget {
+  const _AllClear();
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 28),
+    child: Column(children: [
+      const Icon(Icons.check_circle_outline_rounded, size: 40, color: AdminColors.green),
+      const SizedBox(height: 10),
+      Text('Rien à traiter', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 4),
+      Text('Les nouvelles demandes arriveront ici.', style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center),
+    ]),
+  );
+}
+
+class _Problem extends StatelessWidget {
+  const _Problem(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Icon(Icons.error_outline, size: 18, color: AdminColors.red),
+      const SizedBox(width: 8),
+      Expanded(child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AdminColors.ink))),
+    ]),
+  );
+}
+
+/// « À traiter »: every line that waits, the most sensitive and the oldest first, with a filter per kind of work.
+class TasksPage extends StatefulWidget {
+  const TasksPage({super.key, required this.board, required this.onOpen, this.selected});
+  final TaskBoard board;
+  final ValueChanged<AdminTask> onOpen;
+  final String? selected;
+  @override
+  State<TasksPage> createState() => _TasksPageState();
+}
+
+class _TasksPageState extends State<TasksPage> {
+  AdminSection? _filter;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(animation: widget.board, builder: (context, _) {
+    final board = widget.board, text = Theme.of(context).textTheme;
+    final all = board.tasks;
+    final kinds = [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.privacy]
+        .where((k) => switch (k) {
+          AdminSection.applications => board.session.canExamine,
+          AdminSection.assistance => board.session.canAssist,
+          AdminSection.finance => board.session.canFinance,
+          _ => board.session.canHandlePrivacy,
+        }).toList();
+    final shown = (all ?? const <AdminTask>[]).where((t) => _filter == null || t.section == _filter).toList();
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final side = narrow ? 16.0 : 24.0;
+    Widget chip(String label, AdminSection? kind, int count) => Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(label: Text(count > 0 ? '$label · $count' : label), selected: _filter == kind, showCheckmark: false,
+          onSelected: (_) => setState(() => _filter = kind)),
+    );
+    return RefreshIndicator(onRefresh: board.load, color: AdminColors.ink, child: ListView(
+      padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 32),
+      children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Text('À traiter', style: text.headlineSmall),
+          const SizedBox(width: 10),
+          if (all != null) Text('${all.length}', style: text.headlineSmall?.copyWith(color: AdminColors.mute,
+              fontFeatures: const [FontFeature.tabularFigures()])),
+          const Spacer(),
+          IconButton(tooltip: 'Actualiser', onPressed: board.loading ? null : board.load, icon: const Icon(Icons.refresh)),
+        ]),
+        const SizedBox(height: 2),
+        Text('Le plus sensible et le plus ancien en tête. Touche une ligne pour la traiter.', style: text.bodySmall),
+        if (kinds.length > 1) ...[
+          const SizedBox(height: 14),
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+            chip('Tout', null, 0),
+            for (final kind in kinds) chip(_infos[kind]!.short, kind, board.count(kind)),
+          ])),
+        ],
+        const SizedBox(height: 8),
+        SizedBox(height: 2, child: board.loading ? const LinearProgressIndicator(minHeight: 2) : null),
+        const SizedBox(height: 6),
+        if (all != null && shown.isEmpty) const _AllClear(),
+        for (final (i, task) in shown.indexed) ...[
+          if (i > 0) const Divider(indent: 66),
+          TaskRow(icon: task.icon, title: task.title, detail: task.detail, pill: task.pill, urgency: task.urgency,
+              selected: task.key == widget.selected, onTap: () => widget.onOpen(task)),
+        ],
+        for (final problem in board.problems) _Problem(problem),
+        if (all != null && all.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text('Rouge : attend depuis 2 jours ou plus, sécurité, ou départ dans moins de 2 heures. Orange : attend depuis plus d’un jour, ou à vérifier.',
+              style: text.bodySmall),
+        ],
+      ],
+    ));
+  });
+}
