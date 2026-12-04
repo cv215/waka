@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'models.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
@@ -18,7 +19,10 @@ class ApiProblem implements Exception {
 
 /// Calls the WAKA API from the browser. Proofs are sent in headers only; nothing is stored here.
 class AdminApi {
-  AdminApi(this.baseUri, {http.Client? client}) : _client = client ?? http.Client() {
+  /// [deviceClient]: the browser client that carries the trusted-device cookie (tests give their own).
+  AdminApi(this.baseUri, {http.Client? client, http.Client? deviceClient})
+      : _client = client ?? http.Client(),
+        _device = deviceClient ?? (client == null ? device.deviceClient() : null) {
     final local = baseUri.scheme == 'http' && {'localhost', '127.0.0.1'}.contains(baseUri.host);
     if (!(local || baseUri.scheme == 'https') || baseUri.path.isNotEmpty && baseUri.path != '/') {
       throw ArgumentError('ADMIN_API_BASE_REFUSED');
@@ -26,6 +30,9 @@ class AdminApi {
   }
   final Uri baseUri;
   final http.Client _client;
+  final http.Client? _device;
+  /// « Rester connecté sur cet appareil » exists only in a browser.
+  bool get remembersDevices => _device != null;
   static const _timeout = Duration(seconds: 10);
 
   /// E-mail address and password (K41, founder, 4 December 2026): the client session; the second factor still follows.
@@ -66,6 +73,38 @@ class AdminApi {
   /// Ends the sign-in session itself, so a token left behind after logout is worthless.
   Future<void> closeClient(ClientSession session, String clientRef, String key) =>
       _json('POST', '/api/v1/auth/sessions/${uuid(session.sessionId)}/revocations', 204, session: session, clientRef: clientRef, key: key);
+
+  /// Founder, 4 December 2026: « faut me laisser connecté depuis mes appareils de confiance ». Right after a full
+  /// sign-in, this browser is trusted: the server sets an HttpOnly cookie that this page can neither read nor send
+  /// anywhere else.
+  Future<void> trustDevice(ClientSession session, String clientRef, AdminSession admin) async {
+    final response = await _send('POST', _devices, session: session, clientRef: clientRef, admin: admin, through: _device);
+    _empty(response, 201);
+  }
+
+  /// From the cookie alone: a new sign-in session and administrative session. 401: no trusted device here.
+  Future<(ClientSession, AdminSession)> resumeDevice(String clientRef) async {
+    final m = exact(await _json('POST', '$_devices/resumptions', 200, body: {'clientInstanceRef': clientRef}, through: _device),
+        {'session', 'admin'});
+    return (ClientSession.parse(m['session']), AdminSession.parse(m['admin']));
+  }
+
+  /// « Se déconnecter »: this browser is no longer trusted and its cookie is erased.
+  Future<void> forgetDevice() async => _empty(await _send('POST', '$_devices/current/revocations', through: _device), 204);
+
+  Future<List<TrustedDevice>> devices(ClientSession session, String clientRef, AdminSession admin) async =>
+      TrustedDevice.parseList(await _json('GET', _devices, 200, session: session, clientRef: clientRef, admin: admin, through: _device));
+
+  Future<void> untrustDevice(ClientSession session, String clientRef, AdminSession admin, String deviceId) async => _empty(
+      await _send('POST', '$_devices/${uuid(deviceId)}/revocations', session: session, clientRef: clientRef, admin: admin, through: _device),
+      204);
+
+  static const _devices = '/api/v1/admin/trusted-devices';
+
+  void _empty(http.Response response, int expected) {
+    if (response.statusCode != expected) throw _problem(response);
+    if (response.headers['cache-control'] != 'no-store') throw const ApiProblem(0, null);
+  }
 
   Future<List<WorkItem>> workItems(ClientSession session, String clientRef, AdminSession admin) async =>
       WorkItem.parseList(await _json('GET', '/api/v1/admin/work-items?category=admission', 200,
@@ -242,8 +281,9 @@ class AdminApi {
   }
 
   Future<Object?> _json(String method, String path, int expected, {ClientSession? session, String? clientRef,
-      AdminSession? admin, String? key, Map<String, Object?>? body, int maxBytes = 32768}) async {
-    final response = await _send(method, path, session: session, clientRef: clientRef, admin: admin, key: key, body: body);
+      AdminSession? admin, String? key, Map<String, Object?>? body, int maxBytes = 32768, http.Client? through}) async {
+    final response = await _send(method, path, session: session, clientRef: clientRef, admin: admin, key: key, body: body,
+        through: through);
     if (response.statusCode != expected) throw _problem(response);
     if (response.headers['cache-control'] != 'no-store') throw const ApiProblem(0, null);
     if (expected == 204) return null;
@@ -258,7 +298,7 @@ class AdminApi {
   }
 
   Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,
-      AdminSession? admin, String? key, Map<String, Object?>? body}) async {
+      AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through}) async {
     final request = http.Request(method, baseUri.resolve(path))
       ..followRedirects = false
       ..headers['Accept'] = 'application/json, application/problem+json, image/jpeg';
@@ -271,7 +311,7 @@ class AdminApi {
       request.bodyBytes = utf8.encode(jsonEncode(body));
     }
     try {
-      return await http.Response.fromStream(await _client.send(request)).timeout(_timeout);
+      return await http.Response.fromStream(await (through ?? _client).send(request)).timeout(_timeout);
     } on Exception {
       throw const ApiProblem(0, null);
     }
@@ -288,5 +328,8 @@ class AdminApi {
     return ApiProblem(response.statusCode, code);
   }
 
-  void close() => _client.close();
+  void close() {
+    _client.close();
+    _device?.close();
+  }
 }

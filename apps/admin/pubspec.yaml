@@ -16,6 +16,8 @@ dependencies:
   google_sign_in_web: 1.1.3
   # QR code de la premiere configuration du second facteur (fondateur, 4 decembre 2026). Pur Dart, licence BSD, sans reseau.
   qr: 4.0.1
+  # Navigateur : se souvenir du compte qui a fait confiance à cet appareil (pas un secret). Même version que l'application.
+  web: 1.1.1
 
 dev_dependencies:
   flutter_test:

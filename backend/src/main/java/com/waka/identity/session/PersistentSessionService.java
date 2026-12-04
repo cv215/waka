@@ -277,7 +277,7 @@ public final class PersistentSessionService {
     record Opened(UUID sessionId, Instant absolute, Instant idle) { }
     /** Inside the caller's transaction, after the gate lock: a new session of an active account. */
     Opened insertSession(UUID accountId, String kind, String tokenHash, String contextHash, Instant current) {
-        if (!"EMAIL".equals(kind) && !"GOOGLE".equals(kind)) throw failure(SessionException.Code.INVALID_REQUEST);
+        if (!"EMAIL".equals(kind) && !"GOOGLE".equals(kind) && !"DEVICE".equals(kind)) throw failure(SessionException.Code.INVALID_REQUEST);
         UUID sessionId = UUID.randomUUID();
         Instant absolute = current.plus(policy.absoluteLifetime()), idle = current.plus(policy.idleLifetime());
         jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -285,8 +285,27 @@ public final class PersistentSessionService {
                 sql(absolute), sql(idle), policy.idleMicros());
         return new Opened(sessionId, absolute, idle);
     }
+    /**
+     * Inside the caller's transaction, after the gate lock: a sign-in session reopened by a trusted administration
+     * device (founder, 4 December 2026), whose own checks the caller has already made. Only an active account.
+     */
+    public SessionGrant openForTrustedDevice(UUID accountId, String client, Instant current) {
+        validateClient(client);
+        var status = jdbc.query("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                (rs, n) -> rs.getString(1), gate, accountId.toString());
+        if (status.isEmpty() || !"ACTIVE".equals(status.getFirst())) throw failure(SessionException.Code.INVALID_SESSION);
+        char[] token = crypto.newToken();
+        try {
+            Opened opened = insertSession(accountId, "DEVICE", crypto.tokenHash(token), crypto.contextHash(client), current);
+            return new SessionGrant(opened.sessionId(), accountId, opened.absolute(), opened.idle(), token);
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     /** Inside the caller's transaction: ends every open session of the account (a new password closes them all). */
     void endAllSessions(UUID accountId, Instant current) {
+        // Trusted administration devices too: after a new password, each one signs in fully again.
+        jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='PASSWORD_CHANGED' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                sql(current), gate, accountId.toString());
         jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=? AND r.token_cipher IS NOT NULL",
                 gate, accountId.toString());
         jdbc.update("UPDATE identity_session SET ended_at=?,end_reason='REVOKED' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",

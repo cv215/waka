@@ -84,7 +84,8 @@ class AdminAccessMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
-                for (String table : List.of("admin_session", "admin_totp", "admin_grant", "identity_session", "identity_account", "identity_session_gate")) {
+                jdbc.update("DELETE FROM audit_event WHERE object_type='admin_trusted_device' AND object_ref IN (SELECT id FROM admin_trusted_device WHERE gate_hash=?)", gate);
+                for (String table : List.of("admin_trusted_device", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -267,6 +268,158 @@ class AdminAccessMySqlVerificationTest {
         assertFailure(AdminException.Code.NOT_AUTHORIZED,
                 () -> admin.grant(founder.token, client, adminToken, UUID.randomUUID(), AdminFunction.AUDIT, "STAFFING"));
         assertFailure(AdminException.Code.NOT_AUTHORIZED, () -> admin.audit(founder.token, client, adminToken, null, null, null, 10));
+    }
+
+    // ---- Trusted devices (founder, 4 December 2026) ----
+
+    @Test void aTrustedDeviceReopensWithoutPasswordOrCodeAndItsTokenChangesEachTime() {
+        Login founder = login(contact);
+        byte[] secret = enrolled(founder);
+        clock.advance(30);
+        char[] device;
+        try (var grant = admin.open(founder.token, client, current(secret))) {
+            device = admin.trustDevice(founder.token, client, grant.token(), "Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537");
+        }
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_trusted_device WHERE gate_hash=? AND token_hash=?",
+                Integer.class, gate, new String(device)), "only an imprint is stored");
+        assertEquals("Chrome · Windows", jdbc.queryForObject("SELECT label FROM admin_trusted_device WHERE gate_hash=?", String.class, gate));
+        // Two days later: the sign-in session and the administrative one are long gone; the device opens both again.
+        clock.advance(2 * 24 * 3600);
+        assertSessionFailure(SessionException.Code.INVALID_SESSION, () -> sessions.authenticate(founder.token, client));
+        String otherTab = UUID.randomUUID().toString();
+        char[] next;
+        try (var resumed = admin.resume(device, otherTab)) {
+            next = resumed.deviceToken();
+            assertFalse(Arrays.equals(device, next), "a new token at each use");
+            var context = admin.authenticate(resumed.client().token(), otherTab, resumed.admin().token());
+            assertEquals(founder.account, context.accountId());
+            assertTrue(context.allows(AdminFunction.ADMISSION));
+            assertEquals("DEVICE", jdbc.queryForObject("SELECT source_kind FROM identity_session WHERE gate_hash=? AND id=?",
+                    String.class, gate, resumed.client().sessionId().toString()));
+            // A session reopened by a device cannot trust another device: a stolen cookie never extends itself.
+            assertFailure(AdminException.Code.NOT_AUTHORIZED,
+                    () -> admin.trustDevice(resumed.client().token(), otherTab, resumed.admin().token(), "Firefox/1"));
+        }
+        // A second tab opened at the same moment presents the token just replaced: accepted for a few seconds.
+        clock.advance(5);
+        String secondTab = UUID.randomUUID().toString();
+        char[] third;
+        String tabAdmin, tabClient;
+        try (var resumed = admin.resume(device, secondTab)) {
+            third = resumed.deviceToken();
+            tabAdmin = new String(resumed.admin().token());
+            tabClient = new String(resumed.client().token());
+        }
+        // Whichever answer the browser kept last works: the token of the first tab is still accepted just after.
+        clock.advance(5);
+        char[] fourth;
+        try (var resumed = admin.resume(next, otherTab)) { fourth = resumed.deviceToken(); }
+        // Later, a replaced token presented again means a copy exists: the device ends, the newest token stops too,
+        // and the sessions the device opened end at once.
+        clock.advance(60);
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> admin.resume(third, otherTab));
+        assertEquals("TOKEN_REUSED", jdbc.queryForObject("SELECT end_reason FROM admin_trusted_device WHERE gate_hash=?", String.class, gate));
+        assertEquals(founder.account.toString(), jdbc.queryForObject(
+                "SELECT actor_ref FROM audit_event WHERE event_type='ADMIN_DEVICE_REUSED' AND object_ref=(SELECT id FROM admin_trusted_device WHERE gate_hash=?)",
+                String.class, gate), "the agent concerned is named");
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> admin.resume(fourth, otherTab));
+        assertThrows(RuntimeException.class, () -> admin.authenticate(tabClient.toCharArray(), secondTab, tabAdmin.toCharArray()),
+                "the sessions the device opened end with it");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_session WHERE gate_hash=? AND trusted_device_id IS NOT NULL AND ended_at IS NULL",
+                Integer.class, gate));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_session WHERE gate_hash=? AND source_kind='DEVICE' AND ended_at IS NULL",
+                Integer.class, gate));
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> admin.resume("x".repeat(43).toCharArray(), otherTab));
+    }
+
+    @Test void aDeviceIsTrustedOnlyRightAfterAFullSignInAndEndsWhenUnusedOrSignedOut() {
+        var longer = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(enc, mac, "test-key", new SecureRandom()),
+                new AdminPolicy(Duration.ofMinutes(20), Duration.ofMinutes(50), 3, Duration.ofSeconds(120), Duration.ofSeconds(300)), clock);
+        Login founder = login(contact);
+        byte[] secret = enrolled(founder);
+        clock.advance(30);
+        try (var grant = longer.open(founder.token, client, current(secret))) {
+            char[] adminToken = grant.token();
+            clock.advance(5 * 60);
+            longer.authenticate(founder.token, client, adminToken);
+            clock.advance(6 * 60);
+            assertFailure(AdminException.Code.NOT_AUTHORIZED, () -> longer.trustDevice(founder.token, client, adminToken, null),
+                    "more than 10 minutes after the code");
+        }
+        clock.advance(30);
+        char[] device;
+        try (var grant = longer.open(founder.token, client, current(secret))) {
+            device = longer.trustDevice(founder.token, client, grant.token(), null);
+            var listed = longer.devices(founder.token, client, grant.token(), device);
+            assertEquals(1, listed.size());
+            assertTrue(listed.getFirst().current());
+            assertEquals("Navigateur · appareil", listed.getFirst().label());
+        }
+        // Unused for 31 days: a full sign-in again.
+        clock.advance(31L * 24 * 3600);
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> longer.resume(device, client));
+        assertEquals("EXPIRED", jdbc.queryForObject("SELECT end_reason FROM admin_trusted_device WHERE gate_hash=?", String.class, gate));
+        // « Se déconnecter » on a device: it ends; an unknown token changes nothing.
+        Login again = login(contact);
+        clock.advance(30);
+        char[] second;
+        try (var grant = longer.open(again.token, client, current(secret))) { second = longer.trustDevice(again.token, client, grant.token(), null); }
+        longer.forgetDevice("y".repeat(43).toCharArray());
+        longer.forgetDevice(second);
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> longer.resume(second, client));
+        // A suspended account: its device ends, and reopening the account does not revive it.
+        clock.advance(30);
+        char[] suspended;
+        try (var grant = longer.open(again.token, client, current(secret))) { suspended = longer.trustDevice(again.token, client, grant.token(), null); }
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, again.account.toString());
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> longer.resume(suspended, client));
+        jdbc.update("UPDATE identity_account SET status='ACTIVE' WHERE gate_hash=? AND id=?", gate, again.account.toString());
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> longer.resume(suspended, client));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM admin_trusted_device WHERE gate_hash=? AND end_reason='NO_ACCOUNT'",
+                Integer.class, gate));
+        // A lost phone (second factor reset) ends the devices too.
+        clock.advance(30);
+        char[] third;
+        try (var grant = longer.open(again.token, client, current(secret))) { third = longer.trustDevice(again.token, client, grant.token(), null); }
+        longer.resetSecondFactor(again.account);
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> longer.resume(third, client));
+    }
+
+    @Test void anAgentCannotSeeOrEndAnotherAgentsDevice() {
+        Login founder = login(contact);
+        byte[] secret = enrolled(founder);
+        clock.advance(30);
+        char[] device;
+        UUID deviceId;
+        try (var grant = admin.open(founder.token, client, current(secret))) {
+            device = admin.trustDevice(founder.token, client, grant.token(), null);
+            deviceId = admin.devices(founder.token, client, grant.token(), null).getFirst().deviceId();
+        }
+        Login other = login(otherContact);
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
+                gate, UUID.randomUUID().toString(), other.account.toString(), "ASSISTANCE", java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+                founder.account.toString(), "POST_SUPPORT");
+        byte[] otherSecret = decode(admin.enroll(other.token, client).secret());
+        admin.confirmEnrollment(other.token, client, current(otherSecret));
+        clock.advance(30);
+        try (var grant = admin.open(other.token, client, current(otherSecret))) {
+            assertTrue(admin.devices(other.token, client, grant.token(), device).isEmpty(), "another agent's device is not listed");
+            assertFailure(AdminException.Code.NOT_FOUND, () -> admin.untrustDevice(other.token, client, grant.token(), deviceId));
+        }
+        assertNull(jdbc.queryForObject("SELECT ended_at FROM admin_trusted_device WHERE gate_hash=? AND id=?", Object.class, gate, deviceId.toString()));
+        // A device whose agent lost every function ends at its next use.
+        jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND account_id=?",
+                java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), other.account.toString(), "LEFT_TEAM", gate, founder.account.toString());
+        assertFailure(AdminException.Code.INVALID_ADMIN_SESSION, () -> admin.resume(device, client));
+        assertEquals("NO_GRANT", jdbc.queryForObject("SELECT end_reason FROM admin_trusted_device WHERE gate_hash=? AND id=?", String.class, gate, deviceId.toString()));
+    }
+
+    @Test void theDeviceNameComesFromTheBrowserAndStaysShort() {
+        assertEquals("Safari · iPhone", PersistentAdminService.deviceLabel("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile Safari/604.1"));
+        assertEquals("Chrome · Android", PersistentAdminService.deviceLabel("Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36"));
+        assertEquals("Edge · Windows", PersistentAdminService.deviceLabel("Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537.36 Edg/140"));
+        assertEquals("Navigateur · appareil", PersistentAdminService.deviceLabel("<script>alert(1)</script>"));
+        assertEquals("Navigateur · appareil", PersistentAdminService.deviceLabel(null));
     }
 
     private byte[] enrolled(Login founder) {

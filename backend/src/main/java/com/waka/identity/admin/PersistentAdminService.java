@@ -219,9 +219,219 @@ public final class PersistentAdminService {
             lockGate();
             Instant now = now();
             jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
+            jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                    sql(now), gate, accountId.toString());
             return jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
                     sql(now), gate, accountId.toString());
         });
+    }
+
+    // ---- Trusted devices (founder, 4 December 2026: « laisser connecté depuis mes appareils de confiance ») ----
+
+    /** Unused this long, a trusted device signs in fully again. */
+    public static final java.time.Duration DEVICE_IDLE = java.time.Duration.ofDays(30);
+    /** And in any case this long after the full sign-in that trusted it. */
+    public static final java.time.Duration DEVICE_ABSOLUTE = java.time.Duration.ofDays(90);
+    /** A device is trusted only right after a full sign-in (the authenticator code just given). */
+    static final java.time.Duration DEVICE_FRESHNESS = java.time.Duration.ofMinutes(10);
+    /** At most this many trusted devices per agent: the oldest one ends when another is trusted. */
+    static final int DEVICE_LIMIT = 8;
+    /** A token just replaced still opens the device this long (a second tab, an answer lost on the way). */
+    static final java.time.Duration DEVICE_GRACE = java.time.Duration.ofSeconds(30);
+
+    public record TrustedDeviceView(UUID deviceId, String label, Instant createdAt, Instant lastUsedAt, Instant expiresAt,
+            boolean current) { }
+
+    /** What a trusted device receives when it opens again: a sign-in session, an administrative one, its next token. */
+    public static final class Resumption implements AutoCloseable {
+        private final com.waka.identity.session.SessionGrant client;
+        private final AdminGrant admin;
+        private final char[] deviceToken;
+        Resumption(com.waka.identity.session.SessionGrant client, AdminGrant admin, char[] deviceToken) {
+            this.client = client; this.admin = admin; this.deviceToken = deviceToken;
+        }
+        public com.waka.identity.session.SessionGrant client() { return client; }
+        public AdminGrant admin() { return admin; }
+        public synchronized char[] deviceToken() { return deviceToken.clone(); }
+        @Override public synchronized void close() { client.close(); admin.close(); Arrays.fill(deviceToken, '\0'); }
+        @Override public String toString() { return "Resumption[REDACTED]"; }
+    }
+
+    /**
+     * Trusts the browser of this administrative session and returns its token, to keep in an HttpOnly cookie. Only
+     * within {@link #DEVICE_FRESHNESS} of a full sign-in: a session reopened by a device cannot trust another one, so
+     * a stolen cookie can never extend itself past {@link #DEVICE_ABSOLUTE}.
+     */
+    public char[] trustDevice(char[] token, String client, char[] adminToken, String label) {
+        String name = deviceLabel(label);
+        return unwrap(withAdmin(token, client, adminToken, null, (session, context) -> {
+            Instant now = session.serverTime();
+            var opened = jdbc.query("SELECT a.created_at,s.source_kind FROM admin_session a JOIN identity_session s ON s.gate_hash=a.gate_hash AND s.id=a.base_session_id WHERE a.gate_hash=? AND a.id=?",
+                    (rs, n) -> new Object[] { instant(rs.getObject(1, LocalDateTime.class)), rs.getString(2) },
+                    gate, context.adminSessionId().toString());
+            if (opened.isEmpty() || "DEVICE".equals(opened.getFirst()[1])
+                    || ((Instant) opened.getFirst()[0]).isBefore(now.minus(DEVICE_FRESHNESS))) {
+                return new Outcome<char[]>(null, AdminException.Code.NOT_AUTHORIZED);
+            }
+            String actor = context.accountId().toString();
+            // The oldest devices end first when the agent already trusts the most allowed.
+            List<String> active = jdbc.query("SELECT id FROM admin_trusted_device WHERE gate_hash=? AND account_id=? AND ended_at IS NULL AND idle_expires_at>? ORDER BY last_used_at DESC",
+                    (rs, n) -> rs.getString(1), gate, actor, sql(now));
+            for (String old : active.subList(Math.min(active.size(), DEVICE_LIMIT - 1), active.size())) {
+                jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='REPLACED' WHERE gate_hash=? AND id=? AND ended_at IS NULL",
+                        sql(now), gate, old);
+            }
+            char[] deviceToken = crypto.newToken();
+            String id = UUID.randomUUID().toString();
+            Instant absolute = now.plus(DEVICE_ABSOLUTE);
+            jdbc.update("INSERT INTO admin_trusted_device (gate_hash,id,account_id,token_hash,previous_token_hash,label,created_at,last_used_at,idle_expires_at,absolute_expires_at) VALUES (?,?,?,?,NULL,?,?,?,?,?)",
+                    gate, id, actor, crypto.deviceHash(deviceToken), name, sql(now), sql(now), sql(now.plus(DEVICE_IDLE)), sql(absolute));
+            auditEvent(now, "ADMIN_DEVICE_TRUSTED", actor, "ADMIN_SESSION", "admin_trusted_device", id, "AGENT_CHOICE", null);
+            return new Outcome<>(deviceToken, null);
+        }, code -> new Outcome<char[]>(null, code)));
+    }
+
+    /**
+     * Opens the administration again from a trusted device, with no password and no code: a new sign-in session, a new
+     * administrative session, and a new device token (the one presented stops working). A token already replaced and
+     * presented again means a copy exists: the device ends at once.
+     */
+    public Resumption resume(char[] deviceToken, String client) {
+        if (deviceToken == null || deviceToken.length != 43) throw new AdminException(AdminException.Code.INVALID_ADMIN_SESSION);
+        String hash = crypto.deviceHash(deviceToken);
+        return unwrap(maintenance.execute(status -> {
+            lockGate();
+            Instant now = now();
+            record Row(String id, String account, String tokenHash, String previousHash, Instant idle, Instant absolute,
+                    boolean ended, Instant lastUsed) { }
+            org.springframework.jdbc.core.RowMapper<Row> mapper = (rs, n) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3),
+                    rs.getString(4), instant(rs.getObject(5, LocalDateTime.class)), instant(rs.getObject(6, LocalDateTime.class)),
+                    rs.getObject(7) != null, instant(rs.getObject(8, LocalDateTime.class)));
+            String columns = "SELECT id,account_id,token_hash,previous_token_hash,idle_expires_at,absolute_expires_at,ended_at,last_used_at FROM admin_trusted_device WHERE gate_hash=? AND ";
+            var rows = jdbc.query(columns + "token_hash=? FOR UPDATE", mapper, gate, hash);
+            boolean graced = false;
+            if (rows.isEmpty()) {
+                var replaced = jdbc.query(columns + "previous_token_hash=? AND ended_at IS NULL FOR UPDATE", mapper, gate, hash);
+                if (replaced.isEmpty()) return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+                Row old = replaced.getFirst();
+                // A second tab opened at the same moment, or an answer lost on the way: the token just replaced is
+                // accepted for a few seconds. Later, it means a copy exists: the device ends at once.
+                if (!AdminCrypto.equal(hash, old.previousHash) || old.lastUsed.isBefore(now.minus(DEVICE_GRACE))) {
+                    endDevice(old.id, now, "TOKEN_REUSED");
+                    auditEvent(now, "ADMIN_DEVICE_REUSED", old.account, "ADMIN_SESSION", "admin_trusted_device", old.id, "TOKEN_REUSED", null);
+                    return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+                }
+                rows = replaced;
+                graced = true;
+            }
+            Row row = rows.getFirst();
+            if (row.ended || !graced && !AdminCrypto.equal(hash, row.tokenHash)) return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+            if (!now.isBefore(row.idle) || !now.isBefore(row.absolute)) {
+                endDevice(row.id, now, "EXPIRED");
+                return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+            }
+            List<AdminFunction> functions = activeFunctions(row.account);
+            TotpRow factor = totp(row.account);
+            if (functions.isEmpty() || factor == null || !"active".equals(factor.state)) {
+                endDevice(row.id, now, "NO_GRANT");
+                return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+            }
+            if (!"ACTIVE".equals(accountStatus(row.account))) {
+                // A suspended or closed account: its devices end, so reopening the account does not revive them.
+                endDevice(row.id, now, "NO_ACCOUNT");
+                return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+            }
+            var clientGrant = sessions.openForTrustedDevice(UUID.fromString(row.account), client, now);
+            char[] adminToken = crypto.newToken();
+            String adminId = UUID.randomUUID().toString();
+            Instant adminAbsolute = earliest(now.plus(policy.absoluteLifetime()), clientGrant.absoluteExpiresAt());
+            Instant adminIdle = earliest(now.plus(policy.idleLifetime()), adminAbsolute);
+            jdbc.update("INSERT INTO admin_session (gate_hash,id,account_id,base_session_id,token_hash,created_at,last_seen_at,idle_expires_at,absolute_expires_at,trusted_device_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    gate, adminId, row.account, clientGrant.sessionId().toString(), crypto.tokenHash(adminToken),
+                    sql(now), sql(now), sql(adminIdle), sql(adminAbsolute), row.id);
+            char[] next = crypto.newToken();
+            // After a graced token, the one handed out just before stays the accepted previous one: whichever answer
+            // the browser keeps last still works.
+            jdbc.update("UPDATE admin_trusted_device SET token_hash=?,previous_token_hash=?,last_used_at=?,idle_expires_at=? WHERE gate_hash=? AND id=?",
+                    crypto.deviceHash(next), graced ? row.tokenHash : hash, sql(now),
+                    sql(earliest(now.plus(DEVICE_IDLE), row.absolute)), gate, row.id);
+            auditEvent(now, "ADMIN_DEVICE_RESUMED", row.account, "ADMIN_SESSION", "admin_trusted_device", row.id, "TRUSTED_DEVICE", null);
+            var admin = new AdminGrant(adminToken, new AdminContext(UUID.fromString(row.account), UUID.fromString(adminId), functions,
+                    adminIdle, adminAbsolute, now));
+            return new Outcome<>(new Resumption(clientGrant, admin, next), null);
+        }));
+    }
+
+    /** « Se déconnecter » on a trusted device: that device is no longer trusted. Unknown or ended tokens change nothing. */
+    public void forgetDevice(char[] deviceToken) {
+        if (deviceToken == null || deviceToken.length != 43) return;
+        String hash = crypto.deviceHash(deviceToken);
+        maintenance.execute(status -> {
+            lockGate();
+            Instant now = now();
+            var ids = jdbc.query("SELECT id,account_id FROM admin_trusted_device WHERE gate_hash=? AND token_hash=? AND ended_at IS NULL FOR UPDATE",
+                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, hash);
+            for (String[] row : ids) {
+                endDevice(row[0], now, "SIGNED_OUT");
+                auditEvent(now, "ADMIN_DEVICE_FORGOTTEN", row[1], "ADMIN_SESSION", "admin_trusted_device", row[0], "SIGNED_OUT", null);
+            }
+            return ids.size();
+        });
+    }
+
+    /** The agent's own trusted devices; [currentToken] (the cookie, when the browser sent it) marks this one. */
+    public List<TrustedDeviceView> devices(char[] token, String client, char[] adminToken, char[] currentToken) {
+        String current = currentToken == null || currentToken.length != 43 ? null : crypto.deviceHash(currentToken);
+        return unwrap(withAdmin(token, client, adminToken, null, (session, context) -> new Outcome<>(
+                jdbc.query("SELECT id,label,created_at,last_used_at,idle_expires_at,absolute_expires_at,token_hash FROM admin_trusted_device WHERE gate_hash=? AND account_id=? AND ended_at IS NULL AND idle_expires_at>? AND absolute_expires_at>? ORDER BY last_used_at DESC",
+                        (rs, n) -> new TrustedDeviceView(UUID.fromString(rs.getString(1)), rs.getString(2),
+                                instant(rs.getObject(3, LocalDateTime.class)), instant(rs.getObject(4, LocalDateTime.class)),
+                                earliest(instant(rs.getObject(5, LocalDateTime.class)), instant(rs.getObject(6, LocalDateTime.class))),
+                                current != null && AdminCrypto.equal(current, rs.getString(7))),
+                        gate, context.accountId().toString(), sql(session.serverTime()), sql(session.serverTime())), null),
+                code -> new Outcome<List<TrustedDeviceView>>(null, code)));
+    }
+
+    /** Ends one of the agent's own trusted devices; another agent's device is « not found » (no hint it exists). */
+    public void untrustDevice(char[] token, String client, char[] adminToken, UUID deviceId) {
+        if (deviceId == null) throw invalid();
+        unwrap(withAdmin(token, client, adminToken, null, (session, context) -> {
+            Instant now = session.serverTime();
+            String actor = context.accountId().toString();
+            var own = jdbc.query("SELECT id FROM admin_trusted_device WHERE gate_hash=? AND id=? AND account_id=? AND ended_at IS NULL FOR UPDATE",
+                    (rs, n) -> rs.getString(1), gate, deviceId.toString(), actor);
+            if (own.isEmpty()) return new Outcome<Boolean>(null, AdminException.Code.NOT_FOUND);
+            endDevice(own.getFirst(), now, "REMOVED");
+            auditEvent(now, "ADMIN_DEVICE_REMOVED", actor, "ADMIN_SESSION", "admin_trusted_device", deviceId.toString(), "AGENT_CHOICE", null);
+            return new Outcome<>(Boolean.TRUE, null);
+        }, code -> new Outcome<Boolean>(null, code)));
+    }
+
+    /** Ends the device and, at once, the sessions it reopened (administrative and sign-in), wherever they are open. */
+    private void endDevice(String id, Instant now, String reason) {
+        jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason=? WHERE gate_hash=? AND id=? AND ended_at IS NULL",
+                sql(now), reason, gate, id);
+        jdbc.update("UPDATE identity_session s JOIN admin_session a ON a.gate_hash=s.gate_hash AND a.base_session_id=s.id SET s.ended_at=?,s.end_reason='REVOKED' WHERE a.gate_hash=? AND a.trusted_device_id=? AND s.ended_at IS NULL",
+                sql(now), gate, id);
+        jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='DEVICE_ENDED' WHERE gate_hash=? AND trusted_device_id=? AND ended_at IS NULL",
+                sql(now), gate, id);
+    }
+
+    private String accountStatus(String accountId) {
+        var status = jdbc.query("SELECT status FROM identity_account WHERE gate_hash=? AND id=?", (rs, n) -> rs.getString(1), gate, accountId);
+        return status.isEmpty() ? null : status.getFirst();
+    }
+
+    /** A short name the agent recognises (« Chrome · Windows »), built by the server from the browser's own words. */
+    static String deviceLabel(String userAgent) {
+        String ua = userAgent == null ? "" : userAgent;
+        String browser = ua.contains("Edg/") ? "Edge" : ua.contains("OPR/") || ua.contains("Opera") ? "Opera"
+                : ua.contains("Firefox/") ? "Firefox" : ua.contains("SamsungBrowser/") ? "Samsung Internet"
+                : ua.contains("Chrome/") || ua.contains("CriOS/") ? "Chrome" : ua.contains("Safari/") ? "Safari" : "Navigateur";
+        String system = ua.contains("iPhone") ? "iPhone" : ua.contains("iPad") ? "iPad" : ua.contains("Android") ? "Android"
+                : ua.contains("Windows") ? "Windows" : ua.contains("Mac OS X") || ua.contains("Macintosh") ? "Mac"
+                : ua.contains("CrOS") ? "Chromebook" : ua.contains("Linux") ? "Linux" : "appareil";
+        return browser + " · " + system;
     }
 
     // ---- Authenticated client session, then second factor ----

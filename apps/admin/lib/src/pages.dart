@@ -25,6 +25,12 @@ class AdminHome extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Administration Ouimoon'),
         actions: [
+          if (session.step == AgentStep.ready && session.api.remembersDevices)
+            IconButton(
+              tooltip: 'Mes appareils de confiance',
+              onPressed: () => showDialog<void>(context: context, builder: (_) => DevicesDialog(session: session)),
+              icon: const Icon(Icons.devices_outlined),
+            ),
           if (session.client != null)
             TextButton.icon(onPressed: session.logout, icon: const Icon(Icons.logout), label: const Text('Se déconnecter')),
         ],
@@ -98,6 +104,13 @@ class _LoginPanelState extends State<LoginPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (s.step == AgentStep.starting) {
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        CircularProgressIndicator(),
+        SizedBox(height: 16),
+        Text('Ouverture de l’administration…'),
+      ]));
+    }
     if (s.step == AgentStep.signIn || s.step == AgentStep.reset) return _credentials(context);
     final (title, help, label, action) = switch (s.step) {
       AgentStep.secondFactor => ('Second facteur', 'Saisis le code à 6 chiffres affiché par ton application d’authentification '
@@ -113,7 +126,7 @@ class _LoginPanelState extends State<LoginPanel> {
       switch (s.step) {
         case AgentStep.secondFactor: await s.openWithAuthenticator(value);
         case AgentStep.enrollment: await s.confirmEnrollment(value);
-        case AgentStep.signIn || AgentStep.reset || AgentStep.ready: break;
+        case AgentStep.starting || AgentStep.signIn || AgentStep.reset || AgentStep.ready: break;
       }
       _input.clear();
     }
@@ -143,6 +156,16 @@ class _LoginPanelState extends State<LoginPanel> {
         obscureText: true,
         onSubmitted: (_) => submit(),
       ),
+      if (s.step == AgentStep.secondFactor && s.api.remembersDevices)
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: s.rememberDevice,
+          onChanged: s.busy ? null : (value) => s.setRememberDevice(value ?? false),
+          title: const Text('Rester connecté sur cet appareil'),
+          subtitle: const Text('Ni mot de passe ni code pendant 30 jours d’utilisation (90 jours au plus). '
+              'À ne pas cocher sur un ordinateur partagé.'),
+        ),
       const SizedBox(height: 12),
       FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
       if (s.step == AgentStep.secondFactor) ...[
@@ -165,7 +188,9 @@ class _LoginPanelState extends State<LoginPanel> {
         SelectableText(s.client!.accountId, style: const TextStyle(fontFamily: 'monospace')),
       ],
       const SizedBox(height: 24),
-      const Text('Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'),
+      Text(s.api.remembersDevices
+          ? 'Sans « Rester connecté », rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'
+          : 'Rien n’est conservé dans ce navigateur : recharger la page impose de se reconnecter.'),
     ]);
   }
 
@@ -583,4 +608,89 @@ class _ReviewPageState extends State<ReviewPage> {
     'usageRight' => 'Droit d’utilisation',
     _ => key,
   };
+}
+
+/// « Mes appareils de confiance »: the browsers that reopen the administration without password or code. Ending one
+/// takes effect at its next use; this browser ends with « Se déconnecter ».
+class DevicesDialog extends StatefulWidget {
+  const DevicesDialog({super.key, required this.session});
+  final AgentSession session;
+  @override
+  State<DevicesDialog> createState() => _DevicesDialogState();
+}
+
+class _DevicesDialogState extends State<DevicesDialog> {
+  List<TrustedDevice>? _devices;
+  String? _error;
+  bool _busy = false;
+  AgentSession get s => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final client = s.client, admin = s.admin;
+    if (client == null || admin == null) return;
+    try {
+      final devices = await s.api.devices(client, s.clientRef, admin);
+      if (mounted) setState(() { _devices = devices; _error = null; });
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _error = messageFor(problem));
+    }
+  }
+
+  Future<void> _end(TrustedDevice device) async {
+    final client = s.client, admin = s.admin;
+    if (client == null || admin == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await s.api.untrustDevice(client, s.clientRef, admin, device.deviceId);
+      await _load();
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _error = messageFor(problem));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _date(DateTime value) {
+    final local = value.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.day)}/${two(local.month)}/${local.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = _devices;
+    return AlertDialog(
+      title: const Text('Mes appareils de confiance'),
+      content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Ces navigateurs rouvrent l’administration sans mot de passe ni code.'),
+        const SizedBox(height: 12),
+        if (devices == null && _error == null) const Center(child: CircularProgressIndicator()),
+        if (devices != null && devices.isEmpty) const Text('Aucun appareil de confiance.'),
+        if (devices != null)
+          for (final device in devices)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.laptop_outlined),
+              title: Text(device.current ? '${device.label} (cet appareil)' : device.label),
+              subtitle: Text('Dernière utilisation le ${_date(device.lastUsedAt)} · jusqu’au ${_date(device.expiresAt)} au plus tard'),
+              trailing: device.current
+                  ? null
+                  : TextButton(onPressed: _busy ? null : () => _end(device), child: const Text('Retirer')),
+            ),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!)),
+        if (s.trustFailed)
+          const Padding(padding: EdgeInsets.only(top: 8),
+              child: Text('Cet appareil n’a pas pu être enregistré : la prochaine visite demandera le mot de passe et le code.')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fermer'))],
+    );
+  }
 }

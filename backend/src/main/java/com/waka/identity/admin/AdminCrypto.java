@@ -42,14 +42,18 @@ public final class AdminCrypto {
     }
     byte[] newSecret() { byte[] secret = new byte[20]; random.nextBytes(secret); return secret; }
 
-    String tokenHash(char[] token) {
+    String tokenHash(char[] token) { return hash(token, "waka-admin-token-v1"); }
+    /** A trusted device's token: its own context, so a device token never matches an administrative session's. */
+    String deviceHash(char[] token) { return hash(token, "waka-admin-device-v1"); }
+
+    private String hash(char[] token, String context) {
         var bytes = StandardCharsets.US_ASCII.encode(CharBuffer.wrap(token));
         byte[] plain = new byte[bytes.remaining()];
         bytes.get(plain);
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(macKey, "HmacSHA256"));
-            mac.update("waka-admin-token-v1".getBytes(StandardCharsets.US_ASCII));
+            mac.update(context.getBytes(StandardCharsets.US_ASCII));
             return HexFormat.of().formatHex(mac.doFinal(plain));
         } catch (GeneralSecurityException hidden) { throw unavailable(); }
         finally { Arrays.fill(plain, (byte) 0); }

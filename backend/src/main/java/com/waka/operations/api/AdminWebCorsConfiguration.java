@@ -10,7 +10,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 /**
  * Lets the separate administration web app call the API from its own origin. Closed by default:
  * only origins listed explicitly in {@code WAKA_ADMIN_WEB_ORIGINS} are allowed, plain http only for a
- * local development host, never a wildcard, never cookies (proofs travel in headers).
+ * local development host, never a wildcard. No cookies (proofs travel in headers), except the trusted-device cookie of
+ * the administration (founder, 4 December 2026), on its own routes only.
  */
 @Configuration
 public class AdminWebCorsConfiguration implements WebMvcConfigurer {
@@ -22,7 +23,7 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
         this.origins = parse(configured);
     }
 
-    static List<String> parse(String configured) {
+    public static List<String> parse(String configured) {
         if (configured == null || configured.isBlank()) return List.of();
         List<String> parsed = Arrays.stream(configured.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
         for (String origin : parsed) {
@@ -36,6 +37,16 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         if (origins.isEmpty()) return;
+        // Registered first, so these routes match before the general one: the browser may send its HttpOnly cookie.
+        for (String path : List.of("/api/v1/admin/trusted-devices", "/api/v1/admin/trusted-devices/**")) {
+            registry.addMapping(path)
+                    .allowedOrigins(origins.toArray(String[]::new))
+                    .allowedMethods("GET", "POST")
+                    .allowedHeaders(HEADERS.toArray(String[]::new))
+                    .exposedHeaders("X-Request-Id")
+                    .allowCredentials(true)
+                    .maxAge(600);
+        }
         registry.addMapping("/api/v1/**")
                 .allowedOrigins(origins.toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PATCH")

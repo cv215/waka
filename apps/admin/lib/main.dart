@@ -16,7 +16,8 @@ void main() {
   } on ArgumentError {
     api = null;
   }
-  runApp(WakaAdminApp(session: api == null ? null : AgentSession(api)));
+  // A trusted browser reopens the administration by itself (founder, 4 December 2026).
+  runApp(WakaAdminApp(session: api == null ? null : (AgentSession(api)..resume())));
 }
 
 class WakaAdminApp extends StatelessWidget {

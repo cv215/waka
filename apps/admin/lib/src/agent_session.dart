@@ -3,11 +3,13 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'admin_api.dart';
+import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web.dart' as memory;
 import 'models.dart';
 
 /// [signIn]: e-mail address and password, or Google. [reset]: « Mot de passe oublié », the address then the code with a
 /// new password. Then the authenticator steps, unchanged.
-enum AgentStep { signIn, reset, secondFactor, enrollment, ready }
+/// [starting]: a trusted browser is being recognised, before anything is asked.
+enum AgentStep { starting, signIn, reset, secondFactor, enrollment, ready }
 
 String randomKey() {
   final random = Random.secure();
@@ -56,11 +58,18 @@ String messageFor(Object error) {
 }
 
 /// Agent login: client session by e-mail address and password (or Google), then an active grant and a single-use
-/// authenticator code. Tokens live in memory only; reloading the page means logging in again. No account is created
+/// authenticator code. Tokens live in memory only; reloading the page means logging in again, unless the agent asked
+/// this browser to be trusted (an HttpOnly cookie the page cannot read, 30 days unused or 90 days at most). No account is created
 /// here: an administration account is opened in the Ouimoon app, then enrolled.
 class AgentSession extends ChangeNotifier {
-  AgentSession(this.api);
+  /// [readTrustedAccount] and [writeTrustedAccount]: where this page remembers which account trusted the browser
+  /// (tests give their own).
+  AgentSession(this.api, {String? Function()? readTrustedAccount, void Function(String?)? writeTrustedAccount})
+      : _readAccount = readTrustedAccount ?? memory.readTrustedAccount,
+        _writeAccount = writeTrustedAccount ?? memory.writeTrustedAccount;
   final AdminApi api;
+  final String? Function() _readAccount;
+  final void Function(String?) _writeAccount;
   final String clientRef = randomKey().replaceAll('-', '');
   AgentStep step = AgentStep.signIn;
   bool busy = false;
@@ -69,6 +78,13 @@ class AgentSession extends ChangeNotifier {
   ClientSession? _client;
   AdminSession? _admin;
   Enrollment? enrollment;
+  /// « Rester connecté sur cet appareil », ticked on the code step: asked, never assumed (a shared computer).
+  bool rememberDevice = false;
+  /// This browser is trusted (just now, or recognised when the page opened).
+  bool get trusted => _trusted;
+  bool _trusted = false, _resuming = false;
+  /// A trusted device could not be set up: the session works, but the next visit will ask everything again.
+  bool trustFailed = false;
   /// The address a reset code was sent to, while that code waits.
   String? get resetEmail => _resetId == null ? null : _resetEmail;
   ClientSession? get client => _client;
@@ -190,11 +206,61 @@ class AgentSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setRememberDevice(bool value) {
+    if (busy || !api.remembersDevices) return;
+    rememberDevice = value;
+    notifyListeners();
+  }
+
+  /// When the page opens (and when a session ends by itself): a trusted browser reopens the administration without
+  /// password or code. Anything else shows the usual sign-in, with no message.
+  Future<void> resume() async {
+    if (!api.remembersDevices || _resuming) return;
+    _resuming = true;
+    busy = true;
+    step = AgentStep.starting;
+    notifyListeners();
+    try {
+      final (client, admin) = await api.resumeDevice(clientRef);
+      if (_readAccount() != client.accountId) {
+        // A device this page never trusted for this account (a cookie planted from another Ouimoon subdomain, or
+        // storage cleared): refused, ended, and its sessions closed.
+        await _refuse(client, admin);
+        throw const ApiProblem(401, 'INVALID_ADMIN_SESSION');
+      }
+      _client = client;
+      _admin = admin;
+      _trusted = true;
+      error = null;
+      step = AgentStep.ready;
+    } on Object {
+      // 401: no trusted device (the server has erased the cookie). Network failure: the cookie stays for next time.
+      _client = null;
+      _admin = null;
+      _trusted = false;
+      step = AgentStep.signIn;
+    } finally {
+      _resuming = false;
+      busy = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> openWithAuthenticator(String code) => _run(() async {
     _requireCode(code);
     try {
       _admin = await api.openAdmin(_client!, clientRef, code);
       step = AgentStep.ready;
+      if (rememberDevice && api.remembersDevices) {
+        try {
+          await api.trustDevice(_client!, clientRef, _admin!);
+          _writeAccount(_client!.accountId);
+          _trusted = true;
+          trustFailed = false;
+        } on Object {
+          trustFailed = true;
+        }
+      }
     } on ApiProblem catch (problem) {
       if (problem.code != 'ENROLLMENT_REQUIRED') rethrow;
       enrollment = await api.enroll(_client!, clientRef);
@@ -215,6 +281,15 @@ class AgentSession extends ChangeNotifier {
     final client = _client, admin = _admin;
     _forget();
     notifyListeners();
+    // « Se déconnecter » also means « ne plus me reconnaître ici »: the cookie is erased even when this page did not use it.
+    if (api.remembersDevices) {
+      _writeAccount(null);
+      try {
+        await api.forgetDevice();
+      } on ApiProblem {
+        // Unreachable server: the device still ends after 30 days unused; « Mes appareils » ends it from elsewhere.
+      }
+    }
     if (client != null && admin != null) {
       try {
         await api.closeAdmin(client, clientRef, admin);
@@ -231,9 +306,32 @@ class AgentSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _refuse(ClientSession client, AdminSession admin) async {
+    for (final close in <Future<void> Function()>[
+      () => api.closeAdmin(client, clientRef, admin),
+      () => api.closeClient(client, clientRef, randomKey()),
+      api.forgetDevice,
+    ]) {
+      try {
+        await close();
+      } on ApiProblem {
+        // The server ends them by itself anyway; nothing is kept here.
+      }
+    }
+  }
+
   /// A refused administrative proof sends the agent back to the right step without keeping it.
   void handleSessionLoss(Object problem) {
+    if (_resuming) return;
     if (problem is ApiProblem && (problem.code == 'INVALID_ADMIN_SESSION' || problem.code == 'AUTHENTICATION_REQUIRED')) {
+      // A trusted browser: the 15-minute pause or the hour reached, the administration reopens by itself.
+      if (_trusted) {
+        _trusted = false;
+        _client = null;
+        _admin = null;
+        resume();
+        return;
+      }
       if (problem.code == 'AUTHENTICATION_REQUIRED') {
         _forget();
       } else {
@@ -259,6 +357,9 @@ class AgentSession extends ChangeNotifier {
     _client = null;
     _admin = null;
     enrollment = null;
+    rememberDevice = false;
+    trustFailed = false;
+    _trusted = false;
     step = AgentStep.signIn;
   }
 

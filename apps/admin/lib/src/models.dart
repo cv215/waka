@@ -183,6 +183,26 @@ class TeamView {
   }
 }
 
+/// A browser the agent trusted (« Mes appareils »). The label is written by the server from the browser's name.
+class TrustedDevice {
+  const TrustedDevice(this.deviceId, this.label, this.createdAt, this.lastUsedAt, this.expiresAt, this.current);
+  final String deviceId, label;
+  final DateTime createdAt, lastUsedAt, expiresAt;
+  /// This very browser.
+  final bool current;
+  factory TrustedDevice.parse(Object? value) {
+    final m = exact(value, {'deviceId', 'label', 'createdAt', 'lastUsedAt', 'expiresAt', 'current'});
+    final label = m['label'];
+    if (label is! String || label.isEmpty || label.length > 40 || m['current'] is! bool) throw const ResponseShapeError();
+    return TrustedDevice(uuid(m['deviceId']), label, instant(m['createdAt']), instant(m['lastUsedAt']), instant(m['expiresAt']),
+        m['current'] as bool);
+  }
+  static List<TrustedDevice> parseList(Object? value) {
+    if (value is! List || value.length > 8) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(TrustedDevice.parse));
+  }
+}
+
 class AdminSession {
   const AdminSession(this.token, this.functions);
   final String token;
