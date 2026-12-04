@@ -19,11 +19,17 @@ Application Flutter web distincte, réservée aux agents habilités. Fonctions r
 
 ## Sécurité
 
-- **Rien n'est conservé dans le navigateur** : ni jeton, ni code, ni image. Recharger la page impose de se reconnecter.
+- **Rien n'est conservé dans le navigateur** : ni jeton, ni code, ni image. Recharger la page impose de se reconnecter, sauf si l'agent a coché « Rester connecté sur cet appareil ».
 - Les preuves (session client, session d'administration) passent dans des en-têtes, jamais dans l'adresse ni dans des cookies.
+- **Appareil de confiance** (fondateur, 4 décembre 2026), seulement après une connexion complète (mot de passe ou Google, puis code à 6 chiffres) :
+  - un cookie `HttpOnly`, `Secure`, `SameSite=Strict`, limité aux routes `/api/v1/admin/trusted-devices`, que la page ne peut ni lire ni envoyer ailleurs ;
+  - son jeton change à chaque usage ; un ancien jeton présenté plus de 30 secondes après termine l'appareil ;
+  - 30 jours sans usage ou 90 jours au plus, 8 appareils par agent ;
+  - la page retient seulement quel compte a fait confiance (pas un secret) et refuse un appareil d'un autre compte ;
+  - l'appareil et ses sessions se terminent à « Se déconnecter », au retrait dans « Mes appareils de confiance », au changement de mot de passe, à la perte du second facteur, à la suspension du compte ou au retrait de tous les accès.
 - L'adresse du serveur est fixée à la construction : `http` seulement pour `localhost`, `https` sinon.
 - Toutes les autorisations sont décidées par le serveur ; l'écran ne fait qu'aider l'agent.
-- Côté serveur, l'origine de cette application doit être autorisée explicitement par `WAKA_ADMIN_WEB_ORIGINS`. Aucune origine n'est autorisée par défaut ; le joker `*` et les cookies sont refusés.
+- Côté serveur, l'origine de cette application doit être autorisée explicitement par `WAKA_ADMIN_WEB_ORIGINS`. Aucune origine n'est autorisée par défaut ; le joker `*` est refusé, et les cookies ne sont acceptés que sur les routes des appareils de confiance, pour ces origines seulement.
 
 ## Lancer en local (développement)
 
