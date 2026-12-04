@@ -74,6 +74,8 @@ try {
     # Seulement pour la version web de l'application (ni Android, ni l'administration).
     $mapDefine = ''
     $mapId = [Environment]::GetEnvironmentVariable('OUIMOON_GOOGLE_MAP_ID')
+    # Enregistree pour l'utilisateur Windows : lue aussi la, meme dans une fenetre ouverte avant son enregistrement.
+    if (-not $mapId) { $mapId = [Environment]::GetEnvironmentVariable('OUIMOON_GOOGLE_MAP_ID', 'User') }
     if ($mapId) {
         $mapId = $mapId.Trim()
         if ($mapId -cmatch '\A[A-Za-z0-9_-]{8,64}\z') { $mapDefine = " --dart-define=OUIMOON_GOOGLE_MAP_ID=$mapId" }
