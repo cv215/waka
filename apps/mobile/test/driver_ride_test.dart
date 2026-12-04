@@ -54,7 +54,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     ];
     return DriverPresenceView.parse({'online': online, 'positionAt': online ? iso(departure) : null,
       'destination': destination?.toJson(), 'route': destination == null ? null : '_p~iF~ps|U_ulLnnqC',
-      'plan': online && stops.isNotEmpty ? '_p~iF~ps|U_ulLnnqC_mqNvxq`@' : null, 'stops': online ? stops : []});
+      'plan': online && stops.isNotEmpty ? r's|pVg`ieAgh@zTcrAj\ksAvQ' : null, 'stops': online ? stops : []});
   }
 
   /// A server restarting: the next proposal reads fail as unavailable.
@@ -117,11 +117,13 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
 }
 
 Widget _fakeMap(BuildContext context, RidePoint? a, RidePoint? b, void Function(RidePoint) onTap,
-        {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading}) =>
+        {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
+        String? carColour, List<RidePoint>? prospects}) =>
     GestureDetector(
   key: const Key('carte'), onTap: () => onTap(const RidePoint(3.87, 11.51)),
   child: ColoredBox(color: Colors.green, child: Text('tracés ${(paths ?? const []).map((p) => p.name).join('+')}'
-      '${(clients ?? const []).isEmpty ? '' : ' clients:${clients!.length}'}${follow ? ' suivi' : ''}')));
+      '${(clients ?? const []).isEmpty ? '' : ' clients:${clients!.length}'}'
+      '${(prospects ?? const []).isEmpty ? '' : ' possibles:${prospects!.length}'}${follow ? ' suivi' : ''}')));
 
 final opened = <Uri>[];
 
@@ -246,7 +248,7 @@ void main() {
     expect(() => ProposalPathsView.parse({'normal': null, 'client': 'a b', 'combined': null}), throwsA(isA<PhotoProblem>()));
   });
 
-  testWidgets('client en bleu, jaune une fois accepté ; Démarrer suit la voiture ; tout le trajet dans Google Maps', (tester) async {
+  testWidgets('client possible en orange, bleu jusqu’à lui une fois accepté ; Démarrer suit la voiture ; tout le trajet dans Google Maps', (tester) async {
     final server = await _open(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
     await tester.pump(const Duration(milliseconds: 450));
@@ -258,7 +260,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('tracés normal+client clients:1'), findsOneWidget, reason: 'green, and the waiting client in blue with his pin');
+    expect(find.text('tracés normal+client possibles:1'), findsOneWidget,
+        reason: 'his route in black, and the waiting client in orange with his figure');
     expect(find.text('Client qui attend ta réponse'), findsOneWidget);
     expect(server.driverCalls.where((c) => c.startsWith('paths:')), isEmpty, reason: 'the blue trip comes with the proposal');
 
@@ -266,8 +269,8 @@ void main() {
     await tester.drag(find.text('Client à 4 min de route'), const Offset(600, 0));
     await settle(tester);
     expect(server.driverCalls, contains('answer:true'));
-    expect(find.text('tracés normal+combine clients:1 suivi'), findsOneWidget,
-        reason: 'accepted: his trip is in the yellow tour, and the map switches to navigation by itself');
+    expect(find.text('tracés approche+combine clients:1 suivi'), findsOneWidget,
+        reason: 'accepted: blue up to his client (his figure in blue), black for the rest; navigation starts by itself');
     expect(find.text('Ton trajet avec tes clients'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
 
@@ -286,10 +289,10 @@ void main() {
     server.states[server.accepted.single] = 'cancelled_by_client';
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('tracés normal suivi'), findsOneWidget, reason: 'the cancelled client leaves the yellow tour at once');
+    expect(find.text('tracés normal suivi'), findsOneWidget, reason: 'the cancelled client leaves the tour at once: black again');
   });
 
-  testWidgets('glisser à gauche refuse ; un client hors du chemin, en rouge léger, se prend en glissant à droite', (tester) async {
+  testWidgets('glisser à gauche refuse ; un client hors du chemin, en orange léger, se prend en glissant à droite', (tester) async {
     final server = await _open(tester);
     server.nearby.addAll([
       {'searchId': '51111111-2222-4333-8444-555555555555', 'seats': 1, 'pickup': {'latitude': 3.861, 'longitude': 11.52},
@@ -307,8 +310,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('tracés nearby+nearby+normal+client clients:1'), findsOneWidget,
-        reason: 'red underneath, then green, then the blue client');
+    expect(find.text('tracés nearby+nearby+normal+client possibles:3'), findsOneWidget,
+        reason: 'light orange underneath, his black route, the waiting client in orange; three possible clients');
     expect(find.text('Client hors de ton chemin'), findsOneWidget, reason: 'the legend');
     expect(find.textContaining('Client hors de ton chemin · 1 place(s)'), findsOneWidget);
 
@@ -340,8 +343,8 @@ void main() {
     await settle(tester);
     expect(server.driverCalls.single, 'presence:true:{latitude: 3.8601, longitude: 11.5202}:vers:{latitude: 3.8935, longitude: 11.509}');
     expect(find.textContaining('En route vers Bastos'), findsOneWidget);
-    expect(find.text('tracés normal'), findsOneWidget, reason: 'his green route as soon as he is online with a direction');
-    expect(find.text('Ton trajet normal'), findsOneWidget);
+    expect(find.text('tracés normal'), findsOneWidget, reason: 'his black route as soon as he is online with a direction');
+    expect(find.text('Ton trajet'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);

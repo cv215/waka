@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -38,6 +39,9 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.invalidResponse => 'L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.',
   _ => 'Demande refusée : vérifie le départ, l’arrivée et le nombre de personnes.',
 };
+
+/// On board or after: the passenger's trip turns from blue to black.
+bool _aboard(String state) => state == 'boarded' || state == 'finished';
 
 String rideStateLabel(String state) => switch (state) {
   'awaiting_payment' => 'Chauffeur trouvé : paie pour confirmer',
@@ -101,27 +105,56 @@ class RidePath {
   final List<RidePoint> points;
   final Color color;
   final int width;
-  /// R15 colours: the driver's own route, the client's trip, the driver's route with this client.
-  static RidePath normal(List<RidePoint> p) => RidePath('normal', p, const Color(0xFF2E7D32), 9);
-  static RidePath combined(List<RidePoint> p) => RidePath('combine', p, const Color(0xFFF9A825), 6);
-  static RidePath client(List<RidePoint> p) => RidePath('client', p, const Color(0xFF1565C0), 3);
-  /// R15: a client near the driver whose trip leaves his way · red, almost transparent, never hiding the road.
-  static RidePath nearby(List<RidePoint> p) => RidePath('nearby', p, const Color(0x40E53935), 4);
-  /// The passenger's own trip: the same blue, wider since it is alone on his map.
-  static RidePath trip(List<RidePoint> p, [Color color = const Color(0xFF1565C0)]) => RidePath('client', p, color, 6);
+  /// The colours of the routes (founder, 4 December 2026): black for the way the car goes, blue for the way to the
+  /// client (the driver's way to his next pickup, the passenger's trip until he gets in), orange for possible clients.
+  /// « Black » is the theme's action colour, so it stays visible on the night map.
+  static const blue = Color(0xFF1F6FEB), orange = Color(0xFFF28C28);
+  /// The driver's own route, without client.
+  static RidePath normal(List<RidePoint> p, Color black) => RidePath('normal', p, black, 7);
+  /// The driver's tour with his clients, after his next pickup (or all of it once his clients are on board).
+  static RidePath combined(List<RidePoint> p, Color black) => RidePath('combine', p, black, 7);
+  /// The driver's way to his next client, in blue.
+  static RidePath approach(List<RidePoint> p) => RidePath('approche', p, blue, 8);
+  /// The trip of a client waiting for the driver's answer: a possible client, in orange.
+  static RidePath client(List<RidePoint> p) => RidePath('client', p, orange, 4);
+  /// A client near the driver whose trip leaves his way: orange, almost transparent, never hiding the road.
+  static RidePath nearby(List<RidePoint> p) => RidePath('nearby', p, const Color(0x59F28C28), 4);
+  /// The passenger's own trip: blue until he gets in, then black to his destination.
+  static RidePath trip(List<RidePoint> p, {required bool aboard, required Color black}) =>
+      RidePath('client', p, aboard ? black : blue, 6);
+
+  /// Splits the driver's tour at the point nearest to his next pickup: blue up to the client, black after.
+  static List<RidePath> tour(List<RidePoint> plan, RidePoint? nextPickup, Color black) {
+    if (nextPickup == null || plan.length < 2) return [combined(plan, black)];
+    var nearest = 0;
+    var best = double.infinity;
+    for (final (i, point) in plan.indexed) {
+      final dLat = point.latitude - nextPickup.latitude, dLon = point.longitude - nextPickup.longitude;
+      final d = dLat * dLat + dLon * dLon;
+      if (d < best) { best = d; nearest = i; }
+    }
+    if (nearest == 0) return [combined(plan, black)];
+    return [
+      approach(plan.sublist(0, nearest + 1)),
+      if (nearest < plan.length - 1) combined(plan.sublist(nearest), black),
+    ];
+  }
 }
 
-/// Builds the map; tests replace it because platform maps need a device. [clients]: clients' pickups (violet pins);
+/// Builds the map; tests replace it because platform maps need a device.
 /// [follow]: navigation view on [driver] · close, tilted, turned to [heading] (degrees from north), the car drawn as an
-/// arrow pointing where it goes, like a navigation app (the driver's « Démarrer » mode).
+/// arrow pointing where it goes, like a navigation app (the driver's « Démarrer » mode). [carColour]: the colour of the
+/// passenger's driver's car as the driver wrote it (« grise »), so the car seen from above on the map looks like it.
+/// [clients]: the driver's own clients' pickups (a blue figure); [prospects]: possible clients' pickups (orange).
 typedef RideMapBuilder = Widget Function(BuildContext context, RidePoint? origin, RidePoint? destination,
     void Function(RidePoint point) onTap, {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow,
-    double? heading});
+    double? heading, String? carColour, List<RidePoint>? prospects});
 
 Widget googleRideMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint point) onTap,
-        {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading}) =>
+        {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
+        String? carColour, List<RidePoint>? prospects}) =>
     _GoogleRideMap(origin: origin, destination: destination, driver: driver, paths: paths ?? const [], clients: clients ?? const [],
-        follow: follow, heading: heading, onTap: onTap);
+        prospects: prospects ?? const [], follow: follow, heading: heading, carColour: carColour, onTap: onTap);
 
 /// Map styling (free, done on the phone; no Map ID): greys, white roads, shop icons hidden, street names kept.
 const _lightMapStyle = '['
@@ -174,12 +207,112 @@ Future<BitmapDescriptor> _carArrow() async {
   return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 44, height: 44);
 }
 
+/// The colour a driver wrote for the car (« Grise », « blanc », « bleu nuit »), as a paint colour; an unknown word
+/// gives a neutral grey. Only the first colour word counts.
+Color carPaint(String? written) {
+  final words = (written ?? '').toLowerCase().replaceAll(RegExp(r'[^a-zàâçéèêëîïôûùüÿ ]'), ' ').split(' ');
+  const colours = <String, Color>{
+    'blanc': Color(0xFFF4F4F2), 'blanche': Color(0xFFF4F4F2), 'noir': Color(0xFF1E1E1E), 'noire': Color(0xFF1E1E1E),
+    'gris': Color(0xFF9AA0A6), 'grise': Color(0xFF9AA0A6), 'argent': Color(0xFFC2C6CA), 'argentée': Color(0xFFC2C6CA),
+    'argenté': Color(0xFFC2C6CA), 'rouge': Color(0xFFC62828), 'bordeaux': Color(0xFF7B1F2B), 'bleu': Color(0xFF1E4FA3),
+    'bleue': Color(0xFF1E4FA3), 'vert': Color(0xFF2E6B3A), 'verte': Color(0xFF2E6B3A), 'jaune': Color(0xFFF2C200),
+    'orange': Color(0xFFEF6C00), 'marron': Color(0xFF6D4C41), 'brun': Color(0xFF6D4C41), 'brune': Color(0xFF6D4C41),
+    'beige': Color(0xFFD8C7A3), 'doré': Color(0xFFC9A44C), 'dorée': Color(0xFFC9A44C), 'violet': Color(0xFF5E3A8C),
+  };
+  for (final word in words) {
+    final colour = colours[word];
+    if (colour != null) return colour;
+  }
+  return const Color(0xFF9AA0A6);
+}
+
+/// The passenger's driver seen from above, as the big ride apps draw it: a car in its own colour with its shadow, the
+/// light on the roof and dark windows, its nose pointing north (the marker turns it to where it goes).
+Future<BitmapDescriptor> _carFromAbove(Color body) async {
+  final recorder = ui.PictureRecorder();
+  paintCarFromAbove(Canvas(recorder), body);
+  final image = await recorder.endRecording().toImage(72, 120);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 30, height: 50);
+}
+
+/// The drawing itself, on a 72 × 120 canvas.
+void paintCarFromAbove(Canvas canvas, Color body) {
+  // The shadow on the road, a little behind and to the right, as under a sun high in the sky.
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(15, 13, 46, 100), const Radius.circular(20)),
+      Paint()..color = const Color(0x55000000)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+  final hull = RRect.fromRectAndCorners(const Rect.fromLTWH(12, 6, 48, 104),
+      topLeft: const Radius.circular(22), topRight: const Radius.circular(22),
+      bottomLeft: const Radius.circular(16), bottomRight: const Radius.circular(16));
+  final hsl = HSLColor.fromColor(body);
+  Color tone(double delta) => hsl.withLightness((hsl.lightness + delta).clamp(0.0, 1.0)).toColor();
+  // Body: lighter in the middle, darker on the sides, so it reads as a curved shell.
+  canvas.drawRRect(hull, Paint()..shader = ui.Gradient.linear(const Offset(12, 0), const Offset(60, 0),
+      [tone(-0.16), tone(0.10), tone(0.10), tone(-0.16)], const [0, 0.42, 0.58, 1]));
+  canvas.drawRRect(hull, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.5..color = tone(-0.30));
+  // Mirrors.
+  final mirror = Paint()..color = tone(-0.22);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(6, 38, 8, 6), const Radius.circular(3)), mirror);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(58, 38, 8, 6), const Radius.circular(3)), mirror);
+  final glass = Paint()..shader = ui.Gradient.linear(const Offset(0, 30), const Offset(0, 90),
+      [const Color(0xFF2B3440), const Color(0xFF0E1116)]);
+  // Windscreen, rear window and side windows around a roof that catches the light.
+  canvas.drawPath(Path()..moveTo(18, 40)..quadraticBezierTo(36, 30, 54, 40)..lineTo(50, 52)..lineTo(22, 52)..close(), glass);
+  canvas.drawPath(Path()..moveTo(22, 86)..lineTo(50, 86)..lineTo(53, 96)..quadraticBezierTo(36, 101, 19, 96)..close(), glass);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(22, 52, 28, 34), const Radius.circular(6)),
+      Paint()..shader = ui.Gradient.linear(const Offset(22, 0), const Offset(50, 0), [tone(0.04), tone(0.18), tone(0.04)], const [0, 0.5, 1]));
+  canvas.drawRect(const Rect.fromLTWH(17, 54, 4, 30), glass);
+  canvas.drawRect(const Rect.fromLTWH(51, 54, 4, 30), glass);
+  // Headlights at the front, red lights at the back.
+  final front = Paint()..color = const Color(0xFFFFF6D8);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(17, 9, 10, 4), const Radius.circular(2)), front);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(45, 9, 10, 4), const Radius.circular(2)), front);
+  final back = Paint()..color = const Color(0xFFB71C1C);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(16, 104, 10, 3), const Radius.circular(1.5)), back);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(46, 104, 10, 3), const Radius.circular(1.5)), back);
+}
+
+/// A person standing, seen from a little above, in relief (a lit sphere for the head, a rounded body, a shadow on the
+/// ground): the driver's client in blue, a possible client in orange. On a 64 × 84 canvas, feet at the bottom centre.
+void paintPersonFigure(Canvas canvas, Color colour) {
+  final hsl = HSLColor.fromColor(colour);
+  Color tone(double delta) => hsl.withLightness((hsl.lightness + delta).clamp(0.0, 1.0)).toColor();
+  canvas.drawOval(const Rect.fromLTWH(14, 70, 36, 12), Paint()..color = const Color(0x40000000)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+  // A white ring around everything, so the figure stands out on any map.
+  final ring = Paint()..color = const Color(0xFFFFFFFF);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(14, 36, 36, 42), const Radius.circular(18)), ring);
+  canvas.drawCircle(const Offset(32, 22), 17, ring);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(18, 40, 28, 34), const Radius.circular(14)),
+      Paint()..shader = ui.Gradient.linear(const Offset(18, 0), const Offset(46, 0), [tone(0.14), tone(-0.14)]));
+  canvas.drawCircle(const Offset(32, 22), 13, Paint()..shader = ui.Gradient.radial(const Offset(27, 17), 16,
+      [tone(0.28), colour, tone(-0.16)], const [0, 0.55, 1]));
+}
+
+Future<BitmapDescriptor> _personFigure(Color colour) async {
+  final recorder = ui.PictureRecorder();
+  paintPersonFigure(Canvas(recorder), colour);
+  final image = await recorder.endRecording().toImage(64, 84);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 28, height: 37);
+}
+
+/// Degrees from north, from [from] to [to] (the car's direction between two positions it sent).
+double bearingBetween(RidePoint from, RidePoint to) {
+  final f1 = from.latitude * math.pi / 180, f2 = to.latitude * math.pi / 180;
+  final dl = (to.longitude - from.longitude) * math.pi / 180;
+  final y = math.sin(dl) * math.cos(f2);
+  final x = math.cos(f1) * math.sin(f2) - math.sin(f1) * math.cos(f2) * math.cos(dl);
+  return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
+}
+
 class _GoogleRideMap extends StatefulWidget {
   const _GoogleRideMap({required this.origin, required this.destination, required this.onTap, this.driver, this.paths = const [],
-      this.clients = const [], this.follow = false, this.heading});
+      this.clients = const [], this.prospects = const [], this.follow = false, this.heading, this.carColour});
   final RidePoint? origin, destination, driver;
+  final String? carColour;
   final List<RidePath> paths;
-  final List<RidePoint> clients;
+  final List<RidePoint> clients, prospects;
   final bool follow;
   final double? heading;
   final void Function(RidePoint point) onTap;
@@ -192,16 +325,25 @@ class _GoogleRideMap extends StatefulWidget {
 /// secret: it is visible in every page that shows the map.
 const _mapId = kIsWeb ? String.fromEnvironment('OUIMOON_GOOGLE_MAP_ID') : '';
 
-/// The tilt of the map seen from above at an angle (founder, 4 December 2026: « une carte en 3D »).
-const _mapTilt = 45.0;
+/// The tilt of the map seen from above at an angle (founder, 4 December 2026: « une carte en 3D », then « accentué [...]
+/// permanent comme sur les maquettes »). Google allows 67.5° only from zoom 16; farther out it lowers the tilt itself
+/// (41° at zoom 13, 45° at 14, 60° at 15, measured on ouimoon.com), so the map is asked for the most and kept close.
+const _mapTilt = 67.5;
+/// Close enough for the buildings in relief, as on the mockups.
+const _homeZoom = 16.0;
 
 class _GoogleRideMapState extends State<_GoogleRideMap> {
   GoogleMapController? _controller;
-  BitmapDescriptor? _arrow;
-  CameraPosition _camera = CameraPosition(target: LatLng(yaoundeCentre.latitude, yaoundeCentre.longitude), zoom: 13,
+  BitmapDescriptor? _arrow, _car, _client, _prospect;
+  Color? _carDrawn;
+  // Where the passenger's driver goes, from the last two positions it sent: the car is turned that way.
+  double _carHeading = 0;
+  CameraPosition _camera = CameraPosition(target: LatLng(yaoundeCentre.latitude, yaoundeCentre.longitude), zoom: _homeZoom,
       tilt: _mapTilt);
   // Framing on bounds lays the map flat: it is tilted again once the camera stops.
   bool _tiltWhenIdle = false;
+  // The tilt asked for after the last stop: when the map cannot tilt more there, it is not asked again (no loop).
+  double? _tiltAsked;
 
   void _frame(LatLngBounds bounds, double padding) {
     if (_controller == null) return;
@@ -210,17 +352,38 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   }
 
   void _idle() {
-    if (!_tiltWhenIdle || widget.follow) return;
-    _tiltWhenIdle = false;
-    // A little farther back, so the far end of the route stays on screen once tilted.
+    if (widget.follow) return;
+    if (_tiltWhenIdle) {
+      _tiltWhenIdle = false;
+      _tiltAsked = null;
+      // A little farther back, so the far end of the route stays on screen once tilted.
+      _tilt(zoom: _camera.zoom - 0.4);
+      return;
+    }
+    // Always tilted (founder: « permanent »): after a zoom that let the map lay flatter, it is tilted again, once.
+    if (_camera.tilt < _mapTilt - 1 && _tiltAsked != _camera.zoom) _tilt(zoom: _camera.zoom);
+  }
+
+  void _tilt({required double zoom}) {
+    _tiltAsked = zoom;
     _controller?.animateCamera(CameraUpdate.newCameraPosition(
-        CameraPosition(target: _camera.target, zoom: _camera.zoom - 0.4, tilt: _mapTilt, bearing: _camera.bearing)));
+        CameraPosition(target: _camera.target, zoom: zoom, tilt: _mapTilt, bearing: _camera.bearing)));
   }
 
   @override
   void initState() {
     super.initState();
     _carArrow().then((icon) { if (mounted) setState(() => _arrow = icon); });
+    _personFigure(RidePath.blue).then((icon) { if (mounted) setState(() => _client = icon); });
+    _personFigure(RidePath.orange).then((icon) { if (mounted) setState(() => _prospect = icon); });
+    _drawCar();
+  }
+
+  void _drawCar() {
+    final colour = carPaint(widget.carColour);
+    if (colour == _carDrawn) return;
+    _carDrawn = colour;
+    _carFromAbove(colour).then((icon) { if (mounted && _carDrawn == colour) setState(() => _car = icon); });
   }
 
   LatLng _at(RidePoint p) => LatLng(p.latitude, p.longitude);
@@ -233,12 +396,19 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   void didUpdateWidget(_GoogleRideMap old) {
     super.didUpdateWidget(old);
     final o = widget.origin, d = widget.destination, car = widget.driver;
+    _drawCar();
+    final last = old.driver;
+    // A move of a few metres or more gives the direction; standing still keeps the last one.
+    if (car != null && last != null && car != last &&
+        ((car.latitude - last.latitude).abs() > 0.00003 || (car.longitude - last.longitude).abs() > 0.00003)) {
+      _carHeading = bearingBetween(last, car);
+    }
     if (widget.follow) {
       _tiltWhenIdle = false;
       // Navigation view: close, tilted, the road ahead at the top, whatever else changes.
       if (car != null && (!old.follow || car != old.driver || widget.heading != old.heading)) {
         _controller?.animateCamera(CameraUpdate.newCameraPosition(
-            CameraPosition(target: _at(car), zoom: 17, tilt: 50, bearing: widget.heading ?? 0)));
+            CameraPosition(target: _at(car), zoom: 17, tilt: _mapTilt, bearing: widget.heading ?? 0)));
       }
     } else if (widget.paths.isNotEmpty && _signature(widget.paths) != _signature(old.paths)) {
       // Frame every drawn route once, when they arrive.
@@ -258,13 +428,13 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
       );
       _frame(bounds, 48);
     } else if (o != null && o != old.origin) {
-      _controller?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(o), zoom: 15, tilt: _mapTilt)));
+      _controller?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(o), zoom: _homeZoom, tilt: _mapTilt)));
     } else if (d != null && d != old.destination) {
-      _controller?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(d), zoom: 15, tilt: _mapTilt)));
+      _controller?.animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(d), zoom: _homeZoom, tilt: _mapTilt)));
     } else if (old.follow && !widget.follow) {
       // Out of navigation: back to the tilted view from above, without the heading.
       _controller?.animateCamera(CameraUpdate.newCameraPosition(
-          CameraPosition(target: _camera.target, zoom: 14.5, tilt: _mapTilt)));
+          CameraPosition(target: _camera.target, zoom: _homeZoom, tilt: _mapTilt)));
     }
   }
 
@@ -284,7 +454,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     onCameraMove: (position) => _camera = position,
     onCameraIdle: _idle,
     buildingsEnabled: true,
-    tiltGesturesEnabled: true,
+    // The tilt stays (founder: « permanent »): two fingers zoom and turn the map, they no longer lay it flat.
+    tiltGesturesEnabled: false,
     // In navigation the panel covers the bottom of the screen: the car is centred in the part left visible.
     padding: widget.follow ? EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height * 0.42)
         // Otherwise the Google logo stays above the floating bar, as Google requires.
@@ -312,11 +483,17 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
         Marker(markerId: const MarkerId('voiture'), position: _at(widget.driver!), icon: _arrow!, flat: true,
             rotation: widget.heading ?? 0, anchor: const Offset(0.5, 0.5), zIndexInt: 10)
       else if (widget.driver != null)
+        // The passenger's driver: the car seen from above, in its colour, lying on the map and turned where it goes.
         Marker(markerId: const MarkerId('chauffeur'), position: _at(widget.driver!), infoWindow: const InfoWindow(title: 'Ton chauffeur'),
-            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure)),
+            icon: _car ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), flat: _car != null,
+            rotation: _car != null ? _carHeading : 0, anchor: _car != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1),
+            zIndexInt: 10),
       for (final (i, client) in widget.clients.indexed)
-        Marker(markerId: MarkerId('client$i'), position: _at(client), infoWindow: const InfoWindow(title: 'Client'),
-            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueViolet)),
+        Marker(markerId: MarkerId('client$i'), position: _at(client), infoWindow: const InfoWindow(title: 'Ton client'),
+            icon: _client ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), zIndexInt: 6),
+      for (final (i, prospect) in widget.prospects.indexed)
+        Marker(markerId: MarkerId('possible$i'), position: _at(prospect), infoWindow: const InfoWindow(title: 'Client possible'),
+            icon: _prospect ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange), zIndexInt: 5),
     },
   );
   }
@@ -623,7 +800,8 @@ class _CityRidePageState extends State<CityRidePage> {
       body: Stack(children: [
         // The trip in the action colour of the theme: black, white at night, green on the Cameroon theme.
         Positioned.fill(child: widget.mapBuilder(context, ride?.pickup ?? _origin, ride?.dropoff ?? _destination, _tapped,
-            driver: ride?.driverPosition, paths: trip == null ? null : [RidePath.trip(trip, scheme.primary)])),
+            driver: ride?.driverPosition, paths: trip == null ? null : [RidePath.trip(trip, aboard: ride != null && _aboard(ride.state), black: scheme.primary)],
+            carColour: ride?.driver?.color)),
         SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(ouimoonEdge - 8, 10, ouimoonEdge, 0),
           child: Row(children: [
@@ -988,25 +1166,41 @@ class _CityRidePageState extends State<CityRidePage> {
         ),
       ],
       if (card != null) ...[
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
+        // As in the big ride apps: the car in its colour with the driver's initial, then the plate first (what the
+        // passenger checks at the kerb), the model and colour, the first name.
         Row(children: [
-          CircleAvatar(radius: 24, backgroundColor: theme.colorScheme.onSurface, foregroundColor: theme.colorScheme.surface,
-              child: Text((card.firstName ?? '').trim().isEmpty ? '?' : card.firstName!.trim().characters.first.toUpperCase(),
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (card.firstName != null) Text(card.firstName!, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            if (card.vehicle != null || card.color != null)
-              Text([card.vehicle, card.color].whereType<String>().join(' · '), style: muted),
+          SizedBox(width: 116, height: 70, child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(left: 0, right: 0, top: 0, bottom: 10, child: DecoratedBox(
+              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+              child: Padding(padding: const EdgeInsets.fromLTRB(30, 10, 6, 4), child: CustomPaint(painter: CarSilhouette(
+                  body: carPaint(card.color), window: const Color(0xFF1B2028)))),
+            )),
+            Positioned(left: -4, bottom: 0, child: Container(
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: theme.colorScheme.surface, width: 3)),
+              child: CircleAvatar(radius: 18, backgroundColor: theme.colorScheme.onSurface, foregroundColor: theme.colorScheme.surface,
+                  child: Text((card.firstName ?? '').trim().isEmpty ? '?' : card.firstName!.trim().characters.first.toUpperCase(),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+            )),
           ])),
-          // The plate as on the car: the first thing a passenger checks at the kerb.
-          if (card.plate != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(border: Border.all(color: theme.colorScheme.onSurface, width: 2),
-                  borderRadius: BorderRadius.circular(6)),
-              child: Text(card.plate!, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6)),
-            ),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (card.plate != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(border: Border.all(color: theme.colorScheme.onSurface, width: 2),
+                    borderRadius: BorderRadius.circular(6)),
+                child: Text(card.plate!, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8, fontFeatures: const [ui.FontFeature.tabularFigures()])),
+              ),
+            if (card.vehicle != null || card.color != null) ...[
+              const SizedBox(height: 6),
+              Text([card.vehicle, card.color].whereType<String>().join(' · '), textAlign: TextAlign.end,
+                  style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+            ],
+            if (card.firstName != null) Text(card.firstName!, textAlign: TextAlign.end, style: muted),
+          ])),
         ]),
       ],
       const SizedBox(height: 8),

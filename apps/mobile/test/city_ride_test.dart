@@ -105,15 +105,21 @@ class RideFixture extends PayFixture implements RideGateway {
   }
 }
 
+/// The car colour the page last gave the map.
+String? _carColour;
+
 Widget _fakeMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint) onTap,
-        {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading}) =>
-    GestureDetector(
+        {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
+        String? carColour, List<RidePoint>? prospects}) {
+  _carColour = carColour;
+  return GestureDetector(
       key: const Key('carte'),
       onTap: () => onTap(const RidePoint(3.86, 11.52)),
       child: ColoredBox(color: Colors.green,
           child: Text('carte ${origin != null ? 'D' : '-'}${destination != null ? 'A' : '-'}${driver != null ? 'C' : ''}'
               '${paths == null ? '' : ' ${paths.map((p) => '${p.name}:${p.points.length}').join(',')}'}')),
     );
+}
 
 Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideFixture)? before,
     RidePoint? gps = const RidePoint(3.8667, 11.5167), Duration? pollEvery}) async {
@@ -154,6 +160,35 @@ void main() {
     expect(() => RideSearchView.parse({'searchId': _search, 'state': 'matched', 'expiresAt': '2026-10-30T10:00:00Z',
       'proposalPending': false, 'ride': null, 'idempotentReplay': false}), throwsA(isA<PhotoProblem>()));
     expect(const RidePoint(3.86666666, 11.5).toJson(), {'latitude': 3.866667, 'longitude': 11.5});
+  });
+
+  test('couleurs des tracés : bleu jusqu’au client, noir ensuite ; le passager vire au noir une fois à bord', () {
+    const black = Color(0xFF000000);
+    const plan = [RidePoint(3.86, 11.52), RidePoint(3.866, 11.516), RidePoint(3.88, 11.512), RidePoint(3.89, 11.509)];
+    final split = RidePath.tour(plan, const RidePoint(3.8661, 11.5161), black);
+    expect([for (final p in split) p.name], ['approche', 'combine']);
+    expect(split.first.color, RidePath.blue);
+    expect(split.first.points, plan.sublist(0, 2), reason: 'blue ends at the pickup');
+    expect(split.last.points, plan.sublist(1), reason: 'black starts there, with no gap');
+    expect(split.last.color, black);
+    expect([for (final p in RidePath.tour(plan, null, black)) p.color], [black], reason: 'clients on board: all black');
+    expect(RidePath.normal(plan, black).color, black);
+    expect(RidePath.client(plan).color, RidePath.orange, reason: 'a client waiting for an answer is a possible client');
+    expect(RidePath.trip(plan, aboard: false, black: black).color, RidePath.blue);
+    expect(RidePath.trip(plan, aboard: true, black: black).color, black);
+  });
+
+  test('la voiture du chauffeur : sa couleur écrite, et la direction où elle roule', () {
+    expect(carPaint('Grise'), carPaint('gris'));
+    expect(carPaint('Blanche'), const Color(0xFFF4F4F2));
+    expect(carPaint('bleu nuit'), carPaint('bleue'));
+    expect(carPaint('Toyota rouge'), const Color(0xFFC62828), reason: 'the first colour word counts');
+    expect(carPaint('turquoise'), const Color(0xFF9AA0A6), reason: 'an unknown word gives a neutral grey');
+    expect(carPaint(null), const Color(0xFF9AA0A6));
+    expect(bearingBetween(const RidePoint(3.86, 11.50), const RidePoint(3.87, 11.50)), closeTo(0, 0.01), reason: 'north');
+    expect(bearingBetween(const RidePoint(3.86, 11.50), const RidePoint(3.86, 11.51)), closeTo(90, 0.1), reason: 'east');
+    expect(bearingBetween(const RidePoint(3.87, 11.50), const RidePoint(3.86, 11.50)), closeTo(180, 0.01), reason: 'south');
+    expect(bearingBetween(const RidePoint(3.86, 11.51), const RidePoint(3.86, 11.50)), closeTo(270, 0.1), reason: 'west');
   });
 
   testWidgets('départ = ma position ; une destination donne Partagé et VIP côte à côte ; commander et payer', (tester) async {
@@ -289,6 +324,9 @@ void main() {
     expect(find.text('Paul'), findsOneWidget);
     expect(find.text('Toyota Yaris · Grise'), findsOneWidget);
     expect(find.text('LT 123 AB'), findsOneWidget);
+    expect(_carColour, 'Grise', reason: 'the car on the map is drawn in the colour the driver gave');
+    expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is CarSilhouette), findsOneWidget,
+        reason: 'the driver card shows the car');
     expect(find.text('048213'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsNothing);
   });

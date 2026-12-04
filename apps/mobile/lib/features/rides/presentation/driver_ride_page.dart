@@ -315,13 +315,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
   List<NearbyClientView> get _visibleNearby =>
       _canReceive && _destination != null ? _nearby.where((n) => !_hiddenNearby.contains(n.searchId)).toList() : const [];
 
-  /// Green: his own route; yellow: his tour with the clients he accepted; blue: each client waiting for his answer
-  /// (it becomes part of the yellow tour once accepted). Widest underneath so all stay readable.
-  List<RidePath> _drawn() => [
-    // Red first, underneath everything: almost transparent, it never hides the road.
+  /// Founder, 4 December 2026: his route in black; once a client is added, blue up to that client and black for the
+  /// rest; possible clients in orange (those waiting for his answer, and those off his way, almost transparent).
+  /// Widest underneath so all stay readable.
+  List<RidePath> _drawn(Color black) => [
+    // Orange first, underneath everything: almost transparent, it never hides the road.
     for (final n in _visibleNearby) RidePath.nearby([n.pickup, n.dropoff]),
-    if (_myRoute != null) RidePath.normal(_myRoute!),
-    if (_plan != null) RidePath.combined(_plan!),
+    if (_plan != null) ...RidePath.tour(_plan!, _stops.where((s) => s.pickup).firstOrNull?.point, black)
+    else if (_myRoute != null) RidePath.normal(_myRoute!, black),
     if (_canReceive)
       for (final p in _proposals)
         if (p.route != null) RidePath.client(p.route!),
@@ -354,7 +355,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Widget _legend(List<RidePath> drawn) => Wrap(spacing: 12, runSpacing: 4, children: [
     for (final path in {for (final p in drawn) p.name: p}.values)
       _swatch(path.color, switch (path.name) {
-        'normal' => 'Ton trajet normal',
+        'normal' => 'Ton trajet',
+        'approche' => 'Jusqu’à ton client',
         'client' => 'Client qui attend ta réponse',
         'nearby' => 'Client hors de ton chemin',
         _ => 'Ton trajet avec tes clients',
@@ -578,11 +580,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final drawn = _drawn();
+    final drawn = _drawn(scheme.primary);
     final tour = _tour;
-    final waiting = [
+    // His clients in blue; the possible ones in orange.
+    final mine = [for (final s in _stops) if (s.pickup) s.point];
+    final possible = [
       if (_canReceive) for (final p in _proposals) p.pickup,
-      for (final s in _stops) if (s.pickup) s.point,
+      for (final n in _visibleNearby) n.pickup,
     ];
     final offer = _canReceive ? _proposals.firstOrNull : null;
     return Scaffold(
@@ -600,7 +604,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 }
                 _places = const [];
               });
-            }, paths: drawn, clients: waiting, driver: _following ? _position : null, follow: _following, heading: _heading)),
+            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading)),
         if (widget.title.isNotEmpty)
           SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: PointerInterceptor(child: Material(
             color: scheme.surface, shape: const CircleBorder(), elevation: 3,
