@@ -1434,15 +1434,21 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(1, to.apply(driverPhone).stream().filter(p -> p.kind().equals("nearby_client")).count(), "a driver at most once every 10 minutes");
         rides.cancelSearch(rider.token, client, third.searchId());
         java.util.function.LongSupplier called = () -> to.apply(driverPhone).stream().filter(p -> p.kind().equals("nearby_client")).count();
+        // The driver and the agent keep using the app (their sessions would end after 30 idle minutes).
+        Runnable using = () -> { alerts.nearbyAlerts(driver.token, client); alerts.myRequests(agent.token, client); };
+        using.run();
         clock.advance(11 * 60);
         rides.cancelSearch(rider.token, client, order.get().searchId());
         assertEquals(2, called.getAsLong(), "ten minutes later he may be called again");
+        using.run();
         clock.advance(11 * 60);
         rides.cancelSearch(rider.token, client, order.get().searchId());
         assertEquals(3, called.getAsLong());
+        using.run();
         clock.advance(11 * 60);
         rides.cancelSearch(rider.token, client, order.get().searchId());
         assertEquals(3, called.getAsLong(), "a client calls the drivers around three times an hour at most");
+        using.run();
         assertTrue(to.apply(riderPhone).stream().noneMatch(p -> p.kind().equals("nearby_client")), "the client himself is never called");
 
         // 4. The driver turns it off: his area is forgotten at once, nothing more reaches him.
