@@ -49,6 +49,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   int _accountVisit = 0;
   DriverAccessView? _access;
   bool _driving = false;
+  /// The Trajet search or its pin fills the screen: no tabs and no Client / Chauffeur switch over it (Uber).
+  bool _immersive = false;
 
   @override
   void initState() {
@@ -98,6 +100,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final login = widget.login;
+    final switcher = canDriveCityRides(_access) && login.gateway is DriverRideGateway;
+    final full = _tab == 0 && !_driving && _immersive;
     return Scaffold(
       // On the map the tabs float over it, in glass; the ride panel stays above them.
       // Not while driving: the navigation panel needs all its height, above a bar of its own.
@@ -106,8 +110,13 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         Stack(children: [
           Positioned.fill(child: _driving
               ? widget.driver ?? DriverRidePage(login: login, title: '')
-              : widget.course ?? CityRidePage(login: login)),
-          if (canDriveCityRides(_access) && login.gateway is DriverRideGateway)
+              : widget.course ?? CityRidePage(login: login,
+                  onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
+                  onOpenVoyages: login.gateway is VoyageGateway ? () => _select(1) : null,
+                  onOpenOffers: login.gateway is OfferGateway ? () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(builder: (_) => OffersPage(login: login))) : null,
+                  topGap: switcher ? 56 : 0)),
+          if (switcher && !full)
             SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(
               padding: const EdgeInsets.only(top: 10),
               // In a browser the map would take the touches meant for the switch drawn over it.
@@ -126,7 +135,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0)),
         AccountTab(visit: _accountVisit, login: login),
       ])),
-      bottomNavigationBar: FloatingTabs(selected: _tab, onSelected: _select),
+      bottomNavigationBar: full ? null : FloatingTabs(selected: _tab, onSelected: _select),
     );
   }
 }

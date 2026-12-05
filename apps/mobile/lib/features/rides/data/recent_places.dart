@@ -7,11 +7,16 @@ import '../../identity/data/ride_models.dart';
 /// A destination chosen before, kept on this device only (five at most) to choose it again in one touch and to name
 /// past rides in the history.
 class RecentPlace {
-  const RecentPlace(this.label, this.point);
+  const RecentPlace(this.label, this.point, {this.detail = ''});
   final String label;
   final RidePoint point;
-  Map<String, Object> toJson() => {'label': label, 'lat': point.latitude, 'lon': point.longitude};
+  /// The second line of the place (district, city), as the search gave it; empty for older entries.
+  final String detail;
+  Map<String, Object> toJson() => {'label': label, 'lat': point.latitude, 'lon': point.longitude, if (detail.isNotEmpty) 'detail': detail};
 }
+
+/// A short second line, at most 120 characters, or empty.
+String _detail(Object? value) => value is String && value.length <= 120 ? value : '';
 
 const _key = 'waka_recent_places';
 
@@ -20,7 +25,8 @@ Future<List<RecentPlace>> loadRecentPlaces() async {
     final list = jsonDecode(await readPreference(_key) ?? '[]') as List;
     return [
       for (final e in list.take(5))
-        RecentPlace((e as Map)['label'] as String, RidePoint((e['lat'] as num).toDouble(), (e['lon'] as num).toDouble())),
+        RecentPlace((e as Map)['label'] as String, RidePoint((e['lat'] as num).toDouble(), (e['lon'] as num).toDouble()),
+            detail: _detail(e['detail'])),
     ];
   } catch (_) {
     return const [];
@@ -63,7 +69,7 @@ RecentPlace? _place(Object? value) {
   if (label is! String || label.isEmpty || label.length > 120 || lat is! num || lon is! num || lat.abs() > 90 || lon.abs() > 180) {
     return null;
   }
-  return RecentPlace(label, RidePoint(lat.toDouble(), lon.toDouble()));
+  return RecentPlace(label, RidePoint(lat.toDouble(), lon.toDouble()), detail: _detail(value['detail']));
 }
 
 Future<SavedPlaces> loadSavedPlaces() async {

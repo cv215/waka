@@ -118,7 +118,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
 
 Widget _fakeMap(BuildContext context, RidePoint? a, RidePoint? b, void Function(RidePoint) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
-        String? carColour, List<RidePoint>? prospects}) =>
+        String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) =>
     GestureDetector(
   key: const Key('carte'), onTap: () => onTap(const RidePoint(3.87, 11.51)),
   child: ColoredBox(color: Colors.green, child: Text('tracés ${(paths ?? const []).map((p) => p.name).join('+')}'

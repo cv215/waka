@@ -107,11 +107,14 @@ class RideFixture extends PayFixture implements RideGateway {
 
 /// The car colour the page last gave the map.
 String? _carColour;
+/// What the map tells the page about its centre while the pin is shown (the client moving the map).
+void Function(RidePoint)? _centre;
 
 Widget _fakeMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
-        String? carColour, List<RidePoint>? prospects}) {
+        String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) {
   _carColour = carColour;
+  _centre = onCentre;
   return GestureDetector(
       key: const Key('carte'),
       onTap: () => onTap(const RidePoint(3.86, 11.52)),
@@ -142,9 +145,22 @@ Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideF
   return (login, gateway);
 }
 
-Future<void> _type(WidgetTester tester, String label, String text) async {
-  await tester.enterText(find.widgetWithText(TextField, label), text);
+Future<void> _type(WidgetTester tester, String key, String text) async {
+  await tester.enterText(find.byKey(ValueKey(key)), text);
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await settle(tester);
+}
+
+String _field(WidgetTester tester, String key) => tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
+
+/// The destination by the pin, as on Uber: « Choisir sur la carte », the map under the pin, « Confirmer ».
+Future<void> _pinDestination(WidgetTester tester, [RidePoint point = const RidePoint(3.86, 11.52)]) async {
+  await tester.tap(find.text('Où vas-tu ?'));
+  await settle(tester);
+  await tester.tap(find.text('Choisir sur la carte'));
+  await settle(tester);
+  _centre!(point);
+  await tester.tap(find.text('Confirmer la destination'));
   await settle(tester);
 }
 
@@ -178,15 +194,27 @@ void main() {
     expect(RidePath.trip(plan, aboard: true, black: black).color, black);
   });
 
-  test('carte 3D : sur la position ou le départ, la caméra descend parmi les bâtiments, inclinée', () {
+  test('carte à plat, comme Uber : sur un lieu la rue de près, sinon la ville, jamais inclinée', () {
     final close = placeCamera(const RidePoint(3.8667, 11.5167));
     expect(close.target.latitude, 3.8667);
     expect(close.target.longitude, 11.5167);
-    expect(close.zoom, 18, reason: 'Google raises the buildings from zoom 17: 18 shows them large');
-    expect(close.tilt, 67.5, reason: 'the most Google allows');
-    expect(close.bearing, 20, reason: 'turned a little, the sides of the buildings show');
-    expect(cityCamera.zoom, greaterThanOrEqualTo(17), reason: 'the city itself already in relief');
-    expect(cityCamera.tilt, 67.5);
+    expect(close.zoom, 17, reason: 'the streets around the place');
+    expect(close.tilt, 0, reason: 'seen from above, as on Uber');
+    expect(close.bearing, 0, reason: 'north up');
+    expect(cityCamera.zoom, 15);
+    expect(cityCamera.tilt, 0);
+  });
+
+  test('carte en noir et blanc, sans vert (demande du fondateur du 5 décembre)', () {
+    for (final style in [lightMapStyle, darkMapStyle]) {
+      final colours = RegExp(r'#([0-9a-fA-F]{6})').allMatches(style).map((m) => int.parse(m.group(1)!, radix: 16)).toList();
+      expect(colours, isNotEmpty);
+      for (final c in colours) {
+        final r = c >> 16 & 0xFF, g = c >> 8 & 0xFF, b = c & 0xFF;
+        expect(g - (r > b ? r : b), lessThanOrEqualTo(8), reason: '#${c.toRadixString(16)} must be a grey, never a green');
+      }
+      expect(style, contains('"saturation":-100'), reason: 'the icons of places in grey too');
+    }
   });
 
   test('la voiture du chauffeur : sa couleur écrite, et la direction où elle roule', () {
@@ -202,22 +230,26 @@ void main() {
     expect(bearingBetween(const RidePoint(3.86, 11.51), const RidePoint(3.86, 11.50)), closeTo(270, 0.1), reason: 'west');
   });
 
-  testWidgets('départ = ma position ; une destination donne Partagé et VIP côte à côte ; commander et payer', (tester) async {
+  testWidgets('accueil sans carte, comme Uber ; la recherche s’ouvre ; une destination donne Partagé et VIP ; commander et payer', (tester) async {
     final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1));
+    expect(find.byKey(const Key('carte')), findsNothing, reason: 'at rest the home has no map');
+    expect(find.text('Position actuelle'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsOneWidget);
-    expect(find.text('Départ : Ma position'), findsNothing, reason: 'at rest only the glass search floats over the map');
+    expect(find.text('Pour vous'), findsOneWidget);
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
-    expect(find.text('Départ : Ma position'), findsOneWidget, reason: 'the pickup is the phone position, no field to fill');
-    expect(find.text('carte D-'), findsOneWidget);
-    await _type(tester, 'Chercher un lieu', 'Bast');
+    expect(find.text('Planifie ta course'), findsOneWidget);
+    expect(_field(tester, 'champ-depart'), 'Ma position', reason: 'the pickup is the phone position');
+    expect(find.text('carte D-'), findsOneWidget, reason: 'the map under the search, which can be lowered');
+    expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+    await _type(tester, 'champ-arrivee', 'Bast');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('370 F'), findsOneWidget);
     expect(find.text('4625 F'), findsOneWidget, reason: 'both prices at once');
     expect(find.text('Commander · 370 F'), findsOneWidget);
     expect(find.textContaining('3,7 km'), findsOneWidget);
-    expect(find.text('carte DA client:3'), findsOneWidget, reason: 'the trip by road in blue');
+    expect(find.text('carte DA client:3'), findsOneWidget, reason: 'the trip by road');
     expect(server.rideCalls.where((c) => c.startsWith('quote:')),
         ['quote:shared:1:{latitude: 3.8667, longitude: 11.5167}:{latitude: 3.8935, longitude: 11.509}',
           'quote:vip:1:{latitude: 3.8667, longitude: 11.5167}:{latitude: 3.8935, longitude: 11.509}']);
@@ -247,89 +279,120 @@ void main() {
     expect(find.text('Montant : 370 F'), findsOneWidget, reason: 'the amount is the server ride price');
   });
 
-  testWidgets('la destination choisie revient en raccourci ; le départ se change', (tester) async {
-    await _open(tester);
+  testWidgets('la destination revient sur l’accueil ; le départ se change dans la recherche', (tester) async {
+    final (_, server) = await _open(tester);
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
-    await _type(tester, 'Chercher un lieu', 'Bast');
+    await _type(tester, 'champ-arrivee', 'Bast');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     await tester.tap(find.byTooltip('Retour'));
     await settle(tester);
-    expect(find.text('Bastos'), findsOneWidget, reason: 'the recent place as a shortcut over the map');
+    expect(find.byKey(const Key('carte')), findsNothing, reason: 'back on the home');
+    expect(find.text('Bastos'), findsOneWidget, reason: 'the recent place on the home, one touch away');
+    expect(find.text('Yaoundé, Cameroun'), findsOneWidget, reason: 'with its second line');
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
-    expect(find.widgetWithIcon(ListTile, Icons.history), findsOneWidget);
-    await tester.tap(find.text('Changer'));
+    expect(find.byTooltip('Enregistrer ce lieu'), findsOneWidget, reason: 'the recent place, with its star');
+    await tester.tap(find.byKey(const ValueKey('champ-depart')));
     await settle(tester);
-    expect(find.text('D’où pars-tu ?'), findsOneWidget);
-    await tester.tap(find.byTooltip('Annuler'));
-    await settle(tester);
-    expect(find.text('Départ : Ma position'), findsOneWidget, reason: 'giving up the change keeps the pickup');
-    await tester.tap(find.text('Changer'));
-    await settle(tester);
-    await _type(tester, 'Chercher un lieu', 'Poste');
+    expect(find.widgetWithText(ListTile, 'Ma position'), findsOneWidget);
+    await _type(tester, 'champ-depart', 'Poste');
     await tester.tap(find.widgetWithText(ListTile, 'Poste centrale'));
     await settle(tester);
-    expect(find.text('Départ : Poste centrale'), findsOneWidget);
+    expect(_field(tester, 'champ-depart'), 'Poste centrale');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('Commander · 370 F'), findsOneWidget, reason: 'one touch on a recent place gives the prices');
+    expect(server.rideCalls.last, startsWith('quote:vip:1:{latitude: 3.8667, longitude: 11.5167}'));
   });
 
   testWidgets('Maison : son adresse se choisit une fois, un toucher donne ensuite les prix, elle se retire', (tester) async {
     await _open(tester);
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
-    expect(find.text('Ajouter l’adresse'), findsNWidgets(2), reason: 'Maison and Travail, nothing saved yet');
-    await tester.tap(find.widgetWithText(ListTile, 'Maison'));
+    expect(find.text('Ajouter Maison'), findsOneWidget);
+    expect(find.text('Ajouter Travail'), findsOneWidget);
+    await tester.tap(find.text('Ajouter Maison'));
     await settle(tester);
     expect(find.text('Adresse de ta maison'), findsOneWidget);
-    await _type(tester, 'Chercher un lieu', 'Bast');
+    await _type(tester, 'champ-arrivee', 'Bast');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.widgetWithText(ListTile, 'Bastos'), findsWidgets, reason: 'the Maison row shows its address');
-    expect(find.text('Où vas-tu ?'), findsWidgets, reason: 'back to the search; choosing Maison asked no price');
+    expect(find.text('Planifie ta course'), findsOneWidget, reason: 'back to the search; choosing Maison asked no price');
     expect(find.textContaining('Commander'), findsNothing);
-    expect(find.text('Ajouter l’adresse'), findsOneWidget, reason: 'only Travail is still to add');
-    await tester.tap(find.widgetWithText(ListTile, 'Maison'));
+    expect(find.text('Ajouter Maison'), findsNothing);
+    expect(find.bySemanticsLabel('Maison : Bastos'), findsOneWidget, reason: 'read aloud with its address');
+    await tester.tap(find.text('Maison'));
     await settle(tester);
     expect(find.textContaining('Commander'), findsOneWidget, reason: 'one touch on Maison gives the prices');
     await tester.tap(find.byTooltip('Retour'));
     await settle(tester);
-    expect(find.text('Maison'), findsOneWidget, reason: 'Maison is a shortcut over the map');
-    expect(find.bySemanticsLabel(RegExp('^Maison : Bastos')), findsOneWidget, reason: 'read aloud with its address');
+    expect(find.text('Maison'), findsOneWidget, reason: 'Maison on the home');
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
     await tester.tap(find.byTooltip('Modifier Maison'));
     await settle(tester);
     await tester.tap(find.text('Retirer Maison'));
     await settle(tester);
-    expect(find.text('Ajouter l’adresse'), findsNWidgets(2));
+    expect(find.text('Ajouter Maison'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('choisir sur la carte : la carte glisse sous le repère, puis on confirme', (tester) async {
+    final (_, server) = await _open(tester);
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
+    await tester.tap(find.text('Choisir sur la carte'));
+    await settle(tester);
+    expect(find.text('Indique ta destination'), findsOneWidget);
+    expect(find.text('Fais glisser la carte pour déplacer le repère'), findsOneWidget);
+    expect(find.bySemanticsLabel('Repère au centre de la carte'), findsOneWidget);
+    expect(find.text('carte D-'), findsOneWidget);
+    _centre!(const RidePoint(3.8935, 11.509));
+    await tester.tap(find.text('Confirmer la destination'));
+    await settle(tester);
+    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(server.rideCalls.last, endsWith('{latitude: 3.8935, longitude: 11.509}'));
+    await tester.tap(find.byTooltip('Retour'));
+    await settle(tester);
+    expect(find.byKey(const Key('carte')), findsNothing, reason: 'back on the home');
   });
 
   testWidgets('sans GPS, le départ est demandé après la destination ; hors zone, le message du serveur est expliqué', (tester) async {
     final (_, server) = await _open(tester, gps: null);
-    expect(find.text('Où vas-tu ?'), findsOneWidget, reason: 'without GPS too, only the glass search floats over the map');
-    expect(find.text('Départ : à choisir'), findsNothing, reason: 'no white panel over half the map at rest');
+    expect(find.text('Choisis ton départ'), findsOneWidget);
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
-    expect(find.text('Départ : à choisir'), findsOneWidget, reason: 'the search says the pickup is still to choose');
-    server.outside = true;
-    await tester.tap(find.byKey(const Key('carte')));
+    await _type(tester, 'champ-arrivee', 'Bast');
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.text('D’où pars-tu ?'), findsOneWidget, reason: 'no pickup yet: asked next');
-    await tester.tap(find.byKey(const Key('carte')));
+    expect(find.widgetWithText(ListTile, 'Ma position'), findsOneWidget, reason: 'no pickup yet: asked next');
+    server.outside = true;
+    await _type(tester, 'champ-depart', 'Poste');
+    await tester.tap(find.widgetWithText(ListTile, 'Poste centrale'));
     await settle(tester);
     expect(find.textContaining('Yaoundé seulement'), findsOneWidget);
+  });
+
+  testWidgets('la recherche et le choix du prix prennent tout l’écran : les onglets se cachent, puis reviennent', (tester) async {
+    final told = <bool>[];
+    final (login, _) = await _open(tester);
+    await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: _fakeMap, pollEvery: null,
+        readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero, onImmersive: told.add)));
+    await settle(tester);
+    expect(told, isEmpty, reason: 'the home keeps its tabs: nothing to tell');
+    await _pinDestination(tester);
+    expect(told, [true]);
+    await tester.tap(find.byTooltip('Retour'));
+    await settle(tester);
+    expect(told, [true, false]);
   });
 
   testWidgets('sans réseau : un bandeau le dit, « Réessayer » redemande les prix', (tester) async {
     final (_, server) = await _open(tester);
     server.offline = true;
-    await tester.tap(find.byKey(const Key('carte')));
-    await settle(tester);
+    await _pinDestination(tester);
     expect(find.text('Pas de connexion'), findsOneWidget);
     expect(find.text('Commander · 370 F'), findsNothing, reason: 'no price without the server');
     server.offline = false;
@@ -341,8 +404,7 @@ void main() {
 
   testWidgets('aucun chauffeur à temps : « Chercher encore » relance une nouvelle recherche', (tester) async {
     final (_, server) = await _open(tester);
-    await tester.tap(find.byKey(const Key('carte')));
-    await settle(tester);
+    await _pinDestination(tester);
     server.searchState = 'expired';
     await tester.tap(find.text('Commander · 370 F'));
     await settle(tester);
@@ -380,8 +442,7 @@ void main() {
 
   testWidgets('une course payée peut être annulée avec remboursement, puis une nouvelle commence', (tester) async {
     final (_, server) = await _open(tester);
-    await tester.tap(find.byKey(const Key('carte')));
-    await settle(tester);
+    await _pinDestination(tester);
     server.searchState = 'matched';
     server.rideState = 'confirmed';
     await tester.tap(find.text('Commander · 370 F'));

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
+import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import 'package:geolocator/geolocator.dart';
@@ -146,44 +147,88 @@ class RidePath {
 /// arrow pointing where it goes, like a navigation app (the driver's « Démarrer » mode). [carColour]: the colour of the
 /// passenger's driver's car as the driver wrote it (« grise »), so the car seen from above on the map looks like it.
 /// [clients]: the driver's own clients' pickups (a blue figure); [prospects]: possible clients' pickups (orange).
+/// [onCentre]: the point under the middle of the map each time it stops moving (choosing a place by moving the map).
 typedef RideMapBuilder = Widget Function(BuildContext context, RidePoint? origin, RidePoint? destination,
     void Function(RidePoint point) onTap, {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow,
-    double? heading, String? carColour, List<RidePoint>? prospects});
+    double? heading, String? carColour, List<RidePoint>? prospects, void Function(RidePoint centre)? onCentre});
 
 Widget googleRideMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint point) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
-        String? carColour, List<RidePoint>? prospects}) =>
+        String? carColour, List<RidePoint>? prospects, void Function(RidePoint centre)? onCentre}) =>
     _GoogleRideMap(origin: origin, destination: destination, driver: driver, paths: paths ?? const [], clients: clients ?? const [],
-        prospects: prospects ?? const [], follow: follow, heading: heading, carColour: carColour, onTap: onTap);
+        prospects: prospects ?? const [], follow: follow, heading: heading, carColour: carColour, onTap: onTap, onCentre: onCentre);
 
-/// Map styling (free, done on the phone; no Map ID): greys, white roads, shop icons hidden, street names kept.
-const _lightMapStyle = '['
-    '{"elementType":"geometry","stylers":[{"color":"#f2f2f2"}]},'
-    '{"elementType":"labels.text.fill","stylers":[{"color":"#5e5e5e"}]},'
-    '{"elementType":"labels.text.stroke","stylers":[{"color":"#ffffff"}]},'
-    '{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":20}]},'
-    '{"featureType":"poi.business","stylers":[{"visibility":"off"}]},'
-    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#e3ebe3"}]},'
-    '{"featureType":"road","elementType":"geometry","stylers":[{"color":"#ffffff"}]},'
-    '{"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#ffffff"}]},'
-    '{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#dedede"}]},'
-    '{"featureType":"road","elementType":"labels.icon","stylers":[{"saturation":-100}]},'
-    '{"featureType":"transit","elementType":"geometry","stylers":[{"color":"#e5e5e5"}]},'
-    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#c9d3dc"}]}'
+/// The map in greys only, like Uber's (founder, 5 December 2026: « une carte en noir ou blanc, pas verte », « que
+/// l'affichage de la carte leur soit identique »): no green for parks or forests, no colour for places, only the road
+/// numbers keep their shields. By day a very light grey ground and white streets; at night a dark blue-grey ground,
+/// darker streets and light names, as on their night map. Free, applied on the phone and in the browser alike.
+const lightMapStyle = '['
+    '{"elementType":"geometry","stylers":[{"color":"#eeeeee"}]},'
+    '{"elementType":"labels.text.fill","stylers":[{"color":"#6b6b6b"}]},'
+    '{"elementType":"labels.text.stroke","stylers":[{"color":"#ffffff"},{"weight":3}]},'
+    '{"elementType":"labels.icon","stylers":[{"saturation":-100}]},'
+    '{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#d0d0d0"}]},'
+    '{"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#ebebeb"}]},'
+    '{"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#e9e9e9"}]},'
+    '{"featureType":"poi","elementType":"geometry","stylers":[{"color":"#e6e6e6"}]},'
+    '{"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#8a8a8a"}]},'
+    '{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":25}]},'
+    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#e4e4e4"}]},'
+    '{"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#ffffff"}]},'
+    '{"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#dcdcdc"}]},'
+    '{"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#d6d6d6"}]},'
+    '{"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#c4c4c4"}]},'
+    '{"featureType":"road","elementType":"labels.icon","stylers":[{"saturation":0}]},'
+    '{"featureType":"transit","elementType":"geometry","stylers":[{"color":"#e2e2e2"}]},'
+    '{"featureType":"transit","elementType":"labels.icon","stylers":[{"saturation":-100}]},'
+    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#d5d8db"}]},'
+    '{"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#9a9a9a"}]}'
     ']';
-const _darkMapStyle = '['
-    '{"elementType":"geometry","stylers":[{"color":"#1c1c1c"}]},'
-    '{"elementType":"labels.text.fill","stylers":[{"color":"#a0a0a0"}]},'
-    '{"elementType":"labels.text.stroke","stylers":[{"color":"#000000"}]},'
-    '{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":-30}]},'
-    '{"featureType":"poi.business","stylers":[{"visibility":"off"}]},'
-    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1f2a22"}]},'
-    '{"featureType":"road","elementType":"geometry","stylers":[{"color":"#333333"}]},'
-    '{"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#454545"}]},'
-    '{"featureType":"road","elementType":"labels.icon","stylers":[{"saturation":-100}]},'
-    '{"featureType":"transit","elementType":"geometry","stylers":[{"color":"#2a2a2a"}]},'
-    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1a24"}]}'
+const darkMapStyle = '['
+    '{"elementType":"geometry","stylers":[{"color":"#2b2d33"}]},'
+    '{"elementType":"labels.text.fill","stylers":[{"color":"#e4e4e6"}]},'
+    '{"elementType":"labels.text.stroke","stylers":[{"color":"#1d1e22"},{"weight":3}]},'
+    '{"elementType":"labels.icon","stylers":[{"saturation":-100}]},'
+    '{"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#44464d"}]},'
+    '{"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#2b2d33"}]},'
+    '{"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#30323a"}]},'
+    '{"featureType":"poi","elementType":"geometry","stylers":[{"color":"#2e3036"}]},'
+    '{"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#b9babe"}]},'
+    '{"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":-10}]},'
+    '{"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#2d2f35"}]},'
+    '{"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#1f2025"}]},'
+    '{"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#3a3c43"}]},'
+    '{"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#191b22"}]},'
+    '{"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#3d4049"}]},'
+    '{"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#d6d7da"}]},'
+    '{"featureType":"road","elementType":"labels.icon","stylers":[{"saturation":0}]},'
+    '{"featureType":"transit","elementType":"geometry","stylers":[{"color":"#26282d"}]},'
+    '{"featureType":"transit","elementType":"labels.icon","stylers":[{"saturation":-100},{"lightness":-20}]},'
+    '{"featureType":"water","elementType":"geometry","stylers":[{"color":"#1c1f25"}]},'
+    '{"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#7d8087"}]}'
     ']';
+
+/// The pickup on the map: a black ring with a white heart; the destination: a black square with a white heart (the
+/// two ends of the line in the search box, as on Uber). White at night, so they stand out on the dark map.
+Future<BitmapDescriptor> _endMark({required bool square, required bool night}) async {
+  const size = 48.0;
+  final ink = night ? const Color(0xFFFFFFFF) : const Color(0xFF000000), paper = night ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawCircle(const Offset(size / 2, size / 2 + 1), 15, Paint()..color = const Color(0x40000000)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+  if (square) {
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(size / 2, size / 2), width: 26, height: 26),
+        const Radius.circular(3)), Paint()..color = ink);
+    canvas.drawRect(Rect.fromCenter(center: const Offset(size / 2, size / 2), width: 9, height: 9), Paint()..color = paper);
+  } else {
+    canvas.drawCircle(const Offset(size / 2, size / 2), 13, Paint()..color = ink);
+    canvas.drawCircle(const Offset(size / 2, size / 2), 5, Paint()..color = paper);
+  }
+  final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 24, height: 24);
+}
 
 /// The car seen from above: a dark arrow on a white disc, drawn once and turned by the marker.
 Future<BitmapDescriptor> _carArrow() async {
@@ -308,8 +353,9 @@ double bearingBetween(RidePoint from, RidePoint to) {
 
 class _GoogleRideMap extends StatefulWidget {
   const _GoogleRideMap({required this.origin, required this.destination, required this.onTap, this.driver, this.paths = const [],
-      this.clients = const [], this.prospects = const [], this.follow = false, this.heading, this.carColour});
+      this.clients = const [], this.prospects = const [], this.follow = false, this.heading, this.carColour, this.onCentre});
   final RidePoint? origin, destination, driver;
+  final void Function(RidePoint centre)? onCentre;
   final String? carColour;
   final List<RidePath> paths;
   final List<RidePoint> clients, prospects;
@@ -320,25 +366,15 @@ class _GoogleRideMap extends StatefulWidget {
   State<_GoogleRideMap> createState() => _GoogleRideMapState();
 }
 
-/// A Google Cloud map ID (free) gives the vector map, its buildings in relief and the tilt in a browser. Without it the
-/// map keeps its grey style. Browser only: the phone keeps its grey (or night) style and tilts without it. Not a
-/// secret: it is visible in every page that shows the map.
-const _mapId = kIsWeb ? String.fromEnvironment('OUIMOON_GOOGLE_MAP_ID') : '';
+/// Seen from straight above, like Uber's map (founder, 5 December 2026: « identique »): no tilt, north at the top.
+const _mapTilt = 0.0;
+/// The city before any place is known.
+const _homeZoom = 15.0;
+/// One place known (this phone's position, the pickup or the destination alone): the streets around it.
+const _placeZoom = 17.0;
+const _placeBearing = 0.0;
 
-/// The tilt of the map seen from above at an angle (founder, 4 December 2026: « une carte en 3D », then « accentué [...]
-/// permanent comme sur les maquettes »). Google allows 67.5° only from zoom 16; farther out it lowers the tilt itself
-/// (41° at zoom 13, 45° at 14, 60° at 15, measured on ouimoon.com), so the map is asked for the most and kept close.
-const _mapTilt = 67.5;
-/// The city before any place is known: close enough for the buildings in relief (Google raises them from zoom 17).
-const _homeZoom = 17.0;
-/// One place known (this phone's position, the pickup or the destination alone): the map comes down onto it, among the
-/// buildings (founder, 4 December 2026: « le mode 3D dès l'entrée de sa localisation [...] les buildings représentés
-/// assez grand »).
-const _placeZoom = 18.0;
-/// Turned a little from north on a single place, so the buildings show their sides and not only their roofs.
-const _placeBearing = 20.0;
-
-/// The camera on one place: down among the buildings, tilted, turned a little.
+/// The camera on one place: the streets around it, seen from above, north up (Uber).
 CameraPosition placeCamera(RidePoint place) =>
     CameraPosition(target: LatLng(place.latitude, place.longitude), zoom: _placeZoom, tilt: _mapTilt, bearing: _placeBearing);
 
@@ -349,6 +385,9 @@ CameraPosition get cityCamera =>
 class _GoogleRideMapState extends State<_GoogleRideMap> {
   GoogleMapController? _controller;
   BitmapDescriptor? _arrow, _car, _client, _prospect;
+  // The two ends of the trip, drawn for the day or the night map.
+  BitmapDescriptor? _start, _end;
+  bool? _endsNight;
   Color? _carDrawn;
   // Where the passenger's driver goes, from the last two positions it sent: the car is turned that way.
   double _carHeading = 0;
@@ -366,6 +405,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   }
 
   void _idle() {
+    widget.onCentre?.call(RidePoint(_camera.target.latitude, _camera.target.longitude));
     if (widget.follow) return;
     if (_tiltWhenIdle) {
       _tiltWhenIdle = false;
@@ -484,17 +524,20 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     }
   }
 
+  void _drawEnds(bool night) {
+    if (_endsNight == night) return;
+    _endsNight = night;
+    _endMark(square: false, night: night).then((icon) { if (mounted && _endsNight == night) setState(() => _start = icon); });
+    _endMark(square: true, night: night).then((icon) { if (mounted && _endsNight == night) setState(() => _end = icon); });
+  }
+
   @override
   Widget build(BuildContext context) {
     final night = Theme.of(context).brightness == Brightness.dark;
+    _drawEnds(night);
     return GoogleMap(
-    // With a map ID the day and night looks only apply when the map opens: a theme change opens it again.
-    key: ValueKey(_mapId.isEmpty ? 'carte' : 'carte-${night ? 'nuit' : 'jour'}'),
-    // A quiet grey map (founder, 4 December 2026: the look of Uber): the routes and pins are the only colours on it.
-    // With a map ID the style is set in Google Cloud (its day and night variants): both together are refused.
-    mapId: _mapId.isEmpty ? null : _mapId,
-    colorScheme: _mapId.isEmpty ? null : night ? MapColorScheme.dark : MapColorScheme.light,
-    style: _mapId.isNotEmpty ? null : night ? _darkMapStyle : _lightMapStyle,
+    // Greys only, by day and by night (no Map ID: its Google Cloud style would bring the green back in a browser).
+    style: night ? darkMapStyle : lightMapStyle,
     initialCameraPosition: _camera,
     onMapCreated: _created,
     onCameraMove: (position) => _camera = position,
@@ -521,9 +564,10 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
       // In navigation the car arrow already shows where the driver starts from.
       if (widget.origin != null && !widget.follow)
         Marker(markerId: const MarkerId('depart'), position: _at(widget.origin!), infoWindow: const InfoWindow(title: 'Départ'),
-            icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen)),
+            icon: _start ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), anchor: _start != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),
       if (widget.destination != null)
-        Marker(markerId: const MarkerId('arrivee'), position: _at(widget.destination!), infoWindow: const InfoWindow(title: 'Arrivée')),
+        Marker(markerId: const MarkerId('arrivee'), position: _at(widget.destination!), infoWindow: const InfoWindow(title: 'Arrivée'),
+            icon: _end ?? BitmapDescriptor.defaultMarker, anchor: _end != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),
       if (widget.driver != null && widget.follow && _arrow != null)
         // The driver's own car in navigation: an arrow turned where it goes, lying flat on the map.
         Marker(markerId: const MarkerId('voiture'), position: _at(widget.driver!), icon: _arrow!, flat: true,
@@ -550,8 +594,15 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
 /// the search, the payment and the driver coming, in the same panel. Nothing about the price is computed on the phone.
 class CityRidePage extends StatefulWidget {
   const CityRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
-      this.pollEvery = const Duration(seconds: 4), this.typingDelay = const Duration(milliseconds: 400), this.actions});
+      this.pollEvery = const Duration(seconds: 4), this.typingDelay = const Duration(milliseconds: 400), this.actions,
+      this.onImmersive, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0});
   final LoginFlow login;
+  /// True while the search or the pin on the map fills the screen: the home hides its tabs, as Uber does.
+  final ValueChanged<bool>? onImmersive;
+  /// The « Pour vous » tiles that lead elsewhere (the Voyages tab, the offers page); hidden when null.
+  final VoidCallback? onOpenVoyages, onOpenOffers;
+  /// Room left at the top of the home for what the shell draws there (the Client / Chauffeur switch).
+  final double topGap;
   /// Top-right buttons (the account, when this page is the home).
   final List<Widget>? actions;
   final RideMapBuilder mapBuilder;
@@ -571,8 +622,13 @@ class _CityRidePageState extends State<CityRidePage> {
   RidePoint? _origin, _destination;
   /// Which point the field and a touch on the map set: the destination, unless the client changes the pickup.
   _Field _active = _Field.destination;
-  /// The search panel is open (at rest only the glass « Où vas-tu ? » floats over the map).
+  /// The search (« Planifie ta course ») is open over the map; at rest the home page shows instead of the map.
   bool _editing = false;
+  /// Choosing the point by moving the map under a fixed pin; [_centre] is the point under it.
+  bool _pinning = false;
+  RidePoint? _centre;
+  bool? _immersive;
+  final _originFocus = FocusNode(), _destinationFocus = FocusNode();
   List<PlaceSuggestion> _suggestions = const [];
   List<RecentPlace> _recents = const [];
   /// « Maison » and « Travail » (K44), on this phone only. [_saving]: the slot whose address is being chosen.
@@ -609,7 +665,7 @@ class _CityRidePageState extends State<CityRidePage> {
       }
       // Otherwise the pickup is where the phone is, when it can tell.
       final here = await widget.readPosition();
-      if (mounted && here != null && _origin == null) setState(() { _origin = here; _originText.text = 'Ma position'; });
+      if (mounted && here != null && _origin == null) setState(() { _origin = here; _originText.text = _hereLabel; });
     });
   }
 
@@ -619,6 +675,8 @@ class _CityRidePageState extends State<CityRidePage> {
     _poll?.cancel();
     _originText.dispose();
     _destinationText.dispose();
+    _originFocus.dispose();
+    _destinationFocus.dispose();
     super.dispose();
   }
 
@@ -665,21 +723,22 @@ class _CityRidePageState extends State<CityRidePage> {
     _placeSession = randomLoginId(); // one billed session per chosen place
     if (!mounted) return;
     // Inside the same busy step: the prices follow at once when both points are known.
-    if (_set(_active, point, place.mainText)) await _askPrices();
+    if (_set(_active, point, place.mainText, detail: place.secondaryText)) await _askPrices();
   });
 
   void _tapped(RidePoint point) {
-    if (_search != null || _ride != null) return;
-    if (_set(_active, point, 'Point choisi sur la carte')) _prices();
+    // Only while the search is open and lowered over the map; the pin is the usual way (Uber).
+    if (_search != null || _ride != null || !_editing || _pinning) return;
+    if (_set(_active, point, _onMap)) _prices();
   }
 
   /// A point is set; true once both are known (the caller then asks the two prices).
-  bool _set(_Field field, RidePoint point, String label) {
+  bool _set(_Field field, RidePoint point, String label, {String detail = ''}) {
     FocusScope.of(context).unfocus();
     final slot = _saving;
     if (slot != null && field == _Field.destination) {
-      setState(() { _suggestions = const []; _saving = null; _destinationText.clear(); });
-      _keep(slot, RecentPlace(label, point));
+      setState(() { _suggestions = const []; _saving = null; _pinning = false; _destinationText.clear(); });
+      _keep(slot, RecentPlace(label, point, detail: detail));
       return false;
     }
     setState(() {
@@ -692,10 +751,12 @@ class _CityRidePageState extends State<CityRidePage> {
         _destination = point;
         _destinationText.text = label;
       }
-      // Without a pickup yet (no GPS), the panel asks for it next.
+      // Without a pickup yet (no GPS), the search opens and asks for it next.
       _active = _origin == null ? _Field.origin : _Field.destination;
+      _editing = _origin == null || _destination == null;
+      _pinning = false;
     });
-    if (field == _Field.destination && label != 'Point choisi sur la carte') _remember(RecentPlace(label, point));
+    if (field == _Field.destination && label != _onMap) _remember(RecentPlace(label, point, detail: detail));
     return _origin != null && _destination != null;
   }
 
@@ -832,6 +893,7 @@ class _CityRidePageState extends State<CityRidePage> {
       _message = null;
       _keys.clear();
       _editing = false;
+      _pinning = false;
       _active = _Field.destination;
     });
   }
@@ -841,13 +903,14 @@ class _CityRidePageState extends State<CityRidePage> {
     setState(() {
       _suggestions = const [];
       _message = null;
-      if (_saving != null) {
+      if (_pinning) {
+        _pinning = false;
+      } else if (_saving != null) {
         _saving = null;
         _destinationText.text = _destination == null ? '' : _destinationText.text;
-      } else if (_active == _Field.origin && _origin != null) {
-        _active = _Field.destination;
       } else {
         _editing = false;
+        _active = _Field.destination;
       }
     });
   }
@@ -860,25 +923,25 @@ class _CityRidePageState extends State<CityRidePage> {
       setState(() => _message = 'Position introuvable : autorise la localisation, ou écris le lieu de départ.');
       return;
     }
-    if (_set(_Field.origin, point, 'Ma position')) await _askPrices();
+    if (_set(_Field.origin, point, _hereLabel)) await _askPrices();
   });
 
   @override
   Widget build(BuildContext context) {
     final ride = _ride, search = _search;
     final choosing = ride == null && search == null;
-    final priced = choosing && _origin != null && _destination != null;
-    // Blue: the trip by road, from the prices onwards and during the ride.
+    final priced = choosing && _origin != null && _destination != null && !_editing && !_pinning;
+    // Uber-like (founder, 5 December 2026): at rest a page of its own without the map (pickup, « Où vas-tu ? », the
+    // places, « Pour vous »); the map comes with the search, the pin, the prices and the ride.
+    final home = choosing && !priced && !_editing && !_pinning;
+    final planning = choosing && _editing && !_pinning;
+    // Uber: no tabs from the search to the choice of the car.
+    _tellImmersive(choosing && (_editing || _pinning || priced));
     final trip = ride?.route ?? (_quotes[_mode] ?? _quotes.values.firstOrNull)?.route;
     final scheme = Theme.of(context).colorScheme;
-    // At rest, Uber-like: only the search and the recent places float over the map, in glass (founder, 4 December 2026).
-    // No network: a banner of its own at the top, the rest of the screen unchanged under it.
     final offline = _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable;
-    // Also while the position is read, or when the phone cannot give it: the pickup is asked once the search opens
-    // (founder, 4 December 2026: the glass over the map must really be seen, not a white panel over half the screen).
-    final compact = choosing && !priced && !_editing && (_message == null || offline) && _active == _Field.destination;
-    // The phone's back button closes the search or leaves the prices before it leaves the app.
-    final backHere = priced || (choosing && _editing);
+    // The phone's back button closes the search, the pin or the prices before it leaves the app.
+    final backHere = priced || planning || _pinning;
     return PopScope(
       canPop: !backHere,
       onPopInvokedWithResult: (didPop, _) {
@@ -890,29 +953,33 @@ class _CityRidePageState extends State<CityRidePage> {
         }
       },
       child: Scaffold(
-      body: Stack(children: [
-        // The trip in the action colour of the theme: black, white at night, green on the Cameroon theme.
-        Positioned.fill(child: widget.mapBuilder(context, ride?.pickup ?? _origin, ride?.dropoff ?? _destination, _tapped,
-            driver: ride?.driverPosition, paths: trip == null ? null : [RidePath.trip(trip, aboard: ride != null && _aboard(ride.state), black: scheme.primary)],
-            carColour: ride?.driver?.color)),
+      body: home ? Stack(children: [
+        _homePage(),
+        if (offline) _offlineBanner(),
+      ]) : SizedBox.expand(child: Stack(children: [
+        // The trip in the action colour of the theme: black by day, white at night.
+        Positioned.fill(child: widget.mapBuilder(context, ride?.pickup ?? (_pinning && _active == _Field.origin ? null : _origin),
+            ride?.dropoff ?? (_pinning && _active == _Field.destination ? null : _destination), _tapped,
+            driver: ride?.driverPosition, paths: trip == null || _pinning ? null : [RidePath.trip(trip, aboard: ride != null && _aboard(ride.state), black: scheme.primary)],
+            carColour: ride?.driver?.color, onCentre: _pinning ? (centre) => _centre = centre : null)),
+        if (_pinning) const IgnorePointer(child: Center(child: FractionalTranslation(translation: Offset(0, -0.5), child: _CentrePin()))),
         SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(ouimoonEdge - 8, 10, ouimoonEdge, 0),
           child: Row(children: [
             if (priced) _round(IconButton(tooltip: 'Retour', onPressed: _busy ? null : _restart, icon: const Icon(Icons.arrow_back))),
+            if (_pinning) _round(IconButton(tooltip: 'Retour', onPressed: _closeSearch, icon: const Icon(Icons.arrow_back))),
             const Spacer(),
-            for (final action in widget.actions ?? const <Widget>[]) _round(action),
+            if (!planning && !_pinning) for (final action in widget.actions ?? const <Widget>[]) _round(action),
           ]),
         )),
         if (offline) _offlineBanner(),
-        if (compact)
-          Align(alignment: Alignment.bottomCenter, child: SafeArea(top: false, minimum: const EdgeInsets.only(bottom: 12),
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: _compactWhere())))
+        if (planning) _planSheet()
         else
           // In a browser the map is a page element that would take the touches meant for what is drawn over it.
           Align(alignment: Alignment.bottomCenter, child: PointerInterceptor(child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.66, maxWidth: 640),
-            // A solid panel, not glass: prices, the driver and the code must stay readable over any map.
-            // The shadow under the panel, then the panel itself on top of it (a shadow painted over it would grey it).
+            // A solid panel: prices, the driver and the code must stay readable over any map. The shadow under the
+            // panel, then the panel itself on top of it (a shadow painted over it would grey it).
             child: DecoratedBox(
               decoration: const BoxDecoration(
                 borderRadius: BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
@@ -931,8 +998,8 @@ class _CityRidePageState extends State<CityRidePage> {
                         decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(3)))),
                     if (ride != null) ..._ridePanel(ride)
                     else if (search != null) ..._searchPanel(search)
-                    else if (priced) ..._pricePanel()
-                    else ..._wherePanel(),
+                    else if (_pinning) ..._pinPanel()
+                    else ..._pricePanel(),
                     BusyNotice(busy: _busy),
                     if (_message != null && !offline) Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -943,8 +1010,16 @@ class _CityRidePageState extends State<CityRidePage> {
               ),
             ),
           ))),
-      ]),
+      ])),
     ));
+  }
+
+  /// The shell hides its tabs while the search or the pin fills the screen; told after the frame, once per change.
+  void _tellImmersive(bool on) {
+    if (_immersive == on) return;
+    _immersive = on;
+    final tell = widget.onImmersive;
+    if (tell != null) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) tell(on); });
   }
 
   /// No answer from the server: said plainly at the top, with one action to try again.
@@ -1001,144 +1076,459 @@ class _CityRidePageState extends State<CityRidePage> {
         child: SizedBox(width: 48, height: 48, child: Center(child: child))))),
   );
 
-  /// 1a. At rest: up to three recent places as glass shortcuts (one touch gives the prices), then the glass
-  /// « Où vas-tu ? » that opens the search.
-  Widget _compactWhere() {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // The whole strip is shielded from the map, so a swipe between two shortcuts scrolls them, not the map.
-        if (_recents.isNotEmpty || !_saved.isEmpty)
-          PointerInterceptor(child: SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final slot in savedSlots)
-              if (_saved.of(slot) case final place?)
-                _shortcut(slot == 'home' ? Icons.home_outlined : Icons.work_outline, slot == 'home' ? 'Maison' : 'Travail',
-                    place, semantics: '${slot == 'home' ? 'Maison' : 'Travail'} : ${place.label}'),
-            for (final recent in _recents.take(3)) _shortcut(Icons.history, recent.label, recent),
-          ]))),
-        if (_recents.isNotEmpty || !_saved.isEmpty) const SizedBox(height: 10),
-        PointerInterceptor(child: OuimoonGlass(radius: 29, child: Material(type: MaterialType.transparency, child: InkWell(
-          onTap: () => setState(() => _editing = true),
-          child: SizedBox(height: 58, child: Padding(padding: const EdgeInsets.only(left: 18, right: 18), child: Row(children: [
-            Icon(Icons.search, color: scheme.onSurface),
-            const SizedBox(width: 10),
-            Expanded(child: Text('Où vas-tu ?', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.2,
-                color: scheme.onSurface))),
-            if (_busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)),
-          ]))),
-        )))),
+  static const _hereLabel = 'Ma position', _onMap = 'Point sur la carte';
+
+  /// Opens « Planifie ta course » on [field] (the pickup from the home's first row, else the destination).
+  void _startPlan(_Field field) => setState(() {
+    _editing = true;
+    _pinning = false;
+    _active = field;
+    _suggestions = const [];
+    _message = null;
+  });
+
+  /// The number of people before the prices: kept, the prices are asked with it (five at most besides the driver).
+  Future<void> _choosePeople() async {
+    final chosen = await showModalBottomSheet<int>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (var n = 1; n <= 5; n++)
+          ListTile(
+            leading: Icon(n == 1 ? Icons.person_outline : Icons.group_outlined),
+            title: Text(n == 1 ? 'Une personne' : '$n personnes'),
+            trailing: n == _people ? const Icon(Icons.check) : null,
+            onTap: () => Navigator.of(sheet).pop(n),
+          ),
       ]),
-    );
+    ));
+    if (chosen != null && mounted) setState(() { _people = chosen; _quotes = const {}; });
   }
 
-  /// One glass shortcut at rest: one touch gives the prices.
-  Widget _shortcut(IconData icon, String text, RecentPlace place, {String? semantics}) {
+  /// Choose the point by moving the map under the pin.
+  void _startPin() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _pinning = true;
+      _suggestions = const [];
+      _message = null;
+      _centre = (_active == _Field.origin ? _origin : _destination) ?? _origin ?? yaoundeCentre;
+    });
+  }
+
+  Future<void> _confirmPin() => _run(() async {
+    final point = _centre ?? _origin ?? yaoundeCentre;
+    if (_set(_active, point, _onMap)) await _askPrices();
+  });
+
+  /// A recent place kept as « Maison » or « Travail » from its star.
+  Future<void> _starPlace(RecentPlace place) async {
+    final slot = await showModalBottomSheet<String>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8),
+            child: Text(place.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(sheet).textTheme.titleMedium)),
+        ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Enregistrer comme Maison'),
+            onTap: () => Navigator.of(sheet).pop('home')),
+        ListTile(leading: const Icon(Icons.work_outline), title: const Text('Enregistrer comme Travail'),
+            onTap: () => Navigator.of(sheet).pop('work')),
+      ]),
+    ));
+    if (slot != null && mounted) await _keep(slot, place);
+  }
+
+  /// « 3,1 km » from the pickup, as the crow flies; null without a pickup.
+  String? _distance(RidePoint point) {
+    final from = _origin;
+    if (from == null) return null;
+    const r = 6371.0;
+    final dLat = (point.latitude - from.latitude) * math.pi / 180, dLon = (point.longitude - from.longitude) * math.pi / 180;
+    final a = math.pow(math.sin(dLat / 2), 2) + math.cos(from.latitude * math.pi / 180) * math.cos(point.latitude * math.pi / 180)
+        * math.pow(math.sin(dLon / 2), 2);
+    final km = 2 * r * math.asin(math.sqrt(a));
+    return km < 0.1 ? null : '${km.toStringAsFixed(1).replaceAll('.', ',')} km';
+  }
+
+  /// One touch on a known place: the prices, or the pickup first when it is not known yet.
+  void _go(RecentPlace place) {
+    if (_set(_Field.destination, place.point, place.label, detail: place.detail)) _prices();
+  }
+
+  /// 1. At rest, the home of the Trajet tab, without the map (Uber's Accueil): the pickup, the big « Où vas-tu ? »,
+  /// the places one touch away, then « Pour vous ».
+  Widget _homePage() {
+    final theme = Theme.of(context), scheme = theme.colorScheme;
+    final muted = TextStyle(fontSize: 14, color: scheme.onSurfaceVariant);
+    final places = <(IconData, String, String, RecentPlace)>[
+      for (final slot in savedSlots)
+        if (_saved.of(slot) case final place?)
+          (slot == 'home' ? Icons.home_outlined : Icons.work_outline, slot == 'home' ? 'Maison' : 'Travail', place.label, place),
+      for (final recent in _recents) (Icons.schedule, recent.label, recent.detail, recent),
+    ].take(3).toList();
+    final pickup = _origin == null ? 'Choisis ton départ' : _originText.text == _hereLabel ? 'Position actuelle' : _originText.text;
+    return SafeArea(bottom: false, child: Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 640),
+      child: ListView(padding: EdgeInsets.fromLTRB(ouimoonEdge, 8 + widget.topGap, ouimoonEdge, 120), children: [
+        Row(children: [
+          // All the width the account button leaves (a Spacer would take half of it and cut the name).
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(button: true,
+            label: 'Départ : $pickup. Changer le départ', excludeSemantics: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(OuimoonRadius.small),
+              onTap: _busy ? null : () => _startPlan(_Field.origin),
+              child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: Text(pickup, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: scheme.onSurface))),
+                Icon(Icons.expand_more, color: scheme.onSurface),
+              ])),
+            ),
+          ))),
+          for (final action in widget.actions ?? const <Widget>[]) action,
+        ]),
+        const SizedBox(height: 6),
+        // The big search, as on Uber: a grey stadium, the question in bold, « Maintenant » on the right.
+        Semantics(button: true, label: 'Où vas-tu ?', excludeSemantics: true, child: Material(
+          color: scheme.surfaceContainerHigh,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: _busy ? null : () => _startPlan(_Field.destination),
+            child: SizedBox(height: 60, child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 8, 0), child: Row(children: [
+              Icon(Icons.search, size: 26, color: scheme.onSurface),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Où vas-tu ?', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface))),
+              Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.schedule, size: 18, color: scheme.onSurface),
+                  const SizedBox(width: 6),
+                  Text('Maintenant', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface)),
+                ]),
+              ),
+            ]))),
+          ),
+        )),
+        if (places.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          DecoratedBox(
+            decoration: BoxDecoration(border: Border.all(color: scheme.outlineVariant),
+                borderRadius: BorderRadius.circular(OuimoonRadius.large)),
+            child: Column(children: [
+              for (var i = 0; i < places.length; i++) ...[
+                if (i > 0) Divider(height: 1, indent: 72, color: scheme.outlineVariant),
+                InkWell(
+                  borderRadius: BorderRadius.circular(OuimoonRadius.large),
+                  onTap: _busy ? null : () => _go(places[i].$4),
+                  child: Padding(padding: const EdgeInsets.fromLTRB(14, 12, 10, 12), child: Row(children: [
+                    Container(width: 44, height: 44, decoration: BoxDecoration(color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+                        child: Icon(places[i].$1, color: scheme.onSurface)),
+                    const SizedBox(width: 14),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(places[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: scheme.onSurface)),
+                      if (places[i].$3.isNotEmpty) Text(places[i].$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
+                    ])),
+                    Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                  ])),
+                ),
+              ],
+            ]),
+          ),
+        ],
+        const SizedBox(height: 28),
+        Text('Pour vous', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface)),
+        const SizedBox(height: 14),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _tile('Partagé', _car(vip: false), () { setState(() => _mode = 'shared'); _startPlan(_Field.destination); })),
+          const SizedBox(width: 10),
+          Expanded(child: _tile('VIP', _car(vip: true), () { setState(() => _mode = 'vip'); _startPlan(_Field.destination); })),
+          if (widget.onOpenVoyages case final open?) ...[
+            const SizedBox(width: 10),
+            Expanded(child: _tile('Voyages', Icon(Icons.route_outlined, size: 30, color: scheme.onSurface), open)),
+          ],
+          if (widget.onOpenOffers case final open?) ...[
+            const SizedBox(width: 10),
+            Expanded(child: _tile('Offres', Icon(Icons.local_offer_outlined, size: 28, color: scheme.onSurface), open)),
+          ],
+        ]),
+        if (widget.onOpenVoyages case final open?) ...[
+          const SizedBox(height: 28),
+          Semantics(button: true, label: 'Voyages entre les villes', excludeSemantics: true, child: InkWell(
+            borderRadius: BorderRadius.circular(OuimoonRadius.large),
+            onTap: open,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const OuimoonPhoto('route-yaounde.webp', height: 150, radius: OuimoonRadius.large, alignment: Alignment(0, 0.2)),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: Text('Voyager entre les villes', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
+                    color: scheme.onSurface))),
+                Icon(Icons.arrow_forward, size: 20, color: scheme.onSurface),
+              ]),
+              Text('Réserve ta place pour un voyage entre deux villes.', style: muted),
+            ]),
+          )),
+        ],
+        BusyNotice(busy: _busy),
+        if (_message != null && _failure != PhotoFailure.uncertain && _failure != PhotoFailure.unavailable)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!, style: TextStyle(color: scheme.error))),
+      ]),
+    )));
+  }
+
+  /// One « Pour vous » tile: a grey rounded square with the picture, the name under it.
+  Widget _tile(String label, Widget picture, VoidCallback onTap) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(padding: const EdgeInsets.only(right: 8), child: OuimoonGlass(radius: 24,
-      child: Material(type: MaterialType.transparency, child: Semantics(button: true, label: semantics, child: InkWell(
-        onTap: _busy ? null : () { if (_set(_Field.destination, place.point, place.label)) _prices(); },
-        child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 14, 0), child: Row(children: [
-          Icon(icon, size: 18, color: scheme.onSurface),
-          const SizedBox(width: 6),
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: Text(text,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface))),
-        ])),
-      ))),
+    return Semantics(button: true, label: label, excludeSemantics: true, child: InkWell(
+      borderRadius: BorderRadius.circular(OuimoonRadius.medium),
+      onTap: _busy ? null : onTap,
+      child: Column(children: [
+        Container(height: 72, alignment: Alignment.center,
+            decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+            child: picture),
+        const SizedBox(height: 6),
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface)),
+      ]),
     ));
   }
 
-  /// « Maison » and « Travail » in the search: one touch gives the prices; « Ajouter » chooses the address.
-  List<Widget> _savedRows() => [
-    for (final slot in savedSlots)
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(slot == 'home' ? Icons.home_outlined : Icons.work_outline),
-        title: Text(slot == 'home' ? 'Maison' : 'Travail'),
-        subtitle: Text(_saved.of(slot)?.label ?? 'Ajouter l’adresse', maxLines: 1, overflow: TextOverflow.ellipsis),
-        onTap: _busy ? null : () {
-          final place = _saved.of(slot);
-          if (place == null) {
-            _startSaving(slot);
-          } else if (_set(_Field.destination, place.point, place.label)) {
-            _prices();
-          }
-        },
-        trailing: _saved.of(slot) == null ? null : IconButton(
-          tooltip: 'Modifier ${slot == 'home' ? 'Maison' : 'Travail'}',
-          onPressed: _busy ? null : () => _manage(slot),
-          icon: const Icon(Icons.more_horiz),
-        ),
-      ),
-  ];
-
-  /// 1b. Where to: the pickup is this phone's position (changeable), one search field, the recent places.
-  List<Widget> _wherePanel() {
-    final theme = Theme.of(context);
-    final editingOrigin = _active == _Field.origin;
+  /// 1b. « Planifie ta course »: a sheet over the map that the client raises or lowers with a finger (Uber).
+  Widget _planSheet() {
+    final theme = Theme.of(context), scheme = theme.colorScheme;
     final saving = _saving;
-    return [
-      Row(children: [
-        Expanded(child: Text(saving != null ? (saving == 'home' ? 'Adresse de ta maison' : 'Adresse de ton travail')
-            : editingOrigin ? 'D’où pars-tu ?' : 'Où vas-tu ?',
-            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
-        // Close the search, or give up changing the pickup: back to where one was.
-        if (_origin != null || saving != null)
-          IconButton(tooltip: editingOrigin || saving != null ? 'Annuler' : 'Fermer', onPressed: _closeSearch,
-              icon: const Icon(Icons.close)),
-      ]),
-      if (saving != null)
-        Padding(padding: const EdgeInsets.only(top: 4), child: Text('Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.',
-            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
-      const SizedBox(height: 12),
-      TextField(
-        key: ValueKey(_active),
-        controller: editingOrigin ? _originText : _destinationText,
-        autofocus: _editing,
-        enabled: !_busy,
-        onChanged: (text) => _typed(_active, text),
-        decoration: InputDecoration(
-          hintText: 'Chercher un lieu',
-          prefixIcon: const Icon(Icons.search),
-          filled: true,
-          fillColor: theme.colorScheme.surfaceContainerHigh,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none),
-          suffixIcon: editingOrigin
-              ? IconButton(tooltip: 'Ma position', icon: const Icon(Icons.my_location), onPressed: _busy ? null : _here)
-              : null,
-        ),
-      ),
-      for (final place in _suggestions)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.location_on_outlined),
-          title: Text(place.mainText),
-          subtitle: place.secondaryText.isEmpty ? null : Text(place.secondaryText),
-          onTap: _busy ? null : () => _choose(place),
-        ),
-      if (_suggestions.isEmpty && !editingOrigin && saving == null) ..._savedRows(),
-      if (_suggestions.isEmpty && !editingOrigin)
-        for (final recent in _recents)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.history),
-            title: Text(recent.label),
-            onTap: _busy ? null : () { if (_set(_Field.destination, recent.point, recent.label)) _prices(); },
+    final muted = TextStyle(fontSize: 14, color: scheme.onSurfaceVariant);
+    final editingOrigin = _active == _Field.origin;
+    // Tight constraints (a sheet in a loose box shrinks to nothing), 640 wide at most on a large screen.
+    final side = math.max(0.0, (MediaQuery.sizeOf(context).width - 640) / 2);
+    return Positioned(left: side, right: side, top: 0, bottom: 0, child: SafeArea(bottom: false,
+      child: DraggableScrollableSheet(
+        initialChildSize: 0.96,
+        minChildSize: 0.3,
+        maxChildSize: 0.96,
+        snap: true,
+        snapSizes: const [0.5],
+        builder: (context, scroll) => PointerInterceptor(child: DecoratedBox(
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
+            boxShadow: [BoxShadow(color: Color(0x26000000), blurRadius: 24, offset: Offset(0, -6))],
           ),
-      const SizedBox(height: 8),
-      if (saving == null) ListTile(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        leading: Icon(Icons.trip_origin, color: theme.colorScheme.onSurface),
-        title: Text(editingOrigin
-            ? 'Choisis le départ, ou touche la carte'
-            : 'Départ : ${_origin == null ? 'à choisir' : _originText.text}'),
-        trailing: editingOrigin ? null : TextButton(
-            onPressed: _busy ? null : () => setState(() { _active = _Field.origin; _suggestions = const []; }),
-            child: const Text('Changer')),
+          child: Material(
+            color: scheme.surface,
+            surfaceTintColor: Colors.transparent,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
+            clipBehavior: Clip.antiAlias,
+            child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(ouimoonEdge, 8, ouimoonEdge, 32), children: [
+              Center(child: Container(width: 38, height: 5, margin: const EdgeInsets.only(bottom: 4),
+                  decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(3)))),
+              SizedBox(height: 52, child: Stack(alignment: Alignment.center, children: [
+                Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: 'Retour', onPressed: _closeSearch,
+                    icon: const Icon(Icons.arrow_back))),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 52), child: Text(
+                    saving != null ? (saving == 'home' ? 'Adresse de ta maison' : 'Adresse de ton travail') : 'Planifie ta course',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scheme.onSurface))),
+              ])),
+              if (saving != null)
+                Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(
+                    'Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.', textAlign: TextAlign.center, style: muted))
+              else ...[
+                const SizedBox(height: 6),
+                Row(children: [
+                  _chip(Icons.schedule, 'Maintenant'),
+                  const SizedBox(width: 8),
+                  _chip(Icons.person_outline, _people == 1 ? 'Pour moi' : '$_people personnes',
+                      onTap: _busy ? null : _choosePeople),
+                ]),
+                const SizedBox(height: 14),
+              ],
+              // The two points, as on Uber: a dot for the pickup, a square for the destination, a line between them.
+              Container(
+                decoration: BoxDecoration(border: Border.all(color: scheme.onSurface, width: 1.5),
+                    borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+                padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+                child: Row(children: [
+                  SizedBox(width: 12, child: Column(children: [
+                    Container(width: 9, height: 9, decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.onSurface)),
+                    if (saving == null) ...[
+                      Container(width: 1.5, height: 34, color: scheme.onSurfaceVariant),
+                      Container(width: 9, height: 9, color: scheme.onSurface),
+                    ],
+                  ])),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(children: [
+                    if (saving == null) ...[
+                      _field(_Field.origin, 'champ-depart', 'D’où pars-tu ?'),
+                      Divider(height: 1, color: scheme.outlineVariant),
+                    ],
+                    _field(_Field.destination, 'champ-arrivee', saving != null ? 'Chercher l’adresse' : 'Où vas-tu ?'),
+                  ])),
+                ]),
+              ),
+              if (saving == null) ...[
+                const SizedBox(height: 12),
+                SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, children: [
+                  for (final slot in savedSlots) Padding(padding: const EdgeInsets.only(right: 8), child: _savedChip(slot)),
+                ])),
+              ],
+              const SizedBox(height: 8),
+              if (_busy) const LinearProgressIndicator(minHeight: 2) else Divider(height: 2, color: scheme.outlineVariant),
+              if (editingOrigin)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: _roundIcon(Icons.my_location),
+                  title: const Text('Ma position', style: TextStyle(fontWeight: FontWeight.w600)),
+                  onTap: _busy ? null : _here,
+                ),
+              for (final place in _suggestions)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: _roundIcon(Icons.location_on_outlined),
+                  title: Text(place.mainText, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: place.secondaryText.isEmpty ? null : Text(place.secondaryText, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: _busy ? null : () => _choose(place),
+                ),
+              if (_suggestions.isEmpty && !editingOrigin)
+                for (final recent in _recents)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: SizedBox(width: 48, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(Icons.schedule, color: scheme.onSurface),
+                      if (_distance(recent.point) case final km?)
+                        Text(km, maxLines: 1, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                    ])),
+                    title: Text(recent.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: recent.detail.isEmpty ? null : Text(recent.detail, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: _busy ? null : () { if (_set(_Field.destination, recent.point, recent.label, detail: recent.detail)) _prices(); },
+                    trailing: saving != null ? null : IconButton(tooltip: 'Enregistrer ce lieu', onPressed: _busy ? null : () => _starPlace(recent),
+                        icon: const Icon(Icons.star_outline)),
+                  ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: _roundIcon(Icons.location_on),
+                title: const Text('Choisir sur la carte', style: TextStyle(fontWeight: FontWeight.w600)),
+                onTap: _busy ? null : _startPin,
+              ),
+              if (_message != null && _failure != PhotoFailure.uncertain && _failure != PhotoFailure.unavailable)
+                Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!, style: TextStyle(color: scheme.error))),
+            ]),
+          ),
+        )),
       ),
-      if (_busy) const LinearProgressIndicator(),
+    ));
+  }
+
+  /// A field of the route box: no frame of its own (the box is the frame), the active one in grey.
+  Widget _field(_Field field, String key, String hint) {
+    final scheme = Theme.of(context).colorScheme;
+    final on = _active == field;
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: TextField(
+      key: ValueKey(key),
+      controller: field == _Field.origin ? _originText : _destinationText,
+      focusNode: field == _Field.origin ? _originFocus : _destinationFocus,
+      autofocus: on,
+      enabled: !_busy,
+      onTap: () { if (_active != field) setState(() { _active = field; _suggestions = const []; }); },
+      onChanged: (text) => _typed(field, text),
+      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        filled: on,
+        fillColor: scheme.surfaceContainerHigh,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none),
+      ),
+    ));
+  }
+
+  /// A grey pill of the plan (« Départ immédiat », the number of people); with [onTap] it opens a choice.
+  Widget _chip(IconData icon, String label, {VoidCallback? onTap}) {
+    final scheme = Theme.of(context).colorScheme;
+    final pill = Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 18, color: scheme.onSurface),
+        const SizedBox(width: 6),
+        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface))),
+        if (onTap != null) ...[const SizedBox(width: 2), Icon(Icons.expand_more, size: 18, color: scheme.onSurface)],
+      ]),
+    );
+    if (onTap == null) return Flexible(child: pill);
+    return Flexible(child: InkWell(borderRadius: BorderRadius.circular(20), onTap: onTap, child: pill));
+  }
+
+  /// « Maison » or « Travail » under the route box: one touch gives the prices; « Ajouter » chooses the address.
+  Widget _savedChip(String slot) {
+    final scheme = Theme.of(context).colorScheme;
+    final place = _saved.of(slot);
+    final name = slot == 'home' ? 'Maison' : 'Travail';
+    return Semantics(button: true, label: place == null ? 'Ajouter $name' : '$name : ${place.label}', excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: _busy ? null : () => place == null ? _startSaving(slot) : _go(place),
+        onLongPress: place == null ? null : () => _manage(slot),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 0, 6, 0),
+          decoration: BoxDecoration(border: Border.all(color: scheme.outlineVariant), borderRadius: BorderRadius.circular(22)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(slot == 'home' ? Icons.home_outlined : Icons.work_outline, size: 18, color: scheme.onSurface),
+            const SizedBox(width: 6),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150), child: Text(place == null ? 'Ajouter $name' : name,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface))),
+            if (place != null)
+              IconButton(tooltip: 'Modifier $name', visualDensity: VisualDensity.compact, iconSize: 18,
+                  onPressed: _busy ? null : () => _manage(slot), icon: const Icon(Icons.more_horiz))
+            else
+              const SizedBox(width: 8),
+          ]),
+        ),
+      ));
+  }
+
+  Widget _roundIcon(IconData icon) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(width: 40, height: 40, decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.surfaceContainerHigh),
+        child: Icon(icon, size: 20, color: scheme.onSurface));
+  }
+
+  /// 1c. The pin in the middle of the map: the client moves the map under it, then confirms (Uber).
+  List<Widget> _pinPanel() {
+    final scheme = Theme.of(context).colorScheme;
+    final origin = _active == _Field.origin;
+    final text = origin ? _originText.text : _destinationText.text;
+    return [
+      Text(_saving != null ? 'Indique l’adresse' : origin ? 'Indique ton départ' : 'Indique ta destination', textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: scheme.onSurface)),
+      const SizedBox(height: 4),
+      Text('Fais glisser la carte pour déplacer le repère', textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
+      const SizedBox(height: 14),
+      Divider(height: 1, color: scheme.outlineVariant),
+      const SizedBox(height: 14),
+      Material(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(OuimoonRadius.small),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(OuimoonRadius.small),
+          onTap: _closeSearch,
+          child: SizedBox(height: 52, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
+            Expanded(child: Text(text.isEmpty || text == _onMap ? (origin ? 'D’où pars-tu ?' : 'Où vas-tu ?') : text,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface))),
+            Icon(Icons.search, color: scheme.onSurface),
+          ]))),
+        ),
+      ),
+      const SizedBox(height: 14),
+      FilledButton(
+        onPressed: _busy ? null : _confirmPin,
+        child: Text(_saving != null ? 'Confirmer l’adresse' : origin ? 'Confirmer le départ' : 'Confirmer la destination'),
+      ),
     ];
   }
 
@@ -1148,9 +1538,17 @@ class _CityRidePageState extends State<CityRidePage> {
     final shared = _quotes['shared'], vip = _quotes['vip'], chosen = _quotes[_mode];
     final km = (shared ?? vip)?.distanceMetres;
     return [
-      Text('${_originText.text} – ${_destinationText.text}${km == null ? '' : ' · ${(km / 1000).toStringAsFixed(1).replaceAll('.', ',')} km'}',
-          maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-      const SizedBox(height: 10),
+      // One touch on the trip opens the search again, to change the pickup or the destination.
+      Semantics(button: true, label: 'Changer le trajet', child: InkWell(
+        borderRadius: BorderRadius.circular(OuimoonRadius.small),
+        onTap: _busy ? null : () => _startPlan(_Field.destination),
+        child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
+          Expanded(child: Text('${_originText.text} – ${_destinationText.text}${km == null ? '' : ' · ${(km / 1000).toStringAsFixed(1).replaceAll('.', ',')} km'}',
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
+          Icon(Icons.edit_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
+        ])),
+      )),
+      const SizedBox(height: 4),
       _option('shared', 'Partagé', shared == null ? null : '${shared.totalXaf} F',
           _people == 1 ? 'une place' : '$_people places', vip: false),
       const SizedBox(height: 6),
@@ -1391,4 +1789,25 @@ class CarSilhouette extends CustomPainter {
 
   @override
   bool shouldRepaint(CarSilhouette old) => old.body != body || old.window != window;
+}
+
+/// The pin of « Choisir sur la carte », its foot on the point (Uber): a round head in the ink of the theme with a
+/// square of the paper colour, a stick, a small shadow on the ground.
+class _CentrePin extends StatelessWidget {
+  const _CentrePin();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(label: 'Repère au centre de la carte', child: SizedBox(width: 40, height: 64, child: Column(children: [
+      Container(
+        width: 38, height: 38, alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.onSurface,
+            boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 3))]),
+        child: Container(width: 11, height: 11, color: scheme.surface),
+      ),
+      Container(width: 3, height: 20, color: scheme.onSurface),
+      Container(width: 10, height: 4, decoration: BoxDecoration(color: const Color(0x55000000), borderRadius: BorderRadius.circular(5))),
+    ])));
+  }
 }
