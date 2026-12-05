@@ -1,0 +1,293 @@
+package com.waka.finance;
+
+import com.waka.identity.otp.OtpCrypto;
+import com.waka.identity.otp.OtpPolicy;
+import com.waka.identity.otp.PersistedOtpProofVerifier;
+import com.waka.identity.otp.PersistentOtpService;
+import com.waka.identity.otp.SmsGateway;
+import com.waka.identity.otp.SmsMessage;
+import com.waka.identity.profile.ProfileCrypto;
+import com.waka.identity.session.PersistentSessionService;
+import com.waka.identity.session.SessionCrypto;
+import com.waka.identity.session.SessionGrant;
+import com.waka.identity.session.SessionPolicy;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Simulation of 5 December 2026, blocker B1: the same service was paid twice when the payment window was closed and
+ * opened again (a new key each time) or when two requests left at once. On the real MySQL: whatever the key, the
+ * method or the moment, a service has one payment waiting for the provider at a time; a refused payment lets the
+ * payer try again; a paid service cannot be paid again.
+ */
+@EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
+class OnePaymentPerServiceMySqlVerificationTest {
+    private record Login(char[] token, UUID account) { }
+    private JdbcTemplate jdbc;
+    private byte[][] keys;
+    private MutableClock clock;
+    private CapturingGateway gateway;
+    private PersistentOtpService otp;
+    private PersistentSessionService sessions;
+    private PaymentService payments;
+    private FakeProvider provider;
+    private String gate, otpGate;
+    private final String client = UUID.randomUUID().toString();
+
+    @BeforeEach void prepare() {
+        String url = required("WAKA_DB_URL");
+        if (!url.startsWith("jdbc:mysql://127.0.0.1:3306/waka_test?")
+                || !url.contains("sslMode=VERIFY_CA") || url.contains("user=") || url.contains("password=")) {
+            throw new IllegalStateException("LOCAL_TEST_DATABASE_REQUIRED");
+        }
+        DriverManagerDataSource source = new DriverManagerDataSource();
+        source.setUrl(url); source.setUsername(required("WAKA_DB_USER")); source.setPassword(required("WAKA_DB_PASSWORD"));
+        jdbc = new JdbcTemplate(source); jdbc.setQueryTimeout(5);
+        var manager = new DataSourceTransactionManager(source);
+        SecureRandom random = new SecureRandom();
+        keys = new byte[5][32];
+        for (byte[] key : keys) random.nextBytes(key);
+        OtpCrypto otpCrypto = new OtpCrypto(keys[0], keys[1], random);
+        clock = new MutableClock(); gateway = new CapturingGateway();
+        otp = new PersistentOtpService(jdbc, manager, otpCrypto, new OtpPolicy(100), gateway, clock);
+        sessions = new PersistentSessionService(jdbc, manager, new PersistedOtpProofVerifier(jdbc, otpCrypto, clock),
+                new SessionCrypto(keys[2], random), new SessionPolicy(Duration.ofSeconds(7200), Duration.ofSeconds(1800)), clock);
+        gate = sessions.identityGateHash();
+        provider = new FakeProvider();
+        payments = new PaymentService(sessions, jdbc, manager, provider, new ProfileCrypto(keys[3], keys[4], "test-key", random), clock);
+    }
+
+    @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
+        try {
+            if (jdbc != null && gate != null) {
+                for (String table : List.of("ledger_entry", "withdrawal", "payment", "subscription_period", "driver_trial",
+                        "identity_session", "identity_account", "identity_session_gate")) {
+                    jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
+                }
+            }
+            if (jdbc != null && otpGate != null) {
+                jdbc.update("DELETE FROM otp_verification WHERE global_gate=?", otpGate);
+                jdbc.update("DELETE FROM otp_rate_event WHERE global_gate=?", otpGate);
+                jdbc.update("DELETE FROM otp_challenge WHERE global_gate=?", otpGate);
+                jdbc.update("DELETE FROM otp_gate WHERE gate_hash=?", otpGate);
+            }
+        } finally {
+            if (keys != null) for (byte[] key : keys) Arrays.fill(key, (byte) 0);
+            if (gateway != null && gateway.code != null) Arrays.fill(gateway.code, '\0');
+        }
+    }
+
+    @Test void aServiceHasOnePaymentAtATimeWhateverTheKeyTheMethodOrTheMoment() throws Exception {
+        Login driver = login("+2376" + "7".repeat(8));
+        UUID period = period(driver);
+        // Some credit, to show that paying with it while a Mobile Money payment waits takes nothing.
+        Ledger.post(jdbc, gate, "topup:" + driver.account, clock.instant(),
+                List.of(new Ledger.Line("provider:fake", Ledger.account(driver.account.toString()), 5_000)));
+
+        var first = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "677777777", null);
+        assertEquals("pending", first.state());
+        assertFalse(first.idempotentReplay());
+
+        // The window closed and opened again: a new key, another operator, another number. Same payment, no new debit.
+        var again = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.orange", "699999999", null);
+        assertEquals(first.paymentId(), again.paymentId());
+        assertTrue(again.idempotentReplay(), "the payer learns that a payment was already on its way");
+        assertEquals("cm.mtn", again.method());
+        var withCredit = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "credit", null, null);
+        assertEquals(first.paymentId(), withCredit.paymentId());
+        assertEquals(5_000, payments.wallet(driver.token, client).creditXaf(), "the credit is not touched while Mobile Money waits");
+
+        // Six requests at the same moment, each with its own key: still the same payment.
+        var pool = Executors.newFixedThreadPool(6);
+        try {
+            var start = new CountDownLatch(1);
+            var calls = new ArrayList<Callable<UUID>>();
+            for (int i = 0; i < 6; i++) {
+                String method = i % 2 == 0 ? "cm.mtn" : "cm.orange";
+                calls.add(() -> {
+                    start.await();
+                    return payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, method, "677777777", null).paymentId();
+                });
+            }
+            var futures = new ArrayList<Future<UUID>>();
+            for (var call : calls) futures.add(pool.submit(call));
+            start.countDown();
+            for (var future : futures) assertEquals(first.paymentId(), future.get(30, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, count(period), "one payment row for the service");
+        assertEquals(1, provider.collected.size(), "the provider was asked once");
+
+        // Refused on the phone: nothing was taken, the payer may try again, with a new payment.
+        provider.settle(first.paymentId(), PaymentProvider.State.FAILED, null);
+        var retry = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.orange", "699999999", null);
+        assertNotEquals(first.paymentId(), retry.paymentId());
+        assertEquals("pending", retry.state());
+        assertFalse(retry.idempotentReplay());
+        assertEquals("failed", state(first.paymentId()));
+        assertEquals(2, provider.collected.size());
+
+        // The second one succeeds at the provider before Ouimoon has read it: a new request reads it and returns it.
+        provider.settle(retry.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        var read = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "677777777", null);
+        assertEquals(retry.paymentId(), read.paymentId());
+        assertEquals("succeeded", read.state());
+        assertTrue(read.applied());
+        assertEquals("paid", jdbc.queryForObject("SELECT state FROM subscription_period WHERE gate_hash=? AND id=?", String.class, gate, period.toString()));
+
+        // Paid: no new payment, whatever the key or the method.
+        for (String method : List.of("cm.mtn", "credit")) {
+            var refused = assertThrows(PaymentException.class, () -> payments.pay(driver.token, client, UUID.randomUUID(), "subscription",
+                    period, method, "cm.mtn".equals(method) ? "677777777" : null, null));
+            assertEquals(PaymentException.Code.NOT_PAYABLE, refused.code());
+        }
+        assertEquals(2, count(period));
+        assertEquals(2, provider.collected.size());
+        assertEquals(5_000, payments.wallet(driver.token, client).creditXaf());
+        assertEquals(3_000, Ledger.balance(jdbc, gate, Ledger.REVENUE), "the period is paid once");
+    }
+
+    @Test void aPaymentLeftWithoutAnswerStopsBlockingAfterTheWindow() {
+        Login driver = login("+2376" + "8".repeat(8));
+        UUID period = period(driver);
+        var first = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "688888888", null);
+        clock.advance(PaymentService.ONE_PAYMENT_WINDOW.toSeconds() - 1);
+        assertEquals(first.paymentId(), payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "688888888", null).paymentId());
+        clock.advance(2);
+        var next = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "688888888", null);
+        assertNotEquals(first.paymentId(), next.paymentId(), "the provider never answered: the payer is not stuck");
+        assertEquals(2, count(period));
+    }
+
+    @Test void theSameKeyStillReturnsItsOwnPaymentEvenAfterItFailed() {
+        Login driver = login("+2376" + "9".repeat(8));
+        UUID period = period(driver);
+        UUID key = UUID.randomUUID();
+        var first = payments.pay(driver.token, client, key, "subscription", period, "cm.mtn", "699999999", null);
+        provider.settle(first.paymentId(), PaymentProvider.State.FAILED, null);
+        payments.read(driver.token, client, first.paymentId());
+        var replay = payments.pay(driver.token, client, key, "subscription", period, "cm.mtn", "699999999", null);
+        assertEquals(first.paymentId(), replay.paymentId());
+        assertEquals("failed", replay.state(), "a lost answer is answered again, never paid twice");
+        assertEquals(1, provider.collected.size());
+    }
+
+    /** Review of 5 December 2026: a phone sending the same request several times at once gets its one payment back each time. */
+    @Test void theSameKeySentSeveralTimesAtOnceGetsItsOwnPaymentBack() throws Exception {
+        Login driver = login("+2376" + "5".repeat(8));
+        UUID period = period(driver);
+        Ledger.post(jdbc, gate, "topup:" + driver.account, clock.instant(),
+                List.of(new Ledger.Line("provider:fake", Ledger.account(driver.account.toString()), 5_000)));
+        UUID key = UUID.randomUUID();
+        var pool = Executors.newFixedThreadPool(6);
+        var ids = new ArrayList<UUID>();
+        try {
+            var start = new CountDownLatch(1);
+            var futures = new ArrayList<Future<UUID>>();
+            for (int i = 0; i < 6; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    // Paid with credit, the payment succeeds at once: a late copy must not be told the service is already paid.
+                    return payments.pay(driver.token, client, key, "subscription", period, "credit", null, null).paymentId();
+                }));
+            }
+            start.countDown();
+            for (var future : futures) ids.add(future.get(30, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, ids.stream().distinct().count(), "every copy returns the same payment");
+        assertEquals(1, count(period));
+        assertEquals(2_000, payments.wallet(driver.token, client).creditXaf(), "the credit is taken once");
+    }
+
+    private UUID period(Login driver) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO subscription_period (gate_hash,id,account_id,state,price_xaf,request_mac,created_at) VALUES (?,?,?,?,?,?,?)",
+                gate, id.toString(), driver.account.toString(), "awaiting_payment", 3_000, UUID.randomUUID().toString().replace("-", "")
+                        + UUID.randomUUID().toString().replace("-", ""), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        return id;
+    }
+    private int count(UUID target) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM payment WHERE gate_hash=? AND target_id=?", Integer.class, gate, target.toString());
+    }
+    private String state(UUID payment) {
+        return jdbc.queryForObject("SELECT state FROM payment WHERE gate_hash=? AND id=?", String.class, gate, payment.toString());
+    }
+    private Login login(String phone) {
+        var challenge = otp.request(client, UUID.randomUUID(), phone);
+        otpGate = jdbc.queryForObject("SELECT global_gate FROM otp_challenge WHERE id=?", String.class, challenge.id().toString());
+        char[] code = gateway.code.clone();
+        PersistentOtpService.Proof proof;
+        try { proof = otp.verify(challenge.id(), client, UUID.randomUUID(), code); }
+        finally { Arrays.fill(code, '\0'); }
+        try (SessionGrant grant = sessions.open(proof, client, phone)) { return new Login(grant.token(), grant.accountId()); }
+    }
+    private static String required(String key) {
+        String value = System.getenv(key);
+        if (value == null || value.isBlank()) throw new IllegalStateException("LOCAL_TEST_CONFIGURATION_REQUIRED");
+        return value;
+    }
+
+    private static final class FakeProvider implements PaymentProvider {
+        final Map<String, Long> collected = new ConcurrentHashMap<>();
+        final Map<String, Status> statuses = new ConcurrentHashMap<>();
+        @Override public String name() { return "fake"; }
+        @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
+            collected.put(reference, amountXaf);
+            return new Started("fk-" + reference);
+        }
+        @Override public Status payment(String reference) { return statuses.getOrDefault(reference, new Status(State.PENDING, null, null)); }
+        @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
+            return new Started("fk-" + reference);
+        }
+        @Override public Status transfer(String reference) { return payment(reference); }
+        @Override public boolean authentic(byte[] body, java.util.function.UnaryOperator<String> header) { return false; }
+        @Override public Set<String> references(byte[] body) { return Set.of(); }
+        void settle(UUID id, State state, Long amount) { statuses.put("fk-" + id, new Status(state, amount, "XAF")); }
+    }
+    private static final class CapturingGateway implements SmsGateway {
+        private char[] code;
+        @Override public Submission send(SmsMessage message) {
+            if (code != null) Arrays.fill(code, '\0');
+            code = message.code(); return Submission.ACCEPTED;
+        }
+    }
+    private static final class MutableClock extends Clock {
+        private final AtomicReference<Instant> time = new AtomicReference<>(Instant.parse("2026-10-29T10:00:00Z"));
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) {
+            if (!ZoneOffset.UTC.equals(zone)) throw new IllegalArgumentException(); return this;
+        }
+        @Override public Instant instant() { return time.get(); }
+        void advance(long seconds) { time.updateAndGet(value -> value.plusSeconds(seconds)); }
+    }
+}

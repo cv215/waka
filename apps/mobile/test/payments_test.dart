@@ -18,6 +18,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   PayFixture(super.session);
   int credit = 2000, earnings = 1200;
   final calls = <String>[];
+  final keys = <String>[];
   final payments = <String, Map<String, Object?>>{};
   String nextState = 'pending';
   String? nextPage;
@@ -32,6 +33,9 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   Future<PaymentView> pay(LoginSession s, String c, String key, String purpose, String? target, String method, String? phone,
       int? amount) async {
     calls.add('pay:$purpose:$method:${phone ?? '-'}:${amount ?? '-'}');
+    keys.add(key);
+    // Same key, same payment, as on the server.
+    if (payments.containsKey(key)) return PaymentView.parse({...payments[key]!, 'idempotentReplay': true});
     final charged = amount ?? 12000;
     final internal = method == 'credit' || method == 'earnings';
     if (internal && (method == 'credit' ? credit : earnings) < charged) throw const PhotoProblem(PhotoFailure.insufficientCredit);
@@ -249,6 +253,49 @@ void main() {
     await settle(tester);
     expect(gateway.calls.last, 'pay:voyage:earnings:-:-');
     expect(find.text('Paiement confirmé.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('fenêtre fermée puis rouverte : le même paiement est retrouvé, jamais un second débit', (tester) async {
+    final (login, gateway) = await open(tester, (login) => VoyagesPage(login: login, pollEvery: null));
+    gateway.reservations.add(reservationJson(gateway.voyageId));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    Future<void> payByMtn() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), '670000000');
+      await tester.tap(find.text('Payer 12000 F'));
+      await settle(tester);
+    }
+    await payByMtn();
+    expect(find.textContaining('Confirme le paiement de 12000 F sur ton téléphone'), findsOneWidget);
+    expect(find.textContaining('Un paiement était déjà en cours'), findsNothing);
+    await tester.tap(find.text('Fermer'));
+    await settle(tester);
+    // The payer closed the window before confirming on the phone, then opens it again.
+    await payByMtn();
+    expect(gateway.keys, hasLength(2));
+    expect(gateway.keys.last, gateway.keys.first, reason: 'the same service keeps its key while its payment may go through');
+    expect(gateway.payments, hasLength(1));
+    expect(find.textContaining('Un paiement était déjà en cours pour ce service (MTN Mobile Money)'), findsOneWidget);
+    await tester.tap(find.text('Fermer'));
+    await settle(tester);
+
+    // Refused on the phone: the service is free again, the next window starts a new payment.
+    gateway.payments[gateway.keys.first] = {...gateway.payments[gateway.keys.first]!, 'state': 'failed', 'checkoutUrl': null,
+      'settledAt': iso(departure)};
+    await payByMtn();
+    expect(find.text('Paiement refusé ou annulé. Aucun argent n’a été pris.'), findsOneWidget);
+    await tester.tap(find.text('Fermer'));
+    await settle(tester);
+    gateway.nextState = 'pending';
+    await payByMtn();
+    expect(gateway.keys.last, isNot(gateway.keys.first));
+    expect(gateway.payments, hasLength(2));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

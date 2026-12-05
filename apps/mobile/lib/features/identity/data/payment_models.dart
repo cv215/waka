@@ -39,9 +39,11 @@ String _in(Object? v, Set<String> allowed) => v is String && allowed.contains(v)
 
 class PaymentView {
   const PaymentView(this.paymentId, this.purpose, this.targetId, this.method, this.chargedXaf, this.state, this.applied,
-      {this.checkoutUrl});
+      {this.checkoutUrl, this.replay = false});
   final String paymentId, purpose, method, state;
   final String? targetId;
+  /// The server answered with a payment that already existed (same request, or a payment of the same service on its way).
+  final bool replay;
   /// The provider's own payment page (MoneyFusion): the payer chooses the operator and confirms there.
   final Uri? checkoutUrl;
   final int chargedXaf;
@@ -58,7 +60,7 @@ class PaymentView {
     if (v['applied'] is! bool || v['idempotentReplay'] is! bool) _bad();
     return PaymentView(_id(v['paymentId']), _in(v['purpose'], paymentPurposes), v['targetId'] == null ? null : _id(v['targetId']),
         _in(v['method'], paymentMethods), _amount(v['chargedXaf']), _in(v['state'], paymentStates), v['applied'] as bool,
-        checkoutUrl: _page(v['checkoutUrl']));
+        checkoutUrl: _page(v['checkoutUrl']), replay: v['idempotentReplay'] as bool);
   }
 
   /// Only an https page of the provider is ever opened.

@@ -33,6 +33,11 @@ String? cameroonPhone(String input) {
   return RegExp(r'^6[0-9]{8}$').hasMatch(digits) ? '+237$digits' : null;
 }
 
+/// Simulation of 5 December 2026: one key per service (a ride, a seat, a subscription period) as long as its payment
+/// may still go through, so closing the window and opening it again finds the same payment instead of a second
+/// debit. Only a refused payment frees the service for a new key. The server also keeps one payment at a time.
+final _serviceKeys = <String, String>{};
+
 /// Asks how to pay {@code amountXaf}, pays, and follows the payment until the provider answers. Returns the
 /// last known payment, or null if nothing was sent. The amount shown is the server's; the phone never sets it
 /// except for a top-up.
@@ -56,7 +61,10 @@ class _PayDialogState extends State<PayDialog> {
   PaymentGateway get _gateway => widget.login.gateway as PaymentGateway;
   final _phone = TextEditingController();
   /// One key per attempt: a retry after a lost answer finds the same payment; a new attempt after a refusal gets a new key.
-  var _key = randomLoginId();
+  /// For a service, the key outlives the window (see [_serviceKeys]).
+  late String _key = _service == null ? randomLoginId() : _serviceKeys.putIfAbsent(_service!, randomLoginId);
+  /// The server sent back a payment of this service that was already on its way.
+  bool _existing = false;
   String _method = 'cm.mtn';
   WalletView? _wallet;
   PaymentView? _payment;
@@ -68,6 +76,13 @@ class _PayDialogState extends State<PayDialog> {
   String? _openedFor;
 
   bool get _topup => widget.purpose == 'topup';
+  String? get _service => _topup || widget.targetId == null ? null : '${widget.purpose}:${widget.targetId}';
+
+  void _newKey() {
+    _key = randomLoginId();
+    final service = _service;
+    if (service != null) _serviceKeys[service] = _key;
+  }
 
   @override
   void initState() {
@@ -116,6 +131,7 @@ class _PayDialogState extends State<PayDialog> {
     final (session, client) = _context();
     final payment = await _gateway.pay(session, client, _key, widget.purpose, widget.targetId, _method, phone,
         _topup ? widget.amountXaf : null);
+    _existing = payment.replay && !_topup;
     _show(payment);
   });
 
@@ -125,6 +141,9 @@ class _PayDialogState extends State<PayDialog> {
   });
 
   void _show(PaymentView payment) {
+    // Refused: nothing was taken, the next window (or « Réessayer ») starts a new payment.
+    final service = _service;
+    if (payment.state == 'failed' && service != null && _serviceKeys[service] == _key) _serviceKeys.remove(service);
     if (!mounted) return;
     setState(() => _payment = payment);
     final page = payment.checkoutUrl;
@@ -187,6 +206,9 @@ class _PayDialogState extends State<PayDialog> {
             TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16,
                 decoration: const InputDecoration(labelText: 'Numéro qui paie (6XXXXXXXX)')),
         ],
+        if (payment != null && _existing && payment.pending)
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Un paiement était déjà en cours pour ce service '
+              '(${operatorLabels[payment.method] ?? 'Mobile Money'}) : c’est lui qui continue, rien de plus ne sera pris.')),
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
         BusyNotice(busy: _busy),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!)),
@@ -199,7 +221,7 @@ class _PayDialogState extends State<PayDialog> {
         if (payment != null && payment.pending) FilledButton(onPressed: _busy ? null : _check, child: const Text('Vérifier')),
         // Refused or cancelled on the phone (wrong number, not enough money): nothing was taken, try again here.
         if (payment != null && payment.state == 'failed')
-          FilledButton(onPressed: _busy ? null : () => setState(() { _payment = null; _polls = 0; _key = randomLoginId(); _openedFor = null; }),
+          FilledButton(onPressed: _busy ? null : () => setState(() { _payment = null; _polls = 0; _newKey(); _existing = false; _openedFor = null; }),
               child: const Text('Réessayer')),
       ],
     );

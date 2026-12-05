@@ -53,6 +53,13 @@ public final class PaymentService {
      */
     public static final int PROVIDER_COLLECT_PER_MILLE = 35;
     static final int MTN_PAYOUT_PER_MILLE = 15, MTN_PAYOUT_FIXED_XAF = 100, ORANGE_PAYOUT_PER_MILLE = 32, ORANGE_PAYOUT_FIXED_XAF = 50;
+    /**
+     * Simulation of 5 December 2026 (B1): a service is paid by one payment at a time. While a payment of the same
+     * service still waits for the provider, a new request gets that payment back instead of a second debit, whatever
+     * its key, method or device. After this long without an answer, a new payment is allowed again (a ride or voyage
+     * hold is far shorter; a late success then goes to the credit, R07).
+     */
+    static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
     private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup");
     private static final Set<String> CHANNELS = Set.of("cm.mtn", "cm.orange"), POCKETS = Set.of("credit", "earnings");
 
@@ -89,7 +96,8 @@ public final class PaymentService {
     /**
      * Pays {@code purpose} (ride, voyage, subscription: {@code target} required; topup: {@code amountXaf}
      * required) with {@code method} cm.mtn, cm.orange, credit or earnings. The amount of a service is the server's.
-     * Same key, same payment.
+     * Same key, same payment; and one payment at a time for a service (see {@link #ONE_PAYMENT_WINDOW}), returned
+     * with {@code idempotentReplay} set.
      */
     public PaymentView pay(char[] token, String client, UUID key, String purpose, UUID target, String method, String phone, Integer amountXaf) {
         if (key == null || !PURPOSES.contains(purpose) || method == null || !(CHANNELS.contains(method) || POCKETS.contains(method))) throw invalid();
@@ -100,13 +108,37 @@ public final class PaymentService {
         if (!internal) normalized = phone(phone);
         else if (phone != null) throw invalid();
         String number = normalized;
-        Object[] first = sessions.withAuthenticatedSession(token, client, session -> {
+        for (int attempt = 0; ; attempt++) {
+            Object[] first = start(token, client, key, purpose, target, method, number, amountXaf, topup, internal);
+            if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
+            if (first[0] instanceof PaymentView done) return done;
+            if (first[0] instanceof Waiting waiting) {
+                // Another payment of this service is on its way: it is looked up again, and returned unless the
+                // provider has just refused it, in which case this request makes the new payment (once).
+                refreshPayment(waiting.id());
+                if (attempt == 0 && "failed".equals(row(waiting.id()).state)) continue;
+                return view(waiting.id(), true);
+            }
+            return collect((String) first[0], purpose, method, number);
+        }
+    }
+
+    /** A payment of the same service already waiting for the provider. */
+    private record Waiting(String id) { }
+
+    /** Phase 1, in one transaction: the payment row, or the payment already made with this key or for this service. */
+    private Object[] start(char[] token, String client, UUID key, String purpose, UUID target, String method, String number,
+            Integer amountXaf, boolean topup, boolean internal) {
+        return sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "payment-v1", key.toString());
             var previous = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
             if (!previous.isEmpty()) return new Object[] { view(previous.getFirst(), true), null };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
+            // The same key sent twice at once: the second one waited for the lock and now finds the first one's payment.
+            previous = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
+            if (!previous.isEmpty()) return new Object[] { view(previous.getFirst(), true), null };
             long credited;
             int fee = 0;
             if (topup) {
@@ -121,6 +153,11 @@ public final class PaymentService {
                 Long price = payable(purpose, target.toString(), actor, now);
                 if (price == null) return new Object[] { null, PaymentException.Code.NOT_PAYABLE };
                 credited = price;
+                // B1: the payer's lock serializes their requests, so a second one sees the first's pending row.
+                var waiting = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND target_id=? AND account_id=? AND purpose=? "
+                        + "AND state='pending' AND created_at>? ORDER BY created_at DESC LIMIT 1", (rs, n) -> rs.getString(1),
+                        gate, target.toString(), actor, purpose, sql(now.minus(ONE_PAYMENT_WINDOW)));
+                if (!waiting.isEmpty()) return new Object[] { new Waiting(waiting.getFirst()), null };
             }
             String id = UUID.randomUUID().toString();
             long charged = credited + fee;
@@ -135,10 +172,10 @@ public final class PaymentService {
             insert(id, actor, purpose, target, method, charged, credited, fee, perMilleUp(charged, PROVIDER_COLLECT_PER_MILLE), "pending", number, request, now);
             return new Object[] { id, null };
         });
-        if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
-        if (first[0] instanceof PaymentView done) return done;
-        // Phase 2, outside any transaction: ask the provider to push the confirmation to the payer's phone.
-        String id = (String) first[0];
+    }
+
+    /** Phase 2, outside any transaction: ask the provider to push the confirmation to the payer's phone. */
+    private PaymentView collect(String id, String purpose, String method, String number) {
         var row = row(id);
         PaymentProvider.Started started;
         try {
@@ -458,6 +495,16 @@ public final class PaymentService {
      * operator's payout price plus 1 % (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F,
      * Orange 8 % + 55 F, which also pays back the collection fee of the money deposited.
      */
+    /**
+     * The smallest balance that can be withdrawn from a pocket: the minimum amount plus its cheapest fee. Below it the
+     * money cannot leave the pocket (account deletion lets the person give it up instead).
+     */
+    public static long smallestWithdrawalXaf(String pocket) {
+        long cheapest = Long.MAX_VALUE;
+        for (String method : CHANNELS) cheapest = Math.min(cheapest, withdrawalFee(pocket, method, WITHDRAW_MIN));
+        return WITHDRAW_MIN + cheapest;
+    }
+
     static int withdrawalFee(String pocket, String method, long amount) {
         if ("credit".equals(pocket)) {
             return switch (method) {
