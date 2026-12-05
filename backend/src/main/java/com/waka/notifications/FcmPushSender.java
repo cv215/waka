@@ -80,19 +80,33 @@ public final class FcmPushSender implements PushSender {
     }
 
     @Override
-    public synchronized Result send(String deviceToken, String title, String body) {
+    public Result send(String deviceToken, String title, String body) {
         if (deviceToken == null || title == null || body == null) return Result.FAILED;
+        return post(() -> message(deviceToken, title, body));
+    }
+
+    /** An urgent alert: high priority (wakes the phone) and dropped when it is no longer worth showing. */
+    @Override
+    public Result alert(String deviceToken, Alert alert) {
+        if (deviceToken == null || alert == null) return Result.FAILED;
+        return post(() -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds()));
+    }
+
+    private interface Body { byte[] bytes() throws Exception; }
+
+    /** Several sends at once (an urgent ride alert never waits behind a reminder); only the access token is shared. */
+    private Result post(Body body) {
         try {
             String bearer = access();
             if (bearer == null) return Result.FAILED;
             HttpRequest request = HttpRequest.newBuilder(sendEndpoint).timeout(deadline)
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .header("Authorization", "Bearer " + bearer)
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(message(deviceToken, title, body))).build();
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body.bytes())).build();
             HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
             int status = response.statusCode();
             if (status == 200) return Result.SENT;
-            if (status == 401 || status == 403) { accessToken = null; return Result.FAILED; }
+            if (status == 401 || status == 403) { forget(); return Result.FAILED; }
             // Gone only when Google says so about the phone: a 404 for a wrong project or a disabled API must never
             // erase every phone.
             String answer = status == 404 || status == 400 ? new String(response.body(), StandardCharsets.UTF_8) : "";
@@ -109,7 +123,9 @@ public final class FcmPushSender implements PushSender {
     }
 
     /** A cached access token, renewed five minutes before it ends. */
-    private String access() throws Exception {
+    private synchronized void forget() { accessToken = null; }
+
+    private synchronized String access() throws Exception {
         Instant now = clock.instant();
         if (accessToken != null && now.isBefore(accessUntil)) return accessToken;
         String form = "grant_type=" + URLEncoder.encode("urn:ietf:params:oauth:grant-type:jwt-bearer", StandardCharsets.UTF_8)
@@ -153,6 +169,10 @@ public final class FcmPushSender implements PushSender {
     }
 
     static byte[] message(String deviceToken, String title, String body) throws Exception {
+        return message(deviceToken, title, body, "reminder", "NORMAL", 86_400);
+    }
+
+    static byte[] message(String deviceToken, String title, String body, String kind, String priority, int ttlSeconds) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (var json = JSON.createGenerator(out)) {
             json.writeStartObject();
@@ -166,12 +186,12 @@ public final class FcmPushSender implements PushSender {
             json.writeEndObject();
             json.writeName("data");
             json.writeStartObject();
-            json.writeStringProperty("kind", "reminder");
+            json.writeStringProperty("kind", kind);
             json.writeEndObject();
             json.writeName("android");
             json.writeStartObject();
-            json.writeStringProperty("priority", "NORMAL");
-            json.writeStringProperty("ttl", "86400s");
+            json.writeStringProperty("priority", priority);
+            json.writeStringProperty("ttl", ttlSeconds + "s");
             json.writeEndObject();
             json.writeEndObject();
             json.writeEndObject();

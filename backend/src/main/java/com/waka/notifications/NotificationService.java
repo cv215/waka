@@ -261,8 +261,19 @@ public final class NotificationService {
 
     private enum Delivery { SENT, FAILED, NONE }
 
+    /**
+     * An urgent alert to the account's phones (founder, 4 December 2026: drivers around a client who orders, clients
+     * waiting for a voyage). True when one phone received it. Never call it inside a transaction: it waits for Firebase.
+     */
+    public boolean alert(UUID account, PushSender.Alert alert) {
+        if (push == null || account == null || alert == null) return false;
+        return pushTo(account.toString(), alert) == Delivery.SENT;
+    }
+
+    private Delivery pushTo(String account) { return pushTo(account, null); }
+
     /** SENT when one phone received it; FAILED when the push service failed on a phone; NONE (no phone, all gone). */
-    private Delivery pushTo(String account) {
+    private Delivery pushTo(String account, PushSender.Alert alert) {
         record Device(String id, String mac, byte[] cipher) { }
         List<Device> devices = jdbc.query("SELECT id,token_mac,token_cipher FROM push_device WHERE gate_hash=? AND account_id=? ORDER BY last_seen_at DESC LIMIT 3",
                 (rs, n) -> new Device(rs.getString(1), rs.getString(2), rs.getBytes(3)), gate, account);
@@ -273,7 +284,7 @@ public final class NotificationService {
             catch (RuntimeException unreadable) { continue; }
             String deviceToken = new String(plain, StandardCharsets.US_ASCII);
             Arrays.fill(plain, (byte) 0);
-            switch (push.send(deviceToken, PUSH_TITLE, PUSH_BODY)) {
+            switch (alert == null ? push.send(deviceToken, PUSH_TITLE, PUSH_BODY) : push.alert(deviceToken, alert)) {
                 case SENT -> sent = true;
                 case GONE -> jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, d.id);
                 case FAILED -> failure = true;

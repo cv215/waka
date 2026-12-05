@@ -26,6 +26,9 @@ class DriverHubPage extends StatefulWidget {
 class _DriverHubPageState extends State<DriverHubPage> {
   LoginFlow get _login => widget.login;
   DriverAccessView? _access;
+  /// « Me prévenir des courses près de moi » (founder, 4 and 5 December 2026): null until read, or without the feature.
+  bool? _nearby;
+  bool _savingNearby = false;
 
   @override
   void initState() {
@@ -48,6 +51,30 @@ class _DriverHubPageState extends State<DriverHubPage> {
       } on PhotoProblem {
         // Without the access, the page still shows the file; the driver mode stays hidden.
       }
+    }
+    if (gateway is DriverAlertGateway && session != null && client != null && canDriveCityRides(_access)) {
+      try {
+        final on = await (gateway as DriverAlertGateway).nearbyAlerts(session, client);
+        if (mounted) setState(() => _nearby = on);
+      } on PhotoProblem {
+        // Unread, the switch is not shown rather than shown wrong.
+      }
+    }
+  }
+
+  Future<void> _changeNearby(bool on) async {
+    final gateway = _login.gateway, session = _login.session, client = _login.clientInstance;
+    if (gateway is! DriverAlertGateway || session == null || client == null || _savingNearby) return;
+    setState(() { _savingNearby = true; _nearby = on; });
+    try {
+      final saved = await (gateway as DriverAlertGateway).changeNearbyAlerts(session, client, on);
+      if (mounted) setState(() => _nearby = saved);
+    } on PhotoProblem {
+      if (!mounted) return;
+      setState(() => _nearby = !on);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Le réglage n’a pas pu être enregistré. Réessaie.')));
+    } finally {
+      if (mounted) setState(() => _savingNearby = false);
     }
   }
 
@@ -128,6 +155,17 @@ class _DriverHubPageState extends State<DriverHubPage> {
                 label: const Text('Mode chauffeur')),
           const SizedBox(height: 8),
           OutlinedButton(onPressed: () => _open(DriverAccessPage(login: _login)), child: const Text('Mon accès chauffeur')),
+          if (_nearby != null) ...[
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _nearby!,
+              onChanged: _savingNearby ? null : _changeNearby,
+              title: const Text('Me prévenir des courses près de moi'),
+              subtitle: const Text('Hors ligne, une notification quand un client cherche près de l’endroit où tu t’es arrêté, '
+                  'pendant 12 h. Seul le quartier est gardé, jamais ta position exacte.'),
+            ),
+          ],
         ],
         if (changing) ...[
           const SizedBox(height: 20),

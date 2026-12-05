@@ -46,6 +46,7 @@ import com.waka.identity.session.PersistentSessionService;
 import com.waka.identity.session.EmailAccounts;
 import com.waka.identity.email.CloudflareEmailSender;
 import com.waka.identity.email.EmailSender;
+import com.waka.notifications.DriverAlerts;
 import com.waka.notifications.FcmPushSender;
 import com.waka.notifications.NotificationService;
 import com.waka.notifications.PushSender;
@@ -81,6 +82,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -381,6 +384,43 @@ public class LocalAppAssembly {
         if (perDay != null && perDay.strip().matches("[0-9]{1,4}")) emailsPerDay = Integer.parseInt(perDay.strip());
         var settings = new NotificationService.Settings("on".equals(System.getenv("WAKA_REMINDER_EMAILS")), emailsPerDay, 5000, "https://ouimoon.com");
         return new NotificationService(sessions, jdbc, profileCrypto("push"), key("notifications:mac"), push, emailAccounts, settings);
+    }
+    /**
+     * Founder, 4 and 5 December 2026: phone alerts to the driver chosen for a ride, to the drivers around when nobody
+     * online can take a client, and on intercity requests. The ride alerts have their own two threads (never behind the
+     * others), the rest two more; 100 and 500 waiting at most (beyond that an alert is dropped rather than holding a
+     * request); nothing leaves without Firebase.
+     */
+    @Bean DriverAlerts driverAlerts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
+            PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
+            PersistentVoyageService voyages) {
+        DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
+                alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
+        rides.useAlerts(alerts);
+        voyages.useAlerts(alerts);
+        return alerts;
+    }
+    /** Two threads (kept only while there is work) and a bounded queue: a full queue drops the alert. */
+    private static ThreadPoolExecutor alertThreads(String name, int waiting) {
+        ThreadPoolExecutor threads = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(waiting), r -> {
+            Thread thread = new Thread(r, name);
+            thread.setDaemon(true);
+            return thread;
+        }, new ThreadPoolExecutor.AbortPolicy());
+        threads.allowCoreThreadTimeOut(true);
+        return threads;
+    }
+    /** Old alert rows go every hour: areas after their 12 hours, requests a month after their day. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService alertSweep(DriverAlerts alerts, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-alert-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try { alerts.sweep(clock.instant()); } catch (RuntimeException failure) { /* the next hour tries again */ }
+        }, 7, 60, TimeUnit.MINUTES);
+        return executor;
     }
     /** One reminder round every hour (the service itself keeps to 9:00 to 19:00 in Douala). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService reminderRounds(NotificationService notifications, Clock clock) {

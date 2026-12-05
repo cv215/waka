@@ -138,6 +138,11 @@ public final class PersistentRideService {
     private final SecureRandom random = new SecureRandom();
     private final Clock clock;
     private final String gate;
+    /** Phone alerts to drivers (founder, 4 December 2026); null when not assembled (tests, no Firebase). */
+    private volatile com.waka.notifications.DriverAlerts alerts;
+
+    /** Alerts the driver chosen for a ride, and the drivers around when nobody online can take the client. */
+    public void useAlerts(com.waka.notifications.DriverAlerts alerts) { this.alerts = alerts; }
 
     public PersistentRideService(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PickupTimeProvider pickupTimes, ProfileCrypto crypto, Clock clock) {
@@ -184,7 +189,7 @@ public final class PersistentRideService {
     public PresenceView presence(char[] token, String client, boolean online, GeoPoint position, GeoPoint destination) {
         if (online && position == null) throw invalid();
         GeoPoint direction = online ? destination : null;
-        record Saved(String driver, Instant positionAt, List<StopView> stops) { }
+        record Saved(String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, GeoPoint lastSeen, Instant now) { }
         Saved saved = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
@@ -193,6 +198,19 @@ public final class PersistentRideService {
                 var access = DriverAccessService.evaluate(applications.accessBasisLocked(session.accountId(), now), now);
                 if (!Set.of("active", "provisional").contains(access.access())) return new Out<Saved>(null, RideException.Code.DRIVER_NOT_ALLOWED);
             }
+            // Before it is overwritten: was he online, and where (fresh within ten minutes) when he goes offline now.
+            record Before(boolean online, GeoPoint position) { }
+            Before before = jdbc.query("SELECT online,key_id,position_cipher,position_at FROM driver_presence WHERE gate_hash=? AND account_id=?",
+                    (rs, n) -> {
+                        boolean was = rs.getInt(1) == 1;
+                        LocalDateTime at = rs.getObject(4, LocalDateTime.class);
+                        GeoPoint last = null;
+                        if (!online && was && rs.getBytes(3) != null && crypto.keyId().equals(rs.getString(2)) && at != null
+                                && !instant(at).isBefore(now.minus(Duration.ofMinutes(10)))) {
+                            last = point(crypto.decrypt(rs.getBytes(3), positionAad(actor, rs.getString(2))));
+                        }
+                        return new Before(was, last);
+                    }, gate, actor).stream().findFirst().orElse(new Before(false, null));
             byte[] cipher = online ? crypto.encrypt(position.canonical().getBytes(StandardCharsets.US_ASCII), positionAad(actor, crypto.keyId())) : null;
             byte[] towards = direction == null ? null
                     : crypto.encrypt(direction.canonical().getBytes(StandardCharsets.US_ASCII), destinationAad(actor, crypto.keyId()));
@@ -209,8 +227,15 @@ public final class PersistentRideService {
                     stops.add(new StopView("dropoff", ride.reservationId(), ride.dropoff()));
                 }
             }
-            return new Out<>(new Saved(actor, online ? now : null, stops), null);
+            return new Out<>(new Saved(actor, online ? now : null, stops, before.online(), before.position(), now), null);
         }));
+        var alerting = alerts;
+        if (alerting != null) {
+            try {
+                if (online && !saved.wasOnline()) alerting.wentOnline(UUID.fromString(saved.driver()));
+                if (!online && saved.lastSeen() != null) alerting.wentOffline(UUID.fromString(saved.driver()), saved.lastSeen(), saved.now());
+            } catch (RuntimeException ignored) { /* an alert area never blocks going online or offline */ }
+        }
         // The drawn routes are asked outside the transaction, like every maps call.
         if (direction == null) ownRoutes.remove(saved.driver());
         String own = direction == null ? null : ownRoute(saved.driver(), position, direction, saved.positionAt());
@@ -342,7 +367,7 @@ public final class PersistentRideService {
      * any transaction, then the best candidate is rechecked and proposed in a second transaction.
      */
     private void advance(char[] token, String client, UUID searchId) {
-        record Pending(GeoPoint pickup, GeoPoint dropoff, List<Candidate> candidates, int seats, String mode) { }
+        record Pending(GeoPoint pickup, GeoPoint dropoff, List<Candidate> candidates, int seats, String mode, UUID client, Instant now) { }
         Pending pending = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             expireHolds(now);
@@ -360,9 +385,11 @@ public final class PersistentRideService {
                 if (seats == null || !fits(c, quote.mode(), quote.passengerCount(), seats)) continue;
                 candidates.add(c);
             }
-            return new Out<>(new Pending(quote.origin(), quote.destination(), candidates, quote.passengerCount(), quote.mode()), null);
+            return new Out<>(new Pending(quote.origin(), quote.destination(), candidates, quote.passengerCount(), quote.mode(),
+                    UUID.fromString((String) search.getFirst()[1]), now), null);
         }));
-        if (pending == null || pending.candidates().isEmpty()) return;
+        if (pending == null) return;
+        if (pending.candidates().isEmpty()) { callAround(searchId, pending.client(), pending.pickup(), pending.now()); return; }
         record Timed(String driver, int seconds, int detour) { }
         List<Timed> timed = new ArrayList<>();
         for (Candidate c : pending.candidates()) {
@@ -388,13 +415,14 @@ public final class PersistentRideService {
             }
         }
         timed.sort(Comparator.comparingInt(Timed::seconds).thenComparing(Timed::driver));
-        if (timed.isEmpty()) return;
-        sessions.withAuthenticatedSession(token, client, session -> {
+        if (timed.isEmpty()) { callAround(searchId, pending.client(), pending.pickup(), pending.now()); return; }
+        record Sent(UUID driver, int seconds, long driverXaf, int answerSeconds) { }
+        Sent sent = sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             var search = jdbc.query("SELECT state,expires_at,quote_id FROM ride_search WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)), rs.getString(3) }, gate, searchId.toString());
             if (search.isEmpty() || !"searching".equals(search.getFirst()[0]) || !now.isBefore((Instant) search.getFirst()[1]) || liveProposal(searchId, now)) {
-                return Boolean.FALSE;
+                return null;
             }
             var quote = quotes.forRideLocked(session.accountId(), UUID.fromString((String) search.getFirst()[2]));
             for (Timed t : timed) {
@@ -405,10 +433,23 @@ public final class PersistentRideService {
                 Instant expires = earliest(earliest(now.plus(PROPOSAL), (Instant) search.getFirst()[1]), quote.expiresAt());
                 jdbc.update("INSERT INTO ride_proposal (gate_hash,id,search_id,driver_account_id,pickup_seconds,detour_seconds,state,sent_at,expires_at) VALUES (?,?,?,?,?,?,'sent',?,?)",
                         gate, UUID.randomUUID().toString(), searchId.toString(), t.driver, t.seconds, t.detour, sql(now), sql(expires));
-                return Boolean.TRUE;
+                return new Sent(UUID.fromString(t.driver), t.seconds, fare(quote).driverXaf(), (int) Math.max(1, Duration.between(now, expires).toSeconds()));
             }
-            return Boolean.FALSE;
+            return null;
         });
+        var alerting = alerts;
+        if (sent != null && alerting != null) {
+            try { alerting.proposalSent(sent.driver(), sent.seconds(), sent.driverXaf(), sent.answerSeconds()); }
+            catch (RuntimeException ignored) { /* the proposal stands; only its alert is lost */ }
+        }
+    }
+
+    /** Nobody online can take the client: the drivers who went offline around are invited, once per search. */
+    private void callAround(UUID searchId, UUID client, GeoPoint pickup, Instant now) {
+        var alerting = alerts;
+        if (alerting == null) return;
+        try { alerting.noDriverAvailable(searchId, client, pickup, now); }
+        catch (RuntimeException ignored) { /* the search goes on without the call */ }
     }
 
     // ---- Driver proposals (A12-A13) ----

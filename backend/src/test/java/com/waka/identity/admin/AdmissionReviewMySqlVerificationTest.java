@@ -129,7 +129,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -1336,6 +1336,197 @@ class AdmissionReviewMySqlVerificationTest {
     }
 
     /** A complete, submitted file; {@code allPieces} also uploads the optional requirements. */
+    /**
+     * Founder, 4 and 5 December 2026: the driver chosen for a ride is alerted on his phone; when nobody online can take
+     * the client, the drivers who went offline around are invited (only their area to about 1 km is kept, and each can
+     * turn it off); a client's intercity request reaches the drivers of that trip, and a voyage that answers it tells
+     * the client. Pushes are captured in memory, never sent.
+     */
+    @Test void driverAlertsReachTheChosenDriverThoseAroundAndTheIntercityDrivers() {
+        Login driver = login(candidatePhone);
+        UUID app = readyFile(current, driver, "taxi", "holder", "RS 11-AB", false);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = current.reviews.detail(agent.token, client, adminToken, app);
+        var waivers = new ArrayList<AdmissionReviewService.Waiver>();
+        for (String code : List.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD")) {
+            waivers.add(new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START"));
+        }
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
+                "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
+        clock.advance(61);
+        Login rider = login(thirdPhone);
+        SecureRandom random = new SecureRandom();
+        byte[] e1 = new byte[32], m1 = new byte[32], e2 = new byte[32], m2 = new byte[32], e3 = new byte[32], m3 = new byte[32],
+                pe = new byte[32], pm = new byte[32], nmac = new byte[32], amac = new byte[32];
+        for (byte[] k : new byte[][] { e1, m1, e2, m2, e3, m3, pe, pm, nmac, amac }) random.nextBytes(k);
+        var fares = new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc);
+        var road = new com.waka.geo.RouteDistanceProvider() {
+            @Override public java.math.BigDecimal roadDistanceMetres(com.waka.geo.GeoPoint a, com.waka.geo.GeoPoint b) { return new java.math.BigDecimal("7480"); }
+            @Override public RoadRoute roadRoute(com.waka.geo.GeoPoint a, com.waka.geo.GeoPoint b) {
+                return new RoadRoute(roadDistanceMetres(a, b), com.waka.geo.Polylines.encode(java.util.List.of(a, b)));
+            }
+        };
+        var quotes = new com.waka.mobility.quote.PersistentQuoteService(sessions, jdbc, new com.waka.identity.profile.ProfileCrypto(e1, m1, "test-key", random),
+                fares, "launch-v1", road, com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        var rides = new com.waka.mobility.ride.PersistentRideService(sessions, jdbc, current.applications, quotes, fares,
+                (from, to) -> 420, new com.waka.identity.profile.ProfileCrypto(e2, m2, "test-key", random), clock);
+        var voyages = new com.waka.mobility.voyage.PersistentVoyageService(sessions, jdbc, current.applications,
+                new com.waka.identity.profile.ProfileCrypto(e3, m3, "test-key", random), clock);
+        record Push(String phone, String kind, String title, String body) { }
+        List<Push> pushes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        var push = new com.waka.notifications.PushSender() {
+            @Override public Result send(String token, String title, String body) { pushes.add(new Push(token, "reminder", title, body)); return Result.SENT; }
+            @Override public Result alert(String token, Alert alert) { pushes.add(new Push(token, alert.kind(), alert.title(), alert.body())); return Result.SENT; }
+        };
+        var notifications = new com.waka.notifications.NotificationService(sessions, jdbc, new com.waka.identity.profile.ProfileCrypto(pe, pm, "test-key", random),
+                nmac, push, null, new com.waka.notifications.NotificationService.Settings(false, 0, 1000, "https://ouimoon.com"));
+        // Sent at once here, so that the test sees them (in the server, a separate thread sends them).
+        var alerts = new com.waka.notifications.DriverAlerts(sessions, jdbc, manager, current.applications, notifications, amac, Runnable::run, Runnable::run);
+        rides.useAlerts(alerts);
+        voyages.useAlerts(alerts);
+        String driverPhone = "dP4nT2aB_UwC:APA91bH-telephone-du-chauffeur-0001", riderPhone = "eQ5oU3bC_VxD:APA91bH-telephone-de-la-cliente-0002";
+        notifications.registerDevice(driver.token, client, driverPhone, "android");
+        notifications.registerDevice(rider.token, client, riderPhone, "android");
+        java.util.function.Function<String, List<Push>> to = phone -> pushes.stream().filter(p -> p.phone().equals(phone)).toList();
+        var centre = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.502"));
+        var there = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.87"), new java.math.BigDecimal("11.52"));
+        java.util.function.Supplier<com.waka.mobility.ride.PersistentRideService.SearchView> order = () -> {
+            var quote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 2, centre, there);
+            return rides.search(rider.token, client, UUID.randomUUID(), quote.quoteId());
+        };
+
+        // 1. Online: the chosen driver is alerted, with his share and the pickup time, nothing about the client.
+        rides.presence(driver.token, client, true, centre);
+        var first = order.get();
+        assertTrue(first.proposalPending());
+        var proposalAlert = to.apply(driverPhone);
+        assertEquals(1, proposalAlert.size());
+        assertEquals("ride_proposal", proposalAlert.getFirst().kind());
+        assertEquals("Nouvelle course à 7 min", proposalAlert.getFirst().title());
+        assertTrue(proposalAlert.getFirst().body().contains("1" + (char) 0x202F + "080 F"), "his share, R03: " + proposalAlert.getFirst().body());
+        rides.readSearch(rider.token, client, first.searchId());
+        assertEquals(1, to.apply(driverPhone).size(), "reading the search again sends no second alert");
+        rides.cancelSearch(rider.token, client, first.searchId());
+
+        // 2. Offline: his position is erased, only his area to about 1 km is kept, 12 hours.
+        clock.advance(30);
+        rides.presence(driver.token, client, false, null);
+        assertNull(jdbc.queryForObject("SELECT position_cipher FROM driver_presence WHERE gate_hash=?", byte[].class, gate));
+        assertEquals(List.of(384, 1150), jdbc.queryForList("SELECT cell_lat FROM driver_alert_area WHERE gate_hash=? UNION ALL SELECT cell_lng FROM driver_alert_area WHERE gate_hash=?",
+                Integer.class, gate, gate));
+
+        // 3. Nobody online: the drivers who went offline around are invited, once per search.
+        clock.advance(60);
+        var second = order.get();
+        assertFalse(second.proposalPending());
+        var nearby = to.apply(driverPhone).stream().filter(p -> p.kind().equals("nearby_client")).toList();
+        assertEquals(1, nearby.size());
+        assertEquals("Un client cherche une course près de toi", nearby.getFirst().title());
+        assertFalse(nearby.getFirst().body().matches(".*[0-9].*"), "no place, price or name of the client");
+        rides.readSearch(rider.token, client, second.searchId());
+        rides.readSearch(rider.token, client, second.searchId());
+        assertEquals(1, to.apply(driverPhone).stream().filter(p -> p.kind().equals("nearby_client")).count(), "one call per search");
+        rides.cancelSearch(rider.token, client, second.searchId());
+        clock.advance(120);
+        var third = order.get();
+        assertEquals(1, to.apply(driverPhone).stream().filter(p -> p.kind().equals("nearby_client")).count(), "a driver at most once every 10 minutes");
+        rides.cancelSearch(rider.token, client, third.searchId());
+        java.util.function.LongSupplier called = () -> to.apply(driverPhone).stream().filter(p -> p.kind().equals("nearby_client")).count();
+        clock.advance(11 * 60);
+        rides.cancelSearch(rider.token, client, order.get().searchId());
+        assertEquals(2, called.getAsLong(), "ten minutes later he may be called again");
+        clock.advance(11 * 60);
+        rides.cancelSearch(rider.token, client, order.get().searchId());
+        assertEquals(3, called.getAsLong());
+        clock.advance(11 * 60);
+        rides.cancelSearch(rider.token, client, order.get().searchId());
+        assertEquals(3, called.getAsLong(), "a client calls the drivers around three times an hour at most");
+        assertTrue(to.apply(riderPhone).stream().noneMatch(p -> p.kind().equals("nearby_client")), "the client himself is never called");
+
+        // 4. The driver turns it off: his area is forgotten at once, nothing more reaches him.
+        assertTrue(alerts.nearbyAlerts(driver.token, client), "on by default");
+        assertFalse(alerts.changeNearbyAlerts(driver.token, client, false));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_alert_area WHERE gate_hash=?", Integer.class, gate));
+        rides.presence(driver.token, client, true, centre);
+        rides.presence(driver.token, client, false, null);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_alert_area WHERE gate_hash=?", Integer.class, gate), "off: no area kept");
+        assertTrue(alerts.changeNearbyAlerts(driver.token, client, true));
+        rides.presence(driver.token, client, true, centre);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_alert_area WHERE gate_hash=?", Integer.class, gate), "online: the live position is used");
+
+        // 5. Intercity: the driver made the trip before; the client's request reaches him, the prices stay his.
+        Instant start = clock.instant().plus(Duration.ofDays(2));
+        LocalDate day = start.atZone(ZoneId.of("Africa/Douala")).toLocalDate();
+        var stops = List.of(new com.waka.mobility.voyage.PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),
+                new com.waka.mobility.voyage.PersistentVoyageService.Stop("Edéa", start.plus(Duration.ofHours(3))),
+                new com.waka.mobility.voyage.PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4))));
+        var prices = java.util.Map.of("0-1", 4000, "0-2", 6000, "1-2", 2000);
+        voyages.publish(driver.token, client, UUID.randomUUID(), stops, 4, prices);
+        UUID key = UUID.randomUUID();
+        var request = alerts.request(rider.token, client, key, "YAOUNDE", "douala", day.plusDays(1), 2);
+        assertEquals(1, request.driversAlerted());
+        var intercity = to.apply(driverPhone).stream().filter(p -> p.kind().equals("voyage_request")).toList();
+        assertEquals(1, intercity.size());
+        // In the driver's own words (his stops), never the client's text.
+        assertTrue(intercity.getFirst().body().startsWith("Yaoundé → Douala, "), intercity.getFirst().body());
+        assertFalse(intercity.getFirst().body().contains("YAOUNDE") || intercity.getFirst().body().contains("douala"));
+        assertEquals(request.requestId(), alerts.request(rider.token, client, key, "YAOUNDE", "douala", day.plusDays(1), 2).requestId(), "same key, same request");
+        assertEquals(1, to.apply(driverPhone).stream().filter(p -> p.kind().equals("voyage_request")).count(), "a replay alerts nobody");
+        java.util.function.Function<Runnable, com.waka.notifications.DriverAlerts.AlertException.Code> refused =
+                action -> assertThrows(com.waka.notifications.DriverAlerts.AlertException.class, action::run).code();
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.IDEMPOTENCY_KEY_REUSED,
+                refused.apply(() -> alerts.request(rider.token, client, key, "Yaoundé", "Kribi", day, 2)));
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.INVALID_REQUEST,
+                refused.apply(() -> alerts.request(rider.token, client, UUID.randomUUID(), "Douala, Akwa", "DOUALA", day, 1)), "same town");
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.INVALID_REQUEST,
+                refused.apply(() -> alerts.request(rider.token, client, UUID.randomUUID(), "Douala", "Kribi", day.minusDays(5), 1)), "a past day");
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.INVALID_REQUEST,
+                refused.apply(() -> alerts.request(rider.token, client, UUID.randomUUID(), "Douala", "Kribi", day, 6)), "five passengers at most");
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.INVALID_REQUEST,
+                refused.apply(() -> alerts.request(rider.token, client, UUID.randomUUID(), "<img src=x onerror=alert(1)>", "Kribi", day, 1)));
+
+        // Another account neither sees nor cancels the client's request.
+        assertTrue(alerts.myRequests(agent.token, client).isEmpty());
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.NOT_FOUND,
+                refused.apply(() -> alerts.cancelRequest(agent.token, client, request.requestId())));
+        assertEquals("open", alerts.myRequests(rider.token, client).getFirst().state());
+
+        // 6. A voyage that answers it tells the client, once; a voyage the other way or another day does not.
+        Instant next = start.plus(Duration.ofDays(1));
+        voyages.publish(driver.token, client, UUID.randomUUID(), List.of(new com.waka.mobility.voyage.PersistentVoyageService.Stop("Douala", next),
+                new com.waka.mobility.voyage.PersistentVoyageService.Stop("Yaoundé", next.plus(Duration.ofHours(4)))), 4, java.util.Map.of("0-1", 6000));
+        assertTrue(to.apply(riderPhone).stream().noneMatch(p -> p.kind().equals("voyage_match")), "the other way");
+        UUID publishKey = UUID.randomUUID();
+        var answering = List.of(new com.waka.mobility.voyage.PersistentVoyageService.Stop("Yaoundé (Mvan)", next),
+                new com.waka.mobility.voyage.PersistentVoyageService.Stop("Edéa", next.plus(Duration.ofHours(3))),
+                new com.waka.mobility.voyage.PersistentVoyageService.Stop("Douala, Bonabéri", next.plus(Duration.ofHours(4))));
+        voyages.publish(driver.token, client, publishKey, answering, 4, prices);
+        var told = to.apply(riderPhone).stream().filter(p -> p.kind().equals("voyage_match")).toList();
+        assertEquals(1, told.size());
+        assertEquals("Un voyage pour ta demande", told.getFirst().title());
+        // In the client's own words (his request), never the driver's text.
+        assertTrue(told.getFirst().body().startsWith("YAOUNDE → douala, "), told.getFirst().body());
+        assertFalse(told.getFirst().body().contains("Mvan") || told.getFirst().body().contains("Bonabéri"));
+        voyages.publish(driver.token, client, publishKey, answering, 4, prices);
+        assertEquals(1, to.apply(riderPhone).stream().filter(p -> p.kind().equals("voyage_match")).count(), "the same voyage tells the client once");
+
+        // 7. Cancelled, it answers nothing more; the client publishes five open requests at most.
+        assertEquals("cancelled", alerts.cancelRequest(rider.token, client, request.requestId()).state());
+        assertEquals("cancelled", alerts.cancelRequest(rider.token, client, request.requestId()).state(), "naturally idempotent");
+        for (int i = 0; i < 5; i++) alerts.request(rider.token, client, UUID.randomUUID(), "Douala", "Town " + (char) ('A' + i), day, 1);
+        assertEquals(com.waka.notifications.DriverAlerts.AlertException.Code.TOO_MANY_REQUESTS,
+                refused.apply(() -> alerts.request(rider.token, client, UUID.randomUUID(), "Douala", "Limbé", day, 1)));
+        assertTrue(pushes.stream().noneMatch(p -> p.body().contains(thirdPhone) || p.body().contains("RS 11-AB")), "no phone number nor plate in any alert");
+
+        // 8. The sweep keeps only what is still needed.
+        clock.advance(Duration.ofDays(40).toSeconds());
+        alerts.sweep(clock.instant());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM voyage_request WHERE gate_hash=?", Integer.class, gate));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_alert_sent WHERE gate_hash=?", Integer.class, gate));
+    }
+
     private UUID readyFile(Stack stack, Login owner, String category, String right, String plate, boolean allPieces) {
         UUID app = stack.applications.create(owner.token, client, UUID.randomUUID(), category).applicationId();
         stack.applications.updateVehicle(owner.token, client, app, UUID.randomUUID(), 1, car(right, plate));

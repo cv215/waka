@@ -15,6 +15,7 @@ import 'referral_models.dart';
 import 'ride_models.dart';
 import 'vehicle_photo_models.dart';
 import 'voyage_models.dart';
+import 'voyage_request_models.dart';
 
 abstract interface class LoginGateway {
   Future<LoginAccount> me(LoginSession session, String client);
@@ -184,6 +185,22 @@ abstract interface class NotificationGateway {
   Future<void> forgetPushDevice(LoginSession session, String client, String token);
 }
 
+/// Founder, 4 and 5 December 2026: the driver's switch for the rides around him (on unless he turns it off). Off, the
+/// place where he went offline is not kept and nothing calls him while he is offline.
+abstract interface class DriverAlertGateway {
+  Future<bool> nearbyAlerts(LoginSession session, String client);
+  Future<bool> changeNearbyAlerts(LoginSession session, String client, bool on);
+}
+
+/// Founder, 4 and 5 December 2026: a client's intercity request (towns, day, seats) reaches the drivers who make that
+/// trip; a voyage that answers it tells the client. Only the caller's own requests.
+abstract interface class VoyageRequestGateway {
+  Future<VoyageRequestView> requestVoyage(LoginSession session, String client, String key, String fromPlace, String toPlace,
+      DateTime day, int seats);
+  Future<List<VoyageRequestView>> myVoyageRequests(LoginSession session, String client);
+  Future<VoyageRequestView> cancelVoyageRequest(LoginSession session, String client, String requestId);
+}
+
 /// K44: an address and the two prices of a trip without an account. Limited per address and for the whole service by
 /// the server (429 then: the person is invited to create an account).
 abstract interface class PreviewGateway {
@@ -211,7 +228,7 @@ abstract interface class DriverDocumentGateway {
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
-        PreviewGateway, NotificationGateway {
+        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway {
   LoginClient(this.configuration);
 
   @override
@@ -223,6 +240,52 @@ class LoginClient
     if (push == null && email == null) throw const PhotoProblem(PhotoFailure.invalid);
     return NotificationPreferences.parse(await _photoSend(session, client, 'POST', '/api/v1/me/notification-preferences', 200,
         contentType: 'application/json', bytes: _json({'pushReminders': push?.toString() ?? '', 'emailReminders': email?.toString() ?? ''})));
+  }
+
+  @override
+  Future<bool> nearbyAlerts(LoginSession session, String client) async =>
+      _nearby(await _photoSend(session, client, 'GET', '/api/v1/driver/alert-settings', 200));
+
+  @override
+  Future<bool> changeNearbyAlerts(LoginSession session, String client, bool on) async =>
+      _nearby(await _photoSend(session, client, 'PUT', '/api/v1/driver/alert-settings', 200, contentType: 'application/json',
+          bytes: _json({'nearbyAlerts': on ? 'on' : 'off'})));
+
+  static bool _nearby(Object? value) {
+    if (value is! Map || value.length != 1 || value['nearbyAlerts'] is! bool) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    return value['nearbyAlerts'] as bool;
+  }
+
+  @override
+  Future<VoyageRequestView> requestVoyage(LoginSession session, String client, String key, String fromPlace, String toPlace,
+      DateTime day, int seats) async {
+    if (!validTown(fromPlace) || !validTown(toPlace) || seats < 1 || seats > maxRequestSeats) throw const PhotoProblem(PhotoFailure.invalid);
+    return _request(() async => VoyageRequestView.parse(await _photoSend(session, client, 'POST', '/api/v1/voyage-requests', 201,
+        alsoExpected: 200, key: key, contentType: 'application/json',
+        bytes: _json({'fromPlace': fromPlace.trim(), 'toPlace': toPlace.trim(), 'travelDay': requestDay(day), 'seats': '$seats'}))));
+  }
+
+  @override
+  Future<List<VoyageRequestView>> myVoyageRequests(LoginSession session, String client) =>
+      _request(() async => VoyageRequestView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/voyage-requests', 200,
+          maxBytes: 65536)));
+
+  @override
+  Future<VoyageRequestView> cancelVoyageRequest(LoginSession session, String client, String requestId) {
+    if (!RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(requestId)) {
+      throw const PhotoProblem(PhotoFailure.invalid);
+    }
+    return _request(() async => VoyageRequestView.parse(await _photoSend(session, client, 'POST',
+        '/api/v1/voyage-requests/$requestId/cancellations', 200)));
+  }
+
+  /// An answer that does not read as expected is a wrong answer, never a crash; the server's ceilings say so.
+  static Future<T> _request<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
   }
 
   /// Android only for now: the web receives e-mail reminders.
@@ -692,6 +755,7 @@ class LoginClient
           (422, 'MUTUAL_REFERRAL') => PhotoFailure.mutualReferral,
           (422, 'WINDOW_CLOSED') => PhotoFailure.referralWindowClosed,
           (429, 'TOO_MANY_ATTEMPTS') => PhotoFailure.tooManyAttempts,
+          (429, 'TOO_MANY_REQUESTS') => PhotoFailure.tooManyAttempts,
           (422, 'TOO_EARLY') => PhotoFailure.tooEarly,
           (409, 'NOT_PAYABLE') => PhotoFailure.notPayable,
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,

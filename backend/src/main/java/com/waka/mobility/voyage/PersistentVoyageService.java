@@ -95,6 +95,10 @@ public final class PersistentVoyageService {
         gate = sessions.identityGateHash();
     }
 
+    /** Tells the clients whose intercity request a new voyage answers; null when not assembled. */
+    private volatile com.waka.notifications.DriverAlerts alerts;
+    public void useAlerts(com.waka.notifications.DriverAlerts alerts) { this.alerts = alerts; }
+
     /** Same key and same listing: the same voyage; same key with another listing: refused. */
     public VoyageView publish(char[] token, String client, UUID key, List<Stop> stopsInput, int seats, Map<String, Integer> prices) {
         if (key == null || stopsInput == null || seats < 1 || seats > VoyageRules.MAX_SEATS) throw invalid();
@@ -112,7 +116,7 @@ public final class PersistentVoyageService {
         if (Duration.between(stops.getFirst().plannedAt, stops.getLast().plannedAt).compareTo(MAX_LENGTH) > 0) throw invalid();
         String canonical = stops.stream().map(s -> s.place + "@" + s.plannedAt.getEpochSecond()).collect(Collectors.joining("|"))
                 + "#" + seats + "#" + VoyageRules.pairs(stops.size()).stream().map(p -> p + "=" + prices.get(p)).collect(Collectors.joining(","));
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        VoyageView published = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "voyage-publish-v1", key.toString());
             String payload = crypto.requestMac(actor, "voyage-payload-v1", canonical);
@@ -148,6 +152,13 @@ public final class PersistentVoyageService {
             }
             return new Out<>(view(id, false, now), null);
         }));
+        // Founder, 4 December 2026: the clients whose request this voyage answers are told (outside the transaction).
+        var alerting = alerts;
+        if (alerting != null && !published.idempotentReplay()) {
+            try { alerting.voyagePublished(published.voyageId(), published.createdAt()); }
+            catch (RuntimeException ignored) { /* the voyage is published; only the alerts are lost */ }
+        }
+        return published;
     }
 
     /** Upcoming published voyages, earliest first; the driver's identity is never shown. */

@@ -12,4 +12,22 @@ public interface PushSender {
     }
 
     Result send(String deviceToken, String title, String body);
+
+    /**
+     * An alert that must arrive at once or not at all (founder, 4 December 2026: drivers around a client who orders):
+     * {@code kind} tells the app what it is about, {@code ttlSeconds} how long it is still worth showing.
+     */
+    record Alert(String title, String body, String kind, int ttlSeconds) {
+        public Alert {
+            if (title == null || body == null || kind == null || !kind.matches("[a-z_]{3,24}") || ttlSeconds < 10 || ttlSeconds > 86_400) {
+                throw new IllegalArgumentException("INVALID_ALERT");
+            }
+        }
+        @Override public String toString() { return "Alert[" + kind + "]"; }
+    }
+
+    /** Senders without urgent delivery send it as an ordinary notification. */
+    default Result alert(String deviceToken, Alert alert) {
+        return alert == null ? Result.FAILED : send(deviceToken, alert.title(), alert.body());
+    }
 }
