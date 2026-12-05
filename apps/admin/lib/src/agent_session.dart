@@ -49,10 +49,16 @@ String messageFor(Object error) {
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
     'CODE_TAKEN' => 'Ce code promo existe déjà. Choisis-en un autre.',
+    'ACCOUNT_BUSY' => 'Ce compte ne peut pas être fermé maintenant : une course, un voyage ou un paiement est en cours, '
+        'il reste de l’argent (seule la personne peut y renoncer, depuis l’application) ou le compte est suspendu. '
+        'Réponds-lui, puis réessaie plus tard ou clos la demande en « refusée » avec le motif.',
     'ALREADY_IN_TEAM' => 'Cette adresse fait déjà partie de l’équipe. Pour changer son rôle, utilise « Changer de poste ».',
     'ALREADY_INVITED' => 'Une invitation attend déjà cette adresse. Annule-la d’abord pour en envoyer une autre.',
     'TOO_MANY_INVITATIONS' => 'Trop d’invitations pour aujourd’hui (20 par personne, 2 par adresse). Réessaie demain.',
     'POST_NOT_ALLOWED' => 'Ton poste ne te permet pas de donner ou de modifier ce rôle.',
+    'WRONG_CODE' => 'Code incorrect ou plus valable (3 jours, 5 essais). Vérifie les 6 chiffres envoyés par la personne, '
+        'ou envoie-lui un nouveau code.',
+    'TOO_MANY_REQUESTS' => 'Trop de codes envoyés aujourd’hui (3 par adresse, 20 par agent). Réessaie demain.',
     'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
   };

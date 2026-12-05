@@ -1,8 +1,10 @@
 import 'login_models.dart';
 
 class PhotoProblem implements Exception {
-  const PhotoProblem(this.failure);
+  const PhotoProblem(this.failure, [this.code]);
   final PhotoFailure failure;
+  /// The server's own code when it gave one (account deletion: what to finish first).
+  final String? code;
   @override
   String toString() => 'PhotoProblem(${failure.name})';
 }

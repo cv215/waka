@@ -1,0 +1,730 @@
+package com.waka.identity.admin;
+
+import com.waka.finance.Ledger;
+import com.waka.finance.PaymentProvider;
+import com.waka.finance.PaymentService;
+import com.waka.identity.email.EmailException;
+import com.waka.identity.email.EmailSender;
+import com.waka.identity.email.PasswordHasher;
+import com.waka.identity.otp.OtpCrypto;
+import com.waka.identity.otp.PersistedOtpProofVerifier;
+import com.waka.identity.privacy.PersistentPrivacyService;
+import com.waka.identity.privacy.PrivacyAdminService;
+import com.waka.identity.profile.ProfileCrypto;
+import com.waka.identity.session.AccountDeletionException;
+import com.waka.identity.session.AccountDeletions;
+import com.waka.identity.session.EmailAccounts;
+import com.waka.identity.session.PersistentSessionService;
+import com.waka.identity.session.SessionCrypto;
+import com.waka.identity.session.SessionException;
+import com.waka.identity.session.SessionGrant;
+import com.waka.identity.session.SessionPolicy;
+import java.io.ByteArrayOutputStream;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Simulation of 5 December 2026, blocker B2, and the founder's decisions of the same day, on the real MySQL: an account
+ * is deleted from the app with a code sent to its address; what is under way and any balance of 2 000 F or more come
+ * first; a smaller balance is given up in writing; the account is closed at once, erased after 30 days, and signing in
+ * again before that cancels the deletion. A PRIVACY agent closing a deletion request closes the account the same way.
+ * Random keys give each run its own namespace; e-mails are captured in memory, never sent.
+ */
+@EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
+class AccountDeletionMySqlVerificationTest {
+    private static final Pattern CODE = Pattern.compile("(?m)^([0-9]{6})$");
+    private static final String PAUL = "paul.etoa@gmail.com", AMINA = "amina.nkoulou@yahoo.fr", FOUNDER = "fondateur.ouimoon@gmail.com";
+    private static final char[] PASSWORD = "Soleil de Kribi 7".toCharArray();
+    private static final AdminPolicy POLICY = new AdminPolicy(Duration.ofSeconds(60), Duration.ofSeconds(300), 3,
+            Duration.ofSeconds(120), Duration.ofSeconds(300));
+    private record Login(char[] token, UUID account) { }
+
+    private final String client = UUID.randomUUID().toString();
+    private JdbcTemplate jdbc;
+    private DataSourceTransactionManager manager;
+    private MutableClock clock;
+    private Mailbox mailbox;
+    private PersistentSessionService sessions;
+    private EmailAccounts emails;
+    private PaymentService payments;
+    private FakeProvider provider;
+    private ProfileCrypto privacyCrypto;
+    private SecureRandom random;
+    private byte[][] keys;
+    private String gate;
+
+    @BeforeEach void prepare() {
+        String url = required("WAKA_DB_URL");
+        if (!url.startsWith("jdbc:mysql://127.0.0.1:3306/waka_test?")
+                || !url.contains("sslMode=VERIFY_CA") || url.contains("user=") || url.contains("password=")) {
+            throw new IllegalStateException("LOCAL_TEST_DATABASE_REQUIRED");
+        }
+        var source = new DriverManagerDataSource(url, required("WAKA_DB_USER"), required("WAKA_DB_PASSWORD"));
+        jdbc = new JdbcTemplate(source); jdbc.setQueryTimeout(5);
+        manager = new DataSourceTransactionManager(source);
+        random = new SecureRandom();
+        keys = new byte[11][32];
+        for (byte[] key : keys) random.nextBytes(key);
+        clock = new MutableClock(); mailbox = new Mailbox(); provider = new FakeProvider();
+        var otpCrypto = new OtpCrypto(keys[0], keys[1], random);
+        sessions = new PersistentSessionService(jdbc, manager, new PersistedOtpProofVerifier(jdbc, otpCrypto, clock),
+                new SessionCrypto(keys[2], random), new SessionPolicy(Duration.ofHours(24), Duration.ofHours(2)), clock);
+        gate = sessions.identityGateHash();
+        emails = new EmailAccounts(sessions, new ProfileCrypto(keys[3], keys[4], "email-local", random),
+                new PasswordHasher(1_000, random), mailbox, EmailAccounts.Policy.standard(), random);
+        payments = new PaymentService(sessions, jdbc, manager, provider, new ProfileCrypto(keys[5], keys[6], "cle-paiement", random), clock);
+        privacyCrypto = new ProfileCrypto(keys[7], keys[8], "cle-donnees", random);
+    }
+
+    @AfterEach void cleanOnlyOurRandomNamespace() {
+        try {
+            if (jdbc != null && gate != null) {
+                jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
+                jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
+                jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
+                for (String table : List.of("driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
+                        "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion", "voyage_reservation", "voyage",
+                        "driver_application", "privacy_request_command",
+                        "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
+                        "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
+                    jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
+                }
+            }
+        } finally {
+            if (keys != null) for (byte[] key : keys) Arrays.fill(key, (byte) 0);
+        }
+    }
+
+    @Test void aBalanceToWithdrawOrAPaymentUnderWayComesFirstThenTheAccountIsClosedAndErasedAfter30Days() {
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        String account = paul.account.toString();
+        Ledger.post(jdbc, gate, "topup:" + account, clock.instant(),
+                List.of(new Ledger.Line("provider:fake", Ledger.account(account), 2_500)));
+
+        // 2 500 F can be withdrawn (2 000 F plus the fee): it is withdrawn first, nothing is sent.
+        var check = emails.deletionCheck(paul.token, client);
+        assertEquals(AccountDeletions.Blocker.MONEY_TO_WITHDRAW, check.blocker());
+        assertEquals(2_500, check.creditXaf());
+        int mails = mailbox.sent.size();
+        assertBlocked(AccountDeletions.Blocker.MONEY_TO_WITHDRAW, () -> emails.startDeletion(paul.token, client));
+        assertEquals(mails, mailbox.sent.size(), "no code while something must be done first");
+
+        // 1 500 F of credit and 400 F of earnings left: too little to withdraw, the person may give it up.
+        Ledger.post(jdbc, gate, "spent:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.account(account), Ledger.REVENUE, 1_000)));
+        Ledger.post(jdbc, gate, "earned:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.earnings(account), 400)));
+        check = emails.deletionCheck(paul.token, client);
+        assertNull(check.blocker());
+        assertTrue(check.renounceNeeded());
+        assertEquals(1_500, check.creditXaf());
+        assertEquals(400, check.earningsXaf());
+
+        // A Mobile Money payment waiting for the phone: it comes first.
+        UUID period = period(paul.account);
+        var pending = payments.pay(paul.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "677777777", null);
+        assertEquals("pending", pending.state());
+        assertEquals(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, emails.deletionCheck(paul.token, client).blocker());
+        assertBlocked(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, () -> emails.startDeletion(paul.token, client));
+        provider.settle(pending.paymentId(), PaymentProvider.State.FAILED);
+        assertEquals("failed", payments.read(paul.token, client, pending.paymentId()).state());
+
+        // The code goes to the account's own address.
+        UUID codeId = emails.startDeletion(paul.token, client);
+        assertEquals(PAUL, mailbox.last().to());
+        char[] code = mailbox.code();
+        assertCode(EmailException.Code.INVALID_CODE, () -> emails.confirmDeletion(amina.token, client, codeId, code, 1_900),
+                "another account cannot use Paul's code");
+        assertCode(EmailException.Code.INVALID_CODE, () -> emails.confirmDeletion(paul.token, client, codeId, wrong(code), 1_900));
+        assertBlocked(AccountDeletions.Blocker.RENOUNCE_REQUIRED, () -> emails.confirmDeletion(paul.token, client, codeId, code, 0));
+        assertEquals("ACTIVE", status(paul.account), "nothing changes without the written renouncement");
+        // A refund arrived after the amount was shown: the person must see and accept the new amount.
+        Ledger.post(jdbc, gate, "refund:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 100)));
+        assertBlocked(AccountDeletions.Blocker.RENOUNCE_REQUIRED, () -> emails.confirmDeletion(paul.token, client, codeId, code, 1_900),
+                "never more than the amount shown");
+        Ledger.post(jdbc, gate, "spent2:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.account(account), Ledger.REVENUE, 100)));
+
+        Instant closedAt = clock.instant();
+        var closing = emails.confirmDeletion(paul.token, client, codeId, code, 1_900);
+        assertEquals(closedAt.plus(AccountDeletions.DELAY), closing.dueAt());
+        assertEquals("CLOSING", status(paul.account));
+        assertEquals(PAUL, mailbox.last().to());
+        assertTrue(mailbox.last().subject().startsWith("Ton compte Ouimoon sera supprimé le"), "the address learns the date and how to cancel");
+        assertThrows(SessionException.class, () -> sessions.signInMethods(paul.token, client), "every session ended");
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM account_deletion WHERE gate_hash=? AND account_id=? AND state='closing' "
+                + "AND origin='APP' AND renounce_accepted=1 AND renounced_xaf=1900", Integer.class, gate, account));
+        assertEquals(1, audits("ACCOUNT_CLOSING", account), "the closure is in the audit journal");
+
+        // Not before the 30 days.
+        clock.advance(AccountDeletions.DELAY.toSeconds() - 60);
+        assertEquals(nothing(), emails.deletions().eraseDue(100));
+        assertEquals("CLOSING", status(paul.account));
+
+        clock.advance(120);
+        long revenue = Ledger.balance(jdbc, gate, Ledger.REVENUE);
+        assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
+        assertEquals("DELETED", status(paul.account));
+        assertEquals(1, audits("ACCOUNT_ERASED", account));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND (email_lookup_mac IS NOT NULL "
+                + "OR email_cipher IS NOT NULL OR password_hash IS NOT NULL OR phone_lookup_mac IS NOT NULL OR google_lookup_mac IS NOT NULL)",
+                Integer.class, gate, account), "no way to sign in remains");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_email_code WHERE gate_hash=? AND account_id=?", Integer.class, gate, account));
+        assertEquals(0, Ledger.balance(jdbc, gate, Ledger.account(account)));
+        assertEquals(0, Ledger.balance(jdbc, gate, Ledger.earnings(account)));
+        assertEquals(revenue + 1_900, Ledger.balance(jdbc, gate, Ledger.REVENUE), "the balance given up stays in the accounts");
+        assertEquals(1_900, jdbc.queryForObject("SELECT renounced_xaf FROM account_deletion WHERE gate_hash=? AND account_id=? AND state='erased'",
+                Integer.class, gate, account));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payment WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "the payment stays, under the bare account id");
+
+        assertCode(EmailException.Code.INVALID_CREDENTIALS, () -> emails.signIn(PAUL, PASSWORD, client));
+        try (SessionGrant again = emails.register(PAUL, PASSWORD, client)) {
+            assertNotEquals(paul.account, again.accountId(), "the address is free again, for a new account");
+        }
+        assertEquals(nothing(), emails.deletions().eraseDue(100), "nothing twice");
+    }
+
+    /** Review of 5 December 2026: money arriving after the closure is never given up without the person. */
+    @Test void moneyArrivingAfterTheClosurePostponesTheErasureAndIsNamedForAnAgent() {
+        Login amina = register(AMINA);
+        String account = amina.account.toString();
+        Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 300)));
+        UUID codeId = emails.startDeletion(amina.token, client);
+        emails.confirmDeletion(amina.token, client, codeId, mailbox.code(), 300);
+        // A late Mobile Money success (R07) reaches the closed account.
+        Ledger.post(jdbc, gate, "late:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 1_000)));
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        var round = emails.deletions().eraseDue(100);
+        assertEquals(0, round.erased());
+        assertEquals(1, round.postponed());
+        assertEquals("MONEY_ADDED", round.waiting().getFirst().reason());
+        assertNotNull(round.waiting().getFirst().deletionId(), "the register id lets an agent find it, without a name");
+        assertEquals("CLOSING", status(amina.account));
+        assertEquals(1_300, Ledger.balance(jdbc, gate, Ledger.account(account)), "nothing was taken");
+        // Signing in again cancels the deletion: the person finds the whole balance.
+        try (SessionGrant back = emails.signIn(AMINA, PASSWORD, client)) { assertEquals(amina.account, back.accountId()); }
+        assertEquals("ACTIVE", status(amina.account));
+        assertEquals(1, audits("ACCOUNT_DELETION_CANCELLED", account));
+    }
+
+    /** Second review of 5 December 2026: a payment still waiting at the operator, however old, holds the erasure. */
+    @Test void anOldPaymentStillWaitingAtTheOperatorHoldsTheErasureUntilItIsSettled() {
+        Login paul = register(PAUL);
+        UUID period = period(paul.account);
+        var pending = payments.pay(paul.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "677777777", null);
+        clock.advance(Duration.ofDays(2).toSeconds());
+        Login back = signIn(PAUL);
+        assertNull(emails.deletionCheck(back.token, client).blocker(), "two days without an answer: the person can close the account");
+        UUID codeId = emails.startDeletion(back.token, client);
+        char[] code = mailbox.code();
+        assertBlocked(AccountDeletions.Blocker.RENOUNCE_REQUIRED, () -> emails.confirmDeletion(back.token, client, codeId, code, 500),
+                "nothing is left: no amount is accepted but 0");
+        emails.confirmDeletion(back.token, client, codeId, code, 0);
+
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        var round = emails.deletions().eraseDue(100);
+        assertEquals(0, round.erased());
+        assertEquals("PAYMENT_PENDING", round.waiting().getFirst().reason(), "its money could arrive after the erasure");
+        assertEquals("CLOSING", status(paul.account));
+
+        // The operator answers (or an agent settles the finance case): the erasure goes on at the next round.
+        provider.settle(pending.paymentId(), PaymentProvider.State.FAILED);
+        payments.refreshPending(10);
+        assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
+        assertEquals("DELETED", status(paul.account));
+    }
+
+    /** Review of 5 December 2026: what still blocks, and what no longer traps the person. */
+    @Test void aPaymentUnderReviewAVoyageJustDepartedBlockButABalanceTooSmallToWithdrawCanBeGivenUp() {
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        String account = paul.account.toString();
+
+        // 2 000 F alone cannot be withdrawn (the fee comes on top): it can be given up, the person is not stuck.
+        long smallest = PaymentService.smallestWithdrawalXaf("credit");
+        assertTrue(smallest > 2_000);
+        Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), smallest - 1)));
+        var check = emails.deletionCheck(paul.token, client);
+        assertNull(check.blocker());
+        assertTrue(check.renounceNeeded());
+        Ledger.post(jdbc, gate, "topup2:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 1)));
+        assertEquals(AccountDeletions.Blocker.MONEY_TO_WITHDRAW, emails.deletionCheck(paul.token, client).blocker(), "this one can be withdrawn");
+        Ledger.post(jdbc, gate, "spent:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.account(account), Ledger.REVENUE, smallest)));
+
+        // A payment under review (amount different at the operator) waits for an agent: it blocks.
+        UUID period = period(paul.account);
+        var pending = payments.pay(paul.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "677777777", null);
+        jdbc.update("UPDATE payment SET state='review' WHERE gate_hash=? AND id=?", gate, pending.paymentId().toString());
+        assertEquals(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, emails.deletionCheck(paul.token, client).blocker());
+        jdbc.update("UPDATE payment SET state='failed' WHERE gate_hash=? AND id=?", gate, pending.paymentId().toString());
+        assertNull(emails.deletionCheck(paul.token, client).blocker());
+
+        // A voyage that left an hour ago, not yet settled: the passenger and the driver wait for it.
+        UUID voyage = voyage(amina.account, clock.instant().minusSeconds(3_600));
+        UUID seat = reservation(voyage, paul.account, "confirmed");
+        assertEquals(AccountDeletions.Blocker.VOYAGE_AHEAD, emails.deletionCheck(paul.token, client).blocker());
+        assertEquals(AccountDeletions.Blocker.VOYAGE_AHEAD, emails.deletionCheck(amina.token, client).blocker());
+        clock.advance(Duration.ofDays(3).toSeconds());
+        Login paulAgain = signIn(PAUL);
+        assertNull(emails.deletionCheck(paulAgain.token, client).blocker(), "two days after the departure, the passenger is free");
+        Login aminaAgain = signIn(AMINA);
+        assertEquals(AccountDeletions.Blocker.VOYAGE_AHEAD, emails.deletionCheck(aminaAgain.token, client).blocker(),
+                "the driver settles their passengers first");
+        jdbc.update("UPDATE voyage_reservation SET state='no_show',ended_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate, seat.toString());
+        assertNull(emails.deletionCheck(aminaAgain.token, client).blocker());
+    }
+
+    @Test void signingInAgainWithinThe30DaysCancelsTheDeletion() {
+        Login amina = register(AMINA);
+        UUID codeId = emails.startDeletion(amina.token, client);
+        emails.confirmDeletion(amina.token, client, codeId, mailbox.code(), 0);
+        assertEquals("CLOSING", status(amina.account));
+        assertCode(EmailException.Code.INVALID_CREDENTIALS, () -> emails.deletionCheck(amina.token, client));
+
+        clock.advance(Duration.ofDays(10).toSeconds());
+        try (SessionGrant back = emails.signIn(AMINA, PASSWORD, client)) {
+            assertEquals(amina.account, back.accountId());
+        }
+        assertEquals("ACTIVE", status(amina.account));
+        assertNull(jdbc.queryForObject("SELECT deletion_due_at FROM identity_account WHERE gate_hash=? AND id=?", LocalDateTime.class,
+                gate, amina.account.toString()));
+        assertEquals("cancelled", jdbc.queryForObject("SELECT state FROM account_deletion WHERE gate_hash=? AND account_id=?", String.class,
+                gate, amina.account.toString()));
+
+        clock.advance(Duration.ofDays(25).toSeconds());
+        assertEquals(nothing(), emails.deletions().eraseDue(100));
+        assertEquals("ACTIVE", status(amina.account));
+    }
+
+    @Test void aTeamMemberCannotDeleteTheirAccountAndAnAgentClosesARequestOnlyWhenNothingIsLeft() {
+        Login founder = register(FOUNDER);
+        var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(keys[9], keys[10], "cle-admin", random), POLICY, clock);
+        char[] adminToken = openAll(admin, founder);
+        assertEquals(AccountDeletions.Blocker.STAFF, emails.deletionCheck(founder.token, client).blocker(), "the founder removes the functions first");
+        assertBlocked(AccountDeletions.Blocker.STAFF, () -> emails.startDeletion(founder.token, client));
+
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        var requests = new PersistentPrivacyService(sessions, jdbc, privacyCrypto, clock);
+        var handling = new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto, emails.deletions());
+        var paulRequest = requests.request(paul.token, client, UUID.randomUUID(), PersistentPrivacyService.Kind.DELETION, "Merci de fermer mon compte");
+        var aminaRequest = requests.request(amina.token, client, UUID.randomUUID(), PersistentPrivacyService.Kind.DELETION, null);
+
+        // 500 F left: only Paul can give it up, from the app.
+        String account = paul.account.toString();
+        Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 500)));
+        assertAdmin(AdminException.Code.ACCOUNT_BUSY,
+                () -> handling.close(founder.token, client, adminToken, paulRequest.requestId(), "completed", "ACCOUNT_CLOSED_BY_PROCEDURE"));
+        assertEquals("ACTIVE", status(paul.account));
+        assertEquals("received", requestState(paulRequest.requestId()), "the request stays open");
+        assertEquals("MONEY_LEFT", jdbc.queryForObject("SELECT reason_code FROM audit_event WHERE event_type='PRIVACY_REQUEST_CLOSE_REFUSED' AND object_ref=?",
+                String.class, paulRequest.requestId().toString()));
+
+        Ledger.post(jdbc, gate, "spent:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.account(account), Ledger.REVENUE, 500)));
+        var closed = handling.close(founder.token, client, adminToken, paulRequest.requestId(), "completed", "ACCOUNT_CLOSED_BY_PROCEDURE");
+        assertEquals("completed", closed.outcome());
+        assertEquals("CLOSING", status(paul.account), "« Traitée » now closes the account");
+        assertEquals(PAUL, mailbox.last().to());
+        assertThrows(SessionException.class, () -> sessions.signInMethods(paul.token, client));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM account_deletion WHERE gate_hash=? AND account_id=? AND origin='PRIVACY' "
+                + "AND renounce_accepted=0 AND state='closing'", Integer.class, gate, account));
+
+        // A suspended account: the agent looks at why first; refusing the request changes nothing.
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, amina.account.toString());
+        assertAdmin(AdminException.Code.ACCOUNT_BUSY,
+                () -> handling.close(founder.token, client, adminToken, aminaRequest.requestId(), "completed", "ACCOUNT_CLOSED_BY_PROCEDURE"));
+        assertEquals("refused", handling.close(founder.token, client, adminToken, aminaRequest.requestId(), "refused", "ACCOUNT_SUSPENDED").outcome());
+        assertEquals("DISABLED", status(amina.account));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM account_deletion WHERE gate_hash=? AND account_id=?", Integer.class,
+                gate, amina.account.toString()));
+    }
+
+    /** K46, founder's decision of 5 December 2026 (« Code envoyé au compte »): the code proves the address, then the app's rules. */
+    @Test void aDeletionAskedByEmailIsProvedByTheCodeSentToTheAccountThenClosedWithTheRulesOfTheApp() {
+        Login founder = register(FOUNDER);
+        var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(keys[9], keys[10], "cle-admin", random), POLICY, clock);
+        char[] adminToken = openAll(admin, founder);
+        var handling = new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto, emails);
+        Login paul = register(PAUL);
+        String account = paul.account.toString();
+        Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 700)));
+
+        // The agent types the address of the e-mail received; the code goes to that address, never to the agent, with the
+        // small balance left: sending the code back gives it up (the person's own proof, never the agent's word).
+        int before = mailbox.sent.size();
+        var first = handling.startEmailDeletion(founder.token, client, adminToken, " Paul.Etoa@gmail.com ");
+        assertEquals(before + 1, mailbox.sent.size());
+        assertEquals(PAUL, mailbox.last().to());
+        assertTrue(mailbox.last().text().contains("Il te reste 700 F sur ton compte, trop peu pour un retrait. En renvoyant ce code, "
+                + "tu renonces à ces 700 F"), mailbox.last().text());
+        char[] firstCode = mailbox.code();
+        assertEquals(clock.instant().plus(Duration.ofDays(3)), first.expiresAt());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM privacy_email_deletion WHERE gate_hash=? AND id=? AND email_mac=? AND code_mac=? "
+                + "AND account_id=? AND offered_xaf=700", Integer.class, gate, first.requestId().toString(), emails.addressMac(PAUL),
+                emails.requestCodeMac(first.requestId(), new String(firstCode)), account), "only keyed hashes of the address and of the code");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM privacy_email_deletion WHERE gate_hash=? AND (email_mac LIKE '%@%' OR code_mac=?)",
+                Integer.class, gate, new String(firstCode)), "neither the address nor the code is kept");
+
+        assertAdmin(AdminException.Code.WRONG_CODE,
+                () -> handling.confirmEmailDeletion(founder.token, client, adminToken, first.requestId(), wrong(firstCode)));
+        assertEquals("ACTIVE", status(paul.account));
+
+        // 100 F more arrived since: the e-mail no longer says what is left, and nothing is given up that the person did not see.
+        Ledger.post(jdbc, gate, "topup2:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 100)));
+        var waiting = handling.confirmEmailDeletion(founder.token, client, adminToken, first.requestId(), firstCode);
+        assertEquals("WAITING", waiting.state());
+        assertEquals("RENOUNCE_REQUIRED", waiting.blocker());
+        assertEquals(800L, waiting.leftXaf());
+        assertEquals("ACTIVE", status(paul.account));
+
+        // A new code states the 800 F; sending it back gives them up and closes the account.
+        var started = handling.startEmailDeletion(founder.token, client, adminToken, PAUL);
+        assertTrue(mailbox.last().text().contains("tu renonces à ces 800 F"), mailbox.last().text());
+        char[] code = mailbox.code();
+        var closed = handling.confirmEmailDeletion(founder.token, client, adminToken, started.requestId(), code);
+        assertEquals("CLOSED", closed.state());
+        assertEquals(clock.instant().plus(AccountDeletions.DELAY), closed.dueAt());
+        assertEquals("CLOSING", status(paul.account));
+        assertThrows(SessionException.class, () -> sessions.signInMethods(paul.token, client), "every session of the account ended");
+        assertEquals(PAUL, mailbox.last().to());
+        assertTrue(mailbox.last().subject().startsWith("Ton compte Ouimoon sera supprimé le"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM account_deletion WHERE gate_hash=? AND account_id=? AND origin='EMAIL' "
+                + "AND renounce_accepted=1 AND renounced_xaf=800", Integer.class, gate, account));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM privacy_request WHERE gate_hash=? AND account_id=? AND kind='deletion' "
+                + "AND state='closed' AND outcome='completed' AND outcome_reason='EMAIL_CODE' AND closed_by=?", Integer.class, gate, account,
+                founder.account.toString()), "the proof of handling, as for a request from the app");
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PRIVACY_EMAIL_DELETION_STARTED' AND object_ref=?",
+                Integer.class, started.requestId().toString()));
+
+        // A lost answer: typing the code again tells the same, and never closes twice.
+        var again = handling.confirmEmailDeletion(founder.token, client, adminToken, started.requestId(), code);
+        assertEquals("ALREADY_CLOSING", again.state());
+        assertEquals(closed.dueAt(), again.dueAt());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM account_deletion WHERE gate_hash=? AND account_id=?", Integer.class, gate, account));
+
+        // After the 30 days the requests by e-mail go with the account; the closed privacy request stays as proof.
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        long revenue = Ledger.balance(jdbc, gate, Ledger.REVENUE);
+        assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
+        assertEquals("DELETED", status(paul.account));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM privacy_email_deletion WHERE gate_hash=?", Integer.class, gate));
+        assertEquals(revenue + 800, Ledger.balance(jdbc, gate, Ledger.REVENUE), "the 800 F given up by sending the code back");
+    }
+
+    /** K46: before the right code the agent learns nothing; another agent, the agent's own account and the team are out of reach. */
+    @Test void anAgentLearnsNothingWithoutTheCodeAndCannotReachAnotherAgentsRequestTheirOwnAccountOrTheTeam() {
+        Login founder = register(FOUNDER);
+        var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(keys[9], keys[10], "cle-admin", random), POLICY, clock);
+        char[] adminToken = openAll(admin, founder);
+        var handling = new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto, emails);
+        Login amina = register(AMINA);
+        Login paul = register(PAUL);
+
+        // An address no account uses: the same answer for the agent; only that address learns there is nothing to delete.
+        String nobody = "marie.ngono@gmail.com";
+        var unknown = handling.startEmailDeletion(founder.token, client, adminToken, nobody);
+        assertEquals(nobody, mailbox.last().to());
+        assertFalse(CODE.matcher(mailbox.last().text()).find(), "no code exists for an address without account");
+        for (int i = 0; i < 6; i++) {
+            String tried = String.format("%06d", 123_450 + i);
+            assertAdmin(AdminException.Code.WRONG_CODE,
+                    () -> handling.confirmEmailDeletion(founder.token, client, adminToken, unknown.requestId(), tried.toCharArray()));
+        }
+        assertEquals(5, jdbc.queryForObject("SELECT attempts FROM privacy_email_deletion WHERE gate_hash=? AND id=?", Integer.class, gate,
+                unknown.requestId().toString()), "5 tries, then nothing more is even compared");
+
+        // 3 a day for an address: its owner is not flooded.
+        handling.startEmailDeletion(founder.token, client, adminToken, nobody);
+        handling.startEmailDeletion(founder.token, client, adminToken, nobody);
+        assertAdmin(AdminException.Code.TOO_MANY_REQUESTS, () -> handling.startEmailDeletion(founder.token, client, adminToken, nobody));
+
+        // Five wrong codes end a request, even before the right one.
+        var paulRequest = handling.startEmailDeletion(founder.token, client, adminToken, PAUL);
+        char[] paulCode = mailbox.code();
+        for (int i = 0; i < 5; i++) {
+            assertAdmin(AdminException.Code.WRONG_CODE,
+                    () -> handling.confirmEmailDeletion(founder.token, client, adminToken, paulRequest.requestId(), wrong(paulCode)));
+        }
+        assertAdmin(AdminException.Code.WRONG_CODE,
+                () -> handling.confirmEmailDeletion(founder.token, client, adminToken, paulRequest.requestId(), paulCode));
+        assertEquals("ACTIVE", status(paul.account));
+
+        // Amina, without PRIVACY: refused. With PRIVACY: she still cannot finish the founder's request, even with its code.
+        admin.grant(founder.token, client, adminToken, amina.account, AdminFunction.ASSISTANCE, "STAFFING");
+        char[] aminaAdmin = openAgent(admin, amina);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> handling.startEmailDeletion(amina.token, client, aminaAdmin, PAUL));
+        admin.grant(founder.token, client, adminToken, amina.account, AdminFunction.PRIVACY, "STAFFING");
+        var other = handling.startEmailDeletion(founder.token, client, adminToken, PAUL);
+        char[] otherCode = mailbox.code();
+        assertAdmin(AdminException.Code.NOT_FOUND,
+                () -> handling.confirmEmailDeletion(amina.token, client, aminaAdmin, other.requestId(), otherCode));
+        assertAdmin(AdminException.Code.NOT_FOUND,
+                () -> handling.confirmEmailDeletion(amina.token, client, aminaAdmin, UUID.randomUUID(), otherCode));
+
+        // A team member's account (Amina) waits for her functions to be removed; the founder never closes his own this way.
+        var aminaRequest = handling.startEmailDeletion(founder.token, client, adminToken, AMINA);
+        var staff = handling.confirmEmailDeletion(founder.token, client, adminToken, aminaRequest.requestId(), mailbox.code());
+        assertEquals("WAITING", staff.state());
+        assertEquals("STAFF", staff.blocker());
+        assertNull(staff.leftXaf(), "no amount for a blocker that is not about money");
+        var own = handling.startEmailDeletion(founder.token, client, adminToken, FOUNDER);
+        char[] ownCode = mailbox.code();
+        assertAdmin(AdminException.Code.NOT_FOUND,
+                () -> handling.confirmEmailDeletion(founder.token, client, adminToken, own.requestId(), ownCode));
+        assertEquals("ACTIVE", status(founder.account));
+        assertEquals("ACTIVE", status(amina.account));
+
+        // After 3 days a code no longer works.
+        var late = handling.startEmailDeletion(founder.token, client, adminToken, "paul.etoa@gmail.com");
+        char[] lateCode = mailbox.code();
+        jdbc.update("UPDATE privacy_email_deletion SET created_at=?,expires_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant().minus(Duration.ofDays(3)), ZoneOffset.UTC), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+                gate, late.requestId().toString());
+        assertAdmin(AdminException.Code.WRONG_CODE,
+                () -> handling.confirmEmailDeletion(founder.token, client, adminToken, late.requestId(), lateCode));
+        assertEquals("ACTIVE", status(paul.account));
+    }
+
+    /** K46, after the second review: the code proves the address the account uses now; ten wrong codes end every request of an address. */
+    @Test void theCodeProvesTheAddressTheAccountUsesNowAndTenWrongCodesEndEveryRequestOfTheAddress() {
+        Login founder = register(FOUNDER);
+        var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(keys[9], keys[10], "cle-admin", random), POLICY, clock);
+        char[] adminToken = openAll(admin, founder);
+        var handling = new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto, emails);
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        Login jean = register("jean.mbarga@gmail.com");
+
+        // Paul moved to another address after the code left: the old mailbox no longer closes his account.
+        var moved = handling.startEmailDeletion(founder.token, client, adminToken, PAUL);
+        char[] movedCode = mailbox.code();
+        jdbc.update("UPDATE identity_account SET email_lookup_mac=? WHERE gate_hash=? AND id=?", emails.addressMac("paul.etoa@yahoo.fr"), gate,
+                paul.account.toString());
+        assertAdmin(AdminException.Code.WRONG_CODE,
+                () -> handling.confirmEmailDeletion(founder.token, client, adminToken, moved.requestId(), movedCode));
+        assertEquals("ACTIVE", status(paul.account));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PRIVACY_EMAIL_DELETION_CODE' AND object_ref=? "
+                + "AND reason_code='ADDRESS_CHANGED'", Integer.class, moved.requestId().toString()));
+
+        // Ten wrong codes over the live requests of an address end them all, even the right code of a new one.
+        for (int round = 0; round < 2; round++) {
+            var request = handling.startEmailDeletion(founder.token, client, adminToken, AMINA);
+            char[] right = mailbox.code();
+            for (int i = 0; i < 5; i++) {
+                assertAdmin(AdminException.Code.WRONG_CODE,
+                        () -> handling.confirmEmailDeletion(founder.token, client, adminToken, request.requestId(), wrong(right)));
+            }
+        }
+        var last = handling.startEmailDeletion(founder.token, client, adminToken, AMINA);
+        char[] lastCode = mailbox.code();
+        assertAdmin(AdminException.Code.WRONG_CODE,
+                () -> handling.confirmEmailDeletion(founder.token, client, adminToken, last.requestId(), lastCode));
+        assertEquals("ACTIVE", status(amina.account));
+        assertEquals(0, jdbc.queryForObject("SELECT attempts FROM privacy_email_deletion WHERE gate_hash=? AND id=?", Integer.class, gate,
+                last.requestId().toString()), "nothing more is even compared");
+
+        // A suspended account waits for an agent to look at why.
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, jean.account.toString());
+        var suspendedRequest = handling.startEmailDeletion(founder.token, client, adminToken, "jean.mbarga@gmail.com");
+        var suspended = handling.confirmEmailDeletion(founder.token, client, adminToken, suspendedRequest.requestId(), mailbox.code());
+        assertEquals("WAITING", suspended.state());
+        assertEquals("SUSPENDED", suspended.blocker());
+        assertNull(suspended.leftXaf());
+        assertEquals("DISABLED", status(jean.account));
+    }
+
+    /** Driver alerts (V45): closing stops them at once, the erasure removes what they kept of the person; the account row stays, emptied. */
+    @Test void closingStopsTheDriverAlertsAndTheErasureRemovesWhatTheyKeptOfThePerson() {
+        Login paul = register(PAUL);
+        String account = paul.account.toString();
+        var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO driver_alert_setting (gate_hash,account_id,nearby_alerts,updated_at) VALUES (?,?,1,?)", gate, account, now);
+        jdbc.update("INSERT INTO driver_alert_area (gate_hash,account_id,cell_lat,cell_lng,kept_until) VALUES (?,?,405,970,?)", gate, account,
+                now.plusHours(12));
+        UUID request = UUID.randomUUID();
+        jdbc.update("INSERT INTO voyage_request (gate_hash,id,client_account_id,from_place,to_place,from_key,to_key,travel_day,seats,state,request_mac,"
+                + "created_at,updated_at) VALUES (?,?,?,'Douala','Yaoundé','douala','yaounde',?,2,'open',?,?,?)", gate, request.toString(), account,
+                now.toLocalDate().plusDays(3), "d".repeat(64), now, now);
+        jdbc.update("INSERT INTO voyage_request_match (gate_hash,request_id,voyage_id,created_at) VALUES (?,?,?,?)", gate, request.toString(),
+                UUID.randomUUID().toString(), now);
+        jdbc.update("INSERT INTO driver_alert_sent (gate_hash,id,driver_account_id,kind,ref_id,sent_at) VALUES (?,?,?,'nearby',?,?)", gate,
+                UUID.randomUUID().toString(), account, UUID.randomUUID().toString(), now);
+        jdbc.update("INSERT INTO ride_alert_round (gate_hash,search_id,client_account_id,drivers,created_at) VALUES (?,?,?,3,?)", gate,
+                UUID.randomUUID().toString(), account, now);
+
+        UUID codeId = emails.startDeletion(paul.token, client);
+        emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
+        assertEquals("CLOSING", status(paul.account));
+        assertEquals(0, rows("driver_alert_area", "account_id", account), "no more alert about rides near the person");
+        assertEquals("cancelled", jdbc.queryForObject("SELECT state FROM voyage_request WHERE gate_hash=? AND id=?", String.class, gate,
+                request.toString()), "no more driver told about the person's request");
+
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
+        assertEquals("DELETED", status(paul.account), "the account row stays, emptied: the tables that point to it never block the erasure");
+        assertEquals(0, rows("driver_alert_setting", "account_id", account));
+        assertEquals(0, rows("driver_alert_area", "account_id", account));
+        assertEquals(0, rows("voyage_request", "client_account_id", account), "the towns the person typed");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM voyage_request_match WHERE gate_hash=? AND request_id=?", Integer.class, gate,
+                request.toString()));
+        // Kept for the ceilings, with no place, name or address: how long is the founder's to decide (A04).
+        assertEquals(1, rows("driver_alert_sent", "driver_account_id", account));
+        assertEquals(1, rows("ride_alert_round", "client_account_id", account));
+    }
+
+    // ---- Helpers ----
+
+    private static AccountDeletions.Round nothing() { return new AccountDeletions.Round(0, 0, 0, List.of()); }
+    private int audits(String event, String account) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type=? AND object_type='identity_account' AND object_ref=?",
+                Integer.class, event, account);
+    }
+    private Login signIn(String email) {
+        try (SessionGrant grant = emails.signIn(email, PASSWORD, client)) { return new Login(grant.token().clone(), grant.accountId()); }
+    }
+    private UUID voyage(UUID driver, Instant departure) {
+        UUID application = UUID.randomUUID(), voyage = UUID.randomUUID();
+        var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO driver_application (gate_hash,id,account_id,requested_category,state,open_marker,version,key_id,vehicle_cipher,created_at,updated_at,submitted_at) "
+                + "VALUES (?,?,?,'taxi','approved',1,3,'cle-locale',?,?,?,?)", gate, application.toString(), driver.toString(), new byte[32], now, now, now);
+        jdbc.update("INSERT INTO voyage (gate_hash,id,driver_account_id,application_id,category,seats,state,departure_at,request_mac,payload_mac,created_at) "
+                + "VALUES (?,?,?,?,'taxi',4,'published',?,?,?,?)", gate, voyage.toString(), driver.toString(), application.toString(),
+                LocalDateTime.ofInstant(departure, ZoneOffset.UTC), voyage.toString().replace("-", "").repeat(2), "b".repeat(64), now);
+        return voyage;
+    }
+    private UUID reservation(UUID voyage, UUID passenger, String state) {
+        UUID id = UUID.randomUUID();
+        var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO voyage_reservation (gate_hash,id,voyage_id,client_account_id,from_index,to_index,seats,seat_price_xaf,total_xaf,state,"
+                + "request_mac,payload_mac,created_at,hold_expires_at) VALUES (?,?,?,?,0,1,1,5000,5000,?,?,?,?,?)", gate, id.toString(), voyage.toString(),
+                passenger.toString(), state, id.toString().replace("-", "").repeat(2), "c".repeat(64), now, now);
+        return id;
+    }
+    private Login register(String email) {
+        try (SessionGrant grant = emails.register(email, PASSWORD, client)) { return new Login(grant.token().clone(), grant.accountId()); }
+    }
+    private char[] openAll(PersistentAdminService admin, Login founder) {
+        admin.bootstrapFounder(founder.account, EnumSet.allOf(AdminFunction.class));
+        byte[] secret = decode(admin.enroll(founder.token, client).secret());
+        admin.confirmEnrollment(founder.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS));
+        clock.advance(30);
+        try (var grant = admin.open(founder.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS))) {
+            return grant.token().clone();
+        }
+    }
+    /** A team member already granted a function: their own authenticator, then an administration session. */
+    private char[] openAgent(PersistentAdminService admin, Login agent) {
+        byte[] secret = decode(admin.enroll(agent.token, client).secret());
+        admin.confirmEnrollment(agent.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS));
+        clock.advance(30);
+        try (var grant = admin.open(agent.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS))) {
+            return grant.token().clone();
+        }
+    }
+    private UUID period(UUID account) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO subscription_period (gate_hash,id,account_id,state,price_xaf,request_mac,created_at) VALUES (?,?,?,?,?,?,?)",
+                gate, id.toString(), account.toString(), "awaiting_payment", 3_000, UUID.randomUUID().toString().replace("-", "")
+                        + UUID.randomUUID().toString().replace("-", ""), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        return id;
+    }
+    private int rows(String table, String column, String account) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE gate_hash=? AND " + column + "=?", Integer.class, gate, account);
+    }
+    private String status(UUID account) {
+        return jdbc.queryForObject("SELECT status FROM identity_account WHERE gate_hash=? AND id=?", String.class, gate, account.toString());
+    }
+    private String requestState(UUID request) {
+        return jdbc.queryForObject("SELECT state FROM privacy_request WHERE gate_hash=? AND id=?", String.class, gate, request.toString());
+    }
+    private static char[] wrong(char[] code) {
+        char[] other = code.clone();
+        other[0] = other[0] == '9' ? '0' : (char) (other[0] + 1);
+        return other;
+    }
+    private static byte[] decode(String base32) {
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var out = new ByteArrayOutputStream();
+        int buffer = 0, bits = 0;
+        for (char c : base32.toCharArray()) {
+            buffer = (buffer << 5) | alphabet.indexOf(c);
+            bits += 5;
+            if (bits >= 8) { out.write((buffer >> (bits - 8)) & 0xff); bits -= 8; }
+        }
+        return out.toByteArray();
+    }
+    private static void assertBlocked(AccountDeletions.Blocker blocker, Supplier<?> operation) { assertBlocked(blocker, operation, null); }
+    private static void assertBlocked(AccountDeletions.Blocker blocker, Supplier<?> operation, String why) {
+        assertEquals(blocker, assertThrows(AccountDeletionException.class, operation::get, why).blocker(), why);
+    }
+    private static void assertCode(EmailException.Code code, Supplier<?> operation) { assertCode(code, operation, null); }
+    private static void assertCode(EmailException.Code code, Supplier<?> operation, String why) {
+        assertEquals(code, assertThrows(EmailException.class, operation::get, why).code(), why);
+    }
+    private static void assertAdmin(AdminException.Code code, Supplier<?> operation) {
+        assertEquals(code, assertThrows(AdminException.class, operation::get).code());
+    }
+    private static String required(String key) {
+        String value = System.getenv(key);
+        if (value == null || value.isBlank()) throw new IllegalStateException("LOCAL_TEST_CONFIGURATION_REQUIRED");
+        return value;
+    }
+
+    private static final class Mailbox implements EmailSender {
+        final List<Message> sent = new ArrayList<>();
+        @Override public synchronized void send(Message message) { sent.add(message); }
+        synchronized Message last() { return sent.getLast(); }
+        synchronized char[] code() {
+            var matcher = CODE.matcher(last().text());
+            if (!matcher.find()) throw new AssertionError("NO_CODE_IN_LAST_EMAIL");
+            return matcher.group(1).toCharArray();
+        }
+    }
+    private static final class FakeProvider implements PaymentProvider {
+        final Map<String, Status> statuses = new ConcurrentHashMap<>();
+        @Override public String name() { return "fake"; }
+        @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
+            return new Started("fk-" + reference);
+        }
+        @Override public Status payment(String reference) { return statuses.getOrDefault(reference, new Status(State.PENDING, null, null)); }
+        @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
+            return new Started("fk-" + reference);
+        }
+        @Override public Status transfer(String reference) { return payment(reference); }
+        @Override public boolean authentic(byte[] body, java.util.function.UnaryOperator<String> header) { return false; }
+        @Override public Set<String> references(byte[] body) { return Set.of(); }
+        void settle(UUID id, State state) { statuses.put("fk-" + id, new Status(state, null, "XAF")); }
+    }
+    private static final class MutableClock extends Clock {
+        private final AtomicReference<Instant> time = new AtomicReference<>(Instant.parse("2026-12-05T09:00:00Z"));
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { if (!ZoneOffset.UTC.equals(zone)) throw new IllegalArgumentException(); return this; }
+        @Override public Instant instant() { return time.get(); }
+        void advance(long seconds) { time.updateAndGet(value -> value.plusSeconds(seconds)); }
+    }
+}

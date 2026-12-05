@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'admin_api.dart' show ApiProblem;
 import 'agent_session.dart';
+import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
 
@@ -58,8 +60,11 @@ class _PrivacyPageState extends State<PrivacyPage> {
     final items = _items;
     return ListView(padding: const EdgeInsets.all(24), children: [
       Text('Demandes sur les données', style: Theme.of(context).textTheme.headlineSmall),
-      const Text('Chaque lecture d’une demande est inscrite au journal. Clôturer n’efface rien : la suppression suit la '
-          'procédure prévue, et les durées de conservation restent à qualifier juridiquement.'),
+      const Text('Chaque lecture d’une demande est inscrite au journal. Clôturer une demande de suppression en « traitée » '
+          'ferme le compte, avec les mêmes règles que dans l’application : il est supprimé 30 jours plus tard, sauf si la '
+          'personne se reconnecte avant.'),
+      const SizedBox(height: 12),
+      EmailDeletionCard(session: s),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
       const SizedBox(height: 12),
       if (items != null && items.isEmpty) const Text('Aucune demande.'),
@@ -73,6 +78,148 @@ class _PrivacyPageState extends State<PrivacyPage> {
           trailing: item.open ? TextButton(onPressed: _busy ? null : () => _close(item), child: const Text('Clôturer')) : null,
         )),
     ]);
+  }
+}
+
+/// K46 (founder, 5 December 2026, « Code envoyé au compte »): a deletion asked by e-mail. The agent types the address;
+/// Ouimoon sends a code to it. Until the person sends that code back, the agent learns nothing about the address, not
+/// even whether an account uses it. Then the account is closed with the app's rules.
+class EmailDeletionCard extends StatefulWidget {
+  const EmailDeletionCard({super.key, required this.session});
+  final AgentSession session;
+  @override
+  State<EmailDeletionCard> createState() => _EmailDeletionCardState();
+}
+
+class _EmailDeletionCardState extends State<EmailDeletionCard> {
+  final _email = TextEditingController(), _code = TextEditingController();
+  EmailDeletionStarted? _started;
+  EmailDeletionOutcome? _outcome;
+  String? _sentTo, _problem;
+  bool _busy = false;
+  AgentSession get s => widget.session;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action, {bool confirming = false}) async {
+    if (_busy) return;
+    setState(() { _busy = true; _problem = null; });
+    try {
+      await action();
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _problem = _messageFor(problem, confirming));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _messageFor(Object problem, bool confirming) {
+    if (problem is ApiProblem) {
+      if (problem.code == 'EMAIL_INVALID' || (!confirming && problem.status == 400)) {
+        return 'Vérifie l’adresse saisie, par exemple paul.etoa@gmail.com.';
+      }
+      if (confirming && problem.code == 'RESOURCE_NOT_FOUND') {
+        return 'Demande introuvable : seul l’agent qui a envoyé le code peut la terminer, et jamais pour son propre compte.';
+      }
+      if (problem.code == 'SERVICE_UNAVAILABLE') return 'L’e-mail n’a pas pu partir. Réessaie dans quelques minutes.';
+    }
+    return messageFor(problem);
+  }
+
+  /// [again]: a new code to the same address, when the balance changed since the first one.
+  void _send({bool again = false}) => _run(() async {
+    final address = again ? _sentTo! : _email.text.trim();
+    final started = await s.api.startEmailDeletion(s.client!, s.clientRef, s.admin!, address);
+    if (!mounted) return;
+    setState(() { _started = started; _sentTo = address; _outcome = null; _code.clear(); });
+  });
+
+  void _confirm() => _run(() async {
+    final outcome = await s.api.confirmEmailDeletion(s.client!, s.clientRef, s.admin!, _started!.requestId,
+        AgentSession.digitsOnly(_code.text));
+    if (mounted) setState(() => _outcome = outcome);
+  }, confirming: true);
+
+  void _restart() => setState(() {
+    _started = null; _outcome = null; _sentTo = null; _problem = null;
+    _email.clear(); _code.clear();
+  });
+
+  static String _blockerText(String blocker, int? left) => switch (blocker) {
+    'STAFF' => 'Cette personne fait partie de l’équipe Ouimoon : le fondateur retire d’abord ses accès à l’administration.',
+    'RIDE_IN_PROGRESS' => 'Une course est en cours ou en recherche sur ce compte. Elle doit d’abord se terminer ou être annulée.',
+    'VOYAGE_AHEAD' => 'Un voyage est à venir sur ce compte, réservé ou publié. Il doit d’abord être annulé ou passé.',
+    'PAYMENT_IN_PROGRESS' => 'Un paiement ou un retrait est en cours sur ce compte. Réessaie dans quelques minutes avec le même code.',
+    'MONEY_TO_WITHDRAW' => 'Il reste ${francs(left ?? 0)} sur ce compte, assez pour un retrait. Demande à la personne de les retirer '
+        'depuis l’application, puis réessaie avec le même code.',
+    'RENOUNCE_REQUIRED' => 'Le solde de ce compte a changé depuis l’envoi du code : il reste ${francs(left ?? 0)}. Envoie un nouveau '
+        'code : son e-mail indique ce montant, et la personne y renonce en le renvoyant.',
+    'SUSPENDED' => 'Ce compte est suspendu : vérifie d’abord pourquoi, avant toute suppression.',
+    _ => 'Il reste de l’argent sur ce compte : seule la personne peut y renoncer.',
+  };
+
+  static String _day(DateTime value) {
+    const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre',
+      'décembre'];
+    final douala = value.toUtc().add(const Duration(hours: 1));
+    return '${douala.day} ${months[douala.month - 1]} ${douala.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final started = _started, outcome = _outcome;
+    final scheme = Theme.of(context).colorScheme;
+    final closed = outcome != null && outcome.state != 'WAITING';
+    final balanceChanged = outcome?.blocker == 'RENOUNCE_REQUIRED';
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Suppression demandée par e-mail', style: Theme.of(context).textTheme.titleMedium),
+      const Text('Saisis l’adresse d’où vient la demande. Ouimoon y envoie un code à 6 chiffres, valable 3 jours. Tant que la '
+          'personne ne t’a pas renvoyé ce code, tu ne sais rien de cette adresse, pas même si un compte l’utilise. S’il reste un '
+          'petit solde, l’e-mail en donne le montant : en renvoyant le code, la personne y renonce.'),
+      const SizedBox(height: 8),
+      if (started == null) ...[
+        TextField(controller: _email, enabled: !_busy, keyboardType: TextInputType.emailAddress, autocorrect: false,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Adresse e-mail de la demande', hintText: 'paul.etoa@gmail.com')),
+        const SizedBox(height: 8),
+        Align(alignment: Alignment.centerLeft, child: FilledButton(
+            onPressed: _busy || _email.text.trim().isEmpty ? null : _send, child: const Text('Envoyer le code'))),
+      ] else ...[
+        Text('Si un compte utilise $_sentTo, Ouimoon vient de lui envoyer un code, valable jusqu’au ${shortDate(started.expiresAt)}. '
+            'Écris à la personne qu’elle va le recevoir et qu’elle doit te le renvoyer en réponse.'),
+        if (!closed) ...[
+          TextField(controller: _code, enabled: !_busy, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Code renvoyé par la personne', hintText: '123456')),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            if (balanceChanged)
+              FilledButton(onPressed: _busy ? null : () => _send(again: true), child: const Text('Envoyer un nouveau code'))
+            else
+              FilledButton(onPressed: _busy || AgentSession.digitsOnly(_code.text).length != 6 ? null : _confirm,
+                  child: const Text('Fermer le compte')),
+            TextButton(onPressed: _busy ? null : _restart, child: const Text('Nouvelle demande')),
+          ]),
+        ],
+        if (outcome != null && outcome.state == 'WAITING')
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(_blockerText(outcome.blocker!, outcome.leftXaf),
+              style: TextStyle(color: scheme.error))),
+        if (outcome != null && outcome.state == 'CLOSED')
+          Text('Compte fermé. Il sera supprimé le ${_day(outcome.dueAt!)}. La personne a reçu un e-mail avec cette date ; si '
+              'elle se reconnecte avant, la suppression est annulée.'),
+        if (outcome != null && outcome.state == 'ALREADY_CLOSING')
+          Text('Ce compte est déjà fermé. Il sera supprimé le ${_day(outcome.dueAt!)}.'),
+        if (closed) Align(alignment: Alignment.centerLeft,
+            child: TextButton(onPressed: _restart, child: const Text('Nouvelle demande'))),
+      ],
+      if (_problem != null) Padding(padding: const EdgeInsets.only(top: 8),
+          child: Text(_problem!, style: TextStyle(color: scheme.error))),
+    ])));
   }
 }
 

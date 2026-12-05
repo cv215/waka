@@ -449,6 +449,43 @@ class PrivacyItem {
   }
 }
 
+/// K46: a code is on its way to the address typed (or a note, when no account uses it: the agent cannot tell which).
+class EmailDeletionStarted {
+  const EmailDeletionStarted(this.requestId, this.expiresAt);
+  final String requestId;
+  final DateTime expiresAt;
+  factory EmailDeletionStarted.parse(Object? value) {
+    final m = exact(value, {'requestId', 'expiresAt'});
+    return EmailDeletionStarted(uuid(m['requestId']), instant(m['expiresAt']));
+  }
+}
+
+/// What comes before closing an account, as in the app (K46).
+const deletionBlockers = {'STAFF', 'RIDE_IN_PROGRESS', 'VOYAGE_AHEAD', 'PAYMENT_IN_PROGRESS', 'MONEY_TO_WITHDRAW', 'MONEY_LEFT',
+  'RENOUNCE_REQUIRED', 'SUSPENDED'};
+
+/// K46: CLOSED (closed now) and ALREADY_CLOSING carry the deletion date; WAITING says what comes first, with the balance
+/// left only when it is about money the person can withdraw or give up.
+class EmailDeletionOutcome {
+  const EmailDeletionOutcome(this.state, this.blocker, this.leftXaf, this.dueAt);
+  final String state;
+  final String? blocker;
+  final int? leftXaf;
+  final DateTime? dueAt;
+  factory EmailDeletionOutcome.parse(Object? value) {
+    final m = exact(value, {'state', 'blocker', 'leftXaf', 'dueAt'});
+    final state = m['state'], blocker = m['blocker'], left = m['leftXaf'], due = m['dueAt'];
+    final waiting = state == 'WAITING';
+    final money = {'RENOUNCE_REQUIRED', 'MONEY_TO_WITHDRAW'}.contains(blocker);
+    if (!{'CLOSED', 'ALREADY_CLOSING', 'WAITING'}.contains(state) || waiting != (blocker != null) ||
+        (blocker != null && !deletionBlockers.contains(blocker)) || waiting == (due != null) ||
+        (left == null ? money : (left is! int || left < 0 || !money))) {
+      throw const ResponseShapeError();
+    }
+    return EmailDeletionOutcome(state as String, blocker as String?, left as int?, due == null ? null : instant(due));
+  }
+}
+
 /// A voyage whose boarding is locked after too many wrong codes.
 class LockedVoyage {
   const LockedVoyage(this.voyageId, this.departureAt, this.failures);

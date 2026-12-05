@@ -51,7 +51,7 @@
 <main>
   <a class="marque" href="/">Ouimoon</a>
   <h1>Règles de confidentialité</h1>
-  <p class="date">Mises à jour le 3 décembre 2026</p>
+  <p class="date">Mises à jour le 5 décembre 2026</p>
 
   <div class="bloc">
     <p style="margin:0">Ouimoon met en relation des clients et des chauffeurs pour des courses en ville et des voyages au Cameroun.
@@ -60,34 +60,40 @@
 
   <h2>Les données que nous utilisons</h2>
   <ul>
-    <li><strong>Votre compte</strong> : votre numéro de téléphone, vérifié par un code reçu par SMS, et le nom que vous indiquez.</li>
-    <li><strong>Connexion avec Google</strong>, si vous la choisissez : nous gardons seulement l'identifiant de votre compte Google, pour vous reconnaître à la prochaine connexion. Nous ne gardons ni votre adresse e-mail ni votre photo, et nous n'avons jamais accès à votre mot de passe.</li>
-    <li><strong>Vos courses et voyages</strong> : les lieux de départ et d'arrivée, les dates, les réservations et leur état.</li>
-    <li><strong>Votre position</strong>, seulement si vous l'autorisez sur votre téléphone : pour proposer un point de rendez-vous et, côté chauffeur, pour signaler sa disponibilité. Pour un chauffeur, seule sa dernière position est gardée, chiffrée, et non l'historique de ses déplacements. Une position peut aussi être jointe à un signalement d'incident.</li>
-    <li><strong>Les paiements</strong> : le montant, l'état du paiement et sa référence. Votre code Mobile Money reste chez votre opérateur : Ouimoon ne le voit jamais.</li>
+    <li><strong>Votre compte</strong> : votre adresse e-mail, gardée chiffrée, et une empreinte de votre mot de passe (jamais le mot de passe lui-même), ainsi que le nom que vous indiquez. Un code envoyé par e-mail confirme votre adresse à l'inscription et quand vous oubliez votre mot de passe.</li>
+    <li><strong>Connexion avec Google</strong>, si vous la choisissez : nous gardons l'identifiant de votre compte Google et son adresse e-mail, chiffrée, pour vous reconnaître et vous envoyer vos codes. Nous ne gardons ni votre nom Google ni votre photo, et nous n'avons jamais accès à votre mot de passe.</li>
+    <li><strong>Vos courses et voyages</strong> : les lieux de départ et d'arrivée, les dates, les réservations et leur état. Si vous cherchez un voyage qui n'existe pas encore, votre demande (villes, jour, nombre de places) est gardée pour prévenir les chauffeurs.</li>
+    <li><strong>Votre position</strong>, seulement si vous l'autorisez sur votre téléphone : pour proposer un point de rendez-vous et, côté chauffeur, pour signaler sa disponibilité. Pour un chauffeur, seule sa dernière position est gardée, chiffrée, et non l'historique de ses déplacements. S'il garde le réglage « Me prévenir des courses près de moi », le quartier où il s'est mis hors ligne, à 1 km près, est gardé 12 heures. Une position peut aussi être jointe à un signalement d'incident.</li>
+    <li><strong>Les signalements d'incident</strong> : leur motif et les messages échangés avec l'assistance.</li>
+    <li><strong>Les paiements et les retraits</strong> : le montant, la date, l'état, la référence et le numéro Mobile Money utilisé, gardé chiffré. Le numéro qui reçoit vos retraits est enregistré avec un code envoyé à votre adresse e-mail. Votre code Mobile Money reste chez votre opérateur : Ouimoon ne le voit jamais.</li>
+    <li><strong>Les notifications et les rappels</strong> : si vous les acceptez, le jeton de votre téléphone (chiffré) pour vous envoyer des notifications, et vos choix de rappels. Les rappels, par notification ou par e-mail, se coupent dans Compte, et chaque e-mail contient un lien pour se désabonner.</li>
     <li><strong>Pour les chauffeurs</strong> : les pièces et photos demandées pour l'admission (identité, permis, véhicule). Elles sont gardées dans un espace privé et ne sont jamais montrées aux clients. Le client voit seulement ce qui lui permet de reconnaître le chauffeur et le véhicule.</li>
   </ul>
+  <p>Restent seulement sur votre téléphone : vos adresses Maison et Travail (effacées quand vous vous déconnectez) et vos trajets récents. Quand vous regardez un prix sans compte, nous n'enregistrons rien.</p>
 
   <h2>Avec qui elles sont partagées</h2>
   <p>Uniquement avec les services nécessaires au fonctionnement d'Ouimoon, et seulement ce dont chacun a besoin :</p>
   <ul>
     <li>le client et le chauffeur d'une même réservation, pour se retrouver ;</li>
-    <li>notre service d'envoi de SMS, pour le code de connexion ;</li>
-    <li>notre prestataire de paiement Mobile Money, pour encaisser et rembourser ;</li>
-    <li>Google, pour la carte, les adresses et, si vous la choisissez, la connexion avec Google ;</li>
+    <li>notre service d'envoi d'e-mails (Cloudflare), pour vos codes et les messages de votre compte ;</li>
+    <li>notre prestataire de paiement Mobile Money, pour encaisser, rembourser et verser les retraits ;</li>
+    <li>Google, pour la carte, la recherche d'adresses et le calcul des trajets, pour la connexion avec Google si vous la choisissez, et pour les notifications sur Android (Firebase) si vous les acceptez ;</li>
     <li>notre hébergeur, chez qui se trouve le serveur d'Ouimoon.</li>
   </ul>
 
   <h2>Combien de temps nous les gardons</h2>
   <p>Le temps que votre compte est ouvert et que le service en a besoin. Certaines informations doivent être gardées plus longtemps, par exemple les traces des paiements ou d'un litige en cours. Dans ce cas, nous ne gardons que le nécessaire, avec un accès limité.</p>
+  <p>Si vous supprimez votre compte, il est fermé tout de suite puis supprimé 30 jours plus tard. Ce qui doit être gardé l'est alors sans votre nom ni votre adresse e-mail. Le détail est sur la page <a href="supprimer-mon-compte.html">Supprimer votre compte</a>.</p>
 
   <h2>Vos droits</h2>
   <p>Vous pouvez demander à voir vos données, les corriger ou les supprimer :</p>
   <ul>
-    <li>dans l'application, menu <strong>Mes données</strong> ;</li>
-    <li>ou par e-mail à <a href="mailto:lowngufra@gmail.com">lowngufra@gmail.com</a>.</li>
+    <li>dans l'application, menu <strong>Compte</strong>, puis <strong>Mes données</strong> ; pour supprimer votre compte, suivez
+    <a href="supprimer-mon-compte.html">ces étapes</a> ;</li>
+    <li>ou par e-mail à <a href="mailto:lowngufra@gmail.com">lowngufra@gmail.com</a>. Pour une suppression, nous envoyons un code à
+    l'adresse de votre compte : renvoyez-le-nous pour confirmer que la demande vient bien de vous.</li>
   </ul>
-  <p>Nous vous répondons et nous vous expliquons ce qui peut être supprimé tout de suite et ce qui doit être gardé (un paiement en cours, par exemple). Vous pouvez aussi retirer l'accès de Ouimoon à votre compte Google à tout moment depuis <a href="https://myaccount.google.com/connections" rel="noopener">les réglages de votre compte Google</a>.</p>
+  <p>Nous vous répondons et nous vous expliquons ce qui peut être supprimé tout de suite et ce qui doit être gardé (un paiement en cours, par exemple). Si vous utilisez la connexion avec Google, vous pouvez aussi retirer l'accès d'Ouimoon à votre compte Google à tout moment depuis <a href="https://myaccount.google.com/connections" rel="noopener">les réglages de votre compte Google</a>.</p>
 
   <h2>Sécurité</h2>
   <p>Les échanges avec Ouimoon sont chiffrés (HTTPS). Chaque demande est vérifiée par le serveur : une personne ne peut voir que ce qui la concerne.</p>

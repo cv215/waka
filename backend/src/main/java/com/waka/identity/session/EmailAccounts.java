@@ -57,6 +57,7 @@ public final class EmailAccounts {
     private final Policy policy;
     private final SecureRandom random;
     private final String gate;
+    private final AccountDeletions deletions;
 
     /** @param sender null when no e-mail service is configured: every operation that sends a code answers 503 */
     public EmailAccounts(PersistentSessionService sessions, ProfileCrypto vault, PasswordHasher passwords, EmailSender sender,
@@ -72,9 +73,13 @@ public final class EmailAccounts {
         this.transaction = sessions.transactionTemplate();
         this.crypto = sessions.sessionCrypto();
         this.gate = sessions.identityGateHash();
+        this.deletions = new AccountDeletions(sessions, this::tellClosing);
     }
 
     public boolean sending() { return sender != null; }
+
+    /** The deletions of the same accounts, for the erasure rounds and the privacy agents. */
+    public AccountDeletions deletions() { return deletions; }
 
     /**
      * K45: a reminder to the account's address, only when that address is verified (an unverified address may belong
@@ -220,7 +225,7 @@ public final class EmailAccounts {
             });
             if (snapshot.locked) throw failure(EmailException.Code.RATE_LIMITED);
             // Always one slow check, even for an unknown address or an account without a password.
-            boolean right = passwords.matches(password, snapshot.hash) && "ACTIVE".equals(snapshot.status);
+            boolean right = passwords.matches(password, snapshot.hash) && usable(snapshot.status);
             if (!right) throw failure(EmailException.Code.INVALID_CREDENTIALS);
             String upgraded = passwords.outdated(snapshot.hash) ? passwords.hash(password) : null;
             char[] token = crypto.newToken();
@@ -232,9 +237,10 @@ public final class EmailAccounts {
                     var current = jdbc.query("SELECT status,password_hash FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
                             (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, snapshot.id.toString());
                     // The password changed, or the account was closed, between the check and now.
-                    if (current.isEmpty() || !"ACTIVE".equals(current.getFirst()[0]) || !snapshot.hash.equals(current.getFirst()[1])) {
+                    if (current.isEmpty() || !usable(current.getFirst()[0]) || !snapshot.hash.equals(current.getFirst()[1])) {
                         return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                     }
+                    AccountDeletions.reopen(jdbc, gate, snapshot.id, now);
                     jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, emailMac);
                     if (upgraded != null) {
                         jdbc.update("UPDATE identity_account SET password_hash=? WHERE gate_hash=? AND id=?", upgraded, gate, snapshot.id.toString());
@@ -260,7 +266,8 @@ public final class EmailAccounts {
                 sessions.lockGate();
                 Instant now = sessions.currentTime();
                 limitCodes(emailMac, "RESET", now);
-                var accounts =jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status='ACTIVE'",
+                // A closed account waiting for its deletion may get a new password too: signing in cancels the deletion.
+                var accounts =jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status IN ('ACTIVE','CLOSING')",
                         (rs, n) -> rs.getString(1), gate, emailMac);
                 jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'RESET',?,?,?,?,0,?,?)",
                         id.toString(), gate, emailMac, accounts.isEmpty() ? null : accounts.getFirst(), context,
@@ -291,7 +298,7 @@ public final class EmailAccounts {
                     if (refusal != null) return Outcome.refused(refusal);
                     var accounts = jdbc.query("SELECT status,email_cipher FROM identity_account WHERE gate_hash=? AND id=? AND email_lookup_mac=? FOR UPDATE",
                             (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, row.accountId.toString(), row.emailMac);
-                    if (accounts.isEmpty() || !"ACTIVE".equals(accounts.getFirst()[0])) {
+                    if (accounts.isEmpty() || !usable((String) accounts.getFirst()[0])) {
                         markUsed(row.id, now);
                         return Outcome.refused(EmailException.Code.INVALID_CODE);
                     }
@@ -307,6 +314,7 @@ public final class EmailAccounts {
                     jdbc.update("UPDATE identity_email_code SET used_at=?,code_mac=NULL,pending_password=NULL,pending_email_cipher=NULL,pending_email_key_id=NULL WHERE gate_hash=? AND email_mac=? AND purpose IN ('SIGNUP','RESET') AND used_at IS NULL",
                             sql(now), gate, row.emailMac);
                     sessions.endAllSessions(row.accountId, now);
+                    AccountDeletions.reopen(jdbc, gate, row.accountId, now);
                     return Outcome.opened(row.accountId, sessions.insertSession(row.accountId, "EMAIL", tokenHash, context, now));
                 });
                 return outcome.grant(token);
@@ -382,6 +390,126 @@ public final class EmailAccounts {
         });
     }
 
+    // ---- Deleting the account (simulation of 5 December 2026, B2; see AccountDeletions) ----
+
+    /** What the person must finish first, and the balance they would give up. Reads only. */
+    public AccountDeletions.Eligibility deletionCheck(char[] token, String client) {
+        return guarded(() -> sessions.withAuthenticatedSession(token, client, session -> {
+            String account = session.accountId().toString();
+            jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, account);
+            return deletions.eligibility(account, sessions.currentTime());
+        }));
+    }
+
+    /**
+     * Sends to the account's address a code that confirms the deletion: a session left open on a lent or stolen phone
+     * is not enough to delete an account. Refused at once when something must be finished first.
+     */
+    public UUID startDeletion(char[] token, String client) {
+        return guarded(() -> {
+            requireSender();
+            String context = crypto.contextHash(client), code = newCode();
+            UUID id = UUID.randomUUID();
+            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                Instant now = sessions.currentTime();
+                String account = session.accountId().toString();
+                var accounts = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                        (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, account);
+                if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
+                String emailMac = (String) accounts.getFirst()[0];
+                if (recentCodes(emailMac, "DELETE", now) >= policy.codesPerHour()) return new Object[] { EmailException.Code.RATE_LIMITED, null };
+                var check = deletions.eligibility(account, now);
+                if (check.blocker() != null) return new Object[] { check.blocker(), null };
+                jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'DELETE',?,?,?,?,0,?,?)",
+                        id.toString(), gate, emailMac, account, context, crypto.emailCodeHash(id.toString(), code), sql(now), sql(now.plus(policy.codeLifetime())));
+                return new Object[] { null, decrypt((byte[]) accounts.getFirst()[1], emailMac) };
+            });
+            refuse(outcome[0]);
+            send((String) outcome[1], Mails.deletionCode(code));
+            return id;
+        });
+    }
+
+    /**
+     * The code of {@link #startDeletion}: the account is closed at once and erased after {@link AccountDeletions#DELAY}.
+     * {@code renounceXaf} is the balance the person was shown and gave up in writing (0 when none): it must be the balance
+     * left now, so nobody gives up more than they saw.
+     */
+    public AccountDeletions.Closing confirmDeletion(char[] token, String client, UUID codeId, char[] code, long renounceXaf) {
+        return guarded(() -> {
+            String supplied = code(code), context = crypto.contextHash(client);
+            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                Instant now = sessions.currentTime();
+                CodeRow row = codeRow(codeId, "DELETE");
+                if (row != null && !session.accountId().equals(row.accountId)) return new Object[] { EmailException.Code.INVALID_CODE, null };
+                EmailException.Code refusal = check(row, context, supplied, now);
+                if (refusal != null) return new Object[] { refusal, null };
+                String account = session.accountId().toString();
+                var status = jdbc.query("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, account);
+                if (status.isEmpty() || !"ACTIVE".equals(status.getFirst())) return new Object[] { EmailException.Code.INVALID_CREDENTIALS, null };
+                // Something came up since the code was sent: the code stays valid while it is finished.
+                var eligibility = deletions.eligibility(account, now);
+                if (eligibility.blocker() != null) return new Object[] { eligibility.blocker(), null };
+                long left = eligibility.creditXaf() + eligibility.earningsXaf();
+                if (renounceXaf != left) return new Object[] { AccountDeletions.Blocker.RENOUNCE_REQUIRED, null };
+                markUsed(row.id, now);
+                return new Object[] { null, deletions.close(account, now, left, "APP") };
+            });
+            refuse(outcome[0]);
+            return (AccountDeletions.Closing) outcome[1];
+        });
+    }
+
+    // ---- Deletion asked by e-mail to a PRIVACY agent (K46, founder's decision of 5 December 2026) ----
+
+    /** The address in its usual form, or null when it is not an address. */
+    public static String normalizedAddress(String email) {
+        try { return email == null ? null : EmailAddress.normalize(email); } catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    /** The keyed hash under which accounts are looked up by address; the address itself is never kept for the request. */
+    public String addressMac(String normalizedAddress) { return crypto.emailHash(normalizedAddress); }
+
+    /** A new 6-digit code for a request by e-mail. */
+    public String newRequestCode() { return newCode(); }
+
+    /** The keyed hash of the code of the request {@code requestId}: only this is kept. */
+    public String requestCodeMac(UUID requestId, String code) { return crypto.emailCodeHash("privacy-email-deletion:" + requestId, code); }
+
+    /**
+     * Outside any transaction: the code goes to the address of the account. {@code offeredXaf}: the small balance that
+     * sending the code back gives up, written in the e-mail (0 when none). False when the e-mail could not leave.
+     */
+    public boolean sendRequestCode(String address, String code, long offeredXaf) {
+        return trySend(address, Mails.requestCode(code, offeredXaf));
+    }
+
+    /** Outside any transaction: no account uses this address, and only its owner learns it. */
+    public boolean sendRequestNoAccount(String address) { return trySend(address, Mails.requestNoAccount()); }
+
+    private boolean trySend(String address, Mail mail) {
+        if (sender == null || TransactionSynchronizationManager.isActualTransactionActive()) return false;
+        try { sender.send(new EmailSender.Message(address, mail.subject, mail.text)); return true; }
+        catch (Exception notSent) { return false; }
+    }
+
+    /** After the closure is committed: the address learns the date, and how to cancel. Never throws. */
+    private void tellClosing(byte[] emailCipher, String emailMac, Instant dueAt) {
+        if (sender == null || emailCipher == null) return;
+        try {
+            Mail mail = Mails.deletionScheduled(dueAt);
+            sender.send(new EmailSender.Message(decrypt(emailCipher, emailMac), mail.subject, mail.text));
+        } catch (Exception notSent) { /* the closure is done; the e-mail is a courtesy */ }
+    }
+
+    private static void refuse(Object reason) {
+        if (reason instanceof EmailException.Code code) throw failure(code);
+        if (reason instanceof AccountDeletions.Blocker blocker) throw new AccountDeletionException(blocker);
+    }
+
+    /** An account in its deletion delay can still sign in: that cancels the deletion. */
+    private static boolean usable(String status) { return "ACTIVE".equals(status) || "CLOSING".equals(status); }
+
     // ---- Google (K40 + K41) ----
 
     /**
@@ -411,18 +539,20 @@ public final class EmailAccounts {
                     UUID accountId;
                     if (!byGoogle.isEmpty()) {
                         AccountRow account = byGoogle.getFirst();
-                        if (!"ACTIVE".equals(account.status)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
+                        if (!usable(account.status)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                         accountId = account.id;
+                        AccountDeletions.reopen(jdbc, gate, accountId, now);
                         if (account.emailMac == null && emailMac != null && byEmail.isEmpty()) {
                             jdbc.update("UPDATE identity_account SET email_lookup_mac=?,email_cipher=?,email_key_id=?,email_verified_at=? WHERE gate_hash=? AND id=?",
                                     emailMac, cipher, vault.keyId(), sql(now), gate, accountId.toString());
                         }
                     } else if (!byEmail.isEmpty()) {
                         AccountRow account = byEmail.getFirst();
-                        if (!"ACTIVE".equals(account.status)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
+                        if (!usable(account.status)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                         // The address already belongs to an account opened with another Google account.
                         if (account.googleMac != null) return Outcome.refused(EmailException.Code.EMAIL_ALREADY_USED);
                         accountId = account.id;
+                        AccountDeletions.reopen(jdbc, gate, accountId, now);
                         Boolean verified = jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM identity_account WHERE gate_hash=? AND id=?",
                                 Boolean.class, gate, accountId.toString());
                         if (Boolean.TRUE.equals(verified)) {
@@ -532,7 +662,7 @@ public final class EmailAccounts {
         try {
             if (TransactionSynchronizationManager.isActualTransactionActive()) throw failure(EmailException.Code.SERVICE_UNAVAILABLE);
             return operation.get();
-        } catch (EmailException known) { throw known; }
+        } catch (EmailException | AccountDeletionException known) { throw known; }
         catch (SessionException session) {
             throw failure(switch (session.code()) {
                 case INVALID_REQUEST -> EmailException.Code.INVALID_REQUEST;
@@ -595,6 +725,39 @@ public final class EmailAccounts {
             return new Mail("Ton code Ouimoon : " + code, "Voici ton code pour que tes retraits aillent au numéro " + shown + " :\n\n" + code
                     + "\n\nIl est valable 15 minutes. Ne le donne à personne.\n\n"
                     + "Si ce n'est pas toi, ne fais rien et change ton mot de passe tout de suite.");
+        }
+        static Mail deletionCode(String code) {
+            return new Mail("Ton code Ouimoon : " + code, "Voici ton code pour confirmer la suppression de ton compte Ouimoon :\n\n" + code
+                    + "\n\nIl est valable 15 minutes. Ne le donne à personne.\n\n"
+                    + "Si tu n'as rien demandé, ignore cet e-mail et change ton mot de passe : ton compte reste tel quel.");
+        }
+        static Mail requestCode(String code, long offeredXaf) {
+            String offer = offeredXaf <= 0 ? "" : "Il te reste " + francs(offeredXaf) + " sur ton compte, trop peu pour un retrait. En renvoyant "
+                    + "ce code, tu renonces à ces " + francs(offeredXaf) + " : ils restent dans la comptabilité d'Ouimoon.\n\n";
+            return new Mail("Ton code Ouimoon : " + code, "L'équipe Ouimoon a reçu une demande de suppression du compte qui utilise cette adresse.\n\n"
+                    + "Si c'est toi, envoie ce code à l'équipe, en réponse à son e-mail :\n\n" + code
+                    + "\n\nIl est valable 3 jours. Ton compte sera alors fermé tout de suite, puis supprimé 30 jours plus tard.\n\n" + offer
+                    + "Si tu n'as rien demandé, ne réponds pas : ton compte reste tel quel. Par prudence, change ton mot de passe.");
+        }
+        /** Francs as the app writes them: thousands apart by a narrow no-break space. */
+        static String francs(long amount) {
+            return String.valueOf(amount).replaceAll("\\B(?=(\\d{3})+(?!\\d))", "\u202f") + " F";
+        }
+        static Mail requestNoAccount() {
+            return new Mail("Ta demande à Ouimoon", "L'équipe Ouimoon a reçu une demande de suppression de compte pour cette adresse.\n\n"
+                    + "Aucun compte Ouimoon n'utilise cette adresse : il n'y a rien à supprimer. Si ton compte utilise une autre adresse, "
+                    + "donne-la à l'équipe.\n\nSi ce n'était pas toi, tu n'as rien à faire.");
+        }
+        static Mail deletionScheduled(Instant dueAt) {
+            String day = java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH)
+                    .withZone(java.time.ZoneId.of("Africa/Douala")).format(dueAt);
+            return new Mail("Ton compte Ouimoon sera supprimé le " + day, "Ton compte Ouimoon est fermé : plus personne ne peut s'en servir.\n\n"
+                    + "Il sera supprimé pour de bon le " + day + ". Tu as changé d'avis ? Reconnecte-toi avant cette date, avec ton adresse "
+                    + "et ton mot de passe ou avec Google : la suppression est annulée et tu retrouves ton compte.\n\n"
+                    + "Après la suppression, Ouimoon garde, sans ton nom ni ton adresse e-mail : les paiements et les écritures comptables, "
+                    + "tes courses et tes voyages (dates, lieux de départ et d'arrivée) et les messages de tes signalements. Si tu étais "
+                    + "chauffeur, ton dossier chauffeur (pièces et photos) reste dans un espace privé et n'est plus utilisé.\n\n"
+                    + "Si ce n'est pas toi qui as demandé la suppression, reconnecte-toi tout de suite et change ton mot de passe.");
         }
         static String payoutChanged() {
             return "Ton numéro de retrait vient d'être changé sur Ouimoon.\n\n"

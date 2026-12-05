@@ -27,6 +27,20 @@ public final class OperationalEvents {
         LOG.info("REMINDER_ROUND_FAILED failure={}", failureClass);
     }
 
+    /** Accounts erased after their 30 days; postponed ones wait for an agent (something under way or money left). */
+    public static void accountErasureRound(int erased, int postponed, int failed) {
+        LOG.info("ACCOUNT_ERASURE_ROUND erased={} postponed={} failed={}", erased, postponed, failed);
+    }
+
+    /** One account whose erasure waits, by its register id (never a name or an address) and the reason. */
+    public static void accountErasurePostponed(String deletionId, String reason) {
+        LOG.warn("ACCOUNT_ERASURE_POSTPONED deletion={} reason={}", deletionId, reason);
+    }
+
+    public static void accountErasureRoundFailed(String failureClass) {
+        LOG.info("ACCOUNT_ERASURE_ROUND_FAILED failure={}", failureClass);
+    }
+
     public static void ready() {
         LOG.info("APPLICATION_READY");
     }

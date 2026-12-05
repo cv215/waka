@@ -296,8 +296,9 @@ public class LocalAppAssembly {
     @Bean PersistentPrivacyService privacy(PersistentSessionService sessions, JdbcTemplate jdbc, ProfileCrypto privacyCrypto, Clock clock) {
         return new PersistentPrivacyService(sessions, jdbc, privacyCrypto, clock);
     }
-    @Bean PrivacyAdminService privacyAdmin(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, ProfileCrypto privacyCrypto) {
-        return new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto);
+    @Bean PrivacyAdminService privacyAdmin(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, ProfileCrypto privacyCrypto,
+            EmailAccounts emailAccounts) {
+        return new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto, emailAccounts);
     }
 
     // ---- Mobility ----
@@ -437,6 +438,32 @@ public class LocalAppAssembly {
                 OperationalEvents.reminderRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
             }
         }, 5, 60, TimeUnit.MINUTES);
+        return executor;
+    }
+
+    /**
+     * Simulation of 5 December 2026 (blocker B2): every hour, the accounts closed 30 days ago are erased. One that cannot
+     * be erased yet (something under way, money not given up) is postponed and counted in the operations log.
+     */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService accountErasure(EmailAccounts emailAccounts) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-account-erasure");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = emailAccounts.deletions().eraseDue(100);
+                if (round.erased() + round.postponed() + round.failed() > 0) {
+                    OperationalEvents.accountErasureRound(round.erased(), round.postponed(), round.failed());
+                }
+                for (var waiting : round.waiting()) {
+                    OperationalEvents.accountErasurePostponed(String.valueOf(waiting.deletionId()), waiting.reason());
+                }
+            } catch (RuntimeException failure) {
+                OperationalEvents.accountErasureRoundFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 11, 60, TimeUnit.MINUTES);
         return executor;
     }
 

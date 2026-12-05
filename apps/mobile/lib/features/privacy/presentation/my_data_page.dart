@@ -7,6 +7,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/privacy_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../application/my_data_flow.dart';
+import 'delete_account_page.dart';
 
 const _typeLabels = {
   'driver_application': 'Candidature chauffeur',
@@ -31,7 +32,7 @@ String _when(DateTime at) {
   return '${l.day} ${_months[l.month - 1]} à ${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }
 
-/// « Mes données » : ask for one's data or their deletion, and see one's own activity.
+/// « Mes données » : ask for one's data, delete one's account (5 December 2026, blocker B2), and see one's own activity.
 class MyDataPage extends StatefulWidget {
   const MyDataPage({super.key, required this.login});
   final LoginFlow login;
@@ -57,18 +58,6 @@ class _MyDataPageState extends State<MyDataPage> {
   }
 
   Future<void> _ask(String kind) async {
-    if (kind == 'deletion') {
-      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-        title: const Text('Demander la suppression ?'),
-        content: const Text('Ouimoon examinera ta demande. Les données qui doivent être gardées pour une obligation '
-            '(paiements, litiges) seront expliquées. Rien n’est supprimé ni fermé à l’envoi de la demande.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Envoyer la demande')),
-        ],
-      ));
-      if (confirmed != true) return;
-    }
     await _flow.request(kind, _details.text);
     if (mounted && _flow.failure == null) _details.clear();
   }
@@ -93,7 +82,7 @@ class _MyDataPageState extends State<MyDataPage> {
         busy: _flow.busy,
         title: 'Mes données',
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Tu peux demander une copie de tes données ou leur suppression. Ouimoon te répondra après examen.'),
+          const Text('Tu peux demander une copie de tes données : Ouimoon te répondra après examen. Tu peux aussi supprimer ton compte.'),
           const SizedBox(height: 12),
           TextField(
             controller: _details,
@@ -104,7 +93,12 @@ class _MyDataPageState extends State<MyDataPage> {
           const SizedBox(height: 8),
           FilledButton.tonal(onPressed: _flow.busy ? null : () => _ask('access'), child: const Text('Demander mes données')),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: _flow.busy ? null : () => _ask('deletion'), child: const Text('Demander la suppression')),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            onPressed: _flow.busy || widget.login.gateway is! AccountDeletionGateway ? null : () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => DeleteAccountPage(login: widget.login))),
+            child: const Text('Supprimer mon compte'),
+          ),
           if (_flow.pendingKind != null && _flow.failure == PhotoFailure.uncertain)
             TextButton(onPressed: _flow.busy ? null : _flow.retry, child: const Text('Réessayer l’envoi')),
           if (last != null)

@@ -209,6 +209,24 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin, body: {'outcome': outcome, 'reasonCode': reasonCode}));
   }
 
+  /// K46 (founder, 5 December 2026): a deletion asked by e-mail, outside the app. Ouimoon sends a 6-digit code to the
+  /// address typed, or, when no account uses it, a note saying so: the same answer here either way.
+  Future<EmailDeletionStarted> startEmailDeletion(ClientSession session, String clientRef, AdminSession admin, String email) async {
+    final address = email.trim();
+    if (address.isEmpty || address.length > 254 || !address.contains('@')) throw const ApiProblem(400, 'EMAIL_INVALID');
+    return EmailDeletionStarted.parse(await _json('POST', '/api/v1/admin/email-deletions', 202,
+        session: session, clientRef: clientRef, admin: admin, body: {'email': address}));
+  }
+
+  /// The code the person sent back. Sending it back gives up the small balance written in its e-mail, never anything the
+  /// agent types: the person's own proof (second review of 5 December 2026).
+  Future<EmailDeletionOutcome> confirmEmailDeletion(ClientSession session, String clientRef, AdminSession admin, String requestId,
+      String code) async {
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) throw const ApiProblem(400, 'CODE_FORMAT');
+    return EmailDeletionOutcome.parse(await _json('POST', '/api/v1/admin/email-deletions/${uuid(requestId)}/verifications', 200,
+        session: session, clientRef: clientRef, admin: admin, body: {'code': code}));
+  }
+
   Future<List<LockedVoyage>> lockedVoyages(ClientSession session, String clientRef, AdminSession admin) async =>
       LockedVoyage.parseList(await _json('GET', '/api/v1/admin/locked-voyages', 200, session: session, clientRef: clientRef, admin: admin));
 

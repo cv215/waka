@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/net/net.dart';
+import 'account_deletion_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
@@ -209,6 +210,19 @@ abstract interface class PreviewGateway {
   Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination);
 }
 
+/// Deleting one's own account (simulation of 5 December 2026, blocker B2): a code sent to the account's address
+/// confirms it; the account is closed at once and erased after the delay, unless the person signs in again before.
+abstract interface class AccountDeletionGateway {
+  Future<AccountDeletionCheck> deletionCheck(LoginSession session, String client);
+  /// 202 {codeId}. [PhotoProblem.code] says what to finish first (409), or NO_EMAIL.
+  Future<String> requestDeletionCode(LoginSession session, String client);
+  /// 200 {dueAt}: every session of the account has ended. [PhotoFailure.wrongCode]: wrong or expired code;
+  /// [PhotoProblem.code] RENOUNCE_REQUIRED: [renounceXaf] is not the balance left now (0 when nothing is left), so the
+  /// person never gives up more than the amount shown.
+  Future<DateTime> confirmDeletion(LoginSession session, String client, String codeId, String code, int renounceXaf);
+  void dispose();
+}
+
 /// Requests about one's own data and the account's own activity (K21).
 abstract interface class PrivacyGateway {
   Future<PrivacyRequestView> requestPrivacy(LoginSession session, String client, String key, String kind, String? details);
@@ -228,8 +242,26 @@ abstract interface class DriverDocumentGateway {
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
-        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway {
+        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway {
   LoginClient(this.configuration);
+
+  @override
+  Future<AccountDeletionCheck> deletionCheck(LoginSession session, String client) async =>
+      AccountDeletionCheck.parse(await _photoSend(session, client, 'GET', '/api/v1/me/account-deletion', 200));
+
+  @override
+  Future<String> requestDeletionCode(LoginSession session, String client) async =>
+      parseStartedId(await _photoSend(session, client, 'POST', '/api/v1/me/account-deletion-codes', 202,
+          contentType: 'application/json', bytes: utf8.encode('{}')), 'codeId');
+
+  @override
+  Future<DateTime> confirmDeletion(LoginSession session, String client, String codeId, String code, int renounceXaf) async {
+    if (!isLoginUuid(codeId) || !isEmailCode(code) || renounceXaf < 0 || renounceXaf > 999999) {
+      throw const PhotoProblem(PhotoFailure.invalid);
+    }
+    return parseDeletionDue(await _photoSend(session, client, 'POST', '/api/v1/me/account-deletion-codes/$codeId/verifications', 200,
+        contentType: 'application/json', bytes: utf8.encode(jsonEncode({'code': code, 'renounceXaf': '$renounceXaf'}))));
+  }
 
   @override
   Future<NotificationPreferences> notificationPreferences(LoginSession session, String client) async =>
@@ -732,6 +764,7 @@ class LoginClient
         final problem = jsonDecode(utf8.decode(received));
         final code = problem is Map && problem['code'] is String ? problem['code'] as String : null;
         throw PhotoProblem(switch ((status, code)) {
+          (409, final String blocker) when accountDeletionBlockers.contains(blocker) => PhotoFailure.notEditable,
           (403, 'DRIVER_NOT_ALLOWED') => PhotoFailure.driverNotAllowed,
           (403, 'NOT_PRIVATE_DRIVER') => PhotoFailure.driverNotAllowed,
           (401 || 403, _) => PhotoFailure.denied,
@@ -771,7 +804,7 @@ class LoginClient
           (415, _) => PhotoFailure.unsupported,
           (>= 500, _) => PhotoFailure.unavailable,
           _ => PhotoFailure.invalidResponse,
-        });
+        }, code);
       })().timeout(Duration(seconds: bytes == null ? 8 : 60));
     } on PhotoProblem {
       rethrow;

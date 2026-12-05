@@ -54,6 +54,39 @@ public final class AdminAssistanceController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
+    /** K46. Body {email}. 202 {requestId, expiresAt} whatever the address: a code goes to it, or a note that no account uses it. */
+    @PostMapping(path = "/api/v1/admin/email-deletions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PrivacyAdminService.EmailDeletionStarted> startEmailDeletion(HttpServletRequest request) throws IOException {
+        String email = LoginRequestReader.emailBody(request, Set.of("email")).get("email");
+        if (email == null) throw LoginRequestReader.invalid();
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var started = AdminAccessController.invoke(() -> service(privacy).startEmailDeletion(token, client, adminToken, email));
+            return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(started);
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /**
+     * K46. Body {code}: the code the person sent back; sending it back gives up the small balance written in its e-mail.
+     * 200 {state: CLOSED|ALREADY_CLOSING|WAITING, blocker, leftXaf, dueAt}; 422 WRONG_CODE.
+     */
+    @PostMapping(path = "/api/v1/admin/email-deletions/{requestId}/verifications", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PrivacyAdminService.EmailDeletionOutcome> confirmEmailDeletion(@PathVariable String requestId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(requestId);
+        var input = LoginRequestReader.body(request, Set.of("code"));
+        String digits = input.remove("code");
+        if (digits == null || !digits.matches("[0-9]{6}")) throw LoginRequestReader.invalid();
+        char[] code = digits.toCharArray();
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(AdminAccessController.invoke(() -> service(privacy).confirmEmailDeletion(token, client, adminToken, id, code)));
+        } finally { Arrays.fill(code, '\0'); Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
     @GetMapping(path = "/api/v1/admin/locked-voyages", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<VoyageAssistanceService.LockedVoyage>> lockedVoyages(HttpServletRequest request) throws IOException {
         MeRequestReader.emptyGet(request);

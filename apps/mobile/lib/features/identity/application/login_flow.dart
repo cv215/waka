@@ -307,6 +307,19 @@ class LoginFlow extends ChangeNotifier {
     notice = 'La session n’est plus acceptée. Les données de connexion locales ont été effacées. Reconnecte-toi pour continuer.';
   }
 
+  /// The account was just closed from « Supprimer mon compte »: the server already ended every session, so only
+  /// the local sign-in data go. [message] tells the person what happens next.
+  Future<void> accountClosed(String message) => _run(() async {
+    if (_snapshot == null) return;
+    _forgetConfirmation();
+    final cleared = LoginSnapshot(_snapshot!.client);
+    await store.write(cleared);
+    _snapshot = cleared;
+    sessionSaved = true;
+    _sessionRejected = false;
+    notice = message;
+  });
+
   Future<void> refreshProfile() => _run(_readProfile);
 
   Future<void> _readProfile() async {
