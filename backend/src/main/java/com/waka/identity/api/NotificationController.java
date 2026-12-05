@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -35,6 +36,7 @@ public final class NotificationController {
     private final AddressLimiter unsubscribing;
     private final Clock clock;
 
+    @Autowired
     public NotificationController(ObjectProvider<NotificationService> services) {
         // Generous: the one-click requests come from the mail services' shared servers (Gmail, Yahoo), and the link's
         // secret (256 bits) cannot be guessed anyway. The limit only keeps a flood away.

@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -44,6 +45,7 @@ public final class PublicPreviewController {
     private final AddressLimiter typing, choosing;
     private final Ceiling suggestionsCeiling, choicesCeiling;
 
+    @Autowired
     public PublicPreviewController(ObjectProvider<GooglePlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes) {
         this(places, quotes,
                 new AddressLimiter(40, Duration.ofMinutes(15), 200, Duration.ofDays(1), Clock.systemUTC()),
