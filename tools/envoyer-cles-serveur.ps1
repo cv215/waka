@@ -26,6 +26,9 @@ $checks = [ordered]@{
     'WAKA_CLOUDFLARE_EMAIL_TOKEN' = '^[A-Za-z0-9_.-]{20,200}$'
     'WAKA_CLOUDFLARE_ACCOUNT_ID'  = '^[0-9a-f]{32}$'
     'WAKA_FOUNDER_EMAIL'          = '^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$'
+    # Notifications sur les telephones (K45) : le compte de service Firebase, son fichier JSON en Base64
+    # (enregistre par tools\save-firebase-keys.ps1).
+    'WAKA_FCM_SERVICE_ACCOUNT'    = '^[A-Za-z0-9+/]{100,16000}={0,2}$'
 }
 $lines = New-Object System.Collections.Generic.List[string]
 foreach ($name in $checks.Keys) {

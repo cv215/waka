@@ -48,6 +48,7 @@ String messageFor(Object error) {
     'EMAIL_INVALID' => 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.',
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
+    'CODE_TAKEN' => 'Ce code promo existe déjà. Choisis-en un autre.',
     'ALREADY_IN_TEAM' => 'Cette adresse fait déjà partie de l’équipe. Pour changer son rôle, utilise « Changer de poste ».',
     'ALREADY_INVITED' => 'Une invitation attend déjà cette adresse. Annule-la d’abord pour en envoyer une autre.',
     'TOO_MANY_INVITATIONS' => 'Trop d’invitations pour aujourd’hui (20 par personne, 2 par adresse). Réessaie demain.',
@@ -98,6 +99,7 @@ class AgentSession extends ChangeNotifier {
   bool get canManageTeam => _admin?.functions.contains('TEAM') ?? false;
   bool get canSeeStatistics => _admin?.functions.contains('STATISTICS') ?? false;
   bool get canManageMedia => _admin?.functions.contains('MEDIA') ?? false;
+  bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
 
   static bool isEmail(String value) =>
       value.length >= 6 && value.length <= 254 && RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(value);

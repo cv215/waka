@@ -81,6 +81,30 @@ class PlaceSuggestion {
   }
 }
 
+/// K44: the two prices of a trip shown before any account (« Voir, puis compte rapide »). Computed by the server with the
+/// same grid as a real quote; nothing here can be ordered: ordering asks for an account and a real price.
+class PricePreview {
+  const PricePreview(this.distanceMetres, this.passengerCount, this.sharedXaf, this.vipXaf);
+  final int distanceMetres, passengerCount, sharedXaf, vipXaf;
+
+  static PricePreview parse(Object? value, int passengers) {
+    try {
+      final m = _exact(value, {'distanceMetres', 'passengerCount', 'sharedXaf', 'vipXaf', 'currency', 'fareVersion'});
+      final distance = _amount(m['distanceMetres'], min: 1, max: 100000), count = _amount(m['passengerCount'], min: 1, max: 5);
+      final shared = _amount(m['sharedXaf'], min: 1), vip = _amount(m['vipXaf'], min: 1);
+      final version = m['fareVersion'];
+      // VIP is 12.5 seats: never cheaper than five shared seats, so never cheaper than the shared price shown.
+      if (m['currency'] != 'XAF' || count != passengers || vip < shared || version is! String || version.isEmpty ||
+          version.length > 64) {
+        throw const FormatException();
+      }
+      return PricePreview(distance, count, shared, vip);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 /// The point of a chosen place.
 RidePoint parsePlaceLocation(Object? value, String placeId) {
   try {
@@ -147,7 +171,7 @@ class DriverCardView {
 class CityRideView {
   const CityRideView(this.reservationId, this.mode, this.seats, this.priceXaf, this.state, this.holdExpiresAt, this.arrivedAt,
       this.boardingCode, this.refundXaf, this.pickup, this.dropoff, {this.driverXaf = 0, this.viewerRole = 'client',
-      this.driverPosition, this.driverPositionAt, this.route, this.driver, this.clientFirstName});
+      this.driverPosition, this.driverPositionAt, this.route, this.driver, this.clientFirstName, this.discountXaf = 0});
   final String reservationId, mode, state;
   /// The trip by road kept from the quote (blue), or null.
   final List<RidePoint>? route;
@@ -164,12 +188,16 @@ class CityRideView {
   final DateTime? holdExpiresAt, arrivedAt;
   final String? boardingCode;
   final int? refundXaf;
+  /// K43: the client's launch offer on this ride, paid by Ouimoon (0 without one, and always 0 for the driver).
+  final int discountXaf;
+  /// What the client pays: the price less his offer.
+  int get toPayXaf => priceXaf - discountXaf;
   final RidePoint pickup, dropoff;
   bool get active => activeRideStates.contains(state);
   static CityRideView parse(Object? value) {
     try {
       final m = _exact(value, {'reservationId', 'mode', 'seats', 'priceXaf', 'driverXaf', 'state', 'holdExpiresAt', 'arrivedAt',
-        'viewerRole', 'boardingCode', 'refundXaf', 'pickup', 'dropoff', 'driverPosition', 'driverPositionAt', 'route', 'driver', 'clientFirstName'});
+        'viewerRole', 'boardingCode', 'refundXaf', 'pickup', 'dropoff', 'driverPosition', 'driverPositionAt', 'route', 'driver', 'clientFirstName', 'discountXaf'});
       final code = m['boardingCode'], refund = m['refundXaf'], role = m['viewerRole'];
       final seen = m['driverPosition'], seenAt = m['driverPositionAt'];
       if (!{'shared', 'vip'}.contains(m['mode']) || !rideStates.contains(m['state']) || !{'client', 'driver'}.contains(role) ||
@@ -178,13 +206,15 @@ class CityRideView {
           (m['clientFirstName'] != null && (role != 'driver' || m['clientFirstName'] is! String || (m['clientFirstName'] as String).length > 80))) {
         throw const FormatException();
       }
+      final price = _amount(m['priceXaf'], min: 1), discount = _amount(m['discountXaf']);
+      if (discount >= price || (discount > 0 && role != 'client')) throw const FormatException();
       return CityRideView(_id(m['reservationId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5),
           _amount(m['priceXaf'], min: 1), m['state'] as String, _instantOrNull(m['holdExpiresAt']), _instantOrNull(m['arrivedAt']),
           code as String?, refund == null ? null : _amount(refund), RidePoint.parse(m['pickup']), RidePoint.parse(m['dropoff']),
           driverXaf: _amount(m['driverXaf']), viewerRole: role as String,
           driverPosition: seen == null ? null : RidePoint.parse(seen), driverPositionAt: _instantOrNull(seenAt),
           route: _tripShape(m['route']), driver: m['driver'] == null ? null : DriverCardView.parse(m['driver']),
-          clientFirstName: m['clientFirstName'] as String?);
+          clientFirstName: m['clientFirstName'] as String?, discountXaf: discount);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

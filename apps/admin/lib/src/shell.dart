@@ -7,6 +7,7 @@ import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
 import 'governance_pages.dart';
 import 'pages.dart';
+import 'promotions_page.dart';
 import 'tasks.dart';
 import 'team_page.dart';
 
@@ -25,6 +26,7 @@ const _infos = {
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
   AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
   AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
+  AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
   AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
   AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),
@@ -35,7 +37,7 @@ const _infos = {
 
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
-  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.privacy]),
+  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
   ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.notes, AdminSection.audit, AdminSection.upcoming]),
 ];
 
@@ -49,6 +51,7 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canExamine || upcomingOnly && !s.canSeeStatistics && !s.canManageMedia) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
     if (s.canFinance) AdminSection.finance,
+    if (s.canManagePromotions) AdminSection.promotions,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canManageTeam) AdminSection.team,
     if (s.canManageGrants) AdminSection.grants,
@@ -126,6 +129,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.applications => QueuePage(session: s),
     AdminSection.assistance => AssistancePage(session: s),
     AdminSection.finance => FinancePage(session: s),
+    AdminSection.promotions => PromotionsPage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
     AdminSection.team => TeamPage(session: s),
     AdminSection.grants => GrantsPage(session: s),

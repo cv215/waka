@@ -575,6 +575,9 @@ class _CityRidePageState extends State<CityRidePage> {
   bool _editing = false;
   List<PlaceSuggestion> _suggestions = const [];
   List<RecentPlace> _recents = const [];
+  /// « Maison » and « Travail » (K44), on this phone only. [_saving]: the slot whose address is being chosen.
+  SavedPlaces _saved = const SavedPlaces();
+  String? _saving;
   String _placeSession = randomLoginId();
   Timer? _typing, _poll;
   String _mode = 'shared';
@@ -594,6 +597,7 @@ class _CityRidePageState extends State<CityRidePage> {
   void initState() {
     super.initState();
     loadRecentPlaces().then((list) { if (mounted) setState(() => _recents = list); });
+    loadSavedPlaces().then((saved) { if (mounted) setState(() => _saved = saved); });
     _run(() async {
       final (session, client) = _context();
       // A ride still in progress (the screen or the phone was closed) is found again.
@@ -672,6 +676,12 @@ class _CityRidePageState extends State<CityRidePage> {
   /// A point is set; true once both are known (the caller then asks the two prices).
   bool _set(_Field field, RidePoint point, String label) {
     FocusScope.of(context).unfocus();
+    final slot = _saving;
+    if (slot != null && field == _Field.destination) {
+      setState(() { _suggestions = const []; _saving = null; _destinationText.clear(); });
+      _keep(slot, RecentPlace(label, point));
+      return false;
+    }
     setState(() {
       _suggestions = const [];
       _quotes = const {};
@@ -687,6 +697,39 @@ class _CityRidePageState extends State<CityRidePage> {
     });
     if (field == _Field.destination && label != 'Point choisi sur la carte') _remember(RecentPlace(label, point));
     return _origin != null && _destination != null;
+  }
+
+  /// [place] for « Maison » or « Travail »; null removes it.
+  Future<void> _keep(String slot, RecentPlace? place) async {
+    final kept = await savePlace(_saved, slot, place);
+    if (!mounted) return;
+    setState(() => _saved = kept); // the row now shows the address: no banner over the « Où vas-tu ? » bar
+  }
+
+  /// Choose the address of a slot: the search field now looks for it.
+  void _startSaving(String slot) => setState(() {
+    _saving = slot;
+    _editing = true;
+    _active = _Field.destination;
+    _suggestions = const [];
+    _message = null;
+    _destinationText.clear();
+  });
+
+  /// Change or remove a saved place.
+  Future<void> _manage(String slot) async {
+    final name = slot == 'home' ? 'Maison' : 'Travail';
+    final choice = await showModalBottomSheet<String>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.edit_location_alt_outlined), title: Text('Changer l’adresse : $name'),
+            onTap: () => Navigator.of(sheet).pop('change')),
+        ListTile(leading: const Icon(Icons.delete_outline), title: Text('Retirer $name'),
+            onTap: () => Navigator.of(sheet).pop('remove')),
+      ]),
+    ));
+    if (!mounted) return;
+    if (choice == 'change') _startSaving(slot);
+    if (choice == 'remove') await _keep(slot, null);
   }
 
   Future<void> _remember(RecentPlace place) async {
@@ -771,7 +814,7 @@ class _CityRidePageState extends State<CityRidePage> {
   Future<void> _pay(CityRideView ride) async {
     if (widget.login.gateway is! PaymentGateway) return;
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
-        login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.priceXaf, title: 'Payer la course',
+        login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.toPayXaf, title: 'Payer la course',
         pollEvery: widget.pollEvery));
     if (payment != null && payment.state == 'succeeded' && payment.applied && mounted) setState(() => _message = null);
     await _run(_refreshNow);
@@ -798,7 +841,10 @@ class _CityRidePageState extends State<CityRidePage> {
     setState(() {
       _suggestions = const [];
       _message = null;
-      if (_active == _Field.origin && _origin != null) {
+      if (_saving != null) {
+        _saving = null;
+        _destinationText.text = _destination == null ? '' : _destinationText.text;
+      } else if (_active == _Field.origin && _origin != null) {
         _active = _Field.destination;
       } else {
         _editing = false;
@@ -963,23 +1009,15 @@ class _CityRidePageState extends State<CityRidePage> {
       padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         // The whole strip is shielded from the map, so a swipe between two shortcuts scrolls them, not the map.
-        if (_recents.isNotEmpty)
+        if (_recents.isNotEmpty || !_saved.isEmpty)
           PointerInterceptor(child: SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final recent in _recents.take(3))
-              Padding(padding: const EdgeInsets.only(right: 8), child: OuimoonGlass(radius: 24,
-                child: Material(type: MaterialType.transparency, child: InkWell(
-                  onTap: _busy ? null : () { if (_set(_Field.destination, recent.point, recent.label)) _prices(); },
-                  child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 14, 0), child: Row(children: [
-                    Icon(Icons.history, size: 18, color: scheme.onSurface),
-                    const SizedBox(width: 6),
-                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: Text(recent.label,
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface))),
-                  ])),
-                )),
-              )),
+            for (final slot in savedSlots)
+              if (_saved.of(slot) case final place?)
+                _shortcut(slot == 'home' ? Icons.home_outlined : Icons.work_outline, slot == 'home' ? 'Maison' : 'Travail',
+                    place, semantics: '${slot == 'home' ? 'Maison' : 'Travail'} : ${place.label}'),
+            for (final recent in _recents.take(3)) _shortcut(Icons.history, recent.label, recent),
           ]))),
-        if (_recents.isNotEmpty) const SizedBox(height: 10),
+        if (_recents.isNotEmpty || !_saved.isEmpty) const SizedBox(height: 10),
         PointerInterceptor(child: OuimoonGlass(radius: 29, child: Material(type: MaterialType.transparency, child: InkWell(
           onTap: () => setState(() => _editing = true),
           child: SizedBox(height: 58, child: Padding(padding: const EdgeInsets.only(left: 18, right: 18), child: Row(children: [
@@ -994,18 +1032,65 @@ class _CityRidePageState extends State<CityRidePage> {
     );
   }
 
+  /// One glass shortcut at rest: one touch gives the prices.
+  Widget _shortcut(IconData icon, String text, RecentPlace place, {String? semantics}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(padding: const EdgeInsets.only(right: 8), child: OuimoonGlass(radius: 24,
+      child: Material(type: MaterialType.transparency, child: Semantics(button: true, label: semantics, child: InkWell(
+        onTap: _busy ? null : () { if (_set(_Field.destination, place.point, place.label)) _prices(); },
+        child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 14, 0), child: Row(children: [
+          Icon(icon, size: 18, color: scheme.onSurface),
+          const SizedBox(width: 6),
+          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: Text(text,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface))),
+        ])),
+      ))),
+    ));
+  }
+
+  /// « Maison » and « Travail » in the search: one touch gives the prices; « Ajouter » chooses the address.
+  List<Widget> _savedRows() => [
+    for (final slot in savedSlots)
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(slot == 'home' ? Icons.home_outlined : Icons.work_outline),
+        title: Text(slot == 'home' ? 'Maison' : 'Travail'),
+        subtitle: Text(_saved.of(slot)?.label ?? 'Ajouter l’adresse', maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: _busy ? null : () {
+          final place = _saved.of(slot);
+          if (place == null) {
+            _startSaving(slot);
+          } else if (_set(_Field.destination, place.point, place.label)) {
+            _prices();
+          }
+        },
+        trailing: _saved.of(slot) == null ? null : IconButton(
+          tooltip: 'Modifier ${slot == 'home' ? 'Maison' : 'Travail'}',
+          onPressed: _busy ? null : () => _manage(slot),
+          icon: const Icon(Icons.more_horiz),
+        ),
+      ),
+  ];
+
   /// 1b. Where to: the pickup is this phone's position (changeable), one search field, the recent places.
   List<Widget> _wherePanel() {
     final theme = Theme.of(context);
     final editingOrigin = _active == _Field.origin;
+    final saving = _saving;
     return [
       Row(children: [
-        Expanded(child: Text(editingOrigin ? 'D’où pars-tu ?' : 'Où vas-tu ?',
+        Expanded(child: Text(saving != null ? (saving == 'home' ? 'Adresse de ta maison' : 'Adresse de ton travail')
+            : editingOrigin ? 'D’où pars-tu ?' : 'Où vas-tu ?',
             style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
         // Close the search, or give up changing the pickup: back to where one was.
-        if (_origin != null)
-          IconButton(tooltip: editingOrigin ? 'Annuler' : 'Fermer', onPressed: _closeSearch, icon: const Icon(Icons.close)),
+        if (_origin != null || saving != null)
+          IconButton(tooltip: editingOrigin || saving != null ? 'Annuler' : 'Fermer', onPressed: _closeSearch,
+              icon: const Icon(Icons.close)),
       ]),
+      if (saving != null)
+        Padding(padding: const EdgeInsets.only(top: 4), child: Text('Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
       const SizedBox(height: 12),
       TextField(
         key: ValueKey(_active),
@@ -1032,6 +1117,7 @@ class _CityRidePageState extends State<CityRidePage> {
           subtitle: place.secondaryText.isEmpty ? null : Text(place.secondaryText),
           onTap: _busy ? null : () => _choose(place),
         ),
+      if (_suggestions.isEmpty && !editingOrigin && saving == null) ..._savedRows(),
       if (_suggestions.isEmpty && !editingOrigin)
         for (final recent in _recents)
           ListTile(
@@ -1041,7 +1127,7 @@ class _CityRidePageState extends State<CityRidePage> {
             onTap: _busy ? null : () { if (_set(_Field.destination, recent.point, recent.label)) _prices(); },
           ),
       const SizedBox(height: 8),
-      ListTile(
+      if (saving == null) ListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,
         leading: Icon(Icons.trip_origin, color: theme.colorScheme.onSurface),
@@ -1251,11 +1337,14 @@ class _CityRidePageState extends State<CityRidePage> {
         ]),
       ],
       const SizedBox(height: 8),
-      Text('${ride.priceXaf} F${ride.refundXaf != null ? ' · remboursé : ${ride.refundXaf} F' : ''}',
+      Text(ride.discountXaf > 0
+          ? '${ride.priceXaf} F · offre Ouimoon −${ride.discountXaf} F · tu paies ${ride.toPayXaf} F'
+              '${ride.refundXaf != null ? ' · remboursé : ${ride.refundXaf} F' : ''}'
+          : '${ride.priceXaf} F${ride.refundXaf != null ? ' · remboursé : ${ride.refundXaf} F' : ''}',
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
       if (ride.state == 'awaiting_payment')
-        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text('Payer ${ride.priceXaf} F')),
+        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text('Payer ${ride.toPayXaf} F')),
       if (ride.active && ride.state != 'boarded')
         TextButton(onPressed: _busy ? null : _cancel, child: const Text('Annuler la course')),
       if (!ride.active) FilledButton(onPressed: _restart, child: const Text('Nouvelle course')),

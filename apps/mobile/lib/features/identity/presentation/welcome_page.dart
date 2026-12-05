@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/presentation/ouimoon_launch.dart';
+import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_logo.dart';
 import '../../home/presentation/home_shell.dart';
 import '../application/login_flow.dart';
@@ -12,6 +13,8 @@ import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
 import 'account_fields.dart';
 import 'google_button.dart';
+import '../../rides/data/recent_places.dart';
+import '../../rides/presentation/price_preview_page.dart';
 import 'sign_in_page.dart';
 
 /// The password rules, said simply; also the answer to a refused password (422).
@@ -82,6 +85,7 @@ class _WelcomePageState extends State<WelcomePage> {
     final has = _flow.session != null;
     if (_hadSession && !has && mounted) {
       Navigator.of(context).popUntil((route) => route.isFirst);
+      forgetPlaces(); // the next person on this phone never sees the home or the last places
       _code.clear();
       _password.clear();
       _homeShown = false;
@@ -256,17 +260,66 @@ class _WelcomePageState extends State<WelcomePage> {
     };
   }
 
-  /// The welcome: what Ouimoon is, and one clear choice. « Créer un compte » is the main action.
-  Widget _choiceStep(LoginFlow f) => _Step(
-    top: const WakaLogo(height: 30),
-    title: 'Bienvenue sur Ouimoon',
-    field: Text('Tes courses en ville et tes voyages au Cameroun.', style: Theme.of(context).textTheme.titleMedium),
-    action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      FilledButton(onPressed: () => _choose(_Path.signUp), child: const Text('Créer un compte')),
-      const SizedBox(height: 12),
-      OutlinedButton(onPressed: () => _choose(_Path.signIn), child: const Text('J’ai déjà un compte')),
-    ]),
-  );
+  /// The welcome: a real photo of Yaoundé's taxis (founder, 4 December 2026), what Ouimoon is, and one clear choice.
+  /// « Créer un compte » is the main action; the price of a trip can be seen first, without an account.
+  Widget _choiceStep(LoginFlow f) {
+    final theme = Theme.of(context);
+    final padding = MediaQuery.paddingOf(context);
+    return Scaffold(body: LayoutBuilder(builder: (context, box) {
+      // Low screens (small or older phones) keep everything visible without scrolling: a shorter photo.
+      final photo = (box.maxHeight * (box.maxHeight < 680 ? 0.34 : 0.44)).clamp(170.0, 420.0);
+      return SingleChildScrollView(child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: box.maxHeight),
+        child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Stack(children: [
+            OuimoonPhoto('yaounde-taxis.webp', height: photo, radius: 0, alignment: const Alignment(0, 0.35)),
+            // A shade at the top only, so the white logo reads on the sky.
+            Positioned.fill(child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0, 0.45],
+              colors: [Colors.black.withValues(alpha: 0.5), Colors.black.withValues(alpha: 0)],
+            ))))),
+            Positioned(left: 24, top: padding.top + 18, child: Theme(
+              data: theme.copyWith(colorScheme: theme.colorScheme.copyWith(onSurface: Colors.white)),
+              child: const WakaLogo(height: 28),
+            )),
+          ]),
+          Expanded(child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(24, 28, 24, 20 + padding.bottom),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Semantics(header: true, child: Text('Bienvenue sur Ouimoon',
+                    style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),
+                const SizedBox(height: 8),
+                Text('Tes courses en ville et tes voyages au Cameroun.', style: theme.textTheme.titleMedium),
+                const Spacer(),
+                const SizedBox(height: 24),
+                FilledButton(onPressed: () => _choose(_Path.signUp), child: const Text('Créer un compte')),
+                const SizedBox(height: 12),
+                OutlinedButton(onPressed: () => _choose(_Path.signIn), child: const Text('J’ai déjà un compte')),
+                // K44: the price of a trip first, the account when ordering (founder, 4 December 2026).
+                if (f.gateway is PreviewGateway) ...[
+                  const SizedBox(height: 4),
+                  TextButton.icon(onPressed: () => _preview(f.gateway as PreviewGateway), icon: const Icon(Icons.local_taxi_outlined),
+                      label: const Text('Voir le prix d’une course')),
+                ],
+              ]),
+            ),
+          ))),
+        ])),
+      ));
+    }));
+  }
+
+  void _preview(PreviewGateway gateway) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (page) => PricePreviewPage(
+      gateway: gateway,
+      onAccount: ({required bool signUp}) {
+        Navigator.of(page).pop();
+        _choose(signUp ? _Path.signUp : _Path.signIn);
+      },
+    )));
+  }
 
   void _choose(_Path? path) {
     _flow.clearFailure();
@@ -432,11 +485,10 @@ class _WelcomePageState extends State<WelcomePage> {
 
 /// One screen of the sign-up: an optional logo or back arrow, a title, one field, one action at the bottom.
 class _Step extends StatelessWidget {
-  const _Step({required this.title, required this.field, required this.action, this.top, this.back, this.subtitle});
+  const _Step({required this.title, required this.field, required this.action, this.back, this.subtitle});
   final String title;
   final String? subtitle;
   final Widget field, action;
-  final Widget? top;
   final VoidCallback? back;
 
   @override
@@ -451,7 +503,7 @@ class _Step extends StatelessWidget {
           child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(height: 48, child: Align(alignment: Alignment.centerLeft, child: back != null
                 ? IconButton(tooltip: 'Retour', onPressed: back, icon: const Icon(Icons.arrow_back))
-                : top ?? const SizedBox.shrink())),
+                : const SizedBox.shrink())),
             const SizedBox(height: 48),
             Semantics(header: true, child: Text(title,
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),

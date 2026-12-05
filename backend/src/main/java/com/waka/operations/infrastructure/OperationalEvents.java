@@ -18,6 +18,15 @@ public final class OperationalEvents {
         LOG.info("HTTP_RESPONSE_INCOMPLETE requestId={}", requestId);
     }
 
+    /** A reminder round that met failures (counts only, never an account or an address). */
+    public static void reminderRound(int reached, int failed, boolean stopped) {
+        LOG.info("REMINDER_ROUND reached={} failed={} stopped={}", reached, failed, stopped);
+    }
+
+    public static void reminderRoundFailed(String failureClass) {
+        LOG.info("REMINDER_ROUND_FAILED failure={}", failureClass);
+    }
+
     public static void ready() {
         LOG.info("APPLICATION_READY");
     }

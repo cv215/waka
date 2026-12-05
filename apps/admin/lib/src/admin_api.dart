@@ -253,6 +253,25 @@ class AdminApi {
         body: payment ? {'outcome': outcome, 'receivedXaf': '$receivedXaf', 'reasonCode': reasonCode} : {'outcome': outcome, 'reasonCode': reasonCode}));
   }
 
+  /// K43: the launch offers, newest first.
+  Future<List<PromotionView>> promotions(ClientSession session, String clientRef, AdminSession admin) async =>
+      PromotionView.parseList(await _json('GET', '/api/v1/admin/promotions', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 131072));
+
+  /// [draft] holds every field as text, as the server reads it; its promotionId stays the same when the agent retries.
+  Future<PromotionView> createPromotion(ClientSession session, String clientRef, AdminSession admin, Map<String, String> draft) async {
+    if (!uuidPattern.hasMatch(draft['promotionId'] ?? '')) throw const ApiProblem(400, null);
+    return PromotionView.parse(await _json('POST', '/api/v1/admin/promotions', 200, session: session, clientRef: clientRef, admin: admin,
+        body: draft));
+  }
+
+  /// [action]: pause, resume or end (for good).
+  Future<PromotionView> changePromotion(ClientSession session, String clientRef, AdminSession admin, String id, String action) async {
+    if (!{'pause', 'resume', 'end'}.contains(action)) throw const ApiProblem(400, null);
+    return PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/changes', 200, session: session,
+        clientRef: clientRef, admin: admin, body: {'action': action}));
+  }
+
   Future<List<AdminIncident>> incidents(ClientSession session, String clientRef, AdminSession admin) async =>
       AdminIncident.parseList(await _json('GET', '/api/v1/admin/incidents', 200, session: session, clientRef: clientRef, admin: admin,
           maxBytes: 524288));

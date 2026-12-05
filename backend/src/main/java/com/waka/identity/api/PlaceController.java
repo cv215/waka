@@ -95,7 +95,7 @@ public final class PlaceController {
     }
 
     /** Exactly the given string fields. */
-    private static Map<String, String> read(HttpServletRequest request, Set<String> fields) throws IOException {
+    static Map<String, String> read(HttpServletRequest request, Set<String> fields) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         byte[] bytes = request.getInputStream().readNBytes(1025);
         try {

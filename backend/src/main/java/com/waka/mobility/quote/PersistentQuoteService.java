@@ -100,35 +100,8 @@ public final class PersistentQuoteService {
         String payloadFields = mode.name() + "|" + passengerCount + "|" + origin.canonical() + "|" + destination.canonical();
         Lookup first = sessions.withAuthenticatedSession(token, client, session -> lookup(session.accountId(), key, payloadFields));
         if (first != null) return unwrap(first);
-        if (!area.covers(origin) || !area.covers(destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
-        String trip = origin.canonical() + ";" + destination.canonical();
-        KeptRoad kept = roads.get(trip);
-        RouteDistanceProvider.RoadRoute road;
-        if (kept != null && clock.instant().isBefore(kept.at().plus(ROAD_KEPT))) {
-            road = kept.road();
-        } else {
-            try { road = routes.roadRoute(origin, destination); }
-            catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException hidden) {
-                throw new QuoteException(QuoteException.Code.ROUTE_UNAVAILABLE);
-            }
-            if (road != null && road.metres() != null) roads.put(trip, new KeptRoad(road, clock.instant()));
-        }
-        if (road == null || road.metres() == null) throw new QuoteException(QuoteException.Code.NO_ROUTE);
-        BigDecimal distance = road.metres();
-        FareCalculation calculation;
-        try {
-            FareSchedule schedule = fares.findByVersion(fareVersion);
-            calculation = mode == Mode.VIP ? engine.vip(schedule, distance, false, false)
-                    : engine.shared(schedule, distance, passengerCount, false, false);
-        } catch (PricingException error) {
-            throw new QuoteException(switch (error.code()) {
-                case DISTANCE_OUT_OF_RANGE -> QuoteException.Code.DISTANCE_OUT_OF_RANGE;
-                case INVALID_DISTANCE -> QuoteException.Code.ROUTE_UNAVAILABLE;
-                default -> QuoteException.Code.SERVICE_UNAVAILABLE;
-            });
-        } catch (RuntimeException hidden) {
-            throw new QuoteException(QuoteException.Code.SERVICE_UNAVAILABLE);
-        }
+        RouteDistanceProvider.RoadRoute road = road(origin, destination);
+        FareCalculation calculation = fare(mode, passengerCount, road.metres());
         QuoteView created = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             // A concurrent identical command may have won meanwhile: it keeps the single effect.
             Lookup again = lookup(session.accountId(), key, payloadFields);
@@ -149,6 +122,58 @@ public final class PersistentQuoteService {
         }));
         if (!created.idempotentReplay() && created.route() != null) routeCache.put(created.quoteId().toString(), created.route());
         return created;
+    }
+
+    /**
+     * K44, « Voir, puis compte rapide » (founder, 4 December 2026): the two prices of a trip for someone without an account
+     * yet. Same road, same fare schedule and same rounding as {@link #create}; nothing is stored and nothing can be ordered
+     * with it: ordering asks for an account and a real quote. The caller limits how often it is asked (maps cost).
+     */
+    public record Preview(int distanceMetres, int passengerCount, long sharedXaf, long vipXaf, String currency, String fareVersion) { }
+
+    public Preview preview(int passengerCount, GeoPoint origin, GeoPoint destination) {
+        if (origin == null || destination == null || passengerCount < 1 || passengerCount > 5 || origin.equals(destination)) {
+            throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
+        }
+        RouteDistanceProvider.RoadRoute road = road(origin, destination);
+        FareCalculation shared = fare(Mode.SHARED, passengerCount, road.metres()), vip = fare(Mode.VIP, passengerCount, road.metres());
+        return new Preview(shared.distanceMetres(), passengerCount, shared.priceXaf(), vip.priceXaf(), shared.currency(),
+                shared.fareVersion());
+    }
+
+    /** The road between two points of the service area, measured once per five minutes for the same exact points. */
+    private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination) {
+        if (!area.covers(origin) || !area.covers(destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
+        String trip = origin.canonical() + ";" + destination.canonical();
+        KeptRoad kept = roads.get(trip);
+        RouteDistanceProvider.RoadRoute road;
+        if (kept != null && clock.instant().isBefore(kept.at().plus(ROAD_KEPT))) {
+            road = kept.road();
+        } else {
+            try { road = routes.roadRoute(origin, destination); }
+            catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException hidden) {
+                throw new QuoteException(QuoteException.Code.ROUTE_UNAVAILABLE);
+            }
+            if (road != null && road.metres() != null) roads.put(trip, new KeptRoad(road, clock.instant()));
+        }
+        if (road == null || road.metres() == null) throw new QuoteException(QuoteException.Code.NO_ROUTE);
+        return road;
+    }
+
+    private FareCalculation fare(Mode mode, int passengerCount, BigDecimal distance) {
+        try {
+            FareSchedule schedule = fares.findByVersion(fareVersion);
+            return mode == Mode.VIP ? engine.vip(schedule, distance, false, false)
+                    : engine.shared(schedule, distance, passengerCount, false, false);
+        } catch (PricingException error) {
+            throw new QuoteException(switch (error.code()) {
+                case DISTANCE_OUT_OF_RANGE -> QuoteException.Code.DISTANCE_OUT_OF_RANGE;
+                case INVALID_DISTANCE -> QuoteException.Code.ROUTE_UNAVAILABLE;
+                default -> QuoteException.Code.SERVICE_UNAVAILABLE;
+            });
+        } catch (RuntimeException hidden) {
+            throw new QuoteException(QuoteException.Code.SERVICE_UNAVAILABLE);
+        }
     }
 
     /** The trip shape kept for this quote, or null (none given, or forgotten since). Display only. */

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
@@ -253,6 +254,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
         fillColor: theme.colorScheme.surfaceContainerHigh,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+      const OuimoonPhoto('route-yaounde.webp', height: 132, alignment: Alignment(0, 0.2),
+          caption: 'Voyage d’une ville à l’autre, place par place'),
+      const SizedBox(height: 14),
       TextField(controller: _fromText, onChanged: (_) => setState(() {}), decoration: field('Départ', Icons.trip_origin)),
       const SizedBox(height: 8),
       TextField(controller: _toText, onChanged: (_) => setState(() {}), decoration: field('Arrivée', Icons.place_outlined)),

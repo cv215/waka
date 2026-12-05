@@ -28,7 +28,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
 
   Map<String, Object?> driverRide(String id) => {...rideJson(), 'reservationId': id, 'state': states[id] ?? rideState,
     'viewerRole': 'driver', 'boardingCode': null, 'refundXaf': null, 'driverPosition': null, 'driverPositionAt': null,
-    'driver': null, 'clientFirstName': {'confirmed', 'driver_arrived', 'boarded'}.contains(states[id] ?? rideState) ? 'Awa' : null};
+    'driver': null, 'clientFirstName': {'confirmed', 'driver_arrived', 'boarded'}.contains(states[id] ?? rideState) ? 'Awa' : null, 'discountXaf': 0};
 
   @override
   Future<CityRideView?> activeRide(LoginSession s, String c) async => null;
@@ -162,7 +162,7 @@ void main() {
     expect(() => CityRideView.parse({'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 333,
       'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': 'driver', 'boardingCode': '123456',
       'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
-      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null}),
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0}),
         throwsA(isA<PhotoProblem>()), reason: 'a driver never receives the client code');
   });
 

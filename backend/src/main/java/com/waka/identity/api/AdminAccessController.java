@@ -143,7 +143,7 @@ public final class AdminAccessController {
                 case LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
                 case BOOTSTRAP_ALREADY_DONE, ACCOUNT_NOT_FOUND, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
                 case SELF_GRANT_FORBIDDEN, SUPER_ADMIN_ONLY -> HttpStatus.FORBIDDEN;
-                case LAST_HABILITATIONS_HOLDER, ALREADY_IN_TEAM, ALREADY_INVITED -> HttpStatus.CONFLICT;
+                case LAST_HABILITATIONS_HOLDER, ALREADY_IN_TEAM, ALREADY_INVITED, CODE_TAKEN -> HttpStatus.CONFLICT;
                 case POST_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case TOO_MANY_INVITATIONS -> HttpStatus.TOO_MANY_REQUESTS;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;

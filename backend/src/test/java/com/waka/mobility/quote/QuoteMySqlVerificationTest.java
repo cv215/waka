@@ -105,6 +105,25 @@ class QuoteMySqlVerificationTest {
         }
     }
 
+    /** K44: without an account, the same two prices as a real quote, one maps call, and nothing stored. */
+    @Test void aPreviewWithoutAccountGivesTheSamePricesAndStoresNothing() {
+        int stored = jdbc.queryForObject("SELECT COUNT(*) FROM quote", Integer.class);
+        var preview = quotes.preview(3, origin, destination);
+        assertEquals(7480, preview.distanceMetres());
+        assertEquals(1800, preview.sharedXaf(), "three seats, the same grid as a real quote");
+        assertEquals(7500, preview.vipXaf());
+        assertEquals("launch-v1", preview.fareVersion());
+        assertEquals(stored, jdbc.queryForObject("SELECT COUNT(*) FROM quote", Integer.class), "nothing to order with");
+        Login login = login(contact);
+        assertEquals(1800, quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 3, origin, destination).totalXaf());
+        assertEquals(1, providerCalls.get(), "the account's quote reuses the road the preview measured");
+        int before = providerCalls.get();
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> quotes.preview(1, origin, outside));
+        assertFailure(QuoteException.Code.INVALID_REQUEST, () -> quotes.preview(6, origin, destination));
+        assertFailure(QuoteException.Code.INVALID_REQUEST, () -> quotes.preview(1, origin, origin));
+        assertEquals(before, providerCalls.get(), "no provider call for a refused preview");
+    }
+
     @Test void pricesComeFromTheRealGridAndTheServerDistance() {
         Login login = login(contact);
         var vip = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 2, origin, destination);

@@ -81,15 +81,28 @@ try {
         if ($mapId -cmatch '\A[A-Za-z0-9_-]{8,64}\z') { $mapDefine = " --dart-define=OUIMOON_GOOGLE_MAP_ID=$mapId" }
         else { Write-Host 'Attention : OUIMOON_GOOGLE_MAP_ID illisible ; carte sans relief dans le navigateur.' }
     }
+    # Rappels sur les telephones Android (K45, Firebase) : identifiants publics de l'application, enregistres par
+    # tools\save-firebase-keys.ps1. Seulement pour Android ; sans eux, l'application marche sans proposer les rappels.
+    $firebaseDefine = ''
+    $firebaseFile = Join-Path $secrets 'WAKA_FIREBASE_ANDROID.dpapi'
+    if (Test-Path -LiteralPath $firebaseFile) {
+        $parts = (Read-WakaDpapi $firebaseFile) -split '\|'
+        if ($parts.Count -eq 4 -and $parts[0] -cmatch '^AIza[0-9A-Za-z_-]{35}$' -and $parts[1] -cmatch '^1:[0-9]{6,20}:android:[0-9a-f]{6,40}$' -and
+            $parts[2] -cmatch '^[0-9]{6,20}$' -and $parts[3] -cmatch '^[a-z][a-z0-9-]{4,40}$') {
+            $firebaseDefine = " --dart-define=FIREBASE_API_KEY=$($parts[0]) --dart-define=FIREBASE_APP_ID=$($parts[1])" +
+                " --dart-define=FIREBASE_SENDER_ID=$($parts[2]) --dart-define=FIREBASE_PROJECT_ID=$($parts[3])"
+        } else { Write-Host 'Attention : identifiants Firebase illisibles ; relancer tools\save-firebase-keys.ps1.' }
+        $parts = $null
+    } else { Write-Host 'Information : rappels sur Android non configures (tools\save-firebase-keys.ps1).' }
     Push-Location (Join-Path $repo 'apps\mobile')
     try {
         Write-Host 'Application Android (signee)...'
         # Through cmd: Windows PowerShell 5.1 would stop on Java's harmless warnings written to stderr.
-        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build apk --release $defines 2>&1"
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build apk --release $defines$firebaseDefine 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de l APK en echec.' }
         Copy-Item 'build\app\outputs\flutter-apk\app-release.apk' (Join-Path $output 'Ouimoon.apk')
         Write-Host 'Paquet Play Store (.aab, meme signature)...'
-        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build appbundle --release $defines 2>&1"
+        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build appbundle --release $defines$firebaseDefine 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction du paquet Play Store en echec.' }
         Copy-Item 'build\app\outputs\bundle\release\app-release.aab' (Join-Path $output 'Ouimoon-playstore.aab')
         Write-Host 'Version web de l application...'

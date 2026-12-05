@@ -102,6 +102,7 @@ class _FinancePageState extends State<FinancePage> {
           row('Argent gardé pour des prestations en cours', o.heldXaf),
           row('Retraits en route', o.payoutsInFlightXaf),
           row('Recettes Ouimoon', o.revenueXaf),
+          if (o.promotionsXaf != 0) row('Offres de lancement payées par Ouimoon', o.promotionsXaf),
           const Divider(),
           ListTile(title: const Text('Attendu chez le prestataire'),
               trailing: Text('${o.expectedAtProviderXaf} F', style: theme.textTheme.titleLarge)),

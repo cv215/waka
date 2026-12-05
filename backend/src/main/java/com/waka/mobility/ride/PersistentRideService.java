@@ -68,7 +68,7 @@ public final class PersistentRideService {
     public record RideView(UUID reservationId, String mode, int seats, long priceXaf, long driverXaf, String state,
             Instant holdExpiresAt, Instant arrivedAt, String viewerRole, String boardingCode, Long refundXaf,
             GeoPoint pickup, GeoPoint dropoff, GeoPoint driverPosition, Instant driverPositionAt, String route, DriverCard driver,
-            String clientFirstName) {
+            String clientFirstName, long discountXaf) {
         @Override public String toString() { return "RideView[REDACTED]"; }
     }
     /**
@@ -509,9 +509,12 @@ public final class PersistentRideService {
             FareCalculation fare = fare(quote);
             if (fare.priceXaf() != quote.totalXaf()) return new Out<RideView>(null, RideException.Code.SERVICE_UNAVAILABLE);
             String id = UUID.randomUUID().toString(), code = String.format("%06d", random.nextInt(1_000_000));
-            jdbc.update("INSERT INTO ride_reservation (gate_hash,id,search_id,client_account_id,driver_account_id,mode,seats,price_xaf,commission_xaf,driver_xaf,fare_version,state,active_marker,hold_expires_at,key_id,boarding_code_mac,boarding_code_cipher,created_at) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment',1,?,?,?,?,?)", gate, id, searchId, search[3], actor, quote.mode(),
-                    quote.passengerCount(), fare.priceXaf(), fare.commissionXaf(), fare.driverXaf(), fare.fareVersion(), sql(now.plus(PAYMENT_WINDOW)),
+            // K43: the client's launch offer, if any, is reserved now; Ouimoon pays it, the driver's share does not change.
+            var offer = com.waka.finance.PromotionService.reserveLocked(jdbc, gate, (String) search[3], id, fare.priceXaf(), now);
+            jdbc.update("INSERT INTO ride_reservation (gate_hash,id,search_id,client_account_id,driver_account_id,mode,seats,price_xaf,commission_xaf,driver_xaf,discount_xaf,fare_version,state,active_marker,hold_expires_at,key_id,boarding_code_mac,boarding_code_cipher,created_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_payment',1,?,?,?,?,?)", gate, id, searchId, search[3], actor, quote.mode(),
+                    quote.passengerCount(), fare.priceXaf(), fare.commissionXaf(), fare.driverXaf(), offer == null ? 0 : offer.discountXaf(),
+                    fare.fareVersion(), sql(now.plus(PAYMENT_WINDOW)),
                     crypto.keyId(), codeMac(id, code), crypto.encrypt(code.getBytes(StandardCharsets.US_ASCII), codeAad(id, crypto.keyId())), sql(now));
             jdbc.update("UPDATE ride_proposal SET state='accepted',responded_at=? WHERE gate_hash=? AND id=?", sql(now), gate, proposalId.toString());
             jdbc.update("UPDATE ride_search SET state='matched',reservation_id=? WHERE gate_hash=? AND id=?", id, gate, searchId);
@@ -673,7 +676,7 @@ public final class PersistentRideService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             expireHolds(micros(session.serverTime()));
             UUID actor = session.accountId();
-            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf,r.refund_xaf,r.state,r.created_at,s.quote_id FROM ride_reservation r "
+            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf-r.discount_xaf,r.refund_xaf,r.state,r.created_at,s.quote_id FROM ride_reservation r "
                     + "JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.client_account_id=? "
                     + "AND r.state NOT IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at DESC LIMIT 20",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getInt(3), rs.getLong(4), rs.getObject(5, Long.class),
@@ -740,6 +743,7 @@ public final class PersistentRideService {
                     var split = jdbc.queryForList("SELECT driver_xaf,commission_xaf FROM ride_reservation WHERE gate_hash=? AND id=?", gate, id).getFirst();
                     com.waka.finance.Ledger.release(jdbc, gate, com.waka.finance.Ledger.hold("ride", id), now, com.waka.finance.Ledger.parts(
                             com.waka.finance.Ledger.earnings(actor), (Number) split.get("driver_xaf"), com.waka.finance.Ledger.REVENUE, (Number) split.get("commission_xaf")));
+                    com.waka.finance.PromotionService.usedLocked(jdbc, gate, id, now);
                     com.waka.drivers.SubscriptionService.startTrialIfFirst(jdbc, gate, actor, now, "ride_reservation", id);
                 }
                 case "client_absent" -> {
@@ -784,18 +788,30 @@ public final class PersistentRideService {
 
     /** An unpaid reservation past its payment window frees the car (lazy, inside each transaction). */
     private void expireHolds(Instant now) {
+        // K43: a launch offer reserved on a ride that will never be paid goes back to its budget.
+        var offered = jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=? "
+                + "AND discount_xaf>0", String.class, gate, sql(now));
         jdbc.update("UPDATE ride_reservation SET state='expired',active_marker=NULL,ended_at=? WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=?",
                 sql(now), gate, sql(now));
+        for (String id : offered) com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
     }
+    /**
+     * Ends a ride that was not carried out. {@code refund} is its full price when it was paid: the client gets back what
+     * he paid (the price less his launch offer) and the offer's part returns to Ouimoon's promotion account.
+     */
     private void end(String id, String state, Instant now, Long refund) {
+        var row = jdbc.queryForList("SELECT client_account_id,discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=?", gate, id).getFirst();
+        String payer = (String) row.get("client_account_id");
+        long discount = ((Number) row.get("discount_xaf")).longValue();
+        Long paid = refund == null ? null : refund - discount;
         jdbc.update("UPDATE ride_reservation SET state=?,ended_at=?,active_marker=NULL,refund_xaf=? WHERE gate_hash=? AND id=?",
-                state, sql(now), refund, gate, id);
-        if (refund != null) {
+                state, sql(now), paid, gate, id);
+        if (paid != null) {
             // R08/R14: the refund lands in the client's WAKA credit at once.
-            String payer = jdbc.queryForObject("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?", String.class, gate, id);
             com.waka.finance.Ledger.release(jdbc, gate, com.waka.finance.Ledger.hold("ride", id), now,
-                    com.waka.finance.Ledger.parts(com.waka.finance.Ledger.account(payer), refund));
+                    com.waka.finance.Ledger.parts(com.waka.finance.Ledger.account(payer), paid, com.waka.finance.PromotionService.ACCOUNT, discount));
         }
+        com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
     }
     private List<Candidate> online(Instant now) {
         return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND online=1 AND position_at>=?",
@@ -902,7 +918,9 @@ public final class PersistentRideService {
             return new RideView(UUID.fromString(id), rs.getString("mode"), rs.getInt("seats"), rs.getLong("price_xaf"), rs.getLong("driver_xaf"),
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
                     isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), quote.origin(), quote.destination(),
-                    driver == null ? null : driver.position(), driver == null ? null : driver.at(), quotes.route(quote.quoteId()), card, clientName);
+                    driver == null ? null : driver.position(), driver == null ? null : driver.at(), quotes.route(quote.quoteId()), card, clientName,
+                    // K43: only the client sees his launch offer; the driver sees his normal price and share.
+                    isClient ? rs.getLong("discount_xaf") : 0);
         }, gate, id).getFirst();
     }
     /** Paid and not yet dropped off: the client looks for his car. */

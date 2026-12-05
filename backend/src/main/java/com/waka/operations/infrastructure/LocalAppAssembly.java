@@ -9,6 +9,7 @@ import com.waka.geo.GoogleRoutesProvider;
 import com.waka.finance.FinanceAdminService;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.PaymentService;
+import com.waka.finance.PromotionService;
 import com.waka.geo.CircleServiceArea;
 import com.waka.geo.GeoPoint;
 import com.waka.geo.PickupTimeProvider;
@@ -45,6 +46,9 @@ import com.waka.identity.session.PersistentSessionService;
 import com.waka.identity.session.EmailAccounts;
 import com.waka.identity.email.CloudflareEmailSender;
 import com.waka.identity.email.EmailSender;
+import com.waka.notifications.FcmPushSender;
+import com.waka.notifications.NotificationService;
+import com.waka.notifications.PushSender;
 import com.waka.identity.email.PasswordHasher;
 import com.waka.identity.session.SessionCrypto;
 import com.waka.identity.session.SessionPolicy;
@@ -354,6 +358,48 @@ public class LocalAppAssembly {
             PaymentProvider paymentProvider) {
         return new FinanceAdminService(sessions, admin, jdbc, paymentProvider);
     }
+    /** K43: launch offers, managed by PROMOTIONS and paid by Ouimoon. */
+    @Bean PromotionService promotions(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
+        return new PromotionService(sessions, admin, jdbc);
+    }
+    /**
+     * K45: reminders. Phone notifications when the Firebase service account is given (WAKA_FCM_SERVICE_ACCOUNT, its JSON
+     * in Base64 sent by toolsenvoyer-cles-serveur.ps1, or WAKA_FCM_SERVICE_ACCOUNT_FILE; never in Git); e-mail reminders only when WAKA_REMINDER_EMAILS is "on" (the founder's
+     * decision), 50 a day unless WAKA_REMINDER_EMAILS_PER_DAY says otherwise.
+     */
+    @Bean NotificationService notifications(PersistentSessionService sessions, JdbcTemplate jdbc, EmailAccounts emailAccounts) {
+        PushSender push = null;
+        String inline = System.getenv("WAKA_FCM_SERVICE_ACCOUNT"), file = System.getenv("WAKA_FCM_SERVICE_ACCOUNT_FILE");
+        try {
+            if (inline != null && !inline.isBlank()) push = FcmPushSender.fromServiceAccountJson(Base64.getDecoder().decode(inline.strip()));
+            else if (file != null && !file.isBlank()) push = FcmPushSender.fromServiceAccountFile(Path.of(file.strip()));
+        } catch (Exception unreadable) {
+            throw new IllegalStateException("INVALID_PUSH_CONFIGURATION");
+        }
+        int emailsPerDay = 50;
+        String perDay = System.getenv("WAKA_REMINDER_EMAILS_PER_DAY");
+        if (perDay != null && perDay.strip().matches("[0-9]{1,4}")) emailsPerDay = Integer.parseInt(perDay.strip());
+        var settings = new NotificationService.Settings("on".equals(System.getenv("WAKA_REMINDER_EMAILS")), emailsPerDay, 5000, "https://ouimoon.com");
+        return new NotificationService(sessions, jdbc, profileCrypto("push"), key("notifications:mac"), push, emailAccounts, settings);
+    }
+    /** One reminder round every hour (the service itself keeps to 9:00 to 19:00 in Douala). */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService reminderRounds(NotificationService notifications, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-reminders");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                NotificationService.Round round = notifications.remind(clock.instant(), 300);
+                if (round.failed() > 0 || round.stopped()) OperationalEvents.reminderRound(round.accounts(), round.failed(), round.stopped());
+            } catch (RuntimeException failure) {
+                OperationalEvents.reminderRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 5, 60, TimeUnit.MINUTES);
+        return executor;
+    }
+
     /** Fapshi never repeats a lost notification, and this computer cannot receive any: pending items are looked up every 30 s. */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

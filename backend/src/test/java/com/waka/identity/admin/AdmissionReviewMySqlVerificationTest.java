@@ -129,7 +129,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("ledger_entry", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -1049,6 +1049,175 @@ class AdmissionReviewMySqlVerificationTest {
     }
 
     /** R16: one profile at a time; an approved driver changes situation and keeps working until the new file is decided. */
+    /**
+     * K43: launch offers. Ouimoon pays the discount from its promotion account: the client pays less, the hold still
+     * holds the full price, the driver's share and the commission do not change; a cancelled or expired ride gives the
+     * discount back to the offer's budget. Only PROMOTIONS manages offers; every bound is checked on the server.
+     */
+    @Test void launchOffersArePaidByOuimoonAndNeverTouchTheDriversShare() {
+        Login driver = login(candidatePhone);
+        UUID app = readyFile(current, driver, "taxi", "holder", "PY 44-CD", false);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        admin.bootstrapFounder(agent.account, Set.of(AdminFunction.ADMISSION));
+        char[] adminToken = openSession(agent);
+        var detail = current.reviews.detail(agent.token, client, adminToken, app);
+        var waivers = new ArrayList<AdmissionReviewService.Waiver>();
+        for (String code : List.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD")) {
+            waivers.add(new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START"));
+        }
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
+                "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
+        clock.advance(61);
+        Login rider = login(thirdPhone);
+        SecureRandom random = new SecureRandom();
+        byte[][] k = new byte[6][32];
+        for (byte[] key : k) random.nextBytes(key);
+        var fares = new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc);
+        var quotes = new com.waka.mobility.quote.PersistentQuoteService(sessions, jdbc, new com.waka.identity.profile.ProfileCrypto(k[0], k[1], "test-key", random),
+                fares, "launch-v1", (a, b) -> new java.math.BigDecimal("9000"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        var rides = new com.waka.mobility.ride.PersistentRideService(sessions, jdbc, current.applications, quotes, fares, (from, to) -> 300,
+                new com.waka.identity.profile.ProfileCrypto(k[2], k[3], "test-key", random), clock);
+        var pay = new com.waka.finance.PaymentService(sessions, jdbc, manager, new FakeProvider(),
+                new com.waka.identity.profile.ProfileCrypto(k[4], k[5], "test-key", random), clock);
+        var offers = new com.waka.finance.PromotionService(sessions, admin, jdbc);
+        var centre = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.502"));
+        var there = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.87"), new java.math.BigDecimal("11.52"));
+        java.util.function.Supplier<com.waka.mobility.ride.PersistentRideService.RideView> newRide = () -> {
+            rides.presence(driver.token, client, true, centre);
+            var quote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 1, centre, there);
+            rides.search(rider.token, client, UUID.randomUUID(), quote.quoteId());
+            return rides.respond(driver.token, client, rides.proposals(driver.token, client).getFirst().proposalId(), true);
+        };
+        java.util.function.Function<Runnable, AdminException.Code> adminRefused = action -> assertThrows(AdminException.class, action::run).code();
+        java.util.function.Function<Runnable, com.waka.finance.PromotionException.Code> clientRefused =
+                action -> assertThrows(com.waka.finance.PromotionException.class, action::run).code();
+        String promotions = com.waka.finance.PromotionService.ACCOUNT;
+        java.time.Instant inAMonth = clock.instant().plus(Duration.ofDays(30));
+        java.util.function.BiFunction<String, String, com.waka.finance.PromotionService.Draft> draft = (kind, code) -> new com.waka.finance.PromotionService.Draft(
+                UUID.randomUUID(), kind, code, "Bienvenue sur Ouimoon", "percent", 50, 1000, 1, null, 1500, null, inAMonth);
+
+        // Only PROMOTIONS manages offers.
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, adminRefused.apply(() -> offers.list(agent.token, client, adminToken)));
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,NOW(6),'TEST','TEST')",
+                gate, UUID.randomUUID().toString(), agent.account.toString(), "PROMOTIONS");
+        char[] promoToken = adminToken; // the functions are read again at each call: the new grant counts at once
+        assertTrue(offers.list(agent.token, client, promoToken).isEmpty());
+
+        // Every bound on the server: a percentage above 100, a code on first rides, no code on a code offer, a budget
+        // under 1 000 F, an offer already over, more than ten rides, a label with markup.
+        var good = draft.apply("first_rides", null);
+        for (var bad : List.of(
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "first_rides", null, "Bienvenue", "percent", 150, 1000, 1, null, 1500, null, inAMonth),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "first_rides", "BIENVENUE", "Bienvenue", "percent", 50, 1000, 1, null, 1500, null, inAMonth),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", null, "Bienvenue", "amount", 300, 300, 1, null, 1500, null, inAMonth),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "first_rides", null, "Bienvenue", "percent", 50, 1000, 1, null, 999, null, inAMonth),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "first_rides", null, "Bienvenue", "percent", 50, 1000, 1, null, 1500, null, clock.instant().minusSeconds(1)),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "first_rides", null, "Bienvenue", "percent", 50, 1000, 11, null, 1500, null, inAMonth),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "first_rides", null, "<b>Bienvenue</b>", "percent", 50, 1000, 1, null, 1500, null, inAMonth),
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", "LANCEMENT", "Lancement", "amount", -300, 300, 2, null, 100_000, null, inAMonth))) {
+            assertEquals(AdminException.Code.INVALID_REQUEST, adminRefused.apply(() -> offers.create(agent.token, client, promoToken, bad)));
+        }
+        var welcome = offers.create(agent.token, client, promoToken, good);
+        assertEquals(welcome.id(), offers.create(agent.token, client, promoToken, good).id(), "the same request creates nothing more");
+        var launch = offers.create(agent.token, client, promoToken, new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", "lancement",
+                "Code de lancement", "amount", 300, 999, 2, null, 100_000, null, inAMonth));
+        assertEquals("LANCEMENT", launch.code());
+        assertEquals(300, launch.maxDiscountXaf(), "an amount is its own ceiling");
+        assertEquals(AdminException.Code.CODE_TAKEN, adminRefused.apply(() -> offers.create(agent.token, client, promoToken,
+                new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", "LANCEMENT", "Autre", "amount", 300, 300, 1, null, 2000, null, inAMonth))));
+        assertEquals(2, offers.list(agent.token, client, promoToken).size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PROMOTION_CREATED' AND correlation_ref IN "
+                + "(SELECT id FROM admin_session WHERE gate_hash=?)", Integer.class, gate));
+
+        // The client sees the welcome offer; a code waits until it is typed. Wrong codes are counted.
+        assertEquals(List.of(welcome.id()), offers.offers(rider.token, client).stream().map(com.waka.finance.PromotionService.OfferView::id).toList());
+        assertEquals(com.waka.finance.PromotionException.Code.CODE_NOT_RECOGNIZED, clientRefused.apply(() -> offers.claim(rider.token, client, "BIENVENUE")));
+        assertEquals(com.waka.finance.PromotionException.Code.INVALID_REQUEST, clientRefused.apply(() -> offers.claim(rider.token, client, "x'; DROP")));
+        assertTrue(offers.claim(rider.token, client, " lancement ").created());
+        assertFalse(offers.claim(rider.token, client, "LANCEMENT").created(), "the same code again changes nothing");
+        assertEquals(2, offers.offers(rider.token, client).size());
+
+        // Credit for the rides.
+        com.waka.finance.Ledger.post(jdbc, gate, "topup:" + rider.account, clock.instant(),
+                List.of(new com.waka.finance.Ledger.Line("provider:fake", com.waka.finance.Ledger.account(rider.account.toString()), 20_000)));
+
+        // First ride: the welcome offer (50 %, at most 1 000 F, within its 1 500 F budget) is the largest.
+        var first = newRide.get();
+        long price = first.priceXaf(), driverShare = first.driverXaf();
+        long expected = Math.min(Math.min((price * 50 + 50) / 100, 1000), price - 100);
+        assertEquals(0, first.discountXaf(), "the driver never sees the client's offer");
+        var mine = rides.ride(rider.token, client, first.reservationId());
+        assertEquals(expected, mine.discountXaf());
+        assertEquals(price, mine.priceXaf());
+        assertEquals(driverShare, mine.driverXaf(), "the driver's share is that of a ride without an offer");
+        var paid = pay.pay(rider.token, client, UUID.randomUUID(), "ride", first.reservationId(), "credit", null, null);
+        assertEquals(price - expected, paid.creditedXaf(), "the client pays the price less the offer");
+        assertEquals(20_000 - (price - expected), pay.wallet(rider.token, client).creditXaf());
+        String hold = com.waka.finance.Ledger.hold("ride", first.reservationId().toString());
+        assertEquals(price, com.waka.finance.Ledger.balance(jdbc, gate, hold), "Ouimoon completes the hold up to the full price");
+        assertEquals(-expected, com.waka.finance.Ledger.balance(jdbc, gate, promotions));
+        rides.driverAction(driver.token, client, first.reservationId(), "board", mine.boardingCode());
+        rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
+        assertEquals(driverShare, pay.wallet(driver.token, client).earningsXaf(), "the driver earns his normal share");
+        assertEquals(price - driverShare, com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.REVENUE), "the commission is unchanged");
+        assertEquals("used", jdbc.queryForObject("SELECT state FROM promotion_use WHERE gate_hash=? AND ride_id=?", String.class, gate, first.reservationId().toString()));
+        assertEquals(expected, offers.list(agent.token, client, promoToken).stream().filter(o -> o.id().equals(welcome.id())).findFirst().orElseThrow().spentXaf());
+        assertEquals(price - expected, rides.pastRides(rider.token, client).getFirst().priceXaf(), "the history shows what the client paid");
+
+        // Second ride: one ride finished, the welcome offer is over for him; the typed code gives 300 F. Cancelled after
+        // payment: the client gets back what he paid, the 300 F return to the promotion account and to the budget.
+        assertEquals(List.of(launch.id()), offers.offers(rider.token, client).stream().map(com.waka.finance.PromotionService.OfferView::id).toList());
+        var second = newRide.get();
+        assertEquals(300, rides.ride(rider.token, client, second.reservationId()).discountXaf());
+        pay.pay(rider.token, client, UUID.randomUUID(), "ride", second.reservationId(), "credit", null, null);
+        assertEquals(-expected - 300, com.waka.finance.Ledger.balance(jdbc, gate, promotions));
+        var cancelled = rides.cancelByClient(rider.token, client, second.reservationId());
+        assertEquals(price - 300, cancelled.refundXaf(), "refunded what he paid");
+        assertEquals(20_000 - (price - expected), pay.wallet(rider.token, client).creditXaf());
+        assertEquals(-expected, com.waka.finance.Ledger.balance(jdbc, gate, promotions));
+        assertEquals(0, com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.hold("ride", second.reservationId().toString())));
+        assertEquals(0L, offers.list(agent.token, client, promoToken).stream().filter(o -> o.id().equals(launch.id())).findFirst().orElseThrow().spentXaf());
+
+        // Third ride, never paid: the payment window closes and the discount goes back to the budget.
+        var third = newRide.get();
+        assertEquals(300, rides.ride(rider.token, client, third.reservationId()).discountXaf());
+        assertEquals(300L, offers.list(agent.token, client, promoToken).stream().filter(o -> o.id().equals(launch.id())).findFirst().orElseThrow().spentXaf());
+        clock.advance(181);
+        rides.pastRides(rider.token, client);
+        assertEquals("released", jdbc.queryForObject("SELECT state FROM promotion_use WHERE gate_hash=? AND ride_id=?", String.class, gate, third.reservationId().toString()));
+        assertEquals(0L, offers.list(agent.token, client, promoToken).stream().filter(o -> o.id().equals(launch.id())).findFirst().orElseThrow().spentXaf());
+
+        // Paused, the code gives nothing; ended, it cannot come back. Each change is audited.
+        assertEquals("paused", offers.change(agent.token, client, promoToken, launch.id(), "pause").state());
+        assertTrue(offers.offers(rider.token, client).isEmpty());
+        var fourth = newRide.get();
+        assertEquals(0, rides.ride(rider.token, client, fourth.reservationId()).discountXaf());
+        rides.cancelByClient(rider.token, client, fourth.reservationId());
+        assertEquals("ended", offers.change(agent.token, client, promoToken, launch.id(), "end").state());
+        assertEquals(AdminException.Code.INVALID_REQUEST, adminRefused.apply(() -> offers.change(agent.token, client, promoToken, launch.id(), "resume")));
+        assertEquals(AdminException.Code.NOT_FOUND, adminRefused.apply(() -> offers.change(agent.token, client, promoToken, UUID.randomUUID(), "pause")));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type IN ('PROMOTION_PAUSED','PROMOTION_ENDED') AND correlation_ref IN "
+                + "(SELECT id FROM admin_session WHERE gate_hash=?)", Integer.class, gate));
+
+        // Guessing codes: after five wrong codes in 24 hours, even a right one waits.
+        for (int i = 0; i < 4; i++) clientRefused.apply(() -> offers.claim(rider.token, client, "DEVINE" + random.nextInt(1000)));
+        assertEquals(com.waka.finance.PromotionException.Code.TOO_MANY_ATTEMPTS, clientRefused.apply(() -> offers.claim(rider.token, client, "LANCEMENT")));
+
+        // Every franc: nothing left in a hold; what the promotion account paid is exactly the discount used.
+        assertEquals(0L, jdbc.queryForObject("SELECT COALESCE(SUM(CASE WHEN credit_account LIKE 'hold:%' THEN amount_xaf "
+                + "WHEN debit_account LIKE 'hold:%' THEN -amount_xaf ELSE 0 END),0) FROM ledger_entry WHERE gate_hash=?", Long.class, gate));
+        assertEquals(-expected, com.waka.finance.Ledger.balance(jdbc, gate, promotions));
+
+        // FINANCE: the money balance still adds up, the offers' cost shown on its own line.
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,NOW(6),'TEST','TEST')",
+                gate, UUID.randomUUID().toString(), agent.account.toString(), "FINANCE");
+        var overview = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc).overview(agent.token, client, adminToken);
+        assertEquals(-expected, overview.promotionsXaf());
+        assertEquals(overview.expectedAtProviderXaf(), overview.creditXaf() + overview.earningsXaf() + overview.heldXaf()
+                + overview.payoutsInFlightXaf() + overview.revenueXaf() + overview.promotionsXaf(), "every franc at the provider belongs to someone");
+    }
+
     @Test void anApprovedDriverChangesSituationAndKeepsWorkingMeanwhile() {
         Login driver = login(candidatePhone);
         UUID taxi = readyFile(current, driver, "taxi", "holder", "CS 10-AA", false);

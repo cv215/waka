@@ -90,18 +90,27 @@ public final class CloudflareEmailSender implements EmailSender {
             json.writeStringProperty("subject", message.subject());
             json.writeStringProperty("text", message.text());
             json.writeStringProperty("html", html(message.text()));
+            if (!message.headers().isEmpty()) {
+                json.writeName("headers");
+                json.writeStartObject();
+                for (var header : new java.util.TreeMap<>(message.headers()).entrySet()) json.writeStringProperty(header.getKey(), header.getValue());
+                json.writeEndObject();
+            }
             json.writeEndObject();
         }
         return out.toByteArray();
     }
 
-    /** Plain text made safe for HTML: escaped, paragraphs kept, the 6-digit code shown large. */
+    /** Plain text made safe for HTML: escaped, paragraphs kept, the 6-digit code shown large, a lone https link clickable. */
     static String html(String text) {
         String escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
         StringBuilder html = new StringBuilder("<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#000\">");
         for (String paragraph : escaped.split("\n\n")) {
             if (paragraph.matches("[0-9]{6}")) {
                 html.append("<p style=\"font-size:32px;font-weight:bold;letter-spacing:6px\">").append(paragraph).append("</p>");
+            } else if (paragraph.matches("https://[A-Za-z0-9./_-]{1,400}")) {
+                // A link of Ouimoon alone on its paragraph (the site, the unsubscribe page): made clickable.
+                html.append("<p><a href=\"").append(paragraph).append("\" style=\"color:#000\">").append(paragraph).append("</a></p>");
             } else {
                 html.append("<p>").append(paragraph.replace("\n", "<br>")).append("</p>");
             }

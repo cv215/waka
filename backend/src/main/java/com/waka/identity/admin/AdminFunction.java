@@ -5,5 +5,6 @@ package com.waka.identity.admin;
  * PRIVACY (R12) handles requests about personal data, separately from ride assistance.
  * K42 (founder, 4 December 2026): TEAM manages the team within the limits of one's post (StaffPost); STATISTICS and
  * MEDIA open the marketing and design tools. HABILITATIONS is the super administrator's, who holds every function.
+ * K43 (founder, 4 December 2026): PROMOTIONS creates, pauses and ends the launch offers paid by Ouimoon.
  */
-public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA }
+public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS }

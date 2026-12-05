@@ -8,7 +8,7 @@ export 'finance_page.dart' show francs;
 import 'models.dart';
 
 /// Where a task is handled: one section of the administration per kind of work.
-enum AdminSection { today, tasks, applications, assistance, finance, privacy, team, grants, notes, audit, upcoming }
+enum AdminSection { today, tasks, applications, assistance, finance, promotions, privacy, team, grants, notes, audit, upcoming }
 
 /// The colour of a task's pill. It always comes with a word: the colour alone never carries the information.
 enum Urgency { urgent, soon, normal }

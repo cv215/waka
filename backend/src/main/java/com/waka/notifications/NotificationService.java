@@ -1,0 +1,334 @@
+package com.waka.notifications;
+
+import com.waka.identity.profile.ProfileCrypto;
+import com.waka.identity.session.EmailAccounts;
+import com.waka.identity.session.PersistentSessionService;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * K45 (founder, 4 December 2026): « des fonctionnalités de notification pour faire revenir et ne pas faire oublier
+ * l'app ». A client who has not opened Ouimoon for a week receives a short reminder on the phones that accepted
+ * notifications and, when the server's switch allows it, by e-mail to a verified address with a one-click unsubscribe.
+ * <ul>
+ *   <li>Each channel has its own switch in the account; an e-mail link turns e-mail reminders off without signing in.</li>
+ *   <li>Never before 9:00 or after 19:00 in Douala; at most one reminder every ten days; after three reminders in a row
+ *   with no visit, nothing more until the client comes back; a daily ceiling for the whole service per channel.</li>
+ *   <li>A phone's token is encrypted, found again by a keyed hash, moved to the account now using that phone, and
+ *   forgotten when the push service says it is gone; five phones at most per account.</li>
+ * </ul>
+ */
+public final class NotificationService {
+    public static final Pattern DEVICE_TOKEN = Pattern.compile("[A-Za-z0-9_:.-]{20,4096}");
+    public static final Pattern UNSUBSCRIBE = Pattern.compile("[A-Za-z0-9_-]{43}");
+    public static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
+    public static final int MAX_DEVICES = 5, MAX_IN_ROW = 3;
+    public static final int QUIET_DAYS = 7, SPACING_DAYS = 10, NEW_ACCOUNT_DAYS = 3;
+    /** An account that could not be reached is tried again after a day (never every hour, never ten days lost). */
+    public static final int RETRY_HOURS = 24;
+    public static final String PUSH_TITLE = "Ouimoon";
+    public static final String PUSH_BODY = "Besoin de te déplacer aujourd’hui ? Ta course est à un toucher, au même prix en taxi ou avec un particulier.";
+    public static final String EMAIL_SUBJECT = "Ta prochaine course avec Ouimoon";
+
+    /**
+     * @param emailReminders the server's switch for e-mail reminders (off until the founder decides)
+     * @param site the public address, for example https://ouimoon.com (links in e-mails)
+     */
+    public record Settings(boolean emailReminders, int emailsPerDay, int pushesPerDay, String site,
+                           int stopAfterFailures, Duration roundBudget) {
+        public Settings {
+            if (emailsPerDay < 0 || emailsPerDay > 5000 || pushesPerDay < 0 || pushesPerDay > 100_000
+                    || site == null || !site.matches("https://[a-z0-9.-]{3,60}")
+                    || stopAfterFailures < 1 || roundBudget == null || roundBudget.isNegative()) throw new IllegalArgumentException("NOTIFICATION_SETTINGS");
+        }
+
+        /** A round stops after 20 failures in a row (the push or e-mail service is down) or after 15 minutes. */
+        public Settings(boolean emailReminders, int emailsPerDay, int pushesPerDay, String site) {
+            this(emailReminders, emailsPerDay, pushesPerDay, site, 20, Duration.ofMinutes(15));
+        }
+    }
+
+    public record Preferences(boolean pushReminders, boolean emailReminders, boolean emailVerified) { }
+    /** @param failed accounts the round could not reach because of a failure; @param stopped cut short (failures, time) */
+    public record Round(int accounts, int pushed, int emailed, int failed, boolean stopped) {
+        public Round(int accounts, int pushed, int emailed) { this(accounts, pushed, emailed, 0, false); }
+    }
+
+    public static final class NotificationException extends RuntimeException {
+        public enum Code { INVALID_REQUEST }
+        private final Code code;
+        public NotificationException(Code code) { super(code.name(), null, false, false); this.code = code; }
+        public Code code() { return code; }
+    }
+
+    private final PersistentSessionService sessions;
+    private final JdbcTemplate jdbc;
+    private final ProfileCrypto vault;
+    private final byte[] macKey;
+    private final PushSender push;
+    private final EmailAccounts emails;
+    private final Settings settings;
+    private final String gate;
+    private LocalDate countedDay;
+    private int pushedToday, emailedToday;
+
+    /** @param push null when Firebase is not configured; @param emails null when no e-mail service is configured */
+    public NotificationService(PersistentSessionService sessions, JdbcTemplate jdbc, ProfileCrypto vault, byte[] macKey, PushSender push,
+            EmailAccounts emails, Settings settings) {
+        this.sessions = Objects.requireNonNull(sessions);
+        this.jdbc = Objects.requireNonNull(jdbc);
+        if (!sessions.usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("NOTIFICATION_MISMATCH");
+        this.vault = Objects.requireNonNull(vault);
+        if (macKey == null || macKey.length < 32) throw new IllegalArgumentException("NOTIFICATION_KEY");
+        this.macKey = macKey.clone();
+        this.push = push;
+        this.emails = emails;
+        this.settings = Objects.requireNonNull(settings);
+        this.gate = sessions.identityGateHash();
+    }
+
+    public boolean pushConfigured() { return push != null; }
+
+    // ---- The account ----
+
+    public Preferences preferences(char[] token, String client) {
+        return sessions.withAuthenticatedSession(token, client, session -> {
+            String actor = session.accountId().toString();
+            ensure(actor, session.serverTime());
+            return read(actor);
+        });
+    }
+
+    /** null leaves a switch as it is. */
+    public Preferences change(char[] token, String client, Boolean pushReminders, Boolean emailReminders) {
+        if (pushReminders == null && emailReminders == null) throw invalid();
+        return sessions.withAuthenticatedSession(token, client, session -> {
+            String actor = session.accountId().toString();
+            Instant now = micros(session.serverTime());
+            ensure(actor, now);
+            if (pushReminders != null) jdbc.update("UPDATE notification_preference SET push_reminders=?,updated_at=? WHERE gate_hash=? AND account_id=?",
+                    pushReminders ? 1 : 0, sql(now), gate, actor);
+            if (emailReminders != null) jdbc.update("UPDATE notification_preference SET email_reminders=?,updated_at=? WHERE gate_hash=? AND account_id=?",
+                    emailReminders ? 1 : 0, sql(now), gate, actor);
+            return read(actor);
+        });
+    }
+
+    /** This phone accepted notifications. A token already known moves to this account (the phone changed hands). */
+    public void registerDevice(char[] token, String client, String deviceToken, String platform) {
+        if (deviceToken == null || !DEVICE_TOKEN.matcher(deviceToken).matches() || !("android".equals(platform) || "web".equals(platform))) throw invalid();
+        String mac = mac("waka-push-token-v1", deviceToken);
+        byte[] plain = deviceToken.getBytes(StandardCharsets.US_ASCII);
+        byte[] cipher;
+        try { cipher = vault.encrypt(plain, ProfileCrypto.aad("waka-push-v1", gate, mac)); }
+        finally { Arrays.fill(plain, (byte) 0); }
+        sessions.withAuthenticatedSession(token, client, session -> {
+            String actor = session.accountId().toString();
+            Instant now = micros(session.serverTime());
+            ensure(actor, now);
+            int moved = jdbc.update("UPDATE push_device SET account_id=?,token_cipher=?,key_id=?,platform=?,last_seen_at=? WHERE gate_hash=? AND token_mac=?",
+                    actor, cipher, vault.keyId(), platform, sql(now), gate, mac);
+            if (moved == 0) {
+                jdbc.update("INSERT INTO push_device (gate_hash,id,account_id,token_mac,token_cipher,key_id,platform,created_at,last_seen_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                        gate, UUID.randomUUID().toString(), actor, mac, cipher, vault.keyId(), platform, sql(now), sql(now));
+            }
+            List<String> extra = jdbc.query("SELECT id FROM push_device WHERE gate_hash=? AND account_id=? ORDER BY last_seen_at DESC, id LIMIT 100 OFFSET " + MAX_DEVICES,
+                    (rs, n) -> rs.getString(1), gate, actor);
+            for (String id : extra) jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, id);
+            return null;
+        });
+    }
+
+    /** Signing out on this phone: it receives nothing more for this account. */
+    public void forgetDevice(char[] token, String client, String deviceToken) {
+        if (deviceToken == null || !DEVICE_TOKEN.matcher(deviceToken).matches()) throw invalid();
+        String mac = mac("waka-push-token-v1", deviceToken);
+        sessions.withAuthenticatedSession(token, client, session -> jdbc.update(
+                "DELETE FROM push_device WHERE gate_hash=? AND token_mac=? AND account_id=?", gate, mac, session.accountId().toString()));
+    }
+
+    /** The e-mail link, without signing in: e-mail reminders stop. Same silence whether the link is known or not. */
+    public void unsubscribe(String secret, Instant now) {
+        if (secret == null || !UNSUBSCRIBE.matcher(secret).matches()) throw invalid();
+        jdbc.update("UPDATE notification_preference SET email_reminders=0,updated_at=? WHERE gate_hash=? AND unsubscribe_mac=?",
+                sql(micros(now)), gate, mac("waka-unsubscribe-mac-v1", secret));
+    }
+
+    // ---- Reminders ----
+
+    private record Candidate(String account, boolean push, boolean email, int inRow) { }
+
+    /** One round (the server runs it every hour). Sends nothing outside 9:00 to 19:00 in Douala. */
+    public synchronized Round remind(Instant now, int limit) {
+        int hour = now.atZone(DOUALA).getHour();
+        if (hour < 9 || hour >= 19 || limit < 1) return new Round(0, 0, 0);
+        LocalDate today = now.atZone(DOUALA).toLocalDate();
+        if (!today.equals(countedDay)) { countedDay = today; pushedToday = 0; emailedToday = 0; }
+        boolean emailOn = settings.emailReminders() && emails != null && emails.sending();
+        if (push == null && !emailOn) return new Round(0, 0, 0);
+        Instant moment = micros(now);
+        List<Candidate> candidates = new ArrayList<>();
+        // Three reminders in a row with no visit since: left out until the client comes back, so that they never fill
+        // the round. Both switches off: left out too.
+        jdbc.query("SELECT a.id, p.push_reminders, p.email_reminders, p.reminders_in_row AS in_row, p.last_reminder_at AS last_at,"
+                + " (SELECT MAX(s.last_seen_at) FROM identity_session s WHERE s.gate_hash=a.gate_hash AND s.account_id=a.id) AS seen"
+                + " FROM identity_account a LEFT JOIN notification_preference p ON p.gate_hash=a.gate_hash AND p.account_id=a.id"
+                + " WHERE a.gate_hash=? AND a.status='ACTIVE' AND a.created_at<? AND (p.last_reminder_at IS NULL OR p.last_reminder_at<?)"
+                + " AND (p.next_try_at IS NULL OR p.next_try_at<=?) AND (p.account_id IS NULL OR p.push_reminders=1 OR p.email_reminders=1)"
+                + " HAVING (seen IS NULL OR seen<?) AND (in_row IS NULL OR in_row<" + MAX_IN_ROW + " OR (seen IS NOT NULL AND seen>last_at))"
+                + " ORDER BY a.created_at, a.id LIMIT " + Math.min(limit, 1000),
+                rs -> {
+                    Timestamp last = rs.getTimestamp("last_at"), seen = rs.getTimestamp("seen");
+                    boolean known = rs.getObject("push_reminders") != null;
+                    int inRow = known ? rs.getInt("in_row") : 0;
+                    // A visit after the last reminder starts the count again.
+                    if (last != null && seen != null && seen.after(last)) inRow = 0;
+                    candidates.add(new Candidate(rs.getString("id"), !known || rs.getInt("push_reminders") == 1,
+                            !known || rs.getInt("email_reminders") == 1, inRow));
+                },
+                gate, sql(moment.minus(NEW_ACCOUNT_DAYS, ChronoUnit.DAYS)), sql(moment.minus(SPACING_DAYS, ChronoUnit.DAYS)),
+                sql(moment), sql(moment.minus(QUIET_DAYS, ChronoUnit.DAYS)));
+        int pushed = 0, emailed = 0, accounts = 0, failed = 0, failuresInRow = 0;
+        boolean stopped = false;
+        long started = System.nanoTime(), budget = settings.roundBudget().toNanos();
+        for (int i = 0; i < candidates.size(); i++) {
+            boolean pushRoom = push != null && pushedToday < settings.pushesPerDay();
+            boolean emailRoom = emailOn && emailedToday < settings.emailsPerDay();
+            if (!pushRoom && !emailRoom) break; // both daily ceilings reached: the others wait, unmarked, for tomorrow
+            if (i > 0 && System.nanoTime() - started > budget) { stopped = true; break; } // slow services: never past the evening
+            Candidate c = candidates.get(i);
+            boolean wantsPush = c.push && push != null, wantsEmail = c.email && emailOn;
+            // A channel it wants is full today and no other one can take it: it waits, unmarked, for tomorrow.
+            if ((wantsPush || wantsEmail) && !(wantsPush && pushRoom) && !(wantsEmail && emailRoom)) continue;
+            try {
+                ensure(c.account, moment);
+                Delivery phone = Delivery.NONE;
+                boolean mailed = false;
+                if (c.inRow < MAX_IN_ROW) {
+                    if (wantsPush && pushRoom) {
+                        phone = pushTo(c.account);
+                        if (phone == Delivery.SENT) { pushedToday++; pushed++; }
+                    }
+                    if (wantsEmail && emailRoom
+                            && emails.sendReminder(UUID.fromString(c.account), EMAIL_SUBJECT, emailText(c.account), unsubscribeHeaders(c.account))) {
+                        emailedToday++; emailed++; mailed = true;
+                    }
+                }
+                if (phone == Delivery.SENT || mailed) {
+                    accounts++;
+                    failuresInRow = 0;
+                    jdbc.update("UPDATE notification_preference SET last_reminder_at=?,next_try_at=NULL,reminders_in_row=?,updated_at=? WHERE gate_hash=? AND account_id=?",
+                            sql(moment), Math.min(10, c.inRow + 1), sql(moment), gate, c.account);
+                } else {
+                    // Nothing reached it (a failure, no phone, no verified address): again in a day, the ten days are kept.
+                    retryLater(c.account, moment);
+                    if (phone == Delivery.FAILED) {
+                        failed++;
+                        if (++failuresInRow >= settings.stopAfterFailures()) { stopped = true; break; }
+                    }
+                }
+            } catch (RuntimeException broken) {
+                // One account in error never blocks the others: it goes to the back for a day.
+                failed++;
+                try { retryLater(c.account, moment); } catch (RuntimeException ignored) { /* counted above */ }
+                if (++failuresInRow >= settings.stopAfterFailures()) { stopped = true; break; }
+            }
+        }
+        return new Round(accounts, pushed, emailed, failed, stopped);
+    }
+
+    private void retryLater(String account, Instant moment) {
+        jdbc.update("UPDATE notification_preference SET next_try_at=?,updated_at=? WHERE gate_hash=? AND account_id=?",
+                sql(moment.plus(RETRY_HOURS, ChronoUnit.HOURS)), sql(moment), gate, account);
+    }
+
+    private enum Delivery { SENT, FAILED, NONE }
+
+    /** SENT when one phone received it; FAILED when the push service failed on a phone; NONE (no phone, all gone). */
+    private Delivery pushTo(String account) {
+        record Device(String id, String mac, byte[] cipher) { }
+        List<Device> devices = jdbc.query("SELECT id,token_mac,token_cipher FROM push_device WHERE gate_hash=? AND account_id=? ORDER BY last_seen_at DESC LIMIT 3",
+                (rs, n) -> new Device(rs.getString(1), rs.getString(2), rs.getBytes(3)), gate, account);
+        boolean sent = false, failure = false;
+        for (Device d : devices) {
+            byte[] plain;
+            try { plain = vault.decrypt(d.cipher, ProfileCrypto.aad("waka-push-v1", gate, d.mac)); }
+            catch (RuntimeException unreadable) { continue; }
+            String deviceToken = new String(plain, StandardCharsets.US_ASCII);
+            Arrays.fill(plain, (byte) 0);
+            switch (push.send(deviceToken, PUSH_TITLE, PUSH_BODY)) {
+                case SENT -> sent = true;
+                case GONE -> jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, d.id);
+                case FAILED -> failure = true;
+            }
+        }
+        return sent ? Delivery.SENT : failure ? Delivery.FAILED : Delivery.NONE;
+    }
+
+    String emailText(String account) {
+        return "Bonjour,\n\nBesoin de te déplacer ? Ouvre Ouimoon : tes adresses enregistrées et tes trajets récents sont à un toucher,"
+                + " et tu connais le prix avant de commander, le même avec un taxi ou un particulier.\n\n" + settings.site()
+                + "\n\nTu reçois ce rappel parce que tu as un compte Ouimoon. Pour ne plus recevoir de rappels par e-mail, un seul clic :\n\n"
+                + unsubscribeLink(account);
+    }
+
+    Map<String, String> unsubscribeHeaders(String account) {
+        return Map.of("List-Unsubscribe", "<" + unsubscribeLink(account) + ">", "List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+    }
+
+    String unsubscribeLink(String account) { return settings.site() + "/api/v1/public/unsubscribe/" + unsubscribeSecret(account); }
+
+    /** Derived again for each e-mail: never stored, only its keyed hash is. */
+    String unsubscribeSecret(String account) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(hmac("waka-unsubscribe-v1|" + gate + "|" + account));
+    }
+
+    // ---- Helpers ----
+
+    private void ensure(String account, Instant now) {
+        jdbc.update("INSERT IGNORE INTO notification_preference (gate_hash,account_id,push_reminders,email_reminders,unsubscribe_mac,reminders_in_row,last_reminder_at,updated_at)"
+                + " VALUES (?,?,1,1,?,0,NULL,?)", gate, account, mac("waka-unsubscribe-mac-v1", unsubscribeSecret(account)), sql(micros(now)));
+    }
+
+    private Preferences read(String account) {
+        var row = jdbc.queryForMap("SELECT p.push_reminders,p.email_reminders,a.email_verified_at FROM notification_preference p"
+                + " JOIN identity_account a ON a.gate_hash=p.gate_hash AND a.id=p.account_id WHERE p.gate_hash=? AND p.account_id=?", gate, account);
+        return new Preferences(((Number) row.get("push_reminders")).intValue() == 1, ((Number) row.get("email_reminders")).intValue() == 1,
+                row.get("email_verified_at") != null);
+    }
+
+    private String mac(String purpose, String value) { return HexFormat.of().formatHex(hmac(purpose + "|" + gate + "|" + value)); }
+
+    private byte[] hmac(String text) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(macKey, "HmacSHA256"));
+            return mac.doFinal(text.getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.GeneralSecurityException impossible) {
+            throw new IllegalStateException("NOTIFICATION_KEY");
+        }
+    }
+
+    private static NotificationException invalid() { return new NotificationException(NotificationException.Code.INVALID_REQUEST); }
+    private static Instant micros(Instant value) { return value.truncatedTo(ChronoUnit.MICROS); }
+    private static Timestamp sql(Instant value) { return Timestamp.from(value); }
+
+    @Override public String toString() { return "NotificationService[REDACTED]"; }
+}

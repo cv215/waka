@@ -7,9 +7,9 @@ import 'package:waka_admin/src/models.dart';
 
 import 'governance_test.dart' as g;
 
-Map<String, Object?> overview({int credit = 5000, int revenue = 125}) => {
-  'creditXaf': credit, 'earningsXaf': 900, 'heldXaf': 0, 'payoutsInFlightXaf': 0, 'revenueXaf': revenue,
-  'expectedAtProviderXaf': credit + 900 + revenue, 'openCases': 1, 'at': g.now(),
+Map<String, Object?> overview({int credit = 5000, int revenue = 125, int promotions = 0}) => {
+  'creditXaf': credit, 'earningsXaf': 900, 'heldXaf': 0, 'payoutsInFlightXaf': 0, 'revenueXaf': revenue, 'promotionsXaf': promotions,
+  'expectedAtProviderXaf': credit + 900 + revenue + promotions, 'openCases': 1, 'at': g.now(),
 };
 
 Map<String, Object?> balance({int available = 10000, int reference = 100000, bool frozen = false, bool fresh = true,
@@ -117,6 +117,8 @@ void main() {
   test('lecture stricte : un total qui ne tombe pas juste est refusé', () {
     expect(FinanceOverview.parse(overview()).expectedAtProviderXaf, 6025);
     expect(() => FinanceOverview.parse({...overview(), 'expectedAtProviderXaf': 6000}), throwsA(isA<ResponseShapeError>()));
+    expect(FinanceOverview.parse(overview(promotions: -300)).expectedAtProviderXaf, 5725, reason: 'K43 : les offres payées par Ouimoon comptent');
+    expect(() => FinanceOverview.parse(overview(promotions: 300)), throwsA(isA<ResponseShapeError>()));
     expect(() => FinanceCase.parse({'kind': 'payment', 'id': g.id(), 'state': 'review', 'method': 'cm.mtn', 'amountXaf': 1000,
       'createdAt': g.now(), 'phone': '+237670000000'}), throwsA(isA<ResponseShapeError>()));
   });

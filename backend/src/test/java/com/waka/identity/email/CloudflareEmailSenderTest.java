@@ -25,6 +25,24 @@ class CloudflareEmailSenderTest {
 
     @AfterEach void stop() { if (server != null) server.stop(0); }
 
+    /** K45: reminders carry the one-click unsubscribe pair; nothing else can be added as a header. */
+    @Test void aReminderCarriesTheOneClickUnsubscribeHeadersAndAClickableLink() throws Exception {
+        var sender = sender(200, "{\"result\":{},\"success\":true,\"errors\":[]}", 200);
+        String link = "https://ouimoon.com/api/v1/public/unsubscribe/Q2hhbXBzLUVseXNlZXMtZGUtWWFvdW5kZS0wMTIzNDU";
+        sender.send(new EmailSender.Message("paul.etoa@gmail.com", "Ta prochaine course avec Ouimoon", "Bonjour\n\n" + link,
+                java.util.Map.of("List-Unsubscribe", "<" + link + ">", "List-Unsubscribe-Post", "List-Unsubscribe=One-Click")));
+        var body = JSON.readTree(bodies.getFirst());
+        assertEquals("<" + link + ">", body.get("headers").get("List-Unsubscribe").asString());
+        assertEquals("List-Unsubscribe=One-Click", body.get("headers").get("List-Unsubscribe-Post").asString());
+        assertTrue(body.get("html").asString().contains("<a href=\"" + link + "\""));
+        sender.send(message());
+        assertNull(JSON.readTree(bodies.get(1)).get("headers"), "a code e-mail carries no extra header");
+        for (var bad : java.util.List.of(java.util.Map.of("Bcc", "x@y.cm"), java.util.Map.of("List-Unsubscribe", "<http://ouimoon.com/x>"),
+                java.util.Map.of("List-Unsubscribe", "<https://ouimoon.com/x>\r\nBcc: x@y.cm"), java.util.Map.of("List-Unsubscribe-Post", "oui"))) {
+            assertThrows(IllegalArgumentException.class, () -> new EmailSender.Message("paul.etoa@gmail.com", "S", "T", bad));
+        }
+    }
+
     @Test void sendsOneMessageWithTheKeyInTheHeaderOnly() throws Exception {
         var sender = sender(200, "{\"result\":{\"delivered\":[\"paul.etoa@gmail.com\"]},\"success\":true,\"errors\":[]}", 200);
         sender.send(new EmailSender.Message("paul.etoa@gmail.com", "Ton code Ouimoon : 123456", "Voici ton code :\n\n123456\n\n<b>fin</b>"));

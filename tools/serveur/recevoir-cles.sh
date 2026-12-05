@@ -7,7 +7,7 @@ umask 077
 ENV="${1:-/etc/waka/waka.env}"
 [[ $EUID -eq 0 ]] || { echo "A lancer avec sudo." >&2; exit 1; }
 [[ -f "$ENV" ]] || { echo "Fichier des secrets absent : lancer d'abord installer-serveur.sh." >&2; exit 1; }
-ALLOWED='^(WAKA_COOMS_KEY|WAKA_COOMS_URL|WAKA_GOOGLE_SERVER_KEY|WAKA_SASPAY_KEY|WAKA_SASPAY_WEBHOOK_SECRET|WAKA_SASPAY_EMAIL|WAKA_GOOGLE_OAUTH_CLIENT_IDS|WAKA_CLOUDFLARE_EMAIL_TOKEN|WAKA_CLOUDFLARE_ACCOUNT_ID|WAKA_FOUNDER_EMAIL)$'
+ALLOWED='^(WAKA_COOMS_KEY|WAKA_COOMS_URL|WAKA_GOOGLE_SERVER_KEY|WAKA_SASPAY_KEY|WAKA_SASPAY_WEBHOOK_SECRET|WAKA_SASPAY_EMAIL|WAKA_GOOGLE_OAUTH_CLIENT_IDS|WAKA_CLOUDFLARE_EMAIL_TOKEN|WAKA_CLOUDFLARE_ACCOUNT_ID|WAKA_FOUNDER_EMAIL|WAKA_FCM_SERVICE_ACCOUNT)$'
 count=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%$'\r'}"
@@ -16,7 +16,12 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   name="${line%%=*}"
   value="${line#*=}"
   [[ "$name" =~ $ALLOWED ]] || { echo "  Nom refuse : $name" >&2; continue; }
-  [[ "$value" =~ ^[!-~]{1,300}$ ]] || { echo "  Valeur refusee pour $name (format)" >&2; continue; }
+  if [[ "$name" == WAKA_FCM_SERVICE_ACCOUNT ]]; then
+    # Le compte de service Firebase (K45) : son fichier JSON en Base64, sur une ligne.
+    [[ "$value" =~ ^[A-Za-z0-9+/]{100,16000}={0,2}$ ]] || { echo "  Valeur refusee pour $name (format)" >&2; continue; }
+  else
+    [[ "$value" =~ ^[!-~]{1,300}$ ]] || { echo "  Valeur refusee pour $name (format)" >&2; continue; }
+  fi
   tmp="$(mktemp "$(dirname "$ENV")/.env.XXXXXX")"
   grep -v "^$name=" "$ENV" > "$tmp" || true
   printf '%s=%s\n' "$name" "$value" >> "$tmp"

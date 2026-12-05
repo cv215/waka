@@ -1,0 +1,331 @@
+package com.waka.finance;
+
+import com.waka.identity.admin.AdminException;
+import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.PersistentAdminService;
+import com.waka.identity.session.PersistentSessionService;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * K43 (founder, 4 December 2026): launch offers on city rides, managed by the PROMOTIONS function. Two kinds: a code
+ * the client types ("code") and a discount on the first rides of a new client ("first_rides"). Ouimoon pays the
+ * discount: when the client pays, the ledger account {@link #ACCOUNT} completes the hold up to the full price, so the
+ * driver's share and the commission are exactly those of a ride without an offer. Every amount is decided here, on
+ * the server; the client never sends a discount.
+ *
+ * A discount is reserved when the driver accepts (the budget is counted at once, under the offer's lock), used when
+ * the ride is finished and released by any other ending (cancelled, expired, client absent), which gives it back to
+ * the budget. At most one offer per ride: the largest discount the client is entitled to.
+ */
+public final class PromotionService {
+    /** Ledger account that pays the discounts; its balance is minus what the offers cost so far. */
+    public static final String ACCOUNT = "waka:promotions";
+    /** What the client pays at least, whatever the offer (a payment of zero cannot go through the provider). */
+    public static final long MIN_TO_PAY_XAF = 100;
+    public static final Pattern CODE = Pattern.compile("[A-Z0-9]{4,20}");
+    public static final int MAX_FAILED_CODES = 5;
+    static final Duration CODE_WINDOW = Duration.ofHours(24);
+    static final Duration LONGEST = Duration.ofDays(366);
+    private static final Set<String> KINDS = Set.of("code", "first_rides"), DISCOUNTS = Set.of("percent", "amount");
+    private static final Pattern LABEL = Pattern.compile("[\\p{L}\\p{N} '’,.!%+()-]{3,80}");
+
+    /** What the administration sees of an offer. {@code uses} counts the discounts reserved or used. */
+    public record PromotionView(UUID id, String kind, String code, String label, String discountKind, int discountValue,
+            int maxDiscountXaf, int ridesPerClient, Integer maxUses, long budgetXaf, long spentXaf, int uses, Instant startsAt,
+            Instant endsAt, String state, Instant createdAt) { }
+    /** A new offer, as typed in the administration; {@code id} is chosen by the page so that a repeat creates nothing. */
+    public record Draft(UUID id, String kind, String code, String label, String discountKind, int discountValue,
+            int maxDiscountXaf, int ridesPerClient, Integer maxUses, long budgetXaf, Instant startsAt, Instant endsAt) { }
+    /** What a client sees of an offer he may use: never the budget, the code of others or who created it. */
+    public record OfferView(UUID id, String kind, String label, String discountKind, int discountValue, int maxDiscountXaf,
+            int ridesLeft, Instant endsAt) { }
+    public record ClaimView(OfferView offer, boolean created) { }
+    /** The discount reserved for one ride. */
+    public record Applied(UUID promotionId, long discountXaf) { }
+
+    private record Out<T>(T value, AdminException.Code refusal) { }
+    private record Got<T>(T value, PromotionException.Code refusal) { }
+
+    private final PersistentSessionService sessions;
+    private final PersistentAdminService admin;
+    private final JdbcTemplate jdbc;
+    private final String gate;
+
+    public PromotionService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
+        this.sessions = Objects.requireNonNull(sessions);
+        this.admin = Objects.requireNonNull(admin);
+        this.jdbc = Objects.requireNonNull(jdbc);
+        if (!sessions.usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("PROMOTION_MISMATCH");
+        gate = sessions.identityGateHash();
+    }
+
+    // ---- Administration (PROMOTIONS) ----
+
+    /** The 100 latest offers, newest first. */
+    public List<PromotionView> list(char[] token, String client, char[] adminToken) {
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) ->
+                new Out<>(jdbc.query("SELECT id FROM promotion WHERE gate_hash=? ORDER BY created_at DESC LIMIT 100",
+                        (rs, n) -> rs.getString(1), gate).stream().map(this::view).toList(), null),
+                code -> new Out<List<PromotionView>>(null, code)));
+    }
+
+    /**
+     * Creates an offer, active at once (or at its start). Every bound is checked here: a percentage of 1 to 100, an
+     * amount of 50 to 50 000 F, a ceiling per ride, 1 to 10 rides per client, a budget of 1 000 to 100 000 000 F and a
+     * period of at most a year ending in the future. The same {@code id} again returns the offer already created.
+     */
+    public PromotionView create(char[] token, String client, char[] adminToken, Draft draft) {
+        Draft d = valid(draft);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) -> {
+            Instant now = micros(session.serverTime());
+            var existing = jdbc.query("SELECT created_by FROM promotion WHERE gate_hash=? AND id=?", (rs, n) -> rs.getString(1), gate, d.id().toString());
+            if (!existing.isEmpty()) {
+                return existing.getFirst().equals(context.accountId().toString()) ? new Out<>(view(d.id().toString()), null)
+                        : new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            }
+            Instant starts = d.startsAt() == null || d.startsAt().isBefore(now) ? now : micros(d.startsAt());
+            Instant ends = micros(d.endsAt());
+            if (!ends.isAfter(now) || !ends.isAfter(starts) || ends.isAfter(now.plus(LONGEST))) {
+                return new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            }
+            if (d.code() != null) {
+                Integer taken = jdbc.queryForObject("SELECT COUNT(*) FROM promotion WHERE gate_hash=? AND code=?", Integer.class, gate, d.code());
+                if (taken != null && taken > 0) return new Out<PromotionView>(null, AdminException.Code.CODE_TAKEN);
+            }
+            int cap = "amount".equals(d.discountKind()) ? d.discountValue() : d.maxDiscountXaf();
+            jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,"
+                    + "max_uses,budget_xaf,spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,'active',?,?,?)",
+                    gate, d.id().toString(), d.kind(), d.code(), d.label(), d.discountKind(), d.discountValue(), cap, d.ridesPerClient(),
+                    d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), context.accountId().toString(), sql(now), sql(now));
+            audit(now, context, "PROMOTION_CREATED", d.id(), d.kind().toUpperCase(Locale.ROOT));
+            return new Out<>(view(d.id().toString()), null);
+        }, code -> new Out<PromotionView>(null, code)));
+    }
+
+    /**
+     * {@code pause} stops new discounts (those already reserved stay), {@code resume} starts them again, {@code end}
+     * closes the offer for good. Asking for the state it is already in changes nothing.
+     */
+    public PromotionView change(char[] token, String client, char[] adminToken, UUID id, String action) {
+        if (id == null || !Set.of("pause", "resume", "end").contains(action)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) -> {
+            var rows = jdbc.query("SELECT state FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
+            if (rows.isEmpty()) return new Out<PromotionView>(null, AdminException.Code.NOT_FOUND);
+            String state = rows.getFirst(), next = switch (action) { case "pause" -> "paused"; case "resume" -> "active"; default -> "ended"; };
+            if (state.equals(next)) return new Out<>(view(id.toString()), null);
+            if ("ended".equals(state)) return new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            Instant now = micros(session.serverTime());
+            jdbc.update("UPDATE promotion SET state=?,updated_at=? WHERE gate_hash=? AND id=?", next, sql(now), gate, id.toString());
+            audit(now, context, "PROMOTION_" + next.toUpperCase(Locale.ROOT), id, action.toUpperCase(Locale.ROOT));
+            return new Out<>(view(id.toString()), null);
+        }, code -> new Out<PromotionView>(null, code)));
+    }
+
+    // ---- Client ----
+
+    /** The offers this account may use on its next rides, largest first. */
+    public List<OfferView> offers(char[] token, String client) {
+        return got(sessions.withAuthenticatedSession(token, client, session -> {
+            Instant now = micros(session.serverTime());
+            String actor = session.accountId().toString();
+            List<OfferView> found = new ArrayList<>();
+            for (Candidate c : candidates(jdbc, gate, actor, now, false)) found.add(offer(c, actor));
+            found.sort((a, b) -> Integer.compare(b.maxDiscountXaf(), a.maxDiscountXaf()));
+            return new Got<>(List.copyOf(found), null);
+        }));
+    }
+
+    /**
+     * The client types a code. A code unknown, paused, ended, out of budget or already used up gets the same answer, and
+     * counts as a wrong code: after five in 24 hours the account must wait. The same code again changes nothing.
+     */
+    public ClaimView claim(char[] token, String client, String typed) {
+        String code = typed == null ? null : typed.trim().toUpperCase(Locale.ROOT);
+        if (code == null || !CODE.matcher(code).matches()) throw new PromotionException(PromotionException.Code.INVALID_REQUEST);
+        return got(sessions.withAuthenticatedSession(token, client, session -> {
+            Instant now = micros(session.serverTime());
+            String actor = session.accountId().toString();
+            Integer failures = jdbc.queryForObject("SELECT COUNT(*) FROM promotion_code_failure WHERE gate_hash=? AND account_id=? AND failed_at>?",
+                    Integer.class, gate, actor, sql(now.minus(CODE_WINDOW)));
+            if (failures != null && failures >= MAX_FAILED_CODES) return new Got<ClaimView>(null, PromotionException.Code.TOO_MANY_ATTEMPTS);
+            var ids = jdbc.query("SELECT id FROM promotion WHERE gate_hash=? AND kind='code' AND code=?", (rs, n) -> rs.getString(1), gate, code);
+            Candidate usable = ids.isEmpty() ? null : candidates(jdbc, gate, actor, now, true).stream()
+                    .filter(c -> c.id.equals(ids.getFirst())).findFirst().orElse(null);
+            if (usable == null) {
+                jdbc.update("INSERT INTO promotion_code_failure (gate_hash,account_id,failed_at) VALUES (?,?,?)", gate, actor, sql(now));
+                return new Got<ClaimView>(null, PromotionException.Code.CODE_NOT_RECOGNIZED);
+            }
+            int inserted = jdbc.update("INSERT IGNORE INTO promotion_claim (gate_hash,promotion_id,account_id,claimed_at) VALUES (?,?,?,?)",
+                    gate, usable.id, actor, sql(now));
+            return new Got<>(new ClaimView(offer(usable, actor), inserted == 1), null);
+        }));
+    }
+
+    // ---- Rides (called inside the ride's transaction) ----
+
+    /**
+     * Reserves the largest discount this client is entitled to on a ride of {@code priceXaf}, or returns null. The
+     * offer's row is locked, so two rides never spend the same budget; the client always pays at least
+     * {@link #MIN_TO_PAY_XAF}.
+     */
+    public static Applied reserveLocked(JdbcTemplate jdbc, String gate, String clientAccount, String rideId, long priceXaf, Instant now) {
+        if (priceXaf <= MIN_TO_PAY_XAF) return null;
+        Candidate best = null;
+        long bestDiscount = 0;
+        for (Candidate c : candidates(jdbc, gate, clientAccount, now, false)) {
+            long d = discount(c, priceXaf);
+            if (d > bestDiscount) { best = c; bestDiscount = d; }
+        }
+        if (best == null) return null;
+        // Under the lock, the offer is read again: another ride may have spent its budget meanwhile.
+        String id = best.id;
+        Candidate locked = jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> candidate(rs), gate, id).getFirst();
+        if (!usable(jdbc, gate, locked, clientAccount, now, false)) return null;
+        long discount = discount(locked, priceXaf);
+        if (discount <= 0) return null;
+        jdbc.update("INSERT INTO promotion_use (gate_hash,ride_id,promotion_id,account_id,discount_xaf,state,created_at,updated_at) VALUES (?,?,?,?,?,'reserved',?,?)",
+                gate, rideId, id, clientAccount, discount, sql(now), sql(now));
+        jdbc.update("UPDATE promotion SET spent_xaf=spent_xaf+? WHERE gate_hash=? AND id=?", discount, gate, id);
+        return new Applied(UUID.fromString(id), discount);
+    }
+
+    /** The ride is finished: its discount is spent for good. */
+    public static void usedLocked(JdbcTemplate jdbc, String gate, String rideId, Instant now) {
+        jdbc.update("UPDATE promotion_use SET state='used',updated_at=? WHERE gate_hash=? AND ride_id=? AND state='reserved'", sql(now), gate, rideId);
+    }
+
+    /** The ride ended otherwise: its discount goes back to the offer's budget. Safe to repeat. */
+    public static void releaseLocked(JdbcTemplate jdbc, String gate, String rideId, Instant now) {
+        var rows = jdbc.query("SELECT promotion_id,discount_xaf FROM promotion_use WHERE gate_hash=? AND ride_id=? AND state='reserved' FOR UPDATE",
+                (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2) }, gate, rideId);
+        if (rows.isEmpty()) return;
+        jdbc.query("SELECT id FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, rows.getFirst()[0]);
+        jdbc.update("UPDATE promotion_use SET state='released',updated_at=? WHERE gate_hash=? AND ride_id=?", sql(now), gate, rideId);
+        jdbc.update("UPDATE promotion SET spent_xaf=spent_xaf-? WHERE gate_hash=? AND id=?", rows.getFirst()[1], gate, rows.getFirst()[0]);
+    }
+
+    // ---- Rules ----
+
+    private record Candidate(String id, String kind, String label, String discountKind, int discountValue, int maxDiscountXaf,
+            int ridesPerClient, Integer maxUses, long budgetXaf, long spentXaf, Instant startsAt, Instant endsAt, String state) { }
+
+    private static Candidate candidate(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Candidate(rs.getString("id"), rs.getString("kind"), rs.getString("label"), rs.getString("discount_kind"),
+                rs.getInt("discount_value"), rs.getInt("max_discount_xaf"), rs.getInt("rides_per_client"), rs.getObject("max_uses", Integer.class),
+                rs.getLong("budget_xaf"), rs.getLong("spent_xaf"), instant(rs.getObject("starts_at", LocalDateTime.class)),
+                instant(rs.getObject("ends_at", LocalDateTime.class)), rs.getString("state"));
+    }
+
+    /** Active offers this account may use now; with {@code typing}, codes not yet claimed count too. */
+    private static List<Candidate> candidates(JdbcTemplate jdbc, String gate, String account, Instant now, boolean typing) {
+        return jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND state='active' AND starts_at<=? AND ends_at>? AND spent_xaf<budget_xaf "
+                + "ORDER BY created_at LIMIT 50", (rs, n) -> candidate(rs), gate, sql(now), sql(now))
+                .stream().filter(c -> usable(jdbc, gate, c, account, now, typing)).toList();
+    }
+
+    private static boolean usable(JdbcTemplate jdbc, String gate, Candidate c, String account, Instant now, boolean typing) {
+        if (!"active".equals(c.state) || now.isBefore(c.startsAt) || !now.isBefore(c.endsAt) || c.spentXaf >= c.budgetXaf) return false;
+        if (c.maxUses != null && uses(jdbc, gate, c.id, null) >= c.maxUses) return false;
+        if (uses(jdbc, gate, c.id, account) >= c.ridesPerClient) return false;
+        if ("code".equals(c.kind)) {
+            if (typing) return true;
+            Integer claimed = jdbc.queryForObject("SELECT COUNT(*) FROM promotion_claim WHERE gate_hash=? AND promotion_id=? AND account_id=?",
+                    Integer.class, gate, c.id, account);
+            return claimed != null && claimed > 0;
+        }
+        // First rides: only while the client has finished fewer rides than the offer covers.
+        return finished(jdbc, gate, account) < c.ridesPerClient;
+    }
+
+    private static int uses(JdbcTemplate jdbc, String gate, String promotion, String account) {
+        Integer n = account == null
+                ? jdbc.queryForObject("SELECT COUNT(*) FROM promotion_use WHERE gate_hash=? AND promotion_id=? AND state IN ('reserved','used')",
+                        Integer.class, gate, promotion)
+                : jdbc.queryForObject("SELECT COUNT(*) FROM promotion_use WHERE gate_hash=? AND promotion_id=? AND account_id=? AND state IN ('reserved','used')",
+                        Integer.class, gate, promotion, account);
+        return n == null ? 0 : n;
+    }
+
+    private static int finished(JdbcTemplate jdbc, String gate, String account) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND client_account_id=? AND state='finished'",
+                Integer.class, gate, account);
+        return n == null ? 0 : n;
+    }
+
+    /**
+     * The discount on a ride of {@code price}: a percentage rounded to the franc, half up (R14), within the ceiling per
+     * ride, the budget left and the minimum the client pays.
+     */
+    static long discount(Candidate c, long price) {
+        long raw = "percent".equals(c.discountKind) ? (price * c.discountValue + 50) / 100 : c.discountValue;
+        long d = Math.min(raw, c.maxDiscountXaf);
+        d = Math.min(d, price - MIN_TO_PAY_XAF);
+        d = Math.min(d, c.budgetXaf - c.spentXaf);
+        return Math.max(d, 0);
+    }
+
+    private OfferView offer(Candidate c, String account) {
+        int left = c.ridesPerClient - uses(jdbc, gate, c.id, account);
+        if ("first_rides".equals(c.kind)) left = Math.min(left, c.ridesPerClient - finished(jdbc, gate, account));
+        return new OfferView(UUID.fromString(c.id), c.kind, c.label, c.discountKind, c.discountValue, c.maxDiscountXaf, Math.max(left, 0), c.endsAt);
+    }
+
+    private static Draft valid(Draft d) {
+        if (d == null || d.id() == null || d.endsAt() == null || !KINDS.contains(d.kind()) || !DISCOUNTS.contains(d.discountKind())
+                || d.label() == null || !LABEL.matcher(d.label().strip()).matches()
+                || d.ridesPerClient() < 1 || d.ridesPerClient() > 10
+                || (d.maxUses() != null && (d.maxUses() < 1 || d.maxUses() > 1_000_000))
+                || d.budgetXaf() < 1000 || d.budgetXaf() > 100_000_000) {
+            throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        }
+        String code = d.code() == null ? null : d.code().trim().toUpperCase(Locale.ROOT);
+        if ("code".equals(d.kind()) ? code == null || !CODE.matcher(code).matches() : code != null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        boolean percent = "percent".equals(d.discountKind());
+        if (percent ? d.discountValue() < 1 || d.discountValue() > 100 : d.discountValue() < 50 || d.discountValue() > 50_000) {
+            throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        }
+        if (percent && (d.maxDiscountXaf() < 50 || d.maxDiscountXaf() > 50_000)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return new Draft(d.id(), d.kind(), code, d.label().strip(), d.discountKind(), d.discountValue(), d.maxDiscountXaf(), d.ridesPerClient(),
+                d.maxUses(), d.budgetXaf(), d.startsAt(), d.endsAt());
+    }
+
+    private PromotionView view(String id) {
+        return jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=?", (rs, n) -> new PromotionView(UUID.fromString(rs.getString("id")),
+                rs.getString("kind"), rs.getString("code"), rs.getString("label"), rs.getString("discount_kind"), rs.getInt("discount_value"),
+                rs.getInt("max_discount_xaf"), rs.getInt("rides_per_client"), rs.getObject("max_uses", Integer.class), rs.getLong("budget_xaf"),
+                rs.getLong("spent_xaf"), uses(jdbc, gate, id, null), instant(rs.getObject("starts_at", LocalDateTime.class)),
+                instant(rs.getObject("ends_at", LocalDateTime.class)), rs.getString("state"), instant(rs.getObject("created_at", LocalDateTime.class))),
+                gate, id).getFirst();
+    }
+
+    private void audit(Instant now, PersistentAdminService.AdminContext context, String event, UUID id, String outcome) {
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(now), event, context.accountId().toString(), "PROMOTIONS", "promotion", id.toString(), "LAUNCH_OFFER", outcome,
+                context.adminSessionId().toString());
+    }
+
+    private static Instant micros(Instant value) { return value.truncatedTo(ChronoUnit.MICROS); }
+    private static LocalDateTime sql(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC); }
+    private static Instant instant(LocalDateTime value) { return value.toInstant(ZoneOffset.UTC); }
+    private static <T> T unwrap(Out<T> out) {
+        if (out.refusal != null) throw new AdminException(out.refusal);
+        return out.value;
+    }
+    private static <T> T got(Got<T> out) {
+        if (out.refusal != null) throw new PromotionException(out.refusal);
+        return out.value;
+    }
+    @Override public String toString() { return "PromotionService[REDACTED]"; }
+}

@@ -322,7 +322,8 @@ public final class PaymentService {
     /** The price still to pay for a service of this payer, or null when it cannot be paid now. Locks the row. */
     private Long payable(String purpose, String target, String payer, Instant now) {
         return switch (purpose) {
-            case "ride" -> first(jdbc.query("SELECT price_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? "
+            // K43: the client pays the price less his launch offer; Ouimoon pays the rest when it is applied.
+            case "ride" -> first(jdbc.query("SELECT price_xaf-discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? "
                     + "AND state='awaiting_payment' AND hold_expires_at>? FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
             case "voyage" -> first(jdbc.query("SELECT total_xaf FROM voyage_reservation WHERE gate_hash=? AND id=? AND client_account_id=? "
                     + "AND state='awaiting_payment' AND hold_expires_at>? FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
@@ -335,7 +336,11 @@ public final class PaymentService {
     /** Moves money from the payer's pocket to the service and confirms it, with the row locked by {@link #payable}. */
     private void apply(String paymentId, String purpose, String target, String fromPocket, long amount, Instant now) {
         String to = "subscription".equals(purpose) ? Ledger.REVENUE : Ledger.hold(purpose, target);
-        Ledger.post(jdbc, gate, "apply:" + paymentId, now, List.of(new Ledger.Line(fromPocket, to, amount)));
+        // K43: a ride's launch offer completes the hold up to the full price, so the driver's share is unchanged.
+        long offer = "ride".equals(purpose) ? jdbc.queryForObject("SELECT discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=?",
+                Long.class, gate, target) : 0;
+        Ledger.post(jdbc, gate, "apply:" + paymentId, now, List.of(new Ledger.Line(fromPocket, to, amount),
+                new Ledger.Line(PromotionService.ACCOUNT, to, offer)));
         switch (purpose) {
             case "ride" -> jdbc.update("UPDATE ride_reservation SET state='confirmed' WHERE gate_hash=? AND id=? AND state='awaiting_payment'", gate, target);
             case "voyage" -> jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=? AND state='awaiting_payment'", gate, target);

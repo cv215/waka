@@ -106,7 +106,7 @@ public final class QuoteController {
     }
 
     /** Plain decimal numbers only: no exponent, no string, at most six decimals. */
-    private static GeoPoint point(JsonParser parser) {
+    static GeoPoint point(JsonParser parser) {
         Map<String, BigDecimal> values = new HashMap<>();
         while (parser.nextToken() != JsonToken.END_OBJECT) {
             String name = parser.getString();

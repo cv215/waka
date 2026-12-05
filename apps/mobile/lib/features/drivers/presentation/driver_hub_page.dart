@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 
 import '../../identity/application/login_flow.dart';
@@ -112,6 +113,8 @@ class _DriverHubPageState extends State<DriverHubPage> {
           if (_login.confirmedNow) FilledButton(onPressed: _load, child: const Text('Réessayer')),
         ],
         if (_login.noApplication && _login.pendingApplication == null) ...[
+          const OuimoonPhoto('chauffeur.webp', height: 190, alignment: Alignment(0, -0.2), caption: 'Conduis avec Ouimoon'),
+          const SizedBox(height: 16),
           Text('Choisis ton type de chauffeur. Un seul profil à la fois.', style: theme.textTheme.bodyLarge),
           const SizedBox(height: 16),
           _choice(Icons.local_taxi_outlined, 'Taxi', 'Sans abonnement', () => _start('taxi')),

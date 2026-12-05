@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
@@ -16,6 +18,9 @@ import '../../identity/data/voyage_models.dart';
 import '../../payments/presentation/wallet_page.dart';
 import '../../privacy/presentation/my_data_page.dart';
 import '../../referrals/presentation/referral_page.dart';
+import '../../notifications/data/phone_notifications.dart';
+import '../../notifications/presentation/notifications_page.dart';
+import '../../offers/presentation/offers_page.dart';
 import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
@@ -49,10 +54,18 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void initState() {
     super.initState();
     _readAccess();
+    // K45: once on this phone, a few seconds after the account opens (not on top of the opening animation).
+    if (const FirebasePhoneNotifications().available) {
+      _notificationsOffer = Timer(const Duration(seconds: 3), () {
+        if (mounted) offerPhoneNotifications(context, widget.login);
+      });
+    }
   }
+  Timer? _notificationsOffer;
 
   @override
   void dispose() {
+    _notificationsOffer?.cancel();
     _fade.dispose();
     super.dispose();
   }
@@ -399,10 +412,14 @@ class _AccountTabState extends State<AccountTab> {
               detail: _balance == null ? null : '$_balance F'),
         _row(Icons.directions_car_outlined, _driverLine == null ? 'Devenir chauffeur' : 'Mon profil chauffeur',
             () => _open(context, DriverHubPage(login: login))),
+        if (gateway is OfferGateway)
+          _row(Icons.local_offer_outlined, 'Offres et codes promo', () => _open(context, OffersPage(login: login))),
         if (gateway is ReferralGateway)
           _row(Icons.card_giftcard_outlined, 'Parrainage', () => _open(context, ReferralPage(login: login))),
         if (gateway is GoogleSignInGateway)
           _row(Icons.key_outlined, 'Moyens de connexion', () => _open(context, SignInMethodsPage(login: login))),
+        if (gateway is NotificationGateway)
+          _row(Icons.notifications_none_outlined, 'Notifications', () => _open(context, NotificationsPage(login: login))),
         _row(Icons.palette_outlined, 'Apparence', () => _appearance(context)),
         if (gateway is PrivacyGateway)
           _row(Icons.privacy_tip_outlined, 'Mes données', () => _open(context, MyDataPage(login: login))),
@@ -410,7 +427,10 @@ class _AccountTabState extends State<AccountTab> {
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.logout, color: theme.colorScheme.error),
           title: Text('Se déconnecter', style: TextStyle(color: theme.colorScheme.error)),
-          onTap: login.busy ? null : login.revoke,
+          onTap: login.busy ? null : () async {
+            await forgetThisPhone(login);
+            await login.revoke();
+          },
         ),
       ]),
     );

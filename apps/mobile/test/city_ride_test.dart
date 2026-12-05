@@ -35,7 +35,7 @@ class RideFixture extends PayFixture implements RideGateway {
     'driverPositionAt': rideState == 'confirmed' ? iso(departure) : null, 'route': _shape,
     'driver': {'confirmed', 'driver_arrived', 'boarded'}.contains(rideState)
         ? {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB'} : null,
-    'clientFirstName': null,
+    'clientFirstName': null, 'discountXaf': 0,
   };
 
   @override
@@ -275,6 +275,38 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('Commander · 370 F'), findsOneWidget, reason: 'one touch on a recent place gives the prices');
+  });
+
+  testWidgets('Maison : son adresse se choisit une fois, un toucher donne ensuite les prix, elle se retire', (tester) async {
+    await _open(tester);
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
+    expect(find.text('Ajouter l’adresse'), findsNWidgets(2), reason: 'Maison and Travail, nothing saved yet');
+    await tester.tap(find.widgetWithText(ListTile, 'Maison'));
+    await settle(tester);
+    expect(find.text('Adresse de ta maison'), findsOneWidget);
+    await _type(tester, 'Chercher un lieu', 'Bast');
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    expect(find.widgetWithText(ListTile, 'Bastos'), findsWidgets, reason: 'the Maison row shows its address');
+    expect(find.text('Où vas-tu ?'), findsWidgets, reason: 'back to the search; choosing Maison asked no price');
+    expect(find.textContaining('Commander'), findsNothing);
+    expect(find.text('Ajouter l’adresse'), findsOneWidget, reason: 'only Travail is still to add');
+    await tester.tap(find.widgetWithText(ListTile, 'Maison'));
+    await settle(tester);
+    expect(find.textContaining('Commander'), findsOneWidget, reason: 'one touch on Maison gives the prices');
+    await tester.tap(find.byTooltip('Retour'));
+    await settle(tester);
+    expect(find.text('Maison'), findsOneWidget, reason: 'Maison is a shortcut over the map');
+    expect(find.bySemanticsLabel(RegExp('^Maison : Bastos')), findsOneWidget, reason: 'read aloud with its address');
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Modifier Maison'));
+    await settle(tester);
+    await tester.tap(find.text('Retirer Maison'));
+    await settle(tester);
+    expect(find.text('Ajouter l’adresse'), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sans GPS, le départ est demandé après la destination ; hors zone, le message du serveur est expliqué', (tester) async {

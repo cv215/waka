@@ -13,7 +13,7 @@ const postDetails = {
   'SERVICE_CLIENT': 'Traite les signalements et les litiges des courses et des voyages.',
   'FINANCES': 'Suit les paiements, les remboursements et les versements aux chauffeurs.',
   'RH': 'Invite les personnes et gère les postes de l’équipe.',
-  'MARKETING': 'Consulte les statistiques globales, sans donnée personnelle.',
+  'MARKETING': 'Consulte les statistiques globales, sans donnée personnelle, et gère les offres de lancement.',
   'PUBLICITAIRE': 'Consulte les statistiques globales et gère les visuels.',
   'DESIGNER': 'Gère les images et les visuels de Ouimoon.',
   'GRAPHISTE': 'Gère les images et les visuels de Ouimoon.',

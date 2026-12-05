@@ -22,8 +22,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * never settles their own money. No identity or phone number is shown.
  */
 public final class FinanceAdminService {
+    /** K43: {@code promotionsXaf} is the balance of the launch offers' account, minus what Ouimoon paid for them (≤ 0). */
     public record Overview(long creditXaf, long earningsXaf, long heldXaf, long payoutsInFlightXaf, long revenueXaf,
-            long expectedAtProviderXaf, int openCases, Instant at) { }
+            long promotionsXaf, long expectedAtProviderXaf, int openCases, Instant at) { }
     public record Case(String kind, UUID id, String state, String method, long amountXaf, Instant createdAt) { }
     /**
      * The gauge of WAKA's balance at the provider (founder, 3 December 2026). {@code supported} is false when the provider
@@ -66,7 +67,7 @@ public final class FinanceAdminService {
     public Overview overview(char[] token, String client, char[] adminToken) {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) -> new Out<>(new Overview(
                 total("acct:%"), total("earn:%"), total("hold:%"), total("payout:%"), Ledger.balance(jdbc, gate, Ledger.REVENUE),
-                -total("provider:%"), cases(session.serverTime()).size(), session.serverTime()), null),
+                Ledger.balance(jdbc, gate, PromotionService.ACCOUNT), -total("provider:%"), cases(session.serverTime()).size(), session.serverTime()), null),
                 code -> new Out<Overview>(null, code)));
     }
 

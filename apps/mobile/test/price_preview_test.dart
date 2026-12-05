@@ -1,0 +1,107 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/features/identity/data/login_client.dart';
+import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/rides/presentation/price_preview_page.dart';
+
+/// K44: what the server answers without an account. Prices depend on the number of seats, like the real grid.
+class PreviewFixture implements PreviewGateway {
+  final asked = <int>[];
+  final sessions = <String>{};
+  bool limited = false;
+
+  @override
+  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken) async {
+    sessions.add(sessionToken);
+    if (limited) throw const PhotoProblem(PhotoFailure.tooManyAttempts);
+    return PlaceSuggestion.parseList([
+      {'placeId': 'ChIJbastos0001', 'mainText': 'Bastos', 'secondaryText': 'Yaoundé'},
+    ]);
+  }
+
+  @override
+  Future<RidePoint> previewLocation(String placeId, String sessionToken) async =>
+      parsePlaceLocation({'placeId': placeId, 'latitude': 3.89, 'longitude': 11.51}, placeId);
+
+  @override
+  Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination) async {
+    asked.add(passengerCount);
+    return PricePreview.parse({'distanceMetres': 3120, 'passengerCount': passengerCount, 'sharedXaf': 650 * passengerCount,
+      'vipXaf': 8125, 'currency': 'XAF', 'fareVersion': 'launch-v1'}, passengerCount);
+  }
+}
+
+Future<void> settle(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('lecture stricte : un prix qui ne correspond pas à la demande est refusé', () {
+    Map<String, Object?> body({int count = 1, int shared = 650, int vip = 8125, String currency = 'XAF'}) => {
+      'distanceMetres': 3120, 'passengerCount': count, 'sharedXaf': shared, 'vipXaf': vip, 'currency': currency, 'fareVersion': 'v1'};
+    expect(PricePreview.parse(body(), 1).vipXaf, 8125);
+    expect(() => PricePreview.parse(body(count: 2), 1), throwsA(isA<PhotoProblem>()), reason: 'another number of people');
+    expect(() => PricePreview.parse(body(vip: 600), 1), throwsA(isA<PhotoProblem>()), reason: 'VIP never cheaper');
+    expect(() => PricePreview.parse(body(currency: 'EUR'), 1), throwsA(isA<PhotoProblem>()));
+    expect(() => PricePreview.parse({...body(), 'quoteId': 'x'}, 1), throwsA(isA<PhotoProblem>()), reason: 'nothing to order with');
+  });
+
+  testWidgets('sans compte : position, destination, les deux prix ; commander ouvre la création du compte', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final gateway = PreviewFixture();
+    bool? chosen;
+    await tester.pumpWidget(MaterialApp(home: PricePreviewPage(
+      gateway: gateway,
+      readPosition: () async => const RidePoint(3.8667, 11.5167),
+      typingDelay: Duration.zero,
+      onAccount: ({required bool signUp}) => chosen = signUp,
+    )));
+    await settle(tester);
+    expect(find.text('Créer mon compte'), findsOneWidget, reason: 'an account is possible at any time');
+
+    await tester.tap(find.byTooltip('Utiliser ma position'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'Ma position'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Destination'), 'Bast');
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    expect(find.text('650 F'), findsOneWidget);
+    expect(find.text('8 125 F'), findsOneWidget);
+    expect(find.text('3,1 km de route'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Une personne de plus'));
+    await settle(tester);
+    expect(gateway.asked, [1, 2]);
+    expect(find.text('1 300 F'), findsOneWidget);
+    expect(find.text('Partagé · 2 places'), findsOneWidget);
+
+    await tester.tap(find.text('Commander : créer mon compte'));
+    await settle(tester);
+    expect(chosen, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('trop de recherches sans compte : on invite à créer un compte', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final gateway = PreviewFixture()..limited = true;
+    bool? chosen;
+    await tester.pumpWidget(MaterialApp(home: PricePreviewPage(gateway: gateway, readPosition: () async => null,
+        typingDelay: Duration.zero, onAccount: ({required bool signUp}) => chosen = signUp)));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Destination'), 'Bast');
+    await settle(tester);
+    expect(find.textContaining('Crée ton compte pour continuer'), findsOneWidget);
+    await tester.tap(find.byTooltip('Utiliser ma position'));
+    await settle(tester);
+    expect(find.textContaining('Ta position n’est pas disponible'), findsOneWidget);
+    await tester.tap(find.text('J’ai déjà un compte'));
+    expect(chosen, isFalse);
+  });
+}

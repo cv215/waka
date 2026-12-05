@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -110,6 +111,8 @@ class _ReferralPageState extends State<ReferralPage> {
         busy: _busy,
       title: 'Parrainage',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const OuimoonPhoto('amies-parrainage.webp', height: 150, alignment: Alignment(0, -0.4), caption: 'Fais découvrir Ouimoon à tes proches'),
+        const SizedBox(height: 16),
         if (view == null && _busy) const WakaLoading(),
         if (view == null && !_busy) ...[
           const Text('Ton code n’a pas pu être chargé. Vérifie ta connexion puis réessaie.'),

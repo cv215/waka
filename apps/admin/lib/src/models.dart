@@ -78,8 +78,10 @@ class Enrollment {
 }
 
 /// Every function the server can put in a session. K42 (4 December 2026) adds TEAM, STATISTICS and MEDIA: the
-/// founder holds them all, so a session listing one this page does not know would be refused at sign-in.
-const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA'};
+/// founder holds them all, so a session listing one this page does not know would be refused at sign-in. K43 adds
+/// PROMOTIONS (launch offers).
+const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
+    'PROMOTIONS'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -527,17 +529,20 @@ class AdminIncident {
 /// FINANCE (K34): ledger totals and the money WAKA should find at the provider. No identity is shown.
 class FinanceOverview {
   const FinanceOverview(this.creditXaf, this.earningsXaf, this.heldXaf, this.payoutsInFlightXaf, this.revenueXaf,
-      this.expectedAtProviderXaf, this.openCases);
+      this.expectedAtProviderXaf, this.openCases, {this.promotionsXaf = 0});
   final int creditXaf, earningsXaf, heldXaf, payoutsInFlightXaf, revenueXaf, expectedAtProviderXaf, openCases;
+  /// K43: what the launch offers' account holds, minus what Ouimoon paid for discounts (never positive).
+  final int promotionsXaf;
   factory FinanceOverview.parse(Object? value) {
-    final m = exact(value, {'creditXaf', 'earningsXaf', 'heldXaf', 'payoutsInFlightXaf', 'revenueXaf', 'expectedAtProviderXaf',
-      'openCases', 'at'});
+    final m = exact(value, {'creditXaf', 'earningsXaf', 'heldXaf', 'payoutsInFlightXaf', 'revenueXaf', 'promotionsXaf',
+      'expectedAtProviderXaf', 'openCases', 'at'});
     instant(m['at']);
     int n(String k) => m[k] is int ? m[k] as int : throw const ResponseShapeError();
     final o = FinanceOverview(n('creditXaf'), n('earningsXaf'), n('heldXaf'), n('payoutsInFlightXaf'), n('revenueXaf'),
-        n('expectedAtProviderXaf'), n('openCases'));
+        n('expectedAtProviderXaf'), n('openCases'), promotionsXaf: n('promotionsXaf'));
     // Every franc at the provider belongs to someone: a mismatch means the answer cannot be trusted.
-    if (o.expectedAtProviderXaf != o.creditXaf + o.earningsXaf + o.heldXaf + o.payoutsInFlightXaf + o.revenueXaf || o.openCases < 0) {
+    if (o.expectedAtProviderXaf != o.creditXaf + o.earningsXaf + o.heldXaf + o.payoutsInFlightXaf + o.revenueXaf + o.promotionsXaf ||
+        o.openCases < 0 || o.promotionsXaf > 0) {
       throw const ResponseShapeError();
     }
     return o;
@@ -621,5 +626,41 @@ class FounderNotes {
     final updatedAt = optionalInstant(m['updatedAt']);
     if (present != (updatedAt != null)) throw const ResponseShapeError();
     return FounderNotes(present, text, updatedAt);
+  }
+}
+
+/// K43: a launch offer as PROMOTIONS sees it. Ouimoon pays the discounts from [budgetXaf]; [spentXaf] counts those
+/// reserved or used. Every number is checked against the others.
+class PromotionView {
+  const PromotionView(this.id, this.kind, this.code, this.label, this.discountKind, this.discountValue, this.maxDiscountXaf,
+      this.ridesPerClient, this.maxUses, this.budgetXaf, this.spentXaf, this.uses, this.startsAt, this.endsAt, this.state,
+      this.createdAt);
+  final String id, kind, label, discountKind, state;
+  final String? code;
+  final int discountValue, maxDiscountXaf, ridesPerClient, budgetXaf, spentXaf, uses;
+  final int? maxUses;
+  final DateTime startsAt, endsAt, createdAt;
+
+  static List<PromotionView> parseList(Object? value) {
+    if (value is! List || value.length > 100) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(PromotionView.parse));
+  }
+
+  factory PromotionView.parse(Object? value) {
+    final m = exact(value, {'id', 'kind', 'code', 'label', 'discountKind', 'discountValue', 'maxDiscountXaf', 'ridesPerClient',
+      'maxUses', 'budgetXaf', 'spentXaf', 'uses', 'startsAt', 'endsAt', 'state', 'createdAt'});
+    int n(String k) => m[k] is int ? m[k] as int : throw const ResponseShapeError();
+    final kind = m['kind'], code = m['code'], label = m['label'], discountKind = m['discountKind'], state = m['state'], maxUses = m['maxUses'];
+    final p = PromotionView(uuid(m['id']), kind is String ? kind : '', code is String ? code : null, label is String ? label : '',
+        discountKind is String ? discountKind : '', n('discountValue'), n('maxDiscountXaf'), n('ridesPerClient'),
+        maxUses == null ? null : maxUses is int ? maxUses : throw const ResponseShapeError(), n('budgetXaf'), n('spentXaf'), n('uses'),
+        instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']));
+    if (!{'code', 'first_rides'}.contains(p.kind) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
+        (p.kind != 'code' && code != null) || p.label.isEmpty || p.label.length > 80 || !{'percent', 'amount'}.contains(p.discountKind) ||
+        !{'active', 'paused', 'ended'}.contains(p.state) || p.ridesPerClient < 1 || p.ridesPerClient > 10 || p.spentXaf < 0 ||
+        p.spentXaf > p.budgetXaf || p.uses < 0 || !p.endsAt.isAfter(p.startsAt)) {
+      throw const ResponseShapeError();
+    }
+    return p;
   }
 }

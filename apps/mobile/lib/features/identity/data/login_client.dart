@@ -6,6 +6,8 @@ import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
 import 'login_models.dart';
+import 'offer_models.dart';
+import '../../notifications/data/notification_models.dart';
 import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
@@ -167,6 +169,29 @@ abstract interface class ReferralGateway {
   void dispose();
 }
 
+/// Launch offers (K43): those this account may use, and a code to type.
+abstract interface class OfferGateway {
+  Future<List<OfferView>> offers(LoginSession session, String client);
+  Future<OfferView> claimOfferCode(LoginSession session, String client, String code);
+}
+
+/// K45: the account's reminder switches, and the phones that accepted notifications.
+abstract interface class NotificationGateway {
+  Future<NotificationPreferences> notificationPreferences(LoginSession session, String client);
+  /// null leaves a switch as it is.
+  Future<NotificationPreferences> changeNotifications(LoginSession session, String client, {bool? push, bool? email});
+  Future<void> registerPushDevice(LoginSession session, String client, String token);
+  Future<void> forgetPushDevice(LoginSession session, String client, String token);
+}
+
+/// K44: an address and the two prices of a trip without an account. Limited per address and for the whole service by
+/// the server (429 then: the person is invited to create an account).
+abstract interface class PreviewGateway {
+  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken);
+  Future<RidePoint> previewLocation(String placeId, String sessionToken);
+  Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination);
+}
+
 /// Requests about one's own data and the account's own activity (K21).
 abstract interface class PrivacyGateway {
   Future<PrivacyRequestView> requestPrivacy(LoginSession session, String client, String key, String kind, String? details);
@@ -185,8 +210,35 @@ abstract interface class DriverDocumentGateway {
 
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
-        PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway {
+        PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
+        PreviewGateway, NotificationGateway {
   LoginClient(this.configuration);
+
+  @override
+  Future<NotificationPreferences> notificationPreferences(LoginSession session, String client) async =>
+      NotificationPreferences.parse(await _photoSend(session, client, 'GET', '/api/v1/me/notification-preferences', 200));
+
+  @override
+  Future<NotificationPreferences> changeNotifications(LoginSession session, String client, {bool? push, bool? email}) async {
+    if (push == null && email == null) throw const PhotoProblem(PhotoFailure.invalid);
+    return NotificationPreferences.parse(await _photoSend(session, client, 'POST', '/api/v1/me/notification-preferences', 200,
+        contentType: 'application/json', bytes: _json({'pushReminders': push?.toString() ?? '', 'emailReminders': email?.toString() ?? ''})));
+  }
+
+  /// Android only for now: the web receives e-mail reminders.
+  @override
+  Future<void> registerPushDevice(LoginSession session, String client, String token) async {
+    if (!pushTokenPattern.hasMatch(token)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/me/push-devices', 204, contentType: 'application/json',
+        bytes: _json({'token': token, 'platform': 'android'}));
+  }
+
+  @override
+  Future<void> forgetPushDevice(LoginSession session, String client, String token) async {
+    if (!pushTokenPattern.hasMatch(token)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/me/push-devices/forget', 204, contentType: 'application/json',
+        bytes: _json({'token': token}));
+  }
 
   @override
   Future<DriverPresenceView> setPresence(LoginSession session, String client, bool online, RidePoint? position,
@@ -253,6 +305,37 @@ class LoginClient
   Future<RidePoint> placeLocation(LoginSession session, String client, String placeId, String sessionToken) async =>
       parsePlaceLocation(await _photoSend(session, client, 'POST', '/api/v1/places/locations', 200,
           contentType: 'application/json', bytes: _json({'placeId': placeId, 'sessionToken': sessionToken})), placeId);
+
+  /// Same calls without a session; a refusal is told with the same words as for a signed-in ride.
+  Future<Object?> _preview(String path, Map<String, Object> body) async {
+    try {
+      return await _send(path, null, 200, body);
+    } on LoginProblem catch (problem) {
+      throw PhotoProblem(switch (problem.failure) {
+        LoginFailure.invalid => PhotoFailure.invalid,
+        LoginFailure.alreadyLinked => PhotoFailure.outsideServiceArea, // 422: outside Yaoundé, or no road
+        LoginFailure.limited => PhotoFailure.tooManyAttempts,
+        LoginFailure.uncertain => PhotoFailure.uncertain,
+        LoginFailure.invalidResponse => PhotoFailure.invalidResponse,
+        _ => PhotoFailure.unavailable,
+      });
+    }
+  }
+
+  @override
+  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken) async =>
+      PlaceSuggestion.parseList(await _preview('/api/v1/public/places/suggestions', {'query': query, 'sessionToken': sessionToken}));
+
+  @override
+  Future<RidePoint> previewLocation(String placeId, String sessionToken) async =>
+      parsePlaceLocation(await _preview('/api/v1/public/places/locations', {'placeId': placeId, 'sessionToken': sessionToken}), placeId);
+
+  @override
+  Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination) async {
+    if (passengerCount < 1 || passengerCount > 5 || origin == destination) throw const PhotoProblem(PhotoFailure.invalid);
+    return PricePreview.parse(await _preview('/api/v1/public/quote-previews', {'passengerCount': passengerCount,
+      'origin': Map<String, Object>.from(origin.toJson()), 'destination': Map<String, Object>.from(destination.toJson())}), passengerCount);
+  }
 
   @override
   Future<RideQuoteView> quoteRide(LoginSession session, String client, String key, String mode, int passengerCount,
@@ -382,6 +465,18 @@ class LoginClient
     if (!referralCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
     return LinkageView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/referral-linkages', 201,
         alsoExpected: 200, contentType: 'application/json', bytes: utf8.encode(jsonEncode({'referralCode': code}))));
+  }
+
+  @override
+  Future<List<OfferView>> offers(LoginSession session, String client) async =>
+      OfferView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/offers', 200, maxBytes: 32768));
+
+  /// The same code again changes nothing on the server (200 instead of 201).
+  @override
+  Future<OfferView> claimOfferCode(LoginSession session, String client, String code) async {
+    if (!offerCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
+    return OfferView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/offer-codes', 201,
+        alsoExpected: 200, contentType: 'application/json', bytes: utf8.encode(jsonEncode({'code': code}))));
   }
 
   @override

@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import '../../../core/presentation/preference_store.dart';
 import '../../identity/data/ride_models.dart';
 
-/// A destination chosen before, kept on this device only (three at most) to choose it again in one touch and to name
+/// A destination chosen before, kept on this device only (five at most) to choose it again in one touch and to name
 /// past rides in the history.
 class RecentPlace {
   const RecentPlace(this.label, this.point);
@@ -19,7 +19,7 @@ Future<List<RecentPlace>> loadRecentPlaces() async {
   try {
     final list = jsonDecode(await readPreference(_key) ?? '[]') as List;
     return [
-      for (final e in list.take(3))
+      for (final e in list.take(5))
         RecentPlace((e as Map)['label'] as String, RidePoint((e['lat'] as num).toDouble(), (e['lon'] as num).toDouble())),
     ];
   } catch (_) {
@@ -27,9 +27,9 @@ Future<List<RecentPlace>> loadRecentPlaces() async {
   }
 }
 
-/// [place] first, the others after it, three at most; returns what is kept.
+/// [place] first, the others after it, five at most; returns what is kept.
 Future<List<RecentPlace>> rememberPlace(List<RecentPlace> current, RecentPlace place) async {
-  final kept = [place, ...current.where((r) => r.label != place.label)].take(3).toList();
+  final kept = [place, ...current.where((r) => r.label != place.label)].take(5).toList();
   await writePreference(_key, jsonEncode([for (final r in kept) r.toJson()]));
   return kept;
 }
@@ -43,4 +43,52 @@ String? nameNear(List<RecentPlace> places, RidePoint? point) {
     if (dLat * dLat + dLon * dLon < 150 * 150) return p.label;
   }
   return null;
+}
+
+/// K44: « Maison » and « Travail », kept on this device only, one touch away on the map for everyday trips (founder,
+/// 4 December 2026). Never sent to the server: a price is still asked with the point, like any other place.
+class SavedPlaces {
+  const SavedPlaces([this.home, this.work]);
+  final RecentPlace? home, work;
+  RecentPlace? of(String slot) => slot == 'home' ? home : work;
+  bool get isEmpty => home == null && work == null;
+}
+
+const savedSlots = ['home', 'work'];
+const _savedKey = 'waka_saved_places';
+
+RecentPlace? _place(Object? value) {
+  if (value is! Map) return null;
+  final label = value['label'], lat = value['lat'], lon = value['lon'];
+  if (label is! String || label.isEmpty || label.length > 120 || lat is! num || lon is! num || lat.abs() > 90 || lon.abs() > 180) {
+    return null;
+  }
+  return RecentPlace(label, RidePoint(lat.toDouble(), lon.toDouble()));
+}
+
+Future<SavedPlaces> loadSavedPlaces() async {
+  try {
+    final map = jsonDecode(await readPreference(_savedKey) ?? '{}');
+    if (map is! Map) return const SavedPlaces();
+    return SavedPlaces(_place(map['home']), _place(map['work']));
+  } catch (_) {
+    return const SavedPlaces();
+  }
+}
+
+/// [place] for [slot] ('home' or 'work'); null removes it. Returns what is kept.
+Future<SavedPlaces> savePlace(SavedPlaces current, String slot, RecentPlace? place) async {
+  if (!savedSlots.contains(slot)) throw ArgumentError.value(slot, 'slot');
+  final kept = slot == 'home' ? SavedPlaces(place, current.work) : SavedPlaces(current.home, place);
+  await writePreference(_savedKey, jsonEncode({
+    if (kept.home != null) 'home': kept.home!.toJson(),
+    if (kept.work != null) 'work': kept.work!.toJson(),
+  }));
+  return kept;
+}
+
+/// On sign-out the next person on this phone sees neither the home, the work nor the recent places.
+Future<void> forgetPlaces() async {
+  await writePreference(_savedKey, '{}');
+  await writePreference(_key, '[]');
 }

@@ -14,6 +14,7 @@ const functionLabels = {
   'TEAM': 'Équipe',
   'STATISTICS': 'Statistiques',
   'MEDIA': 'Médiathèque',
+  'PROMOTIONS': 'Offres et codes promo',
 };
 
 /// What each access opens, in the words shown when choosing it.
@@ -27,6 +28,7 @@ const functionDetails = {
   'TEAM': 'Inviter des personnes et gérer les postes de l’équipe, dans les limites de son propre poste.',
   'STATISTICS': 'Consulter les statistiques globales, sans aucune donnée personnelle.',
   'MEDIA': 'Gérer les images et les visuels de Ouimoon.',
+  'PROMOTIONS': 'Créer, suspendre et arrêter les offres de lancement, payées par Ouimoon dans leur budget.',
 };
 
 /// The accesses a super administrator can give: every one except his own.

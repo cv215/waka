@@ -14,7 +14,7 @@ public enum StaffPost {
     SERVICE_CLIENT("Service client", EnumSet.of(AdminFunction.ASSISTANCE)),
     FINANCES("Finances", EnumSet.of(AdminFunction.FINANCE)),
     RH("Ressources humaines", EnumSet.of(AdminFunction.TEAM)),
-    MARKETING("Marketing", EnumSet.of(AdminFunction.STATISTICS)),
+    MARKETING("Marketing", EnumSet.of(AdminFunction.STATISTICS, AdminFunction.PROMOTIONS)),
     PUBLICITAIRE("Publicité", EnumSet.of(AdminFunction.STATISTICS, AdminFunction.MEDIA)),
     DESIGNER("Design", EnumSet.of(AdminFunction.MEDIA)),
     GRAPHISTE("Graphisme", EnumSet.of(AdminFunction.MEDIA)),

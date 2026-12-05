@@ -76,6 +76,27 @@ public final class EmailAccounts {
 
     public boolean sending() { return sender != null; }
 
+    /**
+     * K45: a reminder to the account's address, only when that address is verified (an unverified address may belong
+     * to someone else) and the account is active. False when nothing left: no service, no verified address, or the
+     * service refused. Nothing about the address reaches a log or an exception.
+     */
+    public boolean sendReminder(UUID accountId, String subject, String text, java.util.Map<String, String> headers) {
+        if (sender == null || accountId == null) return false;
+        var rows = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' AND email_verified_at IS NOT NULL",
+                (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, accountId.toString());
+        if (rows.isEmpty() || rows.getFirst()[1] == null) return false;
+        String address;
+        try { address = decrypt((byte[]) rows.getFirst()[1], (String) rows.getFirst()[0]); }
+        catch (RuntimeException unreadable) { return false; }
+        try {
+            sender.send(new EmailSender.Message(address, subject, text, headers));
+            return true;
+        } catch (Exception notSent) {
+            return false;
+        }
+    }
+
     // ---- Sign-up ----
 
     /**
