@@ -31,6 +31,7 @@ String messageFor(Object error) {
     'CONFLICT_OF_INTEREST' => 'Tu ne peux pas examiner ton propre dossier.',
     'APPROVAL_NOT_AVAILABLE' => 'Approbation impossible : une exigence du dossier est encore à confirmer par Ouimoon.',
     'INCOMPLETE' => 'Approbation impossible : toutes les photos et pièces doivent être jugées acceptables et valides.',
+    'IDENTITY_VIDEO_REQUIRED' => 'Approbation impossible : la vidéo d’identité du candidat doit d’abord être acceptée.',
     'VERSION_CONFLICT' => 'Le dossier a changé depuis ta lecture. Relis-le avant de décider.',
     'IDEMPOTENCY_KEY_REUSED' => 'Cette décision ne correspond plus à la précédente tentative. Relis le dossier.',
     'RESOURCE_NOT_FOUND' => 'Élément introuvable dans ton périmètre (dossier, fichier, compte actif ou habilitation).',

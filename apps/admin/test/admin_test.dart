@@ -383,6 +383,8 @@ void main() {
       requirements.add({'code': 'PUBLIC_TRANSPORT_CARD', 'document': 'Carte bleue du taxi', 'explanation': 'Une phrase.',
         'status': 'established', 'requiredForSubmission': false, 'documentId': null, 'reviewState': null,
         'validUntil': null, 'expired': false, 'satisfied': false});
+      // Founder, 6 December 2026: the approval waits for an accepted identity video.
+      detail['identityVideo'] = {'videoId': id(), 'state': 'accepted', 'reasonCode': null, 'contentAvailable': true};
       final (server, _) = await ready(tester, detail, app);
       server.on('POST /api/v1/admin/driver-applications/$app/decisions', (_) => json(201, {'applicationId': app}));
       await tester.tap(find.text('Approuver'));

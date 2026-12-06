@@ -141,7 +141,7 @@ Les agents suivants sont nommés depuis l'administration (onglet **Habilitations
 
 ## 6. Donner l'application aux testeurs
 
-- **Android** : envoie `Ouimoon.apk` (dans `%USERPROFILE%\WAKA-local\livraisons\<date>\`) par WhatsApp ou par e-mail. Sur le téléphone : ouvrir le fichier, puis autoriser « installer des applications inconnues » pour WhatsApp ou le navigateur.
+- **Android** : envoie `Ouimoon.apk` aux clients et `Ouimoon-Chauffeur.apk` aux chauffeurs (dans `%USERPROFILE%\WAKA-local\livraisons\<date>\`) par WhatsApp ou par e-mail ; les deux s'installent côte à côte et s'ouvrent avec le même compte (K52). Sur le téléphone : ouvrir le fichier, puis autoriser « installer des applications inconnues » pour WhatsApp ou le navigateur.
 - **iPhone** : ouvrir `https://<domaine>` dans Safari, puis Partager, puis « Sur l'écran d'accueil ».
 - Les testeurs utilisent leur **vrai numéro** et leur **vrai Mobile Money**.
 

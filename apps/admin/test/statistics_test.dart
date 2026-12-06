@@ -83,7 +83,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
 
-    expect(server.requests.last.url.queryParameters, {'days': '30'}, reason: '30 jours au départ');
+    expect(server.requests.lastWhere((r) => r.url.path == '/api/v1/admin/statistics').url.queryParameters, {'days': '30'}, reason: '30 jours au départ');
     expect(find.text('Du 6 novembre au 5 décembre 2026'), findsOneWidget);
     expect(find.text('Clients actifs'), findsOneWidget);
     expect(find.text('1${nb}250'), findsOneWidget, reason: 'les milliers séparés comme en français');
@@ -106,7 +106,7 @@ void main() {
     await tester.tap(find.text('7 jours'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
-    expect(server.requests.last.url.queryParameters, {'days': '7'});
+    expect(server.requests.lastWhere((r) => r.url.path == '/api/v1/admin/statistics').url.queryParameters, {'days': '7'});
     expect(find.text('Du 29 novembre au 5 décembre 2026'), findsOneWidget);
     expect(find.text('6 nov.'), findsNothing, reason: 'tout ce qui est en dessous suit la période choisie');
     expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');

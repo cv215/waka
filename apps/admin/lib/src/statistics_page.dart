@@ -62,13 +62,30 @@ class _StatisticsPageState extends State<StatisticsPage> {
   String? _message;
   bool _loading = false, _table = false;
   int _generation = 0;
+  ActiveByCity? _cities;
+  String? _citiesMessage;
   AgentSession get s => widget.session;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadCities();
   }
+
+  /// Founder, 6 December 2026: active clients by city, with the people connected and their share of drivers and clients.
+  Future<void> _loadCities() async {
+    setState(() => _citiesMessage = null);
+    try {
+      final cities = await s.api.activeByCity(s.client!, s.clientRef, s.admin!);
+      if (mounted) setState(() => _cities = cities);
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _citiesMessage = messageFor(problem));
+    }
+  }
+
+  Future<void> _refresh() => Future.wait([_load(), _loadCities()]);
 
   /// Only the last period asked is shown, whatever order the answers come back in.
   Future<void> _load() async {
@@ -97,12 +114,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final side = narrow ? 16.0 : 24.0;
     final view = _view;
-    return RefreshIndicator(onRefresh: _load, color: AdminColors.ink, child: ListView(
+    return RefreshIndicator(onRefresh: _refresh, color: AdminColors.ink, child: ListView(
       padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 32),
       children: [
         Row(children: [
           Expanded(child: Text('Statistiques', style: text.headlineSmall)),
-          IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _refresh, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
         Text('Les chiffres de tout Ouimoon, sans aucune donnée personnelle. Jours à l’heure de Douala, aujourd’hui compris.',
@@ -147,8 +164,53 @@ class _StatisticsPageState extends State<StatisticsPage> {
             ],
           ]),
         ),
+        const SizedBox(height: 28),
+        CitiesSection(view: _cities, message: _citiesMessage, retry: _loadCities),
       ],
     ));
+  }
+}
+
+/// « Par ville »: how it is counted is written above the figures, so nobody reads them differently.
+class CitiesSection extends StatelessWidget {
+  const CitiesSection({super.key, required this.view, this.message, this.retry});
+  final ActiveByCity? view;
+  final String? message;
+  final VoidCallback? retry;
+
+  static const _columns = ['Ville', 'Actifs 7 j', 'Actifs 30 j', 'Actifs 90 j', 'Connectés', 'dont chauffeurs', 'dont clients'];
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final view = this.view;
+    List<String> cells(CityActivity c) => [c.label, grouped(c.active7), grouped(c.active30), grouped(c.active90),
+      grouped(c.connected), grouped(c.connectedDrivers), grouped(c.connectedClients)];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(header: true, child: Text('Par ville', style: text.titleLarge)),
+      const SizedBox(height: 6),
+      Text('Client actif : au moins un trajet (course en ville terminée ou place de voyage embarquée) dans les 7, 30 ou 90 '
+          'derniers jours, compté dans la ville de départ. Quelqu’un d’actif dans deux villes compte dans chacune, et une '
+          'seule fois dans le total.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+      const SizedBox(height: 4),
+      Text('Connecté : compte ouvert, utilisé dans les 30 derniers jours, compté dans la ville de son dernier trajet '
+          '(sinon « Ville non connue ») ; chauffeur si son dossier est accepté, client sinon. Chiffres mis à jour chaque minute.',
+          style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+      const SizedBox(height: 12),
+      if (message != null) Row(children: [
+        Expanded(child: Semantics(liveRegion: true, child: Text(message!))),
+        if (retry != null) TextButton(onPressed: retry, child: const Text('Réessayer')),
+      ])
+      else if (view == null) const LinearProgressIndicator(minHeight: 2)
+      else SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
+        headingTextStyle: text.labelLarge,
+        columns: [for (final (i, c) in _columns.indexed) DataColumn(label: Text(c), numeric: i > 0)],
+        rows: [
+          for (final city in view.cities) DataRow(cells: [for (final c in cells(city)) DataCell(Text(c))]),
+          DataRow(cells: [for (final c in cells(view.total)) DataCell(Text(c, style: const TextStyle(fontWeight: FontWeight.w700)))]),
+        ],
+      )),
+    ]);
   }
 }
 

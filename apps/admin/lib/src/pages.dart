@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
+import 'identity_videos_page.dart';
 import 'models.dart';
 import 'qr_square.dart';
 import 'shell.dart';
@@ -311,6 +312,15 @@ class _QueuePageState extends State<QueuePage> {
       ]),
       Text('La plus ancienne en tête. Ton propre dossier n’apparaît jamais ici.', style: text.bodySmall),
       const SizedBox(height: 12),
+      // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
+      Card(child: ListTile(
+        leading: const Icon(Icons.video_camera_front_outlined),
+        title: const Text('Vidéos d’identité'),
+        subtitle: const Text('Chaque personne se filme avec sa carte d’identité : accepter, ou refuser avec un motif.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => IdentityVideosPage(session: s))),
+      )),
+      const SizedBox(height: 12),
       if (_error != null) Text(_error!),
       if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
           child: Text('Aucun dossier en attente.', textAlign: TextAlign.center)),
@@ -438,6 +448,9 @@ class _ReviewPageState extends State<ReviewPage> {
     if (_action == 'approve' && _detail!.hasRequirementToConfirm) {
       return 'Approbation impossible : une exigence de ce dossier est encore à confirmer par Ouimoon.';
     }
+    if (_action == 'approve' && _detail!.identityVideo?.accepted != true) {
+      return 'Approbation impossible : la vidéo d’identité du candidat doit d’abord être acceptée (« Vidéos d’identité »).';
+    }
     if (_action == 'approve') {
       if (_reviews.any((r) => r.isPhoto && r.result != 'acceptable') || _detail!.photos.length != photoViews.length) {
         return 'Pour approuver, juge les six photos « acceptables ».';
@@ -508,6 +521,9 @@ class _ReviewPageState extends State<ReviewPage> {
                 Card(color: Theme.of(context).colorScheme.tertiaryContainer, child: const Padding(padding: EdgeInsets.all(12),
                     child: Text('Ce parcours comporte une exigence encore à confirmer par Ouimoon : l’approbation est impossible pour l’instant. '
                         'Tu peux demander une correction ou refuser, avec motif.'))),
+              const Divider(height: 32),
+              Text('Vidéo d’identité', style: Theme.of(context).textTheme.titleMedium),
+              Text(_videoLine(detail.identityVideo)),
               const Divider(height: 32),
               Text('Photos et pièces', style: Theme.of(context).textTheme.titleMedium),
               for (final view in photoViews.where((v) => detail.photos[v] == null))
@@ -584,6 +600,14 @@ class _ReviewPageState extends State<ReviewPage> {
             decoration: const InputDecoration(labelText: 'Motif de correction (code)')),
     ])));
   }
+
+  /// The approval waits for an accepted identity video (the server refuses it otherwise).
+  static String _videoLine(FileIdentityVideo? video) => switch (video?.state) {
+    null => 'Pas encore envoyée : l’approbation attend une vidéo acceptée.',
+    'received' => 'Envoyée, à examiner dans « Vidéos d’identité » : l’approbation attend son acceptation.',
+    'accepted' => 'Acceptée${video!.contentAvailable ? '' : ' (vidéo effacée après 30 jours, la décision reste)'}.',
+    _ => 'Refusée (${identityVideoReasons[video!.reasonCode] ?? video.reasonCode}) : le candidat doit en envoyer une autre.',
+  };
 
   static String _vehicleLabel(String key) => switch (key) {
     'brand' => 'Marque',

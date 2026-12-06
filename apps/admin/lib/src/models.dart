@@ -270,6 +270,7 @@ class Detail {
     required this.requirements,
     required this.decisionCount,
     this.declarations = const {},
+    this.identityVideo,
   });
   final String applicationId, category, state;
   final int version;
@@ -281,13 +282,17 @@ class Detail {
   final int decisionCount;
   /// What the candidate said about each missing piece when sending: 'absent' (he does not have it) or 'unable'.
   final Map<String, String> declarations;
+  /// The candidate's video with their identity card (founder, 6 December 2026), null when none was sent.
+  final FileIdentityVideo? identityVideo;
 
   bool get hasRequirementToConfirm => requirements.any((r) => !r.established);
 
   factory Detail.parse(Object? value) {
     // 'declarations' arrived on 4 December 2026; an older server answer without it is still read.
     final m = exact(value, {'application', 'submittedAt', 'photos', 'requirements', 'decisions',
-        if (value is Map && value.containsKey('declarations')) 'declarations'});
+        if (value is Map && value.containsKey('declarations')) 'declarations',
+        // 'identityVideo' arrived on 6 December 2026 (null when none was sent); an older answer without it is still read.
+        if (value is Map && value.containsKey('identityVideo')) 'identityVideo'});
     final a = exact(m['application'], {
       'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields', 'missingVehicleFields',
       'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay',
@@ -342,6 +347,7 @@ class Detail {
       requirements: List.unmodifiable(requirements),
       decisionCount: (m['decisions'] as List).length,
       declarations: Map.unmodifiable(declarations),
+      identityVideo: m['identityVideo'] == null ? null : FileIdentityVideo.parse(m['identityVideo']),
     );
   }
 }
@@ -1075,3 +1081,104 @@ class DisputeWindow {
 
 /// The contract's bounds (6 December 2026): nothing outside them is sent or accepted.
 const disputeWindowLowest = 1, disputeWindowHighest = 4;
+
+
+/// The states of an identity video: sent and waiting, accepted, refused (with a reason), replaced by a newer one.
+const identityVideoStates = {'received', 'accepted', 'refused'};
+
+/// Why an identity video is refused: the person reads the full sentence in the app; the agent picks one of these.
+const identityVideoReasons = {
+  'CARD_UNREADABLE': 'Carte illisible',
+  'CARD_MISSING': 'Carte absente de la vidéo',
+  'FACE_NOT_VISIBLE': 'Visage mal visible',
+  'PERSON_MISMATCH': 'Le visage ne correspond pas à la photo de la carte',
+  'CARD_EXPIRED': 'Carte plus valide',
+  'NAME_MISMATCH': 'Nom différent de celui du dossier',
+  'VIDEO_UNUSABLE': 'Vidéo inutilisable',
+};
+
+/// The identity video of a driver's file under examination.
+class FileIdentityVideo {
+  const FileIdentityVideo(this.videoId, this.state, this.reasonCode, this.contentAvailable);
+  final String videoId, state;
+  final String? reasonCode;
+  /// False once erased (30 days after the decision): the decision stays, the images do not.
+  final bool contentAvailable;
+  bool get accepted => state == 'accepted';
+
+  factory FileIdentityVideo.parse(Object? value) {
+    final m = exact(value, {'videoId', 'state', 'reasonCode', 'contentAvailable'});
+    final reason = m['reasonCode'];
+    if (!identityVideoStates.contains(m['state']) || m['contentAvailable'] is! bool ||
+        (m['state'] == 'refused') != (reason != null) || (reason != null && !identityVideoReasons.containsKey(reason))) {
+      throw const ResponseShapeError();
+    }
+    return FileIdentityVideo(uuid(m['videoId']), m['state'] as String, reason as String?, m['contentAvailable'] as bool);
+  }
+}
+
+/// A video waiting for an examiner: a driver's (their file was sent) or a client's (optional for them).
+class IdentityVideoItem {
+  const IdentityVideoItem(this.videoId, this.driver, this.applicationId, this.sentAt, this.durationMs, this.byteSize,
+      this.width, this.height);
+  final String videoId;
+  final bool driver;
+  final String? applicationId;
+  final DateTime sentAt;
+  final int durationMs, byteSize, width, height;
+
+  static List<IdentityVideoItem> parseList(Object? value) {
+    if (value is! List || value.length > 500) throw const ResponseShapeError();
+    final seen = <String>{};
+    return List.unmodifiable(value.map((item) {
+      final m = exact(item, {'videoId', 'person', 'applicationId', 'sentAt', 'durationMs', 'byteSize', 'width', 'height'});
+      final id = uuid(m['videoId']);
+      int bounded(Object? v, int max) => v is int && v > 0 && v <= max ? v : throw const ResponseShapeError();
+      final driver = m['person'] == 'driver';
+      if (!{'driver', 'client'}.contains(m['person']) || (driver && m['applicationId'] == null) || !seen.add(id)) {
+        throw const ResponseShapeError();
+      }
+      return IdentityVideoItem(id, driver, m['applicationId'] == null ? null : uuid(m['applicationId']), instant(m['sentAt']),
+          bounded(m['durationMs'], 600000), bounded(m['byteSize'], 10485760), bounded(m['width'], 8192), bounded(m['height'], 8192));
+    }));
+  }
+}
+
+/// One city of « Clients actifs par ville » (founder, 6 December 2026).
+class CityActivity {
+  const CityActivity(this.city, this.label, this.active7, this.active30, this.active90, this.connected, this.connectedDrivers,
+      this.connectedClients);
+  final String city, label;
+  final int active7, active30, active90, connected, connectedDrivers, connectedClients;
+
+  factory CityActivity.parse(Object? value, {bool total = false}) {
+    final m = exact(value, {'city', 'label', 'active7', 'active30', 'active90', 'connected', 'connectedDrivers', 'connectedClients'});
+    int count(String f) => m[f] is int && (m[f] as int) >= 0 ? m[f] as int : throw const ResponseShapeError();
+    final city = m['city'], label = m['label'];
+    if (city is! String || !RegExp(r'^[A-Z]{3,12}$').hasMatch(city) || label is! String || label.isEmpty || label.length > 40) {
+      throw const ResponseShapeError();
+    }
+    final row = CityActivity(city, label, count('active7'), count('active30'), count('active90'), count('connected'),
+        count('connectedDrivers'), count('connectedClients'));
+    if (row.active7 > row.active30 || row.active30 > row.active90 || row.connectedDrivers + row.connectedClients != row.connected) {
+      throw const ResponseShapeError();
+    }
+    return row;
+  }
+}
+
+class ActiveByCity {
+  const ActiveByCity(this.generatedAt, this.cities, this.total);
+  final DateTime generatedAt;
+  final List<CityActivity> cities;
+  final CityActivity total;
+
+  factory ActiveByCity.parse(Object? value) {
+    final m = exact(value, {'generatedAt', 'cities', 'total'});
+    final cities = m['cities'];
+    if (cities is! List || cities.length > 64) throw const ResponseShapeError();
+    final rows = [for (final c in cities) CityActivity.parse(c)];
+    if (rows.map((r) => r.city).toSet().length != rows.length) throw const ResponseShapeError();
+    return ActiveByCity(instant(m['generatedAt']), List.unmodifiable(rows), CityActivity.parse(m['total'], total: true));
+  }
+}

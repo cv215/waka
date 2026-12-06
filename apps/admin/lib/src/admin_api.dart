@@ -413,6 +413,49 @@ class AdminApi {
         admin: admin, maxBytes: 65536), days: days);
   }
 
+  /// Founder, 6 December 2026: active clients and connected users by city of departure (7, 30 and 90 days).
+  Future<ActiveByCity> activeByCity(ClientSession session, String clientRef, AdminSession admin) async =>
+      ActiveByCity.parse(await _json('GET', '/api/v1/admin/statistics/cities', 200, session: session, clientRef: clientRef,
+          admin: admin, maxBytes: 65536));
+
+  /// ADMISSION: the identity videos waiting for a decision, oldest first.
+  Future<List<IdentityVideoItem>> identityVideos(ClientSession session, String clientRef, AdminSession admin) async =>
+      IdentityVideoItem.parseList(await _json('GET', '/api/v1/admin/identity-videos', 200, session: session, clientRef: clientRef,
+          admin: admin, maxBytes: 262144));
+
+  /// The video itself, read only on request: each viewing is written to the audit journal by the server. Only an MP4
+  /// or a WebM of 10 MiB at most is kept, never anything the browser could run.
+  Future<(Uint8List, String)> identityVideoContent(ClientSession session, String clientRef, AdminSession admin, String videoId) async {
+    final response = await _send('GET', '/api/v1/admin/identity-videos/${uuid(videoId)}/content', session: session,
+        clientRef: clientRef, admin: admin, accept: 'video/mp4, video/webm, application/problem+json', timeout: const Duration(minutes: 2));
+    if (response.statusCode != 200) throw _problem(response);
+    final bytes = response.bodyBytes;
+    final type = (response.headers['content-type'] ?? '').split(';').first.trim().toLowerCase();
+    final mp4 = bytes.length > 12 && String.fromCharCodes(bytes.sublist(4, 8)) == 'ftyp';
+    final webm = bytes.length > 4 && bytes[0] == 0x1A && bytes[1] == 0x45 && bytes[2] == 0xDF && bytes[3] == 0xA3;
+    if (!(response.headers['cache-control'] ?? '').contains('no-store') || bytes.length > maxIdentityVideoBytes ||
+        !((type == 'video/mp4' && mp4) || (type == 'video/webm' && webm))) {
+      throw const ApiProblem(0, null);
+    }
+    return (bytes, type);
+  }
+
+  /// [action]: 'accept', or 'refuse' with one of [identityVideoReasons]. [key] stays the same when the agent retries.
+  Future<void> decideIdentityVideo(ClientSession session, String clientRef, AdminSession admin, String key, String videoId,
+      String action, String? reasonCode) async {
+    if (!uuidPattern.hasMatch(key) || !{'accept', 'refuse'}.contains(action) ||
+        (action == 'accept') != (reasonCode == null) || (reasonCode != null && !identityVideoReasons.containsKey(reasonCode))) {
+      throw const ApiProblem(400, null);
+    }
+    final value = await _json('POST', '/api/v1/admin/identity-videos/${uuid(videoId)}/decisions', 200, session: session,
+        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? ''});
+    if (value is! Map || value['videoId'] != videoId || value['state'] != (action == 'accept' ? 'accepted' : 'refused')) {
+      throw const ApiProblem(0, null);
+    }
+  }
+
+  static const maxIdentityVideoBytes = 10485760;
+
   /// E6: the media library, newest first, 500 files at most.
   Future<List<MediaItem>> media(ClientSession session, String clientRef, AdminSession admin) async =>
       MediaItem.parseList(await _json('GET', '/api/v1/admin/media', 200, session: session, clientRef: clientRef, admin: admin,
