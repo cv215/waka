@@ -50,7 +50,8 @@ class ReferralControllerTest {
                 .thenThrow(new ReferralException(ReferralException.Code.SELF_REFERRAL))
                 .thenThrow(new ReferralException(ReferralException.Code.CODE_NOT_RECOGNIZED))
                 .thenThrow(new ReferralException(ReferralException.Code.REFERRER_ALREADY_SET));
-        when(service.mine(any(), eq(client))).thenReturn(new PersistentReferralService.ReferralView("ABCDEFGH", false, null));
+        when(service.mine(any(), eq(client))).thenReturn(new PersistentReferralService.ReferralView("ABCDEFGH", false, null, 130, 2, 45,
+                Instant.parse("2026-10-29T23:00:00Z"), 4));
         MockMvc mvc = mvc(service);
         String body = "{\"referralCode\":\"ABCDEFGH\"}";
         mvc.perform(link(body)).andExpect(status().isCreated()).andExpect(jsonPath("$.referrerAccountId").doesNotExist());
@@ -59,7 +60,12 @@ class ReferralControllerTest {
         mvc.perform(link(body)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("CODE_NOT_RECOGNIZED"));
         mvc.perform(link(body)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REFERRER_ALREADY_SET"));
         mvc.perform(withClient(get("/api/v1/me/referral"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.referralCode").value("ABCDEFGH")).andExpect(jsonPath("$.referrerAttached").value(false));
+                .andExpect(jsonPath("$.referralCode").value("ABCDEFGH")).andExpect(jsonPath("$.referrerAttached").value(false))
+                .andExpect(jsonPath("$.bonusesXaf").value(130)).andExpect(jsonPath("$.bonusCount").value(2))
+                // Founder, 6 December 2026: the held bonuses, the next payout (Douala midnight, in UTC) and the window in force.
+                .andExpect(jsonPath("$.pendingXaf").value(45)).andExpect(jsonPath("$.nextPayoutAt").value("2026-10-29T23:00:00Z"))
+                .andExpect(jsonPath("$.validationHours").value(4))
+                .andExpect(jsonPath("$.referees").doesNotExist());
     }
 
     private MockHttpServletRequestBuilder link(String body) {

@@ -34,8 +34,10 @@ public enum StaffPost {
     public Set<AdminFunction> functions(Level level) {
         EnumSet<AdminFunction> all = EnumSet.copyOf(functions);
         if (level == Level.CHEF) all.add(AdminFunction.TEAM);
-        // Never through a post: the super administrator's function stays the founder's alone.
+        // Never through a post: the super administrator's function stays the founder's alone, and the e-mail budget is
+        // given by him only, member by member (founder, 6 December 2026), so no chief or deputy can hand it on.
         all.remove(AdminFunction.HABILITATIONS);
+        all.remove(AdminFunction.EMAIL_BUDGET);
         return all;
     }
 
@@ -49,6 +51,10 @@ public enum StaffPost {
     public static boolean mayManage(StaffPost actorPost, Level actorLevel, StaffPost post, Level level) {
         if (actorPost == null || actorLevel == null || post == null || level == null || !post.accepts(level)) return false;
         if (post.superAdminOnly()) return false;
+        // Founder, 5 December 2026 (« Vous, puis le chef examinateur »): examiners read identity papers and licences.
+        // The chief examiner is appointed by the super administrator only; members by him or by a chief examiner.
+        // Neither human resources nor the deputy appoint, move or remove an examiner.
+        if (post == EXAMINATEUR) return actorPost == EXAMINATEUR && actorLevel == Level.CHEF && level == Level.MEMBRE;
         return switch (actorPost) {
             case SUPPLEANT -> true;
             case RH -> actorLevel == Level.CHEF ? !(post == RH && level == Level.CHEF) : level == Level.MEMBRE && post != RH;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -11,12 +13,58 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/referral_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 
+/// Digits grouped by three with a narrow no-break space, as in « 1 250 ».
+String _grouped(int number) {
+  final digits = '$number', out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write('\u202f');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
+/// The bonuses received (R05/R03), in one line: totals only, never who was referred nor where they rode. Nothing before
+/// the first bonus: the rule under the code already says how one is earned.
+String? referralBonusText(ReferralView view) {
+  if (view.bonusesXaf <= 0 || view.bonusCount <= 0) return null;
+  final rides = view.bonusCount == 1 ? 'une course' : '${_grouped(view.bonusCount)} courses';
+  return 'Tu as reçu ${_grouped(view.bonusesXaf)}\u00a0F de bonus sur $rides.';
+}
+
+/// « dans 3 h 20 », « dans 3 h », « dans 45 min »: the time left before [at], rounded up to the minute (never
+/// « 0 min »); null once [at] has passed.
+String? payoutCountdownText(DateTime at, DateTime now) {
+  final left = at.difference(now).inMicroseconds;
+  if (left <= 0) return null;
+  final minutes = (left + Duration.microsecondsPerMinute - 1) ~/ Duration.microsecondsPerMinute;
+  final hours = minutes ~/ 60, rest = minutes % 60;
+  if (hours == 0) return 'dans $rest\u202fmin';
+  return rest == 0 ? 'dans $hours\u202fh' : 'dans $hours\u202fh\u202f${rest.toString().padLeft(2, '0')}';
+}
+
+/// The bonuses waiting to be paid (founder, 6 December 2026): one total, from rides of earlier days only, never one line
+/// per ride; with the time left before the next payout when the server gives it (« Tout le
+/// jour versé à 4 h »: a day's bonuses are all paid together the next day at 04:00 Douala). Nothing when none waits.
+String? referralPendingText(ReferralView view, DateTime now) {
+  if (view.pendingXaf <= 0) return null;
+  final at = view.nextPayoutAt, left = at == null ? null : payoutCountdownText(at, now);
+  return 'En attente : ${_grouped(view.pendingXaf)}\u00a0F – versé à 4\u202fh${left == null ? '' : ' ($left)'} '
+      'si tout est en ordre.';
+}
+
+/// How a bonus becomes due, always under the totals; the hours are the server's window (4 from an older server).
+String referralRuleText(ReferralView view) => 'Les bonus d’une journée sont validés ${view.validationHours}\u202fh après '
+    'chaque course s’il n’y a pas de réclamation, puis versés tous ensemble le lendemain à 4\u202fh (heure de Douala). '
+    'Après une réclamation suite à un incident, un bonus peut être annulé.';
+
 /// « Parrainage » : one's own code to share, and the single referrer one may attach (R05).
 class ReferralPage extends StatefulWidget {
-  const ReferralPage({super.key, required this.login, this.openLink});
+  const ReferralPage({super.key, required this.login, this.openLink, this.clock = DateTime.now});
   final LoginFlow login;
   /// Opens the WhatsApp link; tests replace it.
   final Future<bool> Function(Uri link)? openLink;
+  /// The time of the countdown to the next payout; tests replace it.
+  final DateTime Function() clock;
   @override
   State<ReferralPage> createState() => _ReferralPageState();
 }
@@ -28,6 +76,9 @@ class _ReferralPageState extends State<ReferralPage> {
   PhotoFailure? _failure;
   String? _message;
   bool _busy = false;
+  /// Moves the countdown to the next payout: one timer, armed only while a pending total and its payout time are shown, fired
+  /// when the minute shown changes, cancelled on leaving.
+  Timer? _countdown;
 
   @override
   void initState() {
@@ -37,6 +88,7 @@ class _ReferralPageState extends State<ReferralPage> {
 
   @override
   void dispose() {
+    _countdown?.cancel();
     _code.dispose();
     super.dispose();
   }
@@ -44,7 +96,25 @@ class _ReferralPageState extends State<ReferralPage> {
   Future<void> _load() async {
     final (session, client) = _context();
     final view = await _gateway.referral(session, client);
-    if (mounted) setState(() => _view = view);
+    if (!mounted) return;
+    setState(() => _view = view);
+    _armCountdown();
+  }
+
+  void _armCountdown() {
+    _countdown?.cancel();
+    _countdown = null;
+    final view = _view, at = view?.nextPayoutAt;
+    if (view == null || view.pendingXaf <= 0 || at == null) return;
+    final left = at.difference(widget.clock()).inMicroseconds;
+    if (left <= 0) return;
+    // The countdown is rounded up to the minute: it changes when the time left reaches a whole minute.
+    final wait = left % Duration.microsecondsPerMinute;
+    _countdown = Timer(Duration(microseconds: wait == 0 ? Duration.microsecondsPerMinute : wait), () {
+      if (!mounted) return;
+      setState(() {});
+      _armCountdown();
+    });
   }
 
   Future<void> _attach() => _run(() async {
@@ -137,6 +207,19 @@ class _ReferralPageState extends State<ReferralPage> {
           const SizedBox(height: 8),
           OutlinedButton.icon(onPressed: () => _copy(view.code), icon: const Icon(Icons.copy), label: const Text('Copier mon code')),
           const SizedBox(height: 10),
+          if (referralBonusText(view) case final bonus?) ...[
+            Text(bonus, key: const Key('bonus-parrainage'),
+                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+          ],
+          if (referralPendingText(view, widget.clock()) case final pending?) ...[
+            Text(pending, key: const Key('bonus-en-attente'),
+                style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+          ],
+          Text(referralRuleText(view), key: const Key('regle-bonus'),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 6),
         ],
         Text('Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, '
             'selon les règles de Ouimoon ; l’inscription seule ne donne rien.',

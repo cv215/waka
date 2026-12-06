@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.waka.identity.email.EmailAddress;
 import com.waka.identity.email.EmailSender;
 import java.nio.charset.StandardCharsets;
@@ -9,8 +10,12 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -33,8 +38,15 @@ public final class AdminTeam {
     static final int DAILY_INVITATIONS = 20, PENDING_PER_INVITER = 30, PENDING_LIMIT = 100, DAILY_PER_ADDRESS = 2;
     static final String SUPER_ADMIN = "SUPER_ADMIN";
 
+    /**
+     * Review 5 (L7, 6 December 2026): {@code emailBudgetGrantId} is the id of the member's active EMAIL_BUDGET grant given
+     * by the super administrator (as {@code grantId} in GET /api/v1/admin/grants), for the Team page's switch; null when
+     * there is none, for a super administrator (who holds every function), and when the reader is not the super
+     * administrator (only he gives and withdraws it). Always written, null included: the Team page reads it on every member.
+     */
     public record MemberView(UUID accountId, String email, String post, String level, Instant since,
-            boolean secondFactorActive, Instant lastAdminSessionAt, boolean you, boolean manageable) {
+            boolean secondFactorActive, Instant lastAdminSessionAt, boolean you, boolean manageable,
+            @JsonInclude(JsonInclude.Include.ALWAYS) UUID emailBudgetGrantId) {
         @Override public String toString() { return "TeamMember[REDACTED]"; }
     }
     public record InvitationView(UUID invitationId, String email, String post, String level, Instant createdAt,
@@ -73,6 +85,32 @@ public final class AdminTeam {
 
     // ---- Reading ----
 
+    /**
+     * E6 (6 December 2026, after review): who sent a file of the media library, by post only, as the Team page names the
+     * posts: « Publicité », « Design (responsable) » for a chief, « Suppléant », « Fondateur » for the super administrator,
+     * « Ancien membre » once the post is gone. Never an address nor a part of an identifier. Runs inside the caller's
+     * administrative transaction (MEDIA checked by the caller).
+     */
+    public Map<String, String> postLabels(Collection<String> accountIds) {
+        Map<String, String> labels = new HashMap<>();
+        if (accountIds == null || accountIds.isEmpty()) return labels;
+        Set<String> wanted = new HashSet<>(accountIds);
+        Set<String> superAdmins = new HashSet<>(jdbc.query("SELECT DISTINCT account_id FROM admin_grant WHERE gate_hash=? AND admin_function='HABILITATIONS' AND revoked_at IS NULL",
+                (rs, n) -> rs.getString(1), gate));
+        jdbc.query("SELECT account_id,post,post_level FROM admin_staff_post WHERE gate_hash=?", rs -> {
+            String id = rs.getString(1);
+            StaffPost post = StaffPost.parse(rs.getString(2));
+            StaffPost.Level level = StaffPost.parseLevel(rs.getString(3));
+            if (!wanted.contains(id) || post == null || level == null) return;
+            labels.put(id, post == StaffPost.SUPPLEANT ? "Suppléant" : post.label() + (level == StaffPost.Level.CHEF ? " (responsable)" : ""));
+        }, gate);
+        for (String id : wanted) {
+            if (superAdmins.contains(id)) labels.put(id, "Fondateur");
+            else labels.putIfAbsent(id, "Ancien membre");
+        }
+        return labels;
+    }
+
     public TeamView team(char[] token, String client, char[] adminToken) {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.TEAM, (session, context) -> {
             Actor actor = actor(context);
@@ -82,7 +120,7 @@ public final class AdminTeam {
                 for (String id : jdbc.query("SELECT DISTINCT account_id FROM admin_grant WHERE gate_hash=? AND admin_function='HABILITATIONS' AND revoked_at IS NULL ORDER BY account_id",
                         (rs, n) -> rs.getString(1), gate)) {
                     members.add(new MemberView(UUID.fromString(id), null, SUPER_ADMIN, null, null, factorActive(id), lastSession(id),
-                            id.equals(actor.id), false));
+                            id.equals(actor.id), false, null));
                 }
             }
             for (var row : jdbc.query("SELECT p.account_id,p.post,p.post_level,p.assigned_at,i.id,i.email_cipher,i.key_id FROM admin_staff_post p LEFT JOIN admin_invitation i ON i.gate_hash=p.gate_hash AND i.id=p.invitation_id WHERE p.gate_hash=? ORDER BY p.post,p.assigned_at",
@@ -94,7 +132,8 @@ public final class AdminTeam {
                 if (post == null || level == null || !actor.sees(post)) continue;
                 boolean you = id.equals(actor.id);
                 members.add(new MemberView(UUID.fromString(id), email((String) row[4], (byte[]) row[5], (String) row[6]), post.name(),
-                        level.name(), (Instant) row[3], factorActive(id), lastSession(id), you, !you && actor.mayManage(post, level)));
+                        level.name(), (Instant) row[3], factorActive(id), lastSession(id), you, !you && actor.mayManage(post, level),
+                        emailBudgetGrant(actor, id)));
             }
             List<InvitationView> invitations = new ArrayList<>();
             for (var row : jdbc.query("SELECT id,email_cipher,key_id,post,post_level,invited_by,created_at,expires_at FROM admin_invitation WHERE gate_hash=? AND state='pending' ORDER BY created_at DESC LIMIT 200",
@@ -229,11 +268,15 @@ public final class AdminTeam {
             admin.auditEvent(now, "ADMIN_POST_CHANGED", actor.id, "TEAM", "identity_account", target,
                     PersistentAdminService.POST_REASON + post.name(), context.adminSessionId().toString());
             return new Outcome<>(new MemberView(accountId, email(current.invitationId), post.name(), level.name(), now,
-                    factorActive(target), lastSession(target), false, true), null);
+                    factorActive(target), lastSession(target), false, true, emailBudgetGrant(actor, target)), null);
         }, code -> new Outcome<MemberView>(null, code)));
     }
 
-    /** Removes a member from the team: the rights of the post end at once, with their open administrative sessions. */
+    /**
+     * Removes a member from the team: every right ends at once, with their open administrative sessions and their
+     * authenticator. Review 5 (M1, 6 December 2026): the grants given directly by the super administrator (EMAIL_BUDGET,
+     * a mission) end too, in the same transaction as those of the post: nobody out of the team keeps an access.
+     */
     public MemberView remove(char[] token, String client, char[] adminToken, UUID accountId) {
         if (accountId == null) throw invalid();
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.TEAM, (session, context) -> {
@@ -247,18 +290,21 @@ public final class AdminTeam {
             if (!actor.mayManage(current.post, current.level)) return new Outcome<MemberView>(null, AdminException.Code.POST_NOT_ALLOWED);
             Instant now = session.serverTime();
             for (var grant : postGrants(target)) revokeGrant(grant.id, actor.id, "TEAM_REMOVAL", now);
-            jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, target);
-            if (admin.functionsOf(target).isEmpty()) {
-                jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='TEAM_REMOVAL' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
-                        sql(now), gate, target);
-                // Someone invited back later enrolls a new authenticator: an old phone never opens the new post.
-                jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, target);
+            for (var grant : directGrants(target)) {
+                revokeGrant(grant.id, actor.id, "TEAM_REMOVAL", now);
+                admin.auditEvent(now, "ADMIN_REVOKE", actor.id, "TEAM", "admin_grant", grant.id, "TEAM_REMOVAL", context.adminSessionId().toString());
             }
+            jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, target);
+            // No function is left: the sessions end, and someone invited back later enrolls a new authenticator (an old
+            // phone never opens the new post).
+            jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='TEAM_REMOVAL' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                    sql(now), gate, target);
+            jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, target);
             cancelInvitationsBy(target, actor.id, now);
             admin.auditEvent(now, "ADMIN_TEAM_REMOVAL", actor.id, "TEAM", "identity_account", target,
                     PersistentAdminService.POST_REASON + current.post.name(), context.adminSessionId().toString());
             return new Outcome<>(new MemberView(accountId, email(current.invitationId), current.post.name(), current.level.name(),
-                    current.since, factorActive(target), lastSession(target), false, false), null);
+                    current.since, factorActive(target), lastSession(target), false, false, null), null);
         }, code -> new Outcome<MemberView>(null, code)));
     }
 
@@ -293,6 +339,24 @@ public final class AdminTeam {
     private List<Grant> postGrants(String account) {
         return jdbc.query("SELECT id,admin_function FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL AND LEFT(reason_code,5)=? FOR UPDATE",
                 (rs, n) -> new Grant(rs.getString(1), AdminFunction.valueOf(rs.getString(2))), gate, account, PersistentAdminService.POST_REASON);
+    }
+
+    /**
+     * Review 5 (M1): the other active grants, given directly by the super administrator (the super administrator's own
+     * SUPER_ADMIN_ALL grants never belong to a member that may be removed).
+     */
+    private List<Grant> directGrants(String account) {
+        return jdbc.query("SELECT id,admin_function FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL AND LEFT(reason_code,5)<>? FOR UPDATE",
+                (rs, n) -> new Grant(rs.getString(1), AdminFunction.valueOf(rs.getString(2))), gate, account, PersistentAdminService.POST_REASON);
+    }
+
+    /** Review 5 (L7): the member's active direct EMAIL_BUDGET grant, for the super administrator only; null otherwise. */
+    private UUID emailBudgetGrant(Actor actor, String account) {
+        if (!actor.superAdmin) return null;
+        List<String> ids = jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='EMAIL_BUDGET' AND revoked_at IS NULL "
+                + "AND LEFT(reason_code,5)<>? AND reason_code<>? ORDER BY granted_at DESC,id LIMIT 1",
+                (rs, n) -> rs.getString(1), gate, account, PersistentAdminService.POST_REASON, PersistentAdminService.SUPER_ADMIN_ALL);
+        return ids.isEmpty() ? null : UUID.fromString(ids.getFirst());
     }
 
     private void revokeGrant(String grantId, String actor, String reason, Instant now) {

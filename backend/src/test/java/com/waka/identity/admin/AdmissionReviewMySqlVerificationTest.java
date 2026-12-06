@@ -397,6 +397,9 @@ class AdmissionReviewMySqlVerificationTest {
         }
         assertEquals(3, voyages.upcoming(rider.token, client).getFirst().availableSeats().get("0-2"),
                 "the paid seat is still counted after 105 newer cancelled reservations");
+        // The client's list shows his 100 newest reservations, and these 105 share one clock instant with the paid one:
+        // the reservations made next are made a second later, so the list always shows them (the test stays deterministic).
+        clock.advance(1);
 
         // Boarding: the driver sees sections and seats only, and boards with the code shown to the client.
         var boardedOne = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1);
@@ -453,7 +456,9 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.mobility.voyage.VoyageException.Code.NOT_FOUND, assertThrows(com.waka.mobility.voyage.VoyageException.class,
                 () -> voyages.cancel(rider.token, client, published.voyageId(), "CHANGE_OF_PLAN")).code(), "only its driver cancels");
         assertEquals("cancelled", voyages.cancel(driver.token, client, published.voyageId(), "CHANGE_OF_PLAN").state());
-        var refunded = voyages.myReservations(rider.token, client).stream().filter(r -> r.reservationId().equals(paid.reservationId())).findFirst().orElseThrow();
+        // Read by its id (cancelling an ended reservation again changes nothing): the paid reservation shares its instant with
+        // the 105 cancelled ones, so the list of the 100 newest may leave it out.
+        var refunded = voyages.cancelReservation(rider.token, client, paid.reservationId());
         assertEquals("cancelled_by_driver", refunded.state());
         assertEquals(6000, refunded.refundXaf(), "driver cancellation: full refund");
         assertTrue(voyages.upcoming(rider.token, client).isEmpty());
@@ -590,6 +595,78 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(7500L, cancelled.refundXaf());
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND,
                 code.apply(() -> rides.ride(agent.token, client, r3.reservationId())), "only its two parties see a ride");
+    }
+
+    /** Simulation of 5 December 2026 (E10): an app that reloads finds its search in progress again. */
+    @Test void theCurrentSearchIsTheClientsOwnUntilItIsCancelledExpiresOrMatched() {
+        Login driver = login(candidatePhone);
+        UUID app = readyFile(current, driver, "taxi", "holder", "LT 21-CD", false);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = current.reviews.detail(agent.token, client, adminToken, app);
+        var waivers = new ArrayList<AdmissionReviewService.Waiver>();
+        for (String code : List.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD")) {
+            waivers.add(new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START"));
+        }
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
+                "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
+        clock.advance(61);
+        Login rider = login(thirdPhone);
+        SecureRandom random = new SecureRandom();
+        byte[] e1 = new byte[32], m1 = new byte[32], e2 = new byte[32], m2 = new byte[32];
+        for (byte[] k : new byte[][] { e1, m1, e2, m2 }) random.nextBytes(k);
+        var fares = new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc);
+        var road = new com.waka.geo.RouteDistanceProvider() {
+            @Override public java.math.BigDecimal roadDistanceMetres(com.waka.geo.GeoPoint a, com.waka.geo.GeoPoint b) { return new java.math.BigDecimal("7480"); }
+            @Override public RoadRoute roadRoute(com.waka.geo.GeoPoint a, com.waka.geo.GeoPoint b) {
+                return new RoadRoute(roadDistanceMetres(a, b), com.waka.geo.Polylines.encode(java.util.List.of(a, b)));
+            }
+        };
+        var quotes = new com.waka.mobility.quote.PersistentQuoteService(sessions, jdbc, new com.waka.identity.profile.ProfileCrypto(e1, m1, "test-key", random),
+                fares, "launch-v1", road, com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        java.util.concurrent.atomic.AtomicInteger pickup = new java.util.concurrent.atomic.AtomicInteger(900);
+        var rides = new com.waka.mobility.ride.PersistentRideService(sessions, jdbc, current.applications, quotes, fares,
+                (from, to) -> pickup.get(), new com.waka.identity.profile.ProfileCrypto(e2, m2, "test-key", random), clock);
+        var centre = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.502"));
+        var there = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.87"), new java.math.BigDecimal("11.52"));
+        java.util.function.Supplier<UUID> newSearch = () -> rides.search(rider.token, client, UUID.randomUUID(), quotes.create(rider.token, client,
+                UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 1, centre, there).quoteId()).searchId();
+        rides.presence(driver.token, client, true, centre);
+        assertNull(rides.currentSearch(rider.token, client), "no search yet");
+
+        // A search the only car is too far for: still searching, found again as GET /searches/{id} shows it.
+        UUID first = newSearch.get();
+        var found = rides.currentSearch(rider.token, client);
+        assertEquals(first, found.searchId());
+        assertEquals("searching", found.state());
+        assertFalse(found.proposalPending());
+        assertEquals(rides.readSearch(rider.token, client, first), rides.currentSearch(rider.token, client), "the same body as A10");
+        assertNull(rides.currentSearch(agent.token, client), "never another client's search");
+        assertNull(rides.currentSearch(driver.token, client));
+        clock.advance(121);
+        assertNull(rides.currentSearch(rider.token, client), "expired after its two minutes");
+        assertEquals("expired", rides.readSearch(rider.token, client, first).state());
+
+        UUID second = newSearch.get();
+        assertEquals(second, rides.currentSearch(rider.token, client).searchId());
+        rides.cancelSearch(rider.token, client, second);
+        assertNull(rides.currentSearch(rider.token, client), "cancelled");
+
+        // Reading the current search advances it as A10 does: the car comes closer, the proposal leaves on this read.
+        rides.presence(driver.token, client, true, centre);
+        UUID third = newSearch.get();
+        assertTrue(rides.proposals(driver.token, client).isEmpty());
+        pickup.set(420);
+        var advanced = rides.currentSearch(rider.token, client);
+        assertEquals(third, advanced.searchId());
+        assertTrue(advanced.proposalPending(), "the read sent the proposal");
+        var proposal = rides.proposals(driver.token, client).getFirst();
+        var ride = rides.respond(driver.token, client, proposal.proposalId(), true);
+        assertNull(rides.currentSearch(rider.token, client), "matched: no search in progress any more");
+        assertEquals(ride.reservationId(), rides.activeRide(rider.token, client).reservationId(), "the ride is found there");
+        assertEquals("matched", rides.readSearch(rider.token, client, third).state());
+        for (byte[] k : new byte[][] { e1, m1, e2, m2 }) Arrays.fill(k, (byte) 0);
     }
 
     @Test void sharedRidesByDirectionGroupClientsGoingHisWayWithinSeats() {

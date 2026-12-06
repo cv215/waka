@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'admin_api.dart';
 import 'agent_session.dart';
-import 'governance_pages.dart' show shortDate;
+import 'email_budget_page.dart' show doualaMoment;
+import 'governance_pages.dart' show functionDetails, functionLabels, shortDate;
 import 'models.dart';
+import 'statistics_page.dart' show grouped;
 
 /// What each post opens, in the words shown when choosing it (K42, founder, 4 December 2026).
 const postDetails = {
@@ -78,6 +80,90 @@ class _TeamPageState extends State<TeamPage> {
         if (_post != null && !team.assignable.contains(_post)) _post = null;
       });
     }
+  }
+
+  /// Founder, 6 December 2026: « Budget d'e-mails » is given and withdrawn by the super administrator alone, person by person.
+  /// The team list says which grant is active (review 5, L7), so the switch never reads the grants list.
+  static const _budget = 'EMAIL_BUDGET';
+  String _who(TeamMember member) => member.email ?? 'Compte ${member.accountId.substring(0, 8)}…';
+
+  Future<void> _giveBudget(TeamMember member) async {
+    final ok = await _confirm(title: 'Donner « ${functionLabels[_budget]} » ?',
+        lines: ['${_who(member)} · ${postLabel(member.post, member.level)}', functionDetails[_budget]!,
+          'Motif : nouvelle mission. Tu pourras le retirer à tout moment. C’est inscrit au journal.'],
+        action: 'Donner l’accès');
+    if (ok != true) return;
+    await _run(() async {
+      await s.api.grant(s.client!, s.clientRef, s.admin!, member.accountId, _budget, 'NOUVELLE_MISSION');
+      await _refresh();
+      if (mounted) setState(() => _message = 'Accès « ${functionLabels[_budget]} » donné à ${_who(member)}.');
+    });
+  }
+
+  /// Review 5, L2: withdrawing the function does not end a raise already made. The founder holds the function, so the
+  /// dialog reads the budget first and, while a raise runs, says until when and offers to end it in the same step.
+  Future<void> _withdrawBudget(TeamMember member, String grantId) async {
+    if (_busy) return;
+    EmailBudgetRaise? read;
+    String? note;
+    if (s.canManageEmailBudget) {
+      setState(() { _busy = true; _message = null; });
+      try {
+        read = (await s.api.emailBudget(s.client!, s.clientRef, s.admin!)).raise;
+      } on Object catch (problem) {
+        s.handleSessionLoss(problem);
+        note = 'La hausse en cours n’a pas pu être lue : ${messageFor(problem)} Vérifie la page « Budget d’e-mails » après le '
+            'retrait.';
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      if (!mounted) return;
+    }
+    final raise = read, unread = note;
+    final until = raise == null ? null : '${doualaMoment(raise.until)}, heure de Douala';
+    final choice = await showDialog<_Withdrawal>(context: context, builder: (context) => AlertDialog(
+      title: Text('Retirer « ${functionLabels[_budget]} » ?'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+        for (final line in [
+          '${_who(member)} · ${postLabel(member.post, member.level)}',
+          'La personne le perd tout de suite. Motif : fin de mission. C’est inscrit au journal.',
+          if (raise != null)
+            'Une hausse est en cours : ${grouped(raise.perDay)} e-mails par jour. Retirer l’accès ne l’arrête pas : elle reste '
+                'jusqu’au $until.',
+          ?unread,
+        ]) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(line)),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Retour')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, _Withdrawal.access), child: const Text('Retirer l’accès')),
+        if (raise != null)
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => Navigator.pop(context, _Withdrawal.accessAndRaise),
+              child: const Text('Retirer l’accès et revenir à la normale')),
+      ],
+    ));
+    if (choice == null || !mounted) return;
+    await _run(() async {
+      await s.api.revoke(s.client!, s.clientRef, s.admin!, grantId, 'FIN_DE_MISSION');
+      var done = 'Accès « ${functionLabels[_budget]} » retiré à ${_who(member)}.';
+      if (choice == _Withdrawal.accessAndRaise) {
+        // The access is gone whatever happens next; a failed return to normal is said, never hidden behind it.
+        try {
+          await s.api.endEmailBudgetRaise(s.client!, s.clientRef, s.admin!);
+          done += ' Le budget est revenu à la normale.';
+        } on Object catch (problem) {
+          s.handleSessionLoss(problem);
+          done += ' Le budget n’est pas revenu à la normale : ${messageFor(problem)} Termine sur la page « Budget d’e-mails », '
+              'bouton « Revenir à la normale ».';
+        }
+      } else if (until != null) {
+        done += ' La hausse en cours reste jusqu’au $until.';
+      }
+      await _refresh();
+      if (mounted) setState(() => _message = done);
+    });
   }
 
   Future<void> _load() => _run(_refresh);
@@ -234,11 +320,30 @@ class _TeamPageState extends State<TeamPage> {
                 TextButton(onPressed: _busy ? null : () => _change(member), child: const Text('Changer de poste')),
                 TextButton(onPressed: _busy ? null : () => _remove(member), child: const Text('Retirer de l’équipe')),
               ])),
+            // Only the super administrator sees it: chiefs and the deputy can neither give nor withdraw this access.
+            if (s.canManageGrants && !member.superAdmin && !member.you) _budgetSwitch(member),
           ],
         ))),
     ]);
   }
 }
+
+extension on _TeamPageState {
+  Widget _budgetSwitch(TeamMember member) {
+    final grantId = member.emailBudgetGrantId;
+    return SwitchListTile(
+      key: ValueKey('email-budget-${member.accountId}'),
+      title: Text(functionLabels[_TeamPageState._budget]!),
+      subtitle: Text(grantId == null ? 'Peut voir et monter la limite des e-mails d’Ouimoon. Toi seul le donnes.'
+          : 'Accès donné. Tu es prévenu à chaque hausse.'),
+      value: grantId != null,
+      onChanged: _busy ? null : (on) => on ? _giveBudget(member) : _withdrawBudget(member, grantId!),
+    );
+  }
+}
+
+/// The two ways to confirm a withdrawal of « Budget d'e-mails »; the second also ends the raise in force.
+enum _Withdrawal { access, accessAndRaise }
 
 class _PostDialog extends StatefulWidget {
   const _PostDialog({required this.member, required this.choices});
@@ -274,7 +379,8 @@ class _PostDialogState extends State<_PostDialog> {
   );
 }
 
-/// For a post whose tools are not built yet (statistics, media library): said plainly instead of an empty page.
+/// For a session holding no working function at all: said plainly instead of an empty page. Since E6 (5 December 2026)
+/// every post has its tools, so this page is only a safety net.
 class ComingSoonPage extends StatelessWidget {
   const ComingSoonPage({super.key, required this.session});
   final AgentSession session;
@@ -282,9 +388,7 @@ class ComingSoonPage extends StatelessWidget {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
     Text('Tes outils arrivent bientôt', style: Theme.of(context).textTheme.headlineSmall),
     const SizedBox(height: 8),
-    Text('${[
-      if (session.canSeeStatistics) 'les statistiques globales de Ouimoon',
-      if (session.canManageMedia) 'la médiathèque des images et visuels',
-    ].join(' et ').replaceFirstMapped(RegExp('^l'), (_) => 'L')} seront ici. Ton accès est bien actif : tu n’as rien à refaire.'),
+    const Text('Les outils de ton poste ne sont pas encore dans l’administration. Ils apparaîtront ici dès qu’ils seront prêts : '
+        'tu n’auras rien à refaire.'),
   ]);
 }

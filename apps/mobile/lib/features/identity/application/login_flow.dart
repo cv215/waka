@@ -49,6 +49,8 @@ class LoginFlow extends ChangeNotifier {
   Stopwatch? _serverElapsed;
   bool _closed = false;
   LoginFailure? failure;
+  /// With [LoginFailure.limited]: the wait the server asked for (Retry-After), when it said one.
+  Duration? failureRetryAfter;
   ProfileFailure? profileFailure;
   ProfileSnapshot? _profile;
   bool profileNeedsReview = false;
@@ -115,6 +117,7 @@ class LoginFlow extends ChangeNotifier {
       }
     } on LoginProblem catch (problem) {
       failure = problem.failure;
+      failureRetryAfter = problem.retryAfter;
     } on Exception {
       failure = LoginFailure.storage;
     } finally {
@@ -461,6 +464,12 @@ class LoginFlow extends ChangeNotifier {
   Future<void> saveVehicle(VehicleData input) => _run(() async {
     final vehicle = input.normalized();
     if (!canEditVehicle || !vehicle.acceptable) throw const ApplicationProblem(ApplicationFailure.invalid);
+    // Simulation of 5 December 2026: an empty form must never erase the vehicle already declared.
+    if (vehicle.isEmpty && !application!.vehicle.isEmpty) throw const ApplicationProblem(ApplicationFailure.vehicleEmpty);
+    // A registration already declared is corrected, never emptied (the server refuses it: 422 REGISTRATION_CLEARED).
+    if (vehicle.registration == null && application!.vehicle.registration != null) {
+      throw const ApplicationProblem(ApplicationFailure.registrationCleared);
+    }
     await _persistAndSend(VehicleApplicationCommand(
       randomLoginId(),
       session!.accountId,
@@ -535,6 +544,8 @@ class LoginFlow extends ChangeNotifier {
     ApplicationFailure.rejected,
     ApplicationFailure.incomplete,
     ApplicationFailure.notEditable,
+    ApplicationFailure.vehicleEmpty,
+    ApplicationFailure.registrationCleared,
   }.contains(failure);
 
   Future<void> _forgetApplicationCommand() async {
@@ -584,6 +595,7 @@ class LoginFlow extends ChangeNotifier {
     if (busy || !ready || _closed) return;
     busy = true;
     failure = null;
+    failureRetryAfter = null;
     profileFailure = null;
     applicationFailure = null;
     notice = null;
@@ -592,6 +604,7 @@ class LoginFlow extends ChangeNotifier {
       await operation();
     } on LoginProblem catch (problem) {
       failure = problem.failure;
+      failureRetryAfter = problem.retryAfter;
     } on ProfileProblem catch (problem) {
       profileFailure = problem.failure;
     } on ApplicationProblem catch (problem) {

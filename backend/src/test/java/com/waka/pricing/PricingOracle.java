@@ -29,4 +29,20 @@ final class PricingOracle {
                 Boolean.parseBoolean(row[3]), Integer.parseInt(row[4]))).toList();
         return new FareSchedule("launch-v1", "XAF", bands);
     }
+
+    /**
+     * launch-v2 rebuilt from the oracles only: the 19 launch-v1 bands (the 19th now ends before 17 900 m)
+     * then the founder's table of 6 December 2026, typed from his validated grid, never from the engine.
+     */
+    static FareSchedule thirtyKmSchedule() {
+        var bands = new java.util.ArrayList<FareBand>();
+        for (FareBand band : schedule().bands()) {
+            bands.add(new FareBand(band.id(), band.lowerMetres(), band.upperMetres(), false, band.unitPriceXaf()));
+        }
+        for (String[] row : rows("08_grille_30km_fondateur.csv")) {
+            bands.add(new FareBand(row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),
+                    Boolean.parseBoolean(row[3]), Integer.parseInt(row[4])));
+        }
+        return new FareSchedule("launch-v2", "XAF", bands);
+    }
 }

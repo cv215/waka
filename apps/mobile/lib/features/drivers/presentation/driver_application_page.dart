@@ -80,6 +80,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     if (_flow.application == null && !_flow.noApplication) {
       _reload();
     } else if (_flow.application != null) {
+      // Already read by the previous page (simulation of 5 December 2026): its vehicle fills the form at once, so
+      // « Continuer » sends it back unchanged instead of an empty one.
+      _copy();
       _refreshParts();
     }
   }
@@ -146,7 +149,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.tooFar =>
+    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar =>
       'Cette action n’est pas possible maintenant.',
     null => null,
   };
@@ -207,8 +210,15 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
 
   /// Copies the server state into the form only when a new version is shown.
   void _fill() {
+    if (!_copy()) return;
+    setState(() {});
+    if (_photos?.views == null) _photos?.refresh();
+  }
+
+  /// The vehicle of the version read, into the fields; false when that version is already shown.
+  bool _copy() {
     final current = _flow.application;
-    if (current == null || current.version == _shownVersion) return;
+    if (current == null || current.version == _shownVersion) return false;
     final v = current.vehicle;
     _brand.text = v.brand ?? '';
     _model.text = v.model ?? '';
@@ -217,11 +227,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     _plate.text = v.registration ?? '';
     _total.text = v.authorizedTotalCapacity?.toString() ?? '';
     _seats.text = v.offeredPassengerSeats?.toString() ?? '';
-    setState(() {
-      _usageRight = v.usageRight;
-      _shownVersion = current.version;
-    });
-    if (_photos?.views == null) _photos?.refresh();
+    _usageRight = v.usageRight;
+    _shownVersion = current.version;
+    return true;
   }
 
   /// What is wrong in each vehicle field, checked on « Continuer » and again on every change once shown. Same limits
@@ -267,17 +275,21 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   String? _text(TextEditingController c) => c.text.trim().isEmpty ? null : c.text;
   int? _number(TextEditingController c) => c.text.trim().isEmpty ? null : int.tryParse(c.text.trim()) ?? -1;
 
-  Future<void> _save() async {
-    await _flow.saveVehicle(VehicleData(
-      brand: _text(_brand),
-      model: _text(_model),
-      year: _number(_year),
-      color: _text(_color),
-      registration: _text(_plate),
-      authorizedTotalCapacity: _number(_total),
-      offeredPassengerSeats: _number(_seats),
-      usageRight: _usageRight,
-    ));
+  VehicleData get _typed => VehicleData(
+    brand: _text(_brand),
+    model: _text(_model),
+    year: _number(_year),
+    color: _text(_color),
+    registration: _text(_plate),
+    authorizedTotalCapacity: _number(_total),
+    offeredPassengerSeats: _number(_seats),
+    usageRight: _usageRight,
+  );
+
+  /// An empty form over a vehicle already declared, or an emptied registration, is refused by the flow (it would erase
+  /// what was declared): its message shows and nothing is sent.
+  Future<void> _save(VehicleData vehicle) async {
+    await _flow.saveVehicle(vehicle);
     if (mounted) _fill();
   }
 
@@ -296,6 +308,11 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     ApplicationFailure.rejected => 'Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.',
     ApplicationFailure.incomplete => 'Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».',
     ApplicationFailure.notEditable => 'Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.',
+    ApplicationFailure.vehicleEmpty =>
+      'Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. '
+      'Remplis-les pour le modifier.',
+    ApplicationFailure.registrationCleared =>
+      'L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. Ton véhicule n’a pas été modifié.',
     null => null,
   };
 
@@ -398,7 +415,13 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
             final errors = _check();
             setState(() => _fieldErrors = errors);
             if (errors.isNotEmpty) return;
-            await _save();
+            final vehicle = _typed;
+            // Nothing typed and nothing declared yet: nothing to send, the step never blocks.
+            if (vehicle.isEmpty && current.vehicle.isEmpty) {
+              setState(() => _step = 1);
+              return;
+            }
+            await _save(vehicle);
             if (mounted && _flow.applicationFailure == null) setState(() => _step = 1);
           })],
         1 => [..._photoSection(),
@@ -633,7 +656,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.tooFar =>
+    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar =>
       'Cette action n’est pas possible maintenant.',
     PhotoFailure.tooLarge => 'L’image dépasse 10 Mo. Choisis une image plus légère.',
     PhotoFailure.unsupported => 'Format non accepté : seules les images JPEG ou PNG sont possibles.',

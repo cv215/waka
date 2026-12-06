@@ -19,7 +19,7 @@ String _francs(int amount) {
   final digits = amount.toString();
   final out = StringBuffer();
   for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write(' ');
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write('\u202f');
     out.write(digits[i]);
   }
   return '$out F';
@@ -31,11 +31,18 @@ String blockerText(String blocker, AccountDeletionCheck? check) => switch (block
   'RIDE_IN_PROGRESS' => 'Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.',
   'VOYAGE_AHEAD' => 'Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.',
   'PAYMENT_IN_PROGRESS' => 'Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.',
+  // A client's credit or a driver's earnings below zero: each way back to zero is named, so the words fit both.
+  'DEBT_TO_SETTLE' => 'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; '
+      'si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».',
+  // A driver only: a client who deletes during a dispute simply gives it up.
+  'PAYMENT_DISPUTE_OPEN' => 'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, '
+      'puis reviens ici.',
   'MONEY_TO_WITHDRAW' => 'Il te reste ${_francs(check?.leftXaf ?? 0)} sur ton compte. Retire-les d’abord depuis ton portefeuille '
       '(${_francs(check?.withdrawFirstXaf ?? 2000)} minimum, plus les frais), puis reviens ici.',
   'NO_EMAIL' => 'Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.',
   'RENOUNCE_REQUIRED' => 'Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.',
-  _ => 'La suppression n’est pas possible pour le moment.',
+  // A blocker a newer server added: the page keeps working and says it in general words.
+  _ => 'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.',
 };
 
 /// « Supprimer mon compte » (simulation of 5 December 2026, blocker B2; Google Play asks for it in the app). The account
@@ -131,7 +138,9 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
           'dans les 30 jours.');
       return;
     }
-    if (code != null && accountDeletionBlockers.contains(code)) {
+    // A blocker of a newer server comes as a refusal (409) with a name of the same shape: it is one too.
+    if (code != null &&
+        (accountDeletionBlockers.contains(code) || (problem.failure == PhotoFailure.notEditable && isDeletionBlocker(code)))) {
       _blocker = code;
       if (code == 'NO_EMAIL') return;
       if (code == 'RENOUNCE_REQUIRED') {
@@ -148,7 +157,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     if (problem.failure == PhotoFailure.uncertain && _codeId != null) _uncertain = true;
     _error = switch (problem.failure) {
       PhotoFailure.wrongCode => 'Code incorrect ou expiré. Vérifie l’e-mail, ou demande un nouveau code.',
-      PhotoFailure.tooManyAttempts => 'Trop d’essais. Réessaie dans 15 minutes.',
+      PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, 'Trop d’essais. Réessaie dans 15 minutes.'),
       PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
       PhotoFailure.unavailable => 'L’envoi des e-mails ou le service est momentanément indisponible. Réessaie plus tard.',
       PhotoFailure.uncertain => _codeId == null

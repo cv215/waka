@@ -1,15 +1,13 @@
 package com.waka.identity.api;
 
+import com.waka.identity.session.RateWindows;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HexFormat;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Per-address ceiling on SMS requests, in front of the per-number, per-client and global hourly budgets.
@@ -20,17 +18,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * Memory only: a restart forgets the counts, the persistent budgets still apply.
  */
 final class AddressLimiter {
-    private static final int MAX_ADDRESSES = 50_000;
-    private final int shortLimit, dailyLimit;
-    private final long shortMillis, dailyMillis;
-    private final Clock clock;
-    private final Map<String, ArrayDeque<Long>> seen = new ConcurrentHashMap<>();
+    private final RateWindows windows;
 
     AddressLimiter(int shortLimit, Duration shortWindow, int dailyLimit, Duration dailyWindow, Clock clock) {
         if (shortLimit < 1 || dailyLimit < shortLimit) throw new IllegalArgumentException("LIMITS");
-        this.shortLimit = shortLimit; this.dailyLimit = dailyLimit;
-        this.shortMillis = shortWindow.toMillis(); this.dailyMillis = dailyWindow.toMillis();
-        this.clock = clock;
+        this.windows = new RateWindows(clock::millis, new RateWindows.Window(shortLimit, shortWindow),
+                new RateWindows.Window(dailyLimit, dailyWindow));
     }
 
     /** 10 SMS requests per 15 minutes and 30 per day from one address (shared mobile addresses stay usable). */
@@ -39,30 +32,13 @@ final class AddressLimiter {
     }
 
     /** Counts this attempt; false when the address is over either ceiling (the attempt is then not counted). */
-    boolean allow(HttpServletRequest request) {
-        long now = clock.millis();
-        if (seen.size() > MAX_ADDRESSES) purge(now);
-        ArrayDeque<Long> times = seen.computeIfAbsent(address(request), any -> new ArrayDeque<>());
-        synchronized (times) {
-            while (!times.isEmpty() && times.peekFirst() <= now - dailyMillis) times.pollFirst();
-            if (times.size() >= dailyLimit) return false;
-            long recent = times.stream().filter(t -> t > now - shortMillis).count();
-            if (recent >= shortLimit) return false;
-            times.addLast(now);
-            return true;
-        }
-    }
+    boolean allow(HttpServletRequest request) { return acquire(request) == 0; }
 
-    private void purge(long now) {
-        seen.entrySet().removeIf(entry -> {
-            synchronized (entry.getValue()) {
-                Long last = entry.getValue().peekLast();
-                return last == null || last <= now - dailyMillis;
-            }
-        });
-        // Still too many live addresses: forget them all rather than grow without bound.
-        if (seen.size() > MAX_ADDRESSES) seen.clear();
-    }
+    /** Counts this attempt: 0, or the seconds until the address may try again (the attempt is then not counted). */
+    long acquire(HttpServletRequest request) { return windows.acquire(address(request)); }
+
+    /** The seconds this address would wait now, counting nothing. */
+    long waitSeconds(HttpServletRequest request) { return windows.waitSeconds(address(request)); }
 
     static String address(HttpServletRequest request) {
         String remote = request.getRemoteAddr();
@@ -79,9 +55,21 @@ final class AddressLimiter {
         return network(chosen);
     }
 
-    private static boolean loopback(String value) {
-        return "127.0.0.1".equals(value) || "::1".equals(value) || "0:0:0:0:0:0:0:1".equals(value);
+    /**
+     * The local proxy: 127.0.0.1 or ::1, in any written form (second review of 6 December 2026: 0:0:0:0:0:0:0:1, and
+     * ::ffff:127.0.0.1 from a dual-stack socket). Only a literal address is read, never a name to look up.
+     */
+    static boolean loopback(String value) {
+        if (value == null || !value.matches("[0-9A-Fa-f:.]{2,45}")) return false;
+        try {
+            // Java gives an IPv4-mapped IPv6 address (::ffff:a.b.c.d) as the IPv4 address itself.
+            byte[] bytes = InetAddress.getByName(value).getAddress();
+            return Arrays.equals(bytes, LOOPBACK_V4) || Arrays.equals(bytes, LOOPBACK_V6);
+        } catch (Exception malformed) {
+            return false;
+        }
     }
+    private static final byte[] LOOPBACK_V4 = { 127, 0, 0, 1 }, LOOPBACK_V6 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
 
     /** IPv4 as is, IPv6 reduced to its /64 network; anything else shares one bucket. */
     private static String network(String value) {

@@ -16,8 +16,23 @@ const _kindLabels = {
   'settlement': 'Remboursement ou gain',
   'withdrawal': 'Retrait',
   'withdrawal_reversed': 'Retrait annulé, rendu',
+  'referral_bonus': 'Bonus de parrainage',
+  'referral_bonus_reversal': 'Bonus de parrainage repris',
   'other': 'Mouvement',
 };
+
+/// Lines the server dates by the day only.
+const _dayOnlyKinds = {'referral_bonus', 'referral_bonus_reversal'};
+
+/// The day of [at] in Douala (UTC+1, no daylight saving), whatever the phone's own zone: the server dates a day-only line
+/// at Douala midnight, which a phone set to UTC or further west would otherwise show as the day before.
+String _doualaDay(DateTime at) => at.toUtc().add(const Duration(hours: 1)).toString().substring(0, 10);
+
+/// A pocket below zero (a driver's earnings after a refund taken back from them), with the way back to zero.
+String walletDebtText(WalletView wallet) => [
+  if (wallet.earningsXaf < 0) 'Tes gains sont négatifs : tes prochaines courses les remettent à zéro.',
+  if (wallet.creditXaf < 0) 'Ton crédit est négatif : une recharge le remet à zéro.',
+].join(' ');
 
 /// « Mon argent » (R14): the WAKA credit and the earnings, recent movements, top-up and withdrawal.
 class WalletPage extends StatefulWidget {
@@ -145,9 +160,11 @@ class _WalletPageState extends State<WalletPage> {
           Row(children: [
             Expanded(child: FilledButton.icon(onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: const Text('Recharger'))),
             const SizedBox(width: 10),
-            Expanded(child: OutlinedButton.icon(onPressed: _busy || wallet.creditXaf + wallet.earningsXaf == 0 ? null : _withdraw,
+            Expanded(child: OutlinedButton.icon(onPressed: _busy || (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0) ? null : _withdraw,
                 icon: const Icon(Icons.call_made), label: const Text('Retirer'))),
           ]),
+          if (wallet.creditXaf < 0 || wallet.earningsXaf < 0)
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(walletDebtText(wallet))),
           if (_withdrawal?.state == 'pending')
             TextButton(onPressed: _busy ? null : _checkWithdrawal, child: const Text('Vérifier le retrait')),
         ],
@@ -168,7 +185,10 @@ class _WalletPageState extends State<WalletPage> {
               contentPadding: EdgeInsets.zero,
               dense: true,
               title: Text('${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? 'gains' : 'crédit'}'),
-              subtitle: Text(line.at.toLocal().toString().substring(0, 16)),
+              // Bonus lines carry the day only (midnight in Douala): no « 00:00 » shown.
+              subtitle: Text(_dayOnlyKinds.contains(line.kind)
+                  ? _doualaDay(line.at)
+                  : line.at.toLocal().toString().substring(0, 16)),
               trailing: Text('${line.amountXaf > 0 ? '+' : ''}${line.amountXaf} F', style: theme.textTheme.titleSmall?.copyWith(
                   color: line.amountXaf > 0 ? successColor(scheme) : scheme.onSurface)),
             ),

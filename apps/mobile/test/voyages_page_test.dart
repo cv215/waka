@@ -62,17 +62,40 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
     'text': text, 'at': iso(departure),
   };
 
+  /// Each report as sent: reservation, category, text, reservation kind, acknowledged.
+  final reports = <(String, String, String, String, bool)>[];
+  /// What the server answers to the next reports instead of taking them.
+  PhotoProblem? reportProblem;
+  /// The server says the next reports found the person's incident already there on the trip (`existing`).
+  bool reportExisting = false;
+
   @override
-  Future<IncidentView> reportIncident(LoginSession s, String c, String key, String reservation, String category, String text) async {
-    final json = incidentJson('open', [msg('report', 'client', text)]);
-    incidents..clear()..add(json);
-    return IncidentView.parse(json);
+  Future<IncidentView> reportIncident(LoginSession s, String c, String key, String reservation, String category, String text,
+      {String reservationKind = 'voyage', bool acknowledged = false}) async {
+    reports.add((reservation, category, text, reservationKind, acknowledged));
+    if (reportProblem case final problem?) throw problem;
+    // V52 (6 December 2026): one incident per trip and class, a payment dispute or any other problem. A second report of
+    // the same class gets the first back, unchanged, with `existing`; the other class opens its own.
+    String classOf(Object? category) => category == 'payment' ? 'payment' : 'other';
+    final same = incidents.where((i) => i['reservationId'] == reservation && i['reservationKind'] == reservationKind &&
+        classOf(i['category']) == classOf(category));
+    if (same.isNotEmpty && !reportExisting) {
+      return IncidentView.parse({...same.first, 'idempotentReplay': true, 'existing': true});
+    }
+    final json = {...incidentJson('open', [msg('report', 'client', text)]), 'incidentId': randomLoginId(), 'reservationId': reservation,
+      'category': category, 'reservationKind': reservationKind};
+    incidents.add(json);
+    return IncidentView.parse({...json, if (reportExisting) 'existing': true});
   }
   @override
   Future<List<IncidentView>> myIncidents(LoginSession s, String c) async => IncidentView.parseList(incidents);
+  /// What the server answers to the next replies and contests instead of taking them.
+  PhotoProblem? messageProblem;
+
   @override
   Future<IncidentView> incidentMessage(LoginSession s, String c, String key, String incident, String kind, String text) async {
     sentMessages.add('$kind:$text');
+    if (messageProblem case final problem?) throw problem;
     final json = incidentJson(kind == 'contest' ? 'contested' : 'decided', [msg('report', 'client', 'Trop vite'), msg(kind, 'client', text)]);
     incidents..clear()..add(json);
     return IncidentView.parse(json);
@@ -291,11 +314,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Signaler'));
     await tester.pumpAndSettle();
+    expect(find.text('Paiement'), findsNothing, reason: 'the payment is contested from Activité only');
+    await tester.tap(find.text('Comportement'));
+    await tester.pump();
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), 'Trop vite');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
     await settle(tester);
     expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
+    expect(gateway.reports.single.$2, 'behaviour');
+    expect(gateway.reports.single.$4, 'voyage');
+    expect(gateway.reports.single.$5, isFalse);
     gateway.incidents
       ..clear()
       ..add(gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
@@ -313,6 +342,73 @@ void main() {
     await settle(tester);
     expect(gateway.sentMessages, ['contest:Pas suffisant']);
     expect(find.text('Contestation envoyée : l’examen est rouvert.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  // Second review of 6 December 2026 (L-5): 20 messages per person and incident, then 422 MESSAGE_LIMIT_REACHED.
+  testWidgets('Incidents : au-delà de 20 messages, la limite est dite en français, la réponse viendra dans le suivi', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway.incidents.add(gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
+      gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]));
+    gateway.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'MESSAGE_LIMIT_REACHED');
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Incidents'));
+    await tester.pumpAndSettle();
+    const limit = 'Tu as atteint la limite de 20 messages pour ce signalement. Le service client te répondra ici.';
+    for (final (button, words) in [('Répondre', 'Le chauffeur ne m’a toujours pas rappelé.'), ('Contester', 'Le rappel ne suffit pas.')]) {
+      await tester.tap(find.widgetWithText(TextButton, button));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, words);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+      await settle(tester);
+      expect(find.text(limit), findsOneWidget, reason: button);
+      expect(find.text('Demande refusée : vérifie les informations saisies.'), findsNothing, reason: button);
+      expect(find.text('Réponse envoyée.'), findsNothing, reason: button);
+    }
+    expect(gateway.sentMessages, ['reply:Le chauffeur ne m’a toujours pas rappelé.', 'contest:Le rappel ne suffit pas.']);
+    expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget,
+        reason: 'the follow-up stays as it was');
+    // Another refusal keeps its usual words.
+    gateway.messageProblem = const PhotoProblem(PhotoFailure.unavailable);
+    await tester.tap(find.widgetWithText(TextButton, 'Répondre'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Toujours rien.');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+    await settle(tester);
+    expect(find.text('Les voyages sont momentanément indisponibles. Réessaie plus tard.'), findsOneWidget);
+    expect(find.text(limit), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  // Review 7, H1: a message over 1 000 code points or 2 000 UTF-8 bytes gets 422 TEXT_TOO_LONG.
+  testWidgets('Incidents : un message trop long est dit en français, le suivi reste tel quel', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway.incidents.add(gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
+      gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]));
+    gateway.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'TEXT_TOO_LONG');
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Incidents'));
+    await tester.pumpAndSettle();
+    const tooLong = 'Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).';
+    for (final button in ['Répondre', 'Contester']) {
+      await tester.tap(find.widgetWithText(TextButton, button));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'Le chauffeur roulait trop vite sur le pont du Wouri.');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+      await settle(tester);
+      expect(find.text(tooLong), findsOneWidget, reason: button);
+      expect(find.text('Demande refusée : vérifie les informations saisies.'), findsNothing, reason: button);
+      expect(find.text('Réponse envoyée.'), findsNothing, reason: button);
+    }
+    expect(gateway.sentMessages, hasLength(2));
+    expect(find.text('Assistance Ouimoon – décision : Avertissement au chauffeur · Rappel envoyé.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

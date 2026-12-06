@@ -47,6 +47,15 @@ public final class EmailAccounts {
         public static Policy standard() { return new Policy(Duration.ofMinutes(15), 5, 5, 10, Duration.ofMinutes(15)); }
     }
 
+    /**
+     * Simulation of 5 December 2026 (E8): the code and request e-mails the whole service sends, at most this many per
+     * hour and per day, whatever the devices and network addresses (Cloudflare bills past 3 000 a month). Reminders
+     * keep their own daily ceiling; the notices that follow a code already sent are not counted.
+     */
+    // Kept low until the founder approves a higher sending cost (5 Dec 2026): at most ~30 000 e-mails a month under attack.
+    // Security review M1 (6 Dec 2026): 10 % of it kept for deletion codes, 10 % of the hour at most per address (EmailBudget).
+    public static final int EMAILS_PER_HOUR = 200, EMAILS_PER_DAY = 1_000;
+
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -58,10 +67,19 @@ public final class EmailAccounts {
     private final SecureRandom random;
     private final String gate;
     private final AccountDeletions deletions;
+    private final EmailBudget sending;
 
     /** @param sender null when no e-mail service is configured: every operation that sends a code answers 503 */
     public EmailAccounts(PersistentSessionService sessions, ProfileCrypto vault, PasswordHasher passwords, EmailSender sender,
             Policy policy, SecureRandom random) {
+        this(sessions, vault, passwords, sender, policy, random,
+                EmailBudget.standard(() -> Objects.requireNonNull(sessions).currentTime().toEpochMilli()));
+    }
+
+    /** @param sending the service's e-mail budget, on the same clock as the sessions */
+    public EmailAccounts(PersistentSessionService sessions, ProfileCrypto vault, PasswordHasher passwords, EmailSender sender,
+            Policy policy, SecureRandom random, EmailBudget sending) {
+        this.sending = Objects.requireNonNull(sending);
         this.sessions = Objects.requireNonNull(sessions);
         this.vault = Objects.requireNonNull(vault);
         if (vault.reusesSessionKey(sessions)) throw new IllegalArgumentException("EMAIL_KEYS_REUSED");
@@ -102,6 +120,20 @@ public final class EmailAccounts {
         }
     }
 
+    /**
+     * The address of an active account, verified or not, for the founder's own alerts only (decision of 6 December 2026:
+     * the e-mail telling him who raised the e-mail budget names that member by address). Null when there is none or it
+     * cannot be read. No route returns it and it never reaches a log or an exception.
+     */
+    public String addressOf(UUID accountId) {
+        if (accountId == null) return null;
+        var rows = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'",
+                (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, accountId.toString());
+        if (rows.isEmpty() || rows.getFirst()[1] == null) return null;
+        try { return decrypt((byte[]) rows.getFirst()[1], (String) rows.getFirst()[0]); }
+        catch (RuntimeException unreadable) { return null; }
+    }
+
     // ---- Sign-up ----
 
     /**
@@ -115,7 +147,8 @@ public final class EmailAccounts {
             String address = address(email);
             if (!PasswordHasher.acceptable(password, address)) throw failure(EmailException.Code.WEAK_PASSWORD);
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client);
-            if (recentCodes(emailMac, "SIGNUP", sessions.currentTime()) >= policy.codesPerHour()) throw failure(EmailException.Code.RATE_LIMITED);
+            Instant checked = sessions.currentTime();
+            if (recentCodes(emailMac, "SIGNUP", checked) >= policy.codesPerHour()) throw tooManyCodes(emailMac, "SIGNUP", checked);
             String hash = passwords.hash(password);
             byte[] cipher = vault.encrypt(address.getBytes(StandardCharsets.UTF_8), aad(emailMac));
             char[] token = crypto.newToken();
@@ -141,7 +174,10 @@ public final class EmailAccounts {
     }
 
     /** Sends a code to confirm the address (or a "you already have an account" e-mail); the answer is the same. */
-    public UUID startSignup(String email, char[] password, String client) {
+    public UUID startSignup(String email, char[] password, String client) { return startSignup(email, password, client, null); }
+
+    /** {@code network}: the visitor's network address, whose share of the e-mail budget this e-mail uses (null: none). */
+    public UUID startSignup(String email, char[] password, String client, String network) {
         return guarded(() -> {
             PersistentSessionService.checkClient(client);
             String address = address(email);
@@ -149,24 +185,28 @@ public final class EmailAccounts {
             requireSender();
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client);
             // A cheap look first: no slow hash for an address that has already had its codes this hour.
-            if (recentCodes(emailMac, "SIGNUP", sessions.currentTime()) >= policy.codesPerHour()) throw failure(EmailException.Code.RATE_LIMITED);
-            String hash = passwords.hash(password);
-            byte[] cipher = vault.encrypt(address.getBytes(StandardCharsets.UTF_8), aad(emailMac));
-            String code = newCode();
-            UUID id = UUID.randomUUID();
-            boolean taken = transaction.execute(status -> {
-                sessions.lockGate();
-                Instant now = sessions.currentTime();
-                limitCodes(emailMac, "SIGNUP", now);
-                boolean used =!jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=?",
-                        (rs, n) -> rs.getString(1), gate, emailMac).isEmpty();
-                jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_password,pending_email_cipher,pending_email_key_id,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'SIGNUP',?,NULL,?,?,?,?,?,NULL,0,?,?)",
-                        id.toString(), gate, emailMac, context, used ? null : crypto.emailCodeHash(id.toString(), code),
-                        used ? null : hash, used ? null : cipher, used ? null : vault.keyId(), sql(now), sql(now.plus(policy.codeLifetime())));
-                return used;
+            Instant checked = sessions.currentTime();
+            if (recentCodes(emailMac, "SIGNUP", checked) >= policy.codesPerHour()) throw tooManyCodes(emailMac, "SIGNUP", checked);
+            // Nor for a request the service's e-mail budget refuses anyway.
+            return sending(network, EmailBudget.Use.ORDINARY, () -> {
+                String hash = passwords.hash(password);
+                byte[] cipher = vault.encrypt(address.getBytes(StandardCharsets.UTF_8), aad(emailMac));
+                String code = newCode();
+                UUID id = UUID.randomUUID();
+                boolean taken = transaction.execute(status -> {
+                    sessions.lockGate();
+                    Instant now = sessions.currentTime();
+                    limitCodes(emailMac, "SIGNUP", now);
+                    boolean used =!jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=?",
+                            (rs, n) -> rs.getString(1), gate, emailMac).isEmpty();
+                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_password,pending_email_cipher,pending_email_key_id,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'SIGNUP',?,NULL,?,?,?,?,?,NULL,0,?,?)",
+                            id.toString(), gate, emailMac, context, used ? null : crypto.emailCodeHash(id.toString(), code),
+                            used ? null : hash, used ? null : cipher, used ? null : vault.keyId(), sql(now), sql(now.plus(policy.codeLifetime())));
+                    return used;
+                });
+                send(address, taken ? Mails.alreadyRegistered() : Mails.signupCode(code));
+                return id;
             });
-            send(address, taken ? Mails.alreadyRegistered() : Mails.signupCode(code));
-            return id;
         });
     }
 
@@ -255,28 +295,33 @@ public final class EmailAccounts {
     // ---- Forgotten password ----
 
     /** Sends a code when the address has an account; answers the same way when it has none. */
-    public UUID startReset(String email, String client) {
+    public UUID startReset(String email, String client) { return startReset(email, client, null); }
+
+    /** {@code network}: the visitor's network address, whose share of the e-mail budget this e-mail uses (null: none). */
+    public UUID startReset(String email, String client, String network) {
         return guarded(() -> {
             PersistentSessionService.checkClient(client);
             String address = address(email);
             requireSender();
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client), code = newCode();
             UUID id = UUID.randomUUID();
-            boolean known = transaction.execute(status -> {
-                sessions.lockGate();
-                Instant now = sessions.currentTime();
-                limitCodes(emailMac, "RESET", now);
-                // A closed account waiting for its deletion may get a new password too: signing in cancels the deletion.
-                var accounts =jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status IN ('ACTIVE','CLOSING')",
-                        (rs, n) -> rs.getString(1), gate, emailMac);
-                jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'RESET',?,?,?,?,0,?,?)",
-                        id.toString(), gate, emailMac, accounts.isEmpty() ? null : accounts.getFirst(), context,
-                        accounts.isEmpty() ? null : crypto.emailCodeHash(id.toString(), code), sql(now), sql(now.plus(policy.codeLifetime())));
-                return !accounts.isEmpty();
+            return sending(network, EmailBudget.Use.ORDINARY, () -> {
+                boolean known = transaction.execute(status -> {
+                    sessions.lockGate();
+                    Instant now = sessions.currentTime();
+                    limitCodes(emailMac, "RESET", now);
+                    // A closed account waiting for its deletion may get a new password too: signing in cancels the deletion.
+                    var accounts =jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status IN ('ACTIVE','CLOSING')",
+                            (rs, n) -> rs.getString(1), gate, emailMac);
+                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'RESET',?,?,?,?,0,?,?)",
+                            id.toString(), gate, emailMac, accounts.isEmpty() ? null : accounts.getFirst(), context,
+                            accounts.isEmpty() ? null : crypto.emailCodeHash(id.toString(), code), sql(now), sql(now.plus(policy.codeLifetime())));
+                    return !accounts.isEmpty();
+                });
+                // An unknown address also gets an e-mail (with no code): the answer takes as long, and fails the same way.
+                send(address, known ? Mails.resetCode(code) : Mails.noAccount());
+                return id;
             });
-            // An unknown address also gets an e-mail (with no code): the answer takes as long, and fails the same way.
-            send(address, known ? Mails.resetCode(code) : Mails.noAccount());
-            return id;
         });
     }
 
@@ -325,7 +370,10 @@ public final class EmailAccounts {
     // ---- Withdrawal number (founder, 4 December 2026: no SMS; a code by e-mail instead) ----
 
     /** Sends to the account's address a code that sets (or replaces) its withdrawal number. */
-    public UUID startPayoutNumber(char[] token, String client, String phoneNumber) {
+    public UUID startPayoutNumber(char[] token, String client, String phoneNumber) { return startPayoutNumber(token, client, phoneNumber, null); }
+
+    /** {@code network}: the visitor's network address, whose share of the e-mail budget this e-mail uses (null: none). */
+    public UUID startPayoutNumber(char[] token, String client, String phoneNumber, String network) {
         return guarded(() -> {
             String phone;
             try { phone = CameroonMobilePhoneFormat.normalize(phoneNumber); }
@@ -333,29 +381,31 @@ public final class EmailAccounts {
             requireSender();
             String phoneMac = crypto.phoneHash(phone), context = crypto.contextHash(client), code = newCode();
             UUID id = UUID.randomUUID();
-            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
-                Instant now = sessions.currentTime();
-                var accounts = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
-                        (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, session.accountId().toString());
-                if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
-                String emailMac = (String) accounts.getFirst()[0];
-                // The limit comes first: an account cannot try number after number to learn which ones are taken.
-                if (recentCodes(emailMac, "PAYOUT", now) >= policy.codesPerHour()) return new Object[] { EmailException.Code.RATE_LIMITED, null };
-                var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND phone_lookup_mac=?",
-                        (rs, n) -> rs.getString(1), gate, phoneMac);
-                if (!owners.isEmpty() && !owners.getFirst().equals(session.accountId().toString())) {
-                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'PAYOUT',?,?,?,NULL,?,0,?,?)",
-                            id.toString(), gate, emailMac, session.accountId().toString(), context, phoneMac, sql(now), sql(now.plus(policy.codeLifetime())));
-                    return new Object[] { EmailException.Code.PHONE_ALREADY_USED, null };
-                }
-                jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'PAYOUT',?,?,?,?,?,0,?,?)",
-                        id.toString(), gate, emailMac, session.accountId().toString(), context, crypto.emailCodeHash(id.toString(), code),
-                        phoneMac, sql(now), sql(now.plus(policy.codeLifetime())));
-                return new Object[] { null, decrypt((byte[]) accounts.getFirst()[1], emailMac) };
+            return sending(network, EmailBudget.Use.ORDINARY, () -> {
+                Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                    Instant now = sessions.currentTime();
+                    var accounts = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                            (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, session.accountId().toString());
+                    if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
+                    String emailMac = (String) accounts.getFirst()[0];
+                    // The limit comes first: an account cannot try number after number to learn which ones are taken.
+                    if (recentCodes(emailMac, "PAYOUT", now) >= policy.codesPerHour()) return new Object[] { tooManyCodes(emailMac, "PAYOUT", now), null };
+                    var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND phone_lookup_mac=?",
+                            (rs, n) -> rs.getString(1), gate, phoneMac);
+                    if (!owners.isEmpty() && !owners.getFirst().equals(session.accountId().toString())) {
+                        jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'PAYOUT',?,?,?,NULL,?,0,?,?)",
+                                id.toString(), gate, emailMac, session.accountId().toString(), context, phoneMac, sql(now), sql(now.plus(policy.codeLifetime())));
+                        return new Object[] { EmailException.Code.PHONE_ALREADY_USED, null };
+                    }
+                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'PAYOUT',?,?,?,?,?,0,?,?)",
+                            id.toString(), gate, emailMac, session.accountId().toString(), context, crypto.emailCodeHash(id.toString(), code),
+                            phoneMac, sql(now), sql(now.plus(policy.codeLifetime())));
+                    return new Object[] { null, decrypt((byte[]) accounts.getFirst()[1], emailMac) };
+                });
+                refuse(outcome[0]);
+                send((String) outcome[1], Mails.payoutCode(code, phone));
+                return id;
             });
-            if (outcome[0] != null) throw failure((EmailException.Code) outcome[0]);
-            send((String) outcome[1], Mails.payoutCode(code, phone));
-            return id;
         });
     }
 
@@ -390,6 +440,14 @@ public final class EmailAccounts {
         });
     }
 
+    /**
+     * Security review M2 (6 December 2026): whether the bearer's session works, checked before a route counts its limits,
+     * so a caller with a made-up bearer uses no device or address budget. INVALID_CREDENTIALS when it does not.
+     */
+    public void authenticate(char[] token, String client) {
+        guarded(() -> sessions.withAuthenticatedSession(token, client, session -> Boolean.TRUE));
+    }
+
     // ---- Deleting the account (simulation of 5 December 2026, B2; see AccountDeletions) ----
 
     /** What the person must finish first, and the balance they would give up. Reads only. */
@@ -401,32 +459,54 @@ public final class EmailAccounts {
         }));
     }
 
+    /** {@link #startDeletion(char[], String, String)} with no visitor's network address (the e-mail uses no share of one). */
+    public UUID startDeletion(char[] token, String client) { return startDeletion(token, client, null); }
+
     /**
      * Sends to the account's address a code that confirms the deletion: a session left open on a lent or stolen phone
      * is not enough to delete an account. Refused at once when something must be finished first.
+     * <p>{@code network}: the visitor's network address (null: none). Second review M-1 (6 December 2026): only an
+     * account whose address is verified draws on the deletion reserve of the e-mail budget, at most
+     * {@value EmailBudget#DELETIONS_PER_NETWORK_HOUR} an hour per network address; for an address never verified the
+     * code is an ordinary e-mail (the share of the network address and the ordinary budget), and the deletion stays
+     * possible. The budget is counted once the account is known and nothing blocks it.
      */
-    public UUID startDeletion(char[] token, String client) {
+    public UUID startDeletion(char[] token, String client, String network) {
         return guarded(() -> {
             requireSender();
             String context = crypto.contextHash(client), code = newCode();
             UUID id = UUID.randomUUID();
-            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
-                Instant now = sessions.currentTime();
-                String account = session.accountId().toString();
-                var accounts = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
-                        (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, account);
-                if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
-                String emailMac = (String) accounts.getFirst()[0];
-                if (recentCodes(emailMac, "DELETE", now) >= policy.codesPerHour()) return new Object[] { EmailException.Code.RATE_LIMITED, null };
-                var check = deletions.eligibility(account, now);
-                if (check.blocker() != null) return new Object[] { check.blocker(), null };
-                jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'DELETE',?,?,?,?,0,?,?)",
-                        id.toString(), gate, emailMac, account, context, crypto.emailCodeHash(id.toString(), code), sql(now), sql(now.plus(policy.codeLifetime())));
-                return new Object[] { null, decrypt((byte[]) accounts.getFirst()[1], emailMac) };
-            });
-            refuse(outcome[0]);
-            send((String) outcome[1], Mails.deletionCode(code));
-            return id;
+            EmailBudget.Ticket[] counted = new EmailBudget.Ticket[1];
+            boolean sent = false;
+            try {
+                Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                    Instant now = sessions.currentTime();
+                    String account = session.accountId().toString();
+                    var accounts = jdbc.query("SELECT email_lookup_mac,email_cipher,email_verified_at IS NOT NULL FROM identity_account "
+                            + "WHERE gate_hash=? AND id=? FOR UPDATE",
+                            (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2), rs.getBoolean(3) }, gate, account);
+                    if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
+                    String emailMac = (String) accounts.getFirst()[0];
+                    if (recentCodes(emailMac, "DELETE", now) >= policy.codesPerHour()) return new Object[] { tooManyCodes(emailMac, "DELETE", now), null };
+                    var check = deletions.eligibility(account, now);
+                    if (check.blocker() != null) return new Object[] { check.blocker(), null };
+                    // Review M-1: the reserve that no other e-mail can reach is for a verified address only.
+                    EmailBudget.Use use = Boolean.TRUE.equals(accounts.getFirst()[2]) ? EmailBudget.Use.DELETION : EmailBudget.Use.ORDINARY;
+                    EmailBudget.Ticket ticket = sending.take(network, use);
+                    if (!ticket.counted()) return new Object[] { new EmailException(EmailException.Code.RATE_LIMITED, ticket.waitSeconds()), null };
+                    counted[0] = ticket;
+                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'DELETE',?,?,?,?,0,?,?)",
+                            id.toString(), gate, emailMac, account, context, crypto.emailCodeHash(id.toString(), code), sql(now), sql(now.plus(policy.codeLifetime())));
+                    return new Object[] { null, decrypt((byte[]) accounts.getFirst()[1], emailMac) };
+                });
+                refuse(outcome[0]);
+                send((String) outcome[1], Mails.deletionCode(code));
+                sent = true;
+                return id;
+            } finally {
+                // An e-mail that never left gives its count back.
+                if (!sent && counted[0] != null) sending.release(counted[0]);
+            }
         });
     }
 
@@ -489,8 +569,12 @@ public final class EmailAccounts {
 
     private boolean trySend(String address, Mail mail) {
         if (sender == null || TransactionSynchronizationManager.isActualTransactionActive()) return false;
+        // The service-wide budget counts these e-mails too; over it, nothing leaves (the caller says it could not). They
+        // carry a deletion code (or say there is no account): they may use the deletion reserve.
+        EmailBudget.Ticket ticket = sending.take(null, EmailBudget.Use.DELETION);
+        if (!ticket.counted()) return false;
         try { sender.send(new EmailSender.Message(address, mail.subject, mail.text)); return true; }
-        catch (Exception notSent) { return false; }
+        catch (Exception notSent) { sending.release(ticket); return false; }
     }
 
     /** After the closure is committed: the address learns the date, and how to cancel. Never throws. */
@@ -503,6 +587,7 @@ public final class EmailAccounts {
     }
 
     private static void refuse(Object reason) {
+        if (reason instanceof EmailException known) throw known;
         if (reason instanceof EmailException.Code code) throw failure(code);
         if (reason instanceof AccountDeletions.Blocker blocker) throw new AccountDeletionException(blocker);
     }
@@ -590,7 +675,42 @@ public final class EmailAccounts {
     /** Inside the gate lock. Codes expired for more than a day are forgotten, a few at a time. */
     private void limitCodes(String emailMac, String purpose, Instant now) {
         jdbc.update("DELETE FROM identity_email_code WHERE gate_hash=? AND expires_at<? LIMIT 200", gate, sql(now.minus(Duration.ofDays(1))));
-        if (recentCodes(emailMac, purpose, now) >= policy.codesPerHour()) throw failure(EmailException.Code.RATE_LIMITED);
+        if (recentCodes(emailMac, purpose, now) >= policy.codesPerHour()) throw tooManyCodes(emailMac, purpose, now);
+    }
+
+    /**
+     * The refusal of a code over this address's hourly limit, with the whole seconds until its oldest counted code
+     * leaves the hour (simulation of 5 December 2026, E8: every 429 says when to try again).
+     */
+    private EmailException tooManyCodes(String emailMac, String purpose, Instant now) {
+        long seconds = Duration.ofHours(1).toSeconds();
+        int over = Math.max(0, recentCodes(emailMac, purpose, now) - policy.codesPerHour());
+        var oldest = jdbc.query("SELECT created_at FROM identity_email_code WHERE gate_hash=? AND email_mac=? AND purpose=? AND created_at>? "
+                        + "ORDER BY created_at LIMIT 1 OFFSET " + over,
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, emailMac, purpose, sql(now.minus(Duration.ofHours(1))));
+        if (!oldest.isEmpty()) {
+            long millis = Duration.between(now, oldest.getFirst().plus(Duration.ofHours(1))).toMillis();
+            seconds = Math.max(1, (millis + 999) / 1000);
+        }
+        return new EmailException(EmailException.Code.RATE_LIMITED, seconds);
+    }
+
+    /**
+     * Counts one e-mail in the service-wide budget ({@value #EMAILS_PER_HOUR} an hour, {@value #EMAILS_PER_DAY} a day,
+     * see {@link EmailBudget}) before the work that sends it, and gives it back when no e-mail left. Over the budget:
+     * RATE_LIMITED with the wait.
+     */
+    private <T> T sending(String network, EmailBudget.Use use, Supplier<T> work) {
+        EmailBudget.Ticket ticket = sending.take(network, use);
+        if (!ticket.counted()) throw new EmailException(EmailException.Code.RATE_LIMITED, ticket.waitSeconds());
+        boolean sent = false;
+        try {
+            T result = work.get();
+            sent = true;
+            return result;
+        } finally {
+            if (!sent) sending.release(ticket);
+        }
     }
 
     /** Counted per kind of code: requests for a new password cannot use up the sign-up codes, and the other way round. */

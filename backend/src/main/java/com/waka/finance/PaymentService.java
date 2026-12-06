@@ -245,16 +245,37 @@ public final class PaymentService {
 
     // ---- Credit and withdrawals ----
 
+    /**
+     * The two pockets and their 50 latest lines: date, pocket, amount and kind only. A referral bonus (R05) is a line of
+     * a ride's release into the earnings of someone who is not that ride's driver: it reads {@code referral_bonus}, with
+     * nothing about the referee's ride, and its date is the day only (midnight in Douala), never the time. Since the
+     * founder's decision of 6 December 2026 a bonus is paid at Douala midnight in its own journal
+     * ({@code referral-bonus:<id>}, from Ouimoon's revenue): it reads {@code referral_bonus} too, dated by the payout day.
+     * A bonus taken back after a full refund reads {@code referral_bonus_reversal}, a debit of the earnings, dated by the
+     * day only in the same way.
+     */
     public WalletView wallet(char[] token, String client) {
         return sessions.withAuthenticatedSession(token, client, session -> {
-            String credit = Ledger.account(session.accountId().toString()), earnings = Ledger.earnings(session.accountId().toString());
-            var lines = jdbc.query("SELECT journal,debit_account,credit_account,amount_xaf,created_at FROM ledger_entry "
-                    + "WHERE gate_hash=? AND (debit_account IN (?,?) OR credit_account IN (?,?)) ORDER BY id DESC LIMIT 50", (rs, n) -> {
+            String me = session.accountId().toString();
+            String credit = Ledger.account(me), earnings = Ledger.earnings(me);
+            String rideHold = Ledger.hold("ride", "");
+            var lines = jdbc.query("SELECT e.journal,e.debit_account,e.credit_account,e.amount_xaf,e.created_at,r.driver_account_id FROM ledger_entry e "
+                    + "LEFT JOIN ride_reservation r ON e.debit_account LIKE '" + rideHold + "%' AND r.gate_hash=e.gate_hash "
+                    + "AND r.id=SUBSTRING(e.debit_account," + (rideHold.length() + 1) + ") "
+                    + "WHERE e.gate_hash=? AND (e.debit_account IN (?,?) OR e.credit_account IN (?,?)) ORDER BY e.id DESC LIMIT 50", (rs, n) -> {
                 boolean in = credit.equals(rs.getString("credit_account")) || earnings.equals(rs.getString("credit_account"));
                 String mine = in ? rs.getString("credit_account") : rs.getString("debit_account");
-                return new WalletLine(rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                String rideDriver = rs.getString("driver_account_id");
+                boolean bonus = in && earnings.equals(mine) && (rideDriver != null && !rideDriver.equals(me)
+                        || rs.getString("journal").startsWith(com.waka.referrals.ReferralBonuses.PAYOUT_JOURNAL));
+                boolean takenBack = !in && earnings.equals(mine)
+                        && rs.getString("journal").startsWith(com.waka.referrals.ReferralBonuses.REVERSAL_JOURNAL);
+                Instant at = rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+                // R05: a bonus line gives the day only, so the referrer cannot learn when the referee's ride ended; so does
+                // the line that takes it back, which would otherwise date the client's refund.
+                return new WalletLine(bonus || takenBack ? com.waka.referrals.ReferralBonuses.day(at) : at,
                         mine.startsWith("earn:") ? "earnings" : "credit", in ? rs.getLong("amount_xaf") : -rs.getLong("amount_xaf"),
-                        kind(rs.getString("journal"), in));
+                        bonus ? "referral_bonus" : takenBack ? "referral_bonus_reversal" : kind(rs.getString("journal"), in));
             }, gate, credit, earnings, credit, earnings);
             return new WalletView(Ledger.balance(jdbc, gate, credit), Ledger.balance(jdbc, gate, earnings), lines);
         });

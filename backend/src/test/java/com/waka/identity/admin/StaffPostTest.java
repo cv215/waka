@@ -42,9 +42,9 @@ class StaffPostTest {
 
         assertTrue(mayManage(RH, Level.CHEF, RH, Level.MEMBRE));
         assertFalse(mayManage(RH, Level.CHEF, RH, Level.CHEF), "an HR chief never makes another HR chief");
-        assertTrue(mayManage(RH, Level.CHEF, EXAMINATEUR, Level.CHEF));
-        assertTrue(mayManage(RH, Level.MEMBRE, EXAMINATEUR, Level.MEMBRE));
-        assertFalse(mayManage(RH, Level.MEMBRE, EXAMINATEUR, Level.CHEF), "an HR member gives member posts only");
+        assertTrue(mayManage(RH, Level.CHEF, SERVICE_CLIENT, Level.CHEF));
+        assertTrue(mayManage(RH, Level.MEMBRE, SERVICE_CLIENT, Level.MEMBRE));
+        assertFalse(mayManage(RH, Level.MEMBRE, SERVICE_CLIENT, Level.CHEF), "an HR member gives member posts only");
         assertFalse(mayManage(RH, Level.MEMBRE, RH, Level.MEMBRE));
 
         assertTrue(mayManage(SERVICE_CLIENT, Level.CHEF, SERVICE_CLIENT, Level.MEMBRE));
@@ -53,6 +53,22 @@ class StaffPostTest {
         assertFalse(mayManage(SERVICE_CLIENT, Level.MEMBRE, SERVICE_CLIENT, Level.MEMBRE), "a member recruits nobody");
         assertFalse(mayManage(null, null, MARKETING, Level.MEMBRE));
         assertFalse(mayManage(SUPPLEANT, Level.CHEF, SUPPLEANT, Level.MEMBRE));
+    }
+
+    /** Founder, 5 December 2026 (« Vous, puis le chef examinateur »): the super administrator is checked before this. */
+    @Test void examinersAreAppointedByTheSuperAdministratorThenByTheChiefExaminerOnly() {
+        for (StaffPost actor : values()) {
+            for (Level actorLevel : Level.values()) {
+                assertFalse(mayManage(actor, actorLevel, EXAMINATEUR, Level.CHEF), actor + " " + actorLevel + " -> chief examiner");
+                boolean chiefExaminer = actor == EXAMINATEUR && actorLevel == Level.CHEF;
+                assertEquals(chiefExaminer, mayManage(actor, actorLevel, EXAMINATEUR, Level.MEMBRE), actor + " " + actorLevel + " -> examiner");
+            }
+        }
+        assertFalse(mayManage(RH, Level.CHEF, EXAMINATEUR, Level.MEMBRE), "not human resources");
+        assertFalse(mayManage(RH, Level.MEMBRE, EXAMINATEUR, Level.MEMBRE));
+        assertFalse(mayManage(SUPPLEANT, Level.CHEF, EXAMINATEUR, Level.MEMBRE), "not the deputy");
+        assertFalse(mayManage(EXAMINATEUR, Level.MEMBRE, EXAMINATEUR, Level.MEMBRE), "an examiner member appoints nobody");
+        assertFalse(mayManage(EXAMINATEUR, Level.CHEF, SERVICE_CLIENT, Level.MEMBRE), "a chief examiner stays in his service");
     }
 
     @Test void theInvitationEmailHasNoLinkAndNamesThePost() {

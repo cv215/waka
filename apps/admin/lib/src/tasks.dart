@@ -2,13 +2,27 @@ import 'package:flutter/material.dart';
 
 import 'admin_theme.dart';
 import 'agent_session.dart';
+import 'email_budget_page.dart' show doualaMoment, emailUsageLine;
 import 'finance_page.dart' show francs;
 
 export 'finance_page.dart' show francs;
 import 'models.dart';
 
 /// Where a task is handled: one section of the administration per kind of work.
-enum AdminSection { today, tasks, applications, assistance, finance, promotions, privacy, team, grants, notes, audit, upcoming }
+enum AdminSection { today, tasks, applications, assistance, finance, promotions, privacy, statistics, media, team, grants, emailBudget,
+  settings, notes, audit, upcoming }
+
+/// A payment dispute waiting longer than this brings one line to « À traiter » (decision due at 24 hours).
+const _alertAfter = Duration(hours: 12), _decisionWithin = Duration(hours: 24);
+
+/// A payment dispute that waits: for a decision ([undecided]), or for FINANCE on the refund decided.
+class _Waiting {
+  const _Waiting(this.since, this.due, {required this.undecided});
+  final DateTime since;
+  final DateTime? due;
+  final bool undecided;
+  bool late(DateTime now) => due != null && !now.isBefore(due!);
+}
 
 /// The colour of a task's pill. It always comes with a word: the colour alone never carries the information.
 enum Urgency { urgent, soon, normal }
@@ -81,8 +95,9 @@ class TaskBoard extends ChangeNotifier {
   TeamView? get team => _team;
   DateTime get now => _now();
 
-  /// The functions that bring work into « À traiter ».
-  bool get hasWork => session.canExamine || session.canAssist || session.canFinance || session.canHandlePrivacy;
+  /// The functions that bring work into « À traiter ». EMAIL_BUDGET (6 December 2026) brings the budget's alert.
+  bool get hasWork => session.canExamine || session.canAssist || session.canFinance || session.canHandlePrivacy ||
+      session.canManageEmailBudget;
   /// Only the founder's « Aujourd'hui » reads the totals.
   bool get readsSummary => session.canManageGrants;
 
@@ -108,6 +123,7 @@ class TaskBoard extends ChangeNotifier {
     }
 
     final api = session.api, ref = session.clientRef;
+    final disputes = <String, _Waiting>{};
     await Future.wait([
       if (session.canExamine) read('Candidatures', () async {
         for (final item in await api.workItems(client, ref, admin)) {
@@ -121,17 +137,23 @@ class TaskBoard extends ChangeNotifier {
       }),
       if (session.canAssist) read('Incidents', () async {
         for (final i in await api.incidents(client, ref, admin)) {
+          // Review 7, L3: as the server's 24-hour summary counts them, a decided dispute whose refund still waits included.
+          if (i.category == 'payment' && (i.state != 'decided' || i.refundMayWait) && now.difference(i.createdAt) > _alertAfter) {
+            disputes[i.incidentId] = _Waiting(i.createdAt, i.decisionDueAt, undecided: i.state != 'decided');
+          }
           if (i.state == 'decided') continue;
-          final safety = i.category == 'safety', contested = i.state == 'contested';
+          final safety = i.category == 'safety', contested = i.state == 'contested', late = i.overdue(now);
           final first = i.messages.first;
           final who = switch (first.$1) { 'client' => 'Client', 'driver' => 'Chauffeur', _ => 'Assistance' };
           found.add(AdminTask(key: 'incident:${i.incidentId}', section: AdminSection.assistance,
               icon: safety ? Icons.health_and_safety_outlined : Icons.support_agent_outlined,
               title: incidentTitles[i.category]!,
-              detail: [if (!contested) incidentStateLabels[i.state]!, '${contested ? 'Ouvert' : 'ouvert'} ${waited(i.createdAt, now)}',
+              detail: [reservationKindLabels[i.reservationKind]!, if (!contested) incidentStateLabels[i.state]!,
+                '${contested ? 'Ouvert' : 'ouvert'} ${waited(i.createdAt, now)}',
                 if (first.$4 != null && first.$4!.trim().isNotEmpty) '$who : ${first.$4!.trim()}'].join(' · '),
-              pill: safety ? 'Urgent' : contested ? 'Contesté' : waitedShort(i.createdAt, now),
-              urgency: safety ? Urgency.urgent : contested ? Urgency.soon : byAge(i.createdAt, now), at: i.createdAt, first: safety));
+              pill: safety ? 'Urgent' : late ? 'En retard' : contested ? 'Contesté' : waitedShort(i.createdAt, now),
+              urgency: safety || late ? Urgency.urgent : contested ? Urgency.soon : byAge(i.createdAt, now), at: i.createdAt,
+              first: safety));
         }
       }),
       if (session.canAssist) read('Voyages bloqués', () async {
@@ -154,6 +176,21 @@ class TaskBoard extends ChangeNotifier {
               urgency: age == Urgency.urgent ? Urgency.urgent : flagged ? Urgency.soon : age, at: c.createdAt));
         }
       }),
+      // E5: a refund the service client granted waits for a finance agent.
+      if (session.canFinance) read('Remboursements', () async {
+        for (final r in await api.refunds(client, ref, admin, 'pending')) {
+          // Review 7, L3: its dispute was reported 24 hours before its deadline; the incident list, when read, says more.
+          final due = r.decisionDueAt;
+          if (due != null && now.difference(due.subtract(_decisionWithin)) > _alertAfter) {
+            disputes.putIfAbsent(r.incidentId, () => _Waiting(due.subtract(_decisionWithin), due, undecided: false));
+          }
+          found.add(AdminTask(key: 'refund:${r.refundId}', section: AdminSection.finance, icon: Icons.undo_rounded,
+              title: 'Remboursement · ${francs(r.amountXaf)}',
+              detail: [reservationKindLabels[r.reservationKind]!, r.fault == 'driver' ? 'chauffeur en tort' : 'personne en tort',
+                'décidé ${waited(r.decidedAt, now)}'].join(' · '),
+              pill: waitedShort(r.decidedAt, now), urgency: byAge(r.decidedAt, now), at: r.decidedAt));
+        }
+      }),
       if (session.canFinance && readsSummary) read('Totaux de l’argent', () async {
         _finance = await api.financeOverview(client, ref, admin);
       }),
@@ -170,7 +207,41 @@ class TaskBoard extends ChangeNotifier {
       if (session.canManageTeam && readsSummary) read('Équipe', () async {
         _team = await api.team(client, ref, admin);
       }),
+      // Founder, 6 December 2026: 80 % of the hour or of the day, or the limit reached, waits for whoever may raise it.
+      if (session.canManageEmailBudget) read('Budget d’e-mails', () async {
+        final budget = await api.emailBudget(client, ref, admin);
+        if (budget.alert == null) return;
+        final reached = budget.alert == 'reached';
+        found.add(AdminTask(key: 'email-budget', section: AdminSection.emailBudget,
+            icon: reached ? Icons.unsubscribe_outlined : Icons.mark_email_unread_outlined,
+            title: reached ? 'Budget d’e-mails : limite atteinte' : 'Budget d’e-mails : 80\u202f% atteint',
+            detail: emailUsageLine(budget), pill: '${budget.percent}\u202f%',
+            urgency: reached ? Urgency.urgent : Urgency.soon, at: now));
+      }),
     ]);
+    final waiting = disputes.values.toList();
+    // Founder, 6 December 2026 (« Alertes, puis toi »): a payment dispute is decided within 24 hours; after 12 hours, one line
+    // for the team, whatever the number. At 24 hours the server e-mails the founder.
+    if (waiting.isNotEmpty) {
+      final n = waiting.length, late = waiting.where((w) => w.late(now)).length;
+      final refunds = waiting.where((w) => !w.undecided).length;
+      final oldest = waiting.map((w) => w.since).reduce((a, b) => a.isBefore(b) ? a : b);
+      final dues = [for (final w in waiting) if (w.due != null && !w.late(now)) w.due!]..sort();
+      found.add(AdminTask(key: 'payment-disputes-12h',
+          section: session.canAssist && waiting.any((w) => w.undecided) || !session.canFinance ? AdminSection.assistance
+              : AdminSection.finance,
+          icon: Icons.hourglass_bottom_rounded,
+          title: n == 1 ? '1 contestation de paiement attend depuis plus de 12\u202fh'
+              : '$n contestations de paiement attendent depuis plus de 12\u202fh',
+          detail: [
+            if (late == 0) dues.isEmpty ? 'À traiter dans les 24\u202fh qui suivent chaque signalement'
+                : 'À traiter avant le ${doualaMoment(dues.first)}, heure de Douala'
+            else late == n ? 'Délai de 24\u202fh dépassé' : '$late sur $n ${late == 1 ? 'a' : 'ont'} dépassé le délai de 24\u202fh',
+            if (refunds > 0) refunds == 1 ? '1 remboursement attend la finance' : '$refunds remboursements attendent la finance',
+          ].join(' · '),
+          pill: late > 0 ? 'En retard' : 'Plus de 12\u202fh',
+          urgency: late > 0 ? Urgency.urgent : Urgency.soon, at: oldest));
+    }
     if (_disposed || generation != _generation) return;
     found.sort((a, b) {
       if (a.first != b.first) return a.first ? -1 : 1;

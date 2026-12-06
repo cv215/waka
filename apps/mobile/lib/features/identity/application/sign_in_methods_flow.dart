@@ -14,6 +14,8 @@ class SignInMethodsFlow extends ChangeNotifier {
   /// The number being set and its code. Kept in memory only: after a restart, a new code is asked.
   String? payoutPhone, payoutCodeId;
   LoginFailure? failure;
+  /// With [LoginFailure.limited]: the wait the server asked for (Retry-After), when it said one.
+  Duration? retryAfter;
   String? notice;
   bool busy = false;
   bool _closed = false;
@@ -78,12 +80,14 @@ class SignInMethodsFlow extends ChangeNotifier {
     }
     busy = true;
     failure = null;
+    retryAfter = null;
     notice = null;
     _changed();
     try {
       await operation(session, client);
     } on LoginProblem catch (problem) {
       failure = problem.failure;
+      retryAfter = problem.retryAfter;
       // A refusal is a wrong code, a refused Google sign-in, or a session that ended: reading the account tells which.
       if (problem.failure == LoginFailure.denied) {
         busy = false;

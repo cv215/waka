@@ -47,7 +47,7 @@ class QuoteMySqlVerificationTest {
     private CapturingGateway gateway;
     private PersistentOtpService otp;
     private PersistentSessionService sessions;
-    private PersistentQuoteService quotes;
+    private PersistentQuoteService quotes, thirtyKm;
     private final AtomicReference<BigDecimal> distance = new AtomicReference<>(new BigDecimal("7480.4"));
     private final AtomicInteger providerCalls = new AtomicInteger();
     private String gate, otpGate;
@@ -82,6 +82,11 @@ class QuoteMySqlVerificationTest {
         // Synthetic test territory: a box around the two test points only, not an adopted territory.
         quotes = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", random),
                 new JdbcFareScheduleRepository(jdbc), "launch-v1", routes,
+                point -> point.latitude().compareTo(new BigDecimal("3.9")) < 0 && point.longitude().compareTo(new BigDecimal("11")) > 0,
+                clock);
+        // The grid in sale since the founder's decision of 6 December 2026 (V54), as the assembly builds it.
+        thirtyKm = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", random),
+                new JdbcFareScheduleRepository(jdbc), "launch-v2", routes,
                 point -> point.latitude().compareTo(new BigDecimal("3.9")) < 0 && point.longitude().compareTo(new BigDecimal("11")) > 0,
                 clock);
     }
@@ -152,6 +157,44 @@ class QuoteMySqlVerificationTest {
         assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA,
                 () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, outside));
         assertEquals(before, providerCalls.get(), "no provider call outside the territory");
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM quote WHERE gate_hash=?", Integer.class, gate));
+    }
+
+    /** R04, 6 December 2026: 25 km priced as the founder's table, 30 000 m accepted, 30 001 m refused; the preview follows. */
+    @Test void cityRidesGoUpToThirtyKilometresOfRoad() {
+        Login login = login(contact);
+        distance.set(new BigDecimal("25000"));
+        var preview = thirtyKm.preview(2, origin, destination);
+        assertEquals(25000, preview.distanceMetres());
+        assertEquals(3310, preview.sharedXaf(), "two seats at 1 655 F");
+        assertEquals(20688, preview.vipXaf(), "25 x 1 655 / 2 = 20 687.5, rounded once");
+        assertEquals("launch-v2", preview.fareVersion());
+        var seat = thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination);
+        assertEquals("B26", seat.bandCode());
+        assertEquals(1655, seat.placePriceXaf());
+        assertEquals(1655, seat.totalXaf());
+        assertEquals("launch-v2", seat.fareVersion());
+        var vip = thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 4, origin, destination);
+        assertEquals(20688, vip.totalXaf());
+        assertEquals(1655, vip.placePriceXaf());
+
+        clock.advance(301);
+        distance.set(new BigDecimal("30000"));
+        assertEquals(23938, thirtyKm.preview(1, origin, destination).vipXaf());
+        var last = thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination);
+        assertEquals(30000, last.distanceMetres());
+        assertEquals("B30", last.bandCode());
+        assertEquals(1915, last.totalXaf());
+        assertEquals(30000, jdbc.queryForObject("SELECT distance_metres FROM quote WHERE gate_hash=? AND id=?", Integer.class,
+                gate, last.quoteId().toString()), "the stored quote accepts the new limit");
+
+        for (String refused : List.of("30001", "30000.5")) {
+            clock.advance(301);
+            distance.set(new BigDecimal(refused));
+            assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> thirtyKm.preview(1, origin, destination));
+            assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
+                    () -> thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, origin, destination));
+        }
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM quote WHERE gate_hash=?", Integer.class, gate));
     }
 

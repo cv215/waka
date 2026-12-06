@@ -72,9 +72,12 @@ class PublicPreviewControllerTest {
         var quotes = mock(PersistentQuoteService.class);
         when(quotes.preview(anyInt(), any(), any())).thenThrow(new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA))
                 .thenThrow(new QuoteException(QuoteException.Code.DISTANCE_OUT_OF_RANGE))
+                .thenThrow(new QuoteException(QuoteException.Code.NO_ROUTE))
                 .thenThrow(new QuoteException(QuoteException.Code.ROUTE_UNAVAILABLE));
         MockMvc mvc = mvc(null, quotes, wide(), wide(), new PublicPreviewController.Ceiling(100, 100, Clock.systemUTC()));
         mvc.perform(trip(TRIP, "198.51.100.7")).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("OUTSIDE_SERVICE_AREA"));
+        mvc.perform(trip(TRIP, "198.51.100.7")).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("DISTANCE_OUT_OF_RANGE"));
         mvc.perform(trip(TRIP, "198.51.100.7")).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("NO_ROUTE"));
         mvc.perform(trip(TRIP, "198.51.100.7")).andExpect(status().isServiceUnavailable());
     }

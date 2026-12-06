@@ -38,7 +38,9 @@ import org.springframework.web.server.ResponseStatusException;
  *   <li>{@code POST /api/v1/admin/trusted-devices/current/revocations}: « Se déconnecter »; the cookie is erased.</li>
  *   <li>{@code GET /api/v1/admin/trusted-devices} and {@code POST .../{deviceId}/revocations}: the agent's own devices.</li>
  * </ul>
- * The cookie routes accept only the administration's own origins (the cookie is never sent by another site anyway).
+ * The cookie routes accept only the administration's own origins (the cookie is never sent by another site anyway), never
+ * the app's web origin, which the shared list holds too (review 7, L5): those of {@code WAKA_ADMIN_ORIGINS}, or without it
+ * the shared list's {@code https://admin.} and local ones.
  */
 @RestController
 public final class AdminTrustedDeviceController {
@@ -59,13 +61,14 @@ public final class AdminTrustedDeviceController {
 
     @Autowired
     public AdminTrustedDeviceController(ObjectProvider<PersistentAdminService> services,
-            @Value("${waka.admin-web.allowed-origins:}") String origins) {
-        this(services, origins, new AddressLimiter(30, Duration.ofMinutes(15), 300, Duration.ofDays(1), Clock.systemUTC()));
+            @Value("${waka.admin-web.allowed-origins:}") String origins, @Value("${waka.admin-web.admin-origins:}") String administration) {
+        this(services, origins, administration, new AddressLimiter(30, Duration.ofMinutes(15), 300, Duration.ofDays(1), Clock.systemUTC()));
     }
 
-    AdminTrustedDeviceController(ObjectProvider<PersistentAdminService> services, String origins, AddressLimiter limiter) {
+    AdminTrustedDeviceController(ObjectProvider<PersistentAdminService> services, String origins, String administration,
+            AddressLimiter limiter) {
         this.services = services;
-        this.origins = com.waka.operations.api.AdminWebCorsConfiguration.parse(origins);
+        this.origins = com.waka.operations.api.AdminWebCorsConfiguration.administration(origins, administration);
         this.limiter = limiter;
     }
 

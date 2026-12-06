@@ -31,24 +31,32 @@ import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonFactory;
 
-/** A23-A25 for the two parties, A39 for ASSISTANCE (K30). Identities are never returned, only roles. */
+/**
+ * A23-A25 for the two parties, A39 for ASSISTANCE (K30), and since E1 and E5 (5 December 2026) city rides, payment
+ * disputes and the refunds FINANCE credits or refuses (K47). Identities are never returned, only roles.
+ */
 @RestController
 public final class IncidentController {
     private static final JsonFactory JSON = new JsonFactory();
     private final ObjectProvider<PersistentIncidentService> services;
     public IncidentController(ObjectProvider<PersistentIncidentService> services) { this.services = services; }
 
-    /** Body {reservationId, category, description}. */
+    /** Body {reservationId, category, description, reservationKind?: voyage|ride, acknowledged?: boolean}. */
     @PostMapping(path = "/api/v1/incidents", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentIncidentService.IncidentView> report(HttpServletRequest request) throws IOException {
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("reservationId", "category", "description"), Set.of());
+        Map<String, Object> body = read(request, Set.of("reservationId", "category", "description"), Set.of("reservationKind", "acknowledged"));
         UUID reservation = LoginRequestReader.uuid((String) body.get("reservationId"));
-        if (!PersistentIncidentService.CATEGORIES.contains(body.get("category"))) throw LoginRequestReader.invalid();
+        // An app from before E1 sends no kind: its reports are about voyage seats.
+        String kind = body.get("reservationKind") == null ? "voyage" : (String) body.get("reservationKind");
+        if (!PersistentIncidentService.CATEGORIES.contains(body.get("category")) || !PersistentIncidentService.RESERVATION_KINDS.contains(kind)) {
+            throw LoginRequestReader.invalid();
+        }
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            var view = invoke(() -> service().report(token, client, key, reservation, (String) body.get("category"), (String) body.get("description")));
+            var view = invoke(() -> service().report(token, client, key, kind, reservation, (String) body.get("category"),
+                    (String) body.get("description"), (Boolean) body.get("acknowledged")));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); }
     }
@@ -63,7 +71,11 @@ public final class IncidentController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
-    /** Body {kind: reply|contest, text}. */
+    /**
+     * Body {kind: reply|contest, text}. 422 TEXT_TOO_LONG past 1 000 code points or 2 000 UTF-8 bytes; 422
+     * MESSAGE_LIMIT_REACHED past 20 messages of the caller in this incident, or past 32 000 bytes of text in it (a
+     * contest is never refused for either).
+     */
     @PostMapping(path = "/api/v1/incidents/{incidentId}/messages", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentIncidentService.IncidentView> message(@PathVariable String incidentId, HttpServletRequest request)
@@ -90,25 +102,77 @@ public final class IncidentController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
-    /** Body {expectedVersion, decision, reasonCode, text?}. */
+    /** Body {expectedVersion, decision, reasonCode, text?, refundXaf?, fault?}; the last two with refund_review only. */
     @PostMapping(path = "/api/v1/admin/incidents/{incidentId}/decisions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentIncidentService.IncidentView> decide(@PathVariable String incidentId, HttpServletRequest request)
             throws IOException {
         UUID id = LoginRequestReader.uuid(incidentId);
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("expectedVersion", "decision", "reasonCode"), Set.of("text"));
+        Map<String, Object> body = read(request, Set.of("expectedVersion", "decision", "reasonCode"), Set.of("text", "refundXaf", "fault"));
         if (!PersistentIncidentService.DECISIONS.contains(body.get("decision"))) throw LoginRequestReader.invalid();
         char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
             var view = invoke(() -> service().decide(token, client, adminToken, key, id, (Long) body.get("expectedVersion"),
-                    (String) body.get("decision"), (String) body.get("reasonCode"), (String) body.get("text")));
+                    (String) body.get("decision"), (String) body.get("reasonCode"), (String) body.get("text"),
+                    (Long) body.get("refundXaf"), (String) body.get("fault")));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
-    /** Exact fields: strings, except expectedVersion (positive integer); optional fields may be null. */
+    /** FINANCE: the refunds of one state, exactly {@code ?state=pending|approved|rejected}. */
+    @GetMapping(path = "/api/v1/admin/refunds", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<PersistentIncidentService.RefundItem>> refunds(HttpServletRequest request) throws IOException {
+        String query = request.getQueryString();
+        String state = query != null && query.startsWith("state=") ? query.substring(6) : null;
+        if (state == null || !PersistentIncidentService.REFUND_STATES.contains(state)) throw LoginRequestReader.invalid();
+        // The query is this route's only input (emptyGet would refuse it): no body, no other encoding.
+        if (request.getHeader("Content-Encoding") != null || request.getInputStream().read() != -1) throw LoginRequestReader.invalid();
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(invoke(() -> service().refunds(token, client, adminToken, state)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /** FINANCE credits the client. Body {expectedVersion}; 201, or 200 when the same key is sent again. */
+    @PostMapping(path = "/api/v1/admin/refunds/{refundId}/approvals", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentIncidentService.RefundOutcome> approve(@PathVariable String refundId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(refundId);
+        UUID key = LoginRequestReader.key(request);
+        Map<String, Object> body = read(request, Set.of("expectedVersion"), Set.of());
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var outcome = invoke(() -> service().approve(token, client, adminToken, key, id, (Long) body.get("expectedVersion")));
+            return ResponseEntity.status(outcome.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(outcome);
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /** FINANCE refuses. Body {expectedVersion, reasonCode, text?}; 201, or 200 when the same key is sent again. */
+    @PostMapping(path = "/api/v1/admin/refunds/{refundId}/rejections", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentIncidentService.RefundOutcome> reject(@PathVariable String refundId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(refundId);
+        UUID key = LoginRequestReader.key(request);
+        Map<String, Object> body = read(request, Set.of("expectedVersion", "reasonCode"), Set.of("text"));
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var outcome = invoke(() -> service().reject(token, client, adminToken, key, id, (Long) body.get("expectedVersion"),
+                    (String) body.get("reasonCode"), (String) body.get("text")));
+            return ResponseEntity.status(outcome.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(outcome);
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /**
+     * Exact fields: strings, except expectedVersion (positive integer), refundXaf (positive integer, at most 9 digits) and
+     * acknowledged (true or false); optional fields may be null.
+     */
     private static Map<String, Object> read(HttpServletRequest request, Set<String> required, Set<String> optional) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         byte[] bytes = request.getInputStream().readNBytes(8193);
@@ -122,13 +186,18 @@ public final class IncidentController {
                     String name = parser.getString();
                     JsonToken value = parser.nextToken();
                     if (!(required.contains(name) || optional.contains(name)) || fields.containsKey(name)) throw LoginRequestReader.invalid();
-                    if ("expectedVersion".equals(name)) {
-                        if (value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[1-9][0-9]{0,15}")) throw LoginRequestReader.invalid();
+                    if (value == JsonToken.VALUE_NULL) {
+                        if (!optional.contains(name)) throw LoginRequestReader.invalid();
+                        fields.put(name, null);
+                    } else if ("expectedVersion".equals(name) || "refundXaf".equals(name)) {
+                        String digits = "expectedVersion".equals(name) ? "[1-9][0-9]{0,15}" : "[1-9][0-9]{0,8}";
+                        if (value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches(digits)) throw LoginRequestReader.invalid();
                         fields.put(name, Long.parseLong(parser.getText()));
+                    } else if ("acknowledged".equals(name)) {
+                        if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE) throw LoginRequestReader.invalid();
+                        fields.put(name, value == JsonToken.VALUE_TRUE);
                     } else if (value == JsonToken.VALUE_STRING) {
                         fields.put(name, parser.getString());
-                    } else if (value == JsonToken.VALUE_NULL && optional.contains(name)) {
-                        fields.put(name, null);
                     } else {
                         throw LoginRequestReader.invalid();
                     }
@@ -156,17 +225,23 @@ public final class IncidentController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case NOT_DECIDED, IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT -> HttpStatus.CONFLICT;
+                case NOT_DECIDED, IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, ALREADY_DECIDED, RESERVATION_NOT_ENDED, ACCOUNT_NOT_ACTIVE,
+                        DRIVER_NOT_ACTIVE -> HttpStatus.CONFLICT;
                 case CONFLICT_OF_INTEREST, NOT_AUTHORIZED -> HttpStatus.FORBIDDEN;
                 case INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+                case NOT_REPORTABLE, REPORT_WINDOW_CLOSED, NOT_DISPUTABLE, DISPUTE_WINDOW_CLOSED, TEXT_TOO_SHORT, ACKNOWLEDGEMENT_REQUIRED,
+                        REFUND_TOO_HIGH, REFUND_NOT_ALLOWED, REASON_RESERVED, MESSAGE_LIMIT_REACHED, TEXT_TOO_LONG -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case TOO_MANY_REPORTS, TOO_MANY_DISPUTES -> HttpStatus.TOO_MANY_REQUESTS;
             };
             String code = switch (error.code()) {
                 case NOT_FOUND -> "RESOURCE_NOT_FOUND";
                 case NOT_AUTHORIZED -> "ACTION_NOT_ALLOWED";
+                // SUPERSEDED is written by the server only: typed by an agent, it is an invalid request (6 December 2026).
+                case REASON_RESERVED -> "INVALID_REQUEST";
                 default -> error.code().name();
             };
-            throw new ProfileHttpException(status, code);
+            throw new ProfileHttpException(status, code, error.retryAfterSeconds());
         }
     }
 }

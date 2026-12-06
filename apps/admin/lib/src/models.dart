@@ -1,6 +1,8 @@
 /// Strict readings of the administration responses. Anything unexpected is refused, never guessed.
 library;
 
+import 'dart:math' show min;
+
 final uuidPattern = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 final tokenPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 final reasonPattern = RegExp(r'^[A-Z][A-Z0-9_]{2,47}$');
@@ -79,9 +81,10 @@ class Enrollment {
 
 /// Every function the server can put in a session. K42 (4 December 2026) adds TEAM, STATISTICS and MEDIA: the
 /// founder holds them all, so a session listing one this page does not know would be refused at sign-in. K43 adds
-/// PROMOTIONS (launch offers).
+/// PROMOTIONS (launch offers). The founder's decision of 6 December 2026 adds EMAIL_BUDGET (« Budget d'e-mails »), which
+/// only the super administrator holds and gives.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS'};
+    'PROMOTIONS', 'EMAIL_BUDGET'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -108,15 +111,18 @@ String? _optionalEmail(Object? value) {
 /// One person of the team. [post] is SUPER_ADMIN for the super administrator, who has no level and is never manageable.
 class TeamMember {
   const TeamMember(this.accountId, this.email, this.post, this.level, this.since, this.secondFactorActive,
-      this.lastAdminSessionAt, this.you, this.manageable);
+      this.lastAdminSessionAt, this.you, this.manageable, this.emailBudgetGrantId);
   final String accountId, post;
   final String? email, level;
+  /// Review 5, L7: the member's active direct « Budget d'e-mails » grant, a UUID like a grant's id in GET /grants; null
+  /// when there is none. The Team switch reads it here, so it no longer depends on the 200 newest grants.
+  final String? emailBudgetGrantId;
   final DateTime? since, lastAdminSessionAt;
   final bool secondFactorActive, you, manageable;
   bool get superAdmin => post == 'SUPER_ADMIN';
   factory TeamMember.parse(Object? value) {
     final m = exact(value, {'accountId', 'email', 'post', 'level', 'since', 'secondFactorActive', 'lastAdminSessionAt', 'you',
-      'manageable'});
+      'manageable', 'emailBudgetGrantId'});
     final post = m['post'], level = m['level'];
     final superAdmin = post == 'SUPER_ADMIN';
     if (!(superAdmin || staffPosts.containsKey(post)) || (superAdmin ? level != null : !staffLevels.contains(level)) ||
@@ -126,7 +132,7 @@ class TeamMember {
     }
     return TeamMember(uuid(m['accountId']), _optionalEmail(m['email']), post as String, level as String?,
         optionalInstant(m['since']), m['secondFactorActive'] as bool, optionalInstant(m['lastAdminSessionAt']), m['you'] as bool,
-        m['manageable'] as bool);
+        m['manageable'] as bool, m['emailBudgetGrantId'] == null ? null : uuid(m['emailBudgetGrantId']));
   }
 }
 
@@ -509,13 +515,15 @@ const incidentDecisionLabels = {
   'account_review': 'Revue du compte',
 };
 
-/// What the agent reads instead of the server's codes.
+/// What the agent reads instead of the server's codes. E1 (5 December 2026) adds the lost item and the delay.
 const incidentCategoryLabels = {
   'no_show_dispute': 'Absence contestée',
   'safety': 'Sécurité',
   'behaviour': 'Comportement',
   'payment': 'Paiement',
   'vehicle': 'Véhicule',
+  'lost_item': 'Objet oublié',
+  'delay': 'Retard',
   'other': 'Autre',
 };
 /// The title of an incident in a work list: short enough for a small phone.
@@ -525,42 +533,187 @@ const incidentTitles = {
   'behaviour': 'Comportement signalé',
   'payment': 'Problème de paiement',
   'vehicle': 'Problème de véhicule',
+  'lost_item': 'Objet oublié',
+  'delay': 'Retard signalé',
   'other': 'Autre incident',
 };
 const incidentStateLabels = {'open': 'À décider', 'decided': 'Décidé', 'contested': 'Contesté'};
 
+/// E1 (5 December 2026): what an incident or a refund is about, a city ride or a voyage.
+const reservationKindLabels = {'ride': 'Course en ville', 'voyage': 'Voyage'};
+
+/// E5 (founder, 5 December 2026, « Du chauffeur s'il est en tort »): who pays a refund the service client grants.
+const refundFaultLabels = {'driver': 'Le chauffeur', 'none': 'Personne (panne, erreur d’Ouimoon)'};
+
 /// An incident as ASSISTANCE sees it (K30): roles and texts, never the parties' identities.
 class AdminIncident {
-  const AdminIncident(this.incidentId, this.category, this.state, this.version, this.messages, this.createdAt);
+  const AdminIncident(this.incidentId, this.category, this.state, this.version, this.messages, this.createdAt,
+      {this.reservationKind = 'voyage', this.paidXaf, this.alreadyRefundedXaf, this.decisionDueAt});
   final String incidentId, category, state;
   final int version;
   final DateTime createdAt;
   /// (authorRole, kind, decision, text)
   final List<(String, String, String?, String?)> messages;
+  /// 'ride' or 'voyage'; an answer without it is about a voyage, as before E1.
+  final String reservationKind;
+  /// What the client paid for the reservation and what was already given back; null when the server does not say.
+  final int? paidXaf, alreadyRefundedXaf;
+  /// Founder, 6 December 2026: a payment dispute is decided within 24 hours of its report. Null for the other kinds, and
+  /// for an older server that does not say.
+  final DateTime? decisionDueAt;
+  /// Still waiting for a decision, and its deadline has passed.
+  bool overdue(DateTime now) => state != 'decided' && decisionDueAt != null && !now.isBefore(decisionDueAt!);
+  /// The most a new refund may be (REFUND_TOO_HIGH above it); null when unknown. Since the second review (6 December
+  /// 2026) [paidXaf] counts only what the client's payment put in the reservation's hold: 0 when nothing was paid
+  /// through Ouimoon, and then no refund is possible.
+  int? get refundableXaf => paidXaf == null ? null : paidXaf! - alreadyRefundedXaf!;
+  /// Second review (6 December 2026): only a payment dispute leads to a refund (REFUND_NOT_ALLOWED otherwise).
+  bool get refundAllowed => category == 'payment';
+  /// The last decision asked for a refund and FINANCE has not written since: that request may still wait, and a new
+  /// decision replaces it (the server rejects it with SUPERSEDED).
+  bool get refundMayWait {
+    for (final m in messages.reversed) {
+      if (m.$1 == 'finance') return false;
+      if (m.$1 == 'assistance' && m.$2 == 'decision') return m.$3 == 'refund_review';
+    }
+    return false;
+  }
+
   factory AdminIncident.parse(Object? value) {
+    // E1 and E5 (5 December 2026): the kind of reservation, and the client's payment with what was already refunded,
+    // which bound a refund. An older server's answer without them is still read.
+    bool has(String key) => value is Map && value.containsKey(key);
     final m = exact(value, {'incidentId', 'reservationId', 'category', 'state', 'version', 'viewerRole', 'createdAt', 'messages',
-      'idempotentReplay'});
-    final messages = m['messages'];
-    if (!{'no_show_dispute', 'safety', 'behaviour', 'payment', 'vehicle', 'other'}.contains(m['category']) ||
+      'idempotentReplay', if (has('reservationKind')) 'reservationKind', if (has('paidXaf')) 'paidXaf',
+      if (has('alreadyRefundedXaf')) 'alreadyRefundedXaf', if (has('decisionDueAt')) 'decisionDueAt'});
+    final messages = m['messages'], kind = has('reservationKind') ? m['reservationKind'] : 'voyage';
+    final paid = m['paidXaf'], refunded = m['alreadyRefundedXaf'];
+    final amounts = paid == null && refunded == null ||
+        paid is int && refunded is int && refunded >= 0 && refunded <= paid;
+    if (!incidentCategoryLabels.containsKey(m['category']) ||
         !{'open', 'decided', 'contested'}.contains(m['state']) || m['version'] is! int || m['viewerRole'] != 'assistance' ||
-        messages is! List || messages.isEmpty) {
+        messages is! List || messages.isEmpty || !reservationKindLabels.containsKey(kind) ||
+        has('paidXaf') != has('alreadyRefundedXaf') || !amounts) {
       throw const ResponseShapeError();
     }
     uuid(m['reservationId']);
     final createdAt = instant(m['createdAt']);
+    // Contract of 6 December 2026: a deadline after the report for a payment dispute, none for any other kind.
+    final due = optionalInstant(m['decisionDueAt']);
+    if (m['category'] == 'payment' ? has('decisionDueAt') && (due == null || !due.isAfter(createdAt)) : due != null) {
+      throw const ResponseShapeError();
+    }
     return AdminIncident(uuid(m['incidentId']), m['category'] as String, m['state'] as String, m['version'] as int,
         List.unmodifiable(messages.map((item) {
           final x = exact(item, {'kind', 'authorRole', 'decision', 'reasonCode', 'text', 'at'});
-          if (!{'client', 'driver', 'assistance'}.contains(x['authorRole']) || x['kind'] is! String ||
+          // 'finance': the message both parties read when a refund is credited or refused (E5).
+          if (!{'client', 'driver', 'assistance', 'finance'}.contains(x['authorRole']) || x['kind'] is! String ||
               (x['text'] != null && x['text'] is! String) || (x['decision'] != null && !incidentDecisionLabels.containsKey(x['decision']))) {
             throw const ResponseShapeError();
           }
           return (x['authorRole'] as String, x['kind'] as String, x['decision'] as String?, x['text'] as String?);
-        })), createdAt);
+        })), createdAt,
+        reservationKind: kind as String, paidXaf: paid as int?, alreadyRefundedXaf: refunded as int?, decisionDueAt: due);
   }
   static List<AdminIncident> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();
     return List.unmodifiable(value.map(AdminIncident.parse));
+  }
+}
+
+/// The three lists of refunds, as FINANCE filters them.
+const refundStateLabels = {'pending': 'À étudier', 'approved': 'Accordés', 'rejected': 'Refusés'};
+
+/// Reason codes the server writes itself on a refund. SUPERSEDED: a new decision on the same incident replaced the request
+/// while it waited; it is rejected without any finance agent, and nothing was paid. An agent never types one: the server
+/// answers 422 INVALID_REQUEST to a decision or a refusal that carries it.
+const refundReasonLabels = {'SUPERSEDED': 'Remplacée par une autre demande sur la même réservation'};
+String refundReasonLabel(String code) => refundReasonLabels[code] ?? code;
+/// A code only the server writes: no reason field of an incident decision or a refund refusal accepts it.
+bool reservedReason(String code) => refundReasonLabels.containsKey(code);
+const reservedReasonMessage = 'Ce code est réservé à Ouimoon. Choisis-en un autre.';
+
+/// E5 (founder, 5 December 2026): a refund the service client decided, waiting for FINANCE to credit or refuse it.
+/// Amounts, codes and references only: never a name or a phone number. [decidedAt] and [decidedReasonCode] are the
+/// service client's decision; [version] is sent back as expectedVersion (1 at least, as the server requires).
+/// [settledReasonCode]: why a rejected request was refused (a finance code, or SUPERSEDED); read when the server gives it.
+class RefundItem {
+  const RefundItem(this.refundId, this.incidentId, this.reservationKind, this.reservationId, this.amountXaf, this.fault, this.state,
+      this.decidedAt, this.decidedReasonCode, this.paidXaf, this.alreadyRefundedXaf, this.driverShareXaf, this.version,
+      {this.settledReasonCode, this.decisionDueAt});
+  final String refundId, incidentId, reservationKind, reservationId, fault, state, decidedReasonCode;
+  final int amountXaf, paidXaf, alreadyRefundedXaf, driverShareXaf, version;
+  final DateTime decidedAt;
+  final String? settledReasonCode;
+  /// The payment dispute's 24-hour deadline (6 December 2026), when the server gives it with the refund.
+  final DateTime? decisionDueAt;
+  /// Still waiting, and the dispute's deadline has passed.
+  bool overdue(DateTime now) => state == 'pending' && decisionDueAt != null && !now.isBefore(decisionDueAt!);
+  /// Replaced by a new decision on its incident: nothing can be credited or refused any more.
+  bool get superseded => settledReasonCode == 'SUPERSEDED';
+
+  /// What may still go back to the client. A pending request above it (another refund was credited since, or, since the
+  /// second review of 6 December 2026, [paidXaf] counts only what really entered the reservation's hold and may be 0)
+  /// can only be refused: the server checks the bound again when crediting.
+  int get leftXaf => paidXaf - alreadyRefundedXaf;
+  bool get creditable => state == 'pending' && amountXaf <= leftXaf;
+  /// Who pays, as the ledger does: the driver's earnings up to his share when he is at fault, Ouimoon for the rest.
+  int get fromDriverXaf => fault == 'driver' ? min(amountXaf, driverShareXaf) : 0;
+  int get fromOuimoonXaf => amountXaf - fromDriverXaf;
+
+  factory RefundItem.parse(Object? value) {
+    final settled = value is Map && value.containsKey('settledReasonCode');
+    final due = value is Map && value.containsKey('decisionDueAt');
+    final m = exact(value, {'refundId', 'incidentId', 'reservationKind', 'reservationId', 'amountXaf', 'fault', 'state', 'decidedAt',
+      'decidedReasonCode', 'paidXaf', 'alreadyRefundedXaf', 'driverShareXaf', 'version', if (settled) 'settledReasonCode',
+      if (due) 'decisionDueAt'});
+    final amount = m['amountXaf'], paid = m['paidXaf'], refunded = m['alreadyRefundedXaf'], share = m['driverShareXaf'];
+    final version = m['version'], reason = optionalReason(m['settledReasonCode']);
+    if (!reservationKindLabels.containsKey(m['reservationKind']) || !refundFaultLabels.containsKey(m['fault']) ||
+        !refundStateLabels.containsKey(m['state']) || amount is! int || paid is! int || refunded is! int || share is! int ||
+        // No « amount > paid » here: a request decided before the bound of 6 December 2026 may now be above what the
+        // server counts as paid (0 for a reservation never paid through Ouimoon). It is read, shown as not creditable,
+        // and refused, instead of hiding the whole list.
+        version is! int || version < 1 || amount < 1 || paid < 0 || refunded < 0 || refunded > paid || share < 0 ||
+        // Only a refused request has a reason for its refusal.
+        (reason != null && m['state'] != 'rejected')) {
+      throw const ResponseShapeError();
+    }
+    return RefundItem(uuid(m['refundId']), uuid(m['incidentId']), m['reservationKind'] as String, uuid(m['reservationId']), amount,
+        m['fault'] as String, m['state'] as String, instant(m['decidedAt']), optionalReason(m['decidedReasonCode']) ??
+        (throw const ResponseShapeError()), paid, refunded, share, version, settledReasonCode: reason,
+        decisionDueAt: optionalInstant(m['decisionDueAt']));
+  }
+
+  /// [state]: the list asked; an item of another list is refused.
+  static List<RefundItem> parseList(Object? value, {required String state}) {
+    if (value is! List || value.length > 200) throw const ResponseShapeError();
+    final items = List<RefundItem>.unmodifiable(value.map(RefundItem.parse));
+    if (items.any((r) => r.state != state)) throw const ResponseShapeError();
+    return items;
+  }
+}
+
+/// The server's answer to a credit or a refusal (201, or 200 when the same key is sent again): what the ledger really
+/// moved, from the driver's earnings and from Ouimoon's revenue (both 0 for a refusal).
+class RefundOutcome {
+  const RefundOutcome(this.refundId, this.state, this.amountXaf, this.driverTakenXaf, this.revenueTakenXaf, this.version,
+      this.idempotentReplay);
+  final String refundId, state;
+  final int amountXaf, driverTakenXaf, revenueTakenXaf, version;
+  final bool idempotentReplay;
+
+  factory RefundOutcome.parse(Object? value) {
+    final m = exact(value, {'refundId', 'state', 'amountXaf', 'driverTakenXaf', 'revenueTakenXaf', 'version', 'idempotentReplay'});
+    final amount = m['amountXaf'], driver = m['driverTakenXaf'], revenue = m['revenueTakenXaf'], version = m['version'];
+    final state = m['state'], replay = m['idempotentReplay'];
+    if (!{'approved', 'rejected'}.contains(state) || amount is! int || driver is! int || revenue is! int || version is! int ||
+        replay is! bool || amount < 1 || driver < 0 || revenue < 0 || version < 1 ||
+        // A credit is paid in full by the two; a refusal moves nothing.
+        (state == 'approved' ? driver + revenue != amount : driver + revenue != 0)) {
+      throw const ResponseShapeError();
+    }
+    return RefundOutcome(uuid(m['refundId']), state as String, amount, driver, revenue, version, replay);
   }
 }
 /// FINANCE (K34): ledger totals and the money WAKA should find at the provider. No identity is shown.
@@ -666,6 +819,112 @@ class FounderNotes {
   }
 }
 
+/// E6 (founder, 5 December 2026): the periods the statistics can cover, in calendar days of Douala, today included.
+const statisticsPeriods = [7, 30, 90];
+
+/// The period totals, in the order the page shows them.
+const statisticsTotals = ['newAccounts', 'newDriverApplications', 'approvedDrivers', 'ridesFinished', 'voyageSeatsBoarded',
+  'activeClients', 'referralLinks', 'offersUsed'];
+
+/// The daily counts of the series.
+const statisticsDaily = ['newAccounts', 'ridesFinished', 'voyageSeatsBoarded', 'activeClients'];
+
+/// One day of the series: counts only.
+class StatisticsDay {
+  const StatisticsDay(this.day, this.counts);
+  final DateTime day;
+  final Map<String, int> counts;
+}
+
+/// E6, STATISTICS: aggregate counts only, never a name, an id, a place, an amount of money or a phone number. Any other
+/// field is refused, so nothing personal can slip in unnoticed.
+class StatisticsView {
+  const StatisticsView(this.days, this.from, this.to, this.totals, this.series);
+  final int days;
+  final DateTime from, to;
+  final Map<String, int> totals;
+  final List<StatisticsDay> series;
+
+  /// [days]: the period asked; an answer for another period is refused.
+  factory StatisticsView.parse(Object? value, {required int days}) {
+    final m = exact(value, {'days', 'from', 'to', 'totals', 'series'});
+    final from = day(m['from']), to = day(m['to']), series = m['series'];
+    if (m['days'] != days || !statisticsPeriods.contains(days) || from == null || to == null ||
+        to.difference(from).inDays != days - 1 || series is! List || series.length != days) {
+      throw const ResponseShapeError();
+    }
+    Map<String, int> counts(Object? value, List<String> fields, {Set<String> extra = const {}}) {
+      final c = exact(value, {...fields, ...extra});
+      return Map.unmodifiable({
+        for (final f in fields) f: c[f] is int && (c[f] as int) >= 0 ? c[f] as int : throw const ResponseShapeError(),
+      });
+    }
+    final parsed = <StatisticsDay>[];
+    for (final (i, item) in series.indexed) {
+      final daily = counts(item, statisticsDaily, extra: {'day'});
+      // Oldest first, one entry per day with no gap: the chart's place of a bar is its date.
+      final date = day((item as Map)['day']);
+      if (date != from.add(Duration(days: i))) throw const ResponseShapeError();
+      parsed.add(StatisticsDay(date!, daily));
+    }
+    return StatisticsView(days, from, to, counts(m['totals'], statisticsTotals), List.unmodifiable(parsed));
+  }
+}
+
+/// E6, MEDIA: what the library accepts, as the server checks it again.
+const mediaTypes = {'image/png': 'png', 'image/jpeg': 'jpg', 'application/pdf': 'pdf'};
+const maxMediaBytes = 10 * 1024 * 1024;
+const maxMediaPixels = 8000;
+
+/// The type by the first bytes, never by the extension or a declared type: null for anything else (SVG, HTML...).
+String? mediaTypeOf(List<int> bytes) {
+  bool starts(List<int> signature) =>
+      bytes.length >= signature.length && [for (var i = 0; i < signature.length; i++) bytes[i] == signature[i]].every((b) => b);
+  if (starts(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return 'image/png';
+  if (starts(const [0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+  if (starts(const [0x25, 0x50, 0x44, 0x46, 0x2D])) return 'application/pdf';
+  return null;
+}
+
+/// Control characters and the marks that reverse the reading direction (« gpj.exe » shown as « exe.jpg ») are refused.
+final _hiddenCharacters = RegExp('[\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]');
+
+/// A media name: 1 to 80 characters of plain text, without spaces around.
+bool validMediaName(String name) =>
+    name.isNotEmpty && name.length <= 80 && name.trim() == name && !_hiddenCharacters.hasMatch(name);
+
+/// One file of the library. [width] and [height] are null for a PDF.
+class MediaItem {
+  const MediaItem(this.id, this.name, this.contentType, this.sizeBytes, this.width, this.height, this.uploadedBy, this.uploadedAt,
+      this.mine);
+  final String id, name, contentType, uploadedBy;
+  final int sizeBytes;
+  final int? width, height;
+  final DateTime uploadedAt;
+  final bool mine;
+  bool get isImage => contentType != 'application/pdf';
+  String get extension => mediaTypes[contentType]!;
+
+  factory MediaItem.parse(Object? value) {
+    final m = exact(value, {'id', 'name', 'contentType', 'sizeBytes', 'width', 'height', 'uploadedBy', 'uploadedAt', 'mine'});
+    final name = m['name'], type = m['contentType'], size = m['sizeBytes'], width = m['width'], height = m['height'];
+    final by = m['uploadedBy'], mine = m['mine'];
+    final image = type == 'image/png' || type == 'image/jpeg';
+    bool side(Object? v) => v is int && v >= 1 && v <= maxMediaPixels;
+    if (name is! String || !validMediaName(name) || !mediaTypes.containsKey(type) || size is! int || size < 1 ||
+        size > maxMediaBytes || (image ? !side(width) || !side(height) : width != null || height != null) ||
+        by is! String || by.isEmpty || by.length > 254 || by.trim() != by || _hiddenCharacters.hasMatch(by) || mine is! bool) {
+      throw const ResponseShapeError();
+    }
+    return MediaItem(uuid(m['id']), name, type as String, size, width as int?, height as int?, by, instant(m['uploadedAt']), mine);
+  }
+
+  static List<MediaItem> parseList(Object? value) {
+    if (value is! List || value.length > 500) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(MediaItem.parse));
+  }
+}
+
 /// K43: a launch offer as PROMOTIONS sees it. Ouimoon pays the discounts from [budgetXaf]; [spentXaf] counts those
 /// reserved or used. Every number is checked against the others.
 class PromotionView {
@@ -701,3 +960,96 @@ class PromotionView {
     return p;
   }
 }
+
+/// EMAIL_BUDGET (founder, 6 December 2026): how long a raise lasts, as the server names it, with the words shown.
+const emailBudgetDurations = {'24h': '24 heures', '7d': '7 jours', '30d': '30 jours'};
+const emailBudgetDurationDays = {'24h': 1, '7d': 7, '30d': 30};
+
+/// A raise sets the day from 1 001 to 10 000 e-mails (« 10 000 par jour au plus »); the hour becomes the day divided by
+/// 5, rounded down. The server checks it again (422 BUDGET_OUT_OF_RANGE).
+const minRaisePerDay = 1001, maxRaisePerDay = 10000;
+int hourlyLimitFor(int perDay) => perDay ~/ 5;
+
+/// What the alert says: 80 % or more of the hour or the day, or the limit reached.
+const emailBudgetAlerts = {'near', 'reached'};
+
+/// The raise in force: who decided it is a post label (« Publicité (responsable) », « Suppléant », « Fondateur »), never
+/// an e-mail address: the founder's own e-mail is the only place that names the member by address.
+class EmailBudgetRaise {
+  const EmailBudgetRaise(this.perHour, this.perDay, this.duration, this.until, this.by, this.at);
+  final int perHour, perDay;
+  final String duration, by;
+  final DateTime until, at;
+}
+
+/// The e-mail budget as the server counts it, in its own sliding windows (the last hour, the last 24 hours). Every
+/// number is checked against the others: an answer that does not add up is never shown.
+class EmailBudgetView {
+  const EmailBudgetView(this.defaultPerHour, this.defaultPerDay, this.perHour, this.perDay, this.maxPerDay, this.usedHour,
+      this.usedDay, this.alert, this.raise);
+  final int defaultPerHour, defaultPerDay, perHour, perDay, maxPerDay, usedHour, usedDay;
+  /// null, 'near' or 'reached'.
+  final String? alert;
+  final EmailBudgetRaise? raise;
+  /// The higher of the two shares, in percent, for a short pill: 100 at most.
+  int get percent {
+    final hour = usedHour * 100 ~/ perHour, day = usedDay * 100 ~/ perDay;
+    return (hour > day ? hour : day).clamp(0, 100);
+  }
+
+  factory EmailBudgetView.parse(Object? value) {
+    final m = exact(value, {'defaultPerHour', 'defaultPerDay', 'perHour', 'perDay', 'maxPerDay', 'usedHour', 'usedDay', 'alert',
+      'raise'});
+    int n(String k) => m[k] is int && (m[k] as int) >= 0 ? m[k] as int : throw const ResponseShapeError();
+    final defaultHour = n('defaultPerHour'), defaultDay = n('defaultPerDay'), hour = n('perHour'), day = n('perDay');
+    final most = n('maxPerDay'), usedHour = n('usedHour'), usedDay = n('usedDay'), alert = m['alert'];
+    if (defaultHour < 1 || defaultDay < defaultHour || most <= defaultDay || most > maxRaisePerDay ||
+        !(alert == null || emailBudgetAlerts.contains(alert))) {
+      throw const ResponseShapeError();
+    }
+    EmailBudgetRaise? raise;
+    if (m['raise'] == null) {
+      // No raise: the limits of every day.
+      if (hour != defaultHour || day != defaultDay) throw const ResponseShapeError();
+    } else {
+      final r = exact(m['raise'], {'perHour', 'perDay', 'duration', 'until', 'by', 'at'});
+      final by = r['by'], duration = r['duration'];
+      final until = instant(r['until']), at = instant(r['at']);
+      if (r['perDay'] != day || r['perHour'] != hour || day <= defaultDay || day > most || hour != hourlyLimitFor(day) ||
+          !emailBudgetDurations.containsKey(duration) || !until.isAfter(at) || by is! String || by.isEmpty || by.length > 80 ||
+          by.trim() != by || by.contains('@') || _hiddenCharacters.hasMatch(by)) {
+        throw const ResponseShapeError();
+      }
+      raise = EmailBudgetRaise(hour, day, duration as String, until, by, at);
+    }
+    return EmailBudgetView(defaultHour, defaultDay, hour, day, most, usedHour, usedDay, alert as String?, raise);
+  }
+}
+
+/// A post label as the server writes it to say who did something: plain text of 1 to 80 characters, never an address.
+bool _postLabel(Object? value) => value is String && value.isNotEmpty && value.length <= 80 && value.trim() == value &&
+    !value.contains('@') && !_hiddenCharacters.hasMatch(value);
+
+/// Founder, 6 December 2026: the time a client has to dispute a city ride's payment, in whole hours from 1 to 4. A ride
+/// keeps the deadline set when it ends. [updatedAt] and [updatedBy] (a post label) are null until the first change.
+class DisputeWindow {
+  const DisputeWindow(this.hours, this.minHours, this.maxHours, this.updatedAt, this.updatedBy);
+  final int hours, minHours, maxHours;
+  final DateTime? updatedAt;
+  final String? updatedBy;
+  List<int> get choices => [for (var h = minHours; h <= maxHours; h++) h];
+
+  factory DisputeWindow.parse(Object? value) {
+    final m = exact(value, {'hours', 'minHours', 'maxHours', 'updatedAt', 'updatedBy'});
+    final hours = m['hours'], low = m['minHours'], high = m['maxHours'], by = m['updatedBy'];
+    final at = optionalInstant(m['updatedAt']);
+    if (hours is! int || low is! int || high is! int || low < disputeWindowLowest || high > disputeWindowHighest || low > high ||
+        hours < low || hours > high || (at == null) != (by == null) || (by != null && !_postLabel(by))) {
+      throw const ResponseShapeError();
+    }
+    return DisputeWindow(hours, low, high, at, by as String?);
+  }
+}
+
+/// The contract's bounds (6 December 2026): nothing outside them is sent or accepted.
+const disputeWindowLowest = 1, disputeWindowHighest = 4;

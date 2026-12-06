@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
+import '../../../core/presentation/ouimoon_glass.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../identity/application/login_flow.dart';
@@ -12,6 +12,8 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../incidents/presentation/incident_forms.dart';
+import '../../incidents/presentation/urgency_sheet.dart';
 import 'city_ride_page.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
@@ -107,6 +109,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
   Timer? _poll, _presence, _gps;
+  late final _incidents = IncidentSender(widget.login);
 
   @override
   void initState() {
@@ -501,6 +504,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
               icon: const Icon(Icons.check_circle_outline), label: const Text('Terminer la course'))),
         if ({'awaiting_payment', 'confirmed', 'driver_arrived'}.contains(ride.state))
           TextButton(onPressed: _busy ? null : () => _act(ride, 'cancel'), child: const Text('Annuler cette course (client remboursé)')),
+        // During the ride and once it ended, as for the client; not before it is paid.
+        if (_incidents.available && reportableRideStates.contains(ride.state))
+          TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
+              label: const Text('Signaler un problème')),
         if (!ride.active) FilledButton(onPressed: () => _close(ride), child: const Text('Fermer')),
       ]),
     );
@@ -606,12 +613,16 @@ class _DriverRidePageState extends State<DriverRidePage> {
               });
             }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading)),
         if (widget.title.isNotEmpty)
-          SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: PointerInterceptor(child: Material(
+          SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: MapShield(child: Material(
             color: scheme.surface, shape: const CircleBorder(), elevation: 3,
             child: IconButton(tooltip: 'Retour', onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
           )))),
         // In a browser the map is a page element that would take the touches meant for the panel over it.
-        Align(alignment: Alignment.bottomCenter, child: PointerInterceptor(child: ConstrainedBox(
+        // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
+        Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (_rides.any((r) => urgencyRideStates.contains(r.state)))
+          const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 10), child: UrgencyButton()),
+        MapShield(child: ConstrainedBox(
           // In navigation the map needs room: the panel keeps the lower 40 % and scrolls.
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (_following ? 0.40 : 0.66), maxWidth: 640),
           child: Material(
@@ -717,9 +728,18 @@ class _DriverRidePageState extends State<DriverRidePage> {
               ]),
             )),
           ),
-        ))),
+        )),
+        ])),
       ]),
     );
+  }
+
+  /// « Signaler un problème » (contract E1) for one ride, as its driver: the quick form, sent at once.
+  Future<void> _report(CityRideView ride) async {
+    final sent = await showQuickReport(context, categories: rideReportCategories,
+        send: (category, text) => _incidents.report('ride', ride.reservationId, category, text));
+    if (sent == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));
   }
 }
 

@@ -51,6 +51,7 @@ class AdminTeamMySqlVerificationTest {
     private static final Pattern CODE = Pattern.compile("(?m)^([0-9]{6})$");
     private static final String FOUNDER = "fondateur.ouimoon@gmail.com", PAUL = "paul.etoa@gmail.com", AMINA = "amina.nkoulou@yahoo.fr";
     private static final String BRUNO = "bruno.mbarga@gmail.com", CARINE = "carine.fouda@gmail.com", DENIS = "denis.ngono@gmail.com";
+    private static final String BLAISE = "blaise.mvondo@gmail.com", ESTELLE = "estelle.abena@gmail.com", YANNICK = "yannick.essomba@gmail.com";
     private static final char[] PASSWORD = "Soleil de Kribi 7".toCharArray();
     private static final AdminPolicy POLICY = new AdminPolicy(Duration.ofMinutes(30), Duration.ofHours(2), 5,
             Duration.ofMinutes(2), Duration.ofMinutes(5));
@@ -226,6 +227,81 @@ class AdminTeamMySqlVerificationTest {
             assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type=? AND actor_ref IN (?,?)", Integer.class, event,
                     founder.person.account.toString(), paul.person.account.toString()) > 0, event);
         }
+    }
+
+    /** Founder, 5 December 2026 (« Vous, puis le chef examinateur »): examiners read identity papers and licences. */
+    @Test void examinersAreAppointedByTheSuperAdministratorThenByTheChiefExaminerOnly() {
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.RH, CHEF);
+        team.invite(founder.person.token, client, founder.adminToken, AMINA, StaffPost.RH, MEMBRE);
+        team.invite(founder.person.token, client, founder.adminToken, BRUNO, StaffPost.SUPPLEANT, CHEF);
+        team.invite(founder.person.token, client, founder.adminToken, BLAISE, StaffPost.SERVICE_CLIENT, MEMBRE);
+        Staff paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA)), bruno = staff(signUp(BRUNO)), blaise = staff(signUp(BLAISE));
+
+        // Neither human resources (chief or member) nor the deputy give the post, at any level, nor offer it.
+        for (Staff refused : List.of(paul, amina, bruno)) {
+            for (StaffPost.Level level : StaffPost.Level.values()) {
+                assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.invite(refused.person.token, client, refused.adminToken, CARINE,
+                        StaffPost.EXAMINATEUR, level), "invite an examiner " + level);
+            }
+            assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.changePost(refused.person.token, client, refused.adminToken,
+                    blaise.person.account, StaffPost.EXAMINATEUR, MEMBRE), "move someone to examiner");
+            assertTrue(team.team(refused.person.token, client, refused.adminToken).assignable().stream()
+                    .noneMatch(post -> "EXAMINATEUR".equals(post.post())), "the post is not offered");
+        }
+        assertEquals(Map.of("ASSISTANCE", "POST_SERVICE_CLIENT"), grants(blaise.person.account), "nothing changed");
+
+        // The super administrator appoints the chief examiner, who recruits examiners at the member level only.
+        team.invite(founder.person.token, client, founder.adminToken, CARINE, StaffPost.EXAMINATEUR, CHEF);
+        Staff carine = staff(signUp(CARINE));
+        assertEquals(Map.of("ADMISSION", "POST_EXAMINATEUR", "TEAM", "POST_EXAMINATEUR"), grants(carine.person.account));
+        assertEquals(List.of(new AdminTeam.Assignable("EXAMINATEUR", "MEMBRE", StaffPost.EXAMINATEUR.label())),
+                team.team(carine.person.token, client, carine.adminToken).assignable());
+        assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.invite(carine.person.token, client, carine.adminToken, ESTELLE,
+                StaffPost.EXAMINATEUR, CHEF), "never another chief examiner");
+        assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.invite(carine.person.token, client, carine.adminToken, ESTELLE,
+                StaffPost.SERVICE_CLIENT, MEMBRE), "only his own service");
+        team.invite(carine.person.token, client, carine.adminToken, DENIS, StaffPost.EXAMINATEUR, MEMBRE);
+        Staff denis = staff(signUp(DENIS));
+        assertEquals(Map.of("ADMISSION", "POST_EXAMINATEUR"), grants(denis.person.account));
+        assertEquals(carine.person.account.toString(), jdbc.queryForObject("SELECT granted_by FROM admin_grant WHERE gate_hash=? AND account_id=?",
+                String.class, gate, denis.person.account.toString()), "granted in the chief examiner's name");
+        assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.changePost(carine.person.token, client, carine.adminToken,
+                denis.person.account, StaffPost.EXAMINATEUR, CHEF), "a chief examiner promotes nobody to chief");
+
+        // Human resources and the deputy see the examiners, but can neither move nor remove them, nor cancel their invitations.
+        var pending = team.invite(carine.person.token, client, carine.adminToken, ESTELLE, StaffPost.EXAMINATEUR, MEMBRE);
+        for (Staff refused : List.of(paul, amina, bruno)) {
+            assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.changePost(refused.person.token, client, refused.adminToken,
+                    denis.person.account, StaffPost.SERVICE_CLIENT, MEMBRE), "move an examiner away");
+            assertAdmin(AdminException.Code.POST_NOT_ALLOWED, () -> team.remove(refused.person.token, client, refused.adminToken,
+                    denis.person.account), "remove an examiner");
+            assertAdmin(AdminException.Code.NOT_FOUND, () -> team.cancel(refused.person.token, client, refused.adminToken,
+                    pending.invitationId()), "cancel an examiner's invitation");
+        }
+        var hrView = team.team(paul.person.token, client, paul.adminToken);
+        assertTrue(hrView.members().stream().anyMatch(member -> member.accountId().equals(denis.person.account) && !member.manageable()));
+        assertTrue(hrView.invitations().stream().anyMatch(view -> view.invitationId().equals(pending.invitationId()) && !view.cancellable()));
+        assertEquals(Map.of("ADMISSION", "POST_EXAMINATEUR"), grants(denis.person.account), "examiners appointed stay as they are");
+
+        // An examiner invitation sent by human resources before the decision gives nothing when it is accepted.
+        var old = team.invite(paul.person.token, client, paul.adminToken, YANNICK, StaffPost.SERVICE_CLIENT, MEMBRE);
+        jdbc.update("UPDATE admin_invitation SET post='EXAMINATEUR' WHERE gate_hash=? AND id=?", gate, old.invitationId().toString());
+        Person yannick = signUp(YANNICK);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(yannick.token, client));
+        assertEquals("INVITER_RIGHTS", jdbc.queryForObject("SELECT closed_by FROM admin_invitation WHERE gate_hash=? AND id=?", String.class, gate,
+                old.invitationId().toString()));
+        assertEquals(Map.of(), grants(yannick.account));
+
+        // The chief examiner removes his member; the super administrator may do everything with the post.
+        team.remove(carine.person.token, client, carine.adminToken, denis.person.account);
+        assertEquals(Map.of(), grants(denis.person.account));
+        team.changePost(founder.person.token, client, founder.adminToken, carine.person.account, StaffPost.EXAMINATEUR, MEMBRE);
+        assertEquals(Map.of("ADMISSION", "POST_EXAMINATEUR"), grants(carine.person.account));
+        team.changePost(founder.person.token, client, founder.adminToken, blaise.person.account, StaffPost.EXAMINATEUR, CHEF);
+        assertEquals(Map.of("ADMISSION", "POST_EXAMINATEUR", "TEAM", "POST_EXAMINATEUR"), grants(blaise.person.account));
+        team.remove(founder.person.token, client, founder.adminToken, blaise.person.account);
+        assertEquals(Map.of(), grants(blaise.person.account));
     }
 
     @Test void expiryFailedEmailsLimitsAndTheSuperAdministratorFunctions() {

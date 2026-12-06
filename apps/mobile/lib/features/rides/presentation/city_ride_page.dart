@@ -11,7 +11,6 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../core/presentation/preference_store.dart';
 import '../../identity/application/login_flow.dart';
@@ -20,6 +19,8 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../incidents/presentation/incident_forms.dart';
+import '../../incidents/presentation/urgency_sheet.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../data/recent_places.dart';
 
@@ -30,6 +31,10 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
   PhotoFailure.outsideServiceArea => 'Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.',
   PhotoFailure.noRoute => 'Aucune route praticable entre ces deux points. Choisis-en d’autres.',
+  // The server's cap for a city ride (30 km of road since the founder's grid of 6 December 2026); the Voyages tab goes
+  // from one town to another.
+  PhotoFailure.distanceOutOfRange =>
+    'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.',
   PhotoFailure.expired => 'Ce prix a expiré. Redemande le prix.',
   PhotoFailure.notEditable => 'Cette course ne peut plus être modifiée.',
   PhotoFailure.notFound => 'Cette course n’existe plus.',
@@ -648,6 +653,7 @@ class _CityRidePageState extends State<CityRidePage> {
   bool _busy = false;
   /// Same request after a lost answer: same key, so the server never records it twice.
   final Map<String, String> _keys = {};
+  late final _incidents = IncidentSender(widget.login);
 
   @override
   void initState() {
@@ -660,6 +666,14 @@ class _CityRidePageState extends State<CityRidePage> {
       final ride = await _gateway.activeRide(session, client);
       if (mounted && ride != null && ride.viewerRole == 'client') {
         setState(() => _ride = ride);
+        _follow();
+        return;
+      }
+      // A driver search still running (simulation of 5 December 2026: the page reloaded or the phone closed) comes back
+      // with « Annuler la recherche », and is followed as before.
+      final search = await _searchInProgress(session, client);
+      if (mounted && search != null) {
+        setState(() { _search = search; _ride = search.ride; });
         _follow();
         return;
       }
@@ -678,6 +692,17 @@ class _CityRidePageState extends State<CityRidePage> {
     _originFocus.dispose();
     _destinationFocus.dispose();
     super.dispose();
+  }
+
+  /// The search of this client still running, or null. Nothing to show when there is none, when the server is older
+  /// than this question, or when the network fails: the home stays as it was, without a message.
+  Future<RideSearchView?> _searchInProgress(LoginSession session, String client) async {
+    try {
+      final search = await _gateway.currentSearch(session, client);
+      return search != null && search.state == 'searching' ? search : null;
+    } on PhotoProblem {
+      return null;
+    }
   }
 
   (LoginSession, String) _context() {
@@ -976,7 +1001,12 @@ class _CityRidePageState extends State<CityRidePage> {
         if (planning) _planSheet()
         else
           // In a browser the map is a page element that would take the touches meant for what is drawn over it.
-          Align(alignment: Alignment.bottomCenter, child: PointerInterceptor(child: ConstrainedBox(
+          // Contract E1 (founder, 5 December 2026): once the ride is paid and until it ends, « Urgence » floats just above
+          // the panel, over the map: always in sight, never over the ride's information.
+          Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (ride != null && urgencyRideStates.contains(ride.state))
+            const Padding(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 10), child: UrgencyButton()),
+          MapShield(child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.66, maxWidth: 640),
             // A solid panel: prices, the driver and the code must stay readable over any map. The shadow under the
             // panel, then the panel itself on top of it (a shadow painted over it would grey it).
@@ -1001,18 +1031,33 @@ class _CityRidePageState extends State<CityRidePage> {
                     else if (_pinning) ..._pinPanel()
                     else ..._pricePanel(),
                     BusyNotice(busy: _busy),
-                    if (_message != null && !offline) Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(_message!, style: TextStyle(color: scheme.error)),
-                    ),
+                    if (_message != null && !offline && (ride != null || search != null || _pinning))
+                      Padding(padding: const EdgeInsets.only(top: 12), child: _messageText()),
                   ]),
                 )),
               ),
             ),
-          ))),
+          )),
+          ])),
       ])),
     ));
   }
+
+  /// « Signaler un problème » (contract E1): the quick form, sent at once for this ride; a short line says it arrived.
+  Future<void> _report(CityRideView ride) async {
+    final sent = await showQuickReport(context, categories: rideReportCategories,
+        send: (category, text) => _incidents.report('ride', ride.reservationId, category, text));
+    if (sent == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));
+  }
+
+  /// The refusal or problem of the last action, in full (never cut): read out by a screen reader when it appears.
+  Widget _messageText() => Semantics(liveRegion: true,
+      child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error)));
+
+  /// Shown where the eye already is: under the trip, the search box or « Où vas-tu ? », not at the end of a list that a
+  /// small phone or the tabs would hide.
+  bool get _showMessage => _message != null && _failure != PhotoFailure.uncertain && _failure != PhotoFailure.unavailable;
 
   /// The shell hides its tabs while the search or the pin fills the screen; told after the frame, once per change.
   void _tellImmersive(bool on) {
@@ -1028,7 +1073,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final down = _failure == PhotoFailure.unavailable;
     return SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(
       padding: const EdgeInsets.fromLTRB(ouimoonEdge, 68, ouimoonEdge, 0),
-      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: PointerInterceptor(child: Semantics(
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Semantics(
         liveRegion: true,
         child: OuimoonGlass(radius: OuimoonRadius.large, padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
           child: Material(type: MaterialType.transparency, child: Row(children: [
@@ -1043,7 +1088,7 @@ class _CityRidePageState extends State<CityRidePage> {
             TextButton(onPressed: _busy ? null : _retryNow, child: const Text('Réessayer')),
           ])),
         ),
-      ))),
+      )),
     )));
   }
 
@@ -1072,8 +1117,8 @@ class _CityRidePageState extends State<CityRidePage> {
   /// A round glass button over the map (back, account): 48 pixels.
   Widget _round(Widget child) => Padding(
     padding: const EdgeInsets.only(left: 8),
-    child: PointerInterceptor(child: OuimoonGlass(radius: 24, child: Material(type: MaterialType.transparency,
-        child: SizedBox(width: 48, height: 48, child: Center(child: child))))),
+    child: OuimoonGlass(radius: 24, child: Material(type: MaterialType.transparency,
+        child: SizedBox(width: 48, height: 48, child: Center(child: child)))),
   );
 
   static const _hereLabel = 'Ma position', _onMap = 'Point sur la carte';
@@ -1165,7 +1210,8 @@ class _CityRidePageState extends State<CityRidePage> {
     final pickup = _origin == null ? 'Choisis ton départ' : _originText.text == _hereLabel ? 'Position actuelle' : _originText.text;
     return SafeArea(bottom: false, child: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 640),
-      child: ListView(padding: EdgeInsets.fromLTRB(ouimoonEdge, 8 + widget.topGap, ouimoonEdge, 120), children: [
+      child: ListView(padding: EdgeInsets.fromLTRB(ouimoonEdge, 8 + widget.topGap, ouimoonEdge,
+          math.max(120, MediaQuery.paddingOf(context).bottom + 24)), children: [
         Row(children: [
           // All the width the account button leaves (a Spacer would take half of it and cut the name).
           Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(button: true,
@@ -1208,6 +1254,7 @@ class _CityRidePageState extends State<CityRidePage> {
             ]))),
           ),
         )),
+        if (_showMessage) Padding(padding: const EdgeInsets.only(top: 12), child: _messageText()),
         if (places.isNotEmpty) ...[
           const SizedBox(height: 16),
           DecoratedBox(
@@ -1270,8 +1317,6 @@ class _CityRidePageState extends State<CityRidePage> {
           )),
         ],
         BusyNotice(busy: _busy),
-        if (_message != null && _failure != PhotoFailure.uncertain && _failure != PhotoFailure.unavailable)
-          Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!, style: TextStyle(color: scheme.error))),
       ]),
     )));
   }
@@ -1308,7 +1353,7 @@ class _CityRidePageState extends State<CityRidePage> {
         maxChildSize: 0.96,
         snap: true,
         snapSizes: const [0.5],
-        builder: (context, scroll) => PointerInterceptor(child: DecoratedBox(
+        builder: (context, scroll) => MapShield(child: DecoratedBox(
           decoration: const BoxDecoration(
             borderRadius: BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
             boxShadow: [BoxShadow(color: Color(0x26000000), blurRadius: 24, offset: Offset(0, -6))],
@@ -1342,6 +1387,8 @@ class _CityRidePageState extends State<CityRidePage> {
                 ]),
                 const SizedBox(height: 14),
               ],
+              // Just above the two fields: still in view when the keyboard of a small phone covers the lower half.
+              if (_showMessage) Padding(padding: const EdgeInsets.only(bottom: 12), child: _messageText()),
               // The two points, as on Uber: a dot for the pickup, a square for the destination, a line between them.
               Container(
                 decoration: BoxDecoration(border: Border.all(color: scheme.onSurface, width: 1.5),
@@ -1409,8 +1456,6 @@ class _CityRidePageState extends State<CityRidePage> {
                 title: const Text('Choisir sur la carte', style: TextStyle(fontWeight: FontWeight.w600)),
                 onTap: _busy ? null : _startPin,
               ),
-              if (_message != null && _failure != PhotoFailure.uncertain && _failure != PhotoFailure.unavailable)
-                Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!, style: TextStyle(color: scheme.error))),
             ]),
           ),
         )),
@@ -1548,6 +1593,7 @@ class _CityRidePageState extends State<CityRidePage> {
           Icon(Icons.edit_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
         ])),
       )),
+      if (_showMessage) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: _messageText()),
       const SizedBox(height: 4),
       _option('shared', 'Partagé', shared == null ? null : '${shared.totalXaf} F',
           _people == 1 ? 'une place' : '$_people places', vip: false),
@@ -1746,6 +1792,10 @@ class _CityRidePageState extends State<CityRidePage> {
       if (ride.active && ride.state != 'boarded')
         TextButton(onPressed: _busy ? null : _cancel, child: const Text('Annuler la course')),
       if (!ride.active) FilledButton(onPressed: _restart, child: const Text('Nouvelle course')),
+      // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
+      if (_incidents.available && reportableRideStates.contains(ride.state))
+        TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
+            label: const Text('Signaler un problème')),
     ];
   }
 }

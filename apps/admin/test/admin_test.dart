@@ -415,7 +415,7 @@ void main() {
   group('Équipe (K42)', () {
     Map<String, Object?> member(String post, String? level, {String? email, bool you = false, bool manageable = false}) => {
       'accountId': id(), 'email': email, 'post': post, 'level': level, 'since': post == 'SUPER_ADMIN' ? null : now(),
-      'secondFactorActive': true, 'lastAdminSessionAt': now(), 'you': you, 'manageable': manageable,
+      'secondFactorActive': true, 'lastAdminSessionAt': now(), 'you': you, 'manageable': manageable, 'emailBudgetGrantId': null,
     };
     Map<String, Object?> invitation(String email, String post, String level) => {
       'invitationId': id(), 'email': email, 'post': post, 'level': level, 'createdAt': now(), 'expiresAt': now(),
@@ -519,9 +519,18 @@ void main() {
       expect(find.textContaining('Une invitation attend déjà cette adresse'), findsOneWidget);
     });
 
-    testWidgets('un poste sans outil encore prêt voit « Tes outils arrivent bientôt »', (tester) async {
-      await ready(tester, ['MEDIA'], {'members': [], 'invitations': [], 'assignable': []});
+    testWidgets('sans aucune fonction de travail : « Tes outils arrivent bientôt », et rien d’autre', (tester) async {
+      await tester.pumpWidget(MaterialApp(home: Workspace(session: AgentSession(Server().api()))));
+      await tester.pumpAndSettle();
       expect(find.text('Tes outils arrivent bientôt'), findsOneWidget);
+      expect(find.text('Candidatures'), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing, reason: 'une seule page : pas d’onglets');
+    });
+
+    testWidgets('un membre du design arrive sur sa médiathèque, plus sur « Tes outils arrivent bientôt »', (tester) async {
+      await ready(tester, ['MEDIA'], {'members': [], 'invitations': [], 'assignable': []});
+      expect(find.text('Médiathèque'), findsOneWidget);
+      expect(find.text('Tes outils arrivent bientôt'), findsNothing);
       expect(find.text('Candidatures'), findsNothing);
     });
   });

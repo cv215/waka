@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/theme_choice.dart';
@@ -25,6 +24,7 @@ import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import '../../voyages/presentation/voyages_page.dart';
+import 'activity_detail_page.dart';
 
 /// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
@@ -119,8 +119,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
           if (switcher && !full)
             SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(
               padding: const EdgeInsets.only(top: 10),
-              // In a browser the map would take the touches meant for the switch drawn over it.
-              child: PointerInterceptor(child: OuimoonGlass(
+              // In a browser the map would take the touches meant for the switch drawn over it: the surface keeps them,
+              // without taking the keyboard focus (only the two choices do).
+              child: OuimoonGlass(
                 radius: OuimoonRadius.medium + 4,
                 child: Material(type: MaterialType.transparency, child: Padding(padding: const EdgeInsets.all(4), child: SegmentedButton<bool>(
                   segments: const [ButtonSegment(value: false, label: Text('Client')), ButtonSegment(value: true, label: Text('Chauffeur'))],
@@ -128,7 +129,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   showSelectedIcon: false,
                   onSelectionChanged: (s) => setState(() => _driving = s.first),
                 ))),
-              )),
+              ),
             ))),
         ]),
         widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login) : const SizedBox.shrink()),
@@ -142,7 +143,11 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 
 /// The four tabs in one floating glass bar (founder, 4 December 2026: « liquid glass », close to Uber); the open tab
 /// is marked by a filled background, and each tab is a 48-pixel touch target at least.
-class FloatingTabs extends StatelessWidget {
+///
+/// With a keyboard (a browser on a computer): Tab goes from Course to Compte in this order, Enter or Space opens the
+/// tab reached, and that tab wears a ring of the text colour. A screen reader reads each one as a button with its
+/// name, and says which one is open. The surface under the tabs is never reached (simulation of 5 December 2026).
+class FloatingTabs extends StatefulWidget {
   const FloatingTabs({super.key, required this.selected, required this.onSelected});
   final int selected;
   final ValueChanged<int> onSelected;
@@ -155,46 +160,80 @@ class FloatingTabs extends StatelessWidget {
   ];
 
   @override
+  State<FloatingTabs> createState() => _FloatingTabsState();
+}
+
+class _FloatingTabsState extends State<FloatingTabs> {
+  /// The tab holding the keyboard focus, if any.
+  int? _focused;
+  /// The ring shows only when the keyboard moves the focus, not after a touch (as Flutter's own buttons do).
+  bool _keyboard = FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addHighlightModeListener(_mode);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_mode);
+    super.dispose();
+  }
+
+  void _mode(FocusHighlightMode mode) {
+    final keyboard = mode == FocusHighlightMode.traditional;
+    if (keyboard != _keyboard && mounted) setState(() => _keyboard = keyboard);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final selected = widget.selected;
     return SafeArea(top: false, minimum: const EdgeInsets.only(bottom: 12), child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: ouimoonEdge),
-      // In a browser the map would take the touches meant for the bar drawn over it.
-      child: PointerInterceptor(child: OuimoonGlass(
+      // In a browser the map would take the touches meant for the bar drawn over it: the glass keeps them, without
+      // taking the keyboard focus.
+      child: OuimoonGlass(
         radius: 32,
         padding: const EdgeInsets.all(6),
         // Large system text stays readable: the labels grow up to 1.4 times, the bar grows with them.
         child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.4, child: Material(type: MaterialType.transparency,
+            // The four tabs in their order of reading, whatever the rest of the screen.
+            child: FocusTraversalGroup(policy: WidgetOrderTraversalPolicy(),
             child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 52), child: IntrinsicHeight(child: Row(children: [
-          for (final (i, (icon, on, label)) in _tabs.indexed)
+          for (final (i, (icon, on, label)) in FloatingTabs._tabs.indexed)
             Expanded(child: Semantics(
+              container: true,
               selected: i == selected,
               button: true,
               label: label,
-              // The touch stays reachable by a screen reader once the inner nodes are merged away.
-              onTap: () => onSelected(i),
-              excludeSemantics: true,
+              // The InkWell gives the node its focus and its touch (for a screen reader too); the icon and the
+              // word under it are not read a second time.
               child: InkWell(
                 borderRadius: BorderRadius.circular(26),
-                onTap: () => onSelected(i),
-                child: AnimatedContainer(
+                focusColor: Colors.transparent,
+                onFocusChange: (focused) => setState(() => _focused = focused ? i : (_focused == i ? null : _focused)),
+                onTap: () => widget.onSelected(i),
+                child: ExcludeSemantics(child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
                   decoration: BoxDecoration(
                     color: i == selected ? scheme.onSurface.withValues(alpha: 0.08) : Colors.transparent,
                     borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: _keyboard && _focused == i ? scheme.onSurface : Colors.transparent, width: 2),
                   ),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
                     Icon(i == selected ? on : icon, size: 22, color: i == selected ? scheme.onSurface : scheme.onSurfaceVariant),
                     const SizedBox(height: 2),
                     Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                         color: i == selected ? scheme.onSurface : scheme.onSurfaceVariant)),
                   ]),
-                ),
+                )),
               ),
             )),
-        ]))))),
-      )),
+        ])))))),
+      ),
     ));
   }
 }
@@ -272,30 +311,43 @@ class _ActivityTabState extends State<ActivityTab> {
     }
   }
 
+  void _detail(ActivityItem item) =>
+      Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ActivityDetailPage(login: widget.login, item: item)));
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final current = _current;
-    // Rides and trips together, newest first.
+    // Rides and trips together, newest first; a touch opens the detail (report a problem, contest the payment).
     final past = <(DateTime, Widget)>[
       for (final r in _rides)
-        (r.createdAt, ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.local_taxi_outlined),
-          title: Text(nameNear(_places, r.dropoff) ?? 'Course en ville'),
-          subtitle: Text('${_day(r.createdAt)} · ${r.priceXaf} F · ${_outcome(r.state, r.refundXaf)}'),
-        )),
+        (r.createdAt, () {
+          final title = nameNear(_places, r.dropoff) ?? 'Course en ville', outcome = _outcome(r.state, r.refundXaf);
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.local_taxi_outlined),
+            title: Text(title),
+            subtitle: Text('${_day(r.createdAt)} · ${r.priceXaf} F · $outcome'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _detail(ActivityItem.ride(r, title, outcome)),
+          );
+        }()),
       for (final t in _trips)
-        (t.boardingAt, ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.route_outlined),
-          title: const Text('Voyage entre villes'),
-          subtitle: Text('${_day(t.boardingAt)} · ${t.totalXaf} F · ${switch (t.state) {
+        (t.boardingAt, () {
+          final outcome = switch (t.state) {
             'awaiting_payment' => 'À payer',
             'confirmed' => 'Payé',
             _ => _outcome(t.state, t.refundXaf),
-          }}'),
-        )),
+          };
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.route_outlined),
+            title: const Text('Voyage entre villes'),
+            subtitle: Text('${_day(t.boardingAt)} · ${t.totalXaf} F · $outcome'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _detail(ActivityItem.voyage(t, outcome)),
+          );
+        }()),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
     return Scaffold(
       appBar: AppBar(title: const Text('Activité'), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),

@@ -31,6 +31,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  # Tests stand in for the phone's dialer (tel: links) through the launcher's own platform interface.
+  url_launcher_platform_interface: 2.3.2
 
 flutter:
   uses-material-design: true

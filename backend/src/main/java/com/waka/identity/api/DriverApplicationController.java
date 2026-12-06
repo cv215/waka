@@ -152,6 +152,9 @@ public final class DriverApplicationController {
             case APPLICATION_ALREADY_OPEN, VERSION_CONFLICT, IDEMPOTENCY_KEY_REUSED, NOT_EDITABLE, INCOMPLETE,
                  REQUIREMENTS_NOT_QUALIFIED, APPROVAL_NOT_AVAILABLE -> HttpStatus.CONFLICT;
             case REPLAY_EXPIRED -> HttpStatus.GONE;
+            // E4: an all-empty vehicle never erases a declared one; nothing changed, the app reads the file again.
+            // Nor does a vehicle without its registration erase the declared plate (review of 6 December 2026).
+            case VEHICLE_EMPTY, REGISTRATION_CLEARED -> HttpStatus.UNPROCESSABLE_CONTENT;
             case NOT_AUTHORIZED, CONFLICT_OF_INTEREST -> HttpStatus.FORBIDDEN;
             case INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
             case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

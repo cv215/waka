@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/ouimoon_glass.dart';
 import 'package:waka_mobile/core/presentation/theme_choice.dart';
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
@@ -106,5 +108,93 @@ void main() {
     await tester.tap(find.text('Se déconnecter'));
     await settle(tester);
     expect(login.session, isNull);
+  });
+
+  /// The bar alone, after a button standing for « Où vas-tu ? », with the browser's page element under the glass made
+  /// focusable and readable as a platform view is (the trap of the simulation).
+  Future<List<int>> tabsAlone(WidgetTester tester) async {
+    MapShield.debugSurface = () => Focus(child: Semantics(label: 'surface', button: true, onTap: () {},
+        child: const SizedBox.expand()));
+    addTearDown(() => MapShield.debugSurface = null);
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final opened = <int>[];
+    var selected = 0;
+    await tester.pumpWidget(MaterialApp(home: StatefulBuilder(builder: (context, setState) => Scaffold(
+      extendBody: true,
+      body: Center(child: TextButton(onPressed: () {}, child: const Text('Où vas-tu ?'))),
+      bottomNavigationBar: FloatingTabs(selected: selected, onSelected: (i) => setState(() { opened.add(i); selected = i; })),
+    ))));
+    await tester.pumpAndSettle();
+    return opened;
+  }
+
+  /// The name of what holds the keyboard focus: one of the tabs, the button, or something else.
+  String focusedName(WidgetTester tester) {
+    for (final name in ['Course', 'Voyages', 'Activité', 'Compte', 'Où vas-tu ?']) {
+      if (Focus.of(tester.element(find.text(name))).hasPrimaryFocus) return name;
+    }
+    return FocusManager.instance.primaryFocus?.toString() ?? 'rien';
+  }
+
+  testWidgets('clavier : Tab va de Course à Compte dans l’ordre, jamais sur la surface ; Entrée et Espace ouvrent',
+      (tester) async {
+    final opened = await tabsAlone(tester);
+    final reached = <String>[];
+    for (var i = 0; i < 6; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      reached.add(focusedName(tester));
+    }
+    expect(reached, ['Où vas-tu ?', 'Course', 'Voyages', 'Activité', 'Compte', 'Où vas-tu ?'],
+        reason: 'the four tabs in order, then back to the page: the surface under them is never reached');
+    // Back to Voyages, then Enter opens it; Space opens Compte.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(focusedName(tester), 'Voyages');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(opened, [1]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(focusedName(tester), 'Compte');
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(opened, [1, 3]);
+  });
+
+  testWidgets('clavier : l’onglet atteint porte un anneau de la couleur du texte, les autres non', (tester) async {
+    await tabsAlone(tester);
+    Color? ring(String name) => (tester.widget<AnimatedContainer>(find.ancestor(of: find.text(name),
+        matching: find.byType(AnimatedContainer))).decoration! as BoxDecoration).border?.top.color;
+    final text = Theme.of(tester.element(find.text('Course'))).colorScheme.onSurface;
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    }
+    await tester.pumpAndSettle();
+    expect(focusedName(tester), 'Voyages');
+    expect(ring('Voyages'), text);
+    for (final other in ['Course', 'Activité', 'Compte']) {
+      expect(ring(other), Colors.transparent, reason: other);
+    }
+  });
+
+  testWidgets('lecteur d’écran : quatre boutons nommés, focalisables, l’onglet ouvert annoncé ; aucune surface lue',
+      (tester) async {
+    final opened = await tabsAlone(tester);
+    final semantics = tester.ensureSemantics();
+    for (final (i, name) in ['Course', 'Voyages', 'Activité', 'Compte'].indexed) {
+      expect(tester.getSemantics(find.bySemanticsLabel(name)), isSemantics(label: name, isButton: true,
+          isFocusable: true, hasSelectedState: true, isSelected: i == 0, hasTapAction: true), reason: name);
+    }
+    expect(find.bySemanticsLabel('surface'), findsNothing, reason: 'the page element under the glass is not read');
+    tester.semantics.tap(find.semantics.byLabel('Activité'));
+    await tester.pumpAndSettle();
+    expect(opened, [2]);
+    expect(tester.getSemantics(find.bySemanticsLabel('Activité')), isSemantics(isSelected: true));
+    semantics.dispose();
   });
 }

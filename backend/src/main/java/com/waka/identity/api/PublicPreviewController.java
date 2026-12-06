@@ -115,7 +115,9 @@ public final class PublicPreviewController {
             throw switch (error.code()) {
                 case INVALID_REQUEST -> LoginRequestReader.invalid();
                 case OUTSIDE_SERVICE_AREA -> new ProfileHttpException(HttpStatus.UNPROCESSABLE_CONTENT, "OUTSIDE_SERVICE_AREA");
-                case NO_ROUTE, DISTANCE_OUT_OF_RANGE -> new ProfileHttpException(HttpStatus.UNPROCESSABLE_CONTENT, "NO_ROUTE");
+                case NO_ROUTE -> new ProfileHttpException(HttpStatus.UNPROCESSABLE_CONTENT, "NO_ROUTE");
+                // A trip beyond the fare grid is not a missing road: the app says so distinctly (6 December 2026).
+                case DISTANCE_OUT_OF_RANGE -> new ProfileHttpException(HttpStatus.UNPROCESSABLE_CONTENT, "DISTANCE_OUT_OF_RANGE");
                 default -> new ProfileHttpException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
             };
         }

@@ -1,10 +1,12 @@
 import 'login_models.dart';
 
 class PhotoProblem implements Exception {
-  const PhotoProblem(this.failure, [this.code]);
+  const PhotoProblem(this.failure, [this.code, this.retryAfter]);
   final PhotoFailure failure;
   /// The server's own code when it gave one (account deletion: what to finish first).
   final String? code;
+  /// A 429 with a Retry-After header: how long the server asks to wait (null without the header).
+  final Duration? retryAfter;
   @override
   String toString() => 'PhotoProblem(${failure.name})';
 }
@@ -16,6 +18,8 @@ enum PhotoFailure {
   /// R15: the nearby client is more than 10 minutes of road away.
   tooFar,
   noRoute,
+  /// City ride: the road between the two points is longer than a city ride allows (30 km since 6 December 2026).
+  distanceOutOfRange,
   notFound,
   /// The server examined the file and refused it (format, size, dimensions).
   rejectedFile,

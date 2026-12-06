@@ -24,11 +24,19 @@ public final class EmailException extends RuntimeException {
     }
 
     private final Code code;
+    private final long retryAfterSeconds;
 
-    public EmailException(Code code) {
+    public EmailException(Code code) { this(code, 0); }
+
+    /** {@code retryAfterSeconds}: for RATE_LIMITED, the whole seconds until a slot frees (0 when unknown). */
+    public EmailException(Code code, long retryAfterSeconds) {
         super(code.name(), null, false, false);
         this.code = code;
+        this.retryAfterSeconds = code == Code.RATE_LIMITED ? Math.max(0, retryAfterSeconds) : 0;
     }
 
     public Code code() { return code; }
+
+    /** 0 when unknown or not a rate limit. */
+    public long retryAfterSeconds() { return retryAfterSeconds; }
 }

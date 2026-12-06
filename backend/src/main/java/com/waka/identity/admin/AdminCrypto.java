@@ -58,6 +58,18 @@ public final class AdminCrypto {
         } catch (GeneralSecurityException hidden) { throw unavailable(); }
         finally { Arrays.fill(plain, (byte) 0); }
     }
+    /**
+     * K48: a keyed imprint of a request's fields (an Idempotency-Key and its author, or what was asked), in its own
+     * context, so that only imprints are stored. The fields are length-prefixed: two different lists never collide.
+     */
+    String requestHash(String context, String... fields) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(macKey, "HmacSHA256"));
+            mac.update(ProfileCrypto.aad(context));
+            return HexFormat.of().formatHex(mac.doFinal(ProfileCrypto.aad(fields)));
+        } catch (GeneralSecurityException hidden) { throw unavailable(); }
+    }
     static boolean equal(String left, String right) {
         return MessageDigest.isEqual(left.getBytes(StandardCharsets.US_ASCII), right.getBytes(StandardCharsets.US_ASCII));
     }

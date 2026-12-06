@@ -53,10 +53,12 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
     return PaymentView.parse(json);
   }
 
+  /// The recent movements the server lists.
+  List<Map<String, Object?>> lines = [{'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 1200, 'kind': 'settlement'}];
+
   @override
   Future<WalletView> wallet(LoginSession s, String c) async => WalletView.parse({
-    'creditXaf': credit, 'earningsXaf': earnings,
-    'lines': [{'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 1200, 'kind': 'settlement'}],
+    'creditXaf': credit, 'earningsXaf': earnings, 'lines': lines,
   });
 
   @override
@@ -120,6 +122,129 @@ void main() {
     expect(withdrawalFee('credit', 'cm.mtn', 500), 138, reason: '6.5 % rounded up, plus 105 F');
     expect(withdrawalFee('credit', 'cm.orange', 500), 95);
     expect(withdrawalFee('credit', 'cm.mtn', 200000), 13105);
+  });
+
+  test('bonus de parrainage : une ligne de gains acceptée, montant et date seulement', () {
+    final wallet = WalletView.parse({'creditXaf': 0, 'earningsXaf': 250, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus'}]});
+    expect(wallet.lines.single.kind, 'referral_bonus');
+    expect(wallet.lines.single.amountXaf, 250);
+    expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 250, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus', 'referee': 'Paul Etoa'}]}),
+        throwsA(isA<PhotoProblem>()), reason: 'nothing about the referred person is read');
+    expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 250, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'bonus'}]}), throwsA(isA<PhotoProblem>()),
+        reason: 'an unknown kind is still refused');
+  });
+
+  test('bonus de parrainage repris : une ligne de gains en sortie, montant et date seulement ; jamais une entrée', () {
+    final wallet = WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -250, 'kind': 'referral_bonus_reversal'},
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus'}]});
+    expect(wallet.lines.first.kind, 'referral_bonus_reversal');
+    expect(wallet.lines.first.amountXaf, -250);
+    expect(wallet.lines.first.pocket, 'earnings');
+    expect(walletKinds, contains('referral_bonus_reversal'));
+    expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': 250, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus_reversal'}]}),
+        throwsA(isA<PhotoProblem>()), reason: 'a bonus taken back is a debit, never money coming in');
+    expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': -250, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -250, 'kind': 'referral_bonus_reversal', 'referee': 'Paul Etoa'}]}),
+        throwsA(isA<PhotoProblem>()), reason: 'nothing about the referred person is read');
+    expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': -250, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -250, 'kind': 'referral_bonus_reversed'}]}),
+        throwsA(isA<PhotoProblem>()), reason: 'only the exact kind');
+  });
+
+  test('poche sous zéro : des gains repris après un remboursement sont lus, sans rien accepter d’autre', () {
+    final wallet = WalletView.parse({'creditXaf': 2000, 'earningsXaf': -800, 'lines': [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -800, 'kind': 'other'}]});
+    expect(wallet.earningsXaf, -800);
+    expect(walletDebtText(wallet), 'Tes gains sont négatifs : tes prochaines courses les remettent à zéro.');
+    expect(walletDebtText(WalletView.parse({'creditXaf': -300, 'earningsXaf': 0, 'lines': const []})),
+        'Ton crédit est négatif : une recharge le remet à zéro.');
+    expect(walletDebtText(WalletView.parse({'creditXaf': 0, 'earningsXaf': 0, 'lines': const []})), isEmpty);
+    for (final bad in [-100000001, 100000001, 1.5, '-800', null]) {
+      expect(() => WalletView.parse({'creditXaf': 0, 'earningsXaf': bad, 'lines': const []}), throwsA(isA<PhotoProblem>()),
+          reason: '$bad');
+    }
+  });
+
+  testWidgets('Mon argent : des gains négatifs sont dits avec le moyen de revenir à zéro ; rien à retirer, pas de retrait',
+      (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: -800);
+    expect(find.text('-800 F'), findsOneWidget);
+    expect(find.text('Tes gains sont négatifs : tes prochaines courses les remettent à zéro.'), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Retirer'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton))).onPressed, isNotNull,
+        reason: 'the credit of 2000 F can still be withdrawn');
+    gateway.credit = 0;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
+    await settle(tester);
+    expect(tester.widget<ButtonStyleButton>(find.ancestor(of: find.text('Retirer'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton))).onPressed, isNull,
+        reason: 'nothing above zero to withdraw');
+    expect(gateway.calls.where((c) => c.startsWith('withdraw')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('Mon argent : un bonus de parrainage se lit « Bonus de parrainage · gains », avec son montant', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
+    gateway.lines = [{'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus'}];
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
+    await settle(tester);
+    expect(find.text('Bonus de parrainage · gains'), findsOneWidget);
+    expect(find.text('+250 F'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('Mon argent : une ligne de bonus montre le jour seulement, une recharge garde son heure', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
+    final day = DateTime.utc(2026, 12, 4, 23); // minuit à Douala, le 5 décembre
+    final topUp = DateTime.utc(2026, 12, 5, 9, 41);
+    gateway.lines = [
+      {'at': iso(day), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus'},
+      {'at': iso(topUp), 'pocket': 'credit', 'amountXaf': 2000, 'kind': 'deposit'},
+    ];
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
+    await settle(tester);
+    final bonus = find.widgetWithText(ListTile, 'Bonus de parrainage · gains');
+    expect(find.descendant(of: bonus, matching: find.text('2026-12-05')), findsOneWidget,
+        reason: 'the day alone, never « 00:00 », and the Douala day whatever the zone of the phone running the test');
+    final deposit = find.widgetWithText(ListTile, 'Recharge · crédit');
+    expect(find.descendant(of: deposit, matching: find.text(topUp.toLocal().toString().substring(0, 16))), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('Mon argent : un bonus repris se lit « Bonus de parrainage repris · gains », en sortie, sans la couleur des entrées',
+      (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 950);
+    gateway.lines = [
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': -250, 'kind': 'referral_bonus_reversal'},
+      {'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 250, 'kind': 'referral_bonus'},
+    ];
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
+    await settle(tester);
+    expect(find.text('Bonus de parrainage repris · gains'), findsOneWidget);
+    expect(find.text('Bonus de parrainage · gains'), findsOneWidget);
+    final taken = find.descendant(of: find.widgetWithText(ListTile, 'Bonus de parrainage repris · gains'), matching: find.text('-250 F'));
+    expect(taken, findsOneWidget, reason: 'money leaving: a minus sign, no plus');
+    expect(find.text('+-250 F'), findsNothing);
+    final paid = find.descendant(of: find.widgetWithText(ListTile, 'Bonus de parrainage · gains'), matching: find.text('+250 F'));
+    expect(paid, findsOneWidget);
+    final context = tester.element(taken);
+    expect(tester.widget<Text>(taken).style?.color, Theme.of(context).colorScheme.onSurface);
+    expect(tester.widget<Text>(taken).style?.color, isNot(tester.widget<Text>(paid).style?.color),
+        reason: 'not the colour of money coming in');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
   });
 
   testWidgets('recharger : aucun frais, confirmation sur le téléphone puis crédit ajouté', (tester) async {

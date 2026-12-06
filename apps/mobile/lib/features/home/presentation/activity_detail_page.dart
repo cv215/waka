@@ -1,0 +1,175 @@
+import 'package:flutter/material.dart';
+
+import '../../identity/application/login_flow.dart';
+import '../../identity/data/ride_models.dart';
+import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/data/voyage_models.dart';
+import '../../incidents/presentation/incident_forms.dart';
+
+const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+
+/// « 5 déc. 2026 à 14:32 », on the phone's clock.
+String activityMoment(DateTime at) {
+  final l = at.toLocal();
+  return '${l.day} ${_months[l.month - 1]} ${l.year} à ${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+}
+
+/// One past ride or trip of Activité, as its detail shows it.
+class ActivityItem {
+  const ActivityItem({required this.kind, required this.reservationId, required this.title, required this.at,
+      required this.priceXaf, required this.outcome, this.disputeUntil, this.reportFrom});
+
+  /// A city ride of the client. Its payment is contested until the deadline the server froze at its end (founder,
+  /// 6 December 2026: 1 to 4 hours). A server that does not send that deadline yet keeps the old rule, 48 hours after the
+  /// end, or after the creation time (earlier) when it does not send the end either: the app never offers a dispute the
+  /// server would find too late.
+  factory ActivityItem.ride(PastRideView r, String title, String outcome) {
+    final end = r.endedAt ?? r.createdAt;
+    final until = r.state != 'finished' ? null : r.disputeUntilSent ? r.disputeUntil : end.add(disputeWindow);
+    return ActivityItem(kind: 'ride', reservationId: r.reservationId, title: title, at: r.createdAt, priceXaf: r.priceXaf,
+        outcome: outcome, disputeUntil: until, reportFrom: r.state == 'expired' ? null : end);
+  }
+
+  /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time.
+  factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
+      title: 'Voyage entre villes', at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
+      disputeUntil: t.state == 'boarded' ? t.boardingAt.add(disputeWindow) : null,
+      reportFrom: {'awaiting_payment', 'expired'}.contains(t.state) ? null : t.boardingAt);
+
+  /// 'ride' or 'voyage'.
+  final String kind, reservationId, title, outcome;
+  final DateTime at;
+  final int priceXaf;
+  /// The last moment to contest the payment; null when it cannot be contested (not finished, not boarded).
+  final DateTime? disputeUntil;
+  /// When the 30 days of a report start; null when nothing was paid.
+  final DateTime? reportFrom;
+
+  bool canDispute(DateTime now) => disputeUntil != null && now.isBefore(disputeUntil!);
+  bool canReport(DateTime now) => reportFrom != null && now.isBefore(reportFrom!.add(reportWindow));
+}
+
+/// Contract E5 (founder, 5 December 2026): a ride or a trip of Activité, with « Signaler un problème » and, for a
+/// finished ride before its deadline (or a voyage seat within 48 hours of boarding), « Contester le paiement ». Its
+/// incidents follow underneath.
+class ActivityDetailPage extends StatefulWidget {
+  const ActivityDetailPage({super.key, required this.login, required this.item});
+  final LoginFlow login;
+  final ActivityItem item;
+  @override
+  State<ActivityDetailPage> createState() => _ActivityDetailPageState();
+}
+
+class _ActivityDetailPageState extends State<ActivityDetailPage> {
+  late final _incidents = IncidentSender(widget.login);
+  /// This trip's incidents; null until read.
+  List<IncidentView>? _followUp;
+  String? _message;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFollowUp();
+  }
+
+  Future<void> _loadFollowUp() async {
+    if (!_incidents.available) return;
+    final item = widget.item;
+    try {
+      final all = await _incidents.mine();
+      if (mounted) {
+        setState(() => _followUp = [
+          for (final i in all)
+            if (i.reservationId == item.reservationId && (i.reservationKind == null || i.reservationKind == item.kind)) i,
+        ]);
+      }
+    } on PhotoProblem {
+      // The follow-up only completes the page; Voyages > Incidents keeps every incident.
+    }
+  }
+
+  Future<void> _report() async {
+    final item = widget.item;
+    final sent = await showQuickReport(context, categories: item.kind == 'ride' ? rideReportCategories : voyageReportCategories,
+        send: (category, text) => _incidents.report(item.kind, item.reservationId, category, text));
+    if (sent == null || !mounted) return;
+    setState(() => _message = reportSentText(sent.$1, sent.$2));
+    await _loadFollowUp();
+  }
+
+  Future<void> _dispute() async {
+    final item = widget.item;
+    final view = await Navigator.of(context).push<IncidentView>(MaterialPageRoute(builder: (_) => PaymentDisputePage(
+        summary: '${item.title} · ${activityMoment(item.at)} · ${item.priceXaf} F',
+        rideUntil: item.kind == 'ride' ? item.disputeUntil : null,
+        send: (description) => _incidents.report(item.kind, item.reservationId, 'payment', description, acknowledged: true))));
+    if (view == null || !mounted) return;
+    setState(() => _message = disputeSentText(view));
+    await _loadFollowUp();
+  }
+
+  Future<void> _answer(IncidentView incident, String kind) async {
+    final text = await showDialog<String>(context: context, builder: (_) => IncidentTextDialog(
+        title: kind == 'contest' ? 'Contester la décision' : 'Répondre'));
+    if (text == null || !mounted) return;
+    setState(() { _busy = true; _message = null; });
+    try {
+      await _incidents.answer(incident.incidentId, kind, text);
+      if (mounted) setState(() => _message = kind == 'contest' ? 'Contestation envoyée : l’examen est rouvert.' : 'Réponse envoyée.');
+      await _loadFollowUp();
+    } on PhotoProblem catch (problem) {
+      if (mounted) setState(() => _message = incidentRefusalText(problem));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _row(String label, String value) {
+    final theme = Theme.of(context);
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      const SizedBox(width: 12),
+      Expanded(child: Text(value, textAlign: TextAlign.end, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600))),
+    ]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final item = widget.item, now = DateTime.now();
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final followUp = _followUp ?? const <IncidentView>[];
+    return Scaffold(
+      appBar: AppBar(title: Text(item.kind == 'ride' ? 'Course en ville' : 'Voyage entre villes')),
+      body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+        Text(item.title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(activityMoment(item.at), style: muted),
+        const SizedBox(height: 12),
+        _row('Prix', '${item.priceXaf} F'),
+        _row('État', item.outcome),
+        const SizedBox(height: 16),
+        if (_incidents.available && item.canReport(now))
+          OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.flag_outlined),
+              label: const Text('Signaler un problème')),
+        if (_incidents.available && item.canDispute(now)) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(onPressed: _busy ? null : _dispute, icon: const Icon(Icons.receipt_long_outlined),
+              label: const Text('Contester le paiement')),
+          Padding(padding: const EdgeInsets.only(top: 4),
+              child: Text('Possible ${disputeUntilText(item.disputeUntil!, now)}.', key: const Key('delai-contestation'),
+                  style: muted)),
+        ],
+        if (_message != null)
+          Padding(padding: const EdgeInsets.only(top: 16), child: Semantics(liveRegion: true, child: Text(_message!))),
+        if (followUp.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Text('Suivi', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 6),
+          for (final i in followUp) IncidentCard(incident: i, busy: _busy, onAnswer: _answer),
+        ],
+      ])),
+    );
+  }
+}

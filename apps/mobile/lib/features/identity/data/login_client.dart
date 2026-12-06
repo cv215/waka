@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data' show BytesBuilder;
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/net/net.dart';
 import 'account_deletion_models.dart';
@@ -91,8 +92,19 @@ abstract interface class DriverAccessGateway {
   void dispose();
 }
 
+/// Problems with a voyage seat or a city ride (K30, contract E1/E5 of 5 December 2026), seen by one of the two parties.
+abstract interface class IncidentGateway {
+  /// [reservationKind] 'voyage' (left out of the body, as older apps send it) or 'ride'. [acknowledged] is sent only with
+  /// the category 'payment': the person read that a false report can lead to a review of the account.
+  Future<IncidentView> reportIncident(LoginSession session, String client, String key, String reservationId, String category,
+      String text, {String reservationKind = 'voyage', bool acknowledged = false});
+  /// The account's incidents, voyages and city rides together.
+  Future<List<IncidentView>> myIncidents(LoginSession session, String client);
+  Future<IncidentView> incidentMessage(LoginSession session, String client, String key, String incidentId, String kind, String text);
+}
+
 /// Intercity voyages (K25): listings, seat reservations and cancellations. No payment here yet.
-abstract interface class VoyageGateway {
+abstract interface class VoyageGateway implements IncidentGateway {
   Future<List<VoyageView>> upcomingVoyages(LoginSession session, String client);
   Future<List<VoyageView>> myVoyages(LoginSession session, String client);
   Future<VoyageView> publishVoyage(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
@@ -105,9 +117,6 @@ abstract interface class VoyageGateway {
   Future<List<PassengerView>> voyagePassengers(LoginSession session, String client, String voyageId);
   Future<PassengerView> boardPassenger(LoginSession session, String client, String voyageId, String code);
   Future<PassengerView> markNoShow(LoginSession session, String client, String voyageId, String reservationId);
-  Future<IncidentView> reportIncident(LoginSession session, String client, String key, String reservationId, String category, String text);
-  Future<List<IncidentView>> myIncidents(LoginSession session, String client);
-  Future<IncidentView> incidentMessage(LoginSession session, String client, String key, String incidentId, String kind, String text);
   void dispose();
 }
 
@@ -134,6 +143,9 @@ abstract interface class RideGateway {
   Future<RideSearchView> startRideSearch(LoginSession session, String client, String key, String quoteId);
   Future<RideSearchView> rideSearch(LoginSession session, String client, String searchId);
   Future<RideSearchView> cancelRideSearch(LoginSession session, String client, String searchId);
+  /// The client's search still running (the screen was reloaded or the phone closed), or null: none (204), or a server
+  /// older than this call (404).
+  Future<RideSearchView?> currentSearch(LoginSession session, String client);
   Future<CityRideView> cityRide(LoginSession session, String client, String rideId);
   Future<CityRideView> cancelCityRide(LoginSession session, String client, String rideId);
   /// The account's ride in progress (as client or driver), or null.
@@ -245,6 +257,19 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway {
   LoginClient(this.configuration);
 
+  /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
+  /// IncidentJsonSizeTest (bilan-H1-tailles.md). One incident: 40 party messages filling the 32 000 bytes of text with
+  /// quotes (doubled when escaped), 20 decisions, 20 refund sentences, 20 contests of 1 000 code points, 19-digit numbers
+  /// and times to the microsecond. The list: 50 of them.
+  static const incidentViewWorstBytes = 132492, incidentListWorstBytes = 6624651;
+  /// Each cap is that worst case × 1.25, rounded up: one incident (a report, a message, an item of the list), the list.
+  static const incidentViewMaxBytes = (incidentViewWorstBytes * 5 + 3) ~/ 4,
+      incidentListMaxBytes = (incidentListWorstBytes * 5 + 3) ~/ 4;
+  /// The incident list's overall time, its own: the 8 s every small answer gets, plus its cap read at 256 KiB/s (about
+  /// 2 Mbit/s, a modest mobile link), so 40 s. A full list legitimately takes longer than 8 s on a phone. Every other
+  /// route keeps its time.
+  static const incidentListTimeout = Duration(seconds: 8 + (incidentListMaxBytes + 262143) ~/ 262144);
+
   @override
   Future<AccountDeletionCheck> deletionCheck(LoginSession session, String client) async =>
       AccountDeletionCheck.parse(await _photoSend(session, client, 'GET', '/api/v1/me/account-deletion', 200));
@@ -252,7 +277,7 @@ class LoginClient
   @override
   Future<String> requestDeletionCode(LoginSession session, String client) async =>
       parseStartedId(await _photoSend(session, client, 'POST', '/api/v1/me/account-deletion-codes', 202,
-          contentType: 'application/json', bytes: utf8.encode('{}')), 'codeId');
+          contentType: 'application/json', bytes: utf8.encode('{}'), deletion: true), 'codeId');
 
   @override
   Future<DateTime> confirmDeletion(LoginSession session, String client, String codeId, String code, int renounceXaf) async {
@@ -260,7 +285,8 @@ class LoginClient
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return parseDeletionDue(await _photoSend(session, client, 'POST', '/api/v1/me/account-deletion-codes/$codeId/verifications', 200,
-        contentType: 'application/json', bytes: utf8.encode(jsonEncode({'code': code, 'renounceXaf': '$renounceXaf'}))));
+        contentType: 'application/json', bytes: utf8.encode(jsonEncode({'code': code, 'renounceXaf': '$renounceXaf'})),
+        deletion: true));
   }
 
   @override
@@ -408,7 +434,12 @@ class LoginClient
     } on LoginProblem catch (problem) {
       throw PhotoProblem(switch (problem.failure) {
         LoginFailure.invalid => PhotoFailure.invalid,
-        LoginFailure.alreadyLinked => PhotoFailure.outsideServiceArea, // 422: outside Yaoundé, or no road
+        // 422: each refusal with the words of the signed-in quote; a code this app does not know stays « hors zone ».
+        LoginFailure.alreadyLinked => switch (problem.code) {
+          'DISTANCE_OUT_OF_RANGE' => PhotoFailure.distanceOutOfRange,
+          'NO_ROUTE' => PhotoFailure.noRoute,
+          _ => PhotoFailure.outsideServiceArea,
+        },
         LoginFailure.limited => PhotoFailure.tooManyAttempts,
         LoginFailure.uncertain => PhotoFailure.uncertain,
         LoginFailure.invalidResponse => PhotoFailure.invalidResponse,
@@ -460,6 +491,17 @@ class LoginClient
   Future<RideSearchView> cancelRideSearch(LoginSession session, String client, String searchId) async {
     if (!isLoginUuid(searchId)) throw const PhotoProblem(PhotoFailure.invalid);
     return RideSearchView.parse(await _photoSend(session, client, 'POST', '/api/v1/searches/$searchId/cancellations', 200));
+  }
+
+  @override
+  Future<RideSearchView?> currentSearch(LoginSession session, String client) async {
+    try {
+      final body = await _photoSend(session, client, 'GET', '/api/v1/me/current-search', 200, alsoExpected: 204);
+      return body == null ? null : RideSearchView.parse(body); // 204: no search running
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return null; // a server without this call yet
+      rethrow;
+    }
   }
 
   @override
@@ -698,30 +740,39 @@ class LoginClient
 
   @override
   Future<IncidentView> reportIncident(LoginSession session, String client, String key, String reservationId, String category,
-      String text) async {
-    if (!isLoginUuid(key) || !isLoginUuid(reservationId) || !incidentCategories.containsKey(category)) {
+      String text, {String reservationKind = 'voyage', bool acknowledged = false}) async {
+    if (!isLoginUuid(key) || !isLoginUuid(reservationId) || !incidentCategories.containsKey(category) ||
+        !incidentReservationKinds.contains(reservationKind) || (acknowledged && category != 'payment')) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return IncidentView.parse(await _photoSend(session, client, 'POST', '/api/v1/incidents', 201, alsoExpected: 200, key: key,
-        contentType: 'application/json', maxBytes: 131072,
-        bytes: utf8.encode(jsonEncode({'reservationId': reservationId, 'category': category, 'description': text}))));
+        contentType: 'application/json', maxBytes: incidentViewMaxBytes,
+        bytes: utf8.encode(jsonEncode({'reservationId': reservationId, 'category': category, 'description': text,
+          // A voyage is the server's default: older servers keep receiving exactly the body they know.
+          if (reservationKind == 'ride') 'reservationKind': 'ride',
+          if (category == 'payment') 'acknowledged': acknowledged}))));
   }
 
   @override
   Future<List<IncidentView>> myIncidents(LoginSession session, String client) async =>
-      IncidentView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/incidents', 200, maxBytes: 524288));
+      IncidentView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/incidents', 200, maxBytes: incidentListMaxBytes,
+          timeout: incidentListTimeout));
 
   @override
   Future<IncidentView> incidentMessage(LoginSession session, String client, String key, String incidentId, String kind,
       String text) async {
     if (!isLoginUuid(key) || !isLoginUuid(incidentId) || !{'reply', 'contest'}.contains(kind)) throw const PhotoProblem(PhotoFailure.invalid);
     return IncidentView.parse(await _photoSend(session, client, 'POST', '/api/v1/incidents/$incidentId/messages', 201, alsoExpected: 200,
-        key: key, contentType: 'application/json', maxBytes: 131072, bytes: utf8.encode(jsonEncode({'kind': kind, 'text': text}))));
+        key: key, contentType: 'application/json', maxBytes: incidentViewMaxBytes,
+        bytes: utf8.encode(jsonEncode({'kind': kind, 'text': text}))));
   }
 
+  /// [deletion]: a route of the account deletion, whose 409 names what to finish first; a blocker a newer server added
+  /// stays a blocker there (second review of 6 December 2026), and only there. [timeout]: a route's own overall time
+  /// (the incident list); otherwise 8 s, or 60 s for a request that sends a body.
   Future<Object?> _photoSend(LoginSession session, String client, String method, String path, int expected,
       {String? key, List<int>? bytes, String? contentType, Map<String, String> extra = const {},
-      int maxBytes = 8192, int? alsoExpected}) async {
+      int maxBytes = 8192, int? alsoExpected, bool deletion = false, Duration? timeout}) async {
     if (_closed || !configuration.isConfigured) throw const PhotoProblem(PhotoFailure.unavailable);
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     _active.add(http);
@@ -741,11 +792,13 @@ class LoginClient
           request.add(bytes);
         }
         final response = await request.close();
-        final received = <int>[];
+        // Bytes, not a list of numbers: the incident list may reach a few megabytes (H1).
+        final collected = BytesBuilder(copy: false);
         await for (final chunk in response) {
-          if (received.length + chunk.length > maxBytes) throw const PhotoProblem(PhotoFailure.invalidResponse);
-          received.addAll(chunk);
+          if (collected.length + chunk.length > maxBytes) throw const PhotoProblem(PhotoFailure.invalidResponse);
+          collected.add(chunk);
         }
+        final received = collected.takeBytes();
         // A gateway in front of a server that is down or restarting answers 5xx without our headers: unavailable, not an
         // out-of-date app.
         if (response.statusCode >= 500) throw const PhotoProblem(PhotoFailure.unavailable);
@@ -765,6 +818,8 @@ class LoginClient
         final code = problem is Map && problem['code'] is String ? problem['code'] as String : null;
         throw PhotoProblem(switch ((status, code)) {
           (409, final String blocker) when accountDeletionBlockers.contains(blocker) => PhotoFailure.notEditable,
+          (409, final String blocker) when deletion && blocker != 'IDEMPOTENCY_KEY_REUSED' && isDeletionBlocker(blocker) =>
+            PhotoFailure.notEditable,
           (403, 'DRIVER_NOT_ALLOWED') => PhotoFailure.driverNotAllowed,
           (403, 'NOT_PRIVATE_DRIVER') => PhotoFailure.driverNotAllowed,
           (401 || 403, _) => PhotoFailure.denied,
@@ -789,6 +844,7 @@ class LoginClient
           (422, 'WINDOW_CLOSED') => PhotoFailure.referralWindowClosed,
           (429, 'TOO_MANY_ATTEMPTS') => PhotoFailure.tooManyAttempts,
           (429, 'TOO_MANY_REQUESTS') => PhotoFailure.tooManyAttempts,
+          (429, _) => PhotoFailure.tooManyAttempts,
           (422, 'TOO_EARLY') => PhotoFailure.tooEarly,
           (409, 'NOT_PAYABLE') => PhotoFailure.notPayable,
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,
@@ -796,7 +852,8 @@ class LoginClient
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,
           (422, 'OUTSIDE_SERVICE_AREA') => PhotoFailure.outsideServiceArea,
-          (422, 'NO_ROUTE' || 'DISTANCE_OUT_OF_RANGE') => PhotoFailure.noRoute,
+          (422, 'NO_ROUTE') => PhotoFailure.noRoute,
+          (422, 'DISTANCE_OUT_OF_RANGE') => PhotoFailure.distanceOutOfRange,
           (409, 'QUOTE_EXPIRED' || 'PROPOSAL_EXPIRED') => PhotoFailure.expired,
           (409, 'TOO_FAR') => PhotoFailure.tooFar,
           (409, 'CAR_BUSY' || 'NOT_BOARDED' || 'NOT_ARRIVED' || 'ALREADY_BOARDED') => PhotoFailure.notEditable,
@@ -804,8 +861,8 @@ class LoginClient
           (415, _) => PhotoFailure.unsupported,
           (>= 500, _) => PhotoFailure.unavailable,
           _ => PhotoFailure.invalidResponse,
-        }, code);
-      })().timeout(Duration(seconds: bytes == null ? 8 : 60));
+        }, code, status == 429 ? parseRetryAfter(response.headers.value('retry-after')) : null);
+      })().timeout(timeout ?? Duration(seconds: bytes == null ? 8 : 60));
     } on PhotoProblem {
       rethrow;
     } on FormatException {
@@ -903,6 +960,8 @@ class LoginClient
           (409, 'APPLICATION_ALREADY_OPEN') => ApplicationFailure.alreadyOpen,
           (409, 'INCOMPLETE') => ApplicationFailure.incomplete,
           (409, 'NOT_EDITABLE') => ApplicationFailure.notEditable,
+          (422, 'VEHICLE_EMPTY') => ApplicationFailure.vehicleEmpty,
+          (422, 'REGISTRATION_CLEARED') => ApplicationFailure.registrationCleared,
           (410, 'REPLAY_EXPIRED') => ApplicationFailure.replayExpired,
           (>= 500, _) => ApplicationFailure.unavailable,
           _ => ApplicationFailure.invalidResponse,
@@ -1119,7 +1178,8 @@ class LoginClient
             429 => LoginFailure.limited,
             >= 500 => LoginFailure.unavailable,
             _ => LoginFailure.invalidResponse,
-          });
+          }, retryAfter: response.statusCode == 429 ? parseRetryAfter(response.headers.value('retry-after')) : null,
+              code: response.statusCode == 422 ? await _problemCode(response.headers.contentType?.mimeType, response) : null);
         }
         final bytes = <int>[];
         await for (final chunk in response) {
@@ -1152,6 +1212,24 @@ class LoginClient
     } finally {
       http.close(force: true);
       _active.remove(http);
+    }
+  }
+
+  /// The `code` of a problem answer (application/problem+json, 8 KB at most), or null when it cannot be read: the
+  /// refusal itself stands either way.
+  static Future<String?> _problemCode(String? mimeType, Stream<List<int>> body) async {
+    try {
+      if (mimeType != 'application/problem+json') return null;
+      final bytes = <int>[];
+      await for (final chunk in body) {
+        if (bytes.length + chunk.length > 8192) return null;
+        bytes.addAll(chunk);
+      }
+      final problem = jsonDecode(utf8.decode(bytes));
+      final code = problem is Map ? problem['code'] : null;
+      return code is String && RegExp(r'^[A-Z][A-Z0-9_]{0,63}$').hasMatch(code) ? code : null;
+    } on Exception {
+      return null;
     }
   }
 

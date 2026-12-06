@@ -49,6 +49,8 @@ class Gateway implements LoginGateway, EmailSignInGateway {
   final requests = <String>[], passwords = <String>[], logoutKeys = <String>[];
   final issuedIds = <String>[];
   LoginFailure? signUpFailure, codeFailure, signInFailure, resetFailure, logoutFailure, accountFailure;
+  /// The Retry-After of a refusal on the e-mail routes, as the server sends with its 429 (null: none).
+  Duration? failureWait;
   int accountReads = 0;
   DateTime? accountServerTime;
   Completer<LoginAccount>? delayedAccount;
@@ -94,7 +96,7 @@ class Gateway implements LoginGateway, EmailSignInGateway {
   Future<LoginSession> confirmEmailSignUp(String signupId, String code, String client) async {
     requests.add('code:$code');
     expect(signupId, issuedIds.last, reason: 'the latest code sent is the one confirmed');
-    if (codeFailure != null) throw LoginProblem(codeFailure!);
+    if (codeFailure != null) throw LoginProblem(codeFailure!, retryAfter: failureWait);
     return session;
   }
 
@@ -102,7 +104,7 @@ class Gateway implements LoginGateway, EmailSignInGateway {
   Future<LoginSession> emailSession(String email, String password, String client) async {
     requests.add('signin:$email');
     passwords.add(password);
-    if (signInFailure != null) throw LoginProblem(signInFailure!);
+    if (signInFailure != null) throw LoginProblem(signInFailure!, retryAfter: failureWait);
     return session;
   }
 
@@ -118,7 +120,7 @@ class Gateway implements LoginGateway, EmailSignInGateway {
     requests.add('newpassword:$code');
     passwords.add(password);
     expect(resetId, issuedIds.last);
-    if (codeFailure != null) throw LoginProblem(codeFailure!);
+    if (codeFailure != null) throw LoginProblem(codeFailure!, retryAfter: failureWait);
     return session;
   }
 

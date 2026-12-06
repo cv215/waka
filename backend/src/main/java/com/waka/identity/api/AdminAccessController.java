@@ -145,8 +145,9 @@ public final class AdminAccessController {
                 case SELF_GRANT_FORBIDDEN, SUPER_ADMIN_ONLY -> HttpStatus.FORBIDDEN;
                 case LAST_HABILITATIONS_HOLDER, ALREADY_IN_TEAM, ALREADY_INVITED, CODE_TAKEN, ACCOUNT_BUSY -> HttpStatus.CONFLICT;
                 case POST_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
-                case TOO_MANY_INVITATIONS, TOO_MANY_REQUESTS -> HttpStatus.TOO_MANY_REQUESTS;
-                case WRONG_CODE -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case TOO_MANY_INVITATIONS, TOO_MANY_REQUESTS, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+                case WRONG_CODE, BUDGET_OUT_OF_RANGE, WINDOW_OUT_OF_RANGE -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
             };
             String code = switch (error.code()) {
@@ -156,7 +157,8 @@ public final class AdminAccessController {
                 case NOT_FOUND -> "RESOURCE_NOT_FOUND";
                 default -> error.code().name();
             };
-            throw new ProfileHttpException(status, code);
+            // Review 5 (L1): a raise of the e-mail budget refused for now says when to try again (Retry-After).
+            throw new ProfileHttpException(status, code, error.retryAfterSeconds());
         }
     }
 }

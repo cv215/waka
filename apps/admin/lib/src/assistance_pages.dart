@@ -1,10 +1,26 @@
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart' show ApiProblem;
+import 'admin_theme.dart';
 import 'agent_session.dart';
+import 'email_budget_page.dart' show doualaMoment;
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+
+/// Founder, 6 December 2026: a payment dispute is decided within 24 hours. « À décider avant le … » at Douala's time, in
+/// red with the words « délai dépassé » once the deadline has passed (the colour never carries it alone).
+class DecisionDue extends StatelessWidget {
+  const DecisionDue({super.key, required this.due, required this.overdue});
+  final DateTime due;
+  final bool overdue;
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return Text('À décider avant le ${doualaMoment(due)}, heure de Douala${overdue ? ' · délai dépassé' : ''}',
+        style: overdue ? style?.copyWith(color: AdminColors.red, fontWeight: FontWeight.w700) : style);
+  }
+}
 
 /// R12: requests about personal data, for a PRIVACY agent. Reading them is audited by the server;
 /// closing records an outcome and a reason but deletes nothing by itself (procedure A05).
@@ -273,14 +289,15 @@ class _AssistancePageState extends State<AssistancePage> {
   List<AdminIncident>? _incidents;
   final Map<String, String> _keys = {};
   final _reason = TextEditingController(text: 'PASSENGER_IDENTIFIED');
-  String? _message;
+  /// [_incidentMessage] is shown under the incidents, [_message] under the locked voyages: each next to its action.
+  String? _message, _incidentMessage;
   bool _busy = false;
   AgentSession get s => widget.session;
 
   @override
   void initState() {
     super.initState();
-    _run(_load);
+    _run(_load, incidents: true);
   }
 
   @override
@@ -295,44 +312,98 @@ class _AssistancePageState extends State<AssistancePage> {
     if (mounted) setState(() { _voyages = voyages; _incidents = incidents; });
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<void> Function() action, {bool incidents = false}) async {
     if (_busy) return;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _incidentMessage = null; });
     try {
       await action();
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
-      if (mounted) setState(() => _message = messageFor(problem));
+      if (mounted) {
+        setState(() {
+          if (incidents) {
+            _incidentMessage = _messageFor(problem);
+          } else {
+            _message = messageFor(problem);
+          }
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  static String _messageFor(Object problem) => switch (problem is ApiProblem ? problem.code : null) {
+    'REFUND_TOO_HIGH' => 'Montant trop élevé : on rend au plus ce que le client a payé, moins ce qui lui a déjà été rendu. Le maximum '
+        'vient d’être relu : vérifie-le avant de recommencer.',
+    'RESERVATION_NOT_ENDED' => 'Le trajet n’est pas encore terminé : rien n’est enregistré. Décide le remboursement après sa fin.',
+    'REFUND_NOT_ALLOWED' => 'Un remboursement ne se décide que sur un litige de paiement : rien n’est enregistré. Choisis une autre '
+        'décision.',
+    'ACCOUNT_NOT_ACTIVE' => 'Le compte du client n’est pas actif (fermé, suspendu ou en cours de suppression) : aucun remboursement '
+        'ne peut lui être décidé, rien n’est enregistré. Choisis une autre décision, ou réessaie quand son compte sera de nouveau actif.',
+    'DRIVER_NOT_ACTIVE' => 'Le compte du chauffeur n’est pas actif : rien ne peut être repris sur ses gains, rien n’est enregistré. '
+        'Réponds « Personne » à « Qui est en tort ? » (Ouimoon paie alors le remboursement), ou choisis une décision sans '
+        'remboursement.',
+    // Review 7, H1 (server limits of 6 December 2026): a text of 1 000 code points and 2 000 bytes at most; 20 decisions and
+    // 32 000 bytes of text in all per incident.
+    'TEXT_TOO_LONG' => 'Explication trop longue : 1\u202f000 caractères au plus (moins avec des émojis). Rien n’est enregistré : '
+        'raccourcis-la, ou décide sans explication.',
+    'MESSAGE_LIMIT_REACHED' => 'Cet incident a atteint sa limite de texte ou de décisions : rien n’est enregistré. Décide sans '
+        'explication ; si c’est encore refusé, ses 20 décisions possibles sont déjà prises.',
+    // Only a reason code reserved to the server (SUPERSEDED) gets this answer from this route.
+    'INVALID_REQUEST' when (problem as ApiProblem).status == 422 => reservedReasonMessage,
+    _ => messageFor(problem),
+  };
+
   Future<void> _decide(AdminIncident incident) async {
-    final result = await showDialog<(String, String, String?)>(context: context, builder: (_) => const _DecisionDialog());
-    if (result == null) return;
+    final d = await showDialog<_Decision>(context: context, builder: (_) => _DecisionDialog(incident: incident));
+    if (d == null) return;
     await _run(() async {
-      final request = '${incident.incidentId}:${incident.version}:${result.$1}:${result.$2}:${result.$3}';
+      final request = '${incident.incidentId}:${incident.version}:${d.decision}:${d.reasonCode}:${d.text}:${d.refundXaf}:${d.fault}';
       final key = _keys.putIfAbsent(request, randomKey);
-      await s.api.decideIncident(s.client!, s.clientRef, s.admin!, key, incident, result.$1, result.$2, result.$3);
+      try {
+        await s.api.decideIncident(s.client!, s.clientRef, s.admin!, key, incident, d.decision, d.reasonCode, d.text,
+            refundXaf: d.refundXaf, fault: d.fault);
+      } on ApiProblem catch (problem) {
+        // The bound may have moved (another refund was credited meanwhile): the maximum shown must be the server's.
+        if (problem.code == 'REFUND_TOO_HIGH') {
+          try {
+            await _load();
+          } on Object {
+            // The refusal itself is what the agent needs to read.
+          }
+        }
+        rethrow;
+      }
       _keys.remove(request);
-      _message = 'Décision enregistrée.';
+      _incidentMessage = d.refundXaf == null ? 'Décision enregistrée.'
+          : 'Décision enregistrée : ${francs(d.refundXaf!)} à rembourser, en attente de la finance.';
       await _load();
-    });
+    }, incidents: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final voyages = _voyages;
-    String who(String role) => switch (role) { 'client' => 'Client', 'driver' => 'Chauffeur', _ => 'Assistance' };
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    String who(String role) => switch (role) {
+      'client' => 'Client', 'driver' => 'Chauffeur', 'finance' => 'Finance', _ => 'Assistance' };
     return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Incidents', style: Theme.of(context).textTheme.headlineSmall),
+      Text('Incidents', style: theme.textTheme.headlineSmall),
       const Text('Les identités des parties ne sont jamais affichées. Une décision ne déplace aucun argent : un remboursement '
           'passe par la finance.'),
+      if (_incidentMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
+          child: Semantics(liveRegion: true, child: Text(_incidentMessage!))),
       if (_incidents != null && _incidents!.isEmpty) const Text('Aucun incident.'),
       for (final i in _incidents ?? const <AdminIncident>[])
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${incidentCategoryLabels[i.category]} · ${incidentStateLabels[i.state]} · version ${i.version}', style: Theme.of(context).textTheme.titleSmall),
+          Text('${reservationKindLabels[i.reservationKind]} · ${incidentCategoryLabels[i.category]} · ${incidentStateLabels[i.state]}'
+              ' · version ${i.version}', style: theme.textTheme.titleSmall),
+          if (i.decisionDueAt != null && i.state != 'decided') DecisionDue(due: i.decisionDueAt!, overdue: i.overdue(now)),
+          if (i.paidXaf != null)
+            Text('Payé par le client : ${francs(i.paidXaf!)} · déjà rendu : ${francs(i.alreadyRefundedXaf!)}',
+                style: theme.textTheme.bodySmall),
           for (final m in i.messages)
             Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
                 : '${who(m.$1)} : ${m.$4 ?? ''}'),
@@ -367,46 +438,140 @@ class _AssistancePageState extends State<AssistancePage> {
   }
 }
 
+/// What the agent decided; [refundXaf] and [fault] only for « Remboursement à étudier ».
+class _Decision {
+  const _Decision(this.decision, this.reasonCode, this.text, this.refundXaf, this.fault);
+  final String decision, reasonCode;
+  final String? text, fault;
+  final int? refundXaf;
+}
+
 class _DecisionDialog extends StatefulWidget {
-  const _DecisionDialog();
+  const _DecisionDialog({required this.incident});
+  final AdminIncident incident;
   @override
   State<_DecisionDialog> createState() => _DecisionDialogState();
 }
 
 class _DecisionDialogState extends State<_DecisionDialog> {
   String _decision = 'no_action';
-  final _reason = TextEditingController(), _text = TextEditingController();
+  /// Never chosen in advance: the agent says who is at fault (E5).
+  String? _fault;
+  final _reason = TextEditingController(), _text = TextEditingController(), _amount = TextEditingController();
   @override
   void dispose() {
     _reason.dispose();
     _text.dispose();
+    _amount.dispose();
     super.dispose();
   }
 
+  bool get _refund => _decision == 'refund_review';
+  int? get _most => widget.incident.refundableXaf;
+
+  /// Whole francs; spaces are allowed, as in « 1 500 ».
+  int? get _typed {
+    final digits = _amount.text.replaceAll(RegExp(r'\s'), '');
+    return RegExp(r'^[0-9]{1,9}$').hasMatch(digits) ? int.parse(digits) : null;
+  }
+
+  String? get _amountError {
+    if (_amount.text.trim().isEmpty) return null;
+    final value = _typed, most = _most;
+    if (value != null && value >= 1 && (most == null || value <= most)) return null;
+    return most == null ? 'Un montant en francs, sans virgule, 1 F au moins.' : 'Un montant en francs, sans virgule, entre 1 F et ${francs(most)}.';
+  }
+
+  bool get _amountReady => _typed != null && _amountError == null;
+  /// Everything already given back, or nothing paid through Ouimoon (second review, 6 December 2026): the maximum is 0
+  /// and no amount can be sent.
+  bool get _nothingLeft => _most != null && _most! <= 0;
+  /// SUPERSEDED is the server's own reason (422 INVALID_REQUEST): the field never takes it.
+  bool get _reserved => reservedReason(_reason.text.trim());
+
+  bool get _valid => reasonPattern.hasMatch(_reason.text.trim()) && !_reserved &&
+      (!_refund || (!_nothingLeft && _amountReady && _fault != null));
+
+  /// Why « Enregistrer » waits, instead of a silent grey button.
+  String? get _missing {
+    if (!_refund || _nothingLeft) return null;
+    final parts = [if (!_amountReady) 'le montant', if (_fault == null) 'qui est en tort'];
+    return parts.isEmpty ? null : 'Pour enregistrer, indique ${parts.join(' et ')}.';
+  }
+
+  List<Widget> _refundFields(ThemeData theme) {
+    final i = widget.incident, most = _most;
+    if (_nothingLeft) {
+      return [Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+          i.paidXaf == 0
+              ? 'Le client n’a rien payé via Ouimoon pour cette réservation : un remboursement est impossible. Choisis une autre décision.'
+              : 'Tout ce que le client a payé lui a déjà été rendu : un remboursement est impossible. Choisis une autre décision.',
+          style: TextStyle(color: theme.colorScheme.error)))];
+    }
+    return [
+      TextField(controller: _amount, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: 'Montant à rembourser (F)',
+            helperText: most == null ? 'Au plus ce que le client a payé, moins ce qui lui a déjà été rendu.'
+                : 'Au plus ${francs(most)} : ${francs(i.paidXaf!)} payés par le client, ${francs(i.alreadyRefundedXaf!)} déjà rendus.',
+            helperMaxLines: 3,
+            errorText: _amountError,
+            errorMaxLines: 2,
+          )),
+      const SizedBox(height: 12),
+      Text('Qui est en tort ?', style: theme.textTheme.titleSmall),
+      RadioGroup<String>(groupValue: _fault, onChanged: (value) => setState(() => _fault = value), child: Column(children: [
+        for (final e in refundFaultLabels.entries)
+          RadioListTile<String>(value: e.key, contentPadding: EdgeInsets.zero, title: Text(e.value),
+              subtitle: Text(e.key == 'driver' ? 'Repris sur ses gains, jusqu’à sa part ; Ouimoon paie le reste.' : 'Payé par Ouimoon.')),
+      ])),
+      Text('Aucun argent ne bouge maintenant : la finance crédite le client ou refuse.', style: theme.textTheme.bodySmall),
+    ];
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Décision motivée'),
-    content: Column(mainAxisSize: MainAxisSize.min, children: [
-      DropdownButtonFormField<String>(
-        initialValue: _decision, isExpanded: true, decoration: const InputDecoration(labelText: 'Décision'),
-        items: [for (final e in incidentDecisionLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-        onChanged: (value) => setState(() => _decision = value!),
-      ),
-      TextField(controller: _reason, onChanged: (_) => setState(() {}),
-          decoration: reasonDecoration('Motif (code)', _reason.text, 'AUCUN_MANQUEMENT')),
-      TextField(controller: _text, maxLength: 1000, maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)')),
-    ]),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-      FilledButton(
-        onPressed: reasonPattern.hasMatch(_reason.text.trim())
-            ? () => Navigator.pop(context, (_decision, _reason.text.trim(), _text.text.trim().isEmpty ? null : _text.text.trim()))
-            : null,
-        child: const Text('Enregistrer'),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final missing = _missing, allowed = widget.incident.refundAllowed;
+    final reason = reasonDecoration('Motif (code)', _reason.text, 'AUCUN_MANQUEMENT');
+    return AlertDialog(
+      title: const Text('Décision motivée'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        DropdownButtonFormField<String>(
+          initialValue: _decision, isExpanded: true, decoration: const InputDecoration(labelText: 'Décision'),
+          // Second review (6 December 2026): « Remboursement à étudier » only on a payment dispute (REFUND_NOT_ALLOWED).
+          items: [
+            for (final e in incidentDecisionLabels.entries)
+              if (e.key != 'refund_review' || allowed) DropdownMenuItem(value: e.key, child: Text(e.value)),
+          ],
+          onChanged: (value) => setState(() => _decision = value!),
+        ),
+        if (!allowed) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+            'Pas de remboursement sur ce signalement : seul un litige de paiement peut en ouvrir un.', style: theme.textTheme.bodySmall)),
+        // The server rejects the waiting request (SUPERSEDED) when a new decision is recorded: the agent knows it first.
+        if (widget.incident.refundMayWait) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+            'Un remboursement attend encore la finance : cette nouvelle décision le remplace, il ne sera pas versé.',
+            style: theme.textTheme.bodySmall)),
+        if (_refund) ..._refundFields(theme),
+        TextField(controller: _reason, onChanged: (_) => setState(() {}),
+            decoration: _reserved ? reason.copyWith(errorText: reservedReasonMessage) : reason),
+        TextField(controller: _text, maxLength: 1000, maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)')),
+        if (missing != null) Text(missing, style: theme.textTheme.bodySmall),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+        FilledButton(
+          onPressed: _valid
+              ? () => Navigator.pop(context, _Decision(_decision, _reason.text.trim(),
+                  _text.text.trim().isEmpty ? null : _text.text.trim(), _refund ? _typed : null, _refund ? _fault : null))
+              : null,
+          child: const Text('Enregistrer'),
+        ),
+      ],
+    );
+  }
 }
 
 /// A reason code field that always says how to write it, and why its button waits, instead of a silent grey button.

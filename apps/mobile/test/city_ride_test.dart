@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart';
+import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
@@ -25,6 +27,12 @@ class RideFixture extends PayFixture implements RideGateway {
   String rideState = 'awaiting_payment';
   String searchState = 'searching';
   bool outside = false, inProgress = false, offline = false;
+  /// The trip is longer than a city ride allows (the server's DISTANCE_OUT_OF_RANGE).
+  bool farAway = false;
+  /// A search of this client still runs on the server (found again after a reload).
+  bool searchRunning = false;
+  /// What the question about the running search, the ride in progress or a place answers instead.
+  PhotoProblem? currentSearchProblem, activeRideProblem, locateProblem;
 
   Map<String, Object?> rideJson() => {
     'reservationId': _ride, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 333, 'state': rideState,
@@ -39,7 +47,17 @@ class RideFixture extends PayFixture implements RideGateway {
   };
 
   @override
-  Future<CityRideView?> activeRide(LoginSession s, String c) async => inProgress ? CityRideView.parse(rideJson()) : null;
+  Future<CityRideView?> activeRide(LoginSession s, String c) async {
+    if (activeRideProblem case final problem?) throw problem;
+    return inProgress ? CityRideView.parse(rideJson()) : null;
+  }
+
+  @override
+  Future<RideSearchView?> currentSearch(LoginSession s, String c) async {
+    rideCalls.add('current-search');
+    if (currentSearchProblem case final problem?) throw problem;
+    return searchRunning ? RideSearchView.parse(searchJson()) : null;
+  }
 
   List<Map<String, Object?>> past = [];
   @override
@@ -62,6 +80,7 @@ class RideFixture extends PayFixture implements RideGateway {
   @override
   Future<RidePoint> placeLocation(LoginSession s, String c, String placeId, String token) async {
     rideCalls.add('locate:$placeId');
+    if (locateProblem case final problem?) throw problem;
     return parsePlaceLocation(placeId == 'ChIJposte0001'
         ? {'placeId': placeId, 'latitude': 3.8667, 'longitude': 11.5167}
         : {'placeId': placeId, 'latitude': 3.8935, 'longitude': 11.509}, placeId);
@@ -71,6 +90,7 @@ class RideFixture extends PayFixture implements RideGateway {
   Future<RideQuoteView> quoteRide(LoginSession s, String c, String key, String mode, int people, RidePoint o, RidePoint d) async {
     rideCalls.add('quote:$mode:$people:${o.toJson()}:${d.toJson()}');
     if (outside) throw const PhotoProblem(PhotoFailure.outsideServiceArea);
+    if (farAway) throw const PhotoProblem(PhotoFailure.distanceOutOfRange);
     if (offline) throw const PhotoProblem(PhotoFailure.uncertain);
     // A new price, a new quote, like the server.
     quotes++;
@@ -93,6 +113,7 @@ class RideFixture extends PayFixture implements RideGateway {
   Future<RideSearchView> rideSearch(LoginSession s, String c, String id) async => RideSearchView.parse(searchJson());
   @override
   Future<RideSearchView> cancelRideSearch(LoginSession s, String c, String id) async {
+    rideCalls.add('cancel-search:$id');
     searchState = 'cancelled';
     return RideSearchView.parse(searchJson());
   }
@@ -124,9 +145,12 @@ Widget _fakeMap(BuildContext context, RidePoint? origin, RidePoint? destination,
     );
 }
 
+/// [size]: the screen in logical pixels. [inShell]: inside the home with its floating tabs, which stay shown (the
+/// worst case for what the page draws at the bottom). [settleAfter]: false while a bar keeps running (a search).
 Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideFixture)? before,
-    RidePoint? gps = const RidePoint(3.8667, 11.5167), Duration? pollEvery}) async {
-  tester.view.physicalSize = const Size(900, 2600);
+    RidePoint? gps = const RidePoint(3.8667, 11.5167), Duration? pollEvery, Size size = const Size(900, 2600),
+    bool inShell = false, bool settleAfter = true}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   final (login, gateway) = (await tester.runAsync(() async {
@@ -139,10 +163,37 @@ Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideF
     await login.initialize();
     return (login, gateway);
   }))!;
-  await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: _fakeMap, pollEvery: pollEvery,
-      readPosition: () async => gps, typingDelay: Duration.zero)));
-  await settle(tester);
+  final page = CityRidePage(login: login, mapBuilder: _fakeMap, pollEvery: pollEvery,
+      readPosition: () async => gps, typingDelay: Duration.zero);
+  await tester.pumpWidget(MaterialApp(home: inShell ? HomeShell(login: login, course: page, voyages: const Text('voyages')) : page));
+  if (settleAfter) {
+    await settle(tester);
+  } else {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    await tester.pump();
+  }
   return (login, gateway);
+}
+
+/// [text] is shown whole: on one screen, above the floating tabs when they are there, inside the panel or list that
+/// holds it (nothing scrolled away), with no line cut.
+void _fullyVisible(WidgetTester tester, String text) {
+  final found = find.text(text);
+  expect(found, findsOneWidget, reason: text);
+  final box = tester.getRect(found);
+  final screen = Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio;
+  expect(screen.intersect(box), box, reason: 'on the screen: $text');
+  final tabs = find.byType(FloatingTabs);
+  if (tabs.evaluate().isNotEmpty) {
+    expect(box.bottom, lessThanOrEqualTo(tester.getRect(tabs).top), reason: 'above the floating tabs: $text');
+  }
+  for (final scroll in tester.widgetList(find.ancestor(of: found, matching: find.byType(Scrollable)))) {
+    final viewport = tester.getRect(find.byWidget(scroll));
+    expect(viewport.intersect(box), box, reason: 'not scrolled out of its panel: $text');
+  }
+  expect(tester.renderObject<RenderParagraph>(found).didExceedMaxLines, isFalse, reason: 'no line cut: $text');
+  expect(tester.takeException(), isNull, reason: 'no overflow');
 }
 
 Future<void> _type(WidgetTester tester, String key, String text) async {
@@ -456,4 +507,98 @@ void main() {
     await settle(tester);
     expect(find.text('Où vas-tu ?'), findsOneWidget);
   });
+  test('trop loin pour une course en ville : son propre message, distinct de « aucune route »', () {
+    final far = rideMessage(PhotoFailure.distanceOutOfRange);
+    expect(far, 'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. '
+        'Pour une autre ville, regarde les Voyages.');
+    expect(far, isNot(rideMessage(PhotoFailure.noRoute)));
+    expect(far, isNot(rideMessage(PhotoFailure.outsideServiceArea)));
+  });
+
+  for (final (name, size) in [('petit téléphone', Size(320, 568)), ('grand téléphone', Size(430, 932))]) {
+    testWidgets('$name : « trop loin » se lit en entier sous le trajet, au-dessus des onglets', (tester) async {
+      final (_, server) = await _open(tester, size: size, inShell: true);
+      server.farAway = true;
+      await _pinDestination(tester);
+      _fullyVisible(tester, rideMessage(PhotoFailure.distanceOutOfRange));
+      expect(find.text('Commander'), findsOneWidget, reason: 'no price: the order stays closed');
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Commander')).onPressed, isNull);
+    });
+
+    testWidgets('$name : hors zone se lit en entier aussi', (tester) async {
+      final (_, server) = await _open(tester, size: size, inShell: true);
+      server.outside = true;
+      await _pinDestination(tester);
+      _fullyVisible(tester, rideMessage(PhotoFailure.outsideServiceArea));
+    });
+
+    testWidgets('$name : sur l’accueil, le message est sous « Où vas-tu ? », jamais en bas de la liste', (tester) async {
+      await _open(tester, size: size, inShell: true,
+          before: (server) => server.activeRideProblem = const PhotoProblem(PhotoFailure.invalidResponse));
+      expect(find.text('Où vas-tu ?'), findsOneWidget);
+      _fullyVisible(tester, rideMessage(PhotoFailure.invalidResponse));
+    });
+
+    testWidgets('$name : dans « Planifie ta course », le message est au-dessus des champs, visible clavier ouvert', (tester) async {
+      final (_, server) = await _open(tester, size: size, inShell: true, gps: null);
+      await tester.tap(find.text('Où vas-tu ?'));
+      await settle(tester);
+      server.locateProblem = const PhotoProblem(PhotoFailure.distanceOutOfRange);
+      await _type(tester, 'champ-arrivee', 'Bast');
+      await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+      await settle(tester);
+      expect(find.text('Planifie ta course'), findsOneWidget);
+      _fullyVisible(tester, rideMessage(PhotoFailure.distanceOutOfRange));
+      // The keyboard may still be open over the lower part of the screen: the message stays above it.
+      tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.45);
+      addTearDown(tester.view.resetViewInsets);
+      await settle(tester);
+      final message = tester.getRect(find.text(rideMessage(PhotoFailure.distanceOutOfRange)));
+      expect(message.bottom, lessThanOrEqualTo(size.height * 0.55), reason: 'above the keyboard');
+      _fullyVisible(tester, rideMessage(PhotoFailure.distanceOutOfRange));
+    });
+  }
+
+  testWidgets('rechargement pendant une recherche : « Recherche en cours » revient, « Annuler » annule cette recherche',
+      (tester) async {
+    final (_, server) = await _open(tester, settleAfter: false, before: (server) => server.searchRunning = true);
+    expect(server.rideCalls, contains('current-search'));
+    expect(find.text('Recherche d’un chauffeur proche…'), findsOneWidget);
+    expect(find.bySemanticsLabel('Recherche en cours'), findsOneWidget);
+    expect(find.text('Où vas-tu ?'), findsNothing, reason: 'not the home: the search is shown again');
+    await tester.tap(find.text('Annuler la recherche'));
+    await settle(tester);
+    expect(server.rideCalls, contains('cancel-search:$_search'), reason: 'the search found again, by its own id');
+    expect(find.text('Recherche annulée.'), findsOneWidget);
+    await tester.tap(find.text('Nouvelle course'));
+    await settle(tester);
+    expect(find.text('Où vas-tu ?'), findsOneWidget);
+  });
+
+  testWidgets('rechargement pendant une recherche : elle est suivie comme avant (un chauffeur trouvé s’affiche)',
+      (tester) async {
+    final (_, server) = await _open(tester, settleAfter: false, pollEvery: const Duration(seconds: 4),
+        before: (server) => server.searchRunning = true);
+    server.searchState = 'matched';
+    server.rideState = 'confirmed';
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.text('Ton chauffeur arrive'), findsOneWidget);
+  });
+
+  for (final (name, problem) in [
+    ('aucune recherche (204)', null),
+    ('serveur plus ancien (404)', const PhotoProblem(PhotoFailure.notFound)),
+    ('pas de réseau', const PhotoProblem(PhotoFailure.uncertain)),
+  ]) {
+    testWidgets('au démarrage, $name : l’accueil, sans message', (tester) async {
+      final (_, server) = await _open(tester, before: (server) => server.currentSearchProblem = problem);
+      expect(server.rideCalls, contains('current-search'));
+      expect(find.text('Où vas-tu ?'), findsOneWidget);
+      expect(find.text('Recherche d’un chauffeur proche…'), findsNothing);
+      expect(find.text('Pas de connexion'), findsNothing, reason: 'silent: nothing was asked by the client');
+      expect(find.textContaining('Réessaie'), findsNothing);
+      expect(find.textContaining('recharge la page'), findsNothing);
+    });
+  }
 }

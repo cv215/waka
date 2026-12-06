@@ -6,8 +6,6 @@ import com.waka.identity.session.SessionGrant;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.time.Clock;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
@@ -44,25 +42,38 @@ import tools.jackson.core.json.JsonFactory;
  *   <li>{@code POST /api/v1/me/payout-number-codes} {phoneNumber}: 202 {codeId}; the code goes to the account's
  *   address. {@code POST /api/v1/me/payout-number-codes/{codeId}/verifications} {code}: 204.</li>
  * </ul>
- * 503 when no e-mail service is configured. Every answer carries Cache-Control: no-store.
+ * 503 when no e-mail service is configured. Every 429 carries Retry-After in whole seconds. Every answer carries
+ * Cache-Control: no-store. Security review of 6 December 2026: sign-ins and code confirmations are limited per device
+ * and per network address like the code requests (M3), and the payout-number route checks the session before counting
+ * any limit (M2). Second review L-4 (6 December 2026): a sign-in or a code confirmation that opens a session gives back
+ * its count per network address, and a sign-in is counted per network address and e-mail address (600 per 15 minutes
+ * per network address alone), so failures against one address never lock out the others behind a carrier address.
  */
 @RestController
 public class EmailSignInController {
     private static final JsonFactory JSON = new JsonFactory();
     private final ObjectProvider<EmailAccounts> services;
-    private final AddressLimiter codeLimiter, signInLimiter;
+    private final CodeRequestLimiter signups, resets, payouts, signIns, signupChecks, resetChecks;
 
     @Autowired
     public EmailSignInController(ObjectProvider<EmailAccounts> services) {
-        // Codes: 10 per 15 minutes and 30 a day per address. Sign-ins: 30 per 15 minutes and 200 a day (shared networks).
-        this(services, new AddressLimiter(10, Duration.ofMinutes(15), 30, Duration.ofDays(1), Clock.systemUTC()),
-                new AddressLimiter(30, Duration.ofMinutes(15), 200, Duration.ofDays(1), Clock.systemUTC()));
+        // Codes (simulation of 5 December 2026, E8): per device and, as a backstop, per network address, one family each
+        // (see CodeRequestLimiter). Sign-ins and code confirmations (review M3): the same scheme with wider ceilings.
+        // Second review L-4: a sign-in counts per network address and e-mail address, under a looser ceiling per network address.
+        this(services, CodeRequestLimiter.standard("RATE_LIMITED"), CodeRequestLimiter.standard("RATE_LIMITED"),
+                CodeRequestLimiter.standard("RATE_LIMITED"), CodeRequestLimiter.signInsPerAddress("RATE_LIMITED"),
+                CodeRequestLimiter.signIns("RATE_LIMITED"), CodeRequestLimiter.signIns("RATE_LIMITED"));
     }
 
-    EmailSignInController(ObjectProvider<EmailAccounts> services, AddressLimiter codeLimiter, AddressLimiter signInLimiter) {
+    EmailSignInController(ObjectProvider<EmailAccounts> services, CodeRequestLimiter signups, CodeRequestLimiter resets,
+            CodeRequestLimiter payouts, CodeRequestLimiter signIns, CodeRequestLimiter signupChecks, CodeRequestLimiter resetChecks) {
         this.services = services;
-        this.codeLimiter = codeLimiter;
-        this.signInLimiter = signInLimiter;
+        this.signups = signups;
+        this.resets = resets;
+        this.payouts = payouts;
+        this.signIns = signIns;
+        this.signupChecks = signupChecks;
+        this.resetChecks = resetChecks;
     }
 
     public record SignupStarted(UUID signupId) { }
@@ -75,7 +86,7 @@ public class EmailSignInController {
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
         char[] password = secret(input, "password");
         try {
-            limit(codeLimiter, request);
+            signups.check(request, client);
             try (SessionGrant grant = invoke(() -> service().register(input.get("email"), password, client))) { write(response, grant); }
         } finally { Arrays.fill(password, '\0'); }
     }
@@ -86,8 +97,8 @@ public class EmailSignInController {
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
         char[] password = secret(input, "password");
         try {
-            limit(codeLimiter, request);
-            UUID id = invoke(() -> service().startSignup(input.get("email"), password, client));
+            signups.check(request, client);
+            UUID id = invoke(() -> service().startSignup(input.get("email"), password, client, AddressLimiter.address(request)));
             return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(new SignupStarted(id));
         } finally { Arrays.fill(password, '\0'); }
     }
@@ -100,8 +111,11 @@ public class EmailSignInController {
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
         char[] code = digits(input);
         try {
-            limit(signInLimiter, request);
-            try (SessionGrant grant = invoke(() -> service().confirmSignup(id, code, client))) { write(response, grant); }
+            var counted = signupChecks.check(request, client);
+            try (SessionGrant grant = invoke(() -> service().confirmSignup(id, code, client))) {
+                signupChecks.succeeded(counted);
+                write(response, grant);
+            }
         } finally { Arrays.fill(code, '\0'); }
     }
 
@@ -111,8 +125,11 @@ public class EmailSignInController {
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
         char[] password = secret(input, "password");
         try {
-            limit(signInLimiter, request);
-            try (SessionGrant grant = invoke(() -> service().signIn(input.get("email"), password, client))) { write(response, grant); }
+            var counted = signIns.check(request, client, input.get("email"));
+            try (SessionGrant grant = invoke(() -> service().signIn(input.get("email"), password, client))) {
+                signIns.succeeded(counted);
+                write(response, grant);
+            }
         } finally { Arrays.fill(password, '\0'); }
     }
 
@@ -120,8 +137,8 @@ public class EmailSignInController {
     public ResponseEntity<ResetStarted> reset(HttpServletRequest request) throws IOException {
         var input = LoginRequestReader.emailBody(request, Set.of("email", "clientInstanceRef"));
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
-        limit(codeLimiter, request);
-        UUID id = invoke(() -> service().startReset(input.get("email"), client));
+        resets.check(request, client);
+        UUID id = invoke(() -> service().startReset(input.get("email"), client, AddressLimiter.address(request)));
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(new ResetStarted(id));
     }
 
@@ -133,8 +150,11 @@ public class EmailSignInController {
         String client = LoginRequestReader.client(input.get("clientInstanceRef"));
         char[] code = digits(input), password = secret(input, "password");
         try {
-            limit(signInLimiter, request);
-            try (SessionGrant grant = invoke(() -> service().confirmReset(id, code, password, client))) { write(response, grant); }
+            var counted = resetChecks.check(request, client);
+            try (SessionGrant grant = invoke(() -> service().confirmReset(id, code, password, client))) {
+                resetChecks.succeeded(counted);
+                write(response, grant);
+            }
         } finally { Arrays.fill(code, '\0'); Arrays.fill(password, '\0'); }
     }
 
@@ -144,8 +164,10 @@ public class EmailSignInController {
         try {
             String client = MeRequestReader.client(request);
             var input = LoginRequestReader.body(request, Set.of("phoneNumber"));
-            limit(codeLimiter, request);
-            UUID id = invoke(() -> service().startPayoutNumber(token, client, input.get("phoneNumber")));
+            // Review M2: the session first, so a made-up bearer uses no device or address budget.
+            invoke(() -> { service().authenticate(token, client); return Boolean.TRUE; });
+            payouts.check(request, client);
+            UUID id = invoke(() -> service().startPayoutNumber(token, client, input.get("phoneNumber"), AddressLimiter.address(request)));
             return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(new CodeStarted(id));
         } finally { Arrays.fill(token, '\0'); }
     }
@@ -171,10 +193,6 @@ public class EmailSignInController {
         EmailAccounts service = services.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         return service;
-    }
-
-    private static void limit(AddressLimiter limiter, HttpServletRequest request) {
-        if (!limiter.allow(request)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
     }
 
     private static char[] secret(Map<String, String> input, String name) {
@@ -216,6 +234,10 @@ public class EmailSignInController {
     }
 
     static ResponseStatusException status(EmailException error) {
+        // A limit says when to try again (Retry-After), with the same problem code as before.
+        if (error.code() == EmailException.Code.RATE_LIMITED) {
+            return new ProfileHttpException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", error.retryAfterSeconds());
+        }
         return new ResponseStatusException(switch (error.code()) {
             case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
             case WEAK_PASSWORD -> HttpStatus.UNPROCESSABLE_CONTENT;

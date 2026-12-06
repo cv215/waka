@@ -25,13 +25,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** HTTP boundary of the trusted devices; tokens, rotation and expiry are covered by the MySQL test. */
 class AdminTrustedDeviceControllerTest {
     private static final String ORIGIN = "https://admin.ouimoon.com";
+    /** The app's web version, in the same shared list (review 7, L5): never accepted on these routes. */
+    private static final String APP = "https://ouimoon.com";
     private final String client = UUID.randomUUID().toString().replace("-", "");
     private final String token = "A".repeat(43), adminToken = "B".repeat(43), device = "C".repeat(43);
 
     @Test void anotherSiteOrNoOriginIsRefusedBeforeTheService() throws Exception {
         var service = mock(PersistentAdminService.class);
         MockMvc mvc = mvc(service, 30);
-        for (String origin : new String[] { null, "https://ouimoon.com.evil.example", "https://evil.example", "null" }) {
+        for (String origin : new String[] { null, APP, "https://ouimoon.com.evil.example", "https://evil.example", "null" }) {
             var resume = resume().cookie(new Cookie(AdminTrustedDeviceController.COOKIE, device));
             var trust = admin(post(AdminTrustedDeviceController.PATH));
             var forget = post(AdminTrustedDeviceController.PATH + "/current/revocations").cookie(new Cookie(AdminTrustedDeviceController.COOKIE, device));
@@ -118,7 +120,7 @@ class AdminTrustedDeviceControllerTest {
         if (service != null) beans.registerSingleton("admin", service);
         var limiter = new AddressLimiter(limit, Duration.ofMinutes(15), Math.max(limit, 300), Duration.ofDays(1), Clock.systemUTC());
         return MockMvcBuilders.standaloneSetup(new AdminTrustedDeviceController(beans.getBeanProvider(PersistentAdminService.class),
-                        ORIGIN, limiter))
+                        ORIGIN + "," + APP, "", limiter))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .addFilters(new RequestDiagnosticsFilter()).build();
     }

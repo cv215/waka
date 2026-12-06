@@ -3,11 +3,15 @@ import 'package:flutter/material.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
+import 'email_budget_page.dart';
 import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
 import 'governance_pages.dart';
+import 'media_page.dart';
 import 'pages.dart';
 import 'promotions_page.dart';
+import 'settings_page.dart';
+import 'statistics_page.dart';
 import 'tasks.dart';
 import 'team_page.dart';
 
@@ -28,8 +32,12 @@ const _infos = {
   AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
+  AdminSection.statistics: _Info('Statistiques', 'Statistiques', Icons.insights_outlined, Icons.insights),
+  AdminSection.media: _Info('Médiathèque', 'Médiathèque', Icons.photo_library_outlined, Icons.photo_library),
   AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
   AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),
+  AdminSection.emailBudget: _Info('Budget d’e-mails', 'E-mails', Icons.forward_to_inbox_outlined, Icons.forward_to_inbox),
+  AdminSection.settings: _Info('Réglages', 'Réglages', Icons.tune_outlined, Icons.tune),
   AdminSection.notes: _Info('Carnet du fondateur', 'Carnet', Icons.menu_book_outlined, Icons.menu_book),
   AdminSection.audit: _Info('Journal', 'Journal', Icons.receipt_long_outlined, Icons.receipt_long),
   AdminSection.upcoming: _Info('Mes outils', 'Mes outils', Icons.construction_outlined, Icons.construction),
@@ -38,28 +46,41 @@ const _infos = {
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
   ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
-  ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.notes, AdminSection.audit, AdminSection.upcoming]),
+  ('Communication', [AdminSection.statistics, AdminSection.media]),
+  ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.notes,
+    AdminSection.audit,
+    AdminSection.upcoming]),
 ];
 
-/// The sections this session may open, in the sidebar's order. The server checks every call again.
+/// The sections this session may open, in the sidebar's order. The server checks every call again. E6 (founder,
+/// 5 December 2026): every function opens its own section, a chief's « Équipe » comes in addition to the tools of the post,
+/// and « Tes outils arrivent bientôt » is left only to a session holding no working function at all. Founder, 6 December
+/// 2026: the e-mail budget's alert goes to « À traiter » for whoever holds EMAIL_BUDGET along with other tools, so it is
+/// seen on arrival; with that page alone, the page itself shows the alert.
 List<AdminSection> sectionsFor(AgentSession s) {
   final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
-  final upcomingOnly = kindsOfWork == 0 && !s.canManageGrants && !s.canReadAudit && !s.canManageTeam;
+  final tools = [s.canExamine, s.canAssist, s.canFinance, s.canManagePromotions, s.canHandlePrivacy, s.canSeeStatistics,
+    s.canManageMedia, s.canManageTeam, s.canReadAudit].where((held) => held).length;
   final held = {
     if (s.canManageGrants) AdminSection.today,
-    if (s.canManageGrants || kindsOfWork >= 2) AdminSection.tasks,
-    if (s.canExamine || upcomingOnly && !s.canSeeStatistics && !s.canManageMedia) AdminSection.applications,
+    if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
+    if (s.canExamine) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
     if (s.canFinance) AdminSection.finance,
     if (s.canManagePromotions) AdminSection.promotions,
     if (s.canHandlePrivacy) AdminSection.privacy,
+    if (s.canSeeStatistics) AdminSection.statistics,
+    if (s.canManageMedia) AdminSection.media,
     if (s.canManageTeam) AdminSection.team,
     if (s.canManageGrants) AdminSection.grants,
+    if (s.canManageEmailBudget) AdminSection.emailBudget,
+    // Founder, 6 December 2026: the payment-dispute window is the super administrator's alone.
+    if (s.canManageGrants) AdminSection.settings,
     if (s.canManageGrants) AdminSection.notes,
     if (s.canReadAudit) AdminSection.audit,
-    if (upcomingOnly && (s.canSeeStatistics || s.canManageMedia)) AdminSection.upcoming,
   };
-  return [for (final group in _groups) ...group.$2.where(held.contains)];
+  final sections = [for (final group in _groups) ...group.$2.where(held.contains)];
+  return sections.isEmpty ? const [AdminSection.upcoming] : sections;
 }
 
 /// The phone's tabs: the daily work first; the founder keeps « Équipe » at hand.
@@ -131,8 +152,12 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.finance => FinancePage(session: s),
     AdminSection.promotions => PromotionsPage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
+    AdminSection.statistics => StatisticsPage(session: s),
+    AdminSection.media => MediaPage(session: s),
     AdminSection.team => TeamPage(session: s),
     AdminSection.grants => GrantsPage(session: s),
+    AdminSection.emailBudget => EmailBudgetPage(session: s),
+    AdminSection.settings => SettingsPage(session: s),
     AdminSection.notes => FounderNotesPage(session: s),
     AdminSection.audit => AuditPage(session: s),
     AdminSection.upcoming => ComingSoonPage(session: s),
@@ -525,11 +550,12 @@ class _TasksPageState extends State<TasksPage> {
   Widget build(BuildContext context) => AnimatedBuilder(animation: widget.board, builder: (context, _) {
     final board = widget.board, text = Theme.of(context).textTheme;
     final all = board.tasks;
-    final kinds = [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.privacy]
-        .where((k) => switch (k) {
+    final kinds = [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.privacy,
+      AdminSection.emailBudget].where((k) => switch (k) {
           AdminSection.applications => board.session.canExamine,
           AdminSection.assistance => board.session.canAssist,
           AdminSection.finance => board.session.canFinance,
+          AdminSection.emailBudget => board.session.canManageEmailBudget,
           _ => board.session.canHandlePrivacy,
         }).toList();
     final shown = (all ?? const <AdminTask>[]).where((t) => _filter == null || t.section == _filter).toList();

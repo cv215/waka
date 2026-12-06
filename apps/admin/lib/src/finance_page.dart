@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'agent_session.dart';
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+import 'refund_queue.dart';
 
 const _methods = {'cm.mtn': 'MTN', 'cm.orange': 'Orange', 'credit': 'crédit', 'earnings': 'gains'};
 const financeStateLabels = {'pending': 'en attente', 'sent': 'envoyé', 'review': 'à vérifier', 'succeeded': 'réussi', 'failed': 'échoué'};
@@ -123,6 +124,10 @@ class _FinancePageState extends State<FinancePage> {
           subtitle: Text('${shortDate(c.createdAt)} · ${c.id}'),
           trailing: TextButton(onPressed: _busy ? null : () => _resolve(c), child: const Text('Régler')),
         )),
+      const Divider(height: 32),
+      // E5: a credit moves money between the ledger's accounts, so the totals above are read again. The key keeps the
+      // queue (and its idempotency keys) when the totals appear above it and shift its place in the list.
+      RefundQueue(key: const ValueKey('refund-queue'), session: s, onCredited: () => _run(_load)),
     ]);
   }
 }

@@ -71,7 +71,9 @@ Sources : dossier §6.1–6.2. Les écritures applicatives et le moteur de calcu
 
 ## R04 - Grille et distance de référence
 
-Le devis utilise la distance routière de référence du passager, arrondie au mètre le plus proche avec une moitié vers le haut. Choisir ensuite la tranche, sans arrondi préalable au kilomètre. La borne basse est incluse, la borne haute exclue ; la dernière inclut **17 900 mètres**. Au-delà de 17 900 mètres après arrondi, aucun devis avant extension adoptée.
+Le devis utilise la distance routière de référence du passager, arrondie au mètre le plus proche avec une moitié vers le haut. Choisir ensuite la tranche, sans arrondi préalable au kilomètre. La borne basse est incluse, la borne haute exclue ; la dernière inclut **30 000 mètres**. Au-delà de 30 000 mètres après arrondi, aucun devis (422 `DISTANCE_OUT_OF_RANGE`).
+
+6 décembre 2026, grille validée par le fondateur (« Valider la grille ») : la grille va jusqu'à 30 km de route, par tranches de 1 100 m qui ajoutent chacune 65 F par place ; le VIP vaut toujours 12,5 places, avec le même arrondi, et la commission se calcule comme pour les tranches précédentes (R03). Les onze tranches de 17 900 à 30 000 m ont été recalculées par le serveur avec ses propres formules : aucun écart avec le tableau du fondateur. Cette grille est la version **launch-v2** (migration V54) : les 18 premières tranches sont celles de launch-v1, la 19e s'arrête désormais avant 17 900 m, et 17 900 m exactement ouvre la tranche à 1 265 F. Un devis déjà fait garde sa version ; launch-v1 reste inchangée (jusqu'à 17 900 m inclus).
 
 C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, recalculer C selon R03 ; multiplier C1 est incorrect lorsque son arrondi intervient.
 
@@ -95,7 +97,18 @@ C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, r
 | [13 400 ; 14 500[ | 1 010 | 87 | 12 625 | 1 092 |
 | [14 500 ; 15 600[ | 1 070 | 91 | 13 375 | 1 142 |
 | [15 600 ; 16 800[ | 1 130 | 95 | 14 125 | 1 192 |
-| [16 800 ; 17 900] | 1 200 | 100 | 15 000 | 1 250 |
+| [16 800 ; 17 900[ | 1 200 | 100 | 15 000 | 1 250 |
+| [17 900 ; 19 000[ | 1 265 | 104 | 15 813 | 1 304 |
+| [19 000 ; 20 100[ | 1 330 | 109 | 16 625 | 1 358 |
+| [20 100 ; 21 200[ | 1 395 | 113 | 17 438 | 1 413 |
+| [21 200 ; 22 300[ | 1 460 | 117 | 18 250 | 1 467 |
+| [22 300 ; 23 400[ | 1 525 | 122 | 19 063 | 1 521 |
+| [23 400 ; 24 500[ | 1 590 | 126 | 19 875 | 1 575 |
+| [24 500 ; 25 600[ | 1 655 | 130 | 20 688 | 1 629 |
+| [25 600 ; 26 700[ | 1 720 | 135 | 21 500 | 1 683 |
+| [26 700 ; 27 800[ | 1 785 | 139 | 22 313 | 1 738 |
+| [27 800 ; 28 900[ | 1 850 | 143 | 23 125 | 1 792 |
+| [28 900 ; 30 000] | 1 915 | 148 | 23 938 | 1 846 |
 
 Le prix accepté reste figé. Un détour imposé par l’ajout d’un passager ne l’augmente pas. Un changement de destination demandé par le client exige un nouveau devis explicitement accepté et une trace ; aucun péage ou supplément n’est ajouté silencieusement. Cette grille est le choix Ouimoon du projet ; elle n’est pas présentée comme un barème réglementaire homologué.
 
@@ -106,6 +119,7 @@ Sources : dossier §4.2 et §6.3.
 - Un compte personne a au plus un parrain facultatif, sur un niveau. Une correction exceptionnelle après gains nécessite assistance, justification et journal ; aucune réattribution libre.
 - La période dure **douze mois calendaires** depuis la première réservation du filleul payée et terminée, comme client ou chauffeur. Changer de rôle ne redémarre pas la période. Si le jour n’existe pas dans le mois d’arrivée, prendre le dernier jour valide ; une réservation terminée exactement à l’expiration ne produit plus de bonus.
 - L’éligibilité du parrain est contrôlée à la fin de chaque réservation payée. Les bonus deviennent disponibles après paiement confirmé, prestation effectivement terminée et contrôles applicables. Un bonus en attente n’est pas encore retirable.
+- **Bonus retenus, puis versés le lendemain à 4 h** (décisions du fondateur du 6 décembre 2026 : « sans signalement sur une course, le solde de parrainage est validé après 4 h », « ses paiements en attente sont visibles tous ensemble à partir de 00 h », puis, après la revue 7, « Tout le jour versé à 4 h », qui remplace « Versé le mardi à 0 h ») : à la fin d’une course en ville, le bonus est retenu. Les bonus d’une journée de Douala sont tous versés ensemble le lendemain à 4 h, heure où plus aucune course de cette journée n’est dans son délai de contestation (4 h au plus), sauf ceux qu’une contestation de paiement retient encore : ouverte, contestée de nouveau, décidée après ce 4 h, ou avec un remboursement en attente de la finance. Ceux-là attendent le 4 h suivant. Exemple : une course finie lundi à 10 h et une autre lundi à 23 h 30 sont en attente ensemble dès mardi 0 h et versées ensemble mardi à 4 h ; une contestation décidée sans remboursement mardi à 10 h est versée mercredi à 4 h. Un remboursement total avant le versement annule le bonus ; un remboursement partiel ne change rien. Le parrain voit le total en attente des courses des jours précédents, jamais une course d’aujourd’hui ni une ligne par course. Si un remboursement total arrive après le versement, le bonus est repris sans jamais faire passer les gains du parrain sous zéro ; le reste est une perte d’Ouimoon, inscrite au journal (contrat K22).
 - Aucun bonus acquis pour une simple inscription, un achat d’abonnement, une réservation entièrement annulée, un paiement échoué ou une course totalement gratuite. Toute promotion modifiant l’encaissement exige sa règle et son financement avant activation.
 - Une même personne peut recevoir les deux parts si elle a parrainé indépendamment le payeur et le chauffeur. Auto-parrainage, comptes multiples d’une même personne et courses fabriquées sont interdits. Une adresse ou un téléphone partagé ne prouve pas automatiquement une fraude ; examen humain et motif traçable.
 - Retrait des gains de parrainage à partir de **1 000 F disponibles**, sans nombre minimal de courses personnelles. Ce seuil concerne les parrains ; le versement chauffeur se fait par réservation terminée et rapprochée.
@@ -204,7 +218,7 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
 **Zone et grille.**
 - Lancement à **Yaoundé** seulement ; d'autres villes suivront rapidement.
 - La zone desservie est un cercle de 20 km autour du centre de Yaoundé (3,848° N ; 11,502° E). C'est un choix technique fait à la demande du fondateur (« le plus pratique pour les utilisateurs ») : large pour ne refuser personne en ville, gratuit, sans service de cartes. Ajouter une ville revient à ajouter un centre et un rayon.
-- La grille **launch-v1** (R04) est celle mise en vente.
+- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route.
 
 **Voyages entre villes (« Voyage »), dès le lancement.**
 - **Annonce** : un chauffeur approuvé, taxi ou particulier, publie un voyage avec le lieu et la date de départ, ses escales éventuelles et l'arrivée. **Aucun abonnement n'est exigé pour les voyages**, même d'un particulier.
@@ -238,6 +252,10 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - **Achat avant la première prestation** : refusé. L'accès provisoire suffit avant la première course, et l'essai doit pouvoir commencer sans être consommé par un achat.
 - **Première prestation interrompue** : elle ne déclenche **ni l'essai** ni la **fenêtre de douze mois** du parrainage. Seule une prestation menée à son terme et payée les déclenche.
 - **Remboursement d'une période** : une période payée **pas encore commencée** est remboursable en entier. Une période commencée n'est pas remboursée, sauf décision motivée de l'assistance (K06).
+
+**Contestation du paiement et décision** (décisions du fondateur du 6 décembre 2026, qui complètent ce bloc et le 5 décembre) :
+- Le paiement d'une **course en ville** se conteste pendant un délai réglable de **1 à 4 heures** après sa fin (« on va passer à 1 h minimum et 4 h maximum », « Réglable de 1 à 4 h »), 4 heures au départ ; seul le super administrateur le règle, et chaque course garde le délai en vigueur quand elle s'est terminée. Une **place de voyage** garde 48 heures après l'embarquement (contrat K47, K49).
+- Toute contestation de paiement est décidée **dans les 24 heures** (« Alertes, puis toi ») : l'équipe est alertée dans l'administration à 12 heures, et le fondateur reçoit un e-mail récapitulatif, au plus un par heure, quand une contestation attend depuis plus de 24 heures. Rien ne bouge de soi-même : une personne décide.
 
 **Incidents (A23–A25, A39), décidés sur délégation.**
 - **Qui signale** : un incident se rattache aujourd'hui à une **réservation de voyage**. Seules ses deux parties, le client et le chauffeur du voyage, peuvent le déclarer, le lire et y répondre.

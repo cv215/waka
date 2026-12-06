@@ -106,6 +106,11 @@ class AgentSession extends ChangeNotifier {
   bool get canSeeStatistics => _admin?.functions.contains('STATISTICS') ?? false;
   bool get canManageMedia => _admin?.functions.contains('MEDIA') ?? false;
   bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
+  /// Founder, 6 December 2026: the super administrator, and whoever he gave « Budget d'e-mails » to.
+  bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;
+  /// E6: anyone's file may be deleted by a chief of a media post, the deputy (both hold MEDIA with TEAM) and the super
+  /// administrator; others only their own. The server decides in the end (POST_NOT_ALLOWED).
+  bool get canDeleteAnyMedia => canManageMedia && (canManageTeam || canManageGrants);
 
   static bool isEmail(String value) =>
       value.length >= 6 && value.length <= 254 && RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(value);

@@ -1,7 +1,11 @@
 # Calcul des prix Ouimoon - 07.01 a 07.05
 
 Ce module traduit R03/R04 de `docs/specifications/ouimoon_regles_adoptees.md`.
-La migration V2 prepare les 19 tranches `launch-v1` en XAF. Elle ne modifie pas V1,
+La migration V2 prepare les 19 tranches `launch-v1` en XAF (jusqu'a 17 900 m). La migration V54
+(6 decembre 2026, grille validee par le fondateur) ajoute `launch-v2`, 30 tranches jusqu'a 30 000 m :
+les 18 premieres comme `launch-v1`, puis des tranches de 1 100 m a +65 F la place. La version en vente
+est `launch-v2` (`LocalAppAssembly`) ; `launch-v1` reste inchangee pour les devis deja faits.
+La migration V2 ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.
 Chaque version doit rester immuable ; une evolution demande une nouvelle version
 et une migration additive. Il n'existe aucune methode d'ecriture dans ce module.
@@ -19,7 +23,7 @@ requete SQL avec parametre lie lit les bornes et les prix. Aucune version inconn
 n'est remplacee silencieusement par une autre. `FareSchedule` copie la liste et refuse
 les trous, chevauchements, prix non positifs ou derniere borne incorrecte.
 `FareBand` represente une tranche : borne basse incluse, borne haute exclue, sauf
-la derniere qui inclut 17 900 m. Le schema applique les contraintes locales ; le
+la derniere qui inclut 17 900 m (`launch-v1`) ou 30 000 m (`launch-v2`), seules fins admises. Le schema applique les contraintes locales ; le
 constructeur controle la coherence de toute la grille a chaque lecture.
 
 `PricingEngine.shared` prend de une a cinq places payees ; verifier la capacite
@@ -32,7 +36,8 @@ etablir ces faits pour la reservation payee et terminee avant de creer des gains
 
 La distance est un `BigDecimal` en metres, donc un decimal exact. Elle est arrondie
 au metre avec moitie vers le haut AVANT le choix de tranche. 999,50 devient 1 000 ;
-17 900,49 reste admis ; 17 900,50 est refuse. Les valeurs negatives, absentes et
+17 900,49 reste admis ; 17 900,50 est refuse (`launch-v1`) ; avec `launch-v2`,
+30 000,49 reste admis et 30 000,50 est refuse. Les valeurs negatives, absentes et
 hors zone sont refusees avant toute conversion susceptible de deborder.
 Les prix utilisent des fractions d'entiers : seule la division finale arrondit au
 franc. A 205 F, cinq places ont une commission de 168 F ; un VIP coute 2 563 F avec

@@ -128,8 +128,16 @@ class DriverApplicationMySqlVerificationTest {
         assertEquals(updated.vehicleFields(), applications.read(token, client, draft.applicationId()).vehicleFields());
 
         clock.advance(1);
-        var cleared = applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 2, VehicleFields.EMPTY);
-        assertEquals(3, cleared.version()); assertEquals(VehicleFields.NAMES, cleared.missingVehicleFields());
+        // E4: an all-empty vehicle never erases the declared one, nor a partial one its registration; a partial vehicle
+        // that keeps the registration still replaces it.
+        assertFailure(AdmissionException.Code.VEHICLE_EMPTY,
+                () -> applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 2, VehicleFields.EMPTY));
+        assertFailure(AdmissionException.Code.REGISTRATION_CLEARED, () -> applications.updateVehicle(token, client, draft.applicationId(),
+                UUID.randomUUID(), 2, new VehicleFields(null, null, null, "Rouge", null, null, null, null)));
+        var cleared = applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 2,
+                new VehicleFields(null, null, null, "Rouge", "AB 12-CD", null, null, null));
+        assertEquals(3, cleared.version()); assertEquals(VehicleFields.NAMES.stream().filter(name -> !name.equals("color")
+                && !name.equals("registration")).toList(), cleared.missingVehicleFields());
         var replay = applications.updateVehicle(token, client, draft.applicationId(), first, 1, CAR);
         assertTrue(replay.idempotentReplay()); assertEquals(2, replay.version());
         assertEquals(3, applications.readCurrent(token, client).version());
@@ -138,6 +146,41 @@ class DriverApplicationMySqlVerificationTest {
         assertFailure(AdmissionException.Code.INVALID_REQUEST, () -> applications.updateVehicle(token, client,
                 draft.applicationId(), UUID.randomUUID(), 3, new VehicleFields(null, null, null, null, null, 5, 5, null)));
         assertEquals(3, applications.readCurrent(token, client).version());
+    }
+
+    /** Simulation of 5 December 2026 (E4): a file reopened with empty fields erased the registration on « Continuer ». */
+    @Test void anEmptyVehicleNeverErasesTheDeclaredOne() {
+        char[] token = token(contact);
+        var draft = applications.create(token, client, UUID.randomUUID(), "taxi");
+        assertEquals(2, applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 1, VehicleFields.EMPTY).version(),
+                "nothing declared yet: an empty vehicle is accepted as before");
+        var corolla = new VehicleFields("Toyota", "Corolla", 2016, "Blanc", "CE 3187 TX", 5, 4, "holder");
+        var declared = applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 2, corolla);
+        assertEquals(3, declared.version());
+        byte[] before = jdbc.queryForObject("SELECT vehicle_cipher FROM driver_application WHERE gate_hash=?", byte[].class, gate);
+
+        clock.advance(1);
+        assertFailure(AdmissionException.Code.VEHICLE_EMPTY,
+                () -> applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 3, VehicleFields.EMPTY));
+        var unchanged = applications.readCurrent(token, client);
+        assertEquals(3, unchanged.version(), "nothing changed");
+        assertEquals(corolla, unchanged.vehicleFields());
+        assertEquals("CE 3187 TX", unchanged.vehicleFields().registration());
+        assertArrayEquals(before, jdbc.queryForObject("SELECT vehicle_cipher FROM driver_application WHERE gate_hash=?", byte[].class, gate));
+        assertEquals(3, count("driver_application_command"), "the refusal is not kept as a replayable answer");
+
+        // Security review of 6 December 2026: a partial vehicle without its registration no longer erases the plate.
+        assertFailure(AdmissionException.Code.REGISTRATION_CLEARED, () -> applications.updateVehicle(token, client, draft.applicationId(),
+                UUID.randomUUID(), 3, new VehicleFields("Toyota", "Corolla", 2016, "Gris", null, 5, 4, "holder")));
+        assertEquals(3, applications.readCurrent(token, client).version(), "nothing changed");
+        assertArrayEquals(before, jdbc.queryForObject("SELECT vehicle_cipher FROM driver_application WHERE gate_hash=?", byte[].class, gate));
+        assertEquals(3, count("driver_application_command"), "the refusal is not kept as a replayable answer");
+
+        var repainted = new VehicleFields("Toyota", "Corolla", 2016, "Gris", "CE 3187 TX", 5, 4, "holder");
+        var accepted = applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 3, repainted);
+        assertEquals(4, accepted.version());
+        assertEquals("Gris", applications.readCurrent(token, client).vehicleFields().color());
+        assertEquals("CE 3187 TX", applications.readCurrent(token, client).vehicleFields().registration());
     }
 
     @Test void anotherCandidatesFileIsIndistinguishableFromAnUnknownOne() {

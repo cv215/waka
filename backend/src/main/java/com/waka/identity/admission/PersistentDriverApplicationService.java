@@ -166,7 +166,12 @@ public final class PersistentDriverApplicationService {
         }));
     }
 
-    /** A28 limited to the eight declared vehicle fields; the whole object replaces the previous one. */
+    /**
+     * A28 limited to the eight declared vehicle fields; the whole object replaces the previous one. A vehicle without
+     * any value never replaces a declared one (VEHICLE_EMPTY, nothing changes): an application reopened with empty
+     * fields erased the registration, and the documents could no longer be sent (simulation of 5 December 2026, E4).
+     * Nor does a vehicle without a registration replace one that has it (REGISTRATION_CLEARED, nothing changes).
+     */
     public ApplicationView updateVehicle(char[] token, String client, UUID applicationId, UUID key,
             long expectedVersion, VehicleFields input) {
         if (applicationId == null || key == null || input == null || expectedVersion < 1 || expectedVersion > MAX_VERSION) {
@@ -194,6 +199,15 @@ public final class PersistentDriverApplicationService {
             if (!EDITABLE.contains(row.state)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (expectedVersion != row.version || row.version == MAX_VERSION) {
                 return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
+            }
+            VehicleFields stored = current(account, row, now).vehicleFields();
+            if (fields.equals(VehicleFields.EMPTY) && !stored.equals(VehicleFields.EMPTY)) {
+                return new Outcome(null, AdmissionException.Code.VEHICLE_EMPTY);
+            }
+            // Security review of 6 December 2026: a partial vehicle without its registration erased the declared plate
+            // (the vehicle documents then no longer matched). The other fields may still be cleared.
+            if (fields.registration() == null && stored.registration() != null) {
+                return new Outcome(null, AdmissionException.Code.REGISTRATION_CLEARED);
             }
             long next = row.version + 1;
             byte[] vehicle = encryptVehicle(actor, applicationId, next, now, fields);

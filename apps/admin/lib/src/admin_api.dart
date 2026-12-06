@@ -8,9 +8,11 @@ import 'models.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
 class ApiProblem implements Exception {
-  const ApiProblem(this.status, this.code);
+  const ApiProblem(this.status, this.code, {this.retryAfter});
   final int status;
   final String? code;
+  /// The wait the server asks for in Retry-After, in whole seconds; null when it gave none or one unreadable.
+  final Duration? retryAfter;
   /// Network failure or unreadable answer: the outcome of a command is unknown.
   bool get uncertain => status == 0;
   @override
@@ -290,24 +292,86 @@ class AdminApi {
         clientRef: clientRef, admin: admin, body: {'action': action}));
   }
 
+  /// Review 7, H1: the server's worst cases (bilan-H1-tailles.md, 6 December 2026) × 1.25, rounded up. One assistance view
+  /// of an incident is at most 136 110 bytes (40 party messages filling the 32 000 bytes of text with escaped quotes, 20
+  /// decisions, 20 refunds with their two fixed sentences, 20 contests outside the total); the list holds 100 of them.
+  static const incidentViewMaxBytes = 170138, incidentListMaxBytes = 17013877;
+
   Future<List<AdminIncident>> incidents(ClientSession session, String clientRef, AdminSession admin) async =>
       AdminIncident.parseList(await _json('GET', '/api/v1/admin/incidents', 200, session: session, clientRef: clientRef, admin: admin,
-          maxBytes: 524288));
+          maxBytes: incidentListMaxBytes));
 
-  /// A39: [key] stays the same when the agent retries after a lost answer.
+  /// A39: [key] stays the same when the agent retries after a lost answer. E5 (5 December 2026): « Remboursement à
+  /// étudier » carries the amount, at most what the client paid minus what was already given back, and who is at fault.
+  /// No money moves here: the request waits for FINANCE. Second review (6 December 2026): a refund only on a payment
+  /// dispute (REFUND_NOT_ALLOWED otherwise), and SUPERSEDED is the server's own reason, never sent.
   Future<AdminIncident> decideIncident(ClientSession session, String clientRef, AdminSession admin, String key, AdminIncident incident,
-      String decision, String reasonCode, String? text) async {
-    if (!incidentDecisionLabels.containsKey(decision) || !reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+      String decision, String reasonCode, String? text, {int? refundXaf, String? fault}) async {
+    final refund = decision == 'refund_review';
+    if (!incidentDecisionLabels.containsKey(decision) || !reasonPattern.hasMatch(reasonCode) || reservedReason(reasonCode) ||
+        refund != (refundXaf != null) || refund != (fault != null) ||
+        (refund && (refundXaf! < 1 || !refundFaultLabels.containsKey(fault)))) {
+      throw const ApiProblem(400, null);
+    }
+    if (refund && !incident.refundAllowed) throw const ApiProblem(422, 'REFUND_NOT_ALLOWED');
+    final most = incident.refundableXaf;
+    if (refund && most != null && refundXaf! > most) throw const ApiProblem(422, 'REFUND_TOO_HIGH');
     final response = await _send('POST', '/api/v1/admin/incidents/${uuid(incident.incidentId)}/decisions', session: session,
         clientRef: clientRef, admin: admin, key: key,
-        body: {'expectedVersion': incident.version, 'decision': decision, 'reasonCode': reasonCode, 'text': text});
-    return AdminIncident.parse(_accepted(response, {200, 201}));
+        body: {'expectedVersion': incident.version, 'decision': decision, 'reasonCode': reasonCode, 'text': text,
+          if (refund) 'refundXaf': refundXaf, if (refund) 'fault': fault});
+    return AdminIncident.parse(_accepted(response, {200, 201}, maxBytes: incidentViewMaxBytes));
   }
 
-  Object? _accepted(http.Response response, Set<int> expected) {
+  /// E5: the refunds of one list, for FINANCE. The server takes exactly `?state=pending|approved|rejected`, nothing else.
+  Future<List<RefundItem>> refunds(ClientSession session, String clientRef, AdminSession admin, String state) async {
+    if (!refundStateLabels.containsKey(state)) throw const ApiProblem(400, null);
+    return RefundItem.parseList(await _json('GET', '/api/v1/admin/refunds?state=$state', 200, session: session, clientRef: clientRef,
+        admin: admin, maxBytes: 131072), state: state);
+  }
+
+  /// E5: credits the client. [key] stays the same when the agent retries after a lost answer, so nothing is paid twice.
+  /// The answer says what was really taken from the driver's earnings and from Ouimoon.
+  Future<RefundOutcome> approveRefund(ClientSession session, String clientRef, AdminSession admin, String key, RefundItem item) async {
+    if (!uuidPattern.hasMatch(key) || item.state != 'pending' || item.superseded) throw const ApiProblem(400, null);
+    final response = await _send('POST', '/api/v1/admin/refunds/${uuid(item.refundId)}/approvals', session: session,
+        clientRef: clientRef, admin: admin, key: key, body: {'expectedVersion': item.version});
+    return _refundSettled(_accepted(response, {200, 201}), item, 'approved');
+  }
+
+  /// E5: refuses with a reason code; [text], when given, is joined to the message the client reads. SUPERSEDED is the
+  /// server's own code (a request replaced by a new decision): an agent never writes it.
+  Future<RefundOutcome> rejectRefund(ClientSession session, String clientRef, AdminSession admin, String key, RefundItem item,
+      String reasonCode, String? text) async {
+    if (!uuidPattern.hasMatch(key) || item.state != 'pending' || item.superseded || !reasonPattern.hasMatch(reasonCode) ||
+        reservedReason(reasonCode) || (text != null && (text.trim().isEmpty || text.length > 1000))) {
+      throw const ApiProblem(400, null);
+    }
+    final response = await _send('POST', '/api/v1/admin/refunds/${uuid(item.refundId)}/rejections', session: session,
+        clientRef: clientRef, admin: admin, key: key, body: {'expectedVersion': item.version, 'reasonCode': reasonCode, 'text': text});
+    return _refundSettled(_accepted(response, {200, 201}), item, 'rejected');
+  }
+
+  /// The answer must be about this very request, now in [state], for its amount; nobody at fault means nothing taken from
+  /// the driver. An answer that cannot be checked leaves the outcome unknown: the same action is sent again with the same key.
+  static RefundOutcome _refundSettled(Object? value, RefundItem item, String state) {
+    final RefundOutcome outcome;
+    try {
+      outcome = RefundOutcome.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (outcome.refundId != item.refundId || outcome.state != state || outcome.amountXaf != item.amountXaf ||
+        (item.fault == 'none' && outcome.driverTakenXaf != 0)) {
+      throw const ApiProblem(0, null);
+    }
+    return outcome;
+  }
+
+  Object? _accepted(http.Response response, Set<int> expected, {int maxBytes = 32768}) {
     if (!expected.contains(response.statusCode)) throw _problem(response);
     if (response.headers['cache-control'] != 'no-store' ||
-        !(response.headers['content-type'] ?? '').startsWith('application/json') || response.bodyBytes.length > 32768) {
+        !(response.headers['content-type'] ?? '').startsWith('application/json') || response.bodyBytes.length > maxBytes) {
       throw const ApiProblem(0, null);
     }
     try {
@@ -334,15 +398,135 @@ class AdminApi {
     }
   }
 
-  Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,
-      AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through}) async {
-    final request = http.Request(method, baseUri.resolve(path))
+  /// E6: aggregate counts over 7, 30 or 90 days (Douala time, today included).
+  Future<StatisticsView> statistics(ClientSession session, String clientRef, AdminSession admin, int days) async {
+    if (!statisticsPeriods.contains(days)) throw const ApiProblem(400, null);
+    return StatisticsView.parse(await _json('GET', '/api/v1/admin/statistics?days=$days', 200, session: session, clientRef: clientRef,
+        admin: admin, maxBytes: 65536), days: days);
+  }
+
+  /// E6: the media library, newest first, 500 files at most.
+  Future<List<MediaItem>> media(ClientSession session, String clientRef, AdminSession admin) async =>
+      MediaItem.parseList(await _json('GET', '/api/v1/admin/media', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 524288));
+
+  /// [key] stays the same when the agent retries after a lost answer, so the file is never stored twice. The type is
+  /// checked here by the first bytes only to answer at once; the server checks everything again. The local file name
+  /// is never sent: the server names the file from [name].
+  Future<MediaItem> uploadMedia(ClientSession session, String clientRef, AdminSession admin, String key, String name,
+      Uint8List bytes) async {
+    if (!uuidPattern.hasMatch(key) || !validMediaName(name)) throw const ApiProblem(400, null);
+    if (bytes.length > maxMediaBytes) throw const ApiProblem(413, 'MEDIA_TOO_LARGE');
+    final type = mediaTypeOf(bytes);
+    if (type == null) throw const ApiProblem(415, 'UNSUPPORTED_MEDIA');
+    final request = http.MultipartRequest('POST', baseUri.resolve('/api/v1/admin/media'))
       ..followRedirects = false
-      ..headers['Accept'] = 'application/json, application/problem+json, image/jpeg';
-    if (session != null) request.headers['Authorization'] = 'Bearer ${session.token}';
-    if (clientRef != null) request.headers['X-Waka-Client-Instance'] = clientRef;
-    if (admin != null) request.headers['X-Waka-Admin-Session'] = admin.token;
-    if (key != null) request.headers['Idempotency-Key'] = key;
+      ..fields['name'] = name
+      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'fichier.${mediaTypes[type]}'));
+    _authorize(request, accept: 'application/json, application/problem+json', session: session, clientRef: clientRef, admin: admin,
+        key: key);
+    final http.Response response;
+    try {
+      // 10 MB over a slow mobile connection: more time than the other calls.
+      response = await Future(() async => http.Response.fromStream(await _client.send(request))).timeout(_uploadTimeout);
+    } on Exception {
+      throw const ApiProblem(0, null);
+    }
+    // 201 for a new file; the same file again when the key was already used (a replay after a lost answer).
+    return MediaItem.parse(_accepted(response, {200, 201}));
+  }
+
+  static const _uploadTimeout = Duration(minutes: 3);
+
+  /// The bytes of a file, for a thumbnail or a download. The bytes must be of the file's own type; a PDF is never shown,
+  /// only saved.
+  Future<Uint8List> mediaContent(ClientSession session, String clientRef, AdminSession admin, MediaItem item) async {
+    final response = await _send('GET', '/api/v1/admin/media/${uuid(item.id)}/content', session: session, clientRef: clientRef,
+        admin: admin, accept: '${item.contentType}, application/octet-stream, application/problem+json');
+    if (response.statusCode != 200) throw _problem(response);
+    final bytes = response.bodyBytes;
+    final type = (response.headers['content-type'] ?? '').split(';').first.trim().toLowerCase();
+    if (!{item.contentType, 'application/octet-stream'}.contains(type) || !(response.headers['cache-control'] ?? '').contains('no-store') ||
+        bytes.isEmpty || bytes.length > maxMediaBytes || mediaTypeOf(bytes) != item.contentType) {
+      throw const ApiProblem(0, null);
+    }
+    return bytes;
+  }
+
+  /// Allowed to whoever sent the file, a chief holding MEDIA, the deputy and the super administrator; the server decides.
+  Future<void> deleteMedia(ClientSession session, String clientRef, AdminSession admin, String id) =>
+      _json('DELETE', '/api/v1/admin/media/${uuid(id)}', 204, session: session, clientRef: clientRef, admin: admin);
+
+  /// EMAIL_BUDGET (founder, 6 December 2026): the limits in force, what the budget counts and the raise, if any.
+  Future<EmailBudgetView> emailBudget(ClientSession session, String clientRef, AdminSession admin) async =>
+      EmailBudgetView.parse(await _json('GET', _emailBudget, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// A raise from 1 001 to 10 000 e-mails a day for 24 hours, 7 days or 30 days; it replaces the one in force. [key] stays
+  /// the same when the agent retries after a lost answer, so the founder is never alerted twice for one raise. The answer
+  /// must carry the very raise asked: one that cannot be checked leaves the outcome unknown; a readable one carrying another
+  /// raise, or none, is [budgetChanged] (a replay gives today's state: someone ended or replaced the raise meanwhile), so the
+  /// key is dropped instead of being retried forever.
+  Future<EmailBudgetView> raiseEmailBudget(ClientSession session, String clientRef, AdminSession admin, String key, int perDay,
+      String duration) async {
+    if (!uuidPattern.hasMatch(key) || !emailBudgetDurations.containsKey(duration)) throw const ApiProblem(400, null);
+    if (perDay < minRaisePerDay || perDay > maxRaisePerDay) throw const ApiProblem(422, 'BUDGET_OUT_OF_RANGE');
+    final response = await _send('POST', '$_emailBudget/raises', session: session, clientRef: clientRef, admin: admin, key: key,
+        body: {'perDay': perDay, 'duration': duration});
+    final value = _accepted(response, {200, 201});
+    final EmailBudgetView view;
+    try {
+      view = EmailBudgetView.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    final raise = view.raise;
+    if (raise == null || raise.perDay != perDay || raise.duration != duration) {
+      throw ApiProblem(response.statusCode, budgetChanged);
+    }
+    return view;
+  }
+
+  /// Set by this client when a raise answer is readable but is not the raise asked.
+  static const budgetChanged = 'BUDGET_CHANGED';
+
+  /// « Revenir à la normale »: 204 even when no raise is in force, so sending it again changes nothing.
+  Future<void> endEmailBudgetRaise(ClientSession session, String clientRef, AdminSession admin) =>
+      _json('DELETE', '$_emailBudget/raises/current', 204, session: session, clientRef: clientRef, admin: admin);
+
+  static const _emailBudget = '/api/v1/admin/email-budget';
+
+  /// Founder, 6 December 2026: how long a client may dispute a city ride's payment. The super administrator only.
+  Future<DisputeWindow> disputeWindow(ClientSession session, String clientRef, AdminSession admin) async =>
+      DisputeWindow.parse(await _json('GET', _disputeWindow, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// Sets the window for rides that end from now on; a finished ride keeps its own deadline. [key] stays the same when the
+  /// agent retries after a lost answer. The answer must carry the hours asked: one that cannot be read leaves the outcome
+  /// unknown; a readable one with other hours is [windowChanged].
+  Future<DisputeWindow> setDisputeWindow(ClientSession session, String clientRef, AdminSession admin, String key, int hours) async {
+    if (!uuidPattern.hasMatch(key)) throw const ApiProblem(400, null);
+    if (hours < disputeWindowLowest || hours > disputeWindowHighest) throw const ApiProblem(422, 'WINDOW_OUT_OF_RANGE');
+    final response = await _send('PUT', _disputeWindow, session: session, clientRef: clientRef, admin: admin, key: key,
+        body: {'hours': hours});
+    final value = _accepted(response, {200});
+    final DisputeWindow window;
+    try {
+      window = DisputeWindow.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (window.hours != hours) throw ApiProblem(response.statusCode, windowChanged);
+    return window;
+  }
+
+  /// Set by this client when the window's answer is readable but does not carry the hours asked.
+  static const windowChanged = 'WINDOW_CHANGED';
+  static const _disputeWindow = '/api/v1/admin/settings/payment-dispute-window';
+
+  Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,
+      AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through, String? accept}) async {
+    final request = http.Request(method, baseUri.resolve(path))..followRedirects = false;
+    _authorize(request, accept: accept ?? 'application/json, application/problem+json, image/jpeg', session: session,
+        clientRef: clientRef, admin: admin, key: key);
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.bodyBytes = utf8.encode(jsonEncode(body));
@@ -354,6 +538,16 @@ class AdminApi {
     }
   }
 
+  /// The proofs travel in headers only, the same for every kind of request.
+  static void _authorize(http.BaseRequest request, {required String accept, ClientSession? session, String? clientRef,
+      AdminSession? admin, String? key}) {
+    request.headers['Accept'] = accept;
+    if (session != null) request.headers['Authorization'] = 'Bearer ${session.token}';
+    if (clientRef != null) request.headers['X-Waka-Client-Instance'] = clientRef;
+    if (admin != null) request.headers['X-Waka-Admin-Session'] = admin.token;
+    if (key != null) request.headers['Idempotency-Key'] = key;
+  }
+
   static ApiProblem _problem(http.Response response) {
     String? code;
     try {
@@ -362,7 +556,14 @@ class AdminApi {
     } on Exception {
       code = null;
     }
-    return ApiProblem(response.statusCode, code);
+    return ApiProblem(response.statusCode, code, retryAfter: _retryAfter(response.headers['retry-after']));
+  }
+
+  /// Retry-After in seconds only (1 to 2 days); an HTTP date or anything else is ignored.
+  static Duration? _retryAfter(String? value) {
+    if (value == null || !RegExp(r'^[0-9]{1,6}$').hasMatch(value.trim())) return null;
+    final seconds = int.parse(value.trim());
+    return seconds < 1 || seconds > 172800 ? null : Duration(seconds: seconds);
   }
 
   void close() {

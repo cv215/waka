@@ -41,6 +41,33 @@ public final class OperationalEvents {
         LOG.info("ACCOUNT_ERASURE_ROUND_FAILED failure={}", failureClass);
     }
 
+    /** The hourly sweep of the media folder: what it removed and what it could not (counts only, never a file name). */
+    public static void mediaSweep(int orphans, int temporary, int deleted, int failed) {
+        LOG.info("MEDIA_SWEEP orphans={} temporary={} deleted={} failed={}", orphans, temporary, deleted, failed);
+    }
+
+    public static void mediaSweepFailed(String failureClass) {
+        LOG.info("MEDIA_SWEEP_FAILED failure={}", failureClass);
+    }
+
+    /** Founder, 6 December 2026: a payout run of the held referral bonuses; counts only. */
+    public static void referralPayouts(int paid, int cancelled, int failed) {
+        LOG.info("REFERRAL_PAYOUTS paid={} cancelled={} failed={}", paid, cancelled, failed);
+    }
+
+    public static void referralPayoutsFailed(String failureClass) {
+        LOG.info("REFERRAL_PAYOUTS_FAILED failure={}", failureClass);
+    }
+
+    /** Founder, 6 December 2026: payment disputes waiting more than 24 hours, and whether the founder's summary left now. */
+    public static void paymentDisputesOverdue(int overdue, boolean sent) {
+        LOG.info("PAYMENT_DISPUTES_OVERDUE overdue={} sent={}", overdue, sent);
+    }
+
+    public static void paymentDisputesCheckFailed(String failureClass) {
+        LOG.info("PAYMENT_DISPUTES_CHECK_FAILED failure={}", failureClass);
+    }
+
     public static void ready() {
         LOG.info("APPLICATION_READY");
     }

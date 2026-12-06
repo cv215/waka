@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
 
@@ -26,11 +27,40 @@ class OuimoonGlass extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final shape = BorderRadius.circular(radius);
-    // In a browser the map is a page element under Flutter: the interceptor keeps a tap on the surface off the map.
-    return PointerInterceptor(child: DecoratedBox(
+    // In a browser the map is a page element under Flutter: the shield keeps a tap on the surface off the map.
+    return MapShield(child: DecoratedBox(
       decoration: BoxDecoration(color: theme.colorScheme.surface, borderRadius: shape,
           boxShadow: shadows(dark: theme.brightness == Brightness.dark)),
       child: ClipRRect(borderRadius: shape, child: Padding(padding: padding, child: child)),
     ));
+  }
+}
+
+/// In a browser the map is a page element under Flutter, and would take the clicks meant for what is drawn over it: a
+/// [PointerInterceptor] (an invisible page element) under [child] takes them instead. Built here rather than around
+/// [child] so that this element, which Flutter treats as a platform view, never takes the keyboard focus nor shows to a
+/// screen reader (simulation of 5 December 2026: the Tab key went back and forth between two such unnamed surfaces of
+/// the tab bar and never reached the tabs). Only [child] and its buttons are reached with Tab.
+///
+/// On a phone app there is no page element: [child] alone, exactly as before.
+class MapShield extends StatelessWidget {
+  const MapShield({super.key, required this.child});
+  final Widget child;
+
+  /// Tests only: stands in for the browser's page element (focusable and readable, as a platform view is), so that a
+  /// test outside a browser checks it is kept out of the focus and of what a screen reader reads.
+  @visibleForTesting
+  static Widget Function()? debugSurface;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = debugSurface;
+    if (!kIsWeb && surface == null) return child;
+    // The same layout as PointerInterceptor in a browser: the element fills the space [child] takes.
+    return Stack(alignment: Alignment.center, children: [
+      Positioned.fill(child: ExcludeFocus(child: ExcludeSemantics(
+          child: surface?.call() ?? PointerInterceptor(child: const SizedBox.expand())))),
+      child,
+    ]);
   }
 }

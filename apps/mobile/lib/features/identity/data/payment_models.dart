@@ -6,7 +6,11 @@ const paymentMethods = {'cm.mtn', 'cm.orange', 'credit', 'earnings'};
 const paymentStates = {'pending', 'succeeded', 'failed', 'review'};
 const withdrawalStates = {'pending', 'succeeded', 'failed'};
 const pockets = {'credit', 'earnings'};
-const walletKinds = {'deposit', 'service_payment', 'settlement', 'withdrawal', 'withdrawal_reversed', 'other'};
+/// 'referral_bonus' (R05/R03): a bonus paid to the earnings for a ride of a referred person; the line says only the
+/// amount and the date, never who rode. 'referral_bonus_reversal' (founder, 6 December 2026): that bonus taken back from
+/// the earnings once the ride or seat it came from is refunded in full; always money leaving, the day only as well.
+const walletKinds = {'deposit', 'service_payment', 'settlement', 'withdrawal', 'withdrawal_reversed', 'referral_bonus',
+  'referral_bonus_reversal', 'other'};
 /// R14 withdrawal fees, the server's rule shown before confirming (the server's amount always wins).
 /// Founder, 3 December 2026, in thousandths and francs, rounded up once to the franc. Earnings: the operator's
 /// payout price plus 1 % (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F, Orange 8 % + 55 F,
@@ -29,6 +33,9 @@ Map<String, dynamic> _exact(Object? value, Set<String> fields) {
   return value;
 }
 int _amount(Object? v) => v is int && v >= 0 && v <= 100000000 ? v : _bad();
+/// A pocket's balance may be below zero: a driver's earnings after a refund taken back from them (review of 6 December
+/// 2026). His next rides fill the hole; withdrawals and account deletion wait until then.
+int _balance(Object? v) => v is int && v >= -100000000 && v <= 100000000 ? v : _bad();
 DateTime? _time(Object? v, {bool required = true}) {
   if (v == null && !required) return null;
   final parsed = v is String ? DateTime.tryParse(v) : null;
@@ -107,13 +114,16 @@ class WalletView {
     final v = _exact(value, const {'creditXaf', 'earningsXaf', 'lines'});
     final lines = v['lines'];
     if (lines is! List || lines.length > 50) _bad();
-    return WalletView(_amount(v['creditXaf']), _amount(v['earningsXaf']), List.unmodifiable([
+    return WalletView(_balance(v['creditXaf']), _balance(v['earningsXaf']), List.unmodifiable([
       for (final line in lines)
         (() {
           final l = _exact(line, const {'at', 'pocket', 'amountXaf', 'kind'});
           final amount = l['amountXaf'];
           if (amount is! int || amount == 0 || amount.abs() > 100000000) _bad();
-          return WalletLine(_time(l['at'])!, _in(l['pocket'], pockets), amount, _in(l['kind'], walletKinds));
+          final kind = _in(l['kind'], walletKinds);
+          // A bonus taken back is a debit: never shown as money coming in.
+          if (kind == 'referral_bonus_reversal' && amount > 0) _bad();
+          return WalletLine(_time(l['at'])!, _in(l['pocket'], pockets), amount, kind);
         })(),
     ]));
   }

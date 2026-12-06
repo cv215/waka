@@ -165,12 +165,15 @@ class PassengerView {
     return List.unmodifiable(value.map(parse));
   }
 }
+/// Every category an incident may carry (contract E1/E5 of 5 December 2026 adds lost_item and delay), with its label.
 const incidentCategories = {
   'no_show_dispute': 'Absence contestée',
   'safety': 'Sécurité',
   'behaviour': 'Comportement',
   'payment': 'Paiement',
   'vehicle': 'Véhicule',
+  'lost_item': 'Objet oublié',
+  'delay': 'Retard',
   'other': 'Autre',
 };
 const incidentDecisions = {
@@ -179,6 +182,9 @@ const incidentDecisions = {
   'driver_warning': 'Avertissement au chauffeur',
   'account_review': 'Revue du compte',
 };
+/// What an incident is attached to: a voyage seat (the default) or a city ride.
+const incidentReservationKinds = {'voyage', 'ride'};
+final _messageWord = RegExp(r'^[a-z_]{1,32}$');
 
 class IncidentMessage {
   const IncidentMessage(this.kind, this.authorRole, this.decision, this.reasonCode, this.text, this.at);
@@ -189,33 +195,53 @@ class IncidentMessage {
 
 /// R12 incident (K30), seen by one of its parties: roles only, never the other party's identity.
 class IncidentView {
-  const IncidentView(this.incidentId, this.reservationId, this.category, this.state, this.version, this.viewerRole, this.messages);
+  const IncidentView(this.incidentId, this.reservationId, this.category, this.state, this.version, this.viewerRole, this.messages,
+      {this.reservationKind, this.existing = false, this.decisionDueAt});
   final String incidentId, reservationId, category, state, viewerRole;
+  /// 'voyage' or 'ride' when the server says it; null from a server that does not (voyages only then).
+  final String? reservationKind;
   final int version;
   final List<IncidentMessage> messages;
+  /// The report found the person's own incident of the same class on that trip (a payment dispute, or a problem report
+  /// of any other type: V52, 6 December 2026) and answered with it; nothing new was recorded. False from a server that
+  /// does not say it.
+  final bool existing;
+  /// A payment dispute is decided within 24 hours (founder, 6 December 2026): the moment the server set, its creation plus
+  /// 24 hours. Null for any other type, and from a server that does not send it yet.
+  final DateTime? decisionDueAt;
+
+  static const _fields = {'incidentId', 'reservationId', 'category', 'state', 'version', 'viewerRole', 'createdAt', 'messages',
+    'idempotentReplay'};
+  static const _optional = {'reservationKind', 'existing', 'decisionDueAt'};
 
   static IncidentView parse(Object? value) {
     try {
-      final m = _exact(value, {'incidentId', 'reservationId', 'category', 'state', 'version', 'viewerRole', 'createdAt', 'messages',
-        'idempotentReplay'});
-      final messages = m['messages'];
+      final m = _exact(value, {..._fields, if (value is Map) ..._optional.where(value.containsKey)});
+      final messages = m['messages'], kind = m['reservationKind'], existing = m['existing'];
       if (!incidentCategories.containsKey(m['category']) || !{'open', 'decided', 'contested'}.contains(m['state']) ||
           m['version'] is! int || !{'client', 'driver'}.contains(m['viewerRole']) || messages is! List || messages.isEmpty ||
-          messages.length > 200 || m['idempotentReplay'] is! bool) {
+          messages.length > 200 || m['idempotentReplay'] is! bool || (kind != null && !incidentReservationKinds.contains(kind)) ||
+          (existing != null && existing is! bool)) {
         throw const FormatException();
       }
-      _instant(m['createdAt']);
+      final created = _instant(m['createdAt']);
+      final due = m['decisionDueAt'] == null ? null : _instant(m['decisionDueAt']);
+      // Only a payment dispute has a decision deadline, and never before it was opened.
+      if (due != null && (m['category'] != 'payment' || due.isBefore(created))) throw const FormatException();
       return IncidentView(_id(m['incidentId']), _id(m['reservationId']), m['category'] as String, m['state'] as String,
           m['version'] as int, m['viewerRole'] as String, List.unmodifiable(messages.map((item) {
             final x = _exact(item, {'kind', 'authorRole', 'decision', 'reasonCode', 'text', 'at'});
-            if (!{'report', 'reply', 'contest', 'decision'}.contains(x['kind']) || !{'client', 'driver', 'assistance'}.contains(x['authorRole']) ||
-                (x['decision'] != null && !incidentDecisions.containsKey(x['decision'])) || (x['text'] != null && x['text'] is! String) ||
-                (x['reasonCode'] != null && x['reasonCode'] is! String)) {
+            // Messages written by the server (a refund granted or refused, an amount taken from the earnings) are shown as
+            // they come: a kind, role or decision this app does not know yet is a plain message, never a broken list.
+            final decision = x['decision'];
+            if (x['kind'] is! String || !_messageWord.hasMatch(x['kind'] as String) || x['authorRole'] is! String ||
+                !_messageWord.hasMatch(x['authorRole'] as String) || (decision != null && (decision is! String || !_messageWord.hasMatch(decision))) ||
+                (x['text'] != null && x['text'] is! String) || (x['reasonCode'] != null && x['reasonCode'] is! String)) {
               throw const FormatException();
             }
-            return IncidentMessage(x['kind'] as String, x['authorRole'] as String, x['decision'] as String?, x['reasonCode'] as String?,
+            return IncidentMessage(x['kind'] as String, x['authorRole'] as String, decision as String?, x['reasonCode'] as String?,
                 x['text'] as String?, _instant(x['at']));
-          })));
+          })), reservationKind: kind as String?, existing: existing == true, decisionDueAt: due);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

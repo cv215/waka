@@ -8,9 +8,13 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import javax.crypto.Mac;
@@ -22,6 +26,22 @@ import javax.crypto.spec.SecretKeySpec;
  * is ever served by URL. The directory is injected and must already exist.
  */
 public final class PrivateFileStore {
+    /**
+     * A regular file found directly in the directory by {@link #files()}: its name and when it was last written. A
+     * stored file is named by its identifier; a write interrupted before its move leaves {@code <id>.tmp}.
+     */
+    record StoredFile(String name, Instant modifiedAt) {
+        /** The identifier a stored file is named by, or null for any other name. */
+        UUID id() {
+            if (name.length() != 36) return null;
+            try {
+                UUID id = UUID.fromString(name);
+                return id.toString().equals(name) ? id : null;
+            } catch (IllegalArgumentException other) { return null; }
+        }
+        boolean temporary() { return name.endsWith(".tmp"); }
+    }
+
     private final Path root;
     private final ProfileCrypto cipher;
     private final byte[] macKey;
@@ -84,6 +104,30 @@ public final class PrivateFileStore {
 
     /** Used when the database refused the record: an unreferenced encrypted file must not remain. */
     void deleteQuietly(UUID id) { deleteQuietly(path(id)); }
+
+    /**
+     * The regular files directly in this directory, for a sweep (second review of E6, L2, 6 December 2026); folders and
+     * links are left out and never followed.
+     */
+    List<StoredFile> files() {
+        List<StoredFile> found = new ArrayList<>();
+        try (var entries = Files.newDirectoryStream(root)) {
+            for (Path entry : entries) {
+                BasicFileAttributes attributes;
+                try { attributes = Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS); }
+                catch (IOException gone) { continue; }
+                if (attributes.isRegularFile()) found.add(new StoredFile(entry.getFileName().toString(), attributes.lastModifiedTime().toInstant()));
+            }
+        } catch (IOException hidden) { throw unavailable(); }
+        return found;
+    }
+
+    /** Removes a file {@link #files()} found in this directory; false when it could not (the next sweep tries again). */
+    boolean delete(StoredFile file) {
+        Path resolved = root.resolve(file.name()).normalize();
+        if (!root.equals(resolved.getParent())) return false;
+        try { return Files.deleteIfExists(resolved); } catch (IOException busy) { return false; }
+    }
 
     private Path path(UUID id) {
         Path resolved = root.resolve(id.toString()).normalize();

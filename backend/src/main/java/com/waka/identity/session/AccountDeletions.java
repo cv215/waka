@@ -19,7 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Deleting an account (simulation of 5 December 2026, blocker B2; founder's decisions of the same day; procedure A05).
  * <ol>
  *   <li>Refused while something is under way (a ride, a voyage just before or after its departure, a payment or a
- *   withdrawal), for a member of the team, and while a pocket can still be withdrawn (2 000 F plus the smallest fee):
+ *   withdrawal, a dispute of the payment of one of a driver's rides or seats), for a member of the team, while a pocket
+ *   is below zero (a debt, settled first), and while a pocket can
+ *   still be withdrawn (2 000 F plus the smallest fee):
  *   that money is withdrawn first. A smaller balance cannot be withdrawn, so the person may give up that exact amount
  *   in writing; it then stays in the accounts under its own journal, and never more than the amount accepted.</li>
  *   <li>Closed at once: every session ends, a driver goes offline and their position is forgotten, phones stop receiving
@@ -45,6 +47,18 @@ public final class AccountDeletions {
         /** A member of the team: the founder removes their functions first. */
         STAFF,
         RIDE_IN_PROGRESS, VOYAGE_AHEAD, PAYMENT_IN_PROGRESS,
+        /**
+         * The account is the driver of a ride or voyage seat whose payment a party disputes, still under examination by
+         * ASSISTANCE (open, or contested after a decision): its outcome may take a refund from his earnings, so he waits
+         * for the decision (second review M-2, 6 December 2026). The driver only: a client who deletes during a dispute
+         * gives it up. Once decided, a refund taken from him waits as PAYMENT_IN_PROGRESS, and a debt as DEBT_TO_SETTLE.
+         */
+        PAYMENT_DISPUTE_OPEN,
+        /**
+         * A pocket is below zero (earnings taken back for a refund after they were withdrawn, for instance): the debt is
+         * settled first (a driver's next rides fill it), never erased with the account (review R2, 6 December 2026).
+         */
+        DEBT_TO_SETTLE,
         /** A pocket can still be withdrawn: 2 000 F plus the smallest fee, or more. */
         MONEY_TO_WITHDRAW,
         /** A deletion asked to an agent, while money is left: only the person can give it up. */
@@ -126,8 +140,19 @@ public final class AccountDeletions {
             blocker = Blocker.VOYAGE_AHEAD;
         } else if (count("SELECT COUNT(*) FROM payment WHERE gate_hash=? AND account_id=? AND (state='review' OR (state='pending' AND created_at>?))",
                         account, sql(now.minus(PAYMENT_WAITING))) > 0
-                || count("SELECT COUNT(*) FROM withdrawal WHERE gate_hash=? AND account_id=? AND state IN ('pending','sent')", account) > 0) {
+                || count("SELECT COUNT(*) FROM withdrawal WHERE gate_hash=? AND account_id=? AND state IN ('pending','sent')", account) > 0
+                // E5: a refund waiting for FINANCE credits the client and, when the driver is at fault, takes from his earnings.
+                || count("SELECT COUNT(*) FROM refund_request WHERE gate_hash=? AND state='pending' "
+                        + "AND (client_account_id=? OR (driver_account_id=? AND fault='driver'))", account, account) > 0) {
             blocker = Blocker.PAYMENT_IN_PROGRESS;
+        } else if (count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND state IN ('open','contested') AND driver_account_id=? "
+                + "AND category='payment'", account) > 0) {
+            // Review M-2: the incident states are open, decided and contested (V22, unchanged by V51 and V52); a decision
+            // ends the examination, a contest reopens it. Checked again at the erasure, like every blocker.
+            blocker = Blocker.PAYMENT_DISPUTE_OPEN;
+        } else if (credit < 0 || earnings < 0) {
+            // A debt is never netted against the other pocket nor dropped by the erasure.
+            blocker = Blocker.DEBT_TO_SETTLE;
         } else if (credit >= PaymentService.smallestWithdrawalXaf("credit") || earnings >= PaymentService.smallestWithdrawalXaf("earnings")) {
             blocker = Blocker.MONEY_TO_WITHDRAW;
         }

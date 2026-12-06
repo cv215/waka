@@ -337,6 +337,24 @@ public final class PersistentRideService {
         return read(token, client, searchId, false);
     }
 
+    /**
+     * The client's own search still looking for a car (state searching, not expired), read exactly as A10 reads it, so
+     * it progresses the same way; null when there is none. Lets an app that reloaded find its search again (simulation
+     * of 5 December 2026, E10); once a driver has accepted, the ride is found through {@link #activeRide}.
+     */
+    public SearchView currentSearch(char[] token, String client) {
+        UUID searchId = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            // At most one search is open per client (a new one cancels the others): the latest is the one.
+            var ids = jdbc.queryForList("SELECT id FROM ride_search WHERE gate_hash=? AND client_account_id=? AND state='searching' AND expires_at>? "
+                    + "ORDER BY created_at DESC LIMIT 1", String.class, gate, session.accountId().toString(), sql(micros(session.serverTime())));
+            return new Out<>(ids.isEmpty() ? null : UUID.fromString(ids.getFirst()), null);
+        }));
+        if (searchId == null) return null;
+        SearchView view = readSearch(token, client, searchId);
+        // Matched, cancelled or expired in the meantime: no search in progress any more.
+        return "searching".equals(view.state()) ? view : null;
+    }
+
     /** A11: cancels a search without a winning acceptance; a matched search is cancelled through its ride. */
     public SearchView cancelSearch(char[] token, String client, UUID searchId) {
         if (searchId == null) throw invalid();
@@ -705,10 +723,12 @@ public final class PersistentRideService {
 
     /**
      * One of the client's past city rides, for his history: the drop-off point (his own data, to name it on his phone),
-     * the price, the outcome and any refund.
+     * the price, the outcome and any refund. {@code endedAt}: when it ended. {@code disputeUntil} (founder, 6 December 2026):
+     * until when its payment may be disputed, frozen when it finished (its end plus the window then in force, 1 to 4 hours;
+     * 48 hours for the rides finished before); null for a ride that did not finish.
      */
     public record PastRide(UUID reservationId, String mode, int seats, long priceXaf, Long refundXaf, String state, Instant createdAt,
-            GeoPoint dropoff) {
+            GeoPoint dropoff, Instant endedAt, Instant disputeUntil) {
         @Override public String toString() { return "PastRide[REDACTED]"; }
     }
 
@@ -717,20 +737,31 @@ public final class PersistentRideService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             expireHolds(micros(session.serverTime()));
             UUID actor = session.accountId();
-            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf-r.discount_xaf,r.refund_xaf,r.state,r.created_at,s.quote_id FROM ride_reservation r "
+            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf-r.discount_xaf,r.refund_xaf,r.state,r.created_at,s.quote_id,r.ended_at,r.dispute_until FROM ride_reservation r "
                     + "JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.client_account_id=? "
                     + "AND r.state NOT IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at DESC LIMIT 20",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getInt(3), rs.getLong(4), rs.getObject(5, Long.class),
-                            rs.getString(6), instant(rs.getObject(7, LocalDateTime.class)), rs.getString(8) },
+                            rs.getString(6), instant(rs.getObject(7, LocalDateTime.class)), rs.getString(8),
+                            rs.getObject(9, LocalDateTime.class) == null ? null : instant(rs.getObject(9, LocalDateTime.class)),
+                            disputeUntil(rs.getString(6), rs.getObject(9, LocalDateTime.class), rs.getObject(10, LocalDateTime.class)) },
                     gate, actor.toString());
             List<PastRide> past = new ArrayList<>();
             for (Object[] r : rows) {
                 var quote = quotes.forRideLocked(actor, UUID.fromString((String) r[7]));
                 past.add(new PastRide(UUID.fromString((String) r[0]), (String) r[1], (Integer) r[2], (Long) r[3], (Long) r[4],
-                        (String) r[5], (Instant) r[6], quote == null ? null : quote.destination()));
+                        (String) r[5], (Instant) r[6], quote == null ? null : quote.destination(), (Instant) r[8], (Instant) r[9]));
             }
             return new Out<>(List.copyOf(past), null);
         }));
+    }
+
+    /**
+     * A finished ride's deadline for a payment dispute, never null: the stored one, or 48 hours after its end for a ride
+     * that has none (as the dispute itself is then judged). Null for a ride that did not finish.
+     */
+    private static Instant disputeUntil(String state, LocalDateTime endedAt, LocalDateTime stored) {
+        if (!"finished".equals(state) || endedAt == null) return null;
+        return stored != null ? instant(stored) : instant(endedAt).plus(com.waka.mobility.incident.DisputeWindow.VOYAGE);
     }
 
     /** R15: every ride the driver carries now (several shared clients with a direction), oldest first. */
@@ -752,6 +783,15 @@ public final class PersistentRideService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
+            if ("finish".equals(action)) {
+                // Lock order of a finish (see ReferralBonuses): the driver's own account (session), the client's account,
+                // then the ride's row; a payment settling for this client takes his account before the ride's row too.
+                var payer = jdbc.queryForList("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=? AND driver_account_id=?",
+                        String.class, gate, rideId.toString(), actor);
+                if (!payer.isEmpty()) {
+                    jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, payer.getFirst());
+                }
+            }
             expireHolds(now);
             var rows = jdbc.query("SELECT state,arrived_at,boarding_code_mac,price_xaf,boarding_failures FROM ride_reservation WHERE gate_hash=? AND id=? AND driver_account_id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getObject(2, LocalDateTime.class), rs.getString(3), rs.getLong(4), rs.getInt(5) },
@@ -779,11 +819,11 @@ public final class PersistentRideService {
                 case "finish" -> {
                     if ("finished".equals(state)) break;
                     if (!"boarded".equals(state)) return new Out<RideView>(null, RideException.Code.NOT_BOARDED);
-                    jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,active_marker=NULL WHERE gate_hash=? AND id=?", sql(now), gate, id);
-                    // R14: the paid price goes to the driver and to WAKA as R03 settled it.
-                    var split = jdbc.queryForList("SELECT driver_xaf,commission_xaf FROM ride_reservation WHERE gate_hash=? AND id=?", gate, id).getFirst();
-                    com.waka.finance.Ledger.release(jdbc, gate, com.waka.finance.Ledger.hold("ride", id), now, com.waka.finance.Ledger.parts(
-                            com.waka.finance.Ledger.earnings(actor), (Number) split.get("driver_xaf"), com.waka.finance.Ledger.REVENUE, (Number) split.get("commission_xaf")));
+                    // Founder, 6 December 2026: the ride's own deadline for a payment dispute, frozen now with the window in force.
+                    Instant deadline = com.waka.mobility.incident.DisputeWindow.rideDeadline(jdbc, gate, now);
+                    jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,dispute_until=?,active_marker=NULL WHERE gate_hash=? AND id=?",
+                            sql(now), sql(deadline), gate, id);
+                    settle(id, actor, now, deadline);
                     com.waka.finance.PromotionService.usedLocked(jdbc, gate, id, now);
                     com.waka.drivers.SubscriptionService.startTrialIfFirst(jdbc, gate, actor, now, "ride_reservation", id);
                 }
@@ -835,6 +875,43 @@ public final class PersistentRideService {
         jdbc.update("UPDATE ride_reservation SET state='expired',active_marker=NULL,ended_at=? WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=?",
                 sql(now), gate, sql(now));
         for (String id : offered) com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
+    }
+    /**
+     * R03/R05/R14, at the end of a ride just recorded as finished: the paid price leaves the ride's hold in one journal,
+     * which cannot be posted twice. The driver's share goes to his earnings, the whole commission to Ouimoon. Founder,
+     * 6 December 2026: the bonuses owed to the eligible referrers of the client (Bclient) and of the driver (Bchauffeur)
+     * are held ({@link com.waka.referrals.ReferralBonuses#hold}), nothing posted for them yet; they are paid out of the
+     * commission at the first Douala midnight after the ride's {@code deadline} with no payment dispute open. The amounts
+     * come from the pricing engine with the real eligibility and must give back the price, commission and share stored at
+     * acceptance, otherwise the whole transaction is aborted. A launch offer changes none of them: Ouimoon's promotion
+     * account completed the hold up to the full price. A ride never paid through the ledger moves nothing.
+     */
+    private void settle(String id, String driver, Instant now, Instant deadline) {
+        String hold = com.waka.finance.Ledger.hold("ride", id);
+        if (com.waka.finance.Ledger.balance(jdbc, gate, hold) == 0) return;
+        var row = jdbc.queryForList("SELECT r.client_account_id,r.price_xaf,r.commission_xaf,r.driver_xaf,r.discount_xaf,s.quote_id FROM ride_reservation r "
+                + "JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.id=?", gate, id).getFirst();
+        String payer = (String) row.get("client_account_id");
+        var quote = quotes.forRideLocked(UUID.fromString(payer), UUID.fromString((String) row.get("quote_id")));
+        if (quote == null) throw new IllegalStateException("RIDE_SETTLEMENT_MISMATCH");
+        // The referees' rows, then the referrers' rows, each pair in ascending id order (lock order in ReferralBonuses).
+        long paidByClient = ((Number) row.get("price_xaf")).longValue() - ((Number) row.get("discount_xaf")).longValue();
+        var referrers = com.waka.referrals.ReferralBonuses.eligibleReferrersLocked(jdbc, gate, payer, driver, paidByClient, now);
+        String clientReferrer = referrers.client(), driverReferrer = referrers.driver();
+        FareCalculation fare = fare(quote, clientReferrer != null, driverReferrer != null);
+        if (fare.priceXaf() != ((Number) row.get("price_xaf")).longValue() || fare.commissionXaf() != ((Number) row.get("commission_xaf")).longValue()
+                || fare.driverXaf() != ((Number) row.get("driver_xaf")).longValue()) {
+            throw new IllegalStateException("RIDE_SETTLEMENT_MISMATCH");
+        }
+        jdbc.update("UPDATE ride_reservation SET client_referrer_bonus_xaf=?,driver_referrer_bonus_xaf=? WHERE gate_hash=? AND id=?",
+                fare.payerReferrerXaf(), fare.driverReferrerXaf(), gate, id);
+        long held = (clientReferrer != null ? fare.payerReferrerXaf() : 0) + (driverReferrer != null ? fare.driverReferrerXaf() : 0);
+        // The commission stays whole with Ouimoon until the bonuses are paid from it.
+        com.waka.finance.Ledger.release(jdbc, gate, hold, now, com.waka.finance.Ledger.parts(com.waka.finance.Ledger.earnings(driver), fare.driverXaf(),
+                com.waka.finance.Ledger.REVENUE, fare.wakaBeforeCostsXaf() + held));
+        // One person who referred both the client and the driver is owed both parts, in one bonus.
+        com.waka.referrals.ReferralBonuses.hold(jdbc, gate, id, clientReferrer, fare.payerReferrerXaf(), driverReferrer, fare.driverReferrerXaf(),
+                now, deadline);
     }
     /**
      * Ends a ride that was not carried out. {@code refund} is its full price when it was paid: the client gets back what
@@ -927,10 +1004,13 @@ public final class PersistentRideService {
                 Integer.class, gate, rideId, actor, actor);
         return n != null && n > 0;
     }
-    private FareCalculation fare(PersistentQuoteService.QuoteForRide quote) {
+    /** Price, commission and share of a quote; bonuses are only established at the end of the paid ride ({@link #settle}). */
+    private FareCalculation fare(PersistentQuoteService.QuoteForRide quote) { return fare(quote, false, false); }
+    private FareCalculation fare(PersistentQuoteService.QuoteForRide quote, boolean payerReferrerEligible, boolean driverReferrerEligible) {
         var schedule = fares.findByVersion(quote.fareVersion());
         BigDecimal metres = BigDecimal.valueOf(quote.distanceMetres());
-        return "vip".equals(quote.mode()) ? engine.vip(schedule, metres, false, false) : engine.shared(schedule, metres, quote.passengerCount(), false, false);
+        return "vip".equals(quote.mode()) ? engine.vip(schedule, metres, payerReferrerEligible, driverReferrerEligible)
+                : engine.shared(schedule, metres, quote.passengerCount(), payerReferrerEligible, driverReferrerEligible);
     }
     private SearchView searchView(String id, String actor, Instant now, boolean replay) {
         var row = jdbc.query("SELECT state,expires_at,reservation_id FROM ride_search WHERE gate_hash=? AND id=?",

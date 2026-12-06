@@ -1,49 +1,154 @@
 package com.waka.mobility.incident;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.waka.finance.Ledger;
+import com.waka.finance.PromotionService;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
+import com.waka.referrals.ReferralBonuses;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.Normalizer;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * R12 incidents (A23-A25, A39) on a voyage reservation. Only its client and its driver declare, read and
- * answer; neither sees the other's identity. ASSISTANCE decides with a reason code; a party may contest,
- * which reopens the examination. Texts are encrypted. A decision moves no money. Not assembled by default.
+ * R12 incidents (A23-A25, A39) on a voyage seat or, since E1 (5 December 2026), on a city ride. Only its client and its
+ * driver declare, read and answer; neither sees the other's identity. ASSISTANCE decides with a reason code; a party may
+ * contest, which reopens the examination. Texts are encrypted.
+ *
+ * <p>E5 (founder, 5 December 2026): a problem report is quick (any category but payment), a payment dispute is
+ * deliberately harder (finished ride or boarded seat, 48 h, a detailed account, an acknowledgement, 3 per 30 days). The
+ * decision « refund_review » names an amount and who is at fault and creates a pending refund request: no money moves
+ * then. FINANCE credits the client (from the driver's earnings up to his share when he is at fault, Ouimoon for the rest)
+ * or refuses; the agent who credits is never the one who decided nor a party.
+ *
+ * <p>Second review (6 December 2026): only a payment dispute leads to a refund (REFUND_NOT_ALLOWED otherwise), and a
+ * reporter may hold one payment dispute and one problem report on the same reservation. No refund is decided or credited
+ * while the client's account, or the account of a driver at fault, is not ACTIVE. A refund decided is bounded by what the
+ * client paid, less what went back and what the other incidents of the reservation still ask FINANCE, and never more
+ * than the client's payment put in the reservation's hold. SUPERSEDED is a reason only the server writes.
+ *
+ * <p>Lock order, as payments and account deletion: the accounts (ascending id), then the incident, its refund request
+ * and the reservation (for a voyage seat, the voyage first, as the voyage service does).
  */
 public final class PersistentIncidentService {
-    public static final Set<String> CATEGORIES = Set.of("no_show_dispute", "safety", "behaviour", "payment", "vehicle", "other");
+    public static final Set<String> CATEGORIES = Set.of("no_show_dispute", "safety", "behaviour", "payment", "vehicle", "lost_item",
+            "delay", "other");
     public static final Set<String> DECISIONS = Set.of("no_action", "refund_review", "driver_warning", "account_review");
+    public static final Set<String> RESERVATION_KINDS = Set.of("voyage", "ride");
+    public static final Set<String> FAULTS = Set.of("driver", "none");
+    public static final Set<String> REFUND_STATES = Set.of("pending", "approved", "rejected");
     public static final int MAX_TEXT = 1000;
+    /** Review 7, H1 (6 December 2026): a text's UTF-8 bytes, with its 1 000 code points (TEXT_TOO_LONG beyond either). */
+    public static final int MAX_TEXT_BYTES = 2_000;
+    /**
+     * Review 7, H1: the text of all an incident's messages, every author, in UTF-8 bytes. A text typed past it is refused
+     * (MESSAGE_LIMIT_REACHED): a party's report or reply, ASSISTANCE's decision text, FINANCE's reason for a refusal.
+     * Never refused: a contest (a party may always contest a decision; each needs one) and the fixed sentences the
+     * server writes for FINANCE. ASSISTANCE can still decide without a text, FINANCE refuse without a reason.
+     */
+    public static final int MAX_INCIDENT_TEXT_BYTES = 32_000;
+    /** Review 7, H1: ASSISTANCE's decisions in one incident; each contest and each refund request needs one. */
+    public static final int MAX_DECISIONS = 20;
+    /** A stored text's cipher: the UTF-8 text between 12 bytes of nonce and 16 of tag (ProfileCrypto, AES-GCM). */
+    static final int CIPHER_OVERHEAD = 28;
+    /** E5: the account of a payment dispute, in characters, spaces at either end not counted. */
+    public static final int MIN_DISPUTE_TEXT = 30;
+    public static final long MAX_REFUND_XAF = 999_999_999L;
+    /** The reason the server writes on a waiting request replaced by a new decision; never typed by an agent. */
+    public static final String SUPERSEDED = "SUPERSEDED";
+    /**
+     * A voyage seat's payment may be disputed 48 hours after boarding. A city ride's deadline is its own, frozen when it
+     * finished ({@code ride_reservation.dispute_until}, see {@link DisputeWindow}): founder, 6 December 2026.
+     */
+    static final Duration REPORT_WINDOW = Duration.ofDays(30), DISPUTE_WINDOW = DisputeWindow.VOYAGE;
+    static final Duration REPORTS_PERIOD = Duration.ofHours(24), DISPUTES_PERIOD = Duration.ofDays(30);
+    static final int REPORTS_PER_PERIOD = 10, DISPUTES_PER_PERIOD = 3;
+    /** Second review L-5 (6 December 2026): the messages a party writes in one incident, its report included. */
+    public static final int MAX_PARTY_MESSAGES = 20;
+    private static final Set<String> RIDE_PAID = Set.of("confirmed", "driver_arrived", "boarded", "finished", "client_absent");
+    private static final Set<String> RIDE_ENDED = Set.of("finished", "client_absent", "cancelled_by_client", "cancelled_by_driver", "expired");
+    private static final Set<String> VOYAGE_PAID = Set.of("confirmed", "boarded", "no_show");
+    private static final Set<String> VOYAGE_ENDED = Set.of("boarded", "no_show", "cancelled_by_client", "cancelled_by_driver");
+
     public record Message(String kind, String authorRole, String decision, String reasonCode, String text, Instant at) {
         @Override public String toString() { return "IncidentMessage[REDACTED]"; }
     }
-    /** {@code viewerRole} is client, driver or assistance. */
+    /**
+     * {@code viewerRole} is client, driver or assistance. {@code existing}: for a party, whether this report found their
+     * incident already open (absent for ASSISTANCE). {@code paidXaf} and {@code alreadyRefundedXaf}: for ASSISTANCE only,
+     * what the client paid and what was already given back, which bound a refund. {@code decisionDueAt} (founder,
+     * 6 December 2026, « Alertes, puis toi »): for a payment dispute, 24 hours after its creation, when it must be decided;
+     * null for any other kind. Always written.
+     */
     public record IncidentView(UUID incidentId, UUID reservationId, String category, String state, long version,
-            String viewerRole, Instant createdAt, List<Message> messages, boolean idempotentReplay) {
+            String viewerRole, Instant createdAt, List<Message> messages, boolean idempotentReplay, String reservationKind,
+            @JsonInclude(JsonInclude.Include.ALWAYS) Instant decisionDueAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean existing,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long paidXaf,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long alreadyRefundedXaf) {
         @Override public String toString() { return "IncidentView[REDACTED]"; }
     }
-    private record Out<T>(T value, IncidentException.Code refusal) { }
-    private record Row(String id, String reservation, String reporter, String client, String driver, String category, String state,
-            long version, Instant createdAt) { }
+    /**
+     * A refund request as FINANCE sees it: amounts, codes and references, never a name or a phone number.
+     * {@code driverShareXaf} is what may still be taken from the driver's earnings for this reservation.
+     * {@code settledReasonCode}: null except on a rejected request, why it was refused (FINANCE's code, or SUPERSEDED when
+     * a new decision replaced it). {@code decisionDueAt}: when its payment dispute must be decided, 24 hours after the
+     * dispute's creation (a refund always answers a payment dispute); always written.
+     */
+    public record RefundItem(UUID refundId, UUID incidentId, String reservationKind, UUID reservationId, long amountXaf, String fault,
+            String state, Instant decidedAt, String decidedReasonCode, long paidXaf, long alreadyRefundedXaf, long driverShareXaf,
+            long version, String settledReasonCode, @JsonInclude(JsonInclude.Include.ALWAYS) Instant decisionDueAt) { }
+    /** The answer to a credit or a refusal: what was taken from the driver and from Ouimoon (0 for a refusal). */
+    public record RefundOutcome(UUID refundId, String state, long amountXaf, long driverTakenXaf, long revenueTakenXaf, long version,
+            boolean idempotentReplay) { }
+
+    private record Out<T>(T value, IncidentException.Code refusal, long retryAfter) {
+        Out(T value, IncidentException.Code refusal) { this(value, refusal, 0); }
+    }
+    private record Row(String id, String kind, String reservation, String reporter, String client, String driver, String category,
+            String state, long version, Instant createdAt) { }
+    /** {@code disputeUntil}: a finished city ride's own deadline for a payment dispute (null for a seat). */
+    private record Reservation(String kind, String id, String client, String driver, String state, Instant endedAt, Instant boardedAt,
+            long priceXaf, Long refundXaf, long driverXaf, Instant disputeUntil) {
+        /** Paid by the client (a cancellation before payment ends with no refund at all). */
+        boolean paid() {
+            return ("ride".equals(kind) ? RIDE_PAID : VOYAGE_PAID).contains(state) || (state.startsWith("cancelled") && refundXaf != null);
+        }
+        /** Over for good: nothing can change what was paid, refunded or earned on it any more. */
+        boolean ended() { return ("ride".equals(kind) ? RIDE_ENDED : VOYAGE_ENDED).contains(state); }
+        long paidXaf() { return paid() ? priceXaf : 0; }
+        /** The driver's earnings from it: a ride once finished, a seat as settled (90 % at boarding). */
+        long driverShareXaf() { return "ride".equals(kind) ? ("finished".equals(state) ? driverXaf : 0) : driverXaf; }
+    }
+    private record Amounts(long paidXaf, long refundedXaf, long driverShareLeftXaf) {
+        long refundableXaf() { return Math.max(0, paidXaf - refundedXaf); }
+    }
+    private record Refund(String id, String incident, String kind, String reservation, String client, String driver, long amount,
+            String fault, String state, long version, String decidedBy) { }
 
     private final PersistentSessionService sessions;
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final ProfileCrypto crypto;
+    private final Clock clock;
     private final String gate;
 
     public PersistentIncidentService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
@@ -56,39 +161,61 @@ public final class PersistentIncidentService {
             throw new IllegalArgumentException("INCIDENT_DEPENDENCIES_MISMATCH");
         }
         if (crypto.reusesSessionKey(sessions)) throw new IllegalArgumentException("INCIDENT_SESSION_KEY_REUSE");
+        this.clock = clock;
         gate = sessions.identityGateHash();
     }
 
-    /** A23: one incident per reservation and reporter; a new report with another key finds the existing one. */
+    /** A voyage seat, as before E1. */
     public IncidentView report(char[] token, String client, UUID key, UUID reservationId, String category, String text) {
+        return report(token, client, key, "voyage", reservationId, category, text, null);
+    }
+
+    /**
+     * A23: one incident per reservation, reporter and class (a payment dispute, or a problem report of any other
+     * category, since 6 December 2026); a new report of that class with another key finds the existing one
+     * ({@code existing}). {@code acknowledged}: required (true) for a payment dispute, ignored otherwise.
+     */
+    public IncidentView report(char[] token, String client, UUID key, String reservationKind, UUID reservationId, String category,
+            String text, Boolean acknowledged) {
         String body = text(text);
-        if (key == null || reservationId == null || !CATEGORIES.contains(category)) throw invalid();
+        if (key == null || reservationId == null || !RESERVATION_KINDS.contains(reservationKind) || !CATEGORIES.contains(category)) {
+            throw invalid();
+        }
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
+            // The reporter's account row serializes their reports: the limits below are counted under it.
+            lockAccount(actor);
             String request = crypto.requestMac(actor, "incident-report-v1", key.toString());
-            String payload = crypto.requestMac(actor, "incident-report-payload-v1", reservationId + "|" + category + "|" + body);
-            var previous = jdbc.query("SELECT id,payload_mac FROM incident WHERE gate_hash=? AND request_mac=? FOR UPDATE",
+            String payload = reportPayload(actor, reservationKind, reservationId, category, body, acknowledged);
+            var previous = jdbc.query("SELECT id,payload_mac FROM incident WHERE gate_hash=? AND request_mac=?",
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
             if (!previous.isEmpty()) {
                 if (!same(previous.getFirst()[1], payload)) return new Out<IncidentView>(null, IncidentException.Code.IDEMPOTENCY_KEY_REUSED);
-                return new Out<>(view(row(previous.getFirst()[0]), actor, true), null);
+                return new Out<>(partyView(row(previous.getFirst()[0]), actor, true, false), null);
             }
-            var parties = jdbc.query("SELECT r.client_account_id,v.driver_account_id FROM voyage_reservation r JOIN voyage v "
-                    + "ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id WHERE r.gate_hash=? AND r.id=? FOR UPDATE",
-                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, reservationId.toString());
-            if (parties.isEmpty() || !(actor.equals(parties.getFirst()[0]) || actor.equals(parties.getFirst()[1]))) {
+            Reservation reservation = reservation(reservationKind, reservationId.toString(), true);
+            if (reservation == null || !(actor.equals(reservation.client) || actor.equals(reservation.driver))) {
                 return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             }
-            var existing = jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND reservation_id=? AND reporter_account_id=?",
-                    (rs, n) -> rs.getString(1), gate, reservationId.toString(), actor);
-            if (!existing.isEmpty()) return new Out<>(view(row(existing.getFirst()), actor, true), null);
-            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
+            // Review R1 (6 December 2026): a payment dispute and a problem report of the same person may coexist (V52).
+            var existing = jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND " + column(reservationKind) + "=? AND reporter_account_id=? "
+                    + "AND report_class=?", (rs, n) -> rs.getString(1), gate, reservationId.toString(), actor, reportClass(category));
+            if (!existing.isEmpty()) return new Out<>(partyView(row(existing.getFirst()), actor, true, true), null);
+            // Review 7, L2: the time is read again once the ride's row is held. A report that waited for the referral
+            // payout (which holds that row while it pays) finds the deadline over, instead of being admitted after it.
+            Instant read = clock.instant();
+            Instant now = micros(read.isAfter(session.serverTime()) ? read : session.serverTime());
+            Out<IncidentView> refused = admissible(reservation, actor, category, body, acknowledged, now);
+            if (refused != null) return refused;
             String id = UUID.randomUUID().toString();
-            String role = actor.equals(parties.getFirst()[0]) ? "client" : "driver";
-            jdbc.update("INSERT INTO incident (gate_hash,id,reservation_id,reporter_account_id,reporter_role,client_account_id,driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,'open',1,1,?,?,?,?)",
-                    gate, id, reservationId.toString(), actor, role, parties.getFirst()[0], parties.getFirst()[1], category, request, payload, sql(now), sql(now));
-            addMessage(id, actor, role, "report", null, null, body, request, payload, now);
-            return new Out<>(view(row(id), actor, false), null);
+            String role = actor.equals(reservation.client) ? "client" : "driver";
+            jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,voyage_reservation_id,ride_reservation_id,reporter_account_id,reporter_role,"
+                    + "client_account_id,driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,'open',1,1,?,?,?,?)",
+                    gate, id, reservationKind, "voyage".equals(reservationKind) ? reservation.id : null, "ride".equals(reservationKind) ? reservation.id : null,
+                    actor, role, reservation.client, reservation.driver, category, request, payload, sql(now), sql(now));
+            addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
+            return new Out<>(partyView(row(id), actor, false, false), null);
         }));
     }
 
@@ -97,11 +224,16 @@ public final class PersistentIncidentService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             return new Out<>(jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) ORDER BY updated_at DESC,id LIMIT 50",
-                    (rs, n) -> rs.getString(1), gate, actor, actor).stream().map(id -> view(row(id), actor, false)).toList(), null);
+                    (rs, n) -> rs.getString(1), gate, actor, actor).stream().map(id -> partyView(row(id), actor, false, false)).toList(), null);
         }));
     }
 
-    /** A25: kind reply or contest; contest only after a decision, and it reopens the examination. */
+    /**
+     * A25: kind reply or contest; contest only after a decision, and it reopens the examination. A party writes at most
+     * {@value #MAX_PARTY_MESSAGES} messages in an incident, its report included (MESSAGE_LIMIT_REACHED); a repeated
+     * request still finds its message. A contest is never refused by that limit (coordinator, 6 December 2026): it needs
+     * a decision each time, so it is already bounded, and a party must always be able to contest a decision.
+     */
     public IncidentView message(char[] token, String client, UUID key, UUID incidentId, String kind, String text) {
         String body = text(text);
         if (key == null || incidentId == null || !("reply".equals(kind) || "contest".equals(kind))) throw invalid();
@@ -113,19 +245,25 @@ public final class PersistentIncidentService {
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
             if (!previous.isEmpty()) {
                 if (!same(previous.getFirst()[1], payload)) return new Out<IncidentView>(null, IncidentException.Code.IDEMPOTENCY_KEY_REUSED);
-                return new Out<>(view(row(previous.getFirst()[0]), actor, true), null);
+                return new Out<>(partyView(row(previous.getFirst()[0]), actor, true, false), null);
             }
             Row incident = lockedRow(incidentId);
             if (incident == null || !(actor.equals(incident.client) || actor.equals(incident.driver))) {
                 return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             }
             if ("contest".equals(kind) && !"decided".equals(incident.state)) return new Out<IncidentView>(null, IncidentException.Code.NOT_DECIDED);
-            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
+            // Review L-5: counted under the incident's lock; ASSISTANCE and FINANCE write without limit.
+            Integer written = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND author_account_id=? "
+                    + "AND author_role IN ('client','driver')", Integer.class, gate, incident.id, actor);
+            if (!"contest".equals(kind) && written != null && written >= MAX_PARTY_MESSAGES) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+            // Review 7, H1: a reply within the incident's text budget; a contest is never refused.
+            if (!"contest".equals(kind) && overBudget(incident.id, body)) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+            Instant now = micros(session.serverTime());
             String role = actor.equals(incident.client) ? "client" : "driver";
-            addMessage(incident.id, actor, role, kind, null, null, body, request, payload, now);
+            addMessage(incident.id, actor, role, kind, null, null, body, request, payload, null, now);
             jdbc.update("UPDATE incident SET state=?,version=version+1,updated_at=? WHERE gate_hash=? AND id=?",
                     "contest".equals(kind) ? "contested" : incident.state, sql(now), gate, incident.id);
-            return new Out<>(view(row(incident.id), actor, false), null);
+            return new Out<>(partyView(row(incident.id), actor, false, false), null);
         }));
     }
 
@@ -137,68 +275,414 @@ public final class PersistentIncidentService {
             String agent = context.accountId().toString();
             return new Out<>(jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND client_account_id<>? AND driver_account_id<>? "
                     + "ORDER BY state='decided',updated_at,id LIMIT 100", (rs, n) -> rs.getString(1), gate, agent, agent)
-                    .stream().map(id -> view(row(id), null, false)).toList(), null);
+                    .stream().map(id -> adminView(row(id), false)).toList(), null);
         }, code -> new Out<List<IncidentView>>(null, refused(code))));
-
     }
 
-    /** A39: a reasoned decision on the version read; the text is optional and read by both parties. */
+    /** A39 without a refund, as before E5. */
     public IncidentView decide(char[] token, String client, char[] adminToken, UUID key, UUID incidentId, long expectedVersion,
             String decision, String reasonCode, String text) {
+        return decide(token, client, adminToken, key, incidentId, expectedVersion, decision, reasonCode, text, null, null);
+    }
+
+    /**
+     * A39: a reasoned decision on the version read; the text is optional and read by both parties. « refund_review »
+     * (and only it, and only on a payment dispute) names {@code refundXaf}, at most what the client paid less what was
+     * already given back and what the other incidents of the reservation still ask, and {@code fault} (driver or none);
+     * it creates a pending refund request, no money moves. Any new decision replaces a request of this incident still
+     * waiting for FINANCE. {@code reasonCode} is never SUPERSEDED (the server's own).
+     */
+    public IncidentView decide(char[] token, String client, char[] adminToken, UUID key, UUID incidentId, long expectedVersion,
+            String decision, String reasonCode, String text, Long refundXaf, String fault) {
         String body = text == null ? null : text(text);
-        if (key == null || incidentId == null || expectedVersion < 1 || !DECISIONS.contains(decision)
-                || reasonCode == null || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) throw invalid();
+        boolean refund = "refund_review".equals(decision);
+        if (key == null || incidentId == null || expectedVersion < 1 || !DECISIONS.contains(decision) || !reason(reasonCode)
+                || refund != (refundXaf != null) || refund != (fault != null)
+                || (refund && (refundXaf < 1 || refundXaf > MAX_REFUND_XAF || !FAULTS.contains(fault)))) {
+            throw invalid();
+        }
+        if (SUPERSEDED.equals(reasonCode)) throw new IncidentException(IncidentException.Code.REASON_RESERVED);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
             String agent = context.accountId().toString();
             String request = crypto.requestMac(agent, "incident-decision-v1", key.toString());
-            String payload = crypto.requestMac(agent, "incident-decision-payload-v1",
-                    incidentId + "|" + expectedVersion + "|" + decision + "|" + reasonCode + "|" + (body == null ? "" : body));
+            String fields = incidentId + "|" + expectedVersion + "|" + decision + "|" + reasonCode + "|" + (body == null ? "" : body);
+            String payload = refund ? crypto.requestMac(agent, "incident-decision-payload-v2", refundXaf + "|" + fault + "|" + fields)
+                    : crypto.requestMac(agent, "incident-decision-payload-v1", fields);
             var previous = jdbc.query("SELECT incident_id,payload_mac FROM incident_message WHERE gate_hash=? AND request_mac=?",
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
             if (!previous.isEmpty()) {
                 if (!same(previous.getFirst()[1], payload)) return new Out<IncidentView>(null, IncidentException.Code.IDEMPOTENCY_KEY_REUSED);
-                return new Out<>(view(row(previous.getFirst()[0]), null, true), null);
+                return new Out<>(adminView(row(previous.getFirst()[0]), true), null);
+            }
+            // A refund: the client's account, and the driver's when he is at fault, before the incident (as FINANCE locks them).
+            Map<String, String> statuses = Map.of();
+            if (refund) {
+                var parties = jdbc.query("SELECT client_account_id,driver_account_id FROM incident WHERE gate_hash=? AND id=?",
+                        (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, incidentId.toString());
+                if (!parties.isEmpty()) {
+                    statuses = lockAccounts("driver".equals(fault) ? List.of(parties.getFirst()[0], parties.getFirst()[1]) : List.of(parties.getFirst()[0]));
+                }
             }
             Row incident = lockedRow(incidentId);
             if (incident == null) return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             if (agent.equals(incident.client) || agent.equals(incident.driver)) return new Out<IncidentView>(null, IncidentException.Code.CONFLICT_OF_INTEREST);
             if (incident.version != expectedVersion) return new Out<IncidentView>(null, IncidentException.Code.VERSION_CONFLICT);
-            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
-            addMessage(incident.id, agent, "assistance", "decision", decision, reasonCode, body, request, payload, now);
+            // Review 7, H1: at most MAX_DECISIONS decisions, and a decision text within the incident's text budget.
+            Integer decisions = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND kind='decision'",
+                    Integer.class, gate, incident.id);
+            if ((decisions != null && decisions >= MAX_DECISIONS) || overBudget(incident.id, body)) {
+                return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+            }
+            if (refund) {
+                // Review R1 (6 December 2026): a refund answers a payment dispute, never a problem report.
+                if (!"payment".equals(incident.category)) return new Out<IncidentView>(null, IncidentException.Code.REFUND_NOT_ALLOWED);
+                // Review R2: never to a closed or suspended account, never from a driver who is no longer active.
+                IncidentException.Code inactive = inactive(statuses, incident.client, "driver".equals(fault) ? incident.driver : null);
+                if (inactive != null) return new Out<IncidentView>(null, inactive);
+                // This incident's waiting request (replaced below), then the reservation, in FINANCE's order.
+                jdbc.queryForList("SELECT id FROM refund_request WHERE gate_hash=? AND incident_id=? AND state='pending' FOR UPDATE",
+                        String.class, gate, incident.id);
+                // An ended reservation cannot be refunded again by a later cancellation: the bound below stays true.
+                Reservation reservation = reservation(incident.kind, incident.reservation, true);
+                if (!reservation.ended()) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+                // Review R3: what the other incidents of this reservation still ask FINANCE is not available either.
+                if (refundXaf > amounts(reservation).refundableXaf() - waitingXaf(reservation, incident.id)) {
+                    return new Out<IncidentView>(null, IncidentException.Code.REFUND_TOO_HIGH);
+                }
+            }
+            Instant now = micros(session.serverTime());
+            String adminSession = context.adminSessionId().toString();
+            supersede(incident.id, agent, adminSession, now);
+            String message = addMessage(incident.id, agent, "assistance", "decision", decision, reasonCode, body, request, payload, null, now);
+            if (refund) {
+                String refundId = UUID.randomUUID().toString();
+                jdbc.update("INSERT INTO refund_request (gate_hash,id,incident_id,reservation_kind,voyage_reservation_id,ride_reservation_id,"
+                        + "client_account_id,driver_account_id,amount_xaf,fault,state,pending_marker,version,decision_message_id,decided_by,"
+                        + "decided_reason_code,decided_at) VALUES (?,?,?,?,?,?,?,?,?,?,'pending',1,1,?,?,?,?)",
+                        gate, refundId, incident.id, incident.kind, "voyage".equals(incident.kind) ? incident.reservation : null,
+                        "ride".equals(incident.kind) ? incident.reservation : null, incident.client, incident.driver, refundXaf, fault,
+                        message, agent, reasonCode, sql(now));
+                audit(now, "REFUND_REQUESTED", agent, "ASSISTANCE", refundId, reasonCode, "FAULT_" + fault.toUpperCase(), adminSession);
+            }
             jdbc.update("UPDATE incident SET state='decided',version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, incident.id);
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
-                    sql(now), "INCIDENT_DECIDED", agent, "ASSISTANCE", "incident", incident.id, reasonCode, decision.toUpperCase(),
-                    context.adminSessionId().toString());
-            return new Out<>(view(row(incident.id), null, false), null);
+                    sql(now), "INCIDENT_DECIDED", agent, "ASSISTANCE", "incident", incident.id, reasonCode, decision.toUpperCase(), adminSession);
+            return new Out<>(adminView(row(incident.id), false), null);
         }, code -> new Out<IncidentView>(null, refused(code))));
-
     }
 
-    private void addMessage(String incident, String author, String role, String kind, String decision, String reason, String text,
-            String request, String payload, Instant now) {
+    // ---- FINANCE (E5) ----
+
+    /** Pending requests oldest first, decided ones latest first; never those where the agent is a party. */
+    public List<RefundItem> refunds(char[] token, String client, char[] adminToken, String state) {
+        if (!REFUND_STATES.contains(state)) throw invalid();
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) -> {
+            String agent = context.accountId().toString();
+            var ids = jdbc.queryForList("SELECT id FROM refund_request WHERE gate_hash=? AND state=? AND client_account_id<>? AND driver_account_id<>? "
+                    + ("pending".equals(state) ? "ORDER BY decided_at,id" : "ORDER BY settled_at DESC,id") + " LIMIT 200", String.class, gate, state, agent, agent);
+            return new Out<>(ids.stream().map(this::item).toList(), null);
+        }, code -> new Out<List<RefundItem>>(null, refused(code))));
+    }
+
+    /** Credits the client in one ledger journal, which a repeat cannot post twice; the bound is checked again first. */
+    public RefundOutcome approve(char[] token, String client, char[] adminToken, UUID key, UUID refundId, long expectedVersion) {
+        if (key == null || refundId == null || expectedVersion < 1) throw invalid();
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) ->
+                settle(session.serverTime(), context, key, refundId, expectedVersion, true, null, null),
+                code -> new Out<RefundOutcome>(null, refused(code))));
+    }
+
+    /** Refuses with a reason code (never SUPERSEDED); the text, when given, follows the sentence both parties read. */
+    public RefundOutcome reject(char[] token, String client, char[] adminToken, UUID key, UUID refundId, long expectedVersion,
+            String reasonCode, String text) {
+        String body = text == null ? null : text(text);
+        if (key == null || refundId == null || expectedVersion < 1 || !reason(reasonCode)) throw invalid();
+        if (SUPERSEDED.equals(reasonCode)) throw new IncidentException(IncidentException.Code.REASON_RESERVED);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) ->
+                settle(session.serverTime(), context, key, refundId, expectedVersion, false, reasonCode, body),
+                code -> new Out<RefundOutcome>(null, refused(code))));
+    }
+
+    private Out<RefundOutcome> settle(Instant serverTime, PersistentAdminService.AdminContext context, UUID key, UUID refundId,
+            long expectedVersion, boolean approve, String reasonCode, String body) {
+        String agent = context.accountId().toString();
+        String request = crypto.requestMac(agent, "refund-settlement-v1", key.toString());
+        String payload = crypto.requestMac(agent, "refund-settlement-payload-v1", refundId + "|" + (approve ? "approve" : "reject") + "|"
+                + expectedVersion + "|" + (reasonCode == null ? "" : reasonCode) + "|" + (body == null ? "" : body));
+        Out<RefundOutcome> replay = replay(request, payload);
+        if (replay != null) return replay;
+        var parties = jdbc.query("SELECT incident_id,client_account_id,driver_account_id,fault,reservation_kind,ride_reservation_id FROM refund_request WHERE gate_hash=? AND id=?",
+                (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6) },
+                gate, refundId.toString());
+        if (parties.isEmpty()) return new Out<RefundOutcome>(null, IncidentException.Code.NOT_FOUND);
+        // Accounts first, in one order (as payments and account deletion lock them), then incident, request, reservation.
+        Map<String, String> statuses = lockAccounts("driver".equals(parties.getFirst()[3])
+                ? List.of(parties.getFirst()[1], parties.getFirst()[2]) : List.of(parties.getFirst()[1]));
+        // Then the referrers owed a bonus on a ride and their bonuses, after its referees (ReferralBonuses' lock order): a
+        // full refund cancels a held bonus and takes back a paid one.
+        List<ReferralBonuses.Bonus> bonuses = approve && "ride".equals(parties.getFirst()[4])
+                ? ReferralBonuses.bonusesLocked(jdbc, gate, parties.getFirst()[5]) : List.of();
+        lockedRow(UUID.fromString(parties.getFirst()[0]));
+        Refund refund = lockedRefund(refundId.toString());
+        replay = replay(request, payload);
+        if (replay != null) return replay;
+        // Separation of duties: never the assistance agent who decided, never a party.
+        if (agent.equals(refund.decidedBy) || agent.equals(refund.client) || agent.equals(refund.driver)) {
+            return new Out<RefundOutcome>(null, IncidentException.Code.CONFLICT_OF_INTEREST);
+        }
+        if (!"pending".equals(refund.state)) return new Out<RefundOutcome>(null, IncidentException.Code.ALREADY_DECIDED);
+        if (refund.version != expectedVersion) return new Out<RefundOutcome>(null, IncidentException.Code.VERSION_CONFLICT);
+        // Review 7, H1: FINANCE's reason counts in the incident's text budget; a refusal without one is never refused.
+        String refusal = approve ? null : "Remboursement refusé par la finance." + (body == null ? "" : " " + body);
+        if (body != null && overBudget(refund.incident, refusal)) return new Out<RefundOutcome>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+        Instant now = micros(serverTime);
+        String adminSession = context.adminSessionId().toString();
+        long driverTaken = 0, revenueTaken = 0;
+        if (approve) {
+            // Review R2 (6 December 2026): no credit to a closed or suspended account, nothing taken from an inactive driver.
+            IncidentException.Code inactive = inactive(statuses, refund.client, "driver".equals(refund.fault) ? refund.driver : null);
+            if (inactive != null) return new Out<RefundOutcome>(null, inactive);
+            Reservation reservation = reservation(refund.kind, refund.reservation, true);
+            if (!reservation.ended()) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+            // Another refund on this reservation may have been credited since the decision.
+            Amounts amounts = amounts(reservation);
+            if (refund.amount > amounts.refundableXaf()) return new Out<RefundOutcome>(null, IncidentException.Code.REFUND_TOO_HIGH);
+            driverTaken = "driver".equals(refund.fault) ? Math.min(refund.amount, amounts.driverShareLeftXaf) : 0;
+            revenueTaken = refund.amount - driverTaken;
+            // The driver's earnings may go below zero: his next rides fill the hole, and withdrawals refuse a negative balance.
+            if (!Ledger.post(jdbc, gate, "refund:" + refund.id, now, List.of(
+                    new Ledger.Line(Ledger.earnings(refund.driver), Ledger.account(refund.client), driverTaken),
+                    new Ledger.Line(Ledger.REVENUE, Ledger.account(refund.client), revenueTaken)))) {
+                throw new IllegalStateException("REFUND_JOURNAL_EXISTS");
+            }
+            // Founder, 6 December 2026 (« Reprendre si tout remboursé »): once everything the client paid for this ride has
+            // been given back, its referral bonuses still held are cancelled and those already paid go back to Ouimoon,
+            // within what each referrer's earnings hold; a partial refund changes nothing. One journal per ride, so two
+            // approvals reaching the full price together take them back once. What could not be taken back is Ouimoon's
+            // loss, written to the audit journal with its amount. No bonus on a seat.
+            if ("ride".equals(refund.kind) && amounts.paidXaf() > 0 && amounts.refundedXaf() + refund.amount >= amounts.paidXaf()) {
+                for (var back : ReferralBonuses.fullRefund(jdbc, gate, refund.reservation, bonuses, now)) {
+                    if (back.unrecoveredXaf() == 0) continue;
+                    jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                            sql(now), "REFERRAL_TAKE_BACK_SHORT", agent, "FINANCE", "referral_bonus", back.bonusId(),
+                            "UNRECOVERED_" + back.unrecoveredXaf() + "_XAF", "LOSS", adminSession);
+                }
+            }
+        }
+        jdbc.update("UPDATE refund_request SET state=?,pending_marker=NULL,version=version+1,settled_by=?,settled_at=?,settled_reason_code=?,"
+                + "settle_request_mac=?,settle_payload_mac=?,driver_taken_xaf=?,revenue_taken_xaf=? WHERE gate_hash=? AND id=? AND state='pending'",
+                approve ? "approved" : "rejected", agent, sql(now), approve ? null : reasonCode, request, payload,
+                approve ? driverTaken : null, approve ? revenueTaken : null, gate, refund.id);
+        if (approve) {
+            financeMessage(refund, agent, "refund_granted", null, "client",
+                    "Remboursement accordé : " + francs(refund.amount) + " F ajoutés à ton crédit Ouimoon.", payload, now);
+            if (driverTaken > 0) {
+                financeMessage(refund, agent, "refund_charged", null, "driver",
+                        francs(driverTaken) + " F repris sur tes gains pour ce litige.", payload, now);
+            }
+        } else {
+            financeMessage(refund, agent, "refund_refused", reasonCode, null, refusal, payload, now);
+        }
+        jdbc.update("UPDATE incident SET version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, refund.incident);
+        audit(now, approve ? "REFUND_APPROVED" : "REFUND_REJECTED", agent, "FINANCE", refund.id,
+                approve ? "FAULT_" + refund.fault.toUpperCase() : reasonCode, approve ? "APPROVED" : "REJECTED", adminSession);
+        return new Out<>(outcome(refund.id, false), null);
+    }
+
+    private Out<RefundOutcome> replay(String request, String payload) {
+        var previous = jdbc.query("SELECT id,settle_payload_mac FROM refund_request WHERE gate_hash=? AND settle_request_mac=?",
+                (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
+        if (previous.isEmpty()) return null;
+        if (!same(previous.getFirst()[1], payload)) return new Out<RefundOutcome>(null, IncidentException.Code.IDEMPOTENCY_KEY_REUSED);
+        return new Out<>(outcome(previous.getFirst()[0], true), null);
+    }
+
+    /** A request still waiting is replaced by the new decision on its incident (the incident row is locked). */
+    private void supersede(String incident, String agent, String adminSession, Instant now) {
+        for (String id : jdbc.queryForList("SELECT id FROM refund_request WHERE gate_hash=? AND incident_id=? AND state='pending' FOR UPDATE",
+                String.class, gate, incident)) {
+            jdbc.update("UPDATE refund_request SET state='rejected',pending_marker=NULL,version=version+1,settled_by=?,settled_at=?,"
+                    + "settled_reason_code=? WHERE gate_hash=? AND id=? AND state='pending'", agent, sql(now), SUPERSEDED, gate, id);
+            audit(now, "REFUND_SUPERSEDED", agent, "ASSISTANCE", id, SUPERSEDED, "REJECTED", adminSession);
+        }
+    }
+
+    private void financeMessage(Refund refund, String agent, String kind, String reasonCode, String audience, String text, String payload,
+            Instant now) {
+        addMessage(refund.incident, agent, "finance", kind, null, reasonCode, text,
+                crypto.requestMac(agent, "refund-message-v1", refund.id + "|" + kind), payload, audience, now);
+    }
+
+    private RefundItem item(String id) {
+        Refund refund = jdbc.query("SELECT * FROM refund_request WHERE gate_hash=? AND id=?", (rs, n) -> refund(rs), gate, id).getFirst();
+        var decided = jdbc.queryForMap("SELECT decided_at,decided_reason_code,settled_reason_code FROM refund_request WHERE gate_hash=? AND id=?",
+                gate, id);
+        Amounts amounts = amounts(reservation(refund.kind, refund.reservation, false));
+        Row incident = row(refund.incident);
+        return new RefundItem(UUID.fromString(refund.id), UUID.fromString(refund.incident), refund.kind, UUID.fromString(refund.reservation),
+                refund.amount, refund.fault, refund.state, instant((LocalDateTime) decided.get("decided_at")),
+                (String) decided.get("decided_reason_code"), amounts.paidXaf, Math.min(amounts.refundedXaf, amounts.paidXaf),
+                amounts.driverShareLeftXaf, refund.version,
+                // Only a rejected request has one (the table's check): FINANCE's reason, or SUPERSEDED.
+                "rejected".equals(refund.state) ? (String) decided.get("settled_reason_code") : null, decisionDue(incident));
+    }
+    private RefundOutcome outcome(String id, boolean replay) {
+        return jdbc.query("SELECT state,amount_xaf,driver_taken_xaf,revenue_taken_xaf,version FROM refund_request WHERE gate_hash=? AND id=?",
+                (rs, n) -> new RefundOutcome(UUID.fromString(id), rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5), replay),
+                gate, id).getFirst();
+    }
+    private Refund lockedRefund(String id) {
+        return jdbc.query("SELECT * FROM refund_request WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> refund(rs), gate, id).getFirst();
+    }
+    private static Refund refund(java.sql.ResultSet rs) throws java.sql.SQLException {
+        String kind = rs.getString("reservation_kind");
+        return new Refund(rs.getString("id"), rs.getString("incident_id"), kind, rs.getString(column(kind)), rs.getString("client_account_id"),
+                rs.getString("driver_account_id"), rs.getLong("amount_xaf"), rs.getString("fault"), rs.getString("state"), rs.getLong("version"),
+                rs.getString("decided_by"));
+    }
+
+    // ---- Reservations and amounts ----
+
+    /**
+     * Problem reports from payment to 30 days after the end; payment disputes under their own rules. Null when allowed.
+     * A finished city ride is disputed until its own deadline included (its end plus the window in force when it ended,
+     * founder, 6 December 2026), a boarded seat until 48 hours after boarding.
+     */
+    private Out<IncidentView> admissible(Reservation r, String actor, String category, String body, Boolean acknowledged, Instant now) {
+        if ("payment".equals(category)) {
+            Instant start = "ride".equals(r.kind) ? ("finished".equals(r.state) ? r.endedAt : null) : ("boarded".equals(r.state) ? r.boardedAt : null);
+            if (start == null) return new Out<>(null, IncidentException.Code.NOT_DISPUTABLE);
+            // A ride finished before the setting has none stored: 48 hours after its end, as then (V56 also wrote them).
+            Instant deadline = "ride".equals(r.kind) && r.disputeUntil != null ? r.disputeUntil : start.plus(DISPUTE_WINDOW);
+            if (now.isAfter(deadline)) return new Out<>(null, IncidentException.Code.DISPUTE_WINDOW_CLOSED);
+            if (body.codePointCount(0, body.length()) < MIN_DISPUTE_TEXT) return new Out<>(null, IncidentException.Code.TEXT_TOO_SHORT);
+            if (!Boolean.TRUE.equals(acknowledged)) return new Out<>(null, IncidentException.Code.ACKNOWLEDGEMENT_REQUIRED);
+            long wait = wait(actor, true, DISPUTES_PERIOD, DISPUTES_PER_PERIOD, now);
+            if (wait > 0) return new Out<>(null, IncidentException.Code.TOO_MANY_DISPUTES, wait);
+        } else {
+            if (!r.paid()) return new Out<>(null, IncidentException.Code.NOT_REPORTABLE);
+            if (r.endedAt != null && now.isAfter(r.endedAt.plus(REPORT_WINDOW))) return new Out<>(null, IncidentException.Code.REPORT_WINDOW_CLOSED);
+        }
+        long wait = wait(actor, false, REPORTS_PERIOD, REPORTS_PER_PERIOD, now);
+        if (wait > 0) return new Out<>(null, IncidentException.Code.TOO_MANY_REPORTS, wait);
+        return null;
+    }
+
+    /** Whole seconds until one more report fits in the rolling period (the oldest counted one leaves it), or 0. */
+    private long wait(String actor, boolean payments, Duration period, int limit, Instant now) {
+        List<Instant> times = jdbc.query("SELECT created_at FROM incident WHERE gate_hash=? AND reporter_account_id=? AND created_at>?"
+                + (payments ? " AND category='payment'" : "") + " ORDER BY created_at",
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(period)));
+        if (times.size() < limit) return 0;
+        long millis = Duration.between(now, times.get(times.size() - limit).plus(period)).toMillis();
+        return Math.max(1, (millis + 999) / 1000);
+    }
+
+    /** {@code lock}: the reservation row (a voyage seat after its voyage, as the voyage service locks them). */
+    private Reservation reservation(String kind, String id, boolean lock) {
+        if ("ride".equals(kind)) {
+            var rows = jdbc.query("SELECT client_account_id,driver_account_id,state,ended_at,boarded_at,price_xaf-discount_xaf,refund_xaf,driver_xaf,"
+                    + "dispute_until FROM ride_reservation WHERE gate_hash=? AND id=?" + (lock ? " FOR UPDATE" : ""),
+                    (rs, n) -> new Reservation("ride", id, rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)),
+                            instant(rs.getObject(5, LocalDateTime.class)), rs.getLong(6), rs.getObject(7, Long.class), rs.getLong(8),
+                            instant(rs.getObject(9, LocalDateTime.class))), gate, id);
+            return rows.isEmpty() ? null : rows.getFirst();
+        }
+        var voyage = jdbc.queryForList("SELECT voyage_id FROM voyage_reservation WHERE gate_hash=? AND id=?", String.class, gate, id);
+        if (voyage.isEmpty()) return null;
+        if (lock) jdbc.query("SELECT id FROM voyage WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, voyage.getFirst());
+        var rows = jdbc.query("SELECT r.client_account_id,v.driver_account_id,r.state,r.ended_at,r.boarded_at,r.total_xaf,r.refund_xaf,r.driver_xaf "
+                + "FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id WHERE r.gate_hash=? AND r.id=?"
+                + (lock ? " FOR UPDATE OF r" : ""),
+                (rs, n) -> {
+                    Long driver = rs.getObject(8, Long.class);
+                    return new Reservation("voyage", id, rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)),
+                            instant(rs.getObject(5, LocalDateTime.class)), rs.getLong(6), rs.getObject(7, Long.class), driver == null ? 0 : driver, null);
+                }, gate, id);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    /**
+     * What the client paid, what went back (cancellation refund and credited refunds), and the driver's share still
+     * takeable. Review R4 (6 December 2026): what the client paid is never counted above what his payment put in the
+     * reservation's hold in the ledger (a launch offer's part comes from Ouimoon's promotion account, not from him; a
+     * reservation never paid through the ledger counts 0).
+     */
+    private Amounts amounts(Reservation r) {
+        var sums = jdbc.queryForMap("SELECT COALESCE(SUM(amount_xaf),0) AS amount,COALESCE(SUM(driver_taken_xaf),0) AS taken FROM refund_request "
+                + "WHERE gate_hash=? AND " + column(r.kind) + "=? AND state='approved'", gate, r.id);
+        long credited = ((Number) sums.get("amount")).longValue(), taken = ((Number) sums.get("taken")).longValue();
+        Long entered = jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0) FROM ledger_entry WHERE gate_hash=? AND credit_account=? "
+                + "AND debit_account<>?", Long.class, gate, Ledger.hold(r.kind, r.id), PromotionService.ACCOUNT);
+        long paid = Math.min(r.paidXaf(), entered == null ? 0 : entered);
+        return new Amounts(paid, (r.refundXaf == null ? 0 : r.refundXaf) + credited, Math.max(0, r.driverShareXaf() - taken));
+    }
+
+    /** Review R3: what the other incidents of this reservation still ask FINANCE to credit. */
+    private long waitingXaf(Reservation r, String exceptIncident) {
+        Long waiting = jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0) FROM refund_request WHERE gate_hash=? AND " + column(r.kind)
+                + "=? AND state='pending' AND incident_id<>?", Long.class, gate, r.id, exceptIncident);
+        return waiting == null ? 0 : waiting;
+    }
+
+    // ---- Messages and views ----
+
+    /** Returns the message id. {@code audience}: null when both parties read it, else client or driver only. */
+    private String addMessage(String incident, String author, String role, String kind, String decision, String reason, String text,
+            String request, String payload, String audience, Instant now) {
         String id = UUID.randomUUID().toString();
         byte[] cipher = text == null ? null : crypto.encrypt(text.getBytes(StandardCharsets.UTF_8), aad(incident, id, crypto.keyId()));
         // The incident row is locked by every caller, so positions are numbered one after the other.
         Integer position = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=?", Integer.class, gate, incident);
-        jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,text_cipher,request_mac,payload_mac,created_at,position) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,text_cipher,request_mac,payload_mac,created_at,position,audience) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 gate, id, incident, author, role, kind, decision, reason, crypto.keyId(), cipher,
                 "report".equals(kind) ? crypto.requestMac(author, "incident-report-message-v1", request) : request, payload, sql(now),
-                position == null ? 0 : position + 1);
+                position == null ? 0 : position + 1, audience);
+        return id;
+    }
+    /** The UTF-8 bytes of all the incident's message texts, read from their ciphers (the incident row is locked). */
+    private long textBytes(String incident) {
+        Long bytes = jdbc.queryForObject("SELECT COALESCE(SUM(LENGTH(text_cipher)-" + CIPHER_OVERHEAD + "),0) FROM incident_message "
+                + "WHERE gate_hash=? AND incident_id=? AND text_cipher IS NOT NULL", Long.class, gate, incident);
+        return bytes == null ? 0 : bytes;
+    }
+    /** Whether this text would take the incident past its budget (no text never does). */
+    private boolean overBudget(String incident, String text) {
+        return text != null && textBytes(incident) + text.getBytes(StandardCharsets.UTF_8).length > MAX_INCIDENT_TEXT_BYTES;
     }
     private Row row(String id) {
-        return jdbc.query("SELECT * FROM incident WHERE gate_hash=? AND id=?", (rs, n) -> new Row(rs.getString("id"), rs.getString("reservation_id"),
-                rs.getString("reporter_account_id"), rs.getString("client_account_id"), rs.getString("driver_account_id"), rs.getString("category"),
-                rs.getString("state"), rs.getLong("version"), rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)),
-                gate, id).getFirst();
+        return jdbc.query("SELECT * FROM incident WHERE gate_hash=? AND id=?", (rs, n) -> {
+            String kind = rs.getString("reservation_kind");
+            return new Row(rs.getString("id"), kind, rs.getString(column(kind)), rs.getString("reporter_account_id"),
+                    rs.getString("client_account_id"), rs.getString("driver_account_id"), rs.getString("category"), rs.getString("state"),
+                    rs.getLong("version"), rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
+        }, gate, id).getFirst();
     }
     private Row lockedRow(UUID id) {
         var ids = jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
         return ids.isEmpty() ? null : row(ids.getFirst());
     }
-    /** The viewer sees roles only (client, driver, assistance), never account identifiers. */
-    private IncidentView view(Row r, String viewer, boolean replay) {
-        List<Message> messages = jdbc.query("SELECT id,author_role,kind,decision,reason_code,key_id,text_cipher,created_at FROM incident_message "
+    /** A party sees roles only (client, driver, assistance, finance), never account identifiers, and the messages meant for them. */
+    private IncidentView partyView(Row r, String viewer, boolean replay, boolean existing) {
+        String role = viewer.equals(r.client) ? "client" : "driver";
+        return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, role,
+                r.createdAt, messages(r, role), replay, r.kind, decisionDue(r), existing, null, null);
+    }
+    /** ASSISTANCE reads every message, and what the client paid and got back, which bound a refund. */
+    private IncidentView adminView(Row r, boolean replay) {
+        Amounts amounts = amounts(reservation(r.kind, r.reservation, false));
+        return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, "assistance",
+                r.createdAt, messages(r, null), replay, r.kind, decisionDue(r), null, amounts.paidXaf, Math.min(amounts.refundedXaf, amounts.paidXaf));
+    }
+    /** A payment dispute is decided within 24 hours of its creation; other kinds have no such time. */
+    private static Instant decisionDue(Row r) {
+        return "payment".equals(r.category) ? DisputeWindow.decisionDue(r.createdAt) : null;
+    }
+    private List<Message> messages(Row r, String audience) {
+        List<Message> messages = new ArrayList<>(jdbc.query("SELECT id,author_role,kind,decision,reason_code,key_id,text_cipher,created_at,audience FROM incident_message "
                 + "WHERE gate_hash=? AND incident_id=? ORDER BY position,created_at,id", (rs, n) -> {
+                    String only = rs.getString("audience");
+                    if (audience != null && only != null && !only.equals(audience)) return null;
                     byte[] cipher = rs.getBytes("text_cipher");
                     String text = null;
                     if (cipher != null) {
@@ -207,26 +691,75 @@ public final class PersistentIncidentService {
                     }
                     return new Message(rs.getString("kind"), rs.getString("author_role"), rs.getString("decision"), rs.getString("reason_code"),
                             text, rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
-                }, gate, r.id);
-        String role = viewer == null ? "assistance" : viewer.equals(r.client) ? "client" : "driver";
-        return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, role,
-                r.createdAt, List.copyOf(messages), replay);
+                }, gate, r.id));
+        messages.removeIf(Objects::isNull);
+        return List.copyOf(messages);
     }
 
-    /** 1 to 1 000 characters, line breaks allowed, no hidden control or format character. */
+    // ---- Helpers ----
+
+    /**
+     * 1 to 1 000 characters and at most 2 000 UTF-8 bytes (review 7, H1: TEXT_TOO_LONG beyond either), line breaks
+     * allowed, no hidden control or format character.
+     */
     static String text(String input) {
         if (input == null) throw invalid();
         String text = Normalizer.normalize(input, Normalizer.Form.NFC).strip();
-        int count = text.codePointCount(0, text.length());
-        if (count < 1 || count > MAX_TEXT) throw invalid();
+        if (text.isEmpty()) throw invalid();
         for (int i = 0; i < text.length();) {
             int point = text.codePointAt(i), type = Character.getType(point);
             if ((type == Character.CONTROL && point != '\n') || type == Character.FORMAT || type == Character.SURROGATE
                     || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) throw invalid();
             i += Character.charCount(point);
         }
+        if (text.codePointCount(0, text.length()) > MAX_TEXT || text.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT_BYTES) {
+            throw new IncidentException(IncidentException.Code.TEXT_TOO_LONG);
+        }
         return text;
     }
+    /** Whole francs grouped by three with a space, as the apps write them: 12 500. */
+    static String francs(long amount) {
+        String digits = Long.toString(amount);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < digits.length(); i++) {
+            if (i > 0 && (digits.length() - i) % 3 == 0) out.append(' ');
+            out.append(digits.charAt(i));
+        }
+        return out.toString();
+    }
+    /** Before E1 a report named a voyage seat and no acknowledgement: its fingerprint stays the same for those. */
+    private String reportPayload(String actor, String kind, UUID reservation, String category, String body, Boolean acknowledged) {
+        if ("voyage".equals(kind) && acknowledged == null) {
+            return crypto.requestMac(actor, "incident-report-payload-v1", reservation + "|" + category + "|" + body);
+        }
+        return crypto.requestMac(actor, "incident-report-payload-v2", kind + "|" + reservation + "|" + category + "|" + acknowledged + "|" + body);
+    }
+    private void lockAccount(String account) {
+        jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, account);
+    }
+    /** Locks each account once, in ascending id order (as payments and account deletion do); gives their statuses. */
+    private Map<String, String> lockAccounts(List<String> accounts) {
+        Map<String, String> statuses = new HashMap<>();
+        for (String account : new TreeSet<>(accounts)) {
+            var status = jdbc.queryForList("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, account);
+            statuses.put(account, status.isEmpty() ? null : status.getFirst());
+        }
+        return statuses;
+    }
+    /** Review R2: the paying client must be ACTIVE, and so must the driver when a refund is taken from him. */
+    private static IncidentException.Code inactive(Map<String, String> statuses, String client, String driverAtFault) {
+        if (!"ACTIVE".equals(statuses.get(client))) return IncidentException.Code.ACCOUNT_NOT_ACTIVE;
+        if (driverAtFault != null && !"ACTIVE".equals(statuses.get(driverAtFault))) return IncidentException.Code.DRIVER_NOT_ACTIVE;
+        return null;
+    }
+    /** The class of an incident, one per reservation and reporter (V52): a payment dispute, or any other problem. */
+    static String reportClass(String category) { return "payment".equals(category) ? "payment" : "other"; }
+    private void audit(Instant now, String event, String agent, String scope, String refund, String reason, String outcome, String adminSession) {
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(now), event, agent, scope, "refund_request", refund, reason, outcome, adminSession);
+    }
+    private static String column(String kind) { return "ride".equals(kind) ? "ride_reservation_id" : "voyage_reservation_id"; }
+    private static boolean reason(String code) { return code != null && code.matches("[A-Z][A-Z0-9_]{2,47}"); }
     private byte[] aad(String incident, String message, String keyId) {
         return ProfileCrypto.aad("waka-incident-message-v1", gate, incident, message, keyId);
     }
@@ -235,7 +768,7 @@ public final class PersistentIncidentService {
     }
     private static IncidentException invalid() { return new IncidentException(IncidentException.Code.INVALID_REQUEST); }
     private static <T> T unwrap(Out<T> out) {
-        if (out.refusal != null) throw new IncidentException(out.refusal);
+        if (out.refusal != null) throw new IncidentException(out.refusal, out.retryAfter);
         return out.value;
     }
     private static IncidentException.Code refused(AdminException.Code code) {
@@ -245,6 +778,8 @@ public final class PersistentIncidentService {
             default -> IncidentException.Code.SERVICE_UNAVAILABLE;
         };
     }
+    private static Instant micros(Instant value) { return value.truncatedTo(ChronoUnit.MICROS); }
+    private static Instant instant(LocalDateTime value) { return value == null ? null : value.toInstant(ZoneOffset.UTC); }
     private static LocalDateTime sql(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC); }
     @Override public String toString() { return "PersistentIncidentService[REDACTED]"; }
 }

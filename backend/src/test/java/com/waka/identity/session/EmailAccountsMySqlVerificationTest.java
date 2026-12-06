@@ -345,7 +345,70 @@ class EmailAccountsMySqlVerificationTest {
         Arrays.fill(enc, (byte) 0); Arrays.fill(mac, (byte) 0);
     }
 
+    /** Simulation of 5 December 2026 (E8): every limit on codes says when to try again, in whole seconds. */
+    @Test void theLimitOfAnAddressSaysWhenItsOldestCodeLeavesTheHour() {
+        for (int i = 0; i < 5; i++) {
+            emails.startSignup(PAUL, PASSWORD, client);
+            clock.advance(60);
+        }
+        // Five codes at 0, 1, 2, 3 and 4 minutes; now 5 minutes: the first leaves the hour in 55 minutes.
+        assertEquals(3_300, retryAfter(() -> emails.startSignup(PAUL, PASSWORD, client)));
+        assertEquals(3_300, retryAfter(() -> emails.register(PAUL, PASSWORD, otherClient)), "the same limit for an opening");
+        for (int i = 0; i < 5; i++) emails.startReset(AMINA, client);
+        assertEquals(3_600, retryAfter(() -> emails.startReset(AMINA, client)));
+        clock.advance(3_300);
+        assertNotNull(emails.startSignup(PAUL, PASSWORD, client), "free again at the time it said");
+    }
+
+    /**
+     * E8: whatever the devices and network addresses, the service sends at most so many code e-mails. Review M1: the
+     * last part of the budget is kept for deletion codes (here 3 ordinary e-mails an hour and 5 a day, 4 and 6 in all).
+     */
+    @Test void theServiceWideBudgetCapsCodeEmailsKeepsAReserveForDeletionsAndGivesBackWhatNeverLeft() {
+        byte[] enc = new byte[32], mac = new byte[32];
+        random.nextBytes(enc); random.nextBytes(mac);
+        var budget = new EmailBudget(clock::millis, 4, 6, 20, 1, 1);
+        var vault = new ProfileCrypto(enc, mac, "email-local", random);
+        var budgeted = new EmailAccounts(sessions, vault, new PasswordHasher(1_000, random), mailbox, EmailAccounts.Policy.standard(), random, budget);
+        var failing = new EmailAccounts(sessions, vault, new PasswordHasher(1_000, random),
+                message -> { throw new IllegalStateException("EMAIL_NOT_SENT"); }, EmailAccounts.Policy.standard(), random, budget);
+        // The deletion code is sent to the account's address, which only this vault can read: open it with the same vault.
+        var opener = new EmailAccounts(sessions, vault, new PasswordHasher(1_000, random), mailbox, EmailAccounts.Policy.standard(), random);
+        char[] grace;
+        try (SessionGrant grant = opener.confirmSignup(opener.startSignup("grace.ndongo@gmail.com", PASSWORD, client), mailbox.code(), client)) {
+            grace = grant.token().clone();
+        }
+        try {
+            int sent = mailbox.sent.size();
+            assertNotNull(budgeted.startSignup(PAUL, PASSWORD, client));
+            assertCode(EmailException.Code.SERVICE_UNAVAILABLE, () -> failing.startSignup(AMINA, PASSWORD, client));
+            assertNotNull(budgeted.startReset(AMINA, client), "an e-mail that never left does not use the budget");
+            assertNotNull(budgeted.startSignup("blaise.mvondo@gmail.com", PASSWORD, otherClient));
+            assertEquals(3_600, retryAfter(() -> budgeted.startSignup("estelle.abena@gmail.com", PASSWORD, client)));
+            assertEquals(3_600, retryAfter(() -> budgeted.startReset(PAUL, otherClient)));
+            assertNotNull(budgeted.startDeletion(grace, client), "a deletion code uses the reserve the other e-mails cannot reach");
+            int codes = jdbc.queryForObject("SELECT COUNT(*) FROM identity_email_code WHERE gate_hash=?", Integer.class, gate);
+            assertFalse(budgeted.sendRequestNoAccount("yannick.essomba@gmail.com"), "the agents' request e-mails count too");
+            assertEquals(3_600, retryAfter(() -> budgeted.startDeletion(grace, client)), "past the whole budget nothing leaves");
+            assertEquals(sent + 4, mailbox.sent.size(), "nothing left past the budget");
+            assertEquals(codes, jdbc.queryForObject("SELECT COUNT(*) FROM identity_email_code WHERE gate_hash=?", Integer.class, gate),
+                    "and no code was kept for it");
+            clock.advance(3_600);
+            assertTrue(budgeted.sendRequestNoAccount("yannick.essomba@gmail.com"));
+            assertNotNull(budgeted.startReset(PAUL, otherClient));
+            // Six in the day: the first leaves the day 23 hours from now.
+            assertEquals(82_800, retryAfter(() -> budgeted.startSignup("estelle.abena@gmail.com", PASSWORD, client)));
+            assertEquals(sent + 6, mailbox.sent.size());
+        } finally { Arrays.fill(enc, (byte) 0); Arrays.fill(mac, (byte) 0); Arrays.fill(grace, (char) 0); }
+    }
+
     // ---- Helpers ----
+
+    private static long retryAfter(Supplier<?> operation) {
+        EmailException refused = assertThrows(EmailException.class, operation::get);
+        assertEquals(EmailException.Code.RATE_LIMITED, refused.code());
+        return refused.retryAfterSeconds();
+    }
 
     /** A confirmed account and the token of its first session. */
     private char[] open(String email) {

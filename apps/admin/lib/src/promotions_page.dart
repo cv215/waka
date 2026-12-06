@@ -226,7 +226,7 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
     super.dispose();
   }
 
-  int? _int(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'[\s .]'), ''));
+  int? _int(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'[\s\u202f.]'), ''));
 
   void _submit() {
     final value = _int(_value), cap = _discount == 'percent' ? _int(_cap) : value, rides = _int(_rides), budget = _int(_budget);

@@ -100,7 +100,7 @@ class _WelcomePageState extends State<WelcomePage> {
     LoginFailure.denied => signIn ? 'Adresse ou mot de passe incorrect.' : 'Code incorrect ou expiré.',
     LoginFailure.passwordRefused => passwordRule,
     LoginFailure.conflict => 'Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».',
-    LoginFailure.limited => 'Trop d’essais. Réessaie dans 15 minutes.',
+    LoginFailure.limited => tooManyRequestsText(_flow.failureRetryAfter, 'Trop d’essais. Réessaie dans 15 minutes.'),
     LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
     LoginFailure.invalid => 'Vérifie ce que tu as saisi.',
     LoginFailure.unavailable => 'Service indisponible. Réessaie plus tard.',

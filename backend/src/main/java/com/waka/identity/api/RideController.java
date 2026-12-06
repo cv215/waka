@@ -99,6 +99,18 @@ public final class RideController {
         return call(request, (token, client) -> service().readSearch(token, client, id), HttpStatus.OK);
     }
 
+    /**
+     * The caller's own search still looking for a car, with the same body as GET /searches/{id} (reading it advances it
+     * the same way); 204 when there is none (after a driver's acceptance, the ride is in /me/active-ride).
+     */
+    @GetMapping(path = "/api/v1/me/current-search", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentRideService.SearchView> currentSearch(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        var response = call(request, (token, client) -> service().currentSearch(token, client), HttpStatus.OK);
+        if (response.getBody() == null) return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+        return response;
+    }
+
     @PostMapping(path = "/api/v1/searches/{searchId}/cancellations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentRideService.SearchView> cancelSearch(@PathVariable String searchId, HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(searchId);

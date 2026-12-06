@@ -69,7 +69,7 @@ void main() {
       'budgetXaf': '200000', 'startsAt': ''});
     expect(find.textContaining('est en ligne et inscrite au journal'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
-    expect(find.textContaining('1 000 F engagés sur 200 000 F'), findsOneWidget);
+    expect(find.textContaining('1\u202f000 F engagés sur 200\u202f000 F'), findsOneWidget);
 
     await tester.tap(find.text('Suspendre'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

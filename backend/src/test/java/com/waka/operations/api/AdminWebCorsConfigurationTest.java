@@ -8,6 +8,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -40,9 +41,138 @@ class AdminWebCorsConfigurationTest {
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
 
-    private static MockMvc mvc(String origins) {
+    /** 6 December 2026: DELETE for the administration's routes only, and Retry-After readable by both web apps. */
+    @Test void theAdministrationMayDeleteAndBothWebAppsReadRetryAfter() throws Exception {
+        String app = "https://ouimoon.example.org", admin = "https://admin.ouimoon.example.org";
+        MockMvc open = mvc(admin + "," + app);
+        open.perform(options("/api/v1/admin/media/7f1c2d3e-0000-4000-8000-000000000001").header("Origin", admin)
+                        .header("Access-Control-Request-Method", "DELETE")
+                        .header("Access-Control-Request-Headers", "authorization,x-waka-client-instance,x-waka-admin-session"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", admin))
+                .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString("DELETE")))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        open.perform(options("/api/v1/me").header("Origin", app).header("Access-Control-Request-Method", "DELETE"))
+                .andExpect(status().isForbidden());
+        open.perform(options("/api/v1/admin/trusted-devices").header("Origin", admin).header("Access-Control-Request-Method", "DELETE"))
+                .andExpect(status().isForbidden());
+        // K49 (6 December 2026): PUT for the administration's routes only (the payment-dispute window).
+        open.perform(options("/api/v1/admin/settings/payment-dispute-window").header("Origin", admin)
+                        .header("Access-Control-Request-Method", "PUT")
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key,x-waka-client-instance,x-waka-admin-session"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString("PUT")));
+        open.perform(options("/api/v1/me").header("Origin", app).header("Access-Control-Request-Method", "PUT"))
+                .andExpect(status().isForbidden());
+        open.perform(options("/api/v1/admin/trusted-devices").header("Origin", admin).header("Access-Control-Request-Method", "PUT"))
+                .andExpect(status().isForbidden());
+        for (String origin : new String[] { admin, app }) {
+            open.perform(get("/api/v1/me").header("Origin", origin))
+                    .andExpect(header().string("Access-Control-Allow-Origin", origin))
+                    .andExpect(header().string("Access-Control-Expose-Headers", org.hamcrest.Matchers.containsString("Retry-After")))
+                    .andExpect(header().string("Access-Control-Expose-Headers", org.hamcrest.Matchers.containsString("X-Request-Id")));
+        }
+    }
+
+    /**
+     * Review 7 (L5, 6 December 2026): the administration's routes, DELETE and PUT included, answer only the
+     * administration's origins, never the app's web origin, whichever method; the app keeps its own routes.
+     */
+    @Test void theAdministrationRoutesAnswerOnlyTheAdministrationOrigins() throws Exception {
+        String app = "https://ouimoon.example.org", admin = "https://admin.ouimoon.example.org";
+        String headers = "authorization,content-type,idempotency-key,x-waka-client-instance,x-waka-admin-session";
+        // Without WAKA_ADMIN_ORIGINS, the installer's name of the administration (https://admin.<domain>) and local hosts.
+        assertEquals(java.util.List.of(admin, ADMIN), AdminWebCorsConfiguration.administration(
+                AdminWebCorsConfiguration.parse(app + "," + admin + "," + ADMIN)));
+        for (MockMvc open : new MockMvc[] { mvc(admin + "," + app), mvc(app + "," + admin, admin) }) {
+            for (String method : new String[] { "PUT", "DELETE", "PATCH", "POST", "GET" }) {
+                open.perform(options("/api/v1/admin/settings/payment-dispute-window").header("Origin", app)
+                                .header("Access-Control-Request-Method", method).header("Access-Control-Request-Headers", headers))
+                        .andExpect(status().isForbidden())
+                        .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+            }
+            for (String method : new String[] { "PUT", "DELETE" }) {
+                open.perform(options("/api/v1/admin/media/7f1c2d3e-0000-4000-8000-000000000001").header("Origin", admin)
+                                .header("Access-Control-Request-Method", method).header("Access-Control-Request-Headers", headers))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Access-Control-Allow-Origin", admin))
+                        .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString(method)));
+            }
+            open.perform(get("/api/v1/me").header("Origin", app)).andExpect(header().string("Access-Control-Allow-Origin", app));
+            open.perform(options("/api/v1/me").header("Origin", app).header("Access-Control-Request-Method", "PATCH"))
+                    .andExpect(status().isOk());
+        }
+        // Listed explicitly, any name: only those; the shared list's others never reach the administration's routes.
+        MockMvc listed = mvc(app + ",https://gestion.example.org", "https://gestion.example.org");
+        listed.perform(options("/api/v1/admin/media/7f1c2d3e-0000-4000-8000-000000000001").header("Origin", "https://gestion.example.org")
+                        .header("Access-Control-Request-Method", "DELETE"))
+                .andExpect(status().isOk());
+        listed.perform(options("/api/v1/admin/media/7f1c2d3e-0000-4000-8000-000000000001").header("Origin", app)
+                        .header("Access-Control-Request-Method", "DELETE"))
+                .andExpect(status().isForbidden());
+        // No administration origin at all: nobody may use DELETE or PUT there.
+        mvc(app).perform(options("/api/v1/admin/settings/payment-dispute-window").header("Origin", app)
+                        .header("Access-Control-Request-Method", "PUT"))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
+     * Review 7 (L5): the trusted-device routes, the only ones that take a cookie, answer only the administration's
+     * origins, whatever the method; never the app's web origin, even when no administration origin is known.
+     */
+    @Test void theTrustedDeviceRoutesNeverAnswerTheAppsWebOrigin() throws Exception {
+        String app = "https://ouimoon.example.org", admin = "https://admin.ouimoon.example.org";
+        String[] paths = { "/api/v1/admin/trusted-devices", "/api/v1/admin/trusted-devices/resumptions",
+                "/api/v1/admin/trusted-devices/current/revocations" };
+        for (MockMvc open : new MockMvc[] { mvc(admin + "," + app), mvc(app + "," + admin, admin) }) {
+            for (String path : paths) {
+                for (String method : new String[] { "GET", "POST", "PATCH", "PUT", "DELETE" }) {
+                    open.perform(options(path).header("Origin", app).header("Access-Control-Request-Method", method)
+                                    .header("Access-Control-Request-Headers", "content-type,x-waka-client-instance"))
+                            .andExpect(status().isForbidden())
+                            .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+                }
+                open.perform(get(path).header("Origin", app))
+                        .andExpect(status().isForbidden())
+                        .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+                open.perform(options(path).header("Origin", admin).header("Access-Control-Request-Method", "POST")
+                                .header("Access-Control-Request-Headers", "content-type,x-waka-client-instance"))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Access-Control-Allow-Origin", admin))
+                        .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+            }
+            open.perform(get("/api/v1/me").header("Origin", app)).andExpect(header().string("Access-Control-Allow-Origin", app));
+        }
+        // Listed explicitly, any name: only those.
+        MockMvc listed = mvc(app + ",https://gestion.example.org", "https://gestion.example.org");
+        listed.perform(options(paths[1]).header("Origin", "https://gestion.example.org").header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        listed.perform(options(paths[1]).header("Origin", app).header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isForbidden());
+        // No administration origin at all: nobody, although the app's web origin is in the shared list.
+        MockMvc none = mvc(app);
+        for (String path : paths) {
+            for (String method : new String[] { "GET", "POST" }) {
+                none.perform(options(path).header("Origin", app).header("Access-Control-Request-Method", method))
+                        .andExpect(status().isForbidden())
+                        .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+            }
+            none.perform(get(path).header("Origin", app))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+        none.perform(get("/api/v1/me").header("Origin", app)).andExpect(header().string("Access-Control-Allow-Origin", app));
+        assertEquals(java.util.List.of(admin), AdminWebCorsConfiguration.administration(app + "," + admin, ""));
+        assertEquals(java.util.List.of(), AdminWebCorsConfiguration.administration(app, ""));
+        assertEquals(java.util.List.of("https://gestion.example.org"), AdminWebCorsConfiguration.administration(app, "https://gestion.example.org"));
+    }
+
+    private static MockMvc mvc(String origins) { return mvc(origins, ""); }
+
+    private static MockMvc mvc(String origins, String administration) {
         var registry = new CorsRegistry();
-        new AdminWebCorsConfiguration(origins).addCorsMappings(registry);
+        new AdminWebCorsConfiguration(origins, administration).addCorsMappings(registry);
         var beans = new DefaultListableBeanFactory();
         var source = new org.springframework.web.cors.UrlBasedCorsConfigurationSource();
         corsOf(registry).forEach(source::registerCorsConfiguration);

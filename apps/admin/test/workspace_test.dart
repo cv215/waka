@@ -6,6 +6,7 @@ import 'package:waka_admin/src/shell.dart' show phoneOrder, sectionsFor;
 import 'package:waka_admin/src/tasks.dart';
 
 import 'governance_test.dart' as g;
+import 'statistics_test.dart' as st;
 
 /// One minute more than asked: the board reads its clock before the answers are built.
 String ago(Duration d) => DateTime.now().toUtc().subtract(d + const Duration(minutes: 1)).toIso8601String();
@@ -52,6 +53,38 @@ void main() {
     expect(sectionsFor(both), isNot(contains(AdminSection.grants)), reason: 'jamais les accès sans HABILITATIONS');
   });
 
+  test('E6 : chaque poste ouvre ses outils, et « Tes outils arrivent bientôt » seulement sans aucune fonction', () async {
+    Future<List<AdminSection>> of(List<String> functions) async => sectionsFor((await g.ready(functions)).$2);
+    expect(await of(['STATISTICS', 'PROMOTIONS', 'TEAM']), [AdminSection.promotions, AdminSection.statistics, AdminSection.team],
+        reason: 'responsable marketing : Offres, Statistiques, Équipe');
+    expect(await of(['STATISTICS', 'PROMOTIONS']), [AdminSection.promotions, AdminSection.statistics], reason: 'membre marketing');
+    expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), [AdminSection.statistics, AdminSection.media, AdminSection.team],
+        reason: 'responsable publicité : plus seulement « Équipe »');
+    expect(await of(['MEDIA']), [AdminSection.media], reason: 'membre design ou graphisme');
+    expect(await of(['MEDIA', 'TEAM']), [AdminSection.media, AdminSection.team], reason: 'responsable design ou graphisme');
+    final deputy = await of(['ADMISSION', 'ASSISTANCE', 'PRIVACY', 'AUDIT', 'TEAM', 'STATISTICS', 'MEDIA']);
+    expect(deputy, containsAll([AdminSection.tasks, AdminSection.statistics, AdminSection.media, AdminSection.team]));
+    expect(deputy, isNot(contains(AdminSection.upcoming)));
+    expect(sectionsFor(AgentSession(g.Server().api())), [AdminSection.upcoming], reason: 'aucune fonction de travail');
+  });
+
+  testWidgets('téléphone : un responsable publicité arrive sur ses statistiques, avec trois onglets', (tester) async {
+    final s = await session(tester, ['STATISTICS', 'MEDIA', 'TEAM'], (server) {
+      server.on('GET /api/v1/admin/statistics', (_) => g.json(200, st.statistics(30)));
+      server.on('GET /api/v1/admin/media', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': [], 'assignable': []}));
+    });
+    await show(tester, s, const Size(360, 740));
+    expect(find.text('Du 6 novembre au 5 décembre 2026'), findsOneWidget, reason: 'la première rubrique : Statistiques');
+    expect(find.byType(NavigationDestination), findsNWidgets(3));
+    expect(find.text('Tes outils arrivent bientôt'), findsNothing);
+    await tester.tap(find.text('Médiathèque'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucun fichier pour l’instant'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');
+  });
+
   testWidgets('« À traiter » : la sécurité et l’ancien d’abord, avec des mots, pas seulement des couleurs', (tester) async {
     final s = await session(tester, ['ADMISSION', 'ASSISTANCE'], (server) {
       server.on('GET /api/v1/admin/work-items', (_) => g.json(200,
@@ -77,11 +110,39 @@ void main() {
     final s = await session(tester, ['ADMISSION', 'FINANCE'], (server) {
       server.on('GET /api/v1/admin/work-items', (_) => g.json(200, [application('taxi', const Duration(hours: 30))]));
       server.on('GET /api/v1/admin/finance/cases', (_) => g.problem(503, 'UNAVAILABLE'));
+      server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
     });
     final board = TaskBoard(s);
     await tester.runAsync(board.load);
     expect(board.tasks!.single.urgency, Urgency.soon, reason: 'plus d’un jour : orange');
     expect(board.problems.single, startsWith('Argent : '));
+    board.dispose();
+  });
+
+  testWidgets('E1 et E5 : la course en ville ou le voyage, et les remboursements à étudier pour la finance', (tester) async {
+    final s = await session(tester, ['ASSISTANCE', 'FINANCE'], (server) {
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [
+        {...incident('lost_item', 'open', const Duration(hours: 1)), 'reservationKind': 'ride'},
+        incident('delay', 'open', const Duration(hours: 2)),
+      ]));
+      server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/refunds', (_) => g.json(200, [{
+        'refundId': g.id(), 'incidentId': g.id(), 'reservationKind': 'ride', 'reservationId': g.id(), 'amountXaf': 1500,
+        'fault': 'driver', 'state': 'pending', 'decidedAt': ago(const Duration(days: 2)), 'decidedReasonCode': 'OBJET_NON_RENDU',
+        'paidXaf': 2500, 'alreadyRefundedXaf': 0, 'driverShareXaf': 2250, 'version': 1,
+      }]));
+    });
+    final board = TaskBoard(s);
+    await tester.runAsync(board.load);
+    expect(board.problems, isEmpty);
+    final tasks = board.tasks!;
+    expect(tasks.map((t) => t.title), ['Remboursement · 1\u202f500 F', 'Retard signalé', 'Objet oublié']);
+    expect(tasks.first.detail, startsWith('Course en ville · chauffeur en tort · décidé il y a 2 j'));
+    expect(tasks.first.section, AdminSection.finance);
+    expect(tasks.first.urgency, Urgency.urgent, reason: 'deux jours d’attente : rouge, comme le reste');
+    expect(tasks[1].detail, startsWith('Voyage · '));
+    expect(tasks[2].detail, startsWith('Course en ville · '));
     board.dispose();
   });
 
@@ -91,6 +152,7 @@ void main() {
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, []));
     });
     await show(tester, s, const Size(360, 740));

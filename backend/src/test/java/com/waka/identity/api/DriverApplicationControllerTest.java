@@ -115,6 +115,8 @@ class DriverApplicationControllerTest {
                 .thenThrow(new AdmissionException(AdmissionException.Code.REPLAY_EXPIRED))
                 .thenThrow(new AdmissionException(AdmissionException.Code.NOT_FOUND))
                 .thenThrow(new AdmissionException(AdmissionException.Code.INVALID_REQUEST))
+                .thenThrow(new AdmissionException(AdmissionException.Code.VEHICLE_EMPTY))
+                .thenThrow(new AdmissionException(AdmissionException.Code.REGISTRATION_CLEARED))
                 .thenThrow(new SessionException(SessionException.Code.INVALID_SESSION))
                 .thenThrow(new SessionException(SessionException.Code.SERVICE_UNAVAILABLE));
         when(service.create(any(), eq(client), any(UUID.class), eq("taxi")))
@@ -125,11 +127,13 @@ class DriverApplicationControllerTest {
         mvc.perform(update(full)).andExpect(status().isGone()).andExpect(jsonPath("$.code").value("REPLAY_EXPIRED"));
         mvc.perform(update(full)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
         mvc.perform(update(full)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mvc.perform(update(full)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("VEHICLE_EMPTY"));
+        mvc.perform(update(full)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("REGISTRATION_CLEARED"));
         mvc.perform(update(full)).andExpect(status().isUnauthorized());
         mvc.perform(update(full)).andExpect(status().isServiceUnavailable());
         mvc.perform(create("{\"requestedCategory\":\"taxi\"}")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("APPLICATION_ALREADY_OPEN"));
-        verify(service, times(7)).updateVehicle(any(), eq(client), eq(id), any(UUID.class), eq(1L),
+        verify(service, times(9)).updateVehicle(any(), eq(client), eq(id), any(UUID.class), eq(1L),
                 eq(new VehicleFields("Marque", "Modele", 2020, "Bleu", "AB 12", 5, 4, "holder")));
     }
 

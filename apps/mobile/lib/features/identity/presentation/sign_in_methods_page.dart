@@ -53,7 +53,7 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
         : 'Ce numéro est déjà utilisé par un autre compte.',
     LoginFailure.alreadyLinked => 'Ce compte a déjà son propre compte Google : il ne peut pas être remplacé ici.',
     LoginFailure.denied => _viaGoogle ? 'Google n’a pas confirmé la connexion. Réessaie.' : 'Code incorrect ou expiré.',
-    LoginFailure.limited => 'Trop d’essais. Réessaie dans 15 minutes.',
+    LoginFailure.limited => tooManyRequestsText(_flow.retryAfter, 'Trop d’essais. Réessaie dans 15 minutes.'),
     LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.',
     LoginFailure.unavailable => 'Service momentanément indisponible. Réessaie plus tard.',
     LoginFailure.uncertain => 'Pas de réponse. Réessaie.',

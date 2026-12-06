@@ -27,6 +27,12 @@ enum ApplicationFailure {
   incomplete,
   /// The file is under examination or closed: nothing can be changed now.
   notEditable,
+  /// A vehicle without any field would erase the one declared before: refused by the server (422 VEHICLE_EMPTY), and
+  /// never sent by the app.
+  vehicleEmpty,
+  /// A registration already declared cannot be emptied, only corrected: refused by the server (422 REGISTRATION_CLEARED),
+  /// and never sent by the app.
+  registrationCleared,
 }
 
 const vehicleFieldNames = [
@@ -75,6 +81,9 @@ class VehicleData {
     for (final entry in toJson().entries)
       if (entry.value == null) entry.key,
   ];
+
+  /// No field at all.
+  bool get isEmpty => missing.length == vehicleFieldNames.length;
 
   /// Same local bounds as the server, so an accepted value can always be restored.
   /// The server stays the authority (normalization, Unicode categories, server year).

@@ -336,24 +336,44 @@ class DriverPresenceView {
 /// One of the client's ended city rides (history): when, how much, the outcome, any refund, and the drop-off point
 /// (named on the phone from its recent places, never sent anywhere else).
 class PastRideView {
-  const PastRideView(this.reservationId, this.mode, this.seats, this.priceXaf, this.refundXaf, this.state, this.createdAt, this.dropoff);
+  const PastRideView(this.reservationId, this.mode, this.seats, this.priceXaf, this.refundXaf, this.state, this.createdAt, this.dropoff,
+      {this.endedAt, this.disputeUntil, this.disputeUntilSent = false});
   final String reservationId, mode, state;
+  /// What the client paid: the price less his launch offer.
   final int seats, priceXaf;
   final int? refundXaf;
   final DateTime createdAt;
+  /// When the ride ended, once the server sends it; a server without this field leaves it null.
+  final DateTime? endedAt;
+  /// The last moment to contest the payment of this ride (founder, 6 December 2026): its end plus the window in force
+  /// then, 1 to 4 hours, frozen when the ride ended; null when its payment cannot be contested. Read only when
+  /// [disputeUntilSent]: a server from before this field leaves the app to its old rule, 48 hours after the end.
+  final DateTime? disputeUntil;
+  /// The server sent `disputeUntil` (even null): the app then never computes a window of its own.
+  final bool disputeUntilSent;
   final RidePoint? dropoff;
+
+  static const _fields = {'reservationId', 'mode', 'seats', 'priceXaf', 'refundXaf', 'state', 'createdAt', 'dropoff'};
+  /// Each one optional (an older server), alone; any other field is still refused.
+  static const _optional = {'endedAt', 'disputeUntil'};
+
   static List<PastRideView> parseList(Object? value) {
     try {
       if (value is! List || value.length > 20) throw const FormatException();
       return List.unmodifiable(value.map((v) {
-        final m = _exact(v, {'reservationId', 'mode', 'seats', 'priceXaf', 'refundXaf', 'state', 'createdAt', 'dropoff'});
+        final m = _exact(v, {..._fields, if (v is Map) ..._optional.where(v.containsKey)});
         if (!{'shared', 'vip'}.contains(m['mode']) || !rideStates.contains(m['state']) || activeRideStates.contains(m['state'])) {
           throw const FormatException();
         }
         final refund = m['refundXaf'];
+        final created = _instant(m['createdAt']), ended = _instantOrNull(m['endedAt']), until = _instantOrNull(m['disputeUntil']);
+        if (ended != null && ended.isBefore(created)) throw const FormatException();
+        // The deadline follows the end of the ride, never comes before it.
+        if (until != null && (until.isBefore(created) || (ended != null && until.isBefore(ended)))) throw const FormatException();
         return PastRideView(_id(m['reservationId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5),
-            _amount(m['priceXaf'], min: 1), refund == null ? null : _amount(refund), m['state'] as String, _instant(m['createdAt']),
-            m['dropoff'] == null ? null : RidePoint.parse(m['dropoff']));
+            _amount(m['priceXaf'], min: 1), refund == null ? null : _amount(refund), m['state'] as String, created,
+            m['dropoff'] == null ? null : RidePoint.parse(m['dropoff']), endedAt: ended, disputeUntil: until,
+            disputeUntilSent: m.containsKey('disputeUntil'));
       }));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);

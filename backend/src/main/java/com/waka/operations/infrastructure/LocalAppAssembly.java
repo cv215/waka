@@ -19,6 +19,8 @@ import com.waka.identity.admin.AdminCrypto;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.AdminPolicy;
+import com.waka.identity.admin.AdminStatistics;
+import com.waka.identity.admin.EmailBudgetAdmin;
 import com.waka.identity.admin.AdminTeam;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.AdmissionCrypto;
@@ -28,6 +30,7 @@ import com.waka.identity.application.LoginService;
 import com.waka.identity.application.GoogleSignInService;
 import com.waka.identity.google.GoogleIdTokenVerifier;
 import com.waka.identity.files.DriverDocumentService;
+import com.waka.identity.files.MediaLibrary;
 import com.waka.identity.files.PrivateFileStore;
 import com.waka.identity.files.VehiclePhotoService;
 import com.waka.identity.application.MeService;
@@ -88,9 +91,11 @@ import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -194,9 +199,35 @@ public class LocalAppAssembly {
      * its token and account id are saved (tools/save-cloudflare-email-key.ps1); without them, on this computer the codes
      * are written to a private local file, and in production the e-mail routes answer 503 (Google still works).
      */
-    @Bean EmailAccounts emailAccounts(PersistentSessionService sessions) {
+    @Bean EmailAccounts emailAccounts(PersistentSessionService sessions, com.waka.identity.session.EmailBudget emailBudget) {
         return new EmailAccounts(sessions, profileCrypto("email"), new PasswordHasher(PasswordHasher.PRODUCTION_ITERATIONS, random),
-                emailSender(), EmailAccounts.Policy.standard(), random);
+                emailSender(), EmailAccounts.Policy.standard(), random, emailBudget);
+    }
+    /** The service's e-mail budget (200 an hour, 1 000 a day), on the server's clock; K48 raises it for a time. */
+    @Bean com.waka.identity.session.EmailBudget emailBudget(Clock clock) {
+        return com.waka.identity.session.EmailBudget.standard(clock::millis);
+    }
+    /**
+     * K48 (founder, 6 December 2026): the e-mail budget raised from the administration (EMAIL_BUDGET), the raise in force
+     * read back at start-up, and the founder's alerts on their own two threads (50 waiting at most, then dropped).
+     */
+    @Bean EmailBudgetAdmin emailBudgetAdmin(PersistentAdminService admin, AdminTeam team, com.waka.identity.session.EmailBudget emailBudget,
+            EmailAccounts emailAccounts, Clock clock) {
+        var service = new EmailBudgetAdmin(admin, team, emailBudget, emailAccounts, alertThreads("waka-email-budget-alerts", 50), clock);
+        service.restore();
+        return service;
+    }
+    /** Review 5 (M2): a raise that reaches its time is closed within the minute and the founder told, with or without traffic. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService emailBudgetExpiry(EmailBudgetAdmin emailBudgetAdmin) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-email-budget-expiry");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try { emailBudgetAdmin.closeExpired(); } catch (RuntimeException failure) { /* the next minute tries again */ }
+        }, 1, 1, TimeUnit.MINUTES);
+        return executor;
     }
 
     private EmailSender emailSender() {
@@ -265,8 +296,17 @@ public class LocalAppAssembly {
             AdmissionCrypto crypto, Clock clock) {
         return new PersistentDriverApplicationService(sessions, jdbc, tx, crypto, Duration.ofMinutes(10), clock);
     }
-    @Bean PrivateFileStore fileStore() throws IOException {
+    /** The drivers' documents and vehicle photos: this folder and these keys never change. */
+    @Bean @Primary PrivateFileStore fileStore() throws IOException {
         return new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives")), key("files:enc"), key("files:mac"), "local-1", random);
+    }
+    /**
+     * Second review of E6 (L2, 6 December 2026): the media library in its own subfolder, with keys of its own, so its
+     * hourly sweep only ever sees media files (V53 never shipped: no file to move).
+     */
+    @Bean PrivateFileStore mediaFileStore() throws IOException {
+        return new PrivateFileStore(Files.createDirectories(MediaLibrary.folder(dir.resolve("fichiers-prives"))), key("media-files:enc"),
+                key("media-files:mac"), "local-1", random);
     }
     @Bean VehiclePhotoService photos(PersistentSessionService sessions, JdbcTemplate jdbc, PrivateFileStore store, PersistentAdminService admin) {
         return new VehiclePhotoService(sessions, jdbc, store, admin);
@@ -306,7 +346,7 @@ public class LocalAppAssembly {
     @Bean JdbcFareScheduleRepository fares(JdbcTemplate jdbc) { return new JdbcFareScheduleRepository(jdbc); }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock) {
         GoogleRoutesProvider google = routes();
-        return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v1",
+        return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v2",
                 google != null ? google : LocalAppAssembly::straightLineMetres, CircleServiceArea.LAUNCH, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
@@ -349,6 +389,53 @@ public class LocalAppAssembly {
     @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, Clock clock) {
         return new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);
     }
+    /** K49 (founder, 6 December 2026): the payment-dispute window of a city ride, 1 to 4 hours, HABILITATIONS only. */
+    @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
+        return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team);
+    }
+    /** Founder, 6 December 2026 (« Alertes, puis toi »): the payment disputes waiting more than 24 hours, told to him. */
+    @Bean com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {
+        return new com.waka.identity.admin.PaymentDisputeWatch(admin, emailAccounts, clock);
+    }
+    /** Every 5 minutes: at most one summary an hour reaches the founder (claimed in the database). */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentDisputeAlerts(com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-payment-dispute-alerts");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var check = paymentDisputeWatch.check();
+                if (check.overdue() > 0) OperationalEvents.paymentDisputesOverdue(check.overdue(), check.sent());
+            } catch (RuntimeException failure) {
+                OperationalEvents.paymentDisputesCheckFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 2, 5, TimeUnit.MINUTES);
+        return executor;
+    }
+    /** Founder, 6 December 2026 (« Tout le jour versé à 4 h »): a day's held referral bonuses, paid the next day at 04:00 in Douala. */
+    @Bean com.waka.referrals.ReferralPayouts referralPayouts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
+            Clock clock) {
+        return new com.waka.referrals.ReferralPayouts(jdbc, tx, sessions.identityGateHash(), clock);
+    }
+    /** At start-up (a 04:00 payout missed while stopped is caught up), then every minute; each bonus is paid once. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService referralPayoutRuns(com.waka.referrals.ReferralPayouts referralPayouts) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-referral-payouts");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var run = referralPayouts.payDue();
+                if (run.paid() + run.cancelled() + run.failed() > 0) OperationalEvents.referralPayouts(run.paid(), run.cancelled(), run.failed());
+            } catch (RuntimeException failure) {
+                OperationalEvents.referralPayoutsFailed(failure.getClass().getSimpleName()); // the next minute tries again
+            }
+        }, 0, 1, TimeUnit.MINUTES);
+        return executor;
+    }
 
     // ---- Money ----
 
@@ -365,6 +452,19 @@ public class LocalAppAssembly {
     /** K43: launch offers, managed by PROMOTIONS and paid by Ouimoon. */
     @Bean PromotionService promotions(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
         return new PromotionService(sessions, admin, jdbc);
+    }
+    /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
+    @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }
+    /**
+     * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
+     * per Douala day and 2 GiB in all, unless waka.media.uploads-per-day or waka.media.total-bytes say otherwise.
+     */
+    @Bean MediaLibrary mediaLibrary(PersistentSessionService sessions, PersistentAdminService admin, AdminTeam team, JdbcTemplate jdbc,
+            @Qualifier("mediaFileStore") PrivateFileStore store, org.springframework.core.env.Environment environment) {
+        MediaLibrary.Limits standard = MediaLibrary.Limits.standard();
+        return new MediaLibrary(sessions, admin, team, jdbc, store, new MediaLibrary.Limits(
+                environment.getProperty("waka.media.uploads-per-day", Integer.class, standard.uploadsPerDay()),
+                environment.getProperty("waka.media.total-bytes", Long.class, standard.totalBytes())));
     }
     /**
      * K45: reminders. Phone notifications when the Firebase service account is given (WAKA_FCM_SERVICE_ACCOUNT, its JSON
@@ -464,6 +564,29 @@ public class LocalAppAssembly {
                 OperationalEvents.accountErasureRoundFailed(failure.getClass().getSimpleName()); // the next hour tries again
             }
         }, 11, 60, TimeUnit.MINUTES);
+        return executor;
+    }
+
+    /**
+     * Second review of E6 (L2, 6 December 2026): every hour, as the account erasure, the media folder loses the files no
+     * live row names and the temporary files (both after an hour), and the bytes of deleted rows. Counts only in the log.
+     */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService mediaSweep(MediaLibrary media, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-media-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var sweep = media.sweep(clock.instant());
+                if (sweep.removed() + sweep.failed() > 0) {
+                    OperationalEvents.mediaSweep(sweep.orphans(), sweep.temporary(), sweep.deleted(), sweep.failed());
+                }
+            } catch (RuntimeException failure) {
+                OperationalEvents.mediaSweepFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 17, 60, TimeUnit.MINUTES);
         return executor;
     }
 

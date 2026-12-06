@@ -15,7 +15,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * R05 / A34: each account gets one shareable code; an account may attach at most one referrer, once,
  * on one level, never itself. Neither the code nor the answers reveal who owns a code. A linkage
- * creates no bonus. Correction after attachment is an assistance matter, not a self-service change.
+ * creates no bonus: bonuses are owed at the end of paid city rides and paid the next day at 04:00 in Douala ({@link ReferralBonuses}).
+ * Correction after attachment is an assistance matter, not a self-service change.
  * R12 (delegated decisions): only before any completed paid service, never mutual, at most five unrecognized
  * codes per 24 hours. Construct explicitly; not assembled by default.
  */
@@ -26,7 +27,18 @@ public final class PersistentReferralService {
     /** R12: unrecognized codes allowed per account over a sliding window. */
     public static final int MAX_FAILED_ATTEMPTS = 5;
     public static final java.time.Duration ATTEMPT_WINDOW = java.time.Duration.ofHours(24);
-    public record ReferralView(String referralCode, boolean referrerAttached, Instant attachedAt) { }
+    /**
+     * {@code bonusesXaf}/{@code bonusCount}: the referral bonuses this account received as a referrer (R03/R05), paid less
+     * what was taken back, and the number of rides whose bonus he still keeps a part of (review 7, L6); nothing about the
+     * referees, their trips or places.
+     * Founder, 6 December 2026: {@code pendingXaf}, the bonuses still held for him of the rides ended before today's
+     * Douala midnight (« ses paiements en attente sont visibles tous ensemble à partir de 00 h »); {@code nextPayoutAt},
+     * the next 04:00 in Douala, when a day's bonuses are paid all together (« Tout le jour versé à 4 h »);
+     * {@code validationHours}, the payment-dispute window in force (1 to 4 hours) after which a ride's bonus is acquired.
+     * Nothing per ride.
+     */
+    public record ReferralView(String referralCode, boolean referrerAttached, Instant attachedAt, long bonusesXaf, int bonusCount,
+            long pendingXaf, Instant nextPayoutAt, int validationHours) { }
     public record LinkageView(Instant attachedAt, boolean created) { }
     private record Outcome<T>(T value, ReferralException.Code refusal) { }
 
@@ -53,7 +65,11 @@ public final class PersistentReferralService {
             if (code == null) return new Outcome<ReferralView>(null, ReferralException.Code.SERVICE_UNAVAILABLE);
             var link = jdbc.query("SELECT linked_at FROM referral_link WHERE gate_hash=? AND account_id=?",
                     (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor);
-            return new Outcome<>(new ReferralView(code, !link.isEmpty(), link.isEmpty() ? null : link.getFirst()), null);
+            var received = ReferralBonuses.received(jdbc, gate, actor);
+            Instant now = session.serverTime();
+            return new Outcome<>(new ReferralView(code, !link.isEmpty(), link.isEmpty() ? null : link.getFirst(),
+                    received.bonusesXaf(), received.bonusCount(), ReferralBonuses.pending(jdbc, gate, actor, now),
+                    ReferralBonuses.nextPayout(now), com.waka.mobility.incident.DisputeWindow.hours(jdbc, gate)), null);
         }));
     }
 
@@ -67,19 +83,18 @@ public final class PersistentReferralService {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
+            // Lock order (see ReferralBonuses): the referee's own account first, so a ride of his cannot be settled while
+            // his referrer is being attached; the referrer's account only at the end, once every refusal is ruled out.
+            jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, actor);
             // R12: at most five unrecognized codes over 24 hours; the lock is checked before any lookup.
             Integer failures = jdbc.queryForObject("SELECT COUNT(*) FROM referral_attempt WHERE gate_hash=? AND account_id=? AND attempted_at>?",
                     Integer.class, gate, actor, sql(now.minus(ATTEMPT_WINDOW)));
             if (failures != null && failures >= MAX_FAILED_ATTEMPTS) return new Outcome<LinkageView>(null, ReferralException.Code.TOO_MANY_ATTEMPTS);
             var owners = jdbc.query("SELECT c.account_id FROM referral_code c JOIN identity_account a ON a.gate_hash=c.gate_hash AND a.id=c.account_id "
-                    + "WHERE c.gate_hash=? AND c.code=? AND a.status='ACTIVE' FOR UPDATE", (rs, n) -> rs.getString(1), gate, referralCode);
+                    + "WHERE c.gate_hash=? AND c.code=? AND a.status='ACTIVE'", (rs, n) -> rs.getString(1), gate, referralCode);
             var existing = jdbc.query("SELECT referrer_account_id,linked_at FROM referral_link WHERE gate_hash=? AND account_id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)) }, gate, actor);
-            if (owners.isEmpty()) {
-                jdbc.update("INSERT INTO referral_attempt (gate_hash,id,account_id,attempted_at) VALUES (?,?,?,?)",
-                        gate, UUID.randomUUID().toString(), actor, sql(now));
-                return new Outcome<LinkageView>(null, ReferralException.Code.CODE_NOT_RECOGNIZED);
-            }
+            if (owners.isEmpty()) return notRecognized(actor, now);
             String referrer = owners.getFirst();
             if (referrer.equals(actor)) return new Outcome<LinkageView>(null, ReferralException.Code.SELF_REFERRAL);
             if (!existing.isEmpty()) {
@@ -90,15 +105,36 @@ public final class PersistentReferralService {
             Integer mutual = jdbc.queryForObject("SELECT COUNT(*) FROM referral_link WHERE gate_hash=? AND account_id=? AND referrer_account_id=?",
                     Integer.class, gate, referrer, actor);
             if (mutual != null && mutual > 0) return new Outcome<LinkageView>(null, ReferralException.Code.MUTUAL_REFERRAL);
-            // R12: only before any completed paid service, as client or driver (today: a boarded paid voyage).
-            Integer served = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=? AND client_account_id=? AND state='boarded')"
-                    + " + (SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id"
-                    + " WHERE r.gate_hash=? AND v.driver_account_id=? AND r.state='boarded')", Integer.class, gate, actor, gate, actor);
-            if (served != null && served > 0) return new Outcome<LinkageView>(null, ReferralException.Code.WINDOW_CLOSED);
+            // R12: only before any completed paid service, as client or driver: a finished city ride or a boarded voyage.
+            if (ReferralBonuses.firstService(jdbc, gate, actor) != null) return new Outcome<LinkageView>(null, ReferralException.Code.WINDOW_CLOSED);
+            // Team choice (6 December 2026): nor during a paid service not yet over, whose end would pay the new referrer.
+            if (serviceUnderway(actor)) return new Outcome<LinkageView>(null, ReferralException.Code.WINDOW_CLOSED);
+            // The referrer's row last; he may have closed since the lookup: then the same answer as an unknown code.
+            var status = jdbc.queryForList("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, referrer);
+            if (status.isEmpty() || !"ACTIVE".equals(status.getFirst())) return notRecognized(actor, now);
             jdbc.update("INSERT INTO referral_link (gate_hash,account_id,referrer_account_id,linked_at,source) VALUES (?,?,?,?,'self_service')",
                     gate, actor, referrer, sql(now));
             return new Outcome<>(new LinkageView(now, true), null);
         }));
+    }
+
+    private Outcome<LinkageView> notRecognized(String actor, Instant now) {
+        jdbc.update("INSERT INTO referral_attempt (gate_hash,id,account_id,attempted_at) VALUES (?,?,?,?)",
+                gate, UUID.randomUUID().toString(), actor, sql(now));
+        return new Outcome<>(null, ReferralException.Code.CODE_NOT_RECOGNIZED);
+    }
+
+    /**
+     * Whether the account takes part in a paid service not yet over: a city ride paid and not finished (confirmed,
+     * driver arrived, boarded), as client or driver, or a paid voyage seat not yet boarded, as client or as its driver.
+     */
+    private boolean serviceUnderway(String account) {
+        Integer n = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
+                + "AND state IN ('confirmed','driver_arrived','boarded')) + (SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=? "
+                + "AND client_account_id=? AND state='confirmed') + (SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v "
+                + "ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id WHERE r.gate_hash=? AND v.driver_account_id=? AND r.state='confirmed')",
+                Integer.class, gate, account, account, gate, account, gate, account);
+        return n != null && n > 0;
     }
 
     /** Assigns a fresh random code once; a collision simply draws again. */

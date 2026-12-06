@@ -227,6 +227,86 @@ void main() {
     expect(find.text('carte de Awa Ngono'), findsOneWidget);
   });
 
+  // The server limits the e-mail routes (review of 6 December 2026): 20 per phone in 15 minutes and 60 a day, 120 per
+  // network in 15 minutes and 1 200 a day, with Retry-After on its 429. Each of the three screens says the wait.
+  testWidgets('se connecter refusé pour trop d’essais : l’attente donnée par le serveur est dite, puis le compte s’ouvre',
+      (tester) async {
+    final server = await _open(tester, gateway: SignUpGateway()..name = 'Awa Ngono');
+    await tester.tap(find.text('J’ai déjà un compte'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_email, paulEmail);
+    await tester.enterText(_password, paulPassword);
+    server
+      ..signInFailure = LoginFailure.limited
+      ..failureWait = const Duration(seconds: 570);
+    await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trop de demandes. Réessaie dans 10 minutes.'), findsOneWidget);
+    expect(find.text('carte de Awa Ngono'), findsNothing);
+    // The daily limit: a wait beyond an hour is said in hours, never shorter than the server's.
+    server.failureWait = const Duration(hours: 5, minutes: 10);
+    await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trop de demandes. Réessaie dans 6 heures.'), findsOneWidget);
+    server
+      ..signInFailure = null
+      ..failureWait = null;
+    await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('carte de Awa Ngono'), findsOneWidget);
+  });
+
+  testWidgets('code d’inscription refusé pour trop d’essais : l’attente est dite sous le code, qui reste saisi', (tester) async {
+    final server = SignUpGateway()..name = 'Paul Etoa';
+    final flow = LoginFlow(server, MemoryStore());
+    addTearDown(flow.dispose);
+    await flow.initialize();
+    await flow.startSignUp(paulEmail, paulPassword);
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow,
+        home: (context, f) => Scaffold(body: Text('carte de ${f.profile!.displayName}')))));
+    await tester.pumpAndSettle();
+    expect(find.text('Entre le code envoyé à $paulEmail'), findsOneWidget);
+    server
+      ..codeFailure = LoginFailure.limited
+      ..failureWait = const Duration(minutes: 12);
+    await tester.enterText(_code, '135790');
+    await tester.pumpAndSettle();
+    expect(server.codes, ['135790']);
+    expect(find.text('Trop de demandes. Réessaie dans 12 minutes.'), findsOneWidget);
+    expect(tester.widget<TextField>(_code).controller!.text, '135790', reason: 'only a wrong code is erased');
+    expect(find.text('carte de Paul Etoa'), findsNothing);
+  });
+
+  testWidgets('nouveau mot de passe refusé pour trop d’essais : l’attente est dite sous le code, sinon les mots habituels',
+      (tester) async {
+    final server = await _open(tester, gateway: SignUpGateway()..name = 'Awa Ngono');
+    await tester.tap(find.text('J’ai déjà un compte'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_email, paulEmail);
+    await tester.tap(find.text('Mot de passe oublié ?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recevoir un code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_code, '135790');
+    await tester.enterText(find.byKey(const ValueKey('Nouveau mot de passe')), paulPassword);
+    server
+      ..codeFailure = LoginFailure.limited
+      ..failureWait = const Duration(seconds: 60);
+    await tester.tap(find.text('Changer le mot de passe'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trop de demandes. Réessaie dans une minute.'), findsOneWidget);
+    expect(tester.widget<TextField>(_code).controller!.text, '135790', reason: 'only a wrong code is erased');
+    // A 429 without Retry-After keeps the screen's usual words.
+    server.failureWait = null;
+    await tester.tap(find.text('Changer le mot de passe'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trop d’essais. Réessaie dans 15 minutes.'), findsOneWidget);
+    server.codeFailure = null;
+    await tester.tap(find.text('Changer le mot de passe'));
+    await tester.pumpAndSettle();
+    expect(find.text('carte de Awa Ngono'), findsOneWidget);
+  });
+
   testWidgets('l’œil affiche puis masque le mot de passe', (tester) async {
     await _open(tester);
     await tester.tap(find.text('J’ai déjà un compte'));

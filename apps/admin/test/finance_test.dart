@@ -29,6 +29,7 @@ Future<Server> _open(WidgetTester tester, List<Map<String, Object?>> balances) a
   final (server, s, _) = (await tester.runAsync(() => g.ready(['FINANCE'])))!;
   server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, overview()));
   server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+  server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
   for (final b in balances) {
     server.on('GET /api/v1/admin/finance/provider-balance', (_) => g.json(200, b));
   }
@@ -136,6 +137,7 @@ void main() {
     server.on('POST /api/v1/admin/payments/$payment/resolutions', (_) => g.json(200, item('succeeded')));
     server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, overview(credit: 5999)));
     server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: FinancePage(session: s))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();

@@ -21,10 +21,34 @@ enum LoginFailure {
 }
 
 class LoginProblem implements Exception {
-  const LoginProblem(this.failure);
+  const LoginProblem(this.failure, {this.retryAfter, this.code});
   final LoginFailure failure;
+  /// A 429 with a Retry-After header: how long the server asks to wait (null without the header).
+  final Duration? retryAfter;
+  /// The server's own code of a 422 when it could be read (the price preview tells its refusals apart); null otherwise.
+  final String? code;
   @override
   String toString() => 'LoginProblem(${failure.name})';
+}
+
+/// The Retry-After header of a 429, read in seconds only (the form Ouimoon's server sends; an HTTP date is not read).
+/// Null when absent, unreadable or beyond a week: the screen then keeps its usual words.
+Duration? parseRetryAfter(String? value) {
+  if (value == null || !RegExp(r'^[0-9]{1,7}$').hasMatch(value.trim())) return null;
+  final seconds = int.parse(value.trim());
+  return seconds > 7 * 24 * 3600 ? null : Duration(seconds: seconds);
+}
+
+/// « Trop de demandes. Réessaie dans N minutes. », the wait rounded up (never sooner than the server allows), at least
+/// one minute; hours beyond one hour. Without a wait from the server, [fallback] (the screen's usual words).
+String tooManyRequestsText(Duration? retryAfter, String fallback) {
+  if (retryAfter == null) return fallback;
+  final minutes = max(1, (retryAfter.inSeconds / 60).ceil());
+  if (minutes <= 60) {
+    return minutes == 1 ? 'Trop de demandes. Réessaie dans une minute.' : 'Trop de demandes. Réessaie dans $minutes minutes.';
+  }
+  final hours = (minutes / 60).ceil();
+  return 'Trop de demandes. Réessaie dans $hours heures.';
 }
 
 bool isLoginUuid(Object? value) =>

@@ -11,8 +11,24 @@ public final class AdminException extends RuntimeException {
         /** K46: a code typed by an agent is wrong, expired or used up. */
         WRONG_CODE,
         /** K46: too many requests by e-mail, for this agent or this address. */
-        TOO_MANY_REQUESTS }
+        TOO_MANY_REQUESTS,
+        /** K48: a raised e-mail budget outside 1 001 to 10 000 a day, or not a whole number. */
+        BUDGET_OUT_OF_RANGE,
+        /** The same Idempotency-Key with another request. */
+        IDEMPOTENCY_KEY_REUSED,
+        /** K48 (review 5, L1): too many raises of the e-mail budget, or the founder cannot be told now; with the wait. */
+        RATE_LIMITED,
+        /** K49: a payment-dispute window outside 1 to 4 hours, or not a whole number. */
+        WINDOW_OUT_OF_RANGE }
     private final Code code;
-    public AdminException(Code code) { super(code.name(), null, false, false); this.code = code; }
+    private final long retryAfterSeconds;
+    public AdminException(Code code) { this(code, 0); }
+    /** {@code retryAfterSeconds}: for RATE_LIMITED, the whole seconds before trying again (0 when unknown). */
+    public AdminException(Code code, long retryAfterSeconds) {
+        super(code.name(), null, false, false);
+        this.code = code;
+        this.retryAfterSeconds = code == Code.RATE_LIMITED ? Math.max(0, retryAfterSeconds) : 0;
+    }
     public Code code() { return code; }
+    public long retryAfterSeconds() { return retryAfterSeconds; }
 }

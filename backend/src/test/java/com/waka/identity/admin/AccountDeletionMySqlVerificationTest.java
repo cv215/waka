@@ -14,6 +14,7 @@ import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.AccountDeletionException;
 import com.waka.identity.session.AccountDeletions;
 import com.waka.identity.session.EmailAccounts;
+import com.waka.identity.session.EmailBudget;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.identity.session.SessionCrypto;
 import com.waka.identity.session.SessionException;
@@ -108,7 +109,8 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
                 for (String table : List.of("driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
-                        "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion", "voyage_reservation", "voyage",
+                        "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion",
+                        "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
                         "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
@@ -231,6 +233,42 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals(1, audits("ACCOUNT_DELETION_CANCELLED", account));
     }
 
+    /**
+     * Second review of E1/E5 (6 December 2026, R2): a debt (earnings taken back for a refund after they were withdrawn)
+     * is settled before the account goes; it is never netted against the other pocket nor dropped by the erasure.
+     */
+    @Test void aDebtIsSettledBeforeTheAccountIsClosedAndHoldsTheErasure() {
+        Login amina = register(AMINA);
+        String account = amina.account.toString();
+        Ledger.post(jdbc, gate, "taken:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.earnings(account), Ledger.REVENUE, 300)));
+        var check = emails.deletionCheck(amina.token, client);
+        assertEquals(AccountDeletions.Blocker.DEBT_TO_SETTLE, check.blocker());
+        assertEquals(0, check.earningsXaf(), "a debt is not shown as money to give up");
+        assertFalse(check.renounceNeeded());
+        int mails = mailbox.sent.size();
+        assertBlocked(AccountDeletions.Blocker.DEBT_TO_SETTLE, () -> emails.startDeletion(amina.token, client));
+        assertEquals(mails, mailbox.sent.size(), "no code while the debt is there");
+        // 500 F of credit do not settle 300 F owed on the earnings.
+        Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), 500)));
+        assertEquals(AccountDeletions.Blocker.DEBT_TO_SETTLE, emails.deletionCheck(amina.token, client).blocker());
+        // A ride fills the hole: the account can be closed, giving up the 500 F of credit.
+        Ledger.post(jdbc, gate, "ride:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.earnings(account), 300)));
+        assertNull(emails.deletionCheck(amina.token, client).blocker());
+        UUID codeId = emails.startDeletion(amina.token, client);
+        emails.confirmDeletion(amina.token, client, codeId, mailbox.code(), 500);
+        assertEquals("CLOSING", status(amina.account));
+
+        // A debt that appears after the closure holds the erasure, named for an agent; nothing is posted.
+        Ledger.post(jdbc, gate, "taken2:" + account, clock.instant(), List.of(new Ledger.Line(Ledger.earnings(account), Ledger.REVENUE, 100)));
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        var round = emails.deletions().eraseDue(100);
+        assertEquals(0, round.erased());
+        assertEquals("DEBT_TO_SETTLE", round.waiting().getFirst().reason());
+        assertEquals("CLOSING", status(amina.account));
+        assertEquals(500, Ledger.balance(jdbc, gate, Ledger.account(account)));
+        assertEquals(-100, Ledger.balance(jdbc, gate, Ledger.earnings(account)));
+    }
+
     /** Second review of 5 December 2026: a payment still waiting at the operator, however old, holds the erasure. */
     @Test void anOldPaymentStillWaitingAtTheOperatorHoldsTheErasureUntilItIsSettled() {
         Login paul = register(PAUL);
@@ -297,6 +335,113 @@ class AccountDeletionMySqlVerificationTest {
         jdbc.update("UPDATE voyage_reservation SET state='no_show',ended_at=? WHERE gate_hash=? AND id=?",
                 LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate, seat.toString());
         assertNull(emails.deletionCheck(aminaAgain.token, client).blocker());
+    }
+
+    /**
+     * E5: a refund waiting for FINANCE will credit the client and, when the driver is at fault, take from his earnings:
+     * both wait for it before closing their account; a driver not at fault does not.
+     */
+    @Test void aRefundWaitingForFinanceHoldsTheClientAndTheDriverAtFault() {
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        UUID voyage = voyage(amina.account, clock.instant().minus(Duration.ofDays(3)));
+        UUID seat = reservation(voyage, paul.account, "confirmed");
+        var at = LocalDateTime.ofInstant(clock.instant().minus(Duration.ofDays(3)), ZoneOffset.UTC);
+        jdbc.update("UPDATE voyage_reservation SET state='boarded',boarded_at=?,ended_at=?,refund_xaf=0,driver_xaf=4500,waka_xaf=500,fee_percent=0 "
+                + "WHERE gate_hash=? AND id=?", at, at, gate, seat.toString());
+        assertNull(emails.deletionCheck(paul.token, client).blocker());
+        assertNull(emails.deletionCheck(amina.token, client).blocker());
+        UUID incident = UUID.randomUUID(), decision = UUID.randomUUID(), refund = UUID.randomUUID();
+        var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,voyage_reservation_id,reporter_account_id,reporter_role,client_account_id,"
+                + "driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
+                + "VALUES (?,?,'voyage',?,?,'client',?,?,'payment','decided',1,2,?,?,?,?)", gate, incident.toString(), seat.toString(),
+                paul.account.toString(), paul.account.toString(), amina.account.toString(), "d".repeat(64), "e".repeat(64), now, now);
+        jdbc.update("INSERT INTO incident_message (gate_hash,id,incident_id,author_account_id,author_role,kind,decision,reason_code,key_id,"
+                + "request_mac,payload_mac,created_at,position) VALUES (?,?,?,?,'assistance','decision','refund_review','LATE_DEPARTURE','cle-locale',?,?,?,1)",
+                gate, decision.toString(), incident.toString(), UUID.randomUUID().toString(), "f".repeat(64), "e".repeat(64), now);
+        jdbc.update("INSERT INTO refund_request (gate_hash,id,incident_id,reservation_kind,voyage_reservation_id,client_account_id,driver_account_id,"
+                + "amount_xaf,fault,state,pending_marker,version,decision_message_id,decided_by,decided_reason_code,decided_at) "
+                + "VALUES (?,?,?,'voyage',?,?,?,1500,'driver','pending',1,1,?,?,'LATE_DEPARTURE',?)", gate, refund.toString(), incident.toString(),
+                seat.toString(), paul.account.toString(), amina.account.toString(), decision.toString(), UUID.randomUUID().toString(), now);
+        assertEquals(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, emails.deletionCheck(paul.token, client).blocker(), "the client waits for his refund");
+        assertEquals(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, emails.deletionCheck(amina.token, client).blocker(), "the driver at fault too");
+        assertBlocked(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, () -> emails.startDeletion(paul.token, client));
+        jdbc.update("UPDATE refund_request SET fault='none' WHERE gate_hash=? AND id=?", gate, refund.toString());
+        assertNull(emails.deletionCheck(amina.token, client).blocker(), "nothing is taken from a driver who is not at fault");
+        assertEquals(AccountDeletions.Blocker.PAYMENT_IN_PROGRESS, emails.deletionCheck(paul.token, client).blocker());
+        jdbc.update("UPDATE refund_request SET state='rejected',pending_marker=NULL,version=2,settled_by=?,settled_at=?,settled_reason_code='NO_EVIDENCE' "
+                + "WHERE gate_hash=? AND id=?", UUID.randomUUID().toString(), now, gate, refund.toString());
+        assertNull(emails.deletionCheck(paul.token, client).blocker(), "a refused refund holds nothing");
+    }
+
+    /**
+     * Second review M-2 (6 December 2026): a driver whose payment is disputed could close his account before ASSISTANCE
+     * decided, and the refund then found nobody to take it from. He waits for the decision (open, or contested again),
+     * and so does the erasure; a problem report holds nothing, and the client who disputes is not held.
+     */
+    @Test void anOpenPaymentDisputeHoldsTheDriverButNeitherTheClientNorAProblemReport() {
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        UUID seat = boardedSeat(paul, amina);
+        incident(seat, paul, amina, "behaviour", "open");
+        assertNull(emails.deletionCheck(amina.token, client).blocker(), "a problem report decides no money");
+        UUID dispute = incident(seat, paul, amina, "payment", "open");
+        var check = emails.deletionCheck(amina.token, client);
+        assertEquals(AccountDeletions.Blocker.PAYMENT_DISPUTE_OPEN, check.blocker());
+        assertFalse(check.renounceNeeded());
+        int mails = mailbox.sent.size();
+        assertBlocked(AccountDeletions.Blocker.PAYMENT_DISPUTE_OPEN, () -> emails.startDeletion(amina.token, client));
+        assertEquals(mails, mailbox.sent.size(), "no code while the dispute is examined");
+        assertNull(emails.deletionCheck(paul.token, client).blocker(), "the client is not held: deleting gives the dispute up");
+        incidentState(dispute, "decided");
+        assertNull(emails.deletionCheck(amina.token, client).blocker(), "decided: nothing more can be taken without a refund request");
+        incidentState(dispute, "contested");
+        assertEquals(AccountDeletions.Blocker.PAYMENT_DISPUTE_OPEN, emails.deletionCheck(amina.token, client).blocker(), "a contest reopens it");
+        incidentState(dispute, "decided");
+        UUID codeId = emails.startDeletion(amina.token, client);
+        char[] code = mailbox.code();
+        // Contested again after the code was sent: the code waits while it is examined.
+        incidentState(dispute, "contested");
+        assertBlocked(AccountDeletions.Blocker.PAYMENT_DISPUTE_OPEN, () -> emails.confirmDeletion(amina.token, client, codeId, code, 0));
+        incidentState(dispute, "decided");
+        emails.confirmDeletion(amina.token, client, codeId, code, 0);
+        assertEquals("CLOSING", status(amina.account));
+
+        // Contested after the closure: the erasure waits, named for an agent, and goes on once it is decided.
+        incidentState(dispute, "contested");
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        var round = emails.deletions().eraseDue(100);
+        assertEquals(0, round.erased());
+        assertEquals("PAYMENT_DISPUTE_OPEN", round.waiting().getFirst().reason());
+        assertEquals("CLOSING", status(amina.account));
+        incidentState(dispute, "decided");
+        assertEquals(1, emails.deletions().eraseDue(100).erased());
+        assertEquals("DELETED", status(amina.account));
+    }
+
+    /**
+     * Second review M-1 (6 December 2026): the reserve of the e-mail budget is for deletion codes sent to a verified
+     * address. A code for an address never verified is an ordinary e-mail: it stops where the other e-mails stop, and
+     * the reserve is still there for a verified account. Here 3 ordinary e-mails an hour, 4 in all.
+     */
+    @Test void aDeletionCodeForAnAddressNeverVerifiedLeavesTheReserveToTheVerifiedAccounts() {
+        var budgeted = new EmailAccounts(sessions, new ProfileCrypto(keys[3], keys[4], "email-local", random),
+                new PasswordHasher(1_000, random), mailbox, EmailAccounts.Policy.standard(), random,
+                new EmailBudget(clock::millis, 4, 40, 20, 1, 1));
+        Login paul = register(PAUL);
+        Login amina = register(AMINA);
+        jdbc.update("UPDATE identity_account SET email_verified_at=? WHERE gate_hash=? AND id=?",
+                LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate, amina.account.toString());
+        for (int i = 0; i < 3; i++) assertNotNull(budgeted.startDeletion(paul.token, client, "v4:cb007107"), "ordinary e-mail " + (i + 1));
+        var refused = assertThrows(EmailException.class, () -> budgeted.startDeletion(paul.token, client, "v4:cb007107"));
+        assertEquals(EmailException.Code.RATE_LIMITED, refused.code());
+        assertEquals(3_600, refused.retryAfterSeconds(), "an address never verified stops with the ordinary e-mails");
+        int mails = mailbox.sent.size();
+        assertNotNull(budgeted.startDeletion(amina.token, client, "v4:c6336404"), "the reserve is still there for a verified address");
+        assertEquals(mails + 1, mailbox.sent.size());
+        assertEquals(3_600, assertThrows(EmailException.class, () -> budgeted.startDeletion(amina.token, client, "v4:c6336404"))
+                .retryAfterSeconds(), "past the whole budget nothing leaves");
     }
 
     @Test void signingInAgainWithinThe30DaysCancelsTheDeletion() {
@@ -624,6 +769,28 @@ class AccountDeletionMySqlVerificationTest {
                 + "request_mac,payload_mac,created_at,hold_expires_at) VALUES (?,?,?,?,0,1,1,5000,5000,?,?,?,?,?)", gate, id.toString(), voyage.toString(),
                 passenger.toString(), state, id.toString().replace("-", "").repeat(2), "c".repeat(64), now, now);
         return id;
+    }
+    /** A voyage seat of {@code client} with {@code driver}, boarded three days ago and settled. */
+    private UUID boardedSeat(Login client, Login driver) {
+        UUID voyage = voyage(driver.account, clock.instant().minus(Duration.ofDays(3)));
+        UUID seat = reservation(voyage, client.account, "confirmed");
+        var at = LocalDateTime.ofInstant(clock.instant().minus(Duration.ofDays(3)), ZoneOffset.UTC);
+        jdbc.update("UPDATE voyage_reservation SET state='boarded',boarded_at=?,ended_at=?,refund_xaf=0,driver_xaf=4500,waka_xaf=500,fee_percent=0 "
+                + "WHERE gate_hash=? AND id=?", at, at, gate, seat.toString());
+        return seat;
+    }
+    /** An incident reported by the client on {@code seat}. */
+    private UUID incident(UUID seat, Login client, Login driver, String category, String state) {
+        UUID id = UUID.randomUUID();
+        var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,voyage_reservation_id,reporter_account_id,reporter_role,client_account_id,"
+                + "driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
+                + "VALUES (?,?,'voyage',?,?,'client',?,?,?,?,1,1,?,?,?,?)", gate, id.toString(), seat.toString(), client.account.toString(),
+                client.account.toString(), driver.account.toString(), category, state, id.toString().replace("-", "").repeat(2), "e".repeat(64), now, now);
+        return id;
+    }
+    private void incidentState(UUID incident, String state) {
+        jdbc.update("UPDATE incident SET state=?,version=version+1 WHERE gate_hash=? AND id=?", state, gate, incident.toString());
     }
     private Login register(String email) {
         try (SessionGrant grant = emails.register(email, PASSWORD, client)) { return new Login(grant.token().clone(), grant.accountId()); }

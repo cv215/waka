@@ -11,6 +11,7 @@ import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
+import '../../incidents/presentation/incident_forms.dart';
 import '../../payments/presentation/pay_dialog.dart';
 
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context);
@@ -395,53 +396,51 @@ class _VoyagesPageState extends State<VoyagesPage> {
     ]);
   }
 
+  /// The quick form shared with city rides (contract E1); the payment is contested from Activité only.
   Future<void> _report(String reservationId) async {
-    final result = await showDialog<(String, String)>(context: context, builder: (_) => const _IncidentDialog());
-    if (result == null) return;
-    await _run(() async {
+    final sent = await showQuickReport(context, categories: voyageReportCategories, send: (category, text) async {
       final (session, client) = _context();
-      final request = 'incident:$reservationId:${result.$1}:${result.$2}';
-      await _gateway.reportIncident(session, client, _key(request), reservationId, result.$1, result.$2);
+      final request = 'incident:$reservationId:$category:$text';
+      final view = await _gateway.reportIncident(session, client, _key(request), reservationId, category, text);
       _keys.remove(request);
-      _message = 'Signalement envoyé à l’assistance Ouimoon.';
+      return view;
+    });
+    if (sent == null || !mounted) return;
+    await _run(() async {
+      _message = reportSentText(sent.$1, sent.$2);
       await _load();
     });
   }
 
   Future<void> _answer(IncidentView incident, String kind) async {
-    final text = await showDialog<String>(context: context, builder: (_) => _TextDialog(
+    final text = await showDialog<String>(context: context, builder: (_) => IncidentTextDialog(
         title: kind == 'contest' ? 'Contester la décision' : 'Répondre'));
     if (text == null) return;
     await _run(() async {
       final (session, client) = _context();
       final request = 'message:${incident.incidentId}:$kind:$text';
-      await _gateway.incidentMessage(session, client, _key(request), incident.incidentId, kind, text);
+      try {
+        await _gateway.incidentMessage(session, client, _key(request), incident.incidentId, kind, text);
+      } on PhotoProblem catch (problem) {
+        // Second review of 6 December 2026 (L-5): 20 messages per person on an incident; the words of the follow-up.
+        // Review 7, H1: a message too long (TEXT_TOO_LONG) has its own words too.
+        if (problem.code != 'MESSAGE_LIMIT_REACHED' && problem.code != 'TEXT_TOO_LONG') rethrow;
+        _message = incidentRefusalText(problem);
+        return;
+      }
       _keys.remove(request);
       _message = kind == 'contest' ? 'Contestation envoyée : l’examen est rouvert.' : 'Réponse envoyée.';
       await _load();
     });
   }
 
+  /// Every incident of the account, voyages and city rides together (GET /api/v1/me/incidents).
   Widget _myIncidents() {
     final incidents = _incidents;
     if (incidents == null) return _busy ? const WakaLoading() : _notLoaded();
     if (incidents.isEmpty) return const Center(child: Text('Aucun incident.'));
-    String who(String role) => switch (role) { 'client' => 'Client', 'driver' => 'Chauffeur', _ => 'Assistance Ouimoon' };
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-      for (final i in incidents)
-        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${incidentCategories[i.category]} · ${switch (i.state) { 'open' => 'en examen', 'decided' => 'décidé', _ => 'contesté' }}',
-              style: Theme.of(context).textTheme.titleSmall),
-          for (final m in i.messages)
-            Padding(padding: const EdgeInsets.only(top: 6), child: Text(m.kind == 'decision'
-                ? '${who(m.authorRole)} – décision : ${incidentDecisions[m.decision]}${m.text == null ? '' : ' · ${m.text}'}'
-                : '${who(m.authorRole)} : ${m.text ?? ''}')),
-          Wrap(spacing: 4, children: [
-            TextButton(onPressed: _busy ? null : () => _answer(i, 'reply'), child: const Text('Répondre')),
-            if (i.state == 'decided')
-              TextButton(onPressed: _busy ? null : () => _answer(i, 'contest'), child: const Text('Contester')),
-          ]),
-        ]))),
+      for (final i in incidents) IncidentCard(incident: i, busy: _busy, onAnswer: _answer),
     ]);
   }
 
@@ -842,64 +841,4 @@ class _PassengersPageState extends State<PassengersPage> {
       ]),
     );
   }
-}
-class _IncidentDialog extends StatefulWidget {
-  const _IncidentDialog();
-  @override
-  State<_IncidentDialog> createState() => _IncidentDialogState();
-}
-
-class _IncidentDialogState extends State<_IncidentDialog> {
-  String _category = 'other';
-  final _text = TextEditingController();
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Signaler un problème'),
-    content: Column(mainAxisSize: MainAxisSize.min, children: [
-      DropdownButtonFormField<String>(
-        initialValue: _category, isExpanded: true, decoration: const InputDecoration(labelText: 'Type de problème'),
-        items: [for (final e in incidentCategories.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-        onChanged: (value) => setState(() => _category = value!),
-      ),
-      TextField(controller: _text, maxLength: 1000, maxLines: 4, onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(labelText: 'Ce qui s’est passé')),
-    ]),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
-      FilledButton(onPressed: _text.text.trim().isEmpty ? null : () => Navigator.pop(context, (_category, _text.text.trim())),
-          child: const Text('Envoyer')),
-    ],
-  );
-}
-
-class _TextDialog extends StatefulWidget {
-  const _TextDialog({required this.title});
-  final String title;
-  @override
-  State<_TextDialog> createState() => _TextDialogState();
-}
-
-class _TextDialogState extends State<_TextDialog> {
-  final _text = TextEditingController();
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: TextField(controller: _text, maxLength: 1000, maxLines: 4, onChanged: (_) => setState(() {})),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
-      FilledButton(onPressed: _text.text.trim().isEmpty ? null : () => Navigator.pop(context, _text.text.trim()), child: const Text('Envoyer')),
-    ],
-  );
 }

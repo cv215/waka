@@ -60,7 +60,7 @@ String _francs(int amount) {
   final digits = amount.toString();
   final out = StringBuffer();
   for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write(' ');
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write('\u202f');
     out.write(digits[i]);
   }
   return '$out F';
