@@ -83,9 +83,16 @@ void main() {
       ('un plafond au-delà de 10 000', changed((m) => m['maxPerDay'] = 20000)),
       ('un compte négatif', changed((m) => m['usedDay'] = -1)),
       ('un compte non entier', changed((m) => m['usedHour'] = 1.5)),
+      ('un reste sur 24 h au-delà du plafond', changed((m) => m['ordinaryLeft24h'] = 10001)),
+      ('un reste sur 24 h négatif', changed((m) => m['ordinaryLeft24h'] = -1)),
+      ('un plafond atteint sans alerte', changed((m) => m['ordinaryLeft24h'] = 0)),
     ]) {
       expect(() => EmailBudgetView.parse(bad), throwsA(isA<ResponseShapeError>()), reason: reason);
     }
+    // Review 8 (L-3): the field is read when sent, and an older server without it is still read.
+    expect(EmailBudgetView.parse({...budget(), 'ordinaryLeft24h': 9660}).ordinaryLeft24h, 9660);
+    expect(EmailBudgetView.parse(budget()).ordinaryLeft24h, isNull);
+    expect(EmailBudgetView.parse({...budget(alert: 'reached'), 'ordinaryLeft24h': 0}).ceilingReached, isTrue);
     expect(AdminSession.parse({'adminSessionToken': g.adminToken, 'adminSessionId': g.id(), 'functions': ['HABILITATIONS', 'EMAIL_BUDGET'],
       'idleExpiresAt': g.now(), 'absoluteExpiresAt': g.now(), 'serverTime': g.now()}).functions, contains('EMAIL_BUDGET'),
         reason: 'sans cela la connexion du fondateur serait refusée');
@@ -122,6 +129,14 @@ void main() {
       expect(server.requests.last.method, 'DELETE');
       expect(server.requests.last.url.path, '$_path/raises/current');
     });
+  });
+
+  testWidgets('relecture 8, L-3 : plafond de 24 h atteint, la bannière dit qu’une hausse n’y change rien', (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['EMAIL_BUDGET'])))!;
+    server.on('GET $_path', (_) => g.json(200, {...budget(usedHour: 0, usedDay: 900, alert: 'reached'), 'ordinaryLeft24h': 0}));
+    await phone(tester, EmailBudgetPage(session: s));
+    expect(find.text(emailBudgetCeiling), findsOneWidget);
+    expect(find.textContaining('Monte le budget'), findsNothing, reason: 'aucune hausse ne servirait');
   });
 
   testWidgets('page : barres, alerte, hausse en cours à l’heure de Douala, puis une hausse confirmée et la même clé après une '

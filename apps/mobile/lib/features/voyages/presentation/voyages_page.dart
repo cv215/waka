@@ -422,6 +422,13 @@ class _VoyagesPageState extends State<VoyagesPage> {
       try {
         await _gateway.incidentMessage(session, client, _key(request), incident.incidentId, kind, text);
       } on PhotoProblem catch (problem) {
+        // Review 8, M-1: closed since the page was read. Read again, the card shows it; the words say which closing.
+        if (problem.code == 'DECISION_FINAL') {
+          await _load();
+          final fresh = _incidents?.where((i) => i.incidentId == incident.incidentId).firstOrNull;
+          _message = fresh != null && fresh.decisionFinal ? incidentFinalText(fresh) : incidentFinalAnyText;
+          return;
+        }
         // Second review of 6 December 2026 (L-5): 20 messages per person on an incident; the words of the follow-up.
         // Review 7, H1: a message too long (TEXT_TOO_LONG) has its own words too.
         if (problem.code != 'MESSAGE_LIMIT_REACHED' && problem.code != 'TEXT_TOO_LONG') rethrow;

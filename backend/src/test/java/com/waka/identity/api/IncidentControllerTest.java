@@ -116,9 +116,43 @@ class IncidentControllerTest {
                 .andExpect(header().doesNotExist("Retry-After"));
     }
 
+    /**
+     * Review 8, M-1 (founder, 6 December 2026): {@code final} is true or false only, absent or null means false; the view
+     * of a closed incident says so, the others never write the field; once closed, a decision, a reply and a contest are
+     * 409 DECISION_FINAL.
+     */
+    @Test void aFinalDecisionIsABooleanItsViewSaysSoAndAClosedIncidentIs409() throws Exception {
+        var service = mock(PersistentIncidentService.class);
+        when(service.decide(any(), eq(client), any(), any(), eq(incident), anyLong(), any(), any(), any(), any(), any(), eq(true)))
+                .thenReturn(assistance(true)).thenThrow(new IncidentException(IncidentException.Code.DECISION_FINAL));
+        when(service.decide(any(), eq(client), any(), any(), eq(incident), anyLong(), any(), any(), any(), any(), any(), eq(false)))
+                .thenReturn(assistance());
+        when(service.message(any(), eq(client), any(), eq(incident), any(), any()))
+                .thenThrow(new IncidentException(IncidentException.Code.DECISION_FINAL));
+        MockMvc mvc = mvc(service);
+        String decision = "{\"expectedVersion\":2,\"decision\":\"no_action\",\"reasonCode\":\"NOTHING_FOUND\"";
+        mvc.perform(decide(decision + ",\"final\":true}")).andExpect(status().isCreated()).andExpect(jsonPath("$.decisionFinal").value(true));
+        for (String absent : new String[] { "}", ",\"final\":false}", ",\"final\":null}" }) {
+            mvc.perform(decide(decision + absent)).andExpect(status().isCreated()).andExpect(jsonPath("$.decisionFinal").doesNotExist());
+        }
+        verify(service, times(3)).decide(any(), eq(client), any(), any(), eq(incident), eq(2L), eq("no_action"), eq("NOTHING_FOUND"), isNull(),
+                isNull(), isNull(), eq(false));
+        for (String wrong : new String[] { "\"true\"", "1", "0", "\"yes\"", "{}", "[]" }) {
+            mvc.perform(decide(decision + ",\"final\":" + wrong + "}")).andExpect(status().isBadRequest());
+        }
+        mvc.perform(decide(decision + ",\"final\":true,\"final\":true}")).andExpect(status().isBadRequest());
+        mvc.perform(decide(decision + ",\"final\":true}")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DECISION_FINAL"));
+        verify(service, times(2)).decide(any(), eq(client), any(), any(), eq(incident), eq(2L), eq("no_action"), eq("NOTHING_FOUND"), isNull(),
+                isNull(), isNull(), eq(true));
+        // A party's message never carries the field, and is refused the same way once the incident is closed.
+        mvc.perform(message("{\"kind\":\"contest\",\"text\":\"Je ne suis pas d’accord.\"}")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DECISION_FINAL"));
+        mvc.perform(message("{\"kind\":\"reply\",\"text\":\"Une précision.\",\"final\":true}")).andExpect(status().isBadRequest());
+    }
+
     @Test void aRefundDecisionCarriesAPositiveWholeAmountAndTheCapIs422() throws Exception {
         var service = mock(PersistentIncidentService.class);
-        when(service.decide(any(), eq(client), any(), any(), eq(incident), anyLong(), any(), any(), any(), any(), any()))
+        when(service.decide(any(), eq(client), any(), any(), eq(incident), anyLong(), any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(assistance()).thenThrow(new IncidentException(IncidentException.Code.REFUND_TOO_HIGH))
                 .thenThrow(new IncidentException(IncidentException.Code.RESERVATION_NOT_ENDED));
         MockMvc mvc = mvc(service);
@@ -128,7 +162,7 @@ class IncidentControllerTest {
                 // A payment dispute is decided within 24 hours of its creation: an ISO instant in UTC.
                 .andExpect(jsonPath("$.decisionDueAt").value("2026-12-06T10:00:00Z"));
         verify(service).decide(any(), eq(client), any(), any(), eq(incident), eq(2L), eq("refund_review"), eq("OVERCHARGED"), isNull(),
-                eq(999_999_999L), eq("driver"));
+                eq(999_999_999L), eq("driver"), eq(false));
         for (String amount : new String[] { "\"3000\"", "3000.0", "3e3", "0", "-1", "1000000000", "true", "03000" }) {
             mvc.perform(decide("{\"expectedVersion\":2,\"decision\":\"refund_review\",\"reasonCode\":\"OVERCHARGED\",\"refundXaf\":" + amount
                     + ",\"fault\":\"driver\"}")).andExpect(status().isBadRequest());
@@ -142,7 +176,7 @@ class IncidentControllerTest {
     /** Second review of E1/E5 (6 December 2026): the new refusals, as the apps map them. */
     @Test void aRefundOnAProblemReportIs422AnInactiveAccountIs409AndTheServersReasonIsAnInvalidRequest() throws Exception {
         var service = mock(PersistentIncidentService.class);
-        when(service.decide(any(), eq(client), any(), any(), eq(incident), anyLong(), any(), any(), any(), any(), any()))
+        when(service.decide(any(), eq(client), any(), any(), eq(incident), anyLong(), any(), any(), any(), any(), any(), anyBoolean()))
                 .thenThrow(new IncidentException(IncidentException.Code.REFUND_NOT_ALLOWED))
                 .thenThrow(new IncidentException(IncidentException.Code.ACCOUNT_NOT_ACTIVE))
                 .thenThrow(new IncidentException(IncidentException.Code.DRIVER_NOT_ACTIVE))
@@ -238,11 +272,12 @@ class IncidentControllerTest {
 
     private PersistentIncidentService.IncidentView party(boolean replay, boolean existing) {
         return new PersistentIncidentService.IncidentView(incident, reservation, "behaviour", "open", 1, "client", now, List.of(), replay, "ride",
-                null, existing, null, null);
+                null, existing, null, null, null);
     }
-    private PersistentIncidentService.IncidentView assistance() {
+    private PersistentIncidentService.IncidentView assistance() { return assistance(null); }
+    private PersistentIncidentService.IncidentView assistance(Boolean decisionFinal) {
         return new PersistentIncidentService.IncidentView(incident, reservation, "payment", "decided", 3, "assistance", now, List.of(), false, "ride",
-                now.plus(java.time.Duration.ofHours(24)), null, 3938L, 0L);
+                now.plus(java.time.Duration.ofHours(24)), null, 3938L, 0L, decisionFinal);
     }
     private MockHttpServletRequestBuilder report(String body) {
         return withClient(post("/api/v1/incidents")).header("Idempotency-Key", UUID.randomUUID().toString())

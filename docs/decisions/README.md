@@ -127,6 +127,16 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
   - les routes de l'administration ne répondent qu'aux origines de l'administration (nouveau réglage `WAKA_ADMIN_ORIGINS`, à défaut `https://admin.…` et les adresses locales), jamais à la version web de l'application (K02) ;
   - l'écran de parrainage compte ce que le parrain garde d'un bonus repris en partie (K22).
 
+6 décembre 2026, décision du fondateur après la revue 8 **des corrections** (formulaire de questions, M-1) :
+- **Décision définitive** (« 20e décision définitive ») : « Après 20 décisions, une nouvelle contestation est refusée avec ce message : « Cette décision est définitive : l'assistance a déjà répondu 20 fois. Tu peux écrire au support par e-mail. » et aussi la personne en charge peut clôturer définitivement aussi, même au bout d'une seule ou de 2 ». La 20e décision clôt donc toujours l'incident, et l'agent peut le clore à n'importe quelle décision, avec les mêmes droits et le même journal que les autres décisions (jamais sur un incident où il est partie) ; après une décision définitive, ni contestation, ni réponse, ni nouvelle décision (409 `DECISION_FINAL`). Un incident ne reste donc plus contesté sans décision possible. Migration V57 (K47).
+- Choix de l'équipe pour la même décision : la finance règle encore le remboursement demandé par une décision définitive ; un refus de la finance laisse alors l'incident clos, la personne pouvant écrire au support par e-mail.
+
+6 décembre 2026, choix de l'équipe après la revue 8 **des corrections** (0 critique, 0 élevée, 2 moyennes, 4 basses) :
+- les 32 000 octets de texte d'un incident sont répartis : 12 000 pour le client, 12 000 pour le chauffeur, 8 000 pour l'équipe, pour qu'une part pleine ne fasse taire personne d'autre ; les tailles maximales des réponses ne changent pas (K47) ;
+- l'administration attend la liste des incidents jusqu'à 73 secondes (8 s plus son plafond lu à 256 Kio/s), les autres réponses gardant 10 s ;
+- l'écran du budget d'e-mails reçoit `ordinaryLeft24h` et dit quand le plafond de 10 000 sur 24 heures est atteint, sans proposer de hausse inutile (K48) ;
+- risque accepté : ce plafond de 24 heures est compté en mémoire, remis à zéro par un redémarrage et propre à chaque serveur ; à garder en base s'il y a un jour plusieurs serveurs (K48).
+
 6 décembre 2026, choix de l'équipe après la revue 5 du **budget d'e-mails** (aucune faille critique ni élevée ; contrat : K42, K48) : un membre retiré de l'équipe perd aussi les fonctions données directement par les habilitations, comme `EMAIL_BUDGET`, ses sessions et son application d'authentification ; un code de suppression de compte prend d'abord sa réserve, et à la fin d'une hausse les compteurs repartent de zéro, pour que ni les codes de connexion ni ceux de suppression ne soient coupés ; le fondateur est aussi prévenu quand une hausse arrive à son terme ; l'alerte « limite atteinte » part dès que les codes de connexion et d'inscription sont refusés (90 %) ; 5 hausses au plus par membre en 24 heures, et une hausse est refusée si la place de l'e-mail au fondateur ne peut pas être réservée (réserves séparées de 20 par jour pour les avis et pour les alertes).
 
 3 décembre 2026, décision du fondateur : **frais de retrait = prix réel de l'opérateur + 1 %**, sur les gains comme sur le crédit.

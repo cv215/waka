@@ -36,6 +36,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * JSON doubles, then 20 rounds of a decision without text (the budget is spent), a refund granted with the driver's
  * share taken back (two sentences FINANCE's agent never types), and a contest of 1 000 code points and 1 999 bytes,
  * the largest text JSON can carry (a contest is never refused).
+ *
+ * <p>Review 8, M-1 (6 December 2026): the twentieth decision is final, so the twentieth contest above can no longer be
+ * written. These bounds are kept: the incident a final decision closes is smaller, its {@code "decisionFinal":true}
+ * included (measured below), so the caps of the admin and the app stay true.
  */
 class IncidentJsonSizeTest {
     static final int ADMIN_VIEW = 136_110, ADMIN_LIST = 13_611_101, PARTY_VIEW = 132_492, PARTY_LIST = 6_624_651;
@@ -84,7 +88,7 @@ class IncidentJsonSizeTest {
         var admin = view("assistance", null);
         var party = view("client", "client");
         when(service.queue(any(), any(), any())).thenReturn(Collections.nCopies(100, admin));
-        when(service.decide(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), any(), any())).thenReturn(admin);
+        when(service.decide(any(), any(), any(), any(), any(), anyLong(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(admin);
         when(service.mine(any(), any())).thenReturn(Collections.nCopies(50, party));
         when(service.report(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(party);
         MockMvc mvc = mvc(service);
@@ -102,12 +106,28 @@ class IncidentJsonSizeTest {
         assertEquals(ADMIN_VIEW, JSON.writeValueAsBytes(admin).length, "the same bytes as the HTTP layer");
     }
 
+    /** Review 8, M-1: closed by its twentieth decision, with no contest after it, the incident stays within the bounds. */
+    @Test void anIncidentClosedByItsTwentiethDecisionStaysWithinTheBounds() {
+        var admin = view("assistance", null, true);
+        String json = new String(JSON.writeValueAsBytes(admin), StandardCharsets.UTF_8);
+        assertTrue(json.endsWith(",\"decisionFinal\":true}"), "the closed incident says so, last");
+        assertFalse(new String(JSON.writeValueAsBytes(view("assistance", null)), StandardCharsets.UTF_8).contains("decisionFinal"),
+                "an incident still open never writes the field");
+        assertTrue(JSON.writeValueAsBytes(admin).length < ADMIN_VIEW, "admin view");
+        assertTrue(JSON.writeValueAsBytes(view("client", "client", true)).length < PARTY_VIEW, "client's view");
+        assertTrue(JSON.writeValueAsBytes(view("driver", "driver", true)).length < PARTY_VIEW, "driver's view");
+        // A list is its views, commas and brackets: smaller views make a smaller list.
+    }
+
     // ---- The worst incident ----
 
     /** 667 characters JSON doubles and 333 of 4 bytes: 1 000 code points, 1 999 bytes. */
     private static String contest() { return "\"".repeat(667) + "😀".repeat(333); }
 
-    private static PersistentIncidentService.IncidentView view(String role, String audience) {
+    private static PersistentIncidentService.IncidentView view(String role, String audience) { return view(role, audience, false); }
+
+    /** {@code closed}: the twentieth decision closed the incident, so no contest follows it (review 8, M-1). */
+    private static PersistentIncidentService.IncidentView view(String role, String audience, boolean closed) {
         List<PersistentIncidentService.Message> messages = new ArrayList<>();
         int parties = 2 * PersistentIncidentService.MAX_PARTY_MESSAGES;
         String share = "\"".repeat(PersistentIncidentService.MAX_INCIDENT_TEXT_BYTES / parties);
@@ -125,12 +145,14 @@ class IncidentJsonSizeTest {
                 messages.add(new PersistentIncidentService.Message("refund_charged", "finance", null, null,
                         amount + " F repris sur tes gains pour ce litige.", AT));
             }
-            messages.add(new PersistentIncidentService.Message("contest", "client", null, null, contest(), AT));
+            if (!closed || i < PersistentIncidentService.MAX_DECISIONS - 1) {
+                messages.add(new PersistentIncidentService.Message("contest", "client", null, null, contest(), AT));
+            }
         }
         boolean assistance = audience == null;
-        return new PersistentIncidentService.IncidentView(ID, ID, "payment", "contested", Long.MAX_VALUE, role, AT, List.copyOf(messages), false,
-                "voyage", AT.plus(Duration.ofHours(24)), assistance ? null : false, assistance ? Long.MAX_VALUE : null,
-                assistance ? Long.MAX_VALUE : null);
+        return new PersistentIncidentService.IncidentView(ID, ID, "payment", closed ? "decided" : "contested", Long.MAX_VALUE, role, AT,
+                List.copyOf(messages), false, "voyage", AT.plus(Duration.ofHours(24)), assistance ? null : false,
+                assistance ? Long.MAX_VALUE : null, assistance ? Long.MAX_VALUE : null, closed ? Boolean.TRUE : null);
     }
 
     private static int size(MockMvc mvc, MockHttpServletRequestBuilder request, int expected) throws Exception {

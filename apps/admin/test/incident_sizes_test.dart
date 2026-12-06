@@ -53,6 +53,24 @@ http.Response padded(Object? value, int length, {int status = 200}) {
       headers: {'content-type': 'application/json', 'cache-control': 'no-store'});
 }
 
+/// Headers at once, then the body only after [bodyDelay] for the paths in [slow]: as a slow mobile connection delivers a
+/// large answer. The other requests go through [inner] unchanged.
+class SlowBody extends http.BaseClient {
+  SlowBody(this.inner, this.slow, this.bodyDelay);
+  final http.Client inner;
+  final Set<String> slow;
+  final Duration bodyDelay;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final answer = await inner.send(request);
+    if (!slow.contains(request.url.path)) return answer;
+    final bytes = await answer.stream.toBytes();
+    return http.StreamedResponse(Stream.fromFuture(Future.delayed(bodyDelay, () => bytes)), answer.statusCode,
+        headers: answer.headers, request: request);
+  }
+}
+
 void main() {
   test('le pire cas généré tient sous les plafonds, qui valent le pire cas du serveur × 1,25', () {
     expect(AdminApi.incidentViewMaxBytes, (136110 * 5 + 3) ~/ 4, reason: '136 110 × 1,25 arrondi au-dessus');
@@ -91,6 +109,27 @@ void main() {
       Future<List<AdminIncident>> read() => s.api.incidents(s.client!, s.clientRef, s.admin!);
       expect(await read(), hasLength(100));
       await expectLater(read(), throwsA(isA<ApiProblem>().having((p) => p.uncertain, 'uncertain', isTrue)));
+    });
+  });
+
+  // Review 8, M-2: the other answers keep their 10 s; the list, up to 17 MB, has 73 s (8 s + its cap at 256 KiB/s).
+  testWidgets('la liste des incidents a son propre délai de 73 s : un corps reçu en 11 s est lu, une autre lecture est coupée à 10 s',
+      (tester) async {
+    expect(AdminApi.incidentListTimeout, const Duration(seconds: 73), reason: '8 s + 17 013 877 octets à 256 Kio/s');
+    await tester.runAsync(() async {
+      final server = g.Server();
+      final api = AdminApi(Uri.parse('http://localhost:8080'),
+          client: SlowBody(server.client, {'/api/v1/admin/incidents', '/api/v1/admin/grants'}, const Duration(seconds: 11)));
+      server.on('GET /api/v1/admin/incidents', (_) => padded([worstIncident()], 200000));
+      server.on('GET /api/v1/admin/grants', (_) => padded(<Object?>[], 100));
+      final client = ClientSession(g.id(), g.id(), g.token);
+      final admin = AdminSession(g.adminToken, const ['ASSISTANCE']);
+      final clientRef = g.id();
+      final list = api.incidents(client, clientRef, admin);
+      final other = api.grants(client, clientRef, admin);
+      await expectLater(other, throwsA(isA<ApiProblem>().having((p) => p.uncertain, 'uncertain', isTrue)),
+          reason: 'les autres réponses gardent 10 s');
+      expect(await list, hasLength(1), reason: 'la liste attend jusqu’à 73 s');
     });
   });
 }

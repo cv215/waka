@@ -65,7 +65,19 @@ public final class PersistentIncidentService {
      * server writes for FINANCE. ASSISTANCE can still decide without a text, FINANCE refuse without a reason.
      */
     public static final int MAX_INCIDENT_TEXT_BYTES = 32_000;
-    /** Review 7, H1: ASSISTANCE's decisions in one incident; each contest and each refund request needs one. */
+    /**
+     * Review 8 (L-1, 6 December 2026): the 32 000 bytes are shared out, so that one author who fills his part never
+     * silences the others: the client's report and replies, the driver's, and the team's (ASSISTANCE's decision texts
+     * with FINANCE's refusals) each have their own. Together they make {@link #MAX_INCIDENT_TEXT_BYTES}. A contest and
+     * FINANCE's fixed sentences count in none: never refused, they stay bounded by {@link #MAX_DECISIONS}.
+     */
+    public static final int PARTY_TEXT_BYTES = 12_000, TEAM_TEXT_BYTES = 8_000;
+    /**
+     * Review 7, H1: ASSISTANCE's decisions in one incident; each contest and each refund request needs one. Founder,
+     * 6 December 2026 (review 8, M-1, « 20e décision définitive »): the last of them is final, as any decision the agent
+     * marks final: after it, no contest, reply or decision (DECISION_FINAL), so an incident never stays contested with
+     * no decision left to answer it.
+     */
     public static final int MAX_DECISIONS = 20;
     /** A stored text's cipher: the UTF-8 text between 12 bytes of nonce and 16 of tag (ProfileCrypto, AES-GCM). */
     static final int CIPHER_OVERHEAD = 28;
@@ -96,14 +108,16 @@ public final class PersistentIncidentService {
      * incident already open (absent for ASSISTANCE). {@code paidXaf} and {@code alreadyRefundedXaf}: for ASSISTANCE only,
      * what the client paid and what was already given back, which bound a refund. {@code decisionDueAt} (founder,
      * 6 December 2026, « Alertes, puis toi »): for a payment dispute, 24 hours after its creation, when it must be decided;
-     * null for any other kind. Always written.
+     * null for any other kind. Always written. {@code decisionFinal} (review 8, M-1): true once the incident is closed by
+     * a final decision (its state is then decided); absent otherwise, so the answers read before stay the same.
      */
     public record IncidentView(UUID incidentId, UUID reservationId, String category, String state, long version,
             String viewerRole, Instant createdAt, List<Message> messages, boolean idempotentReplay, String reservationKind,
             @JsonInclude(JsonInclude.Include.ALWAYS) Instant decisionDueAt,
             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean existing,
             @JsonInclude(JsonInclude.Include.NON_NULL) Long paidXaf,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Long alreadyRefundedXaf) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long alreadyRefundedXaf,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean decisionFinal) {
         @Override public String toString() { return "IncidentView[REDACTED]"; }
     }
     /**
@@ -124,7 +138,7 @@ public final class PersistentIncidentService {
         Out(T value, IncidentException.Code refusal) { this(value, refusal, 0); }
     }
     private record Row(String id, String kind, String reservation, String reporter, String client, String driver, String category,
-            String state, long version, Instant createdAt) { }
+            String state, long version, Instant createdAt, boolean decisionFinal) { }
     /** {@code disputeUntil}: a finished city ride's own deadline for a payment dispute (null for a seat). */
     private record Reservation(String kind, String id, String client, String driver, String state, Instant endedAt, Instant boardedAt,
             long priceXaf, Long refundXaf, long driverXaf, Instant disputeUntil) {
@@ -232,7 +246,9 @@ public final class PersistentIncidentService {
      * A25: kind reply or contest; contest only after a decision, and it reopens the examination. A party writes at most
      * {@value #MAX_PARTY_MESSAGES} messages in an incident, its report included (MESSAGE_LIMIT_REACHED); a repeated
      * request still finds its message. A contest is never refused by that limit (coordinator, 6 December 2026): it needs
-     * a decision each time, so it is already bounded, and a party must always be able to contest a decision.
+     * a decision each time, so it is already bounded, and a party must always be able to contest a decision that is not
+     * final. Review 8, M-1: once an incident is closed by a final decision, a reply or a contest is refused
+     * (DECISION_FINAL); the party may write to the support by e-mail.
      */
     public IncidentView message(char[] token, String client, UUID key, UUID incidentId, String kind, String text) {
         String body = text(text);
@@ -251,15 +267,16 @@ public final class PersistentIncidentService {
             if (incident == null || !(actor.equals(incident.client) || actor.equals(incident.driver))) {
                 return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             }
+            if (incident.decisionFinal) return new Out<IncidentView>(null, IncidentException.Code.DECISION_FINAL);
             if ("contest".equals(kind) && !"decided".equals(incident.state)) return new Out<IncidentView>(null, IncidentException.Code.NOT_DECIDED);
             // Review L-5: counted under the incident's lock; ASSISTANCE and FINANCE write without limit.
             Integer written = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND author_account_id=? "
                     + "AND author_role IN ('client','driver')", Integer.class, gate, incident.id, actor);
             if (!"contest".equals(kind) && written != null && written >= MAX_PARTY_MESSAGES) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
-            // Review 7, H1: a reply within the incident's text budget; a contest is never refused.
-            if (!"contest".equals(kind) && overBudget(incident.id, body)) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
-            Instant now = micros(session.serverTime());
             String role = actor.equals(incident.client) ? "client" : "driver";
+            // Review 7, H1 and review 8, L-1: a reply within its author's share of the text; a contest is never refused.
+            if (!"contest".equals(kind) && overBudget(incident.id, role, body)) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+            Instant now = micros(session.serverTime());
             addMessage(incident.id, actor, role, kind, null, null, body, request, payload, null, now);
             jdbc.update("UPDATE incident SET state=?,version=version+1,updated_at=? WHERE gate_hash=? AND id=?",
                     "contest".equals(kind) ? "contested" : incident.state, sql(now), gate, incident.id);
@@ -282,7 +299,13 @@ public final class PersistentIncidentService {
     /** A39 without a refund, as before E5. */
     public IncidentView decide(char[] token, String client, char[] adminToken, UUID key, UUID incidentId, long expectedVersion,
             String decision, String reasonCode, String text) {
-        return decide(token, client, adminToken, key, incidentId, expectedVersion, decision, reasonCode, text, null, null);
+        return decide(token, client, adminToken, key, incidentId, expectedVersion, decision, reasonCode, text, null, null, false);
+    }
+
+    /** A39 with a refund, as before review 8: never marked final (the twentieth decision still is). */
+    public IncidentView decide(char[] token, String client, char[] adminToken, UUID key, UUID incidentId, long expectedVersion,
+            String decision, String reasonCode, String text, Long refundXaf, String fault) {
+        return decide(token, client, adminToken, key, incidentId, expectedVersion, decision, reasonCode, text, refundXaf, fault, false);
     }
 
     /**
@@ -291,9 +314,15 @@ public final class PersistentIncidentService {
      * already given back and what the other incidents of the reservation still ask, and {@code fault} (driver or none);
      * it creates a pending refund request, no money moves. Any new decision replaces a request of this incident still
      * waiting for FINANCE. {@code reasonCode} is never SUPERSEDED (the server's own).
+     *
+     * <p>{@code definitive} (founder, 6 December 2026, review 8, M-1): the agent closes the incident with this decision,
+     * at any decision, under the same rights as any other (ASSISTANCE, never on an incident where they are a party).
+     * The {@value #MAX_DECISIONS}th decision is final whatever is asked. A final decision is written to the audit journal
+     * (INCIDENT_CLOSED_FINAL, BY_AGENT or MAX_DECISIONS); after it, a contest, a reply or a decision is refused
+     * (DECISION_FINAL). FINANCE still settles the refund request a final decision created.
      */
     public IncidentView decide(char[] token, String client, char[] adminToken, UUID key, UUID incidentId, long expectedVersion,
-            String decision, String reasonCode, String text, Long refundXaf, String fault) {
+            String decision, String reasonCode, String text, Long refundXaf, String fault, boolean definitive) {
         String body = text == null ? null : text(text);
         boolean refund = "refund_review".equals(decision);
         if (key == null || incidentId == null || expectedVersion < 1 || !DECISIONS.contains(decision) || !reason(reasonCode)
@@ -306,8 +335,11 @@ public final class PersistentIncidentService {
             String agent = context.accountId().toString();
             String request = crypto.requestMac(agent, "incident-decision-v1", key.toString());
             String fields = incidentId + "|" + expectedVersion + "|" + decision + "|" + reasonCode + "|" + (body == null ? "" : body);
-            String payload = refund ? crypto.requestMac(agent, "incident-decision-payload-v2", refundXaf + "|" + fault + "|" + fields)
+            String asked = refund ? crypto.requestMac(agent, "incident-decision-payload-v2", refundXaf + "|" + fault + "|" + fields)
                     : crypto.requestMac(agent, "incident-decision-payload-v1", fields);
+            // Review 8, M-1: a decision marked final has its own fingerprint (the same key sent without the mark, or with
+            // it, is another request); a decision without the mark keeps the one it always had.
+            String payload = definitive ? crypto.requestMac(agent, "incident-decision-final-v1", asked) : asked;
             var previous = jdbc.query("SELECT incident_id,payload_mac FROM incident_message WHERE gate_hash=? AND request_mac=?",
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
             if (!previous.isEmpty()) {
@@ -327,12 +359,14 @@ public final class PersistentIncidentService {
             if (incident == null) return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             if (agent.equals(incident.client) || agent.equals(incident.driver)) return new Out<IncidentView>(null, IncidentException.Code.CONFLICT_OF_INTEREST);
             if (incident.version != expectedVersion) return new Out<IncidentView>(null, IncidentException.Code.VERSION_CONFLICT);
-            // Review 7, H1: at most MAX_DECISIONS decisions, and a decision text within the incident's text budget.
-            Integer decisions = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND kind='decision'",
+            // Review 7, H1: at most MAX_DECISIONS decisions, the last one final (review 8, M-1), and a decision text within
+            // the team's share of the incident's text.
+            Integer counted = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND kind='decision'",
                     Integer.class, gate, incident.id);
-            if ((decisions != null && decisions >= MAX_DECISIONS) || overBudget(incident.id, body)) {
-                return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
-            }
+            int decisions = counted == null ? 0 : counted;
+            if (incident.decisionFinal || decisions >= MAX_DECISIONS) return new Out<IncidentView>(null, IncidentException.Code.DECISION_FINAL);
+            if (overBudget(incident.id, "assistance", body)) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+            boolean closes = definitive || decisions + 1 >= MAX_DECISIONS;
             if (refund) {
                 // Review R1 (6 December 2026): a refund answers a payment dispute, never a problem report.
                 if (!"payment".equals(incident.category)) return new Out<IncidentView>(null, IncidentException.Code.REFUND_NOT_ALLOWED);
@@ -364,9 +398,16 @@ public final class PersistentIncidentService {
                         message, agent, reasonCode, sql(now));
                 audit(now, "REFUND_REQUESTED", agent, "ASSISTANCE", refundId, reasonCode, "FAULT_" + fault.toUpperCase(), adminSession);
             }
-            jdbc.update("UPDATE incident SET state='decided',version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, incident.id);
+            jdbc.update("UPDATE incident SET state='decided',decision_final=?,version=version+1,updated_at=? WHERE gate_hash=? AND id=?",
+                    closes ? 1 : 0, sql(now), gate, incident.id);
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                     sql(now), "INCIDENT_DECIDED", agent, "ASSISTANCE", "incident", incident.id, reasonCode, decision.toUpperCase(), adminSession);
+            if (closes) {
+                // Review 8, M-1: who closed it, why, and whether the agent chose it or the twentieth decision did.
+                jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                        sql(now), "INCIDENT_CLOSED_FINAL", agent, "ASSISTANCE", "incident", incident.id, reasonCode,
+                        definitive ? "BY_AGENT" : "MAX_DECISIONS", adminSession);
+            }
             return new Out<>(adminView(row(incident.id), false), null);
         }, code -> new Out<IncidentView>(null, refused(code))));
     }
@@ -434,7 +475,7 @@ public final class PersistentIncidentService {
         if (refund.version != expectedVersion) return new Out<RefundOutcome>(null, IncidentException.Code.VERSION_CONFLICT);
         // Review 7, H1: FINANCE's reason counts in the incident's text budget; a refusal without one is never refused.
         String refusal = approve ? null : "Remboursement refusé par la finance." + (body == null ? "" : " " + body);
-        if (body != null && overBudget(refund.incident, refusal)) return new Out<RefundOutcome>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
+        if (body != null && overBudget(refund.incident, "finance", refusal)) return new Out<RefundOutcome>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
         Instant now = micros(serverTime);
         String adminSession = context.adminSessionId().toString();
         long driverTaken = 0, revenueTaken = 0;
@@ -640,22 +681,31 @@ public final class PersistentIncidentService {
                 position == null ? 0 : position + 1, audience);
         return id;
     }
-    /** The UTF-8 bytes of all the incident's message texts, read from their ciphers (the incident row is locked). */
-    private long textBytes(String incident) {
-        Long bytes = jdbc.queryForObject("SELECT COALESCE(SUM(LENGTH(text_cipher)-" + CIPHER_OVERHEAD + "),0) FROM incident_message "
-                + "WHERE gate_hash=? AND incident_id=? AND text_cipher IS NOT NULL", Long.class, gate, incident);
+    /**
+     * Review 8 (L-1): the UTF-8 bytes of the texts typed by [role]'s side, read from their ciphers (the incident row is
+     * locked): the client's or the driver's report and replies, or the team's decisions and refusals together. A contest
+     * and FINANCE's fixed sentences are not counted.
+     */
+    private long typedBytes(String incident, boolean party, String role) {
+        String typed = "SELECT COALESCE(SUM(LENGTH(text_cipher)-" + CIPHER_OVERHEAD + "),0) FROM incident_message WHERE gate_hash=? "
+                + "AND incident_id=? AND text_cipher IS NOT NULL AND kind IN ('report','reply','decision','refund_refused') AND ";
+        Long bytes = party ? jdbc.queryForObject(typed + "author_role=?", Long.class, gate, incident, role)
+                : jdbc.queryForObject(typed + "author_role IN ('assistance','finance')", Long.class, gate, incident);
         return bytes == null ? 0 : bytes;
     }
-    /** Whether this text would take the incident past its budget (no text never does). */
-    private boolean overBudget(String incident, String text) {
-        return text != null && textBytes(incident) + text.getBytes(StandardCharsets.UTF_8).length > MAX_INCIDENT_TEXT_BYTES;
+    /** Whether this text would take [role]'s side past its share of the incident's text (no text never does). */
+    private boolean overBudget(String incident, String role, String text) {
+        boolean party = "client".equals(role) || "driver".equals(role);
+        return text != null && typedBytes(incident, party, role) + text.getBytes(StandardCharsets.UTF_8).length
+                > (party ? PARTY_TEXT_BYTES : TEAM_TEXT_BYTES);
     }
     private Row row(String id) {
         return jdbc.query("SELECT * FROM incident WHERE gate_hash=? AND id=?", (rs, n) -> {
             String kind = rs.getString("reservation_kind");
             return new Row(rs.getString("id"), kind, rs.getString(column(kind)), rs.getString("reporter_account_id"),
                     rs.getString("client_account_id"), rs.getString("driver_account_id"), rs.getString("category"), rs.getString("state"),
-                    rs.getLong("version"), rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
+                    rs.getLong("version"), rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                    rs.getBoolean("decision_final"));
         }, gate, id).getFirst();
     }
     private Row lockedRow(UUID id) {
@@ -666,14 +716,17 @@ public final class PersistentIncidentService {
     private IncidentView partyView(Row r, String viewer, boolean replay, boolean existing) {
         String role = viewer.equals(r.client) ? "client" : "driver";
         return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, role,
-                r.createdAt, messages(r, role), replay, r.kind, decisionDue(r), existing, null, null);
+                r.createdAt, messages(r, role), replay, r.kind, decisionDue(r), existing, null, null, finalFlag(r));
     }
     /** ASSISTANCE reads every message, and what the client paid and got back, which bound a refund. */
     private IncidentView adminView(Row r, boolean replay) {
         Amounts amounts = amounts(reservation(r.kind, r.reservation, false));
         return new IncidentView(UUID.fromString(r.id), UUID.fromString(r.reservation), r.category, r.state, r.version, "assistance",
-                r.createdAt, messages(r, null), replay, r.kind, decisionDue(r), null, amounts.paidXaf, Math.min(amounts.refundedXaf, amounts.paidXaf));
+                r.createdAt, messages(r, null), replay, r.kind, decisionDue(r), null, amounts.paidXaf, Math.min(amounts.refundedXaf, amounts.paidXaf),
+                finalFlag(r));
     }
+    /** Review 8, M-1: written only when true. */
+    private static Boolean finalFlag(Row r) { return r.decisionFinal ? Boolean.TRUE : null; }
     /** A payment dispute is decided within 24 hours of its creation; other kinds have no such time. */
     private static Instant decisionDue(Row r) {
         return "payment".equals(r.category) ? DisputeWindow.decisionDue(r.createdAt) : null;

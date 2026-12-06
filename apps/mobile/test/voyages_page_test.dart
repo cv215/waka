@@ -412,4 +412,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
+
+  // Review 8, M-1 (founder, 6 December 2026): a final decision closes the follow-up; after twenty decisions, his words.
+  const closedByAgent = 'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.';
+  const closedAfter20 = 'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire au support par e-mail.';
+
+  testWidgets('Incidents : une décision définitive ferme le suivi, sans « Répondre » ni « Contester »', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway.incidents.add({...gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
+      gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]), 'decisionFinal': true});
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Incidents'));
+    await tester.pumpAndSettle();
+    expect(find.text(closedByAgent), findsOneWidget, reason: 'closed by the agent at the first decision');
+    expect(find.textContaining('· décision définitive'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Répondre'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Contester'), findsNothing);
+    // Closed by the twentieth decision: the founder's own words.
+    gateway.incidents..clear()..add({...gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
+      for (var n = 0; n < 20; n++) gateway.msg('decision', 'assistance', null, decision: 'no_action')]), 'decisionFinal': true});
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Incidents'));
+    await tester.pumpAndSettle();
+    expect(find.text(closedAfter20), findsOneWidget);
+    expect(find.text(closedByAgent), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Contester'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('Incidents : clos entre-temps, la contestation refusée relit le suivi et dit pourquoi', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway.incidents.add(gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
+      gateway.msg('decision', 'assistance', 'Rappel envoyé.', decision: 'driver_warning')]));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Incidents'));
+    await tester.pumpAndSettle();
+    // Meanwhile the assistance answered for the twentieth time: the server refuses the contest (409 DECISION_FINAL).
+    gateway.messageProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'DECISION_FINAL');
+    gateway.incidents..clear()..add({...gateway.incidentJson('decided', [gateway.msg('report', 'client', 'Trop vite'),
+      for (var n = 0; n < 20; n++) gateway.msg('decision', 'assistance', null, decision: 'no_action')]), 'decisionFinal': true});
+    await tester.tap(find.widgetWithText(TextButton, 'Contester'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Le rappel ne suffit pas.');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+    await settle(tester);
+    expect(gateway.sentMessages, ['contest:Le rappel ne suffit pas.']);
+    expect(find.text(closedAfter20), findsNWidgets(2), reason: 'the answer, and the card read again');
+    expect(find.text('Contestation envoyée : l’examen est rouvert.'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Contester'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Répondre'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
 }

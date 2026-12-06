@@ -119,6 +119,13 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
       if (mounted) setState(() => _message = kind == 'contest' ? 'Contestation envoyée : l’examen est rouvert.' : 'Réponse envoyée.');
       await _loadFollowUp();
     } on PhotoProblem catch (problem) {
+      if (problem.code == 'DECISION_FINAL') {
+        // Review 8, M-1: closed since the page was read. Read again, the card shows it; the words say which closing.
+        await _loadFollowUp();
+        final fresh = _followUp?.where((i) => i.incidentId == incident.incidentId).firstOrNull;
+        if (mounted) setState(() => _message = fresh != null && fresh.decisionFinal ? incidentFinalText(fresh) : incidentFinalAnyText);
+        return;
+      }
       if (mounted) setState(() => _message = incidentRefusalText(problem));
     } finally {
       if (mounted) setState(() => _busy = false);

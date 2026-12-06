@@ -831,6 +831,31 @@ void main() {
         throwsA(isA<PhotoProblem>()), reason: 'any other field is still refused');
   });
 
+  // Review 8, M-1 (founder, 6 December 2026): « 20e décision définitive », or closed earlier by the agent in charge.
+  test('décision définitive : lue seulement vraie sur un incident décidé, absente d’un serveur plus ancien ; les mots du fondateur', () {
+    final decided = {..._incident('delay'), 'state': 'decided'};
+    expect(IncidentView.parse(decided).decisionFinal, isFalse, reason: 'an older server, or an incident not closed');
+    expect(IncidentView.parse({...decided, 'decisionFinal': null}).decisionFinal, isFalse);
+    expect(IncidentView.parse({...decided, 'decisionFinal': true}).decisionFinal, isTrue);
+    for (final bad in <Object?>[false, 'true', 1, 0]) {
+      expect(() => IncidentView.parse({...decided, 'decisionFinal': bad}), throwsA(isA<PhotoProblem>()), reason: '$bad');
+    }
+    for (final state in ['open', 'contested']) {
+      expect(() => IncidentView.parse({..._incident('delay'), 'state': state, 'decisionFinal': true}), throwsA(isA<PhotoProblem>()),
+          reason: 'only a decided incident is closed');
+    }
+    IncidentView closed(int decisions) => IncidentView.parse({...decided, 'decisionFinal': true, 'messages': [
+      _message('report', 'client', _lostBag),
+      for (var n = 0; n < decisions; n++) _message('decision', 'assistance', null, decision: 'no_action'),
+    ]});
+    expect(incidentFinalText(closed(1)),
+        'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.');
+    expect(incidentFinalText(closed(2)), incidentFinalText(closed(1)));
+    expect(incidentFinalText(closed(20)),
+        'Cette décision est définitive : l’assistance a déjà répondu 20 fois. Tu peux écrire au support par e-mail.');
+    expect(incidentRefusalText(const PhotoProblem(PhotoFailure.invalidResponse, 'DECISION_FINAL')), incidentFinalAnyText);
+  });
+
   test('après une contestation : « Réponse au plus tard le … » à l’heure de Douala, « Réponse sous 24 h » sans elle', () {
     final now = DateTime.utc(2026, 12, 5, 9);
     IncidentView view(String category, {String state = 'open', String? due}) =>

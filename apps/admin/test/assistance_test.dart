@@ -210,6 +210,103 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Décider'), findsNothing);
   });
 
+  // Review 8, M-1 (founder, 6 December 2026): « Décision définitive » closes the incident at any decision; the twentieth
+  // always does, ticked and locked; a closing done meanwhile is said and the list read again.
+  testWidgets('incidents : « Décision définitive » envoie final, la 20e est cochée d’office, un incident clos entre-temps est relu',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final incident = g.id(), reservation = g.id();
+    Map<String, Object?> line(String kind, String role, {String? decision}) => {'kind': kind, 'authorRole': role,
+      'decision': decision, 'reasonCode': decision == null ? null : 'SPEEDING_REPORTED', 'text': kind == 'report' ? 'Trop vite' : null,
+      'at': g.now()};
+    Map<String, Object?> json(String state, int version, {int decisions = 0, bool closed = false}) => {'incidentId': incident,
+      'reservationId': reservation, 'category': 'behaviour', 'state': state, 'version': version, 'viewerRole': 'assistance',
+      'createdAt': g.now(), 'idempotentReplay': false, 'messages': [line('report', 'client'),
+        for (var n = 0; n < decisions; n++) ...[line('decision', 'assistance', decision: 'no_action'), line('contest', 'client')]],
+      if (closed) 'decisionFinal': true};
+    final route = 'POST /api/v1/admin/incidents/$incident/decisions';
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [json('open', 2)]));
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [json('decided', 3, decisions: 1, closed: true)]));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    server.on(route, (_) => g.json(201, json('decided', 3, decisions: 1, closed: true)));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+
+    // At the first decision, the agent ticks it.
+    await tester.tap(find.widgetWithText(TextButton, 'Décider'));
+    await tester.pumpAndSettle();
+    final box = find.byKey(const Key('decision-definitive'));
+    expect(tester.widget<CheckboxListTile>(box).value, isFalse, reason: 'never ticked in advance');
+    await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'SPEEDING_REPORTED');
+    await tester.tap(box);
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/decisions')).body),
+        {'expectedVersion': 2, 'decision': 'no_action', 'reasonCode': 'SPEEDING_REPORTED', 'text': null, 'final': true});
+    expect(find.text('Décision définitive enregistrée : l’incident est clos.'), findsOneWidget);
+    expect(find.textContaining('Décidé (définitif)'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Décider'), findsNothing, reason: 'nothing follows a final decision');
+
+    // The twentieth decision: ticked and locked, sent without the mark (the server closes it itself). Closed meanwhile by
+    // another agent: the refusal is said, and the list read again.
+    server.routes['GET /api/v1/admin/incidents'] = [
+      (_) => g.json(200, [json('contested', 40, decisions: 19)]),
+      (_) => g.json(200, [json('decided', 41, decisions: 20, closed: true)]),
+    ];
+    server.routes['GET /api/v1/admin/locked-voyages'] = [(_) => g.json(200, []), (_) => g.json(200, [])];
+    server.routes[route] = [(_) => g.problem(409, 'DECISION_FINAL')];
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Décider'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(box).value, isTrue);
+    expect(tester.widget<CheckboxListTile>(box).onChanged, isNull, reason: 'the twentieth is always final');
+    expect(find.text('C’est la 20e décision de cet incident : elle est définitive.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'SPEEDING_REPORTED');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/decisions')).body),
+        {'expectedVersion': 40, 'decision': 'no_action', 'reasonCode': 'SPEEDING_REPORTED', 'text': null});
+    expect(find.text('Cet incident est déjà clos par une décision définitive : rien n’est enregistré. La liste vient d’être relue.'),
+        findsOneWidget);
+    expect(find.textContaining('DECISION_FINAL'), findsNothing, reason: 'jamais le code brut du serveur');
+    expect(find.textContaining('Décidé (définitif)'), findsOneWidget, reason: 'the list read again');
+    expect(find.widgetWithText(TextButton, 'Décider'), findsNothing);
+  });
+
+  test('relecture 8, M-1 : « decisionFinal » lu seulement vrai sur un incident décidé ; aucune décision sur un incident clos',
+      () async {
+    final decided = {...incidentJson(g.id(), 'delay'), 'state': 'decided'};
+    expect(AdminIncident.parse(decided).decisionFinal, isFalse, reason: 'absent : pas clos, ou serveur plus ancien');
+    final closed = AdminIncident.parse({...decided, 'decisionFinal': true});
+    expect(closed.decisionFinal, isTrue);
+    for (final bad in <Map<String, Object?>>[
+      {...decided, 'decisionFinal': false},
+      {...decided, 'decisionFinal': null},
+      {...decided, 'decisionFinal': 'true'},
+      {...decided, 'decisionFinal': 1},
+      {...decided, 'state': 'open', 'decisionFinal': true},
+      {...decided, 'state': 'contested', 'decisionFinal': true},
+    ]) {
+      expect(() => AdminIncident.parse(bad), throwsA(isA<ResponseShapeError>()), reason: '$bad');
+    }
+    final (server, s, _) = await g.ready(['ASSISTANCE']);
+    await expectLater(s.api.decideIncident(s.client!, s.clientRef, s.admin!, g.id(), closed, 'no_action', 'SPEEDING_REPORTED', null,
+        definitive: true), throwsA(isA<ApiProblem>().having((p) => p.code, 'code', 'DECISION_FINAL')));
+    expect(server.requests.where((r) => r.url.path.endsWith('/decisions')), isEmpty, reason: 'nothing sent');
+  });
+
   test('E1 : lecture stricte d’un incident de course en ville, des nouvelles catégories et des montants', () {
     final ride = incidentJson(g.id(), 'lost_item', kind: 'ride', paid: 2500, refunded: 500);
     final parsed = AdminIncident.parse(ride);
@@ -478,8 +575,7 @@ void main() {
     for (final (code, expected) in [
       ('TEXT_TOO_LONG', 'Explication trop longue : 1${nb}000 caractères au plus (moins avec des émojis). Rien n’est enregistré : '
           'raccourcis-la, ou décide sans explication.'),
-      ('MESSAGE_LIMIT_REACHED', 'Cet incident a atteint sa limite de texte ou de décisions : rien n’est enregistré. Décide sans '
-          'explication ; si c’est encore refusé, ses 20 décisions possibles sont déjà prises.'),
+      ('MESSAGE_LIMIT_REACHED', 'Cet incident a atteint sa limite de texte : rien n’est enregistré. Décide sans explication.'),
     ]) {
       server.routes[route] = [(_) => g.problem(422, code)];
       await tester.tap(find.widgetWithText(TextButton, 'Décider').first);

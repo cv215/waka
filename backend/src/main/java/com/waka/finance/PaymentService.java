@@ -249,7 +249,7 @@ public final class PaymentService {
      * The two pockets and their 50 latest lines: date, pocket, amount and kind only. A referral bonus (R05) is a line of
      * a ride's release into the earnings of someone who is not that ride's driver: it reads {@code referral_bonus}, with
      * nothing about the referee's ride, and its date is the day only (midnight in Douala), never the time. Since the
-     * founder's decision of 6 December 2026 a bonus is paid at Douala midnight in its own journal
+     * founder's decision of 6 December 2026 a bonus is paid the next day at 04:00 Douala in its own journal
      * ({@code referral-bonus:<id>}, from Ouimoon's revenue): it reads {@code referral_bonus} too, dated by the payout day.
      * A bonus taken back after a full refund reads {@code referral_bonus_reversal}, a debit of the earnings, dated by the
      * day only in the same way.

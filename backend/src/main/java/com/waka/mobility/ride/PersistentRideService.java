@@ -881,7 +881,7 @@ public final class PersistentRideService {
      * which cannot be posted twice. The driver's share goes to his earnings, the whole commission to Ouimoon. Founder,
      * 6 December 2026: the bonuses owed to the eligible referrers of the client (Bclient) and of the driver (Bchauffeur)
      * are held ({@link com.waka.referrals.ReferralBonuses#hold}), nothing posted for them yet; they are paid out of the
-     * commission at the first Douala midnight after the ride's {@code deadline} with no payment dispute open. The amounts
+     * commission the next day at 04:00 Douala (« Tout le jour versé à 4 h ») with no payment dispute open. The amounts
      * come from the pricing engine with the real eligibility and must give back the price, commission and share stored at
      * acceptance, otherwise the whole transaction is aborted. A launch offer changes none of them: Ouimoon's promotion
      * account completed the hold up to the full price. A ride never paid through the ledger moves nothing.

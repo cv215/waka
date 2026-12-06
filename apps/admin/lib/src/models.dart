@@ -539,6 +539,10 @@ const incidentTitles = {
 };
 const incidentStateLabels = {'open': 'À décider', 'decided': 'Décidé', 'contested': 'Contesté'};
 
+/// Review 8, M-1 (founder, 6 December 2026, « 20e décision définitive »): ASSISTANCE's decisions in one incident, the last
+/// one final.
+const maxIncidentDecisions = 20;
+
 /// E1 (5 December 2026): what an incident or a refund is about, a city ride or a voyage.
 const reservationKindLabels = {'ride': 'Course en ville', 'voyage': 'Voyage'};
 
@@ -548,8 +552,13 @@ const refundFaultLabels = {'driver': 'Le chauffeur', 'none': 'Personne (panne, e
 /// An incident as ASSISTANCE sees it (K30): roles and texts, never the parties' identities.
 class AdminIncident {
   const AdminIncident(this.incidentId, this.category, this.state, this.version, this.messages, this.createdAt,
-      {this.reservationKind = 'voyage', this.paidXaf, this.alreadyRefundedXaf, this.decisionDueAt});
+      {this.reservationKind = 'voyage', this.paidXaf, this.alreadyRefundedXaf, this.decisionDueAt, this.decisionFinal = false});
   final String incidentId, category, state;
+  /// Review 8, M-1 (founder, 6 December 2026): closed by a final decision, the agent's or the twentieth; no contest,
+  /// reply or decision follows. The server writes it only when true, on a decided incident.
+  final bool decisionFinal;
+  /// ASSISTANCE's decisions so far; the [maxIncidentDecisions]th is final whatever the agent chooses.
+  int get decisions => messages.where((m) => m.$1 == 'assistance' && m.$2 == 'decision').length;
   final int version;
   final DateTime createdAt;
   /// (authorRole, kind, decision, text)
@@ -585,7 +594,10 @@ class AdminIncident {
     bool has(String key) => value is Map && value.containsKey(key);
     final m = exact(value, {'incidentId', 'reservationId', 'category', 'state', 'version', 'viewerRole', 'createdAt', 'messages',
       'idempotentReplay', if (has('reservationKind')) 'reservationKind', if (has('paidXaf')) 'paidXaf',
-      if (has('alreadyRefundedXaf')) 'alreadyRefundedXaf', if (has('decisionDueAt')) 'decisionDueAt'});
+      if (has('alreadyRefundedXaf')) 'alreadyRefundedXaf', if (has('decisionDueAt')) 'decisionDueAt',
+      if (has('decisionFinal')) 'decisionFinal'});
+    // Review 8, M-1: only ever true, and only on a decided incident.
+    if (has('decisionFinal') && (m['decisionFinal'] != true || m['state'] != 'decided')) throw const ResponseShapeError();
     final messages = m['messages'], kind = has('reservationKind') ? m['reservationKind'] : 'voyage';
     final paid = m['paidXaf'], refunded = m['alreadyRefundedXaf'];
     final amounts = paid == null && refunded == null ||
@@ -613,7 +625,8 @@ class AdminIncident {
           }
           return (x['authorRole'] as String, x['kind'] as String, x['decision'] as String?, x['text'] as String?);
         })), createdAt,
-        reservationKind: kind as String, paidXaf: paid as int?, alreadyRefundedXaf: refunded as int?, decisionDueAt: due);
+        reservationKind: kind as String, paidXaf: paid as int?, alreadyRefundedXaf: refunded as int?, decisionDueAt: due,
+        decisionFinal: has('decisionFinal'));
   }
   static List<AdminIncident> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();
@@ -986,11 +999,15 @@ class EmailBudgetRaise {
 /// number is checked against the others: an answer that does not add up is never shown.
 class EmailBudgetView {
   const EmailBudgetView(this.defaultPerHour, this.defaultPerDay, this.perHour, this.perDay, this.maxPerDay, this.usedHour,
-      this.usedDay, this.alert, this.raise);
+      this.usedDay, this.alert, this.raise, {this.ordinaryLeft24h});
   final int defaultPerHour, defaultPerDay, perHour, perDay, maxPerDay, usedHour, usedDay;
   /// null, 'near' or 'reached'.
   final String? alert;
   final EmailBudgetRaise? raise;
+  /// Review 8 (L-3): what the server's hard 24-hour count still allows under [maxPerDay]; null from a server that does
+  /// not send it yet. At 0, no raise helps until the oldest e-mails of the 24 hours leave the count.
+  final int? ordinaryLeft24h;
+  bool get ceilingReached => ordinaryLeft24h == 0;
   /// The higher of the two shares, in percent, for a short pill: 100 at most.
   int get percent {
     final hour = usedHour * 100 ~/ perHour, day = usedDay * 100 ~/ perDay;
@@ -998,8 +1015,9 @@ class EmailBudgetView {
   }
 
   factory EmailBudgetView.parse(Object? value) {
+    // ordinaryLeft24h (review 8) is read when the server sends it, so that either side may go live first.
     final m = exact(value, {'defaultPerHour', 'defaultPerDay', 'perHour', 'perDay', 'maxPerDay', 'usedHour', 'usedDay', 'alert',
-      'raise'});
+      'raise', if (value is Map && value.containsKey('ordinaryLeft24h')) 'ordinaryLeft24h'});
     int n(String k) => m[k] is int && (m[k] as int) >= 0 ? m[k] as int : throw const ResponseShapeError();
     final defaultHour = n('defaultPerHour'), defaultDay = n('defaultPerDay'), hour = n('perHour'), day = n('perDay');
     final most = n('maxPerDay'), usedHour = n('usedHour'), usedDay = n('usedDay'), alert = m['alert'];
@@ -1022,7 +1040,11 @@ class EmailBudgetView {
       }
       raise = EmailBudgetRaise(hour, day, duration as String, until, by, at);
     }
-    return EmailBudgetView(defaultHour, defaultDay, hour, day, most, usedHour, usedDay, alert as String?, raise);
+    final left = m.containsKey('ordinaryLeft24h') ? n('ordinaryLeft24h') : null;
+    // The room left can never exceed the ceiling; at 0 the server already refuses the ordinary e-mails (« reached »).
+    if (left != null && (left > most || (left == 0 && alert != 'reached'))) throw const ResponseShapeError();
+    return EmailBudgetView(defaultHour, defaultDay, hour, day, most, usedHour, usedDay, alert as String?, raise,
+        ordinaryLeft24h: left);
   }
 }
 

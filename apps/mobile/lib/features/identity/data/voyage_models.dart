@@ -196,7 +196,7 @@ class IncidentMessage {
 /// R12 incident (K30), seen by one of its parties: roles only, never the other party's identity.
 class IncidentView {
   const IncidentView(this.incidentId, this.reservationId, this.category, this.state, this.version, this.viewerRole, this.messages,
-      {this.reservationKind, this.existing = false, this.decisionDueAt});
+      {this.reservationKind, this.existing = false, this.decisionDueAt, this.decisionFinal = false});
   final String incidentId, reservationId, category, state, viewerRole;
   /// 'voyage' or 'ride' when the server says it; null from a server that does not (voyages only then).
   final String? reservationKind;
@@ -209,19 +209,22 @@ class IncidentView {
   /// A payment dispute is decided within 24 hours (founder, 6 December 2026): the moment the server set, its creation plus
   /// 24 hours. Null for any other type, and from a server that does not send it yet.
   final DateTime? decisionDueAt;
+  /// Review 8, M-1 (founder, 6 December 2026): the assistance closed the incident with a final decision (the agent chose
+  /// it, or it was the twentieth): no reply or contest any more. The server writes it only when true, on a decided one.
+  final bool decisionFinal;
 
   static const _fields = {'incidentId', 'reservationId', 'category', 'state', 'version', 'viewerRole', 'createdAt', 'messages',
     'idempotentReplay'};
-  static const _optional = {'reservationKind', 'existing', 'decisionDueAt'};
+  static const _optional = {'reservationKind', 'existing', 'decisionDueAt', 'decisionFinal'};
 
   static IncidentView parse(Object? value) {
     try {
       final m = _exact(value, {..._fields, if (value is Map) ..._optional.where(value.containsKey)});
-      final messages = m['messages'], kind = m['reservationKind'], existing = m['existing'];
+      final messages = m['messages'], kind = m['reservationKind'], existing = m['existing'], closed = m['decisionFinal'];
       if (!incidentCategories.containsKey(m['category']) || !{'open', 'decided', 'contested'}.contains(m['state']) ||
           m['version'] is! int || !{'client', 'driver'}.contains(m['viewerRole']) || messages is! List || messages.isEmpty ||
           messages.length > 200 || m['idempotentReplay'] is! bool || (kind != null && !incidentReservationKinds.contains(kind)) ||
-          (existing != null && existing is! bool)) {
+          (existing != null && existing is! bool) || (closed != null && (closed != true || m['state'] != 'decided'))) {
         throw const FormatException();
       }
       final created = _instant(m['createdAt']);
@@ -241,7 +244,7 @@ class IncidentView {
             }
             return IncidentMessage(x['kind'] as String, x['authorRole'] as String, decision as String?, x['reasonCode'] as String?,
                 x['text'] as String?, _instant(x['at']));
-          })), reservationKind: kind as String?, existing: existing == true, decisionDueAt: due);
+          })), reservationKind: kind as String?, existing: existing == true, decisionDueAt: due, decisionFinal: closed == true);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

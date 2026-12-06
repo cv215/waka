@@ -84,6 +84,8 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
   // A reply or a contest beyond the limit (422): the assistance still answers in the same follow-up.
   'MESSAGE_LIMIT_REACHED' =>
     'Tu as atteint la limite de $maxIncidentMessages messages pour ce signalement. Le service client te répondra ici.',
+  // Review 8, M-1: closed since the page was read. The pages reload it and say which closing it was (incidentFinalText).
+  'DECISION_FINAL' => incidentFinalAnyText,
   _ => switch (problem.failure) {
     PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, 'Trop de demandes. Réessaie plus tard.'),
     PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
@@ -100,6 +102,19 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
     _ => 'Envoi refusé. Réessaie plus tard.',
   },
 };
+
+/// ASSISTANCE's decisions in one incident; the last is final (review 8, M-1, founder, 6 December 2026).
+const maxIncidentDecisions = 20;
+
+/// A closed incident, when the app cannot tell how it was closed.
+const incidentFinalAnyText = 'Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.';
+
+/// Review 8, M-1 (founder, 6 December 2026, « 20e décision définitive »): after twenty decisions, the founder's own words;
+/// closed earlier by the agent in charge, the same sentence for that case.
+String incidentFinalText(IncidentView incident) =>
+    incident.messages.where((m) => m.kind == 'decision').length >= maxIncidentDecisions
+        ? 'Cette décision est définitive : l’assistance a déjà répondu $maxIncidentDecisions fois. Tu peux écrire au support par e-mail.'
+        : 'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.';
 
 /// The two classes of incident (V52, 6 December 2026): a payment dispute, and a problem report of any other type. A
 /// person holds at most one of each on a trip, so one never stands in the way of the other.
@@ -401,7 +416,8 @@ String? disputeAnswerText(IncidentView incident, DateTime now) {
 }
 
 /// One incident and its follow-up, with « Répondre » and, once decided, « Contester ». The same card in Voyages >
-/// Incidents and in the detail of a trip in Activité.
+/// Incidents and in the detail of a trip in Activité. Closed by a final decision (review 8, M-1), neither: the card says
+/// it is final and where to write.
 class IncidentCard extends StatelessWidget {
   const IncidentCard({super.key, required this.incident, required this.onAnswer, this.busy = false});
   final IncidentView incident;
@@ -414,7 +430,8 @@ class IncidentCard extends StatelessWidget {
     final i = incident;
     final answer = disputeAnswerText(i, DateTime.now());
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${incidentCategories[i.category]} · ${switch (i.state) { 'open' => 'en examen', 'decided' => 'décidé', _ => 'contesté' }}',
+      Text('${incidentCategories[i.category]} · ${i.decisionFinal ? 'décision définitive'
+          : switch (i.state) { 'open' => 'en examen', 'decided' => 'décidé', _ => 'contesté' }}',
           style: theme.textTheme.titleSmall),
       if (i.reservationKind != null)
         Text(i.reservationKind == 'ride' ? 'Course en ville' : 'Voyage entre villes',
@@ -423,10 +440,14 @@ class IncidentCard extends StatelessWidget {
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(answer, key: const Key('reponse-contestation'),
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
       for (final m in i.messages) Padding(padding: const EdgeInsets.only(top: 6), child: Text(incidentLine(m))),
-      Wrap(spacing: 4, children: [
-        TextButton(onPressed: busy ? null : () => onAnswer(i, 'reply'), child: const Text('Répondre')),
-        if (i.state == 'decided') TextButton(onPressed: busy ? null : () => onAnswer(i, 'contest'), child: const Text('Contester')),
-      ]),
+      if (i.decisionFinal)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text(incidentFinalText(i), key: const Key('decision-definitive'),
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)))
+      else
+        Wrap(spacing: 4, children: [
+          TextButton(onPressed: busy ? null : () => onAnswer(i, 'reply'), child: const Text('Répondre')),
+          if (i.state == 'decided') TextButton(onPressed: busy ? null : () => onAnswer(i, 'contest'), child: const Text('Contester')),
+        ]),
     ])));
   }
 }

@@ -16,7 +16,10 @@ public final class IncidentException extends RuntimeException {
         // incident's text budget or its decisions are spent.
         MESSAGE_LIMIT_REACHED,
         // Review 7 (H1): a text over 1 000 characters or 2 000 UTF-8 bytes.
-        TEXT_TOO_LONG }
+        TEXT_TOO_LONG,
+        // Review 8 (M-1, founder, 6 December 2026): the incident is closed by a final decision (chosen by the agent, or the
+        // twentieth): no contest, reply or decision any more.
+        DECISION_FINAL }
     private final Code code;
     private final long retryAfterSeconds;
     public IncidentException(Code code) { this(code, 0); }

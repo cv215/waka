@@ -348,8 +348,9 @@ class _AssistancePageState extends State<AssistancePage> {
     // 32 000 bytes of text in all per incident.
     'TEXT_TOO_LONG' => 'Explication trop longue : 1\u202f000 caractères au plus (moins avec des émojis). Rien n’est enregistré : '
         'raccourcis-la, ou décide sans explication.',
-    'MESSAGE_LIMIT_REACHED' => 'Cet incident a atteint sa limite de texte ou de décisions : rien n’est enregistré. Décide sans '
-        'explication ; si c’est encore refusé, ses 20 décisions possibles sont déjà prises.',
+    'MESSAGE_LIMIT_REACHED' => 'Cet incident a atteint sa limite de texte : rien n’est enregistré. Décide sans explication.',
+    // Review 8, M-1 (founder, 6 December 2026): closed by a final decision, the agent's or the twentieth.
+    'DECISION_FINAL' => 'Cet incident est déjà clos par une décision définitive : rien n’est enregistré. La liste vient d’être relue.',
     // Only a reason code reserved to the server (SUPERSEDED) gets this answer from this route.
     'INVALID_REQUEST' when (problem as ApiProblem).status == 422 => reservedReasonMessage,
     _ => messageFor(problem),
@@ -359,14 +360,16 @@ class _AssistancePageState extends State<AssistancePage> {
     final d = await showDialog<_Decision>(context: context, builder: (_) => _DecisionDialog(incident: incident));
     if (d == null) return;
     await _run(() async {
-      final request = '${incident.incidentId}:${incident.version}:${d.decision}:${d.reasonCode}:${d.text}:${d.refundXaf}:${d.fault}';
+      final request = '${incident.incidentId}:${incident.version}:${d.decision}:${d.reasonCode}:${d.text}:${d.refundXaf}:${d.fault}'
+          ':${d.definitive}';
       final key = _keys.putIfAbsent(request, randomKey);
       try {
         await s.api.decideIncident(s.client!, s.clientRef, s.admin!, key, incident, d.decision, d.reasonCode, d.text,
-            refundXaf: d.refundXaf, fault: d.fault);
+            refundXaf: d.refundXaf, fault: d.fault, definitive: d.definitive);
       } on ApiProblem catch (problem) {
-        // The bound may have moved (another refund was credited meanwhile): the maximum shown must be the server's.
-        if (problem.code == 'REFUND_TOO_HIGH') {
+        // The bound may have moved (another refund was credited meanwhile): the maximum shown must be the server's. Closed
+        // meanwhile (DECISION_FINAL): the list read again shows it.
+        if (problem.code == 'REFUND_TOO_HIGH' || problem.code == 'DECISION_FINAL') {
           try {
             await _load();
           } on Object {
@@ -376,8 +379,11 @@ class _AssistancePageState extends State<AssistancePage> {
         rethrow;
       }
       _keys.remove(request);
-      _incidentMessage = d.refundXaf == null ? 'Décision enregistrée.'
-          : 'Décision enregistrée : ${francs(d.refundXaf!)} à rembourser, en attente de la finance.';
+      final closes = d.definitive || incident.decisions + 1 >= maxIncidentDecisions;
+      final refund = d.refundXaf == null ? null : '${francs(d.refundXaf!)} à rembourser, en attente de la finance.';
+      _incidentMessage = closes
+          ? 'Décision définitive enregistrée : l’incident est clos.${refund == null ? '' : ' $refund'}'
+          : refund == null ? 'Décision enregistrée.' : 'Décision enregistrée : $refund';
       await _load();
     }, incidents: true);
   }
@@ -398,8 +404,8 @@ class _AssistancePageState extends State<AssistancePage> {
       if (_incidents != null && _incidents!.isEmpty) const Text('Aucun incident.'),
       for (final i in _incidents ?? const <AdminIncident>[])
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${reservationKindLabels[i.reservationKind]} · ${incidentCategoryLabels[i.category]} · ${incidentStateLabels[i.state]}'
-              ' · version ${i.version}', style: theme.textTheme.titleSmall),
+          Text('${reservationKindLabels[i.reservationKind]} · ${incidentCategoryLabels[i.category]} · '
+              '${i.decisionFinal ? 'Décidé (définitif)' : incidentStateLabels[i.state]} · version ${i.version}', style: theme.textTheme.titleSmall),
           if (i.decisionDueAt != null && i.state != 'decided') DecisionDue(due: i.decisionDueAt!, overdue: i.overdue(now)),
           if (i.paidXaf != null)
             Text('Payé par le client : ${francs(i.paidXaf!)} · déjà rendu : ${francs(i.alreadyRefundedXaf!)}',
@@ -438,12 +444,14 @@ class _AssistancePageState extends State<AssistancePage> {
   }
 }
 
-/// What the agent decided; [refundXaf] and [fault] only for « Remboursement à étudier ».
+/// What the agent decided; [refundXaf] and [fault] only for « Remboursement à étudier ». [definitive]: the agent closes
+/// the incident with it (review 8, M-1).
 class _Decision {
-  const _Decision(this.decision, this.reasonCode, this.text, this.refundXaf, this.fault);
+  const _Decision(this.decision, this.reasonCode, this.text, this.refundXaf, this.fault, this.definitive);
   final String decision, reasonCode;
   final String? text, fault;
   final int? refundXaf;
+  final bool definitive;
 }
 
 class _DecisionDialog extends StatefulWidget {
@@ -457,6 +465,9 @@ class _DecisionDialogState extends State<_DecisionDialog> {
   String _decision = 'no_action';
   /// Never chosen in advance: the agent says who is at fault (E5).
   String? _fault;
+  /// Review 8, M-1 (founder, 6 December 2026): never ticked in advance, except for the twentieth decision, always final.
+  bool _definitive = false;
+  bool get _last => widget.incident.decisions + 1 >= maxIncidentDecisions;
   final _reason = TextEditingController(), _text = TextEditingController(), _amount = TextEditingController();
   @override
   void dispose() {
@@ -558,6 +569,14 @@ class _DecisionDialogState extends State<_DecisionDialog> {
             decoration: _reserved ? reason.copyWith(errorText: reservedReasonMessage) : reason),
         TextField(controller: _text, maxLength: 1000, maxLines: 3,
             decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)')),
+        CheckboxListTile(
+          key: const Key('decision-definitive'), contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+          value: _last || _definitive, onChanged: _last ? null : (value) => setState(() => _definitive = value ?? false),
+          title: const Text('Décision définitive'),
+          subtitle: Text(_last
+              ? 'C’est la ${maxIncidentDecisions}e décision de cet incident : elle est définitive.'
+              : 'L’incident est clos : les parties ne peuvent plus répondre ni contester, et aucune autre décision n’est possible.'),
+        ),
         if (missing != null) Text(missing, style: theme.textTheme.bodySmall),
       ])),
       actions: [
@@ -565,7 +584,8 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         FilledButton(
           onPressed: _valid
               ? () => Navigator.pop(context, _Decision(_decision, _reason.text.trim(),
-                  _text.text.trim().isEmpty ? null : _text.text.trim(), _refund ? _typed : null, _refund ? _fault : null))
+                  _text.text.trim().isEmpty ? null : _text.text.trim(), _refund ? _typed : null, _refund ? _fault : null,
+                  _definitive && !_last))
               : null,
           child: const Text('Enregistrer'),
         ),

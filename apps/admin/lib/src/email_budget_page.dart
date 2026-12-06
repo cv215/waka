@@ -33,6 +33,9 @@ String doualaMoment(DateTime value) {
 /// The alert banner's words (brief 6, 6 December 2026), in the present tense.
 const emailBudgetNear = 'Le budget d’e-mails approche de sa limite (80\u202f%).';
 const emailBudgetReached = 'Limite atteinte : les codes de connexion et d’inscription sont refusés. Monte le budget si besoin.';
+/// Review 8 (L-3): the hard ceiling of the last 24 hours, which no raise lifts.
+const emailBudgetCeiling = 'Plafond de 10\u202f000 e-mails sur 24 h atteint : les codes de connexion et d’inscription sont '
+    'refusés, et une hausse n’y change rien. Il se libère au fil des heures.';
 
 /// One short line for a work list: what the budget counts against its limits.
 String emailUsageLine(EmailBudgetView b) =>
@@ -347,7 +350,7 @@ class _AlertBanner extends StatelessWidget {
         Icon(reached ? Icons.error_outline : Icons.warning_amber_rounded, color: fg),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(reached ? emailBudgetReached : emailBudgetNear,
+          Text(view.ceilingReached ? emailBudgetCeiling : reached ? emailBudgetReached : emailBudgetNear,
               style: text.titleSmall?.copyWith(color: fg, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(emailUsageLine(view), style: text.bodySmall?.copyWith(color: AdminColors.ink,

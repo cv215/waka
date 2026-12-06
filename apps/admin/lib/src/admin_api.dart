@@ -297,16 +297,23 @@ class AdminApi {
   /// decisions, 20 refunds with their two fixed sentences, 20 contests outside the total); the list holds 100 of them.
   static const incidentViewMaxBytes = 170138, incidentListMaxBytes = 17013877;
 
+  /// Review 8, M-2: the list may weigh up to [incidentListMaxBytes], too much for the 10 s of other answers on a slow
+  /// mobile connection. Its own wait: 8 s plus the cap read at 256 KiB/s, rounded up (73 s), as the app does for its list.
+  static const incidentListTimeout = Duration(seconds: 8 + (incidentListMaxBytes + 262143) ~/ 262144);
+
   Future<List<AdminIncident>> incidents(ClientSession session, String clientRef, AdminSession admin) async =>
       AdminIncident.parseList(await _json('GET', '/api/v1/admin/incidents', 200, session: session, clientRef: clientRef, admin: admin,
-          maxBytes: incidentListMaxBytes));
+          maxBytes: incidentListMaxBytes, timeout: incidentListTimeout));
 
   /// A39: [key] stays the same when the agent retries after a lost answer. E5 (5 December 2026): « Remboursement à
   /// étudier » carries the amount, at most what the client paid minus what was already given back, and who is at fault.
   /// No money moves here: the request waits for FINANCE. Second review (6 December 2026): a refund only on a payment
-  /// dispute (REFUND_NOT_ALLOWED otherwise), and SUPERSEDED is the server's own reason, never sent.
+  /// dispute (REFUND_NOT_ALLOWED otherwise), and SUPERSEDED is the server's own reason, never sent. Review 8, M-1
+  /// (founder, 6 December 2026): [definitive] closes the incident with this decision (`"final": true`, sent only then);
+  /// an incident already closed takes no decision (409 DECISION_FINAL).
   Future<AdminIncident> decideIncident(ClientSession session, String clientRef, AdminSession admin, String key, AdminIncident incident,
-      String decision, String reasonCode, String? text, {int? refundXaf, String? fault}) async {
+      String decision, String reasonCode, String? text, {int? refundXaf, String? fault, bool definitive = false}) async {
+    if (incident.decisionFinal) throw const ApiProblem(409, 'DECISION_FINAL');
     final refund = decision == 'refund_review';
     if (!incidentDecisionLabels.containsKey(decision) || !reasonPattern.hasMatch(reasonCode) || reservedReason(reasonCode) ||
         refund != (refundXaf != null) || refund != (fault != null) ||
@@ -319,7 +326,7 @@ class AdminApi {
     final response = await _send('POST', '/api/v1/admin/incidents/${uuid(incident.incidentId)}/decisions', session: session,
         clientRef: clientRef, admin: admin, key: key,
         body: {'expectedVersion': incident.version, 'decision': decision, 'reasonCode': reasonCode, 'text': text,
-          if (refund) 'refundXaf': refundXaf, if (refund) 'fault': fault});
+          if (refund) 'refundXaf': refundXaf, if (refund) 'fault': fault, if (definitive) 'final': true});
     return AdminIncident.parse(_accepted(response, {200, 201}, maxBytes: incidentViewMaxBytes));
   }
 
@@ -382,9 +389,10 @@ class AdminApi {
   }
 
   Future<Object?> _json(String method, String path, int expected, {ClientSession? session, String? clientRef,
-      AdminSession? admin, String? key, Map<String, Object?>? body, int maxBytes = 32768, http.Client? through}) async {
+      AdminSession? admin, String? key, Map<String, Object?>? body, int maxBytes = 32768, http.Client? through,
+      Duration? timeout}) async {
     final response = await _send(method, path, session: session, clientRef: clientRef, admin: admin, key: key, body: body,
-        through: through);
+        through: through, timeout: timeout);
     if (response.statusCode != expected) throw _problem(response);
     if (response.headers['cache-control'] != 'no-store') throw const ApiProblem(0, null);
     if (expected == 204) return null;
@@ -523,7 +531,8 @@ class AdminApi {
   static const _disputeWindow = '/api/v1/admin/settings/payment-dispute-window';
 
   Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,
-      AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through, String? accept}) async {
+      AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through, String? accept,
+      Duration? timeout}) async {
     final request = http.Request(method, baseUri.resolve(path))..followRedirects = false;
     _authorize(request, accept: accept ?? 'application/json, application/problem+json, image/jpeg', session: session,
         clientRef: clientRef, admin: admin, key: key);
@@ -532,7 +541,7 @@ class AdminApi {
       request.bodyBytes = utf8.encode(jsonEncode(body));
     }
     try {
-      return await http.Response.fromStream(await (through ?? _client).send(request)).timeout(_timeout);
+      return await http.Response.fromStream(await (through ?? _client).send(request)).timeout(timeout ?? _timeout);
     } on Exception {
       throw const ApiProblem(0, null);
     }

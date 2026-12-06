@@ -76,8 +76,12 @@ public final class EmailBudgetAdmin {
 
     /** {@code by} is a post label (« Fondateur », « Suppléant », « Marketing (responsable) »...), never an address. */
     public record RaiseView(int perHour, int perDay, String duration, Instant until, String by, Instant at) { }
+    /**
+     * Review 8 (L-3): {@code ordinaryLeft24h} is what the hard 24-hour count still allows of ordinary e-mails under
+     * {@code maxPerDay}, never below 0. At 0 a raise changes nothing: the screen says so instead of « raise the budget ».
+     */
     public record BudgetView(int defaultPerHour, int defaultPerDay, int perHour, int perDay, int maxPerDay, int usedHour,
-            int usedDay, String alert, RaiseView raise) { }
+            int usedDay, String alert, RaiseView raise, int ordinaryLeft24h) { }
     public record RaiseOutcome(BudgetView budget, boolean idempotentReplay) { }
 
     private record RaiseRow(String id, int perDay, int perHour, Length length, Instant at, Instant until, String by) { }
@@ -267,7 +271,7 @@ public final class EmailBudgetAdmin {
         String alert = usage.reached() ? "reached" : usage.near() ? "near" : null;
         RaiseView raise = active ? new RaiseView(row.perHour(), row.perDay(), row.length().code(), row.until(), label(row.by()), row.at()) : null;
         return new BudgetView(budget.defaultPerHour(), budget.defaultPerDay(), perHour, perDay, MAX_PER_DAY, usage.usedHour(),
-                usage.usedDay(), alert, raise);
+                usage.usedDay(), alert, raise, Math.max(0, usage.ordinaryLeft24h()));
     }
 
     private String label(String account) { return team.postLabels(List.of(account)).getOrDefault(account, "Ancien membre"); }

@@ -861,12 +861,15 @@ class IncidentRefundMySqlVerificationTest {
     }
 
     /**
-     * Review 7, H1 (6 December 2026): an incident holds at most 32 000 bytes of text, every author together. A text typed
-     * past it is refused (a reply, a decision's text, FINANCE's reason); a decision without text, FINANCE's own sentences
-     * and a contest are not. ASSISTANCE decides at most 20 times. A text is at most 1 000 characters and 2 000 bytes. The
-     * largest answer stays within what the admin and the app accept (IncidentJsonSizeTest).
+     * Review 7, H1 (6 December 2026): an incident holds at most 32 000 bytes of typed text; review 8 (L-1) shares them
+     * out, 12 000 for the client, 12 000 for the driver and 8 000 for the team, so that a full share silences no one else.
+     * A text typed past its share is refused (a reply, a decision's text, FINANCE's reason); a decision without text,
+     * FINANCE's own sentences and a contest are not. ASSISTANCE decides at most 20 times. A text is at most 1 000 characters and 2 000 bytes. The
+     * largest answer stays within what the admin and the app accept (IncidentJsonSizeTest). Review 8, M-1 (founder,
+     * « 20e décision définitive »): the twentieth decision closes the incident; FINANCE still settles its refund, and a
+     * contest after it is refused (DECISION_FINAL) instead of leaving the incident contested with no decision left.
      */
-    @Test void anIncidentHolds32000BytesOfTextTwentyDecisionsAndAContestIsNeverRefused() throws Exception {
+    @Test void anIncidentHolds32000BytesOfTextAndTwentyDecisionsTheLastOneFinal() throws Exception {
         Login jean = driver(phone(10), "CE 644-AB");
         Login aminata = login(phone(20));
         Login marcelle = financeAgent(phone(2));
@@ -879,23 +882,34 @@ class IncidentRefundMySqlVerificationTest {
                 "1 000 characters, but 2 002 bytes");
         assertEquals(1, count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + incident + "'"));
 
-        // The client's nineteen replies and the driver's thirteen bring the incident to 32 000 bytes exactly.
+        // Review 8 (L-1): each side has its own share, 12 000 + 12 000 + 8 000 = the 32 000 bytes.
+        assertEquals(PersistentIncidentService.MAX_INCIDENT_TEXT_BYTES,
+                2 * PersistentIncidentService.PARTY_TEXT_BYTES + PersistentIncidentService.TEAM_TEXT_BYTES);
+        // The client's report and twelve replies fill his 12 000 bytes exactly; he has written 13 of his 20.
         int report = DISPUTE.getBytes(StandardCharsets.UTF_8).length;
-        for (int i = 0; i < 19; i++) reply(aminata, incident, words(1_000));
+        for (int i = 0; i < 11; i++) reply(aminata, incident, words(1_000));
+        reply(aminata, incident, words(1_000 - report));
+        assertEquals(PersistentIncidentService.PARTY_TEXT_BYTES, textBytes(incident));
+        assertEquals(IncidentException.Code.MESSAGE_LIMIT_REACHED, refusal(() -> reply(aminata, incident, "Oui.")),
+                "the client's share is full");
+        // The driver still answers, in his own 12 000 bytes; then his share is full too.
         for (int i = 0; i < 12; i++) reply(jean, incident, words(1_000));
-        reply(jean, incident, words(1_000 - report));
-        assertEquals(PersistentIncidentService.MAX_INCIDENT_TEXT_BYTES, textBytes(incident));
+        assertEquals(2 * PersistentIncidentService.PARTY_TEXT_BYTES, textBytes(incident));
         assertEquals(IncidentException.Code.MESSAGE_LIMIT_REACHED, refusal(() -> reply(jean, incident, "Oui.")),
-                "the driver has written 13 of his 20, but the incident is full");
-        assertEquals(IncidentException.Code.MESSAGE_LIMIT_REACHED, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin,
-                UUID.randomUUID(), incident, queued(incident).version(), "refund_review", "LONG_DETOUR", "Un mot.", 1L, "driver")));
+                "the driver has written 12 of his 20, but his share is full");
 
-        // Twenty decisions without text, each answered by FINANCE and contested past the 32 000 bytes.
+        // Twenty decisions, each answered by FINANCE and contested past the 32 000 bytes. The first eight carry 1 000 bytes
+        // of text: the team's 8 000 are then full, and a ninth text (ASSISTANCE's or FINANCE's) is refused.
         for (int round = 1; round <= PersistentIncidentService.MAX_DECISIONS; round++) {
+            if (round == 9) {
+                assertEquals(IncidentException.Code.MESSAGE_LIMIT_REACHED, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin,
+                        UUID.randomUUID(), incident, queued(incident).version(), "refund_review", "LONG_DETOUR", "Un mot.", 1L, "driver")),
+                        "the team's share is full");
+            }
             incidents.decide(odile.token, odile.client, odileAdmin, UUID.randomUUID(), incident, queued(incident).version(), "refund_review",
-                    "LONG_DETOUR", null, 1L, "driver");
+                    "LONG_DETOUR", round <= 8 ? words(1_000) : null, 1L, "driver");
             RefundItem item = pending(marcelle, marcelleAdmin, incident);
-            if (round == 1) {
+            if (round == 9) {
                 assertEquals(IncidentException.Code.MESSAGE_LIMIT_REACHED, refusal(() -> incidents.reject(marcelle.token, marcelle.client,
                         marcelleAdmin, UUID.randomUUID(), item.refundId(), item.version(), "NO_EVIDENCE", "Le trajet a bien eu lieu.")),
                         "FINANCE's reason counts");
@@ -903,20 +917,137 @@ class IncidentRefundMySqlVerificationTest {
                         item.refundId(), item.version(), "NO_EVIDENCE", null).state(), "without a reason, never refused");
             } else {
                 assertEquals("approved", incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(),
-                        item.refundId(), item.version()).state(), "FINANCE's own sentences are never refused");
+                        item.refundId(), item.version()).state(), "FINANCE's own sentences are never refused, after a final decision too");
             }
-            assertEquals("contested", incidents.message(aminata.token, aminata.client, UUID.randomUUID(), incident, "contest",
-                    contest()).state(), "a contest is never refused");
+            if (round < PersistentIncidentService.MAX_DECISIONS) {
+                assertNull(queued(incident).decisionFinal(), "not final before the twentieth");
+                assertEquals("contested", incidents.message(aminata.token, aminata.client, UUID.randomUUID(), incident, "contest",
+                        contest()).state(), "a contest is never refused while the incident is not closed");
+            }
         }
+        // The twentieth decision closed it: the founder's message answers a contest, and nothing else is written.
+        assertEquals(Boolean.TRUE, queued(incident).decisionFinal());
+        assertEquals(Boolean.TRUE, mine(aminata, queued(incident)).decisionFinal());
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.message(aminata.token, aminata.client, UUID.randomUUID(),
+                incident, "contest", contest())), "no contest after the twentieth decision");
+        assertEquals("decided", queued(incident).state());
         assertTrue(textBytes(incident) > PersistentIncidentService.MAX_INCIDENT_TEXT_BYTES);
-        assertEquals(IncidentException.Code.MESSAGE_LIMIT_REACHED, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin,
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin,
                 UUID.randomUUID(), incident, queued(incident).version(), "no_action", "NOTHING_FOUND", null)), "twenty decisions at most");
         assertEquals(20, count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND kind='decision' AND incident_id='" + incident + "'"));
-        assertEquals(1 + 19 + 13 + 20 + 1 + 19 * 2 + 20,
+        assertEquals(1 + 12 + 12 + 20 + 1 + 19 * 2 + 19,
                 count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + incident + "'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM audit_event WHERE event_type='INCIDENT_CLOSED_FINAL' AND outcome='MAX_DECISIONS' "
+                + "AND actor_scope='ASSISTANCE' AND actor_ref='" + odile.account + "' AND object_type='incident' "
+                + "AND object_ref=(SELECT id FROM incident WHERE gate_hash=? AND id='" + incident + "')"), "the journal says the twentieth closed it");
         var json = tools.jackson.databind.json.JsonMapper.builder().build();
         assertTrue(json.writeValueAsBytes(queued(incident)).length <= 136_110, "within IncidentJsonSizeTest's worst admin view");
         assertTrue(json.writeValueAsBytes(mine(aminata, queued(incident))).length <= 132_492, "within its worst party view");
+    }
+
+    /**
+     * Review 8, M-1 (founder, 6 December 2026): « la personne en charge peut clôturer définitivement aussi, même au bout
+     * d'une seule ou de 2 ». The agent marks a decision final, with the same rights as any decision (ASSISTANCE, never a
+     * party) and the same journal, plus the closing; after it, no contest, reply or decision. The same key with or
+     * without the mark is not the same request.
+     */
+    @Test void theAgentInChargeClosesAnIncidentAtItsFirstOrSecondDecisionAndNothingFollows() {
+        Login jean = driver(phone(10), "CE 655-AB");
+        Login aminata = login(phone(20));
+        fund(aminata, 20_000);
+        UUID ride = paidNotBoarded(aminata, jean);
+        UUID lost = report(aminata, "ride", ride, "lost_item", "J'ai oublié mon sac.", null).incidentId();
+        assertNull(queued(lost).decisionFinal(), "an incident not closed never writes the field");
+
+        // A party who is also in ASSISTANCE never closes their own incident; nothing is written.
+        admin.grant(odile.token, odile.client, odileAdmin, aminata.account, AdminFunction.ASSISTANCE, "STAFFING");
+        char[] aminataAdmin = openSession(aminata);
+        assertEquals(IncidentException.Code.CONFLICT_OF_INTEREST, refusal(() -> incidents.decide(aminata.token, aminata.client, aminataAdmin,
+                UUID.randomUUID(), lost, queued(lost).version(), "no_action", "ITEM_NOT_FOUND", null, null, null, true)));
+        assertEquals("open", queued(lost).state());
+
+        // At the first decision.
+        UUID key = UUID.randomUUID();
+        long version = queued(lost).version();
+        String why = "Le chauffeur n'a pas trouvé le sac.";
+        IncidentView closed = incidents.decide(odile.token, odile.client, odileAdmin, key, lost, version, "no_action", "ITEM_NOT_FOUND", why,
+                null, null, true);
+        assertEquals("decided", closed.state());
+        assertEquals(Boolean.TRUE, closed.decisionFinal());
+        assertTrue(incidents.decide(odile.token, odile.client, odileAdmin, key, lost, version, "no_action", "ITEM_NOT_FOUND", why, null, null, true)
+                .idempotentReplay(), "the same request finds its decision");
+        assertEquals(IncidentException.Code.IDEMPOTENCY_KEY_REUSED, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin, key,
+                lost, version, "no_action", "ITEM_NOT_FOUND", why)), "the same key without the mark is another request");
+        assertEquals(Boolean.TRUE, mine(aminata, closed).decisionFinal());
+        assertEquals(Boolean.TRUE, mine(jean, closed).decisionFinal());
+        int written = count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + lost + "'");
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.message(aminata.token, aminata.client, UUID.randomUUID(),
+                lost, "contest", "Je conteste : le sac était bien dans le coffre.")));
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> reply(jean, lost, "Je l'ai retrouvé sous le siège.")));
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> reply(aminata, lost, "Merci quand même.")));
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin,
+                UUID.randomUUID(), lost, queued(lost).version(), "driver_warning", "ITEM_NOT_FOUND", null)));
+        assertEquals(written, count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + lost + "'"));
+        assertEquals("decided", queued(lost).state());
+        assertEquals(1, count("SELECT COUNT(*) FROM audit_event WHERE event_type='INCIDENT_DECIDED' AND outcome='NO_ACTION' "
+                + "AND object_type='incident' AND object_ref=(SELECT id FROM incident WHERE gate_hash=? AND id='" + lost + "')"));
+        assertEquals(1, count("SELECT COUNT(*) FROM audit_event WHERE event_type='INCIDENT_CLOSED_FINAL' AND outcome='BY_AGENT' "
+                + "AND reason_code='ITEM_NOT_FOUND' AND actor_scope='ASSISTANCE' AND actor_ref='" + odile.account + "' AND object_type='incident' "
+                + "AND object_ref=(SELECT id FROM incident WHERE gate_hash=? AND id='" + lost + "')"), "who closed it, and why");
+
+        // At the second: the driver's own report is decided, contested, then closed.
+        UUID behaviour = report(jean, "ride", ride, "behaviour", "La cliente a crié pendant tout le trajet.", null).incidentId();
+        assertNull(incidents.decide(odile.token, odile.client, odileAdmin, UUID.randomUUID(), behaviour, queued(behaviour).version(),
+                "no_action", "NOTHING_FOUND", null).decisionFinal(), "a decision without the mark does not close");
+        assertEquals("contested", incidents.message(jean.token, jean.client, UUID.randomUUID(), behaviour, "contest",
+                "Je maintiens ce que j'ai écrit.").state());
+        assertEquals(Boolean.TRUE, incidents.decide(odile.token, odile.client, odileAdmin, UUID.randomUUID(), behaviour,
+                queued(behaviour).version(), "account_review", "BEHAVIOUR_CONFIRMED", "Le compte de la cliente sera examiné.", null, null, true)
+                .decisionFinal());
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.message(jean.token, jean.client, UUID.randomUUID(),
+                behaviour, "contest", "Je conteste encore.")));
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.message(aminata.token, aminata.client, UUID.randomUUID(),
+                behaviour, "contest", "Je n'ai jamais crié.")), "the other party may not contest it either");
+        assertEquals("decided", queued(behaviour).state());
+    }
+
+    /**
+     * Second review of M-1 (6 December 2026): the same key sent twice at once, from two devices. Every authenticated
+     * operation first takes the session gate (identity_session_gate, FOR UPDATE), so the second request waits for the
+     * first one to commit and finds its message or decision: both get the answer, written once, never a refusal.
+     */
+    @Test void theSameKeySentTwiceAtOnceIsWrittenOnceAndBothRequestsGetTheAnswer() throws Exception {
+        Login jean = driver(phone(10), "CE 699-AB");
+        Login aminata = login(phone(20));
+        fund(aminata, 20_000);
+        UUID ride = paidNotBoarded(aminata, jean);
+        UUID lost = report(aminata, "ride", ride, "lost_item", "J'ai oublié mon parapluie.", null).incidentId();
+        clock.advance(60); // a second device asks for its code after the cooldown
+        Login aminataPhone = login(phone(20));
+        UUID key = UUID.randomUUID();
+        String text = "Il est noir, avec un manche en bois.";
+        List<Object> replies = race(
+                () -> incidents.message(aminata.token, aminata.client, key, lost, "reply", text),
+                () -> incidents.message(aminataPhone.token, aminataPhone.client, key, lost, "reply", text));
+        assertTrue(replies.stream().allMatch(r -> r instanceof IncidentView), replies.toString());
+        assertEquals(1, replies.stream().filter(r -> ((IncidentView) r).idempotentReplay()).count(), replies.toString());
+        assertEquals(1, count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + lost + "' AND kind='reply'"));
+
+        clock.advance(60);
+        Login odileTablet = login(phone(1));
+        char[] tabletAdmin = openSession(odileTablet);
+        UUID decision = UUID.randomUUID();
+        long version = queued(lost).version();
+        List<Object> decided = race(
+                () -> incidents.decide(odile.token, odile.client, odileAdmin, decision, lost, version, "no_action", "ITEM_NOT_FOUND",
+                        null, null, null, true),
+                () -> incidents.decide(odileTablet.token, odileTablet.client, tabletAdmin, decision, lost, version, "no_action",
+                        "ITEM_NOT_FOUND", null, null, null, true));
+        assertTrue(decided.stream().allMatch(r -> r instanceof IncidentView v && Boolean.TRUE.equals(v.decisionFinal())), decided.toString());
+        assertEquals(1, decided.stream().filter(r -> ((IncidentView) r).idempotentReplay()).count(), decided.toString());
+        assertEquals(1, count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + lost + "' AND kind='decision'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM audit_event WHERE event_type='INCIDENT_CLOSED_FINAL' AND object_type='incident' "
+                + "AND object_ref=(SELECT id FROM incident WHERE gate_hash=? AND id='" + lost + "')"));
     }
 
     // ---- E5: payment disputes ----

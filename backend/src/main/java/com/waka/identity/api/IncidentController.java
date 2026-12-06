@@ -74,7 +74,7 @@ public final class IncidentController {
     /**
      * Body {kind: reply|contest, text}. 422 TEXT_TOO_LONG past 1 000 code points or 2 000 UTF-8 bytes; 422
      * MESSAGE_LIMIT_REACHED past 20 messages of the caller in this incident, or past 32 000 bytes of text in it (a
-     * contest is never refused for either).
+     * contest is never refused for either). 409 DECISION_FINAL once the incident is closed by a final decision.
      */
     @PostMapping(path = "/api/v1/incidents/{incidentId}/messages", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
@@ -102,21 +102,25 @@ public final class IncidentController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
-    /** Body {expectedVersion, decision, reasonCode, text?, refundXaf?, fault?}; the last two with refund_review only. */
+    /**
+     * Body {expectedVersion, decision, reasonCode, text?, refundXaf?, fault?, final?}; refundXaf and fault with
+     * refund_review only. {@code final} (review 8, M-1): true closes the incident with this decision; absent, null or
+     * false, it is closed only by the twentieth. 409 DECISION_FINAL once it is closed.
+     */
     @PostMapping(path = "/api/v1/admin/incidents/{incidentId}/decisions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentIncidentService.IncidentView> decide(@PathVariable String incidentId, HttpServletRequest request)
             throws IOException {
         UUID id = LoginRequestReader.uuid(incidentId);
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("expectedVersion", "decision", "reasonCode"), Set.of("text", "refundXaf", "fault"));
+        Map<String, Object> body = read(request, Set.of("expectedVersion", "decision", "reasonCode"), Set.of("text", "refundXaf", "fault", "final"));
         if (!PersistentIncidentService.DECISIONS.contains(body.get("decision"))) throw LoginRequestReader.invalid();
         char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
             var view = invoke(() -> service().decide(token, client, adminToken, key, id, (Long) body.get("expectedVersion"),
                     (String) body.get("decision"), (String) body.get("reasonCode"), (String) body.get("text"),
-                    (Long) body.get("refundXaf"), (String) body.get("fault")));
+                    (Long) body.get("refundXaf"), (String) body.get("fault"), Boolean.TRUE.equals(body.get("final"))));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
@@ -170,8 +174,8 @@ public final class IncidentController {
     }
 
     /**
-     * Exact fields: strings, except expectedVersion (positive integer), refundXaf (positive integer, at most 9 digits) and
-     * acknowledged (true or false); optional fields may be null.
+     * Exact fields: strings, except expectedVersion (positive integer), refundXaf (positive integer, at most 9 digits),
+     * acknowledged and final (true or false); optional fields may be null.
      */
     private static Map<String, Object> read(HttpServletRequest request, Set<String> required, Set<String> optional) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
@@ -193,7 +197,7 @@ public final class IncidentController {
                         String digits = "expectedVersion".equals(name) ? "[1-9][0-9]{0,15}" : "[1-9][0-9]{0,8}";
                         if (value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches(digits)) throw LoginRequestReader.invalid();
                         fields.put(name, Long.parseLong(parser.getText()));
-                    } else if ("acknowledged".equals(name)) {
+                    } else if ("acknowledged".equals(name) || "final".equals(name)) {
                         if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE) throw LoginRequestReader.invalid();
                         fields.put(name, value == JsonToken.VALUE_TRUE);
                     } else if (value == JsonToken.VALUE_STRING) {
@@ -226,7 +230,7 @@ public final class IncidentController {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case NOT_DECIDED, IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, ALREADY_DECIDED, RESERVATION_NOT_ENDED, ACCOUNT_NOT_ACTIVE,
-                        DRIVER_NOT_ACTIVE -> HttpStatus.CONFLICT;
+                        DRIVER_NOT_ACTIVE, DECISION_FINAL -> HttpStatus.CONFLICT;
                 case CONFLICT_OF_INTEREST, NOT_AUTHORIZED -> HttpStatus.FORBIDDEN;
                 case INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

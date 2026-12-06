@@ -89,7 +89,7 @@ class EmailBudgetMySqlVerificationTest {
     private static final String TEAM = "/api/v1/admin/team";
     private static final String WEEK = "{\"perDay\":5000,\"duration\":\"7d\"}";
     private static final Set<String> BUDGET = Set.of("defaultPerHour", "defaultPerDay", "perHour", "perDay", "maxPerDay", "usedHour", "usedDay",
-            "alert", "raise");
+            "alert", "raise", "ordinaryLeft24h");
     private static final Set<String> RAISE = Set.of("perHour", "perDay", "duration", "until", "by", "at");
     private static final DateTimeFormatter UNTIL = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm");
     private static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
@@ -263,6 +263,8 @@ class EmailBudgetMySqlVerificationTest {
         assertEquals(List.of(200, 1000, 200, 1001, 10000), List.of(low.get("defaultPerHour").asInt(), low.get("defaultPerDay").asInt(),
                 low.get("perHour").asInt(), low.get("perDay").asInt(), low.get("maxPerDay").asInt()));
         assertTrue(low.get("alert").isNull());
+        assertEquals(budget.usage().ordinaryLeft24h(), low.get("ordinaryLeft24h").asInt(), "review 8 (L-3): the 24-hour ceiling's room");
+        assertTrue(low.get("ordinaryLeft24h").asInt() < 10000, "the sign-up codes of this test are counted");
         assertRaise(low.get("raise"), 1001, "24h", Duration.ofHours(24), "Fondateur");
         JsonNode high = json(expect(raise(founder, UUID.randomUUID(), "{\"perDay\":10000,\"duration\":\"30d\"}"), 201, null));
         assertEquals(2000, high.get("perHour").asInt());
@@ -281,6 +283,16 @@ class EmailBudgetMySqlVerificationTest {
         assertEquals(BUDGET, Set.copyOf(json(read).propertyNames()));
         assertEquals(json(weekly).get("raise"), json(read).get("raise"));
         for (MvcResult result : List.of(lowest, weekly, read)) assertFalse(body(result).contains("@"), body(result));
+
+        // Review 8 (L-3): raises used up and ended until the 24-hour ceiling of 10 000: the screen reads 0 left, and « reached ».
+        while (budget.usage().ordinaryLeft24h() > 0) {
+            budget.raise(10_000, 10_000, clock.millis() + 3_600_000);
+            while (budget.acquire(null, EmailBudget.Use.ORDINARY) == 0) { }
+            budget.reset();
+        }
+        JsonNode ceiling = json(expect(as(founder, get(ROUTE)), 200, null));
+        assertEquals(0, ceiling.get("ordinaryLeft24h").asInt(), "the ceiling of 10 000 reached");
+        assertEquals("reached", ceiling.get("alert").asString());
     }
 
     /**
