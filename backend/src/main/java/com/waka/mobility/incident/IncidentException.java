@@ -19,7 +19,10 @@ public final class IncidentException extends RuntimeException {
         TEXT_TOO_LONG,
         // Review 8 (M-1, founder, 6 December 2026): the incident is closed by a final decision (chosen by the agent, or the
         // twentieth): no contest, reply or decision any more.
-        DECISION_FINAL }
+        DECISION_FINAL,
+        // Founder, 6 December 2026 (« Plus d'argent, le reste oui »): a payment dispute of this reservation is closed by a final
+        // decision; its payment is not disputed again, whoever asks. The other reports stay possible.
+        PAYMENT_DECISION_FINAL }
     private final Code code;
     private final long retryAfterSeconds;
     public IncidentException(Code code) { this(code, 0); }

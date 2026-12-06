@@ -86,6 +86,8 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
     'Tu as atteint la limite de $maxIncidentMessages messages pour ce signalement. Le service client te répondra ici.',
   // Review 8, M-1: closed since the page was read. The pages reload it and say which closing it was (incidentFinalText).
   'DECISION_FINAL' => incidentFinalAnyText,
+  // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): the payment of this trip already has a final decision.
+  'PAYMENT_DECISION_FINAL' => paymentFinalRefusalText,
   _ => switch (problem.failure) {
     PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, 'Trop de demandes. Réessaie plus tard.'),
     PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
@@ -105,6 +107,14 @@ String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool rid
 
 /// ASSISTANCE's decisions in one incident; the last is final (review 8, M-1, founder, 6 December 2026).
 const maxIncidentDecisions = 20;
+
+/// Founder, 6 December 2026 (« Plus d’argent, le reste oui »): once a payment dispute of a trip is closed by a final
+/// decision, nobody contests that payment again; every other report stays possible. [paymentFinalText] replaces
+/// « Contester le paiement » in Activité; [paymentFinalRefusalText] answers a dispute sent meanwhile.
+const paymentFinalText = 'Le paiement de ce trajet a reçu une décision définitive : il ne peut plus être contesté. '
+    'Tu peux encore signaler un autre problème.';
+const paymentFinalRefusalText = 'Le paiement de ce trajet a déjà reçu une décision définitive : il ne peut plus être contesté. '
+    'Tu peux encore signaler un autre problème (objet oublié, comportement, sécurité), ou écrire au support par e-mail.';
 
 /// A closed incident, when the app cannot tell how it was closed.
 const incidentFinalAnyText = 'Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.';

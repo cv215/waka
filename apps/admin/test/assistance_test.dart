@@ -285,6 +285,44 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Décider'), findsNothing);
   });
 
+  testWidgets('« Plus d’argent, le reste oui » : le serveur clôt la contestation d’un paiement déjà tranché, et l’agent le lit',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final incident = g.id(), reservation = g.id();
+    Map<String, Object?> json(String state, int version, {bool closed = false}) => {'incidentId': incident,
+      'reservationId': reservation, 'reservationKind': 'ride', 'category': 'payment', 'state': state, 'version': version,
+      'viewerRole': 'assistance', 'createdAt': g.now(), 'idempotentReplay': false, 'messages': [
+        {'kind': 'report', 'authorRole': 'driver', 'decision': null, 'reasonCode': null, 'text': 'Course payée deux fois.', 'at': g.now()},
+        if (state == 'decided')
+          {'kind': 'decision', 'authorRole': 'assistance', 'decision': 'no_action', 'reasonCode': 'PRICE_CONFIRMED', 'text': null, 'at': g.now()},
+      ], if (closed) 'decisionFinal': true};
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [json('open', 1)]));
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [json('decided', 2, closed: true)]));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    // The client's dispute of the same ride was closed by a final decision: the server closes this one too.
+    server.on('POST /api/v1/admin/incidents/$incident/decisions', (_) => g.json(201, json('decided', 2, closed: true)));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Décider'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'PRICE_CONFIRMED');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/decisions')).body),
+        {'expectedVersion': 1, 'decision': 'no_action', 'reasonCode': 'PRICE_CONFIRMED', 'text': null}, reason: 'never ticked');
+    expect(find.text('Décision définitive enregistrée : le paiement de cette réservation avait déjà reçu une décision définitive, '
+        'l’incident est clos.'), findsOneWidget);
+    expect(find.textContaining('Décidé (définitif)'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Décider'), findsNothing);
+  });
+
   test('relecture 8, M-1 : « decisionFinal » lu seulement vrai sur un incident décidé ; aucune décision sur un incident clos',
       () async {
     final decided = {...incidentJson(g.id(), 'delay'), 'state': 'decided'};
@@ -536,7 +574,7 @@ void main() {
     expect(server.requests.where((r) => r.url.path == '/api/v1/admin/incidents/$incident/decisions'), isEmpty);
   });
 
-  testWidgets('revue du 6 décembre : compte inactif, chauffeur inactif, remboursement non permis, code réservé : dit en français',
+  testWidgets('revue du 6 décembre : compte inactif, chauffeur inactif, remboursement non permis, paiement déjà tranché, code réservé : dit en français',
       (tester) async {
     final (server, incident) = await _assistance(tester);
     final route = 'POST /api/v1/admin/incidents/$incident/decisions';
@@ -549,6 +587,10 @@ void main() {
       (409, 'DRIVER_NOT_ACTIVE', 'Le chauffeur',
           'Le compte du chauffeur n’est pas actif : rien ne peut être repris sur ses gains, rien n’est enregistré. Réponds « Personne » '
           'à « Qui est en tort ? » (Ouimoon paie alors le remboursement), ou choisis une décision sans remboursement.'),
+      // Founder, 6 December 2026 (« Plus d’argent, le reste oui »).
+      (409, 'PAYMENT_DECISION_FINAL', 'Personne (panne, erreur d’Ouimoon)',
+          'Le paiement de cette réservation a déjà reçu une décision définitive : aucun nouveau remboursement n’est possible, '
+          'rien n’est enregistré. Choisis une décision sans remboursement : elle sera définitive.'),
       (422, 'INVALID_REQUEST', 'Le chauffeur', 'Ce code est réservé à Ouimoon. Choisis-en un autre.'),
     ]) {
       server.routes[route] = [(_) => g.problem(status, code)];
@@ -564,7 +606,7 @@ void main() {
       expect(find.textContaining('Décision enregistrée'), findsNothing, reason: code);
       expect(find.textContaining(code), findsNothing, reason: 'jamais le code brut du serveur');
     }
-    expect(server.requests.where((r) => r.url.path == '/api/v1/admin/incidents/$incident/decisions'), hasLength(4));
+    expect(server.requests.where((r) => r.url.path == '/api/v1/admin/incidents/$incident/decisions'), hasLength(5));
     expect(find.widgetWithText(TextButton, 'Décider'), findsNWidgets(2), reason: 'l’incident reste à décider');
   });
 

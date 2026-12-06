@@ -87,7 +87,8 @@ class IncidentControllerTest {
                 .thenThrow(new IncidentException(IncidentException.Code.ACKNOWLEDGEMENT_REQUIRED))
                 .thenThrow(new IncidentException(IncidentException.Code.TOO_MANY_REPORTS, 86_340))
                 .thenThrow(new IncidentException(IncidentException.Code.TOO_MANY_DISPUTES, 2_591_900))
-                .thenThrow(new IncidentException(IncidentException.Code.NOT_FOUND));
+                .thenThrow(new IncidentException(IncidentException.Code.NOT_FOUND))
+                .thenThrow(new IncidentException(IncidentException.Code.PAYMENT_DECISION_FINAL));
         MockMvc mvc = mvc(service);
         String body = "{\"reservationId\":\"" + reservation + "\",\"reservationKind\":\"ride\",\"category\":\"payment\",\"description\":\"Trop payé.\",\"acknowledged\":true}";
         for (String code : new String[] { "NOT_REPORTABLE", "REPORT_WINDOW_CLOSED", "NOT_DISPUTABLE", "DISPUTE_WINDOW_CLOSED", "TEXT_TOO_SHORT",
@@ -100,6 +101,9 @@ class IncidentControllerTest {
         mvc.perform(report(body)).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_DISPUTES"))
                 .andExpect(header().string("Retry-After", "2591900"));
         mvc.perform(report(body)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        // Founder, 6 December 2026 (« Plus d'argent, le reste oui »): the payment of this reservation has a final decision.
+        mvc.perform(report(body)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PAYMENT_DECISION_FINAL"))
+                .andExpect(header().doesNotExist("Retry-After"));
     }
 
     /** Second review L-5 (6 December 2026): past twenty messages of the caller in an incident, 422 MESSAGE_LIMIT_REACHED. */

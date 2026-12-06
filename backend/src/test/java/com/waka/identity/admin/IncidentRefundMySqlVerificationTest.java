@@ -1050,6 +1050,110 @@ class IncidentRefundMySqlVerificationTest {
                 + "AND object_ref=(SELECT id FROM incident WHERE gate_hash=? AND id='" + lost + "')"));
     }
 
+    /**
+     * Founder, 6 December 2026 (« Plus d'argent, le reste oui »): once a payment dispute of a ride is closed by a final
+     * decision, nobody disputes that payment again, neither the client nor the driver, while every other report stays
+     * possible for both. The client still finds her own dispute, closed.
+     */
+    @Test void afterAFinalDecisionOnItsPaymentNobodyDisputesItAgainButEveryOtherReportStaysPossible() {
+        Login paul = driver(phone(10), "CE 712-AB");
+        Login amina = login(phone(20));
+        fund(amina, 20_000);
+        UUID ride = finished(amina, paul, Mode.SHARED, 1);
+        IncidentView dispute = report(amina, "ride", ride, "payment", DISPUTE, true);
+        assertEquals(Boolean.TRUE, closeFinally(dispute).decisionFinal());
+
+        assertEquals(IncidentException.Code.PAYMENT_DECISION_FINAL, refusal(() -> report(paul, "ride", ride, "payment",
+                "La cliente dit avoir payé deux fois, je n'ai reçu qu'une course.", true)), "the driver no longer disputes it");
+        IncidentView hers = report(amina, "ride", ride, "payment", DISPUTE, true);
+        assertEquals(dispute.incidentId(), hers.incidentId(), "the client finds her own dispute");
+        assertEquals(Boolean.TRUE, hers.existing());
+        assertEquals(Boolean.TRUE, hers.decisionFinal());
+        assertEquals(1, count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND category='payment' AND ride_reservation_id='" + ride + "'"));
+
+        // A forgotten item, a behaviour, a safety problem: still reported, by either party.
+        assertEquals("open", report(paul, "ride", ride, "behaviour", "La cliente a insulté un autre passager.", null).state());
+        assertEquals("open", report(amina, "ride", ride, "lost_item", "J'ai oublié mon téléphone sur la banquette.", null).state());
+        assertEquals(3, count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND ride_reservation_id='" + ride + "'"));
+
+        // A final decision on another report never closes the payment: it may still be disputed.
+        UUID other = finished(amina, paul, Mode.SHARED, 1);
+        IncidentView lost = report(amina, "ride", other, "lost_item", "J'ai oublié mon sac dans le coffre.", null);
+        closeFinally(lost);
+        assertEquals("open", report(amina, "ride", other, "payment", DISPUTE, true).state());
+    }
+
+    /**
+     * Founder, 6 December 2026 (« Plus d'argent, le reste oui »): when the client's payment dispute is closed by a final
+     * decision, the driver's own payment dispute of the same ride ends too. Already decided, it is closed with it (never
+     * contested); still open, its next decision is final whatever the agent ticks. Both closings are in the journal.
+     */
+    @Test void theOtherPaymentDisputeOfTheRideEndsWithTheFinalDecision() {
+        Login paul = driver(phone(10), "CE 713-AB");
+        Login amina = login(phone(20)), chantal = login(phone(30));
+        fund(amina, 20_000);
+        fund(chantal, 20_000);
+        String his = "La cliente dit avoir payé deux fois, je n'ai reçu qu'une course.";
+
+        // Already decided: closed at once with the client's.
+        UUID ride = finished(amina, paul, Mode.SHARED, 1);
+        IncidentView hers = report(amina, "ride", ride, "payment", DISPUTE, true);
+        IncidentView driverDispute = report(paul, "ride", ride, "payment", his, true);
+        assertNull(noAction(driverDispute).decisionFinal());
+        closeFinally(hers);
+        assertEquals(Boolean.TRUE, mine(paul, driverDispute).decisionFinal());
+        assertEquals(Boolean.TRUE, mine(amina, driverDispute).decisionFinal());
+        assertEquals("decided", queued(driverDispute.incidentId()).state());
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.message(paul.token, paul.client, UUID.randomUUID(),
+                driverDispute.incidentId(), "contest", "Je conteste : je n'ai pas reçu le paiement de cette course.")));
+        assertEquals(1, closings(driverDispute, "PAYMENT_FINAL"));
+        assertEquals(1, closings(hers, "BY_AGENT"));
+        // A closed incident says so, even to an agent who read an older version of it.
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.decide(odile.token, odile.client, odileAdmin,
+                UUID.randomUUID(), driverDispute.incidentId(), 1, "no_action", "NOTHING_FOUND", null)));
+
+        // Still open: its next decision is final, without the mark, and gives no money back.
+        UUID next = finished(chantal, paul, Mode.SHARED, 1);
+        IncidentView client = report(chantal, "ride", next, "payment", DISPUTE, true);
+        IncidentView open = report(paul, "ride", next, "payment", his, true);
+        closeFinally(client);
+        assertNull(queued(open.incidentId()).decisionFinal(), "an incident not yet decided is not closed");
+        assertEquals("open", queued(open.incidentId()).state());
+        assertEquals("open", reply(paul, open.incidentId(), "Le paiement a bien été reçu, je le vois sur mon relevé.").state(),
+                "a reply still reaches the agent before the last decision");
+        long version = queued(open.incidentId()).version();
+        assertEquals(IncidentException.Code.PAYMENT_DECISION_FINAL, refusal(() -> decide(open, version, 100L, "none")),
+                "no refund once the payment of the ride is closed");
+        assertEquals(IncidentException.Code.PAYMENT_DECISION_FINAL, refusal(() -> decide(open, version, 100L, "driver")));
+        assertEquals(0, count("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id='" + open.incidentId() + "' AND kind='decision'"),
+                "nothing is written");
+        assertEquals(0, count("SELECT COUNT(*) FROM refund_request WHERE gate_hash=? AND ride_reservation_id='" + next + "'"));
+        assertEquals(version, queued(open.incidentId()).version());
+        assertEquals(Boolean.TRUE, noAction(open).decisionFinal());
+        assertEquals(1, closings(open, "PAYMENT_FINAL"));
+        assertEquals(IncidentException.Code.DECISION_FINAL, refusal(() -> incidents.message(paul.token, paul.client, UUID.randomUUID(),
+                open.incidentId(), "contest", "Je conteste encore cette décision.")));
+    }
+
+    /** Founder, 6 December 2026 (« Plus d'argent, le reste oui »): the same for a seat of a voyage. */
+    @Test void afterAFinalDecisionOnASeatsPaymentTheDriverNoLongerDisputesItButStillReportsTheRest() {
+        founder();
+        Login joseph = login(phone(10)), paul = login(phone(20));
+        UUID seat = seat(syntheticVoyage(joseph.account), paul.account, "confirmed");
+        LocalDateTime at = sql(clock.instant().minus(Duration.ofHours(1)));
+        jdbc.update("UPDATE voyage_reservation SET state='boarded',boarded_at=?,ended_at=?,refund_xaf=0,driver_xaf=4500,waka_xaf=500,fee_percent=0 "
+                + "WHERE gate_hash=? AND id=?", at, at, gate, seat.toString());
+        IncidentView dispute = report(paul, "voyage", seat, "payment", DISPUTE, true);
+        assertEquals(Boolean.TRUE, closeFinally(dispute).decisionFinal());
+
+        assertEquals(IncidentException.Code.PAYMENT_DECISION_FINAL, refusal(() -> report(joseph, "voyage", seat, "payment",
+                "Le passager dit avoir payé deux fois sa place, je n'en vois qu'une.", true)));
+        assertEquals(Boolean.TRUE, report(paul, "voyage", seat, "payment", DISPUTE, true).existing(), "the client finds his own dispute");
+        assertEquals("open", report(joseph, "voyage", seat, "behaviour", "Le passager a fumé dans le véhicule malgré la consigne.", null).state());
+        assertEquals("open", report(paul, "voyage", seat, "lost_item", "J'ai oublié ma valise bleue dans le coffre.", null).state());
+        assertEquals(1, count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND category='payment' AND voyage_reservation_id='" + seat + "'"));
+    }
+
     // ---- E5: payment disputes ----
 
     @Test void aPaymentDisputeFollowsItsFourRulesAndTheMonthlyLimitSaysWhenToTryAgain() {
@@ -1489,6 +1593,16 @@ class IncidentRefundMySqlVerificationTest {
     private IncidentView noAction(IncidentView incident) {
         return incidents.decide(odile.token, odile.client, odileAdmin, UUID.randomUUID(), incident.incidentId(), queued(incident.incidentId()).version(),
                 "no_action", "NOTHING_FOUND", null);
+    }
+    /** A final decision by the agent in charge, without refund (review 8, M-1). */
+    private IncidentView closeFinally(IncidentView incident) {
+        return incidents.decide(odile.token, odile.client, odileAdmin, UUID.randomUUID(), incident.incidentId(),
+                queued(incident.incidentId()).version(), "no_action", "PRICE_CONFIRMED", null, null, null, true);
+    }
+    /** The INCIDENT_CLOSED_FINAL lines of the journal for this incident with this outcome. */
+    private int closings(IncidentView incident, String outcome) {
+        return count("SELECT COUNT(*) FROM audit_event WHERE event_type='INCIDENT_CLOSED_FINAL' AND outcome='" + outcome + "' "
+                + "AND object_type='incident' AND object_ref=(SELECT id FROM incident WHERE gate_hash=? AND id='" + incident.incidentId() + "')");
     }
     /** The incident as one of its parties reads it. */
     private IncidentView mine(Login party, IncidentView incident) {

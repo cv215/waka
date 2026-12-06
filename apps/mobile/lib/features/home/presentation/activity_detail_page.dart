@@ -104,7 +104,12 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         summary: '${item.title} · ${activityMoment(item.at)} · ${item.priceXaf} F',
         rideUntil: item.kind == 'ride' ? item.disputeUntil : null,
         send: (description) => _incidents.report(item.kind, item.reservationId, 'payment', description, acknowledged: true))));
-    if (view == null || !mounted) return;
+    if (!mounted) return;
+    if (view == null) {
+      // Refused meanwhile (the payment may have been closed by a final decision): the follow-up read again says so.
+      await _loadFollowUp();
+      return;
+    }
     setState(() => _message = disputeSentText(view));
     await _loadFollowUp();
   }
@@ -147,6 +152,8 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
     final item = widget.item, now = DateTime.now();
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final followUp = _followUp ?? const <IncidentView>[];
+    // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): a payment dispute of this trip closed by a final decision.
+    final paymentClosed = followUp.any((i) => i.category == 'payment' && i.decisionFinal);
     return Scaffold(
       appBar: AppBar(title: Text(item.kind == 'ride' ? 'Course en ville' : 'Voyage entre villes')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
@@ -160,7 +167,10 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         if (_incidents.available && item.canReport(now))
           OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.flag_outlined),
               label: const Text('Signaler un problème')),
-        if (_incidents.available && item.canDispute(now)) ...[
+        if (_incidents.available && item.canDispute(now) && paymentClosed)
+          Padding(padding: const EdgeInsets.only(top: 10),
+              child: Text(paymentFinalText, key: const Key('paiement-definitif'), style: muted)),
+        if (_incidents.available && item.canDispute(now) && !paymentClosed) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(onPressed: _busy ? null : _dispute, icon: const Icon(Icons.receipt_long_outlined),
               label: const Text('Contester le paiement')),

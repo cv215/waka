@@ -624,6 +624,48 @@ void main() {
     await _close(tester, login);
   });
 
+  // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): once a payment dispute of a trip is closed by a final
+  // decision, nobody contests that payment again; every other report stays possible.
+  Map<String, Object?> closedPayment(String ride) => {
+    ..._incident('payment', messages: [_message('report', 'client', _extra), _message('decision', 'assistance', null, decision: 'no_action')]),
+    'reservationId': ride, 'state': 'decided', 'viewerRole': 'driver', 'decisionFinal': true,
+  };
+
+  testWidgets('« Plus d’argent, le reste oui » : un paiement clos ne se conteste plus, un autre problème se signale encore', (tester) async {
+    const ride = 'a1111111-2222-4333-8444-555555555555';
+    final (login, server) = await _openActivity(tester, (s) {
+      s.past = [_past(ride, 370, 'finished', const Duration(hours: 2))];
+      s.incidents.add(closedPayment(ride));
+    });
+    await _openLine(tester, '370 F · Terminée');
+    expect(find.text('Contester le paiement'), findsNothing, reason: 'the payment of this trip has a final decision');
+    expect(find.byKey(const Key('paiement-definitif')), findsOneWidget);
+    expect(find.text(paymentFinalText), findsOneWidget);
+    expect(find.text('Paiement · décision définitive'), findsOneWidget, reason: 'the closed dispute in the follow-up');
+    await _quickReport(tester, 'Objet oublié', _lostBag);
+    expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
+    expect(server.reports.single, (ride, 'lost_item', _lostBag, 'ride', false));
+    await _close(tester, login);
+  });
+
+  testWidgets('paiement clos entre-temps : la contestation refusée le dit, puis Activité ne la propose plus', (tester) async {
+    const ride = 'a1111111-2222-4333-8444-555555555555';
+    final (login, server) = await _openActivity(tester, (s) => s.past = [_past(ride, 370, 'finished', const Duration(hours: 2))]);
+    await _openLine(tester, '370 F · Terminée');
+    expect(find.text('Contester le paiement'), findsOneWidget);
+    // The other party's dispute is closed meanwhile; the server refuses this one.
+    server.reportProblem = const PhotoProblem(PhotoFailure.invalidResponse, 'PAYMENT_DECISION_FINAL');
+    server.incidents.add(closedPayment(ride));
+    await _dispute(tester, 'Payé deux fois');
+    expect(find.text(paymentFinalRefusalText), findsOneWidget);
+    expect(server.reports.single.$2, 'payment');
+    await _back(tester);
+    expect(find.text('Contester le paiement'), findsNothing, reason: 'the follow-up read again shows the payment closed');
+    expect(find.text(paymentFinalText), findsOneWidget);
+    expect(find.text('Signaler un problème'), findsOneWidget);
+    await _close(tester, login);
+  });
+
   testWidgets('V52 : un second signalement, ou une seconde contestation, du même trajet retrouve le premier', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);

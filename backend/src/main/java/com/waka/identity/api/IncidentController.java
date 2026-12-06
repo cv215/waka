@@ -41,7 +41,11 @@ public final class IncidentController {
     private final ObjectProvider<PersistentIncidentService> services;
     public IncidentController(ObjectProvider<PersistentIncidentService> services) { this.services = services; }
 
-    /** Body {reservationId, category, description, reservationKind?: voyage|ride, acknowledged?: boolean}. */
+    /**
+     * Body {reservationId, category, description, reservationKind?: voyage|ride, acknowledged?: boolean}. 409
+     * PAYMENT_DECISION_FINAL for a payment dispute once a payment dispute of the reservation is closed by a final decision
+     * (founder, 6 December 2026); a report of any other category stays possible.
+     */
     @PostMapping(path = "/api/v1/incidents", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentIncidentService.IncidentView> report(HttpServletRequest request) throws IOException {
         UUID key = LoginRequestReader.key(request);
@@ -230,7 +234,7 @@ public final class IncidentController {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case NOT_DECIDED, IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, ALREADY_DECIDED, RESERVATION_NOT_ENDED, ACCOUNT_NOT_ACTIVE,
-                        DRIVER_NOT_ACTIVE, DECISION_FINAL -> HttpStatus.CONFLICT;
+                        DRIVER_NOT_ACTIVE, DECISION_FINAL, PAYMENT_DECISION_FINAL -> HttpStatus.CONFLICT;
                 case CONFLICT_OF_INTEREST, NOT_AUTHORIZED -> HttpStatus.FORBIDDEN;
                 case INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

@@ -187,7 +187,9 @@ public final class PersistentIncidentService {
     /**
      * A23: one incident per reservation, reporter and class (a payment dispute, or a problem report of any other
      * category, since 6 December 2026); a new report of that class with another key finds the existing one
-     * ({@code existing}). {@code acknowledged}: required (true) for a payment dispute, ignored otherwise.
+     * ({@code existing}). {@code acknowledged}: required (true) for a payment dispute, ignored otherwise. A payment dispute
+     * is refused once a payment dispute of the reservation is closed by a final decision (PAYMENT_DECISION_FINAL, founder,
+     * 6 December 2026), whoever asks; the reporter's own dispute is still found.
      */
     public IncidentView report(char[] token, String client, UUID key, String reservationKind, UUID reservationId, String category,
             String text, Boolean acknowledged) {
@@ -215,6 +217,11 @@ public final class PersistentIncidentService {
             var existing = jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND " + column(reservationKind) + "=? AND reporter_account_id=? "
                     + "AND report_class=?", (rs, n) -> rs.getString(1), gate, reservationId.toString(), actor, reportClass(category));
             if (!existing.isEmpty()) return new Out<>(partyView(row(existing.getFirst()), actor, true, true), null);
+            // Founder, 6 December 2026 (« Plus d'argent, le reste oui »): once a payment dispute of this reservation is
+            // closed by a final decision, nobody disputes its payment again; every other report stays possible.
+            if ("payment".equals(category) && paymentFinal(reservationKind, reservation.id, null)) {
+                return new Out<IncidentView>(null, IncidentException.Code.PAYMENT_DECISION_FINAL);
+            }
             // Review 7, L2: the time is read again once the ride's row is held. A report that waited for the referral
             // payout (which holds that row while it pays) finds the deadline over, instead of being admitted after it.
             Instant read = clock.instant();
@@ -319,7 +326,10 @@ public final class PersistentIncidentService {
      * at any decision, under the same rights as any other (ASSISTANCE, never on an incident where they are a party).
      * The {@value #MAX_DECISIONS}th decision is final whatever is asked. A final decision is written to the audit journal
      * (INCIDENT_CLOSED_FINAL, BY_AGENT or MAX_DECISIONS); after it, a contest, a reply or a decision is refused
-     * (DECISION_FINAL). FINANCE still settles the refund request a final decision created.
+     * (DECISION_FINAL). FINANCE still settles the refund request a final decision created. Founder, 6 December 2026
+     * (« Plus d'argent, le reste oui »): a final decision on a payment dispute closes the other payment disputes of the
+     * reservation already decided, and the next decision of one still open is final (PAYMENT_FINAL in the journal) and
+     * is never « refund_review » (PAYMENT_DECISION_FINAL, nothing is written).
      */
     public IncidentView decide(char[] token, String client, char[] adminToken, UUID key, UUID incidentId, long expectedVersion,
             String decision, String reasonCode, String text, Long refundXaf, String fault, boolean definitive) {
@@ -358,18 +368,24 @@ public final class PersistentIncidentService {
             Row incident = lockedRow(incidentId);
             if (incident == null) return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             if (agent.equals(incident.client) || agent.equals(incident.driver)) return new Out<IncidentView>(null, IncidentException.Code.CONFLICT_OF_INTEREST);
+            // A closed incident says so before any version check: reading it again would not change the answer.
+            if (incident.decisionFinal) return new Out<IncidentView>(null, IncidentException.Code.DECISION_FINAL);
             if (incident.version != expectedVersion) return new Out<IncidentView>(null, IncidentException.Code.VERSION_CONFLICT);
             // Review 7, H1: at most MAX_DECISIONS decisions, the last one final (review 8, M-1), and a decision text within
             // the team's share of the incident's text.
             Integer counted = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND kind='decision'",
                     Integer.class, gate, incident.id);
             int decisions = counted == null ? 0 : counted;
-            if (incident.decisionFinal || decisions >= MAX_DECISIONS) return new Out<IncidentView>(null, IncidentException.Code.DECISION_FINAL);
+            if (decisions >= MAX_DECISIONS) return new Out<IncidentView>(null, IncidentException.Code.DECISION_FINAL);
             if (overBudget(incident.id, "assistance", body)) return new Out<IncidentView>(null, IncidentException.Code.MESSAGE_LIMIT_REACHED);
-            boolean closes = definitive || decisions + 1 >= MAX_DECISIONS;
+            // Founder, 6 December 2026 (« Plus d'argent, le reste oui »): once the payment of this reservation has a final
+            // decision, the decision of another payment dispute on it is its last one, and it gives no money back.
+            boolean paymentClosed = "payment".equals(incident.category) && paymentFinal(incident.kind, incident.reservation, incident.id);
+            boolean closes = definitive || decisions + 1 >= MAX_DECISIONS || paymentClosed;
             if (refund) {
                 // Review R1 (6 December 2026): a refund answers a payment dispute, never a problem report.
                 if (!"payment".equals(incident.category)) return new Out<IncidentView>(null, IncidentException.Code.REFUND_NOT_ALLOWED);
+                if (paymentClosed) return new Out<IncidentView>(null, IncidentException.Code.PAYMENT_DECISION_FINAL);
                 // Review R2: never to a closed or suspended account, never from a driver who is no longer active.
                 IncidentException.Code inactive = inactive(statuses, incident.client, "driver".equals(fault) ? incident.driver : null);
                 if (inactive != null) return new Out<IncidentView>(null, inactive);
@@ -403,10 +419,11 @@ public final class PersistentIncidentService {
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                     sql(now), "INCIDENT_DECIDED", agent, "ASSISTANCE", "incident", incident.id, reasonCode, decision.toUpperCase(), adminSession);
             if (closes) {
-                // Review 8, M-1: who closed it, why, and whether the agent chose it or the twentieth decision did.
-                jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
-                        sql(now), "INCIDENT_CLOSED_FINAL", agent, "ASSISTANCE", "incident", incident.id, reasonCode,
-                        definitive ? "BY_AGENT" : "MAX_DECISIONS", adminSession);
+                // Review 8, M-1: who closed it, why, and whether the agent chose it, the twentieth decision did, or the
+                // payment of the reservation was already closed.
+                closedFinal(now, agent, incident.id, reasonCode,
+                        definitive ? "BY_AGENT" : decisions + 1 >= MAX_DECISIONS ? "MAX_DECISIONS" : "PAYMENT_FINAL", adminSession);
+                if ("payment".equals(incident.category)) closeOtherPayments(incident, agent, reasonCode, adminSession, now);
             }
             return new Out<>(adminView(row(incident.id), false), null);
         }, code -> new Out<IncidentView>(null, refused(code))));
@@ -804,6 +821,36 @@ public final class PersistentIncidentService {
         if (!"ACTIVE".equals(statuses.get(client))) return IncidentException.Code.ACCOUNT_NOT_ACTIVE;
         if (driverAtFault != null && !"ACTIVE".equals(statuses.get(driverAtFault))) return IncidentException.Code.DRIVER_NOT_ACTIVE;
         return null;
+    }
+    /**
+     * Founder, 6 December 2026 (« Plus d'argent, le reste oui »): whether a payment dispute of this reservation, other
+     * than {@code except}, is closed by a final decision. Its payment is then settled for good: no new payment dispute,
+     * whoever asks (PAYMENT_DECISION_FINAL), and the other payment disputes on it end with their last decision.
+     */
+    private boolean paymentFinal(String kind, String reservation, String except) {
+        Integer closed = except == null
+                ? jdbc.queryForObject("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND " + column(kind) + "=? AND category='payment' "
+                        + "AND decision_final=1", Integer.class, gate, reservation)
+                : jdbc.queryForObject("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND " + column(kind) + "=? AND category='payment' "
+                        + "AND decision_final=1 AND id<>?", Integer.class, gate, reservation, except);
+        return closed != null && closed > 0;
+    }
+    /**
+     * A payment dispute closed by a final decision closes the other payment disputes of its reservation already decided
+     * (the other party's), so that none of them can be contested; one still open or contested gets its last decision
+     * next ({@link #paymentFinal}). FINANCE still settles what they asked. Each closing is written to the audit journal.
+     */
+    private void closeOtherPayments(Row incident, String agent, String reasonCode, String adminSession, Instant now) {
+        for (String other : jdbc.queryForList("SELECT id FROM incident WHERE gate_hash=? AND " + column(incident.kind) + "=? "
+                + "AND category='payment' AND id<>? AND state='decided' AND decision_final=0 ORDER BY id FOR UPDATE",
+                String.class, gate, incident.reservation, incident.id)) {
+            jdbc.update("UPDATE incident SET decision_final=1,version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, other);
+            closedFinal(now, agent, other, reasonCode, "PAYMENT_FINAL", adminSession);
+        }
+    }
+    private void closedFinal(Instant now, String agent, String incident, String reasonCode, String outcome, String adminSession) {
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(now), "INCIDENT_CLOSED_FINAL", agent, "ASSISTANCE", "incident", incident, reasonCode, outcome, adminSession);
     }
     /** The class of an incident, one per reservation and reporter (V52): a payment dispute, or any other problem. */
     static String reportClass(String category) { return "payment".equals(category) ? "payment" : "other"; }

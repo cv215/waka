@@ -351,6 +351,10 @@ class _AssistancePageState extends State<AssistancePage> {
     'MESSAGE_LIMIT_REACHED' => 'Cet incident a atteint sa limite de texte : rien n’est enregistré. Décide sans explication.',
     // Review 8, M-1 (founder, 6 December 2026): closed by a final decision, the agent's or the twentieth.
     'DECISION_FINAL' => 'Cet incident est déjà clos par une décision définitive : rien n’est enregistré. La liste vient d’être relue.',
+    // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): the payment of this reservation already has a final
+    // decision; no money moves for it any more.
+    'PAYMENT_DECISION_FINAL' => 'Le paiement de cette réservation a déjà reçu une décision définitive : aucun nouveau remboursement '
+        'n’est possible, rien n’est enregistré. Choisis une décision sans remboursement : elle sera définitive.',
     // Only a reason code reserved to the server (SUPERSEDED) gets this answer from this route.
     'INVALID_REQUEST' when (problem as ApiProblem).status == 422 => reservedReasonMessage,
     _ => messageFor(problem),
@@ -363,8 +367,9 @@ class _AssistancePageState extends State<AssistancePage> {
       final request = '${incident.incidentId}:${incident.version}:${d.decision}:${d.reasonCode}:${d.text}:${d.refundXaf}:${d.fault}'
           ':${d.definitive}';
       final key = _keys.putIfAbsent(request, randomKey);
+      final AdminIncident decided;
       try {
-        await s.api.decideIncident(s.client!, s.clientRef, s.admin!, key, incident, d.decision, d.reasonCode, d.text,
+        decided = await s.api.decideIncident(s.client!, s.clientRef, s.admin!, key, incident, d.decision, d.reasonCode, d.text,
             refundXaf: d.refundXaf, fault: d.fault, definitive: d.definitive);
       } on ApiProblem catch (problem) {
         // The bound may have moved (another refund was credited meanwhile): the maximum shown must be the server's. Closed
@@ -379,11 +384,16 @@ class _AssistancePageState extends State<AssistancePage> {
         rethrow;
       }
       _keys.remove(request);
-      final closes = d.definitive || incident.decisions + 1 >= maxIncidentDecisions;
+      final asked = d.definitive || incident.decisions + 1 >= maxIncidentDecisions;
       final refund = d.refundXaf == null ? null : '${francs(d.refundXaf!)} à rembourser, en attente de la finance.';
-      _incidentMessage = closes
-          ? 'Décision définitive enregistrée : l’incident est clos.${refund == null ? '' : ' $refund'}'
-          : refund == null ? 'Décision enregistrée.' : 'Décision enregistrée : $refund';
+      // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): the server closes a payment dispute whose reservation
+      // already has a final decision on its payment, even unticked, and never with a refund; its answer says so.
+      _incidentMessage = decided.decisionFinal && !asked
+          ? 'Décision définitive enregistrée : le paiement de cette réservation avait déjà reçu une décision définitive, '
+              'l’incident est clos.'
+          : asked || decided.decisionFinal
+              ? 'Décision définitive enregistrée : l’incident est clos.${refund == null ? '' : ' $refund'}'
+              : refund == null ? 'Décision enregistrée.' : 'Décision enregistrée : $refund';
       await _load();
     }, incidents: true);
   }
