@@ -57,13 +57,15 @@ void main() {
     addTearDown(flow.dispose);
 
     await tester.pumpWidget(WakaApp(flow: flow));
-    expect(find.text('ouim'), findsOneWidget);
+    // The « i » is written without its dot: the dot is drawn over it, and leaves as the car (6 December 2026).
+    expect(find.text('ouım'), findsOneWidget);
     expect(find.text('n'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     final loop = find.byType(WakaInfinityMark);
     final initial = tester.getRect(loop);
 
-    await tester.pump(const Duration(milliseconds: 1180));
+    // The car first drives from the dot to the loop (720 ms), then the zoom of 4 December ends 1 180 ms later.
+    await tester.pump(const Duration(milliseconds: 720 + 1180));
     final zoomed = tester.getRect(loop);
     expect(flow.ready, isTrue);
     expect(zoomed.width, greaterThan(initial.width * 1.5));

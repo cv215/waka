@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 
 Color _logoInk(BuildContext context) => Theme.of(context).colorScheme.onSurface;
@@ -97,12 +99,7 @@ class _InfinityRoad extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 200, size.height / 120);
-    final path = Path()
-      ..moveTo(48, 30)
-      ..cubicTo(10, 30, 10, 96, 48, 96)
-      ..cubicTo(86, 96, 114, 30, 152, 30)
-      ..cubicTo(190, 30, 190, 96, 152, 96)
-      ..cubicTo(114, 96, 86, 30, 48, 30);
+    final path = ouimoonRoad();
     canvas.drawPath(
       path,
       Paint()
@@ -149,18 +146,62 @@ class _InfinityRoad extends CustomPainter {
     canvas.save();
     canvas.translate(tangent.position.dx, tangent.position.dy);
     canvas.rotate(-tangent.angle);
-    final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-11, -6.5, 22, 13), const Radius.circular(4));
-    canvas.drawRRect(body, Paint()..color = background);
-    canvas.drawRRect(body, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.2);
-    final ink = Paint()..color = color;
-    canvas.drawPath(Path()..moveTo(2.5, -5)..lineTo(7, -4.3)..lineTo(7, 4.3)..lineTo(2.5, 5)..close(), ink);
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-8.5, -4.5, 2.6, 9), const Radius.circular(1)), ink);
-    final lights = Paint()..color = const Color(0xFFFFC83D);
-    canvas.drawCircle(const Offset(10, -4), 1.4, lights);
-    canvas.drawCircle(const Offset(10, 4), 1.4, lights);
+    paintOuimoonCar(canvas, ink: color, background: background);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_InfinityRoad old) => old.color != color || old.background != background || old.car != car;
 }
+
+/// The road of the loop, in a 200 x 120 box: from the departure heading left, round the left lobe, over the bridge,
+/// round the right lobe and back under the bridge.
+Path ouimoonRoad() => Path()
+  ..moveTo(48, 30)
+  ..cubicTo(10, 30, 10, 96, 48, 96)
+  ..cubicTo(86, 96, 114, 30, 152, 30)
+  ..cubicTo(190, 30, 190, 96, 152, 96)
+  ..cubicTo(114, 96, 86, 30, 48, 30);
+
+/// The car of the loop, seen from above and heading right, centred on the origin, in the units of the 200 x 120 loop:
+/// 22 long and 13 wide, body in the background colour, windows in ink, yellow lights.
+///
+/// Founder, 6 December 2026: in the opening the dot of the « i » turns into this car. [morph] goes from 0 (a square of
+/// ink of [dot] size, the dot itself) to 1 (the car): the shape stretches and rounds, the body clears, the windows and
+/// the lights appear.
+void paintOuimoonCar(Canvas canvas, {required Color ink, required Color background, double morph = 1, Size dot = Size.zero}) {
+  final m = morph.clamp(0.0, 1.0);
+  final width = lerpDouble(dot.width, 22, m)!, height = lerpDouble(dot.height, 13, m)!;
+  final body = RRect.fromRectAndRadius(
+    Rect.fromCenter(center: Offset.zero, width: width, height: height),
+    Radius.circular(4 * m),
+  );
+  canvas.drawRRect(body, Paint()..color = Color.lerp(ink, background, m)!);
+  if (m == 0) return;
+  canvas.drawRRect(body, Paint()..color = ink.withValues(alpha: ink.a * m)..style = PaintingStyle.stroke..strokeWidth = 1.2);
+  canvas.save();
+  canvas.scale(width / 22, height / 13);
+  final windows = Paint()..color = ink.withValues(alpha: ink.a * m);
+  canvas.drawPath(Path()..moveTo(2.5, -5)..lineTo(7, -4.3)..lineTo(7, 4.3)..lineTo(2.5, 5)..close(), windows);
+  canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-8.5, -4.5, 2.6, 9), const Radius.circular(1)), windows);
+  final lights = Paint()..color = const Color(0xFFFFC83D).withValues(alpha: m);
+  canvas.drawCircle(const Offset(10, -4), 1.4, lights);
+  canvas.drawCircle(const Offset(10, 4), 1.4, lights);
+  canvas.restore();
+}
+
+/// Where the opening car joins the loop: the far left of the road, heading down. [point] is in the 200 x 120 box,
+/// [share] is the share of the road's length from the departure, [length] is the road's whole length.
+final ({Offset point, double share, double length}) ouimoonLoopEntry = () {
+  final metric = ouimoonRoad().computeMetrics().first;
+  var share = 0.0;
+  var point = const Offset(double.infinity, 0);
+  for (var i = 0; i <= 2000; i++) {
+    final at = metric.getTangentForOffset(metric.length * 0.25 * i / 2000)!.position;
+    if (at.dx < point.dx) {
+      point = at;
+      share = 0.25 * i / 2000;
+    }
+  }
+  return (point: point, share: share, length: metric.length);
+}();
