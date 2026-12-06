@@ -7,8 +7,8 @@ import 'waka_logo.dart';
 
 /// The opening (founder, 4 and 6 December 2026). The word « ouim∞n » appears as in the logo; the dot of the « i »
 /// turns into the little car, drives over the « m » and joins the loop on its far left; then, as before, the word zooms
-/// in on the loop while the car drives one figure eight on it. Nothing moves when the phone asks for less motion (the
-/// welcome page then skips this screen).
+/// in on the loop while the car drives one figure eight on it. A touch ends it at once. Nothing moves when the phone
+/// asks for less motion (the welcome page then skips this screen).
 class OuimoonLaunch extends StatefulWidget {
   const OuimoonLaunch({super.key, required this.onFinished});
 
@@ -40,12 +40,26 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _timeline = AnimationController(vsync: this, duration: const Duration(milliseconds: _Moments.total))..forward();
+    _timeline = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _Moments.total),
+    )..forward();
     _timeline.addStatusListener(_onStatus);
   }
 
+  bool _finished = false;
+
   void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) widget.onFinished();
+    if (status == AnimationStatus.completed) _finish();
+  }
+
+  /// At the end, or at once when the screen is touched (founder, 6 December 2026: the app loads meanwhile, so nobody
+  /// has to wait for the car). Only once.
+  void _finish() {
+    if (_finished) return;
+    _finished = true;
+    _timeline.stop();
+    widget.onFinished();
   }
 
   @override
@@ -58,13 +72,9 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with SingleTickerProvider
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     // The style the Scaffold's Material gives its text, so the measured word is the word on screen.
-    final lettering = Theme.of(context).textTheme.bodyMedium!.merge(TextStyle(
-      color: colors.onSurface,
-      fontSize: 64,
-      height: 1,
-      fontWeight: FontWeight.w900,
-      letterSpacing: -2,
-    ));
+    final lettering = Theme.of(context).textTheme.bodyMedium!.merge(
+      TextStyle(color: colors.onSurface, fontSize: 64, height: 1, fontWeight: FontWeight.w900, letterSpacing: -2),
+    );
     // Where the dot of the « i » is, measured on the word as it is laid out.
     final word = TextPainter(
       text: TextSpan(text: 'ouım', style: lettering),
@@ -74,45 +84,54 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with SingleTickerProvider
     final iLeft = word.getOffsetForCaret(const TextPosition(offset: 2), Rect.zero).dx;
     final baseline = word.computeDistanceToActualBaseline(TextBaseline.alphabetic);
     final unit = lettering.fontSize! / _em;
-    final dot = Rect.fromLTRB(iLeft + _dotLeft * unit, baseline - _dotTop * unit, iLeft + _dotRight * unit, baseline - _dotBottom * unit);
+    final dot = Rect.fromLTRB(
+      iLeft + _dotLeft * unit,
+      baseline - _dotTop * unit,
+      iLeft + _dotRight * unit,
+      baseline - _dotBottom * unit,
+    );
     final wordSize = word.size;
     word.dispose();
 
     return Scaffold(
-      body: SafeArea(
-        child: Semantics(
-          label: 'Ouimoon',
-          image: true,
-          child: ExcludeSemantics(
-            child: IgnorePointer(
-              child: Flow(
-                delegate: _LogoZoom(_timeline),
-                children: [
-                  Text('ouım', style: lettering, textScaler: TextScaler.noScaling),
-                  AnimatedBuilder(
-                    animation: _timeline,
-                    builder: (context, _) {
-                      final loop = _loopPhase(_timeline.value);
-                      return WakaInfinityMark(
-                        width: _loopWidth,
-                        color: colors.onSurface,
-                        backgroundColor: colors.surface,
-                        semanticLabel: false,
-                        car: _onLoop(_timeline.value) ? ouimoonLoopEntry.share + _figureEight(loop) : null,
-                      );
-                    },
-                  ),
-                  Text('n', style: lettering, textScaler: TextScaler.noScaling),
-                  CustomPaint(
-                    painter: _DotToCar(
-                      timeline: _timeline,
-                      ink: colors.onSurface,
-                      background: colors.surface,
-                      dot: dot,
-                      word: wordSize,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _finish,
+        child: SafeArea(
+          child: Semantics(
+            label: 'Ouimoon',
+            image: true,
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: Flow(
+                  delegate: _LogoZoom(_timeline),
+                  children: [
+                    Text('ouım', style: lettering, textScaler: TextScaler.noScaling),
+                    AnimatedBuilder(
+                      animation: _timeline,
+                      builder: (context, _) {
+                        final loop = _loopPhase(_timeline.value);
+                        return WakaInfinityMark(
+                          width: _loopWidth,
+                          color: colors.onSurface,
+                          backgroundColor: colors.surface,
+                          semanticLabel: false,
+                          car: _onLoop(_timeline.value) ? ouimoonLoopEntry.share + _figureEight(loop) : null,
+                        );
+                      },
                     ),
-                  ),
-                ],
+                    Text('n', style: lettering, textScaler: TextScaler.noScaling),
+                    CustomPaint(
+                      painter: _DotToCar(
+                        timeline: _timeline,
+                        ink: colors.onSurface,
+                        background: colors.surface,
+                        dot: dot,
+                        word: wordSize,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -125,8 +144,7 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with SingleTickerProvider
 const _loopWidth = 96.0, _loopHeight = _loopWidth * 0.6, _gap = 2.0, _loopDrop = 5.0;
 
 /// From 0 to 1 over the opening of 4 December, which starts once the car reaches the loop.
-double _loopPhase(double value) =>
-    ((value * _Moments.total - _Moments.prelude) / _Moments.loop).clamp(0.0, 1.0);
+double _loopPhase(double value) => ((value * _Moments.total - _Moments.prelude) / _Moments.loop).clamp(0.0, 1.0);
 
 bool _onLoop(double value) => value * _Moments.total >= _Moments.prelude;
 
@@ -136,8 +154,13 @@ double _figureEight(double u) => -u * u * u + u * u + u;
 
 /// The dot of the « i », then the car until it reaches the loop. Painted at the top left of « ouım », in its units.
 class _DotToCar extends CustomPainter {
-  _DotToCar({required this.timeline, required this.ink, required this.background, required this.dot, required this.word})
-      : super(repaint: timeline);
+  _DotToCar({
+    required this.timeline,
+    required this.ink,
+    required this.background,
+    required this.dot,
+    required this.word,
+  }) : super(repaint: timeline);
 
   final Animation<double> timeline;
   final Color ink, background;
@@ -156,11 +179,21 @@ class _DotToCar extends CustomPainter {
     // The road from the dot to the loop: off to the right, rising a little to clear the « m », then down onto the far
     // left of the loop, heading down as the loop's road does there.
     final loopTop = word.height / 2 + _loopDrop - _loopHeight / 2;
-    final entry = Offset(word.width + _gap + ouimoonLoopEntry.point.dx * scale, loopTop + ouimoonLoopEntry.point.dy * scale);
+    final entry = Offset(
+      word.width + _gap + ouimoonLoopEntry.point.dx * scale,
+      loopTop + ouimoonLoopEntry.point.dy * scale,
+    );
     final start = dot.center;
     final path = Path()
       ..moveTo(start.dx, start.dy)
-      ..cubicTo(start.dx + 0.6 * (entry.dx - start.dx), start.dy, entry.dx, start.dy - 1.4 * dot.height, entry.dx, entry.dy);
+      ..cubicTo(
+        start.dx + 0.6 * (entry.dx - start.dx),
+        start.dy,
+        entry.dx,
+        start.dy - 1.4 * dot.height,
+        entry.dx,
+        entry.dy,
+      );
     final metric = path.computeMetrics().first;
     // Arrive with the speed the figure eight starts with (Hermite curve, f'(1) = m), from a standstill.
     final loopSpeed = ouimoonLoopEntry.length * scale / _Moments.loop;

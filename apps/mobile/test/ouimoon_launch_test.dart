@@ -37,4 +37,18 @@ void main() {
     expect(finished, 1, reason: '0.72 s to the loop, then the 2.3 s opening');
     expect(car()! % 1, closeTo(ouimoonLoopEntry.share, 1e-9), reason: 'one whole figure eight');
   });
+
+  testWidgets('un toucher passe l’ouverture tout de suite, une seule fois', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var finished = 0;
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: OuimoonLaunch(onFinished: () => finished++)));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tapAt(const Offset(40, 700));
+    expect(finished, 1, reason: 'anywhere on the screen, during the car from the i');
+    await tester.tapAt(const Offset(200, 400));
+    await tester.pump(const Duration(seconds: 4));
+    expect(finished, 1, reason: 'neither a second touch nor the end of the timeline finish it again');
+  });
 }
