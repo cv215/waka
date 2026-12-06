@@ -176,6 +176,12 @@ public final class AccountDeletions {
                 sql(at), gate, account);
         jdbc.update("DELETE FROM driver_alert_area WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND account_id=?", gate, account);
+        // Identity video (founder, 6 December 2026; security review of 7 December, point 3): its content goes at the
+        // closing, by the next hourly sweep and unseen until then; a video never examined leaves the examiners' list. The
+        // decisions stay. A person who comes back films again if their video had not been accepted.
+        jdbc.update("UPDATE identity_video SET current_marker=NULL,superseded_at=? WHERE gate_hash=? AND account_id=? AND state='received' "
+                + "AND current_marker=1", sql(at), gate, account);
+        jdbc.update("UPDATE identity_video SET erase_after=? WHERE gate_hash=? AND account_id=? AND content_erased_at IS NULL", sql(at), gate, account);
         jdbc.update("UPDATE voyage_request SET state='cancelled',updated_at=? WHERE gate_hash=? AND client_account_id=? AND state='open'",
                 sql(at), gate, account);
         UUID id = UUID.randomUUID();
@@ -306,6 +312,8 @@ public final class AccountDeletions {
         jdbc.update("UPDATE identity_account SET status='DELETED',deleted_at=?,deletion_due_at=NULL,phone_lookup_mac=NULL,phone_verified_at=NULL,"
                 + "google_lookup_mac=NULL,google_linked_at=NULL,email_lookup_mac=NULL,email_cipher=NULL,email_key_id=NULL,email_verified_at=NULL,"
                 + "password_hash=NULL,password_changed_at=NULL WHERE gate_hash=? AND id=?", sql(now), gate, account);
+        // Founder, 6 December 2026: the identity videos still kept are erased by their next hourly sweep; the decision stays.
+        jdbc.update("UPDATE identity_video SET erase_after=? WHERE gate_hash=? AND account_id=? AND content_erased_at IS NULL", sql(now), gate, account);
         jdbc.update("DELETE FROM identity_profile_command WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_profile WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_email_code WHERE gate_hash=? AND account_id=?", gate, account);

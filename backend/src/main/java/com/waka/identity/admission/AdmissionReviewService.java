@@ -40,7 +40,8 @@ public final class AdmissionReviewService {
     }
     public record Detail(PersistentDriverApplicationService.ApplicationView application, Instant submittedAt,
             List<PhotoRef> photos, List<PersistentDriverApplicationService.RequirementStatus> requirements,
-            List<Decision> decisions, List<PersistentDriverApplicationService.Declaration> declarations) {
+            List<Decision> decisions, List<PersistentDriverApplicationService.Declaration> declarations,
+            com.waka.identity.files.IdentityVideoService.ForFile identityVideo) {
         @Override public String toString() { return "AdmissionDetail[REDACTED]"; }
     }
     private record Out<T>(T value, AdmissionException.Code refusal) { }
@@ -82,14 +83,16 @@ public final class AdmissionReviewService {
                     .map(e -> new PhotoRef(e.getKey(), e.getValue())).sorted((a, b) -> a.view.compareTo(b.view)).toList();
             return new Out<>(new Detail(examined.view(), examined.submittedAt(), photos,
                     applications.requirementsLocked(examined.candidate(), applicationId, session.serverTime()),
-                    decisions(applicationId), applications.declarationsLocked(applicationId)), null);
+                    decisions(applicationId), applications.declarationsLocked(applicationId),
+                    com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, examined.candidate())), null);
         }, AdmissionReviewService::refusedByAdmin));
     }
 
     /**
      * A38. request_correction targets only the pieces marked to_correct; refuse closes the file; approve
      * requires that every applicable requirement is ESTABLISHED, every document accepted and valid
-     * (earlier or in this decision) unless waived, the eight vehicle fields complete and all six photos acceptable.
+     * (earlier or in this decision) unless waived, the eight vehicle fields complete, all six photos acceptable and the
+     * person's identity video accepted (founder, 6 December 2026).
      */
     public Decision decide(char[] token, String client, char[] adminToken, UUID applicationId, UUID key,
             long expectedVersion, String action, String reasonCode, String details, List<PhotoReview> reviews,
@@ -175,6 +178,10 @@ public final class AdmissionReviewService {
                                         .anyMatch(d -> d.documentId.equals(r.documentId()))));
                 if (!photosAcceptable || !documentsAcceptable || !examined.view().missingVehicleFields().isEmpty()) {
                     return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
+                }
+                // Founder, 6 December 2026: the identity video is required in a driver's file, examined on its own.
+                if (!com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate())) {
+                    return new Out<Decision>(null, AdmissionException.Code.IDENTITY_VIDEO_REQUIRED);
                 }
             }
             String target = switch (action) { case "refuse" -> "refused"; case "approve" -> "approved"; default -> "correction_requested"; };

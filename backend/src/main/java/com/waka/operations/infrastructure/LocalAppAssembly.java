@@ -308,6 +308,18 @@ public class LocalAppAssembly {
         return new PrivateFileStore(Files.createDirectories(MediaLibrary.folder(dir.resolve("fichiers-prives"))), key("media-files:enc"),
                 key("media-files:mac"), "local-1", random);
     }
+    /**
+     * The identity videos (founder, 6 December 2026): their own subfolder and keys, so that their hourly sweep only ever
+     * sees identity videos.
+     */
+    @Bean PrivateFileStore identityVideoStore() throws IOException {
+        return new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives").resolve("videos-identite")),
+                key("identity-video:enc"), key("identity-video:mac"), "local-1", random);
+    }
+    @Bean com.waka.identity.files.IdentityVideoService identityVideos(PersistentSessionService sessions, JdbcTemplate jdbc,
+            @Qualifier("identityVideoStore") PrivateFileStore store, PersistentAdminService admin) {
+        return new com.waka.identity.files.IdentityVideoService(sessions, jdbc, store, admin);
+    }
     @Bean VehiclePhotoService photos(PersistentSessionService sessions, JdbcTemplate jdbc, PrivateFileStore store, PersistentAdminService admin) {
         return new VehiclePhotoService(sessions, jdbc, store, admin);
     }
@@ -455,6 +467,9 @@ public class LocalAppAssembly {
     }
     /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }
+    @Bean com.waka.identity.admin.AdminActiveByCity adminActiveByCity(PersistentAdminService admin) {
+        return new com.waka.identity.admin.AdminActiveByCity(admin);
+    }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
      * per Douala day and 2 GiB in all, unless waka.media.uploads-per-day or waka.media.total-bytes say otherwise.
@@ -587,6 +602,29 @@ public class LocalAppAssembly {
                 OperationalEvents.mediaSweepFailed(failure.getClass().getSimpleName()); // the next hour tries again
             }
         }, 17, 60, TimeUnit.MINUTES);
+        return executor;
+    }
+
+    /**
+     * Identity videos (founder, 6 December 2026): every hour, the content whose 30 days after the decision are over (or
+     * whose account was erased) is deleted, then the files no kept video needs. Counts only in the log.
+     */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService identityVideoSweep(com.waka.identity.files.IdentityVideoService videos, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-identity-video-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var sweep = videos.sweep(clock.instant(), 500);
+                if (sweep.erased() + sweep.orphans() + sweep.failed() > 0) {
+                    OperationalEvents.identityVideoSweep(sweep.erased(), sweep.orphans(), sweep.failed());
+                }
+            } catch (RuntimeException failure) {
+                OperationalEvents.identityVideoSweepFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 23, 60, TimeUnit.MINUTES);
         return executor;
     }
 

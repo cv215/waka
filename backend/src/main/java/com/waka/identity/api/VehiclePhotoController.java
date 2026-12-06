@@ -132,7 +132,9 @@ public final class VehiclePhotoController {
         HttpStatus status = switch (error.code()) {
             case INVALID_REQUEST, INVALID_FILE, EXPIRED -> HttpStatus.BAD_REQUEST;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case IDEMPOTENCY_KEY_REUSED, NOT_EDITABLE, NOT_APPLICABLE, VEHICLE_REQUIRED -> HttpStatus.CONFLICT;
+            case IDEMPOTENCY_KEY_REUSED, NOT_EDITABLE, NOT_APPLICABLE, VEHICLE_REQUIRED, ALREADY_VERIFIED, ALREADY_DECIDED -> HttpStatus.CONFLICT;
+            case CONSENT_REQUIRED -> HttpStatus.BAD_REQUEST;
+            case TOO_MANY_ATTEMPTS -> HttpStatus.TOO_MANY_REQUESTS;
             case NOT_AUTHORIZED -> HttpStatus.FORBIDDEN;
             case INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
             case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

@@ -113,7 +113,7 @@ class AccountDeletionMySqlVerificationTest {
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
-                        "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
+                        "identity_session_recovery", "identity_session", "identity_video", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -721,6 +721,11 @@ class AccountDeletionMySqlVerificationTest {
                 UUID.randomUUID().toString(), account, UUID.randomUUID().toString(), now);
         jdbc.update("INSERT INTO ride_alert_round (gate_hash,search_id,client_account_id,drivers,created_at) VALUES (?,?,?,3,?)", gate,
                 UUID.randomUUID().toString(), account, now);
+        // Founder, 6 December 2026: an identity video still waiting for an examiner.
+        UUID video = UUID.randomUUID();
+        jdbc.update("INSERT INTO identity_video (gate_hash,id,account_id,current_marker,state,container,byte_size,duration_ms,width,height,"
+                + "consent_version,key_id,request_mac,payload_mac,created_at) VALUES (?,?,?,1,'received','mp4',4096,8000,1280,720,"
+                + "'identity-video-v1','fixture',?,?,?)", gate, video.toString(), account, "e".repeat(64), "f".repeat(64), now);
 
         UUID codeId = emails.startDeletion(paul.token, client);
         emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
@@ -728,6 +733,14 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals(0, rows("driver_alert_area", "account_id", account), "no more alert about rides near the person");
         assertEquals("cancelled", jdbc.queryForObject("SELECT state FROM voyage_request WHERE gate_hash=? AND id=?", String.class, gate,
                 request.toString()), "no more driver told about the person's request");
+        // Security review of 7 December (point 3): the video leaves the examiners' list and is due for erasure at the
+        // closing itself, not 30 days later.
+        var closed = jdbc.queryForMap("SELECT current_marker,superseded_at,erase_after FROM identity_video WHERE gate_hash=? AND id=?",
+                gate, video.toString());
+        assertNull(closed.get("current_marker"), "no longer waiting for an examiner");
+        assertNotNull(closed.get("superseded_at"));
+        assertNotNull(closed.get("erase_after"), "due for erasure from the closing");
+        assertFalse(((LocalDateTime) closed.get("erase_after")).isAfter(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)));
 
         clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
         assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
@@ -740,6 +753,10 @@ class AccountDeletionMySqlVerificationTest {
         // Kept for the ceilings, with no place, name or address: how long is the founder's to decide (A04).
         assertEquals(1, rows("driver_alert_sent", "driver_account_id", account));
         assertEquals(1, rows("ride_alert_round", "client_account_id", account));
+        // The video's content is due for erasure at once (the hourly sweep removes the file); the row keeps no content.
+        var due = jdbc.queryForObject("SELECT erase_after FROM identity_video WHERE gate_hash=? AND id=?", LocalDateTime.class, gate, video.toString());
+        assertNotNull(due, "the identity video is due for erasure");
+        assertFalse(due.isAfter(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)));
     }
 
     // ---- Helpers ----

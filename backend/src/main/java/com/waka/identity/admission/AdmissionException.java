@@ -8,7 +8,9 @@ public final class AdmissionException extends RuntimeException {
         /** A vehicle without any value would erase the one already declared (simulation of 5 December 2026, E4). */
         VEHICLE_EMPTY,
         /** A vehicle without its registration would erase the declared plate (security review, 6 December 2026). */
-        REGISTRATION_CLEARED }
+        REGISTRATION_CLEARED,
+        /** Founder, 6 December 2026: no driver is approved before their identity video is accepted. */
+        IDENTITY_VIDEO_REQUIRED }
     private final Code code;
     public AdmissionException(Code code) { super(code.name(), null, false, false); this.code = code; }
     public Code code() { return code; }

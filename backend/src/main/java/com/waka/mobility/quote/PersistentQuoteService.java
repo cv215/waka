@@ -111,11 +111,13 @@ public final class PersistentQuoteService {
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS), expires = now.plus(VALIDITY);
             byte[] points = (origin.canonical() + ";" + destination.canonical()).getBytes(StandardCharsets.US_ASCII);
             byte[] cipher = crypto.encrypt(points, pointsAad(actor, id, crypto.keyId()));
+            // Founder, 6 December 2026: the served city of the departure, in clear, for the active clients city by city.
+            String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin) : null;
             jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,"
-                    + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     gate, id.toString(), actor, requestMac(actor, key), payloadMac(actor, payloadFields), mode.name().toLowerCase(),
                     passengerCount, calculation.distanceMetres(), calculation.fareVersion(), calculation.band().id(),
-                    calculation.band().unitPriceXaf(), calculation.priceXaf(), crypto.keyId(), cipher, sql(now), sql(expires));
+                    calculation.band().unitPriceXaf(), calculation.priceXaf(), crypto.keyId(), cipher, sql(now), sql(expires), city);
             return new Lookup(new QuoteView(id, mode.name().toLowerCase(), passengerCount, calculation.distanceMetres(),
                     calculation.fareVersion(), calculation.band().id(), calculation.band().unitPriceXaf(), calculation.priceXaf(),
                     calculation.currency(), now, expires, false, road.path()), null);

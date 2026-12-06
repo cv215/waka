@@ -11,6 +11,7 @@ import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.email.PasswordHasher;
 import com.waka.identity.files.DriverDocumentService;
+import com.waka.identity.files.IdentityVideoFixtures;
 import com.waka.identity.files.PrivateFileStore;
 import com.waka.identity.files.VehiclePhotoService;
 import com.waka.identity.otp.OtpCrypto;
@@ -181,7 +182,7 @@ class IncidentRefundMySqlVerificationTest {
                         "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "platform_setting_change",
-                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_account",
+                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "identity_account",
                         "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -1833,6 +1834,7 @@ class IncidentRefundMySqlVerificationTest {
                 documents.upload(driver.token, driver.client, app, requirement.code(), UUID.randomUUID(), "image/jpeg", jpeg, nextYear);
             }
         }
+        IdentityVideoFixtures.accepted(jdbc, gate, driver.account, clock.instant());
         applications.submit(driver.token, driver.client, app, UUID.randomUUID(), 2);
         clock.advance(61);
         founder();

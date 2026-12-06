@@ -53,6 +53,8 @@ public final class PersistentDriverApplicationService {
     static final ZoneId CAMEROON = ZoneId.of("Africa/Douala");
     /** Vehicle key of PERSON documents, which do not depend on a vehicle. */
     public static final String PERSON_KEY = "-";
+    /** The identity video as a piece of the file (founder, 6 December 2026): the candidate may say why it is missing. */
+    public static final String IDENTITY_VIDEO = "IDENTITY_VIDEO";
     /** Opaque context used by the document service inside its own authenticated transaction. */
     public record RequirementContext(String state, String category, String usageRight, String vehicleKey) {
         @Override public String toString() { return "RequirementContext[REDACTED]"; }
@@ -265,6 +267,9 @@ public final class PersistentDriverApplicationService {
             for (RequirementStatus status : statuses(account, row.category, fields, now)) {
                 if (status.documentId() == null || status.expired() || "to_correct".equals(status.reviewState())) missing.add(status.code());
             }
+            // Founder, 6 December 2026: the identity video belongs to the file; missing while none is waiting or accepted.
+            if (jdbc.queryForList("SELECT id FROM identity_video WHERE gate_hash=? AND account_id=? AND (state='accepted' OR (current_marker=1 AND state='received')) LIMIT 1",
+                    String.class, gate, actor).isEmpty()) missing.add(IDENTITY_VIDEO);
             jdbc.update("DELETE FROM admission_declaration WHERE gate_hash=? AND application_id=?", gate, applicationId.toString());
             for (Declaration declaration : declarations) {
                 if (!missing.contains(declaration.item())) continue;

@@ -46,6 +46,15 @@ public final class OperationalEvents {
         LOG.info("MEDIA_SWEEP orphans={} temporary={} deleted={} failed={}", orphans, temporary, deleted, failed);
     }
 
+    /** Identity videos (founder, 6 December 2026): content erased after its 30 days, files no kept video needs; counts only. */
+    public static void identityVideoSweep(int erased, int orphans, int failed) {
+        LOG.info("IDENTITY_VIDEO_SWEEP erased={} orphans={} failed={}", erased, orphans, failed);
+    }
+
+    public static void identityVideoSweepFailed(String failureClass) {
+        LOG.info("IDENTITY_VIDEO_SWEEP_FAILED failure={}", failureClass);
+    }
+
     public static void mediaSweepFailed(String failureClass) {
         LOG.info("MEDIA_SWEEP_FAILED failure={}", failureClass);
     }

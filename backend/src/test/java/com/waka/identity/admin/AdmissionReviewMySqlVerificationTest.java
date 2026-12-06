@@ -9,6 +9,7 @@ import com.waka.identity.admission.PersistentDriverApplicationService.Requiremen
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
 import com.waka.identity.files.FileException;
+import com.waka.identity.files.IdentityVideoFixtures;
 import com.waka.identity.files.PrivateFileStore;
 import com.waka.identity.files.VehiclePhotoService;
 import com.waka.identity.otp.OtpCrypto;
@@ -131,7 +132,7 @@ class AdmissionReviewMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
-                        "identity_session", "identity_account", "identity_session_gate")) {
+                        "identity_session", "identity_video", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -1343,6 +1344,7 @@ class AdmissionReviewMySqlVerificationTest {
         for (var requirement : current.applications.requirements(owner.token, client, app)) {
             if (requirement.requiredForSubmission() && requirement.documentId() == null) upload(current, owner, app, requirement.code());
         }
+        IdentityVideoFixtures.accepted(jdbc, gate, owner.account, clock.instant());
         current.applications.submit(owner.token, client, app, UUID.randomUUID(), 2);
         return app;
     }
@@ -1355,6 +1357,50 @@ class AdmissionReviewMySqlVerificationTest {
         }
         current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
                 "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
+    }
+
+    /**
+     * Founder, 6 December 2026: a driver is approved only once an examiner has accepted the video where he holds his
+     * identity card. A file without it is still sent (the candidate says he lacks it), but approval is refused.
+     */
+    @Test void approvalWaitsForAnAcceptedIdentityVideo() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "taxi").applicationId();
+        current.applications.updateVehicle(driver.token, client, app, UUID.randomUUID(), 1, car("holder", "IV 10-AB"));
+        for (String view : AdmissionReviewService.VIEWS) photos.upload(driver.token, client, app, view, UUID.randomUUID(), "image/jpeg", jpeg);
+        for (var requirement : current.applications.requirements(driver.token, client, app)) {
+            if (requirement.requiredForSubmission()) upload(current, driver, app, requirement.code());
+        }
+        var sent = current.applications.submit(driver.token, client, app, UUID.randomUUID(), 2,
+                List.of(new PersistentDriverApplicationService.Declaration("IDENTITY_VIDEO", "unable")));
+        assertEquals("submitted", sent.state());
+        assertEquals(List.of("IDENTITY_VIDEO:unable"), declared(app), "the missing video is a piece the candidate answers for");
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = current.reviews.detail(agent.token, client, adminToken, app);
+        assertNull(detail.identityVideo(), "the examiner sees that no video was sent");
+        var waivers = new ArrayList<AdmissionReviewService.Waiver>();
+        for (var r : detail.requirements()) {
+            if (r.documentId() == null && "established".equals(r.status())) waivers.add(new AdmissionReviewService.Waiver(r.code(), "TO_PROVIDE_AFTER_START"));
+        }
+        assertAdmission(AdmissionException.Code.IDENTITY_VIDEO_REQUIRED, () -> current.reviews.decide(agent.token, client, adminToken, app,
+                UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
+                allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers));
+        assertEquals("submitted", current.applications.read(driver.token, client, app).state(), "nothing was written");
+        // A video sent but not yet examined is not enough either.
+        jdbc.update("INSERT INTO identity_video (gate_hash,id,account_id,current_marker,state,container,byte_size,duration_ms,width,height,"
+                + "consent_version,key_id,request_mac,payload_mac,created_at) VALUES (?,?,?,1,'received','mp4',4096,8000,1280,720,'identity-video-v1','fixture',?,?,NOW(6))",
+                gate, UUID.randomUUID().toString(), driver.account.toString(), "a".repeat(64), "b".repeat(64));
+        assertEquals("received", current.reviews.detail(agent.token, client, adminToken, app).identityVideo().state());
+        assertAdmission(AdmissionException.Code.IDENTITY_VIDEO_REQUIRED, () -> current.reviews.decide(agent.token, client, adminToken, app,
+                UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
+                allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers));
+        jdbc.update("UPDATE identity_video SET state='accepted', decided_at=NOW(6), decided_by=? WHERE gate_hash=? AND account_id=?",
+                agent.account.toString(), gate, driver.account.toString());
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
+                "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
+        assertEquals("approved", current.applications.read(driver.token, client, app).state());
     }
 
     @Test void renewalReusesValidPiecesAndVehiclePiecesFollowTheRegistration() {
@@ -1617,6 +1663,7 @@ class AdmissionReviewMySqlVerificationTest {
         for (var requirement : stack.applications.requirements(owner.token, client, app)) {
             if (allPieces || requirement.requiredForSubmission()) upload(stack, owner, app, requirement.code());
         }
+        IdentityVideoFixtures.accepted(jdbc, gate, owner.account, clock.instant());
         stack.applications.submit(owner.token, client, app, UUID.randomUUID(), 2);
         return app;
     }

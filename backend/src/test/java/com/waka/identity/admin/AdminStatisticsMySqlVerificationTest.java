@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.identity.api.AdminCitiesController;
 import com.waka.identity.api.AdminStatisticsController;
 import com.waka.identity.email.EmailSender;
 import com.waka.identity.email.PasswordHasher;
@@ -125,7 +126,7 @@ class AdminStatisticsMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_invitation WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("promotion_use", "promotion", "referral_link", "admission_decision", "voyage_reservation", "voyage",
+                for (String table : List.of("promotion_use", "promotion", "referral_link", "admission_decision", "voyage_reservation", "voyage_stop", "voyage",
                         "ride_reservation", "ride_search", "quote", "driver_application", "admin_staff_post", "admin_invitation", "admin_session",
                         "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure", "identity_session_recovery",
                         "identity_session", "identity_account", "identity_google_token_use", "identity_session_gate")) {
@@ -306,6 +307,95 @@ class AdminStatisticsMySqlVerificationTest {
         JsonNode later = statistics(mvc, bruno, 7);
         assertEquals(before + 3, counting.offersQueries.get());
         assertEquals(first.get("totals").get("newAccounts").asLong() + 1, later.get("totals").get("newAccounts").asLong());
+    }
+
+    /**
+     * Founder, 6 December 2026: active clients city by city. A client is active with a finished city ride or a boarded
+     * seat in the last 7, 30 or 90 days, counted in the city of departure; connected users (a session used in the last
+     * 30 days) are placed in the city of their latest trip and split between drivers and clients. Numbers only.
+     */
+    @Test void activeClientsAndConnectedUsersAreCountedInTheCityOfDeparture() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, CHRISTIAN, StaffPost.DESIGNER, MEMBRE);
+        Staff christian = staff(signUp(CHRISTIAN));
+        UUID c1 = person("aline.mballa@gmail.com", LONG_AGO.toString()), c2 = person("joseph.owona@gmail.com", LONG_AGO.toString());
+        UUID c3 = person("mireille.ateba@yahoo.fr", LONG_AGO.toString()), c4 = person("serge.nkodo@gmail.com", LONG_AGO.toString());
+        UUID c5 = person("nadia.bella@gmail.com", LONG_AGO.toString()), c6 = person("pascal.essomba@gmail.com", LONG_AGO.toString());
+        UUID d1 = person("herve.manga@gmail.com", LONG_AGO.toString());
+        UUID file = application(d1, "approved", null, 1, null, "2026-11-01T10:00:00Z");
+
+        cityRide(c1, d1, "finished", "2026-12-01T10:00:00Z", "YAOUNDE");   // 3 days ago
+        cityRide(c2, d1, "finished", "2026-11-14T10:00:00Z", "YAOUNDE");   // 20 days ago
+        cityRide(c3, d1, "finished", "2026-12-02T10:00:00Z", "YAOUNDE");   // 2 days ago
+        cityRide(c4, d1, "cancelled_by_client", "2026-12-02T10:00:00Z", "YAOUNDE");
+        cityRide(c6, d1, "finished", "2026-08-01T10:00:00Z", "YAOUNDE");   // 125 days ago: no longer active
+        UUID toYaounde = voyage(d1, file, "2026-10-05T07:00:00Z");
+        stop(toYaounde, 0, "Douala, Akwa", "2026-10-05T07:00:00Z");
+        stop(toYaounde, 1, "Yaoundé (Mvan)", "2026-10-05T11:00:00Z");
+        seat(toYaounde, c3, 1, "boarded", "2026-10-05T07:10:00Z");         // 60 days ago, from Douala
+        UUID fromMfou = voyage(d1, file, "2026-11-29T07:00:00Z");
+        stop(fromMfou, 0, "Mfou", "2026-11-29T07:00:00Z");
+        stop(fromMfou, 1, "Douala", "2026-11-29T12:00:00Z");
+        seat(fromMfou, c5, 1, "boarded", "2026-11-29T07:10:00Z");           // 5 days ago, from a town outside the list
+        // Joseph has not opened the app for 40 days.
+        // A session never seen before it was opened: it is moved back as a whole.
+        jdbc.update("UPDATE identity_session SET created_at=?, last_seen_at=? WHERE gate_hash=? AND account_id=?",
+                sql(clock.instant().minus(Duration.ofDays(41))), sql(clock.instant().minus(Duration.ofDays(40))), gate, c2.toString());
+
+        MockMvc mvc = citiesMvc();
+        JsonNode view = JSON.readTree(body(expect(mvc, as(founder, get(ROUTE + "/cities")), 200, null)));
+        String text = view.toString();
+        assertFalse(IDENTIFIER.matcher(text).find(), "no identifier");
+        assertFalse(text.contains("Akwa") || text.contains("Mvan") || text.contains("Mfou") || text.contains("@"), "no stop's own text, no address");
+        List<String> order = new ArrayList<>();
+        view.get("cities").forEach(row -> order.add(row.get("city").asString()));
+        assertEquals(List.of("YAOUNDE", "DOUALA", "AUTRE", "INCONNUE"), order, "the busiest first, the other and unknown towns last");
+        // active 7, 30, 90; connected, of which drivers and clients.
+        assertCity(view, "YAOUNDE", "Yaoundé", 2, 3, 3, 3, 1, 2);
+        assertCity(view, "DOUALA", "Douala", 0, 0, 1, 0, 0, 0);
+        assertCity(view, "AUTRE", "Autre ville", 1, 1, 1, 1, 0, 1);
+        assertCity(view, "INCONNUE", "Ville non connue", 0, 0, 0, 4, 0, 4);
+        JsonNode total = view.get("total");
+        assertEquals(List.of(3L, 4L, 4L, 8L, 1L, 7L), List.of(total.get("active7").asLong(), total.get("active30").asLong(), total.get("active90").asLong(),
+                total.get("connected").asLong(), total.get("connectedDrivers").asLong(), total.get("connectedClients").asLong()),
+                "Mireille is active in two cities and counted once");
+
+        // STATISTICS only: a designer is refused, and so is a person without an administrative session.
+        expect(mvc, as(christian, get(ROUTE + "/cities")), 403, null);
+        expect(mvc, get(ROUTE + "/cities").header("Authorization", "Bearer " + new String(founder.person.token))
+                .header("X-Waka-Client-Instance", client), 401, null);
+        expect(mvc, get(ROUTE + "/cities").header("Authorization", "Bearer " + new String(founder.person.token))
+                .header("X-Waka-Client-Instance", client).header(ADMIN_HEADER, "z".repeat(43)), 401, null);
+        expect(mvc, as(founder, get(ROUTE + "/cities")).queryParam("account", c1.toString()), 400, null);
+    }
+
+    private void assertCity(JsonNode view, String code, String label, long active7, long active30, long active90, long connected,
+            long drivers, long clients) {
+        for (JsonNode row : view.get("cities")) {
+            if (!code.equals(row.get("city").asString())) continue;
+            assertEquals(label, row.get("label").asString());
+            assertEquals(List.of(active7, active30, active90, connected, drivers, clients), List.of(row.get("active7").asLong(),
+                    row.get("active30").asLong(), row.get("active90").asLong(), row.get("connected").asLong(),
+                    row.get("connectedDrivers").asLong(), row.get("connectedClients").asLong()), code);
+            return;
+        }
+        fail("no row for " + code);
+    }
+    private UUID cityRide(UUID rider, UUID driver, String state, String ended, String city) {
+        UUID ride = ride(rider, driver, state, ended);
+        jdbc.update("UPDATE quote SET city_code=? WHERE gate_hash=? AND id=(SELECT s.quote_id FROM ride_search s JOIN ride_reservation r "
+                + "ON r.gate_hash=s.gate_hash AND r.search_id=s.id WHERE r.gate_hash=? AND r.id=?)", city, gate, gate, ride.toString());
+        return ride;
+    }
+    private void stop(UUID voyage, int index, String place, String planned) {
+        jdbc.update("INSERT INTO voyage_stop (gate_hash,voyage_id,stop_index,place,planned_at) VALUES (?,?,?,?,?)", gate, voyage.toString(), index,
+                place, sql(Instant.parse(planned)));
+    }
+    private MockMvc citiesMvc() {
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("cities", new AdminActiveByCity(admin));
+        return MockMvcBuilders.standaloneSetup(new AdminCitiesController(beans.getBeanProvider(AdminActiveByCity.class)))
+                .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
     }
 
     // ---- Rows written as the services would, only the columns the statistics read matter ----
