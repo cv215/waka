@@ -7,6 +7,7 @@ import 'account_deletion_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
+import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
@@ -83,6 +84,13 @@ abstract interface class VehiclePhotoGateway {
   Future<List<PhotoViewStatus>> listPhotos(LoginSession session, String client, String applicationId);
   Future<PhotoUpload> uploadPhoto(LoginSession session, String client, String applicationId, String view,
       String key, List<int> bytes, String contentType);
+  void dispose();
+}
+
+/// Identity video (founder, 6 December 2026): the caller's own state, and a new recording sent with the consent.
+abstract interface class IdentityVideoGateway {
+  Future<IdentityVideoStatus> identityVideo(LoginSession session, String client);
+  Future<IdentityVideoStatus> sendIdentityVideo(LoginSession session, String client, String key, List<int> bytes, String contentType);
   void dispose();
 }
 
@@ -254,7 +262,7 @@ abstract interface class DriverDocumentGateway {
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
-        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway {
+        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -552,6 +560,23 @@ class LoginClient
   }
 
   @override
+  Future<IdentityVideoStatus> identityVideo(LoginSession session, String client) async =>
+      IdentityVideoStatus.parse(await _photoSend(session, client, 'GET', '/api/v1/identity-video', 200));
+
+  /// Up to 10 MB on a slow mobile network: three minutes before giving up. The same key sends the same video again
+  /// without counting it twice.
+  @override
+  Future<IdentityVideoStatus> sendIdentityVideo(LoginSession session, String client, String key, List<int> bytes,
+      String contentType) async {
+    if (!isLoginUuid(key) || videoContentType(bytes) != contentType || bytes.length > maxIdentityVideoBytes) {
+      throw const PhotoProblem(PhotoFailure.invalid);
+    }
+    return IdentityVideoStatus.parse(await _photoSend(session, client, 'POST', '/api/v1/identity-video', 201,
+        alsoExpected: 200, key: key, bytes: bytes, contentType: contentType,
+        extra: const {'X-Waka-Consent': identityVideoConsentVersion}, timeout: const Duration(minutes: 3)));
+  }
+
+  @override
   Future<List<RequirementView>> requirements(LoginSession session, String client, String applicationId) async =>
       RequirementView.parseList(await _photoSend(session, client, 'GET',
           '/api/v1/driver-applications/$applicationId/requirements', 200, maxBytes: 32768));
@@ -830,6 +855,7 @@ class LoginClient
           (409, 'REGISTRATION_REQUIRED') => PhotoFailure.registrationRequired,
           (409, 'IDEMPOTENCY_KEY_REUSED') => PhotoFailure.keyReused,
           (409, 'NOT_EDITABLE') => PhotoFailure.notEditable,
+          (409, 'ALREADY_VERIFIED' || 'ALREADY_DECIDED') => PhotoFailure.notEditable,
           (422, 'SELF_REFERRAL') => PhotoFailure.selfReferral,
           (422, 'CODE_NOT_RECOGNIZED') => PhotoFailure.codeNotRecognized,
           (409, 'REFERRER_ALREADY_SET') => PhotoFailure.referrerAlreadySet,

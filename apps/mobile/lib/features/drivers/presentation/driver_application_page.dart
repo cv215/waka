@@ -3,11 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/presentation/waka_page.dart';
+import '../../identity/application/identity_video_flow.dart';
 import '../../identity/application/login_flow.dart';
+import '../../identity/data/identity_video_models.dart';
 import '../../identity/data/driver_application_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/driver_document_models.dart';
+import '../../identity/presentation/identity_camera.dart';
+import '../../identity/presentation/identity_video_page.dart';
 import '../application/driver_document_flow.dart';
 import '../application/vehicle_photo_flow.dart';
 
@@ -44,8 +48,10 @@ Future<List<int>?> pickWithDevice({required bool camera}) async {
 /// or cannot provide it now; the team decides, and only then is he told he will be contacted.
 class DriverApplicationPage extends StatefulWidget {
   const DriverApplicationPage({super.key, required this.flow, this.pickPhoto = pickWithDevice,
-      this.pickDate = pickValidity, this.initialStep = 0});
+      this.pickDate = pickValidity, this.initialStep = 0, this.camera = deviceIdentityCamera});
   final LoginFlow flow;
+  /// The front camera of the identity video (founder, 6 December 2026).
+  final IdentityCameraFactory camera;
   /// The step shown first (0 vehicle, 1 photos, 2 documents, 3 sending).
   final int initialStep;
   final PhotoPicker pickPhoto;
@@ -73,6 +79,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       _flow.gateway is VehiclePhotoGateway ? VehiclePhotoFlow(_flow, _flow.gateway as VehiclePhotoGateway) : null;
   late final DriverDocumentFlow? _documents =
       _flow.gateway is DriverDocumentGateway ? DriverDocumentFlow(_flow, _flow.gateway as DriverDocumentGateway) : null;
+  /// The identity video belongs to the file: missing while none is waiting for an examiner or accepted.
+  late final IdentityVideoFlow? _video =
+      _flow.gateway is IdentityVideoGateway ? IdentityVideoFlow(_flow, _flow.gateway as IdentityVideoGateway) : null;
 
   @override
   void initState() {
@@ -94,6 +103,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     }
     _photos?.dispose();
     _documents?.dispose();
+    _video?.dispose();
     super.dispose();
   }
 
@@ -107,6 +117,13 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   Future<void> _refreshParts() async {
     await _photos?.refresh();
     if (mounted) await _documents?.refresh();
+    if (mounted) await _video?.refresh();
+  }
+
+  Future<void> _openVideo() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => IdentityVideoPage(login: _flow, camera: widget.camera, forDriver: true)));
+    if (mounted) await _video?.refresh();
   }
 
   Future<void> _pickDocument(String code, {required bool camera}) async {
@@ -319,7 +336,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     // The photos and documents are listened to as well: « Continuer » and « Envoyer » follow what was just received.
-    animation: Listenable.merge([_flow, ?_photos, ?_documents]),
+    animation: Listenable.merge([_flow, ?_photos, ?_documents, ?_video]),
     builder: (context, _) {
       final current = _flow.application;
       final busy = _flow.busy;
@@ -454,6 +471,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     for (final r in _documents?.requirements ?? const <RequirementView>[])
       if ((r.established || r.documentId != null) && (r.documentId == null || r.expired || r.reviewState == 'to_correct'))
         (r.code, r.document, 2),
+    if (_video?.status case final video? when !video.provided) (identityVideoItem, 'Vidéo avec ta carte d’identité', 2),
   ];
 
   /// Sending: what is still missing, each with « Je ne l’ai pas » or « Je ne peux pas maintenant », then the button.
@@ -665,10 +683,43 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     _ => 'Cette action n’a pas abouti. Relis l’état des pièces.',
   };
 
+  /// First piece of the file: the video where the candidate holds his identity card, filmed in the app.
+  Widget _videoCard(IdentityVideoFlow video) => AnimatedBuilder(animation: video, builder: (context, _) {
+    final theme = Theme.of(context);
+    final status = video.status;
+    final text = switch (status?.state) {
+      null => video.busy ? 'Lecture…' : 'L’état de ta vidéo n’a pas pu être lu.',
+      'accepted' => 'Vérifiée par l’équipe.',
+      'received' => 'Envoyée. L’équipe va la regarder.',
+      'refused' => 'À refaire : ${status!.reason ?? 'l’équipe n’a pas pu vérifier ton identité.'}',
+      _ => 'Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).',
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Vidéo d’identité', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 2),
+          Text(text, style: status?.refused == true ? TextStyle(color: theme.colorScheme.error) : null),
+          if (status == null && !video.busy)
+            Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: video.refresh, child: const Text('Relire'))),
+          if (status != null && !status.accepted)
+            Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+              onPressed: _flow.busy ? null : _openVideo,
+              icon: const Icon(Icons.videocam_outlined),
+              label: Text(status.state == 'none' ? 'Faire la vidéo' : status.refused ? 'Refaire la vidéo' : 'Voir ou refaire'),
+            )),
+        ]),
+      ),
+    );
+  });
+
   List<Widget> _documentSection(DriverApplicationSnapshot current) {
     final documents = _documents;
     if (documents == null) return const [];
     return [
+      if (_video != null) _videoCard(_video),
       const Text('Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. '
           'Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.'),
       const SizedBox(height: 8),

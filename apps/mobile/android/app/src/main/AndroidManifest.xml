@@ -1,14 +1,22 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- The release version talks to the WAKA server: declared here rather than left to a dependency. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Driver mode only: the position is sent while online, so nearby clients can be proposed (R13). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Identity video (founder, 6 December 2026): filmed in the app without sound; its temporary file is deleted once read, never kept in the gallery.
+         The camera plugin also asks for the microphone and the shared storage: neither is needed, both are removed. The
+         camera is not required to install the app, so no phone is left out; the video screen says when there is none. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="@xml/waka_backup_rules"
         android:dataExtractionRules="@xml/waka_extraction_rules"
-        android:label="Ouimoon"
+        android:label="${appName}"
         android:name="${applicationName}"
         android:icon="@drawable/waka_launcher">
         <activity

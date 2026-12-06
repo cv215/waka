@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/app_variant.dart';
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/presentation/ouimoon_launch.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
@@ -288,17 +289,19 @@ class _WelcomePageState extends State<WelcomePage> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(24, 28, 24, 20 + padding.bottom),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Semantics(header: true, child: Text('Bienvenue sur Ouimoon',
+                Semantics(header: true, child: Text('Bienvenue sur ${appVariant.title}',
                     style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),
                 const SizedBox(height: 8),
-                Text('Tes courses en ville et tes voyages au Cameroun.', style: theme.textTheme.titleMedium),
+                Text(appVariant == AppVariant.driver
+                    ? 'Conduis en ville et publie tes voyages, avec ton compte Ouimoon.'
+                    : 'Tes courses en ville et tes voyages au Cameroun.', style: theme.textTheme.titleMedium),
                 const Spacer(),
                 const SizedBox(height: 24),
                 FilledButton(onPressed: () => _choose(_Path.signUp), child: const Text('Créer un compte')),
                 const SizedBox(height: 12),
                 OutlinedButton(onPressed: () => _choose(_Path.signIn), child: const Text('J’ai déjà un compte')),
                 // K44: the price of a trip first, the account when ordering (founder, 4 December 2026).
-                if (f.gateway is PreviewGateway) ...[
+                if (f.gateway is PreviewGateway && appVariant.rides) ...[
                   const SizedBox(height: 4),
                   TextButton.icon(onPressed: () => _preview(f.gateway as PreviewGateway), icon: const Icon(Icons.local_taxi_outlined),
                       label: const Text('Voir le prix d’une course')),

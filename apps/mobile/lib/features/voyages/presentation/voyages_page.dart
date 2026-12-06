@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/app_variant.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 
@@ -244,28 +245,41 @@ class _VoyagesPageState extends State<VoyagesPage> {
   ));
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    key: ValueKey(_driver),
-    length: _driver ? 4 : 3,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Voyages'),
-        actions: [IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
-        bottom: TabBar(isScrollable: true, tabs: [
-          const Tab(text: 'Trouver'),
-          const Tab(text: 'Mes réservations'),
-          if (_driver) const Tab(text: 'Mes voyages'),
-          const Tab(text: 'Incidents'),
+  Widget build(BuildContext context) {
+    // Each phone app keeps its own side (founder, 6 December 2026): booking in Ouimoon, publishing in Ouimoon Chauffeur.
+    final variant = appVariant;
+    final booking = variant.rides, publishing = variant.drives && (_driver || variant == AppVariant.driver);
+    final tabs = <(String, Widget Function())>[
+      if (booking) ('Trouver', _find),
+      if (booking) ('Mes réservations', _myReservations),
+      if (publishing) ('Mes voyages', _driver ? _myVoyages : _notYetDriver),
+      ('Incidents', _myIncidents),
+    ];
+    return DefaultTabController(
+      key: ValueKey((_driver, variant)),
+      length: tabs.length,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Voyages'),
+          actions: [IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
+          bottom: TabBar(isScrollable: true, tabs: [for (final (label, _) in tabs) Tab(text: label)]),
+        ),
+        body: Column(children: [
+          BusyNotice(busy: _busy),
+          if (_message != null)
+            Padding(padding: const EdgeInsets.all(12), child: Semantics(liveRegion: true, child: Text(_message!))),
+          Expanded(child: TabBarView(children: [for (final (_, page) in tabs) page()])),
         ]),
       ),
-      body: Column(children: [
-        BusyNotice(busy: _busy),
-        if (_message != null)
-          Padding(padding: const EdgeInsets.all(12), child: Semantics(liveRegion: true, child: Text(_message!))),
-        Expanded(child: TabBarView(children: [_find(), _myReservations(), if (_driver) _myVoyages(), _myIncidents()])),
-      ]),
-    ),
-  );
+    );
+  }
+
+  /// The driver app before the file is accepted: publishing a trip waits for it.
+  Widget _notYetDriver() => ListView(padding: const EdgeInsets.fromLTRB(16, 24, 16, 24), children: [
+    Text('Publier un voyage', style: Theme.of(context).textTheme.titleMedium),
+    const SizedBox(height: 8),
+    const Text('Tu pourras publier tes voyages dès que ton dossier chauffeur sera accepté. Complète-le depuis l’onglet Conduire.'),
+  ]);
 
   /// Step 6 of the redesign: where from, where to, which day, then simple cards; one opens the trip.
   Widget _find() {

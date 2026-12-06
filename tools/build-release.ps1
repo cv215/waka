@@ -8,8 +8,10 @@ param(
 # Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
 if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
 # Construit les versions de production des trois parties visibles de WAKA, pour le domaine donne :
-#   - le paquet Play Store (Ouimoon-playstore.aab), signe de la meme cle ;
-#   - l'application Android signee (APK a envoyer aux testeurs) ;
+#   - deux applications Android signees de la meme cle (decision du fondateur du 6 decembre 2026), chacune en
+#     paquet Play Store (.aab) et en APK a envoyer aux testeurs :
+#       Ouimoon (client, com.ouimoon.app) : Ouimoon-playstore.aab et Ouimoon.apk ;
+#       Ouimoon Chauffeur (com.ouimoon.driver) : Ouimoon-Chauffeur-playstore.aab et Ouimoon-Chauffeur.apk ;
 #   - la version web de l'application (iPhone et navigateurs), servie a https://<domaine> ;
 #   - l'administration web, servie a https://admin.<domaine>.
 # La cle de signature Android est creee une seule fois dans le dossier prive, protegee par Windows.
@@ -94,17 +96,34 @@ try {
         } else { Write-Host 'Attention : identifiants Firebase illisibles ; relancer tools\save-firebase-keys.ps1.' }
         $parts = $null
     } else { Write-Host 'Information : rappels sur Android non configures (tools\save-firebase-keys.ps1).' }
+    # The driver app is another Android application (com.ouimoon.driver): Firebase gives it identifiers of its own,
+    # saved by tools\save-firebase-keys.ps1 once com.ouimoon.driver is in the Firebase project. Without them it works without the reminders.
+    $driverFirebaseDefine = ''
+    $driverFirebaseFile = Join-Path $secrets 'WAKA_FIREBASE_ANDROID_DRIVER.dpapi'
+    if (Test-Path -LiteralPath $driverFirebaseFile) {
+        $parts = (Read-WakaDpapi $driverFirebaseFile) -split '\|'
+        if ($parts.Count -eq 4 -and $parts[0] -cmatch '^AIza[0-9A-Za-z_-]{35}$' -and $parts[1] -cmatch '^1:[0-9]{6,20}:android:[0-9a-f]{6,40}$' -and
+            $parts[2] -cmatch '^[0-9]{6,20}$' -and $parts[3] -cmatch '^[a-z][a-z0-9-]{4,40}$') {
+            $driverFirebaseDefine = " --dart-define=FIREBASE_API_KEY=$($parts[0]) --dart-define=FIREBASE_APP_ID=$($parts[1])" +
+                " --dart-define=FIREBASE_SENDER_ID=$($parts[2]) --dart-define=FIREBASE_PROJECT_ID=$($parts[3])"
+        } else { Write-Host 'Attention : identifiants Firebase du chauffeur illisibles ; relancer tools\save-firebase-keys.ps1.' }
+        $parts = $null
+    } else { Write-Host 'Information : rappels sur Android non configures pour Ouimoon Chauffeur (ajouter com.ouimoon.driver dans Firebase, puis tools\save-firebase-keys.ps1).' }
     Push-Location (Join-Path $repo 'apps\mobile')
     try {
-        Write-Host 'Application Android (signee)...'
-        # Through cmd: Windows PowerShell 5.1 would stop on Java's harmless warnings written to stderr.
-        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build apk --release $defines$firebaseDefine 2>&1"
-        if ($LASTEXITCODE -ne 0) { throw 'Construction de l APK en echec.' }
-        Copy-Item 'build\app\outputs\flutter-apk\app-release.apk' (Join-Path $output 'Ouimoon.apk')
-        Write-Host 'Paquet Play Store (.aab, meme signature)...'
-        & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build appbundle --release $defines$firebaseDefine 2>&1"
-        if ($LASTEXITCODE -ne 0) { throw 'Construction du paquet Play Store en echec.' }
-        Copy-Item 'build\app\outputs\bundle\release\app-release.aab' (Join-Path $output 'Ouimoon-playstore.aab')
+        foreach ($app in @(@{ Flavor = 'client'; Name = 'Ouimoon'; Firebase = $firebaseDefine },
+                           @{ Flavor = 'driver'; Name = 'Ouimoon-Chauffeur'; Firebase = $driverFirebaseDefine })) {
+            $flavor = $app.Flavor
+            Write-Host ('Application Android ' + $app.Name + ' (signee)...')
+            # Through cmd: Windows PowerShell 5.1 would stop on Java's harmless warnings written to stderr.
+            & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build apk --release --flavor $flavor $defines$($app.Firebase) 2>&1"
+            if ($LASTEXITCODE -ne 0) { throw ('Construction de l APK ' + $app.Name + ' en echec.') }
+            Copy-Item ('build\app\outputs\flutter-apk\app-' + $flavor + '-release.apk') (Join-Path $output ($app.Name + '.apk'))
+            Write-Host ('Paquet Play Store ' + $app.Name + ' (.aab, meme signature)...')
+            & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build appbundle --release --flavor $flavor $defines$($app.Firebase) 2>&1"
+            if ($LASTEXITCODE -ne 0) { throw ('Construction du paquet Play Store ' + $app.Name + ' en echec.') }
+            Copy-Item ('build\app\outputs\bundle\' + $flavor + 'Release\app-' + $flavor + '-release.aab') (Join-Path $output ($app.Name + '-playstore.aab'))
+        }
         Write-Host 'Version web de l application...'
         & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines$mapDefine 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de la version web en echec.' }
@@ -128,4 +147,4 @@ try {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
 Copy-Item (Join-Path $repo 'backend\target\waka-backend-0.0.1-SNAPSHOT.jar') (Join-Path $output 'waka-backend.jar') -ErrorAction SilentlyContinue
-Write-Host ('Pret dans ' + $output + ' : Ouimoon.apk, Ouimoon-playstore.aab, web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))
+Write-Host ('Pret dans ' + $output + ' : Ouimoon.apk, Ouimoon-playstore.aab, Ouimoon-Chauffeur.apk, Ouimoon-Chauffeur-playstore.aab, web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'core/app_variant.dart';
 import 'core/presentation/theme_choice.dart';
 import 'core/presentation/waka_theme.dart';
 import 'features/identity/application/login_flow.dart';
@@ -15,7 +16,7 @@ class WakaApp extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<WakaThemeChoice>(
     valueListenable: wakaThemeChoice,
     builder: (context, choice, _) => MaterialApp(
-      title: 'Ouimoon',
+      title: appVariant.title,
       debugShowCheckedModeBanner: false,
       locale: const Locale('fr'),
       supportedLocales: const [Locale('fr')],

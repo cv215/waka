@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/app_variant.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/theme_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -10,6 +11,7 @@ import '../../drivers/presentation/driver_hub_page.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
+import '../../identity/presentation/identity_video_page.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
@@ -30,10 +32,10 @@ import 'activity_detail_page.dart';
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
 /// between Client and Chauffeur at its top.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver});
+  const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver, this.hub});
   final LoginFlow login;
   /// The ride, trip and driver screens; tests replace the maps and the polling pages.
-  final Widget? course, voyages, driver;
+  final Widget? course, voyages, driver, hub;
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
@@ -48,6 +50,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// Bumped each time Compte is opened, so the driver state and the balance are read again.
   int _accountVisit = 0;
   DriverAccessView? _access;
+  /// The driver state could not be read: the driver app shows the driver's file rather than waiting.
+  bool _accessUnknown = false;
   bool _driving = false;
   /// The Trajet search or its pin fills the screen: no tabs and no Client / Chauffeur switch over it (Uber).
   bool _immersive = false;
@@ -91,24 +95,40 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     if (gateway is! DriverAccessGateway || session == null || client == null) return;
     try {
       final access = await (gateway as DriverAccessGateway).driverAccess(session, client);
-      if (mounted) setState(() { _access = access; if (!canDriveCityRides(access)) _driving = false; });
+      if (mounted) setState(() { _access = access; _accessUnknown = false; if (!canDriveCityRides(access)) _driving = false; });
     } on PhotoProblem {
-      // Unknown access: the switch stays hidden, the client side works as usual.
+      // Unknown access: the switch stays hidden, the client side works as usual; the driver app shows the file.
+      if (mounted && _access == null) setState(() => _accessUnknown = true);
     }
+  }
+
+  /// The driver app's first tab: driving once the account may take city rides, the driver's file before that.
+  Widget _driverHome(LoginFlow login) {
+    if (canDriveCityRides(_access) && login.gateway is DriverRideGateway) return widget.driver ?? DriverRidePage(login: login, title: '');
+    if (_access == null && !_accessUnknown) {
+      return Center(child: Semantics(label: 'Chargement', child: const CircularProgressIndicator()));
+    }
+    return widget.hub ?? DriverHubPage(login: login);
   }
 
   @override
   Widget build(BuildContext context) {
     final login = widget.login;
-    final switcher = canDriveCityRides(_access) && login.gateway is DriverRideGateway;
-    final full = _tab == 0 && !_driving && _immersive;
+    final variant = appVariant;
+    final driverApp = variant == AppVariant.driver;
+    // Client | Chauffeur at the top only where one app holds both sides (the browser); each phone app has one side.
+    final switcher = variant == AppVariant.combined && canDriveCityRides(_access) && login.gateway is DriverRideGateway;
+    final driving = driverApp || _driving;
+    final full = _tab == 0 && !driving && _immersive;
     return Scaffold(
       // On the map the tabs float over it, in glass; the ride panel stays above them.
       // Not while driving: the navigation panel needs all its height, above a bar of its own.
-      extendBody: _tab == 0 && !_driving,
+      extendBody: _tab == 0 && !driving,
       body: FadeTransition(opacity: _tab == 0 ? kAlwaysCompleteAnimation : _opacity, child: IndexedStack(index: _tab, children: [
         Stack(children: [
-          Positioned.fill(child: _driving
+          Positioned.fill(child: driverApp
+              ? _driverHome(login)
+              : _driving
               ? widget.driver ?? DriverRidePage(login: login, title: '')
               : widget.course ?? CityRidePage(login: login,
                   onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
@@ -136,7 +156,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0)),
         AccountTab(visit: _accountVisit, login: login),
       ])),
-      bottomNavigationBar: full ? null : FloatingTabs(selected: _tab, onSelected: _select),
+      bottomNavigationBar: full ? null : FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),
     );
   }
 }
@@ -148,9 +168,11 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 /// tab reached, and that tab wears a ring of the text colour. A screen reader reads each one as a button with its
 /// name, and says which one is open. The surface under the tabs is never reached (simulation of 5 December 2026).
 class FloatingTabs extends StatefulWidget {
-  const FloatingTabs({super.key, required this.selected, required this.onSelected});
+  const FloatingTabs({super.key, required this.selected, required this.onSelected, this.drive = false});
   final int selected;
   final ValueChanged<int> onSelected;
+  /// The driver app: its first tab is « Conduire ».
+  final bool drive;
 
   static const _tabs = [
     (Icons.local_taxi_outlined, Icons.local_taxi, 'Course'),
@@ -158,6 +180,7 @@ class FloatingTabs extends StatefulWidget {
     (Icons.receipt_long_outlined, Icons.receipt_long, 'Activité'),
     (Icons.person_outline, Icons.person, 'Compte'),
   ];
+  static const _driveTab = (Icons.directions_car_outlined, Icons.directions_car, 'Conduire');
 
   @override
   State<FloatingTabs> createState() => _FloatingTabsState();
@@ -202,7 +225,7 @@ class _FloatingTabsState extends State<FloatingTabs> {
             // The four tabs in their order of reading, whatever the rest of the screen.
             child: FocusTraversalGroup(policy: WidgetOrderTraversalPolicy(),
             child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 52), child: IntrinsicHeight(child: Row(children: [
-          for (final (i, (icon, on, label)) in FloatingTabs._tabs.indexed)
+          for (final (i, (icon, on, label)) in [if (widget.drive) FloatingTabs._driveTab else FloatingTabs._tabs[0], ...FloatingTabs._tabs.skip(1)].indexed)
             Expanded(child: Semantics(
               container: true,
               selected: i == selected,
@@ -471,9 +494,15 @@ class _AccountTabState extends State<AccountTab> {
         if (gateway is PaymentGateway)
           _row(Icons.account_balance_wallet_outlined, 'Mon argent', () => _open(context, WalletPage(login: login)),
               detail: _balance == null ? null : '$_balance F'),
-        _row(Icons.directions_car_outlined, _driverLine == null ? 'Devenir chauffeur' : 'Mon profil chauffeur',
-            () => _open(context, DriverHubPage(login: login))),
-        if (gateway is OfferGateway)
+        // The client app sends drivers to their own app, with the same account (Uber's « Conduire avec Uber »).
+        if (appVariant == AppVariant.client)
+          _row(Icons.directions_car_outlined, 'Conduire avec Ouimoon', () => showDriverAppSheet(context))
+        else
+          _row(Icons.directions_car_outlined, _driverLine == null ? 'Devenir chauffeur' : 'Mon profil chauffeur',
+              () => _open(context, DriverHubPage(login: login))),
+        if (gateway is IdentityVideoGateway)
+          _row(Icons.verified_user_outlined, 'Vérifier mon identité', () => _open(context, IdentityVideoPage(login: login))),
+        if (gateway is OfferGateway && appVariant.rides)
           _row(Icons.local_offer_outlined, 'Offres et codes promo', () => _open(context, OffersPage(login: login))),
         if (gateway is ReferralGateway)
           _row(Icons.card_giftcard_outlined, 'Parrainage', () => _open(context, ReferralPage(login: login))),
@@ -570,3 +599,29 @@ class LoadingRows extends StatelessWidget {
     ])));
   }
 }
+
+/// From the client app: driving happens in « Ouimoon Chauffeur », opened with this same account.
+Future<void> showDriverAppSheet(BuildContext context, {Future<bool> Function(Uri link) open = openExternally}) =>
+    showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, builder: (context) {
+  final theme = Theme.of(context);
+  // Scrolls on a low or landscape screen, or with larger system text: nothing is ever cut.
+  return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 20), child: Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(header: true, child: Text('Conduire avec Ouimoon', style: theme.textTheme.titleLarge)),
+      const SizedBox(height: 8),
+      Text('Les courses et les voyages se conduisent dans l’application Ouimoon Chauffeur. Installe-la, puis connecte-toi '
+          'avec ce même compte : ton dossier, tes gains et ton identité t’y attendent.', style: theme.textTheme.bodyLarge),
+      const SizedBox(height: 20),
+      FilledButton.icon(
+        onPressed: () async {
+          Navigator.of(context).pop();
+          await open(Uri.parse(driverAppStoreLink));
+        },
+        icon: const Icon(Icons.open_in_new),
+        label: const Text('Installer Ouimoon Chauffeur'),
+      ),
+    ],
+  )));
+});

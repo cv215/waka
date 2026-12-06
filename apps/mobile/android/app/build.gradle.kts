@@ -45,6 +45,23 @@ android {
         }
     }
 
+    // Two apps from the same code and the same account (founder, 6 December 2026). « client » keeps the Play Store
+    // identity com.ouimoon.app; « driver » is the new listing « Ouimoon Chauffeur ». A later « deliver » flavor
+    // (com.ouimoon.deliver) goes here. Each one: flutter build apk --flavor <name>.
+    flavorDimensions += "app"
+    productFlavors {
+        create("client") {
+            dimension = "app"
+            applicationId = "com.ouimoon.app"
+            manifestPlaceholders["appName"] = "Ouimoon"
+        }
+        create("driver") {
+            dimension = "app"
+            applicationId = "com.ouimoon.driver"
+            manifestPlaceholders["appName"] = "Ouimoon Chauffeur"
+        }
+    }
+
     buildTypes {
         release {
             // Aucun repli automatique sur une cle de debug pour une release : sans cle, la release n'est pas signee.

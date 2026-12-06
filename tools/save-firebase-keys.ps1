@@ -3,8 +3,9 @@ param([string]$PrivateRoot = (& (Join-Path $PSScriptRoot 'private-root.ps1')))
 # telephones Android (K45, Firebase Cloud Messaging) :
 #   - le compte de service Firebase (fichier JSON telecharge depuis la console Firebase : Parametres du projet,
 #     Comptes de service, Generer une nouvelle cle privee). C'est un SECRET : il reste sur ce poste et sur le serveur ;
-#   - les identifiants publics de l'application Android (fichier google-services.json de l'application com.ouimoon.app),
-#     mis dans l'application au moment de la construction. Ce ne sont pas des secrets, mais ils restent hors de Git.
+#   - les identifiants publics des applications Android (fichier google-services.json du projet : com.ouimoon.app, et
+#     com.ouimoon.driver pour Ouimoon Chauffeur quand elle est ajoutee au projet), mis dans chaque application au moment
+#     de la construction. Ce ne sont pas des secrets, mais ils restent hors de Git.
 # Rien n'est affiche. Ensuite : tools\envoyer-cles-serveur.ps1 -Server ubuntu@149.202.45.176
 $ErrorActionPreference = 'Stop'
 $secrets = Join-Path $PrivateRoot 'Secrets'
@@ -57,6 +58,19 @@ ConvertTo-SecureString ($apiKey + '|' + $appId + '|' + $sender + '|' + $project)
     Set-Content -LiteralPath (Join-Path $secrets 'WAKA_FIREBASE_ANDROID.dpapi')
 $apiKey = $null
 Write-Host '  Application Android enregistree.'
+
+# 3. Ouimoon Chauffeur (com.ouimoon.driver), dans le meme fichier quand elle a ete ajoutee au projet Firebase.
+$driver = @($g.client | Where-Object { $_.client_info.android_client_info.package_name -eq 'com.ouimoon.driver' }) | Select-Object -First 1
+$driverKey = if ($driver) { [string](@($driver.api_key)[0].current_key) } else { '' }
+$driverId = if ($driver) { [string]$driver.client_info.mobilesdk_app_id } else { '' }
+if ($driver -and ($driverKey -cmatch '^AIza[0-9A-Za-z_-]{35}$') -and ($driverId -cmatch '^1:[0-9]{6,20}:android:[0-9a-f]{6,40}$')) {
+    ConvertTo-SecureString ($driverKey + '|' + $driverId + '|' + $sender + '|' + $project) -AsPlainText -Force | ConvertFrom-SecureString |
+        Set-Content -LiteralPath (Join-Path $secrets 'WAKA_FIREBASE_ANDROID_DRIVER.dpapi')
+    Write-Host '  Application Ouimoon Chauffeur enregistree.'
+} else {
+    Write-Host '  Ouimoon Chauffeur absente de ce fichier : ajoute l application Android com.ouimoon.driver dans la console Firebase, puis relance ce script.'
+}
+$driverKey = $null
 
 # 3. Le fichier secret telecharge ne doit pas trainer.
 $answer = (Read-Host ('Supprimer maintenant le fichier telecharge du compte de service (' + (Split-Path -Leaf $account.Path) + ') ? o/n')).Trim().ToLowerInvariant()
