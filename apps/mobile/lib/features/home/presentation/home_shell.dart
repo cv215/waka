@@ -7,6 +7,7 @@ import '../../../core/app_variant.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/theme_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
+import '../../drivers/presentation/driver_guide_page.dart';
 import '../../drivers/presentation/driver_hub_page.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
@@ -540,6 +541,9 @@ class _AccountTabState extends State<AccountTab> {
         else
           _row(Icons.directions_car_outlined, _driverLine == null ? 'Devenir chauffeur' : 'Mon profil chauffeur',
               () => _open(context, DriverHubPage(login: login))),
+        // The driver's guide, offline, from sign-up to the first ride (founder, 7 December 2026).
+        if (appVariant.drives)
+          _row(Icons.menu_book_outlined, 'Guide du chauffeur', () => _open(context, const DriverGuidePage())),
         if (gateway is IdentityVideoGateway)
           _row(Icons.verified_user_outlined, 'Vérifier mon identité', () => _open(context, IdentityVideoPage(login: login))),
         if (gateway is OfferGateway && appVariant.rides)

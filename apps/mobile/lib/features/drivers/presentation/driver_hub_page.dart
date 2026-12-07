@@ -9,7 +9,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import 'driver_access_page.dart';
 import 'driver_application_page.dart';
-import 'driver_information_page.dart';
+import 'driver_guide_page.dart';
 
 /// Step 4 of the redesign, « Devenir chauffeur »: one driver profile at a time (R16). Without a file, two cards · Taxi
 /// or Particulier; with one, where it stands; once approved, the driver mode and a change of situation, the approved
@@ -187,7 +187,8 @@ class _DriverHubPageState extends State<DriverHubPage> {
           ),
         ],
         const SizedBox(height: 12),
-        TextButton(onPressed: () => _open(const DriverInformationPage()), child: const Text('Conduire avec Ouimoon : ce qu’il faut savoir')),
+        TextButton.icon(onPressed: () => _open(const DriverGuidePage()), icon: const Icon(Icons.menu_book_outlined),
+            label: const Text('Guide du chauffeur : toutes les étapes')),
       ]),
     );
   });

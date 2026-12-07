@@ -60,6 +60,7 @@ void main() {
     await settle(tester);
     expect(find.text('Mon profil chauffeur'), findsNothing);
     expect(find.text('Devenir chauffeur'), findsNothing);
+    expect(find.text('Guide du chauffeur'), findsNothing, reason: 'the driver guide lives in Ouimoon Chauffeur');
     await tester.tap(find.text('Conduire avec Ouimoon'));
     await settle(tester);
     expect(find.text('Installer Ouimoon Chauffeur'), findsOneWidget);
@@ -94,6 +95,9 @@ void main() {
     expect(find.text('Mon profil chauffeur'), findsOneWidget);
     expect(find.text('Conduire avec Ouimoon'), findsNothing);
     expect(find.text('Offres et codes promo'), findsNothing, reason: 'offers are for the client app');
+    await tester.tap(find.text('Guide du chauffeur'));
+    await settle(tester);
+    expect(find.text('Crée ton compte'), findsOneWidget, reason: 'Compte opens the guide, offline');
   });
 
   testWidgets('app chauffeur sans dossier accepté : le dossier, jamais la carte du client', (tester) async {
