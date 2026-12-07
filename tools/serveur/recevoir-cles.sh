@@ -18,7 +18,9 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   [[ "$name" =~ $ALLOWED ]] || { echo "  Nom refuse : $name" >&2; continue; }
   if [[ "$name" == WAKA_FCM_SERVICE_ACCOUNT ]]; then
     # Le compte de service Firebase (K45) : son fichier JSON en Base64, sur une ligne.
-    [[ "$value" =~ ^[A-Za-z0-9+/]{100,16000}={0,2}$ ]] || { echo "  Valeur refusee pour $name (format)" >&2; continue; }
+    # Longueur verifiee a part : bash refuse un nombre de repetitions superieur a 255 dans une expression ({100,16000}).
+    [[ "$value" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && (( ${#value} >= 100 && ${#value} <= 16000 )) ||
+      { echo "  Valeur refusee pour $name (format)" >&2; continue; }
   else
     [[ "$value" =~ ^[!-~]{1,300}$ ]] || { echo "  Valeur refusee pour $name (format)" >&2; continue; }
   fi
