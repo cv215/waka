@@ -182,7 +182,7 @@ class IncidentRefundMySqlVerificationTest {
                         "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "platform_setting_change",
-                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "connection_zone", "identity_account",
+                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
                         "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -1659,6 +1659,33 @@ class IncidentRefundMySqlVerificationTest {
             for (Future<Object> future : futures) results.add(future.get(30, TimeUnit.SECONDS));
             return results;
         } finally { pool.shutdownNow(); }
+    }
+
+    /**
+     * Founder, 7 December 2026: « le partage de position des chauffeurs est obligatoire ». The server checks it: no going
+     * online without a position, no proposal to a driver whose position is more than a minute old, and no ride accepted
+     * with such a position either, even on a proposal sent while it was fresh.
+     */
+    @Test void aDriverWithoutARecentPositionIsNeitherOnlineNorGivenARide() {
+        Login jean = driver(phone(10), "CE 655-AB");
+        Login aminata = login(phone(20));
+        assertEquals(com.waka.mobility.ride.RideException.Code.INVALID_REQUEST, assertThrows(com.waka.mobility.ride.RideException.class,
+                () -> rides.presence(jean.token, jean.client, true, null)).code(), "online without a position is refused");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        clock.advance(61);
+        var quote = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE);
+        var search = rides.search(aminata.token, aminata.client, UUID.randomUUID(), quote.quoteId());
+        assertEquals(List.of(), rides.proposals(jean.token, jean.client), "a position more than a minute old: no proposal");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        clock.advance(50);
+        rides.readSearch(aminata.token, aminata.client, search.searchId());
+        var proposal = rides.proposals(jean.token, jean.client).getFirst();
+        clock.advance(15);
+        assertEquals(com.waka.mobility.ride.RideException.Code.PROPOSAL_EXPIRED, assertThrows(com.waka.mobility.ride.RideException.class,
+                () -> rides.respond(jean.token, jean.client, proposal.proposalId(), true)).code(),
+                "sent with a fresh position, the proposal cannot be accepted once the position is 65 seconds old");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        assertNotNull(rides.respond(jean.token, jean.client, proposal.proposalId(), true).reservationId(), "a fresh position again: accepted");
     }
 
     // ---- Helpers: rides, voyages, money ----

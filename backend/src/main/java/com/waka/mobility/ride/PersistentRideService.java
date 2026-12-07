@@ -329,7 +329,7 @@ public final class PersistentRideService {
             // a lost lock, which undoes the whole transaction, still fails the search as before.
             try { com.waka.identity.admin.ConnectionZones.fromRide(jdbc, gate, actor, quote.origin(), now); }
             catch (org.springframework.dao.PessimisticLockingFailureException lost) { throw lost; }
-            catch (org.springframework.dao.DataAccessException ignored) { /* the zone waits for the next ride */ }
+            catch (org.springframework.dao.DataAccessException ignored) { /* the town waits for the next ride */ }
             return new Out<>(searchView(id, actor, now, false), null);
         }));
         advance(token, client, created.searchId());
@@ -567,6 +567,10 @@ public final class PersistentRideService {
             }
             // The presence row serializes the car's acceptances; its direction decides how many reservations it may hold.
             var me = presenceLocked(actor);
+            // Founder, 7 December 2026: « le partage de position des chauffeurs est obligatoire ». A driver gets a ride
+            // only with a position of less than a minute, as when the proposal was sent: turned off since, the proposal
+            // is no longer his.
+            if (me != null && !freshPosition(actor, now)) return new Out<RideView>(null, RideException.Code.PROPOSAL_EXPIRED);
             Integer seats = offeredSeats(actor, now);
             if (me == null || seats == null || !fits(me, quote.mode(), quote.passengerCount(), seats)) {
                 return new Out<RideView>(null, RideException.Code.CAR_BUSY);
@@ -941,6 +945,15 @@ public final class PersistentRideService {
         return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND online=1 AND position_at>=?",
                 (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),
                 gate, sql(now.minus(POSITION_FRESHNESS))).stream().filter(Objects::nonNull).toList();
+    }
+    /**
+     * Online with a position of less than a minute (POSITION_FRESHNESS), as every driver a search may reach. A locking
+     * read, as the presence row is already locked: the latest position, never the transaction's older snapshot.
+     */
+    private boolean freshPosition(String driver, Instant now) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM driver_presence WHERE gate_hash=? AND account_id=? AND online=1 "
+                + "AND position_cipher IS NOT NULL AND position_at>=? FOR UPDATE", Integer.class, gate, driver, sql(now.minus(POSITION_FRESHNESS)));
+        return n != null && n > 0;
     }
     /** The driver's presence row, locked: it serializes the car's acceptances. Null without a row or with an old key. */
     private Candidate presenceLocked(String driver) {

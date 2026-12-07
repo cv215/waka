@@ -12,49 +12,63 @@ import 'identity_videos_test.dart' show settle;
 
 const _path = '/api/v1/admin/statistics/zones';
 
-Map<String, Object?> zone(int lat, int lng, int connected, {int active = 0, int drivers = 0}) => {
-  'cellLat': lat, 'cellLng': lng, 'connected': connected, 'activePercent': active, 'driverPercent': drivers,
-};
-Map<String, Object?> group(int? connected, {int? active, int? drivers, bool few = false}) =>
-    {'connected': connected, 'activePercent': active, 'driverPercent': drivers, 'fewerThanFive': few};
+Map<String, Object?> city(String code, String label, double lat, double lng, int drivers, int passengers) =>
+    {'code': code, 'label': label, 'lat': lat, 'lng': lng, 'drivers': drivers, 'passengers': passengers};
+Map<String, Object?> count(int drivers, int passengers) => {'drivers': drivers, 'passengers': passengers};
 
 Map<String, Object?> zones() => {
   'generatedAt': '2026-12-07T08:00:00.123456Z',
-  'cellsPerDegree': 100,
-  'zones': [
-    zone(389, 1151, 7, active: 43, drivers: 14),
-    zone(386, 1151, 5, active: 0, drivers: 20),
+  'days': 30,
+  'cities': [
+    city('YAOUNDE', 'Yaoundé', 3.848, 11.502, 12, 148),
+    city('DOUALA', 'Douala', 4.051, 9.768, 7, 61),
+    city('MBALMAYO', 'Mbalmayo', 3.517, 11.5, 1, 4),
+    city('KUMBO', 'Kumbo', 6.2, 10.667, 0, 1),
   ],
-  'others': group(null, few: true),
-  'total': group(12, active: 25, drivers: 17),
+  'elsewhere': count(0, 3),
+  'unknown': count(2, 9),
+  'total': count(22, 226),
 };
 
 void main() {
-  test('lecture stricte : des nombres seulement, aucune zone de moins de 5, et rien d’autre', () {
+  test('lecture stricte : des villes du Cameroun et des nombres, rien d’autre', () {
     final view = ConnectionZonesView.parse(zones());
-    expect(view.zones, hasLength(2));
-    expect(zoneLabel(view.zones.first), '3,89° N · 11,51° E');
-    expect(countText(view.others), 'moins de 5');
-    expect(view.others.activePercent, isNull);
-    expect(countText(ConnectionZonesView.parse({...zones(), 'others': group(null)}).others), '0');
-    expect(countText(ConnectionZonesView.parse({...zones(), 'others': group(6, active: 50, drivers: 0)}).others), '6');
+    expect(view.cities, hasLength(4));
+    expect(view.cities.first.label, 'Yaoundé');
+    expect(view.total.people, 248);
+    expect(countWords(view.cities.last.count), '0 chauffeur et 1 passager');
     for (final (reason, bad) in <(String, Map<String, Object?>)>[
-      ('un nom à côté', {...zones(), 'zones': [{...zone(389, 1151, 7), 'accountId': g.id()}]}),
-      ('une zone de moins de 5', {...zones(), 'zones': [zone(389, 1151, 4)]}),
-      ('une zone masquée listée', {...zones(), 'zones': [{...zone(389, 1151, 7), 'fewerThanFive': true}]}),
-      ('une zone sans nombre', {...zones(), 'zones': [{...zone(389, 1151, 7), 'connected': null}]}),
-      ('une part sous 5 personnes', {...zones(), 'others': group(null, active: 50, few: true)}),
-      ('moins de 5 avec un nombre', {...zones(), 'others': group(7, active: 0, drivers: 0, few: true)}),
-      ('une part au-dessus de 100', {...zones(), 'zones': [zone(389, 1151, 7, active: 101)]}),
-      ('hors du Cameroun', {...zones(), 'zones': [zone(4885, 235, 7)]}),
-      ('deux fois la même zone', {...zones(), 'zones': [zone(389, 1151, 7), zone(389, 1151, 6)]}),
-      ('un point au lieu d’un carré', {...zones(), 'zones': [{...zone(389, 1151, 7), 'cellLat': 3.89}]}),
-      ('une autre taille de carré', {...zones(), 'cellsPerDegree': 1000}),
-      ('l’ancienne forme', {...zones(), 'unknown': group(null)}..remove('others')),
+      ('un nom à côté', {...zones(), 'cities': [{...city('YAOUNDE', 'Yaoundé', 3.848, 11.502, 1, 0), 'accountId': g.id()}]}),
+      ('un point exact à côté', {...zones(), 'cities': [{...city('YAOUNDE', 'Yaoundé', 3.848, 11.502, 1, 0), 'position': '3.8667,11.5167'}]}),
+      ('une ville vide', {...zones(), 'cities': [city('YAOUNDE', 'Yaoundé', 3.848, 11.502, 0, 0)]}),
+      ('hors du Cameroun', {...zones(), 'cities': [city('PARIS', 'Paris', 48.85, 2.35, 1, 0)]}),
+      ('un code en minuscules', {...zones(), 'cities': [city('yaounde', 'Yaoundé', 3.848, 11.502, 1, 0)]}),
+      ('deux fois la même ville', {...zones(), 'cities': [city('YAOUNDE', 'Yaoundé', 3.848, 11.502, 1, 0), city('YAOUNDE', 'Yaoundé', 3.848, 11.502, 1, 0)]}),
+      ('un nombre négatif', {...zones(), 'elsewhere': count(-1, 3)}),
+      ('un total faux', {...zones(), 'total': count(22, 225)}),
+      ('un nombre en texte', {...zones(), 'unknown': {'drivers': '2', 'passengers': 9}}),
+      ('une autre période', {...zones(), 'days': 7}),
+      ('l’ancienne forme', {...zones(), 'cellsPerDegree': 100}),
       ('un champ en plus', {...zones(), 'accounts': []}),
     ]) {
       expect(() => ConnectionZonesView.parse(bad), throwsA(isA<ResponseShapeError>()), reason: reason);
     }
+  });
+
+  test('le contour du Cameroun contient chaque ville envoyée par le serveur', () {
+    bool inside(double lat, double lng) {
+      var c = false;
+      for (var i = 0, j = cameroonOutline.length - 1; i < cameroonOutline.length; j = i++) {
+        final (aLat, aLng) = cameroonOutline[i];
+        final (bLat, bLng) = cameroonOutline[j];
+        if ((aLng > lng) != (bLng > lng) && lat < (bLat - aLat) * (lng - aLng) / (bLng - aLng) + aLat) c = !c;
+      }
+      return c;
+    }
+    for (final c in ConnectionZonesView.parse(zones()).cities) {
+      expect(inside(c.lat, c.lng), isTrue, reason: c.label);
+    }
+    expect(inside(48.85, 2.35), isFalse);
   });
 
   testWidgets('sa propre fonction : ni les statistiques ni un poste ne l’ouvrent ; le super administrateur la donne', (tester) async {
@@ -63,7 +77,7 @@ void main() {
     expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), isNot(contains(AdminSection.zones)));
     expect(await of(['HABILITATIONS', 'CONNECTION_ZONES']), contains(AdminSection.zones));
     expect(grantableFunctions, contains('CONNECTION_ZONES'));
-    expect(functionLabels['CONNECTION_ZONES'], 'Connexions par zone');
+    expect(functionLabels['CONNECTION_ZONES'], 'Connexions par ville');
     expect(functionDetails['CONNECTION_ZONES'], contains('inscrite au journal'));
   });
 
@@ -82,7 +96,8 @@ void main() {
       expect(find.textContaining('inscrite au journal'), findsOneWidget);
       // The page is read from top to bottom, 200 pixels at a time: each text must appear on the way.
       final page = find.byType(Scrollable).first;
-      final wanted = {'moins de 5', '3,89° N · 11,51° E', '43 %', '12', 'Autres zones', 'Carte des zones', 'Ce que disent ces chiffres'};
+      final wanted = {'Connexions par ville', 'Carte du Cameroun', 'Par ville', 'Yaoundé', '148', 'Ailleurs au Cameroun',
+          'Ville non connue', 'Ce que disent ces chiffres', '226'};
       final seen = <String>{};
       var douala = false;
       for (var step = 0; step < 40 && (seen.length < wanted.length || !douala); step++) {
@@ -106,7 +121,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: ZonesPage(session: s))));
     await settle(tester);
     expect(find.text('Réessayer'), findsOneWidget);
-    expect(find.text('Carte des zones'), findsNothing);
+    expect(find.text('Carte du Cameroun'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

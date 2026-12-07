@@ -38,10 +38,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Real opt-in MySQL/V59: connections by zone (founder, 7 December 2026). Security points 1 and 8 (a function of its own,
- * given by the super administrator only), 2 (the phone writes its own square only), 5 (squares outside Cameroon
- * refused), 7 (one write per 10 minutes for the same square), 14 (counts only, under 5 hidden, each reading in the
- * journal) and the 30-day erasure.
+ * Real opt-in MySQL/V60: connections by town (founder, 7 December 2026). Security points 1 and 8 (a function of its own,
+ * given by the super administrator only), 2 (the phone writes its own town only), 5 (a town not in the list refused),
+ * 7 (one write per 10 minutes, four at once write once, a person counted once a day), 14 (counts only, each reading in
+ * the journal, the counts by day tied to nobody) and the 30-day erasure.
  */
 @EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
 class ConnectionZonesMySqlVerificationTest {
@@ -87,7 +87,7 @@ class ConnectionZonesMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE actor_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("connection_zone", "admin_session", "admin_totp", "admin_grant", "identity_session",
+                for (String table : List.of("connection_city", "connection_city_day", "driver_application", "admin_session", "admin_totp", "admin_grant", "identity_session",
                         "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -104,62 +104,98 @@ class ConnectionZonesMySqlVerificationTest {
         }
     }
 
-    @Test void thePhoneSendsItsSquareOnlyOnceEveryTenMinutesInsideCameroon() {
+    @Test void thePhoneSendsItsTownOnlyOnceEveryTenMinutesAndIsCountedOnceADay() {
         Login paul = login();
-        assertTrue(zones.report(paul.token, client, 386, 1151), "Yaoundé, around the Hippodrome");
-        assertEquals(List.of(386, 1151, "gps"), square(paul));
-        assertFalse(zones.report(paul.token, client, 386, 1151), "the same square a minute later writes nothing");
+        assertTrue(zones.report(paul.token, client, "YAOUNDE"));
+        assertEquals(List.of("YAOUNDE", "gps"), town(paul));
+        assertFalse(zones.report(paul.token, client, "YAOUNDE"), "the same town a minute later writes nothing");
         clock.advance(60);
-        assertFalse(zones.report(paul.token, client, 387, 1151), "review of 7 December (F2): another square waits too");
-        assertEquals(List.of(386, 1151, "gps"), square(paul));
+        assertFalse(zones.report(paul.token, client, "DOUALA"), "another town waits the 10 minutes too");
+        assertEquals(List.of("YAOUNDE", "gps"), town(paul));
         clock.advance(Duration.ofMinutes(10).toSeconds());
-        assertTrue(zones.report(paul.token, client, 387, 1151), "written again after 10 minutes");
-        assertFalse(zones.report(paul.token, client, 386, 1151));
-        assertEquals(List.of(387, 1151, "gps"), square(paul));
-        assertThrows(IllegalArgumentException.class, () -> zones.report(paul.token, client, 4885, 235), "Paris is refused");
-        assertThrows(IllegalArgumentException.class, () -> zones.report(paul.token, client, 386, 2000));
+        assertTrue(zones.report(paul.token, client, "YAOUNDE"), "written again after 10 minutes");
+        assertEquals(Map.of("YAOUNDE/passenger", 1), days(), "one person, counted once in the day");
+        clock.advance(Duration.ofMinutes(11).toSeconds());
+        assertTrue(zones.report(paul.token, client, "DOUALA"));
+        assertEquals(Map.of("YAOUNDE/passenger", 1), days(), "review of 7 December: once a day, in the first town of the day");
+        clock.advance(Duration.ofMinutes(11).toSeconds());
+        assertTrue(zones.report(paul.token, client, "YAOUNDE"));
+        assertEquals(Map.of("YAOUNDE/passenger", 1), days(), "going back and forth never swells the counts");
+        clock.advance(Duration.ofDays(1).toSeconds());
+        // A day later the test session has lapsed (2 hours idle): the same write as the phone's, for the same account.
+        assertTrue(ConnectionZones.write(jdbc, gate, paul.account.toString(), "DOUALA", "gps", clock.instant()));
+        assertEquals(Map.of("YAOUNDE/passenger", 1, "DOUALA/passenger", 1), days(), "the next day counts again, in that day's town");
+        assertThrows(IllegalArgumentException.class, () -> zones.report(paul.token, client, "PARIS"), "a town not in the list is refused");
+        assertThrows(IllegalArgumentException.class, () -> zones.report(paul.token, client, CameroonCities.UNKNOWN));
         assertEquals(SessionException.Code.INVALID_SESSION, assertThrows(SessionException.class,
-                () -> zones.report("x".repeat(43).toCharArray(), client, 386, 1151)).code());
-        assertEquals(1, rows(), "one row per account, its latest square");
+                () -> zones.report("x".repeat(43).toCharArray(), client, "YAOUNDE")).code());
+        assertEquals(1, rows(), "one row per account, its latest town");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() "
+                + "AND table_name='connection_city_day' AND column_name LIKE '%account%'", Integer.class), "the counts by day name nobody");
     }
 
-    @Test void aRideGivesTheSquareOnlyWithoutTheGpsOfTheLast30Days() {
+    @Test void aDriverIsCountedBlueAndTwoReportsAtOnceCountOnce() throws Exception {
+        Login henri = login();
+        approvedDriver(henri);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var go = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Boolean>> results = new ArrayList<>();
+            for (int i = 0; i < 4; i++) results.add(pool.submit(() -> { go.await(); return zones.report(henri.token, client, "DOUALA"); }));
+            go.countDown();
+            int written = 0;
+            for (var result : results) {
+                try { if (result.get(30, java.util.concurrent.TimeUnit.SECONDS)) written++; }
+                catch (java.util.concurrent.ExecutionException lost) {
+                    // A lost lock under load is the database's answer (503); the phone tries again at the next opening.
+                    if (!(lost.getCause() instanceof SessionException refused && refused.code() == SessionException.Code.SERVICE_UNAVAILABLE)
+                            && !(lost.getCause() instanceof org.springframework.dao.PessimisticLockingFailureException)) throw lost;
+                }
+            }
+            assertEquals(1, written, "four reports at once write once");
+        } finally { pool.shutdownNow(); }
+        assertEquals(Map.of("DOUALA/driver", 1), days(), "an approved driver is counted as a driver, once");
+    }
+
+    @Test void aRideGivesTheTownOnlyWithoutTheGpsOfTheLast30Days() {
         Login odile = login();
         GeoPoint akwa = new GeoPoint(new BigDecimal("4.0511"), new BigDecimal("9.7085"));
         ConnectionZones.fromRide(jdbc, gate, odile.account.toString(), akwa, clock.instant());
-        assertEquals(List.of(405, 970, "ride"), square(odile), "refused GPS: the first ride gives the zone");
-        zones.report(odile.token, client, 386, 1151);
+        assertEquals(List.of("DOUALA", "ride"), town(odile), "refused GPS: the ride gives the town");
+        clock.advance(Duration.ofMinutes(1).toSeconds());
+        zones.report(odile.token, client, "YAOUNDE");
         ConnectionZones.fromRide(jdbc, gate, odile.account.toString(), akwa, clock.instant());
-        assertEquals(List.of(386, 1151, "gps"), square(odile), "the phone's square is never replaced by a ride");
+        assertEquals(List.of("YAOUNDE", "gps"), town(odile), "the phone's town is never replaced by a ride");
         clock.advance(Duration.ofDays(31).toSeconds());
         ConnectionZones.fromRide(jdbc, gate, odile.account.toString(), akwa, clock.instant());
-        assertEquals(List.of(405, 970, "ride"), square(odile), "a month later the ride counts again");
+        assertEquals(List.of("DOUALA", "ride"), town(odile), "a month later the ride counts again");
         ConnectionZones.fromRide(jdbc, gate, odile.account.toString(), new GeoPoint(new BigDecimal("48.85"), new BigDecimal("2.35")), clock.instant());
-        assertEquals(List.of(405, 970, "ride"), square(odile), "a point outside Cameroon is ignored");
+        assertEquals(List.of("DOUALA", "ride"), town(odile), "a point outside Cameroon is ignored");
+        ConnectionZones.fromRide(jdbc, gate, odile.account.toString(), new GeoPoint(new BigDecimal("4.5"), new BigDecimal("12.5")), clock.instant());
+        assertEquals(List.of(CameroonCities.OTHER, "ride"), town(odile), "between towns: elsewhere in Cameroon");
     }
 
-    @Test void countsOnlyUnderTheirOwnFunctionUnderFiveHiddenEachReadingInTheJournal() {
+    @Test void countsOnlyUnderTheirOwnFunctionEachReadingInTheJournal() {
         Login founder = login();
-        // Six people in Bastos, two in Akwa, one without any square.
+        // Three passengers and a driver in Yaoundé, one in Kumbo, one elsewhere, one without any town.
         List<Login> people = new ArrayList<>();
-        for (int i = 0; i < 9; i++) people.add(login());
-        for (int i = 0; i < 6; i++) zones.report(people.get(i).token, client, 389, 1151);
-        zones.report(people.get(6).token, client, 405, 970);
-        zones.report(people.get(7).token, client, 405, 970);
-        zones.report(founder.token, client, 389, 1151);
+        for (int i = 0; i < 7; i++) people.add(login());
+        for (int i = 0; i < 3; i++) zones.report(people.get(i).token, client, "YAOUNDE");
+        approvedDriver(people.get(3));
+        zones.report(people.get(3).token, client, "YAOUNDE");
+        zones.report(people.get(4).token, client, "KUMBO");
+        zones.report(people.get(5).token, client, CameroonCities.OTHER);
         // Opened after the logins: an administrative session ends after 15 minutes without use.
         char[] founderAdmin = adminSession(founder, Set.of(AdminFunction.HABILITATIONS));
 
         var view = zones.view(founder.token, client, founderAdmin);
-        assertEquals(ConnectionZones.CELLS_PER_DEGREE, view.cellsPerDegree());
-        assertEquals(1, view.zones().size(), "review of 7 December (M1): a zone under 5 is never listed, nor its square");
-        var bastos = view.zones().getFirst();
-        assertEquals(List.of(389, 1151), List.of(bastos.cellLat(), bastos.cellLng()));
-        assertEquals(7L, bastos.connected(), "six people and the founder");
-        assertEquals(0, bastos.activePercent(), "nobody travelled in these 30 days");
-        assertEquals(0, bastos.driverPercent());
-        assertEquals(new ConnectionZones.Group(null, null, null, true), view.others(), "Akwa's two and one without a square");
-        assertEquals(7L, view.total().connected(), "review of 7 December (M2): the hidden three are left out of the total");
+        assertEquals(30, view.days());
+        assertEquals(List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 1, 3),
+                new ConnectionZones.CityCount("KUMBO", "Kumbo", 6.2, 10.667, 0, 1)), view.cities(),
+                "the busiest first; a small town is shown too, with its exact count");
+        assertEquals(new ConnectionZones.Count(0, 1), view.elsewhere());
+        assertEquals(new ConnectionZones.Count(0, 2), view.unknown(), "the founder and the one person without a town");
+        assertEquals(new ConnectionZones.Count(1, 7), view.total());
         assertEquals(1, journal(founder), "each reading is in the journal");
         assertEquals(AdminException.Code.RATE_LIMITED, assertThrows(AdminException.class,
                 () -> zones.view(founder.token, client, founderAdmin)).code(), "one reading every 5 seconds per session");
@@ -168,17 +204,16 @@ class ConnectionZonesMySqlVerificationTest {
         zones.view(founder.token, client, founderAdmin);
         assertEquals(2, journal(founder));
 
-        // Review of 7 December (F1): an account being closed is not counted (the cache is renewed after 60 seconds).
+        // An account being closed is not counted (the cache is renewed after 60 seconds).
         jdbc.update("UPDATE identity_account SET status='CLOSING',deletion_due_at=NOW(6) WHERE gate_hash=? AND id=?", gate, people.get(0).account.toString());
         clock.advance(5);
-        assertEquals(7L, zones.view(founder.token, client, founderAdmin).total().connected(), "the same counts for 60 seconds");
+        assertEquals(3L, zones.view(founder.token, client, founderAdmin).cities().getFirst().passengers(), "the same counts for 60 seconds");
         clock.advance(61);
-        var after = zones.view(founder.token, client, founderAdmin);
-        assertEquals(6L, after.zones().getFirst().connected());
+        assertEquals(2L, zones.view(founder.token, client, founderAdmin).cities().getFirst().passengers());
         jdbc.update("UPDATE identity_account SET status='ACTIVE',deletion_due_at=NULL WHERE gate_hash=? AND id=?", gate, people.get(0).account.toString());
 
         // The statistics do not open it: its own function, given by the super administrator only.
-        Login marie = people.get(8);
+        Login marie = people.get(6);
         jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,NOW(6),'TEST','TEST')",
                 gate, UUID.randomUUID().toString(), marie.account.toString(), "STATISTICS");
         char[] marieAdmin = openSession(marie);
@@ -193,34 +228,37 @@ class ConnectionZonesMySqlVerificationTest {
                 () -> zones.view(marie.token, client, founderAdmin)).code(), "another person's administrative session");
     }
 
-    @Test void aSquareGoes30DaysAfterItWasLastSeen() {
+    @Test void aTownGoes30DaysAfterItWasLastSeenTheAnonymousCountsStay() {
         Login paul = login();
-        zones.report(paul.token, client, 386, 1151);
+        zones.report(paul.token, client, "YAOUNDE");
         clock.advance(Duration.ofDays(29).toSeconds());
         assertEquals(0, zones.sweep(clock.instant(), 100));
         clock.advance(Duration.ofDays(1).toSeconds() + 1);
         assertEquals(1, zones.sweep(clock.instant(), 100));
         assertEquals(0, rows());
+        assertEquals(Map.of("YAOUNDE/passenger", 1), days(), "kept for ever: tied to nobody");
     }
 
-    @Test void sharesAreExactThenRoundedOnce() {
-        assertEquals(33, ConnectionZones.percent(1, 3));
-        assertEquals(67, ConnectionZones.percent(2, 3));
-        assertEquals(50, ConnectionZones.percent(5, 10));
-        assertEquals(new ConnectionZones.Group(null, null, null, false), ConnectionZones.group(new long[3]));
-        assertEquals(new ConnectionZones.Group(null, null, null, true), ConnectionZones.group(new long[] { 4, 4, 4 }));
-        assertEquals(new ConnectionZones.Group(5L, 40, 20, false), ConnectionZones.group(new long[] { 5, 2, 1 }));
-        assertEquals(386, ConnectionZones.cell(new BigDecimal("3.8667")));
-        assertEquals(1151, ConnectionZones.cell(new BigDecimal("11.5167")));
-    }
-
-    private List<Object> square(Login person) {
-        Map<String, Object> row = jdbc.queryForMap("SELECT cell_lat,cell_lng,source FROM connection_zone WHERE gate_hash=? AND account_id=?",
+    private List<Object> town(Login person) {
+        Map<String, Object> row = jdbc.queryForMap("SELECT city_code,source FROM connection_city WHERE gate_hash=? AND account_id=?",
                 gate, person.account.toString());
-        return List.of(((Number) row.get("cell_lat")).intValue(), ((Number) row.get("cell_lng")).intValue(), row.get("source"));
+        return List.of(row.get("city_code"), row.get("source"));
     }
     private int rows() {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM connection_zone WHERE gate_hash=?", Integer.class, gate);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM connection_city WHERE gate_hash=?", Integer.class, gate);
+    }
+    /** The anonymous counts, summed over the days: « town/kind » to people. */
+    private Map<String, Integer> days() {
+        Map<String, Integer> out = new java.util.HashMap<>();
+        jdbc.query("SELECT city_code,kind,SUM(people) FROM connection_city_day WHERE gate_hash=? GROUP BY city_code,kind",
+                rs -> { out.put(rs.getString(1) + "/" + rs.getString(2), rs.getInt(3)); }, gate);
+        return out;
+    }
+    private void approvedDriver(Login person) {
+        java.time.LocalDateTime now = java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO driver_application (gate_hash,id,account_id,requested_category,state,open_marker,serving_marker,replaces_id,version,key_id,"
+                + "vehicle_cipher,created_at,updated_at,submitted_at) VALUES (?,?,?,'taxi','approved',NULL,1,NULL,3,'cle-locale',?,?,?,?)",
+                gate, UUID.randomUUID().toString(), person.account.toString(), new byte[32], now, now, now);
     }
     private int journal(Login agent) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='CONNECTION_ZONES_READ' AND actor_ref=? "

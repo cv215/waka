@@ -470,7 +470,7 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.AdminActiveByCity adminActiveByCity(PersistentAdminService admin) {
         return new com.waka.identity.admin.AdminActiveByCity(admin);
     }
-    /** Founder, 7 December 2026: how many people connect in each square of about 1 km (CONNECTION_ZONES, counts only). */
+    /** Founder, 7 December 2026: how many drivers and passengers connect in each town (CONNECTION_ZONES, counts only). */
     @Bean com.waka.identity.admin.ConnectionZones connectionZones(PersistentSessionService sessions, PersistentAdminService admin) {
         return new com.waka.identity.admin.ConnectionZones(sessions, admin);
     }

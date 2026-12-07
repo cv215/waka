@@ -1,20 +1,61 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
-/// Connections by zone (founder, 7 December 2026). The phone sends the square of about 1 km where the app opens, a
-/// hundredth of a degree, never its point; the server keeps it 30 days at most and drops it when the account closes.
-const zoneCellsPerDegree = 100;
+/// Connections by town (founder, 7 December 2026): « juste la localisation (la ville) ». The phone sends the town it
+/// is in, never its point nor a square; the server keeps the person's latest town 30 days at most and drops it when the
+/// account closes. The same towns as the server's (CameroonCities.java: code, centre in degrees, radius in km);
+/// CameroonCitiesTest on the server compares the two lists.
+const connectionCities = <(String, double, double, int)>[
+  ('YAOUNDE', 3.848, 11.502, 20),
+  ('DOUALA', 4.051, 9.768, 20),
+  ('BAFOUSSAM', 5.478, 10.418, 12),
+  ('BAMENDA', 5.960, 10.146, 12),
+  ('GAROUA', 9.301, 13.397, 12),
+  ('MAROUA', 10.591, 14.316, 12),
+  ('NGAOUNDERE', 7.327, 13.584, 12),
+  ('BERTOUA', 4.578, 13.684, 12),
+  ('EBOLOWA', 2.900, 11.150, 10),
+  ('KRIBI', 2.940, 9.910, 10),
+  ('LIMBE', 4.023, 9.207, 8),
+  ('BUEA', 4.155, 9.241, 8),
+  ('KUMBA', 4.636, 9.446, 10),
+  ('EDEA', 3.800, 10.133, 10),
+  ('NKONGSAMBA', 4.955, 9.940, 10),
+  ('DSCHANG', 5.444, 10.053, 10),
+  ('FOUMBAN', 5.727, 10.900, 10),
+  ('MBALMAYO', 3.517, 11.500, 10),
+  ('SANGMELIMA', 2.933, 11.983, 10),
+  ('KOUSSERI', 12.077, 15.031, 10),
+  ('LOUM', 4.718, 9.735, 8),
+  ('OBALA', 4.167, 11.533, 8),
+  ('BAFANG', 5.157, 10.183, 8),
+  ('MBOUDA', 5.627, 10.254, 8),
+  ('BATOURI', 4.433, 14.364, 8),
+  ('MEIGANGA', 6.517, 14.300, 8),
+  ('KUMBO', 6.200, 10.667, 8),
+];
 
-/// The square of a latitude or a longitude, as the server computes it (floor of degrees × 100). A value that is a
-/// whole hundredth in decimal (3.89) can land just under it in binary (388.99999…): it counts as the whole hundredth.
-int zoneCell(double degrees) {
-  final scaled = degrees * zoneCellsPerDegree;
-  final whole = scaled.roundToDouble();
-  return ((scaled - whole).abs() < 1e-7 ? whole : scaled).floor();
+/// Elsewhere in Cameroon, in none of the towns.
+const otherCity = 'AUTRE';
+
+/// The town a point is in: the nearest centre within its radius, else [otherCity]; null outside Cameroon (nothing is
+/// sent). The same computation as the server's (CameroonCities.nearest).
+String? connectionCity(double lat, double lng) {
+  if (!lat.isFinite || !lng.isFinite || lat < 1.5 || lat > 13.2 || lng < 8.3 || lng > 16.3) return null;
+  String? best;
+  var bestKm = double.infinity;
+  for (final (code, cLat, cLng, radius) in connectionCities) {
+    final dy = (lat - cLat) * 110.57, dx = (lng - cLng) * 111.32 * math.cos((lat + cLat) / 2 * math.pi / 180);
+    final km = math.sqrt(dx * dx + dy * dy);
+    if (km <= radius && km < bestKm) {
+      best = code;
+      bestKm = km;
+    }
+  }
+  return best ?? otherCity;
 }
-
-/// Cameroon with a margin, the same bounds as the server's (ConnectionZones.MIN_LAT…).
-bool zoneInCameroon(int cellLat, int cellLng) => cellLat >= 150 && cellLat <= 1320 && cellLng >= 830 && cellLng <= 1630;
 
 /// Whether this phone may give its position. Founder, 7 December 2026: « le partage de position des chauffeurs est
 /// obligatoire ».

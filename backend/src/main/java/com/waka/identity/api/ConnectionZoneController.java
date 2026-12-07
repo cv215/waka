@@ -1,5 +1,6 @@
 package com.waka.identity.api;
 
+import com.waka.identity.admin.CameroonCities;
 import com.waka.identity.admin.ConnectionZones;
 import com.waka.identity.session.SessionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,25 +19,26 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Connections by zone (founder, 7 December 2026). The phone sends its square of about 1 km, never its point; the
- * administration reads counts only, under CONNECTION_ZONES, each reading in the audit journal.
+ * Connections by town (founder, 7 December 2026). The phone sends the town it is in, never its point; the administration
+ * reads counts only, under CONNECTION_ZONES, each reading in the audit journal.
  */
 @RestController
 public final class ConnectionZoneController {
     private final ObjectProvider<ConnectionZones> services;
     public ConnectionZoneController(ObjectProvider<ConnectionZones> services) { this.services = services; }
 
-    /** Exactly {cellLat, cellLng}: whole numbers, hundredths of a degree, inside Cameroon. 204, whether written or not. */
+    /** Exactly {city}: a code of the towns of Cameroon, or AUTRE. 204, whether written or not. */
     @PutMapping(path = "/api/v1/me/connection-zone", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> report(HttpServletRequest request) throws IOException {
-        Map<String, String> body = LoginRequestReader.body(request, Set.of("cellLat", "cellLng"));
-        int lat = whole(body.get("cellLat")), lng = whole(body.get("cellLng"));
-        if (!ConnectionZones.inCameroon(lat, lng)) throw LoginRequestReader.invalid();
+        IdentityVideoController.noQuery(request);
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("city"));
+        String city = body.get("city");
+        if (city == null || !city.matches("[A-Z]{2,16}") || !CameroonCities.reportable(city)) throw LoginRequestReader.invalid();
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
             ConnectionZones service = service();
-            try { service.report(token, client, lat, lng); }
+            try { service.report(token, client, city); }
             catch (SessionException error) {
                 throw new ResponseStatusException(error.code() == SessionException.Code.SERVICE_UNAVAILABLE
                         ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNAUTHORIZED);
@@ -65,11 +67,5 @@ public final class ConnectionZoneController {
         ConnectionZones service = services.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         return service;
-    }
-
-    /** At most four digits, no sign: the squares of Cameroon. */
-    private static int whole(String value) {
-        if (value == null || !value.matches("[0-9]{1,4}")) throw LoginRequestReader.invalid();
-        return Integer.parseInt(value);
     }
 }

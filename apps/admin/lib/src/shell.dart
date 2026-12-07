@@ -34,7 +34,7 @@ const _infos = {
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
   AdminSection.statistics: _Info('Statistiques', 'Statistiques', Icons.insights_outlined, Icons.insights),
-  AdminSection.zones: _Info('Connexions par zone', 'Zones', Icons.grid_on_outlined, Icons.grid_on),
+  AdminSection.zones: _Info('Connexions par ville', 'Villes', Icons.place_outlined, Icons.place),
   AdminSection.media: _Info('Médiathèque', 'Médiathèque', Icons.photo_library_outlined, Icons.photo_library),
   AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
   AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),

@@ -11,7 +11,7 @@ import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
-import '../../home/data/connection_zone.dart' show zoneInCameroon;
+import '../../home/data/connection_zone.dart' show connectionCities, otherCity;
 import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
@@ -97,7 +97,8 @@ abstract interface class IdentityVideoGateway {
 
 /// Connections by zone (founder, 7 December 2026): the square of about 1 km where the app opens, never the point.
 abstract interface class ConnectionZoneGateway {
-  Future<void> reportConnectionZone(LoginSession session, String client, int cellLat, int cellLng);
+  /// [city]: a code of [connectionCities], or [otherCity].
+  Future<void> reportConnectionCity(LoginSession session, String client, String city);
 }
 
 /// The driver's own effective access (K23), read only.
@@ -316,10 +317,10 @@ class LoginClient
   }
 
   @override
-  Future<void> reportConnectionZone(LoginSession session, String client, int cellLat, int cellLng) async {
-    if (!zoneInCameroon(cellLat, cellLng)) throw const PhotoProblem(PhotoFailure.invalid);
+  Future<void> reportConnectionCity(LoginSession session, String client, String city) async {
+    if (city != otherCity && !connectionCities.any((c) => c.$1 == city)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'PUT', '/api/v1/me/connection-zone', 204, contentType: 'application/json',
-        bytes: _json({'cellLat': '$cellLat', 'cellLng': '$cellLng'}));
+        bytes: _json({'city': city}));
   }
 
   @override

@@ -92,8 +92,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// When the app was last asked for its zone; at most once every 10 minutes (the server keeps the same spacing).
   DateTime? _zoneAskedAt;
 
-  /// Connections by zone (founder, 7 December 2026): « GPS à l'ouverture de l'app ». The square of about 1 km is sent,
-  /// never the point. Refused or not found, the app works all the same, and the person's first ride gives the zone.
+  /// Connections by town (founder, 7 December 2026): « GPS à l'ouverture de l'app », « juste la localisation (la
+  /// ville) ». Only the town is sent, never the point. Refused or not found, the app works all the same, and the
+  /// departure of the person's next ride gives the town.
   /// The system's question comes when the app opens, never when the person comes back to it.
   Future<void> _reportZone({bool ask = true}) async {
     final gateway = widget.login.gateway, session = widget.login.session, client = widget.login.clientInstance;
@@ -105,9 +106,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       if (!ask && await locationAccess() != LocationAccess.granted) return;
       final point = await widget.readPosition();
       if (point == null) return;
-      final lat = zoneCell(point.latitude), lng = zoneCell(point.longitude);
-      if (!zoneInCameroon(lat, lng)) return;
-      await (gateway as ConnectionZoneGateway).reportConnectionZone(session, client, lat, lng);
+      final city = connectionCity(point.latitude, point.longitude);
+      if (city == null) return;
+      await (gateway as ConnectionZoneGateway).reportConnectionCity(session, client, city);
     } on Exception {
       // Nothing to show: the zone is a count for the team, never a step the person must take.
     }

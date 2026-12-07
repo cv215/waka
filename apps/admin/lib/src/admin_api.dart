@@ -422,7 +422,7 @@ class AdminApi {
   /// writes each reading to the journal.
   Future<ConnectionZonesView> connectionZones(ClientSession session, String clientRef, AdminSession admin) async =>
       ConnectionZonesView.parse(await _json('GET', '/api/v1/admin/statistics/zones', 200, session: session, clientRef: clientRef,
-          admin: admin, maxBytes: 4194304));
+          admin: admin, maxBytes: 65536));
 
   /// ADMISSION: the identity videos waiting for a decision, oldest first.
   Future<List<IdentityVideoItem>> identityVideos(ClientSession session, String clientRef, AdminSession admin) async =>

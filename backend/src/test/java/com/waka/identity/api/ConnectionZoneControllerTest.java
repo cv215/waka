@@ -13,7 +13,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -21,9 +20,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * HTTP boundary of the connections by zone (security points 1, 2, 5, 11): the phone sends a square of Cameroon and
- * nothing else, refused before the service otherwise; the counts open only through the administrative session.
- * The function, the hidden zones and the journal are covered by the opt-in MySQL test.
+ * HTTP boundary of the connections by town (security points 1, 2, 5, 11): the phone sends a town of the list and nothing
+ * else, refused before the service otherwise; the counts open only through the administrative session. The function,
+ * the counts and the journal are covered by the opt-in MySQL test.
  */
 class ConnectionZoneControllerTest {
     private final String client = UUID.randomUUID().toString();
@@ -31,32 +30,34 @@ class ConnectionZoneControllerTest {
 
     @Test void noAssemblyFailsClosed() throws Exception {
         MockMvc mvc = mvc(null);
-        mvc.perform(report("{\"cellLat\":\"386\",\"cellLng\":\"1151\"}")).andExpect(status().isServiceUnavailable());
+        mvc.perform(report("{\"city\":\"YAOUNDE\"}")).andExpect(status().isServiceUnavailable());
         mvc.perform(admin(get("/api/v1/admin/statistics/zones"))).andExpect(status().isServiceUnavailable());
-        mvc.perform(put("/api/v1/me/connection-zone").contentType("application/json").content("{\"cellLat\":\"386\",\"cellLng\":\"1151\"}"))
+        mvc.perform(put("/api/v1/me/connection-zone").contentType("application/json").content("{\"city\":\"YAOUNDE\"}"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/admin/statistics/zones")).andExpect(status().isUnauthorized());
     }
 
-    @Test void onlyASquareOfCameroonReachesTheService() throws Exception {
+    @Test void onlyATownOfTheListReachesTheService() throws Exception {
         var service = mock(ConnectionZones.class);
         MockMvc mvc = mvc(service);
         for (String body : List.of(
-                "{\"cellLat\":\"4885\",\"cellLng\":\"235\"}",          // Paris
-                "{\"cellLat\":\"149\",\"cellLng\":\"1151\"}",          // just south of the bounds
-                "{\"cellLat\":\"386\",\"cellLng\":\"1631\"}",          // just east of them
-                "{\"cellLat\":\"-386\",\"cellLng\":\"1151\"}",         // a sign
-                "{\"cellLat\":\"386.5\",\"cellLng\":\"1151\"}",        // the point, not the square
-                "{\"cellLat\":\"38600\",\"cellLng\":\"1151\"}",        // five digits
-                "{\"cellLat\":386,\"cellLng\":1151}",                  // numbers, not text
-                "{\"cellLat\":\"386\"}",                               // one field missing
-                "{\"cellLat\":\"386\",\"cellLng\":\"1151\",\"latitude\":\"3.8667\"}", // the exact point beside it
-                "{\"cellLat\":\"<script>\",\"cellLng\":\"1151\"}",
-                "{\"cellLat\":\"386' OR 1=1 --\",\"cellLng\":\"1151\"}",
+                "{\"city\":\"PARIS\"}",                                // not a town of the list
+                "{\"city\":\"INCONNUE\"}",                             // the page's own « ville non connue »
+                "{\"city\":\"yaounde\"}",                              // lower case
+                "{\"city\":\"Yaoundé\"}",                              // the label, not the code
+                "{\"city\":\"\"}",
+                "{\"city\":\"YAOUNDEYAOUNDEYAOUNDE\"}",                // too long
+                "{\"city\":7}",                                        // a number, not text
+                "{\"city\":null}",
+                "{}",
+                "{\"city\":\"YAOUNDE\",\"latitude\":\"3.8667\"}",       // the exact point beside it
+                "{\"cellLat\":\"386\",\"cellLng\":\"1151\"}",           // the old square
+                "{\"city\":\"<script>\"}",
+                "{\"city\":\"YAOUNDE' OR 1=1 --\"}",
                 "[]", "")) {
             mvc.perform(report(body)).andExpect(status().isBadRequest());
         }
-        mvc.perform(report("{\"cellLat\":\"386\",\"cellLng\":\"1151\"}").queryParam("accountId", UUID.randomUUID().toString()))
+        mvc.perform(report("{\"city\":\"YAOUNDE\"}").queryParam("accountId", UUID.randomUUID().toString()))
                 .andExpect(status().isBadRequest());
         mvc.perform(put("/api/v1/me/connection-zone").contentType("text/plain").content("386,1151")
                 .header("Authorization", "Bearer " + token).header("X-Waka-Client-Instance", client))
@@ -64,39 +65,42 @@ class ConnectionZoneControllerTest {
         verifyNoInteractions(service);
     }
 
-    @Test void aSquareIsWrittenForTheCallerOnly() throws Exception {
+    @Test void aTownIsWrittenForTheCallerOnly() throws Exception {
         var service = mock(ConnectionZones.class);
-        when(service.report(any(), eq(client), eq(386), eq(1151))).thenReturn(true).thenReturn(false)
+        when(service.report(any(), eq(client), eq("YAOUNDE"))).thenReturn(true).thenReturn(false)
                 .thenThrow(new SessionException(SessionException.Code.INVALID_SESSION))
                 .thenThrow(new SessionException(SessionException.Code.SERVICE_UNAVAILABLE));
         MockMvc mvc = mvc(service);
-        String yaounde = "{\"cellLat\":\"386\",\"cellLng\":\"1151\"}";
+        String yaounde = "{\"city\":\"YAOUNDE\"}";
         mvc.perform(report(yaounde)).andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(report(yaounde)).andExpect(status().isNoContent()).andExpect(content().string(""));
         mvc.perform(report(yaounde)).andExpect(status().isUnauthorized());
         mvc.perform(report(yaounde)).andExpect(status().isServiceUnavailable());
-        verify(service, times(4)).report(any(), eq(client), eq(386), eq(1151));
+        verify(service, times(4)).report(any(), eq(client), eq("YAOUNDE"));
+        when(service.report(any(), eq(client), eq("AUTRE"))).thenReturn(true);
+        mvc.perform(report("{\"city\":\"AUTRE\"}")).andExpect(status().isNoContent());
     }
 
     @Test void theCountsOpenOnlyThroughTheAdministrativeSession() throws Exception {
         var service = mock(ConnectionZones.class);
-        var none = new ConnectionZones.Group(null, null, null, false);
+        var none = new ConnectionZones.Count(0, 0);
         when(service.view(any(), eq(client), any()))
-                .thenReturn(new ConnectionZones.View("2026-12-07T08:00:00Z", 100,
-                        List.of(new ConnectionZones.Zone(389, 1151, 7L, 0, 0)), none, new ConnectionZones.Group(7L, 0, 0, false)))
+                .thenReturn(new ConnectionZones.View("2026-12-07T08:00:00Z", 30,
+                        List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 2, 5)), none, none, new ConnectionZones.Count(2, 5)))
                 .thenThrow(new AdminException(AdminException.Code.NOT_AUTHORIZED));
         MockMvc mvc = mvc(service);
         mvc.perform(admin(get("/api/v1/admin/statistics/zones"))).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.zones[0].connected").value(7))
-                .andExpect(jsonPath("$.zones[0].accountId").doesNotExist());
+                .andExpect(jsonPath("$.cities[0].drivers").value(2))
+                .andExpect(jsonPath("$.cities[0].passengers").value(5))
+                .andExpect(jsonPath("$.cities[0].accountId").doesNotExist());
         mvc.perform(admin(get("/api/v1/admin/statistics/zones"))).andExpect(status().isForbidden());
-        mvc.perform(admin(get("/api/v1/admin/statistics/zones")).queryParam("cell", "389,1151")).andExpect(status().isBadRequest());
+        mvc.perform(admin(get("/api/v1/admin/statistics/zones")).queryParam("city", "YAOUNDE")).andExpect(status().isBadRequest());
         mvc.perform(admin(get("/api/v1/admin/statistics/zones")).content("{}")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/admin/statistics/zones").header("Authorization", "Bearer " + token)
                 .header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
         verify(service, times(2)).view(any(), eq(client), any());
-        verify(service, never()).report(any(), any(), anyInt(), anyInt());
+        verify(service, never()).report(any(), any(), any());
     }
 
     private MockHttpServletRequestBuilder report(String body) {

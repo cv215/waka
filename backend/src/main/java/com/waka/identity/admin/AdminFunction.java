@@ -8,8 +8,8 @@ package com.waka.identity.admin;
  * K43 (founder, 4 December 2026): PROMOTIONS creates, pauses and ends the launch offers paid by Ouimoon.
  * K48 (founder, 6 December 2026): EMAIL_BUDGET, « Budget d'e-mails », raises the service's e-mail budget for a chosen
  * time. Only the super administrator holds it or grants it to a member directly: no post carries it (see StaffPost).
- * Founder, 7 December 2026: CONNECTION_ZONES, « Connexions par zone », reads how many people connect in each square of
- * about 1 km (counts only, see ConnectionZones). Given like EMAIL_BUDGET: by the super administrator only, never by a post.
+ * Founder, 7 December 2026: CONNECTION_ZONES, « Connexions par ville », reads how many drivers and passengers connect in
+ * each town (counts only, see ConnectionZones). Given like EMAIL_BUDGET: by the super administrator only, never by a post.
  */
 public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS,
     EMAIL_BUDGET, CONNECTION_ZONES }

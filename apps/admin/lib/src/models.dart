@@ -83,7 +83,7 @@ class Enrollment {
 /// founder holds them all, so a session listing one this page does not know would be refused at sign-in. K43 adds
 /// PROMOTIONS (launch offers). The founder's decision of 6 December 2026 adds EMAIL_BUDGET (« Budget d'e-mails »), which
 /// only the super administrator holds and gives. The founder's decision of 7 December 2026 adds CONNECTION_ZONES
-/// (« Connexions par zone »), given the same way.
+/// (« Connexions par ville »), given the same way.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
     'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES'};
 
@@ -1184,64 +1184,65 @@ class ActiveByCity {
   }
 }
 
-/// Connections by zone (founder, 7 December 2026): how many people were connected in each square of about 1 km, the
-/// share of them who travelled and the share of drivers. Counts only: no name, no identifier. Security review of
-/// 7 December 2026: only the zones of 5 people or more come with their square; the others make one group, « autres
-/// zones », with no square, shown « moins de 5 » under 5 and then left out of the total.
-class ZoneCount {
-  const ZoneCount(this.connected, this.activePercent, this.driverPercent, {required this.fewerThanFive});
-  /// Null when nobody is there, or fewer than 5 ([fewerThanFive]).
-  final int? connected, activePercent, driverPercent;
-  final bool fewerThanFive;
+/// Connections by town (founder, 7 December 2026): « juste la localisation (la ville) [...] bleu pour les chauffeurs et
+/// vert pour les passagers ». How many drivers and passengers connected in each town over the last 30 days. Counts only:
+/// no name, no identifier.
+class ConnectionCount {
+  const ConnectionCount(this.drivers, this.passengers);
+  final int drivers, passengers;
+  int get people => drivers + passengers;
 
-  factory ZoneCount.parse(Map<String, dynamic> m) {
-    final connected = m['connected'], active = m['activePercent'], drivers = m['driverPercent'], few = m['fewerThanFive'];
-    if (few is! bool) throw const ResponseShapeError();
-    if (connected == null) {
-      if (active != null || drivers != null) throw const ResponseShapeError();
-      return ZoneCount(null, null, null, fewerThanFive: few);
-    }
-    if (few || connected is! int || connected < 5 || !_share(active) || !_share(drivers)) throw const ResponseShapeError();
-    return ZoneCount(connected, active as int, drivers as int, fewerThanFive: false);
+  factory ConnectionCount.parse(Object? value) {
+    final m = exact(value, {'drivers', 'passengers'});
+    final d = m['drivers'], p = m['passengers'];
+    if (d is! int || p is! int || d < 0 || p < 0) throw const ResponseShapeError();
+    return ConnectionCount(d, p);
   }
 }
 
-bool _share(Object? v) => v is int && v >= 0 && v <= 100;
-
-class ConnectionZone {
-  const ConnectionZone(this.cellLat, this.cellLng, this.connected, this.activePercent, this.driverPercent);
-  /// The square's south-west corner, in hundredths of a degree.
-  final int cellLat, cellLng;
-  /// Always 5 or more.
-  final int connected, activePercent, driverPercent;
+/// A town on the map: its centre in degrees (Cameroon), never empty.
+class CityConnections {
+  const CityConnections(this.code, this.label, this.lat, this.lng, this.count);
+  final String code, label;
+  final double lat, lng;
+  final ConnectionCount count;
 }
 
 class ConnectionZonesView {
-  const ConnectionZonesView(this.generatedAt, this.zones, this.others, this.total);
+  const ConnectionZonesView(this.generatedAt, this.cities, this.elsewhere, this.unknown, this.total);
   final DateTime generatedAt;
-  final List<ConnectionZone> zones;
-  final ZoneCount others, total;
+  final List<CityConnections> cities;
+  /// [elsewhere]: in Cameroon, in none of the towns. [unknown]: no town in the last 30 days.
+  final ConnectionCount elsewhere, unknown, total;
 
-  /// Every square of Cameroon could be listed; far more than the people of Ouimoon will fill.
-  static const maxZones = 20000;
+  /// The server's list holds 27 towns; room to grow, never thousands.
+  static const maxCities = 100;
+  static final _code = RegExp(r'^[A-Z]{2,16}$');
 
   factory ConnectionZonesView.parse(Object? value) {
-    final m = exact(value, {'generatedAt', 'cellsPerDegree', 'zones', 'others', 'total'});
-    final zones = m['zones'];
-    if (m['cellsPerDegree'] != 100 || zones is! List || zones.length > maxZones) throw const ResponseShapeError();
-    final seen = <int>{};
+    final m = exact(value, {'generatedAt', 'days', 'cities', 'elsewhere', 'unknown', 'total'});
+    final cities = m['cities'];
+    if (m['days'] != 30 || cities is! List || cities.length > maxCities) throw const ResponseShapeError();
+    final seen = <String>{};
     final rows = [
-      for (final z in zones) () {
-        final f = exact(z, {'cellLat', 'cellLng', 'connected', 'activePercent', 'driverPercent'});
-        final lat = f['cellLat'], lng = f['cellLng'], n = f['connected'], active = f['activePercent'], drivers = f['driverPercent'];
-        if (lat is! int || lng is! int || lat < 150 || lat > 1320 || lng < 830 || lng > 1630 || !seen.add(lat * 10000 + lng)
-            || n is! int || n < 5 || !_share(active) || !_share(drivers)) {
+      for (final c in cities) () {
+        final f = exact(c, {'code', 'label', 'lat', 'lng', 'drivers', 'passengers'});
+        final code = f['code'], label = f['label'], lat = f['lat'], lng = f['lng'];
+        if (code is! String || !_code.hasMatch(code) || !seen.add(code) || label is! String || label.trim().isEmpty
+            || label.length > 40 || lat is! num || lng is! num || lat < 1.5 || lat > 13.2 || lng < 8.3 || lng > 16.3) {
           throw const ResponseShapeError();
         }
-        return ConnectionZone(lat, lng, n, active as int, drivers as int);
+        final count = ConnectionCount.parse({'drivers': f['drivers'], 'passengers': f['passengers']});
+        if (count.people == 0) throw const ResponseShapeError();
+        return CityConnections(code, label, lat.toDouble(), lng.toDouble(), count);
       }(),
     ];
-    ZoneCount group(Object? g) => ZoneCount.parse(exact(g, {'connected', 'activePercent', 'driverPercent', 'fewerThanFive'}));
-    return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), group(m['others']), group(m['total']));
+    final elsewhere = ConnectionCount.parse(m['elsewhere']), unknown = ConnectionCount.parse(m['unknown']);
+    final total = ConnectionCount.parse(m['total']);
+    // The total is everybody: the towns, elsewhere and no town.
+    final drivers = rows.fold(0, (n, r) => n + r.count.drivers) + elsewhere.drivers + unknown.drivers;
+    final passengers = rows.fold(0, (n, r) => n + r.count.passengers) + elsewhere.passengers + unknown.passengers;
+    if (total.drivers != drivers || total.passengers != passengers) throw const ResponseShapeError();
+    return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), elsewhere, unknown, total);
   }
 }

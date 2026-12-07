@@ -22,12 +22,12 @@ import 'driver_document_test.dart' as fixture;
 import 'driver_ride_test.dart' show DriverFixture;
 import 'voyages_page_test.dart' show settle;
 
-/// A client whose server also takes the zone; it keeps each square it was sent.
+/// A client whose server also takes the town; it keeps each town it was sent.
 class ZoneFixture extends RideFixture implements ConnectionZoneGateway {
   ZoneFixture(super.session);
-  final sent = <(int, int)>[];
+  final sent = <String>[];
   @override
-  Future<void> reportConnectionZone(LoginSession session, String client, int cellLat, int cellLng) async => sent.add((cellLat, cellLng));
+  Future<void> reportConnectionCity(LoginSession session, String client, String city) async => sent.add(city);
 }
 
 /// The phone's answers about its position, as the test sets them; put back after the test.
@@ -61,19 +61,21 @@ Future<ZoneFixture> _client(WidgetTester tester, ReadPosition read) async {
 }
 
 void main() {
-  test('le carré d’environ 1 km : la partie entière des centièmes de degré, comme le serveur', () {
-    expect(zoneCell(3.8667), 386);
-    expect(zoneCell(11.5167), 1151);
-    expect(zoneCell(3.89), 389, reason: '3.89 × 100 is 388.99999… in binary');
-    expect(zoneCell(4.0511), 405);
-    expect(zoneCell(9.7085), 970);
-    expect(zoneCell(-0.001), -1);
-    expect(zoneInCameroon(386, 1151), isTrue);
-    expect(zoneInCameroon(4885, 235), isFalse, reason: 'Paris');
-    expect(zoneInCameroon(149, 1151) || zoneInCameroon(386, 1631), isFalse);
+  test('la ville : le centre le plus proche dans son rayon, « AUTRE » ailleurs au Cameroun, rien hors du Cameroun', () {
+    expect(connectionCity(3.8667, 11.5167), 'YAOUNDE', reason: 'Yaoundé centre');
+    expect(connectionCity(3.83, 11.62), 'YAOUNDE', reason: 'Nkoabang side, about 14 km out');
+    expect(connectionCity(4.0511, 9.7085), 'DOUALA', reason: 'Akwa');
+    expect(connectionCity(4.02, 9.21), 'LIMBE');
+    expect(connectionCity(4.15, 9.24), 'BUEA', reason: 'Limbé and Buea are 15 km apart: the nearest wins');
+    expect(connectionCity(3.52, 11.50), 'MBALMAYO');
+    expect(connectionCity(4.5, 12.5), otherCity, reason: 'between towns');
+    expect(connectionCity(48.8566, 2.3522), isNull, reason: 'Paris');
+    expect(connectionCity(1.4, 11.5), isNull);
+    expect(connectionCity(double.nan, 11.5), isNull);
+    expect(connectionCities.map((c) => c.$1).toSet(), hasLength(connectionCities.length), reason: 'each code once');
   });
 
-  test('le téléphone envoie seulement le carré, en texte, et jamais hors du Cameroun', () async {
+  test('le téléphone envoie seulement la ville, et jamais un code inconnu', () async {
     // The widget tests of this file answer every HTTP call with 400: this one talks to a real local server.
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;
@@ -91,16 +93,21 @@ void main() {
         releaseMode: false));
     addTearDown(client.dispose);
     final session = fixture.grant();
-    await client.reportConnectionZone(session, '41111111-2222-4333-8444-555555555555', 386, 1151);
-    expect(seen, ['PUT /api/v1/me/connection-zone application/json {"cellLat":"386","cellLng":"1151"}']);
-    await expectLater(client.reportConnectionZone(session, '41111111-2222-4333-8444-555555555555', 4885, 235),
-        throwsA(isA<PhotoProblem>().having((p) => p.failure, 'failure', PhotoFailure.invalid)));
-    expect(seen, hasLength(1), reason: 'nothing leaves the phone for a square outside Cameroon');
+    const phone = '41111111-2222-4333-8444-555555555555';
+    await client.reportConnectionCity(session, phone, 'DOUALA');
+    await client.reportConnectionCity(session, phone, otherCity);
+    expect(seen, ['PUT /api/v1/me/connection-zone application/json {"city":"DOUALA"}',
+        'PUT /api/v1/me/connection-zone application/json {"city":"AUTRE"}']);
+    for (final bad in ['PARIS', 'INCONNUE', 'douala', '']) {
+      await expectLater(client.reportConnectionCity(session, phone, bad),
+          throwsA(isA<PhotoProblem>().having((p) => p.failure, 'failure', PhotoFailure.invalid)));
+    }
+    expect(seen, hasLength(2), reason: 'nothing leaves the phone for a town not in the list');
   });
 
-  testWidgets('à l’ouverture, le carré part une fois ; au retour dans l’app, pas avant 10 minutes', (tester) async {
+  testWidgets('à l’ouverture, la ville part une fois ; au retour dans l’app, pas avant 10 minutes', (tester) async {
     final server = await _client(tester, () async => const RidePoint(3.8667, 11.5167));
-    expect(server.sent, [(386, 1151)]);
+    expect(server.sent, ['YAOUNDE']);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
