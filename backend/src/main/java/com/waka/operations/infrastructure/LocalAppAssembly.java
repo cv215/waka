@@ -470,23 +470,9 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.AdminActiveByCity adminActiveByCity(PersistentAdminService admin) {
         return new com.waka.identity.admin.AdminActiveByCity(admin);
     }
-    /** Founder, 7 December 2026: how many drivers and passengers connect in each town (CONNECTION_ZONES, counts only). */
+    /** Founder, 7 December 2026: in each town, the active drivers, the active passengers and the inactive people (CONNECTION_ZONES, counts only). */
     @Bean com.waka.identity.admin.ConnectionZones connectionZones(PersistentSessionService sessions, PersistentAdminService admin) {
         return new com.waka.identity.admin.ConnectionZones(sessions, admin);
-    }
-    /** The squares last seen more than 30 days ago go every hour. */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService connectionZoneSweep(com.waka.identity.admin.ConnectionZones zones, Clock clock) {
-        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread thread = new Thread(r, "waka-connection-zone-sweep");
-            thread.setDaemon(true);
-            return thread;
-        });
-        executor.scheduleWithFixedDelay(() -> {
-            // Batches of 5 000 until none is left, so a busy day never keeps a square beyond its 30 days.
-            try { while (zones.sweep(clock.instant(), 5_000) == 5_000 && !Thread.currentThread().isInterrupted()) { } }
-            catch (RuntimeException failure) { OperationalEvents.connectionZoneSweepFailed(failure.getClass().getSimpleName()); }
-        }, 11, 60, TimeUnit.MINUTES);
-        return executor;
     }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent

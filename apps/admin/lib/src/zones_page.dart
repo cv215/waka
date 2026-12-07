@@ -7,11 +7,12 @@ import 'agent_session.dart';
 import 'models.dart';
 import 'statistics_page.dart' show grouped;
 
-/// The two colours of the founder's words (7 December 2026): « bleu pour les chauffeurs et vert pour les passagers ».
-/// Both dark enough for white figures inside (above 4.5:1) and apart for the most common colour blindness; the exact
-/// numbers are also in the list.
+/// The colours of the founder's words (7 December 2026): « bleu pour les chauffeurs et vert pour les passagers », « les
+/// innactifs en rose ». All dark enough for white figures inside (above 4.5:1), always in the same order, and the pink
+/// far from the red of the errors; the exact numbers are also in the list.
 const driverBlue = Color(0xFF1F5FD6);
 const passengerGreen = AdminColors.green;
+const inactivePink = Color(0xFFC8287A);
 
 /// « Connexions par ville » (founder, 7 December 2026): « juste la localisation (la ville) en schéma sur une carte du
 /// cameroun de ceux qui se connecte et quels comptes ils ont créé [...] un truc simple ». Read once when the page opens
@@ -66,7 +67,8 @@ class _ZonesPageState extends State<ZonesPage> {
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
-        Text('Où se connectent les chauffeurs et les passagers, sur les 30 derniers jours. Des nombres seulement : aucun nom, '
+        Text('Tous les comptes ouverts, dans la ville de leur dernière connexion : en bleu et en vert, ceux qui ont fait au moins '
+            'un trajet dans les 30 derniers jours ; en rose, ceux qui n’en ont fait aucun. Des nombres seulement : aucun nom, '
             'aucun compte. Chaque consultation de cette page est inscrite au journal.', style: muted),
         const SizedBox(height: 6),
         SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
@@ -93,12 +95,15 @@ class _ZonesPageState extends State<ZonesPage> {
           Semantics(header: true, child: Text('Ce que disent ces chiffres', style: text.titleMedium)),
           const SizedBox(height: 6),
           for (final line in const [
-            'Une personne compte si son compte est ouvert et qu’elle l’a utilisé dans les 30 derniers jours.',
-            'Chauffeur : son dossier chauffeur est accepté. Passager : tous les autres comptes.',
+            'Chaque compte ouvert compte, même s’il ne s’est pas connecté depuis longtemps.',
+            'Bleu : un chauffeur (dossier accepté) qui a conduit une course en ville ou un voyage dans les 30 derniers jours. '
+                'Vert : toute autre personne qui a fait une course en ville ou un voyage comme client dans les 30 derniers jours. '
+                'Rose : tous les autres, chauffeurs comme clients, sans aucun trajet dans ces 30 jours.',
             'Ville : celle où son téléphone a ouvert l’app ; si elle a refusé la position, le départ de sa course. Le téléphone '
                 'n’envoie que le nom de la ville, jamais le point exact.',
-            'La ville d’une personne est effacée 30 jours après, ou tout de suite si le compte est fermé. Seuls des comptes par '
-                'jour, par ville et par type de compte, sans aucun lien avec une personne, sont gardés pour toujours.',
+            'La ville d’une personne est gardée sans limite de durée : elle change quand la personne se déplace et elle est '
+                'effacée tout de suite si le compte est fermé. Des comptes par jour, par ville et par type de compte, sans aucun '
+                'lien avec une personne, sont aussi gardés pour toujours.',
           ]) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('· $line', style: muted)),
           Text('Chiffres calculés le ${_moment(view.generatedAt)}.', style: muted),
         ],
@@ -113,10 +118,14 @@ String _moment(DateTime at) {
   return '${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)} h ${two(d.minute)} (heure de Douala)';
 }
 
-/// « 1 chauffeur et 3 passagers », for the screen readers.
+/// « 1 chauffeur, 3 passagers et 2 inactifs », for the screen readers.
 String countWords(ConnectionCount c) =>
-    '${grouped(c.drivers)} ${c.drivers > 1 ? 'chauffeurs' : 'chauffeur'} et ${grouped(c.passengers)} '
-    '${c.passengers > 1 ? 'passagers' : 'passager'}';
+    '${grouped(c.drivers)} ${c.drivers > 1 ? 'chauffeurs' : 'chauffeur'}, ${grouped(c.passengers)} '
+    '${c.passengers > 1 ? 'passagers' : 'passager'} et ${grouped(c.inactive)} ${c.inactive > 1 ? 'inactifs' : 'inactif'}';
+
+/// The three kinds in their fixed order, as the founder named them.
+const _kinds = [(driverBlue, 'Chauffeurs'), (passengerGreen, 'Passagers'), (inactivePink, 'Inactifs')];
+List<int> _numbers(ConnectionCount c) => [c.drivers, c.passengers, c.inactive];
 
 class _Dot extends StatelessWidget {
   const _Dot(this.color, {this.size = 10});
@@ -144,8 +153,7 @@ class _Totals extends StatelessWidget {
           Text(grouped(value), style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700, color: color ?? AdminColors.ink)),
         ])));
     return Wrap(spacing: 36, runSpacing: 14, children: [
-      figure(driverBlue, 'Chauffeurs', view.total.drivers),
-      figure(passengerGreen, 'Passagers', view.total.passengers),
+      for (final (i, (color, label)) in _kinds.indexed) figure(color, label, _numbers(view.total)[i]),
       if (view.unknown.people > 0) figure(null, 'Dont ville non connue', view.unknown.people),
     ]);
   }
@@ -177,10 +185,7 @@ class _CameroonMap extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Semantics(header: true, child: Text('Carte du Cameroun', style: text.titleLarge)),
       const SizedBox(height: 6),
-      Wrap(spacing: 16, runSpacing: 4, children: [
-        Row(mainAxisSize: MainAxisSize.min, children: [const _Dot(driverBlue), const SizedBox(width: 6), Flexible(child: Text('Chauffeurs', style: text.bodyMedium))]),
-        Row(mainAxisSize: MainAxisSize.min, children: [const _Dot(passengerGreen), const SizedBox(width: 6), Flexible(child: Text('Passagers', style: text.bodyMedium))]),
-      ]),
+      _Legend(style: text.bodyMedium),
       const SizedBox(height: 10),
       Semantics(
         label: cities.isEmpty ? 'Carte du Cameroun : aucune ville pour l’instant.' : 'Carte du Cameroun : $spoken.',
@@ -198,8 +203,8 @@ class _CameroonMap extends StatelessWidget {
   }
 }
 
-/// The outline, then each town: a blue point for its drivers and a green one for its passengers, side by side on its
-/// place, their numbers inside; the busiest drawn first, so that a small town near a large one stays on top. A town's
+/// The outline, then each town: a blue point for its drivers, a green one for its passengers and a pink one for the
+/// inactive people, side by side on its place in that order, their numbers inside; the busiest drawn first, so that a small town near a large one stays on top. A town's
 /// name goes below its points, else above, right or left: only where it covers no other name nor point (the list has
 /// them all). The busiest choose first.
 class CameroonPainter extends CustomPainter {
@@ -221,7 +226,7 @@ class CameroonPainter extends CustomPainter {
     canvas.drawPath(land, Paint()..color = const Color(0xFFBDBDBD)..style = PaintingStyle.stroke..strokeWidth = 1.2
       ..strokeJoin = StrokeJoin.round);
     if (cities.isEmpty) return;
-    final busiest = cities.map((c) => math.max(c.count.drivers, c.count.passengers)).reduce(math.max);
+    final busiest = cities.map((c) => _numbers(c.count).reduce(math.max)).reduce(math.max);
     final scale = (size.width / 420).clamp(0.72, 1.0);
     final figures = base.copyWith(color: Colors.white, fontSize: 11 * scale, fontWeight: FontWeight.w700, height: 1);
     final names = base.copyWith(color: AdminColors.ink, fontSize: 11.5 * scale, fontWeight: FontWeight.w600, height: 1);
@@ -230,17 +235,20 @@ class CameroonPainter extends CustomPainter {
     final places = <(Offset, Rect)>[]; // the town's place and the box around its points
     for (final (index, city) in cities.indexed) {
       final at = _at(size, city.lat, city.lng);
+      final numbers = _numbers(city.count);
       final drawn = [
-        for (final (color, n) in [(driverBlue, city.count.drivers), (passengerGreen, city.count.passengers)])
-          if (n > 0) () {
-            final label = _text(grouped(n), figures);
-            return (color, label, math.max((5 + 9 * math.sqrt(n / busiest)) * scale, label.width / 2 + 3));
+        for (final (i, (color, _)) in _kinds.indexed)
+          if (numbers[i] > 0) () {
+            final label = _text(grouped(numbers[i]), figures);
+            return (color, label, math.max((5 + 9 * math.sqrt(numbers[i] / busiest)) * scale, label.width / 2 + 3));
           }(),
       ];
       var around = Rect.fromCircle(center: at, radius: 1);
-      for (final (i, (color, label, r)) in drawn.indexed) {
-        // Two points touch on the town's place; one alone sits on it.
-        final centre = drawn.length == 1 ? at : Offset(i == 0 ? at.dx - r : at.dx + r, at.dy);
+      // The points touch in a row centred on the town's place; one alone sits on it.
+      var x = at.dx - drawn.fold(0.0, (w, d) => w + 2 * d.$3) / 2;
+      for (final (color, label, r) in drawn) {
+        final centre = Offset(x + r, at.dy);
+        x += 2 * r;
         canvas.drawCircle(centre, r + 1.2, Paint()..color = Colors.white);
         canvas.drawCircle(centre, r, Paint()..color = color);
         label.paint(canvas, centre - Offset(label.width / 2, label.height / 2));
@@ -293,43 +301,62 @@ class _CityTable extends StatelessWidget {
       if (view.unknown.people > 0) ('Ville non connue', view.unknown),
     ];
     return LayoutBuilder(builder: (context, box) {
-      // Two columns of figures that always fit, the town's name taking the rest (it may go to a second line).
-      final small = box.maxWidth < 340;
-      final column = small ? 80.0 : 100.0;
-      final body = small ? text.bodyMedium : text.bodyLarge;
-      final heading = small ? text.labelMedium : text.labelLarge;
-      // On a narrow screen the point goes above its word, which then keeps the whole column.
-      Widget head(Color color, String label) => SizedBox(width: column, child: small
-          ? Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              _Dot(color, size: 8), const SizedBox(height: 4), Text(label, style: heading, softWrap: false, overflow: TextOverflow.fade)])
-          : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              _Dot(color, size: 8), const SizedBox(width: 6),
-              Flexible(child: Text(label, style: heading, softWrap: false, overflow: TextOverflow.fade))]));
+      // Three columns of figures when they fit beside a name; on a narrow screen each town takes two lines, its name then
+      // its three points with their numbers, in the order of the legend.
+      final stacked = box.maxWidth < 440;
+      const column = 112.0;
+      final body = text.bodyLarge;
+      final heading = text.labelLarge;
+      Widget head(Color color, String label) => SizedBox(width: column, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            _Dot(color, size: 8), const SizedBox(width: 6),
+            Flexible(child: Text(label, style: heading, softWrap: false, overflow: TextOverflow.fade))]));
       Widget figure(int n) => SizedBox(width: column, child: Text(grouped(n), textAlign: TextAlign.end, style: body));
+      Widget line(String label, ConnectionCount count) => Semantics(container: true, label: '$label : ${countWords(count)}',
+          child: ExcludeSemantics(child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
+            child: stacked
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(label, style: body?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 20, runSpacing: 4, children: [
+                      for (final (i, (color, _)) in _kinds.indexed) Row(mainAxisSize: MainAxisSize.min, children: [
+                        _Dot(color, size: 8), const SizedBox(width: 6), Text(grouped(_numbers(count)[i]), style: body)]),
+                    ]),
+                  ])
+                : Row(children: [
+                    Expanded(child: Text(label, style: body)),
+                    for (final n in _numbers(count)) figure(n),
+                  ]),
+          )));
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(header: true, child: Text('Par ville', style: text.titleLarge)),
         const SizedBox(height: 6),
         if (rows.isEmpty)
           Text('Personne pour l’instant : le téléphone envoie sa ville à l’ouverture de l’app, ou au départ d’une course.', style: muted)
         else ...[
-          ExcludeSemantics(child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Expanded(child: Align(alignment: Alignment.bottomLeft, child: Text('Ville', style: heading))),
-            head(driverBlue, 'Chauffeurs'),
-            head(passengerGreen, 'Passagers'),
-          ]))),
-          for (final (label, count) in rows) Semantics(container: true, label: '$label : ${countWords(count)}', child: ExcludeSemantics(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
-              child: Row(children: [
-                Expanded(child: Text(label, style: body)),
-                figure(count.drivers),
-                figure(count.passengers),
-              ]),
-            ),
-          )),
+          if (stacked)
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: _Legend(style: text.bodyMedium))
+          else
+            ExcludeSemantics(child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: Align(alignment: Alignment.bottomLeft, child: Text('Ville', style: heading))),
+              for (final (color, label) in _kinds) head(color, label),
+            ]))),
+          for (final (label, count) in rows) line(label, count),
         ],
       ]);
     });
   }
+}
+
+/// Blue, green and pink, with their words, in the fixed order.
+class _Legend extends StatelessWidget {
+  const _Legend({required this.style});
+  final TextStyle? style;
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 16, runSpacing: 4, children: [
+        for (final (color, label) in _kinds)
+          Row(mainAxisSize: MainAxisSize.min, children: [_Dot(color), const SizedBox(width: 6), Flexible(child: Text(label, style: style))]),
+      ]);
 }

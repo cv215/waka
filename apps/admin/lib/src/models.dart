@@ -1187,16 +1187,17 @@ class ActiveByCity {
 /// Connections by town (founder, 7 December 2026): « juste la localisation (la ville) [...] bleu pour les chauffeurs et
 /// vert pour les passagers ». How many drivers and passengers connected in each town over the last 30 days. Counts only:
 /// no name, no identifier.
+/// Blue: drivers who drove a trip in the last 30 days; green: clients who travelled in them; pink: everybody else.
 class ConnectionCount {
-  const ConnectionCount(this.drivers, this.passengers);
-  final int drivers, passengers;
-  int get people => drivers + passengers;
+  const ConnectionCount(this.drivers, this.passengers, this.inactive);
+  final int drivers, passengers, inactive;
+  int get people => drivers + passengers + inactive;
 
   factory ConnectionCount.parse(Object? value) {
-    final m = exact(value, {'drivers', 'passengers'});
-    final d = m['drivers'], p = m['passengers'];
-    if (d is! int || p is! int || d < 0 || p < 0) throw const ResponseShapeError();
-    return ConnectionCount(d, p);
+    final m = exact(value, {'drivers', 'passengers', 'inactive'});
+    final d = m['drivers'], p = m['passengers'], i = m['inactive'];
+    if (d is! int || p is! int || i is! int || d < 0 || p < 0 || i < 0) throw const ResponseShapeError();
+    return ConnectionCount(d, p, i);
   }
 }
 
@@ -1212,7 +1213,7 @@ class ConnectionZonesView {
   const ConnectionZonesView(this.generatedAt, this.cities, this.elsewhere, this.unknown, this.total);
   final DateTime generatedAt;
   final List<CityConnections> cities;
-  /// [elsewhere]: in Cameroon, in none of the towns. [unknown]: no town in the last 30 days.
+  /// [elsewhere]: in Cameroon, in none of the towns. [unknown]: no town ever sent.
   final ConnectionCount elsewhere, unknown, total;
 
   /// The server's list holds 27 towns; room to grow, never thousands.
@@ -1226,13 +1227,13 @@ class ConnectionZonesView {
     final seen = <String>{};
     final rows = [
       for (final c in cities) () {
-        final f = exact(c, {'code', 'label', 'lat', 'lng', 'drivers', 'passengers'});
+        final f = exact(c, {'code', 'label', 'lat', 'lng', 'drivers', 'passengers', 'inactive'});
         final code = f['code'], label = f['label'], lat = f['lat'], lng = f['lng'];
         if (code is! String || !_code.hasMatch(code) || !seen.add(code) || label is! String || label.trim().isEmpty
             || label.length > 40 || lat is! num || lng is! num || lat < 1.5 || lat > 13.2 || lng < 8.3 || lng > 16.3) {
           throw const ResponseShapeError();
         }
-        final count = ConnectionCount.parse({'drivers': f['drivers'], 'passengers': f['passengers']});
+        final count = ConnectionCount.parse({'drivers': f['drivers'], 'passengers': f['passengers'], 'inactive': f['inactive']});
         if (count.people == 0) throw const ResponseShapeError();
         return CityConnections(code, label, lat.toDouble(), lng.toDouble(), count);
       }(),
@@ -1242,7 +1243,8 @@ class ConnectionZonesView {
     // The total is everybody: the towns, elsewhere and no town.
     final drivers = rows.fold(0, (n, r) => n + r.count.drivers) + elsewhere.drivers + unknown.drivers;
     final passengers = rows.fold(0, (n, r) => n + r.count.passengers) + elsewhere.passengers + unknown.passengers;
-    if (total.drivers != drivers || total.passengers != passengers) throw const ResponseShapeError();
+    final inactive = rows.fold(0, (n, r) => n + r.count.inactive) + elsewhere.inactive + unknown.inactive;
+    if (total.drivers != drivers || total.passengers != passengers || total.inactive != inactive) throw const ResponseShapeError();
     return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), elsewhere, unknown, total);
   }
 }

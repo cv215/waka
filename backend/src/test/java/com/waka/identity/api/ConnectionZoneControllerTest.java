@@ -83,16 +83,17 @@ class ConnectionZoneControllerTest {
 
     @Test void theCountsOpenOnlyThroughTheAdministrativeSession() throws Exception {
         var service = mock(ConnectionZones.class);
-        var none = new ConnectionZones.Count(0, 0);
+        var none = new ConnectionZones.Count(0, 0, 0);
         when(service.view(any(), eq(client), any()))
                 .thenReturn(new ConnectionZones.View("2026-12-07T08:00:00Z", 30,
-                        List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 2, 5)), none, none, new ConnectionZones.Count(2, 5)))
+                        List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 2, 5, 9)), none, none, new ConnectionZones.Count(2, 5, 9)))
                 .thenThrow(new AdminException(AdminException.Code.NOT_AUTHORIZED));
         MockMvc mvc = mvc(service);
         mvc.perform(admin(get("/api/v1/admin/statistics/zones"))).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.cities[0].drivers").value(2))
                 .andExpect(jsonPath("$.cities[0].passengers").value(5))
+                .andExpect(jsonPath("$.cities[0].inactive").value(9))
                 .andExpect(jsonPath("$.cities[0].accountId").doesNotExist());
         mvc.perform(admin(get("/api/v1/admin/statistics/zones"))).andExpect(status().isForbidden());
         mvc.perform(admin(get("/api/v1/admin/statistics/zones")).queryParam("city", "YAOUNDE")).andExpect(status().isBadRequest());

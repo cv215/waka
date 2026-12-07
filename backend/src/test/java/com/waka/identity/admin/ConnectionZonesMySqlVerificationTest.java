@@ -41,7 +41,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Real opt-in MySQL/V60: connections by town (founder, 7 December 2026). Security points 1 and 8 (a function of its own,
  * given by the super administrator only), 2 (the phone writes its own town only), 5 (a town not in the list refused),
  * 7 (one write per 10 minutes, four at once write once, a person counted once a day), 14 (counts only, each reading in
- * the journal, the counts by day tied to nobody) and the 30-day erasure.
+ * the journal, the counts by day tied to nobody). Blue, green and pink (« les innactifs en rose »): a trip in the last
+ * 30 days or none; every registered account, and no time limit on its town (« enleve toute limite de temps »).
  */
 @EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
 class ConnectionZonesMySqlVerificationTest {
@@ -87,7 +88,8 @@ class ConnectionZonesMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE actor_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("connection_city", "connection_city_day", "driver_application", "admin_session", "admin_totp", "admin_grant", "identity_session",
+                for (String table : List.of("voyage_reservation", "voyage", "ride_reservation", "ride_search", "quote",
+                        "connection_city", "connection_city_day", "driver_application", "admin_session", "admin_totp", "admin_grant", "identity_session",
                         "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -177,25 +179,36 @@ class ConnectionZonesMySqlVerificationTest {
 
     @Test void countsOnlyUnderTheirOwnFunctionEachReadingInTheJournal() {
         Login founder = login();
-        // Three passengers and a driver in Yaoundé, one in Kumbo, one elsewhere, one without any town.
+        // Yaoundé: two passengers with a trip in the last 30 days, one whose ride is older, a driver who drove; Kumbo:
+        // a person not seen for a year; elsewhere: a driver who only travelled as client; no town: the founder and Marie.
         List<Login> people = new ArrayList<>();
         for (int i = 0; i < 7; i++) people.add(login());
         for (int i = 0; i < 3; i++) zones.report(people.get(i).token, client, "YAOUNDE");
-        approvedDriver(people.get(3));
+        UUID henri = approvedDriver(people.get(3));
         zones.report(people.get(3).token, client, "YAOUNDE");
         zones.report(people.get(4).token, client, "KUMBO");
+        approvedDriver(people.get(5));
         zones.report(people.get(5).token, client, CameroonCities.OTHER);
+        Instant now = clock.instant();
+        ride(people.get(0), people.get(3), now.minus(Duration.ofDays(2)));
+        seat(voyage(people.get(3), henri), people.get(1), now.minus(Duration.ofDays(29)));
+        ride(people.get(2), people.get(3), now.minus(Duration.ofDays(31)));
+        ride(people.get(5), people.get(3), now.minus(Duration.ofDays(1)));
+        // Kumbo: no session left at all and a town sent a year ago; still a registered account in its town.
+        jdbc.update("DELETE FROM identity_session WHERE gate_hash=? AND account_id=?", gate, people.get(4).account.toString());
+        jdbc.update("UPDATE connection_city SET seen_at=? WHERE gate_hash=? AND account_id=?",
+                java.time.LocalDateTime.ofInstant(now.minus(Duration.ofDays(365)), ZoneOffset.UTC), gate, people.get(4).account.toString());
         // Opened after the logins: an administrative session ends after 15 minutes without use.
         char[] founderAdmin = adminSession(founder, Set.of(AdminFunction.HABILITATIONS));
 
         var view = zones.view(founder.token, client, founderAdmin);
         assertEquals(30, view.days());
-        assertEquals(List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 1, 3),
-                new ConnectionZones.CityCount("KUMBO", "Kumbo", 6.2, 10.667, 0, 1)), view.cities(),
-                "the busiest first; a small town is shown too, with its exact count");
-        assertEquals(new ConnectionZones.Count(0, 1), view.elsewhere());
-        assertEquals(new ConnectionZones.Count(0, 2), view.unknown(), "the founder and the one person without a town");
-        assertEquals(new ConnectionZones.Count(1, 7), view.total());
+        assertEquals(List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 1, 2, 1),
+                new ConnectionZones.CityCount("KUMBO", "Kumbo", 6.2, 10.667, 0, 0, 1)), view.cities(),
+                "blue: drove in the 30 days; green: travelled in them; pink: a ride 31 days ago, or none; a year away still counts");
+        assertEquals(new ConnectionZones.Count(0, 1, 0), view.elsewhere(), "a driver who only travelled as client is green: he made a trip");
+        assertEquals(new ConnectionZones.Count(0, 0, 2), view.unknown(), "the founder and Marie, who never sent a town");
+        assertEquals(new ConnectionZones.Count(1, 3, 4), view.total(), "every registered account");
         assertEquals(1, journal(founder), "each reading is in the journal");
         assertEquals(AdminException.Code.RATE_LIMITED, assertThrows(AdminException.class,
                 () -> zones.view(founder.token, client, founderAdmin)).code(), "one reading every 5 seconds per session");
@@ -207,9 +220,9 @@ class ConnectionZonesMySqlVerificationTest {
         // An account being closed is not counted (the cache is renewed after 60 seconds).
         jdbc.update("UPDATE identity_account SET status='CLOSING',deletion_due_at=NOW(6) WHERE gate_hash=? AND id=?", gate, people.get(0).account.toString());
         clock.advance(5);
-        assertEquals(3L, zones.view(founder.token, client, founderAdmin).cities().getFirst().passengers(), "the same counts for 60 seconds");
+        assertEquals(2L, zones.view(founder.token, client, founderAdmin).cities().getFirst().passengers(), "the same counts for 60 seconds");
         clock.advance(61);
-        assertEquals(2L, zones.view(founder.token, client, founderAdmin).cities().getFirst().passengers());
+        assertEquals(1L, zones.view(founder.token, client, founderAdmin).cities().getFirst().passengers());
         jdbc.update("UPDATE identity_account SET status='ACTIVE',deletion_due_at=NULL WHERE gate_hash=? AND id=?", gate, people.get(0).account.toString());
 
         // The statistics do not open it: its own function, given by the super administrator only.
@@ -228,15 +241,18 @@ class ConnectionZonesMySqlVerificationTest {
                 () -> zones.view(marie.token, client, founderAdmin)).code(), "another person's administrative session");
     }
 
-    @Test void aTownGoes30DaysAfterItWasLastSeenTheAnonymousCountsStay() {
+    @Test void aTownHasNoTimeLimitItChangesWhenThePersonMoves() {
         Login paul = login();
         zones.report(paul.token, client, "YAOUNDE");
-        clock.advance(Duration.ofDays(29).toSeconds());
-        assertEquals(0, zones.sweep(clock.instant(), 100));
-        clock.advance(Duration.ofDays(1).toSeconds() + 1);
-        assertEquals(1, zones.sweep(clock.instant(), 100));
-        assertEquals(0, rows());
-        assertEquals(Map.of("YAOUNDE/passenger", 1), days(), "kept for ever: tied to nobody");
+        clock.advance(Duration.ofDays(400).toSeconds());
+        assertEquals(List.of("YAOUNDE", "gps"), town(paul), "« enleve toute limite de temps »: still there a year later");
+        assertThrows(NoSuchMethodException.class, () -> ConnectionZones.class.getMethod("sweep", Instant.class, int.class),
+                "nothing erases it with time");
+        // The test session has lapsed (2 hours idle): the same write as the phone's, for the same account.
+        assertTrue(ConnectionZones.write(jdbc, gate, paul.account.toString(), "DOUALA", "gps", clock.instant()));
+        assertEquals(List.of("DOUALA", "gps"), town(paul), "it changes when the person moves");
+        assertEquals(1, rows(), "one town per account, the latest");
+        assertEquals(Map.of("YAOUNDE/passenger", 1, "DOUALA/passenger", 1), days(), "the anonymous counts of each day stay");
     }
 
     private List<Object> town(Login person) {
@@ -254,11 +270,47 @@ class ConnectionZonesMySqlVerificationTest {
                 rs -> { out.put(rs.getString(1) + "/" + rs.getString(2), rs.getInt(3)); }, gate);
         return out;
     }
-    private void approvedDriver(Login person) {
+    private UUID approvedDriver(Login person) {
         java.time.LocalDateTime now = java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO driver_application (gate_hash,id,account_id,requested_category,state,open_marker,serving_marker,replaces_id,version,key_id,"
                 + "vehicle_cipher,created_at,updated_at,submitted_at) VALUES (?,?,?,'taxi','approved',NULL,1,NULL,3,'cle-locale',?,?,?,?)",
-                gate, UUID.randomUUID().toString(), person.account.toString(), new byte[32], now, now, now);
+                gate, id.toString(), person.account.toString(), new byte[32], now, now, now);
+        return id;
+    }
+    // ---- Trips written as the services would; only the columns the counts read matter ----
+    private void ride(Login rider, Login driver, Instant ended) {
+        UUID quote = UUID.randomUUID(), search = UUID.randomUUID(), ride = UUID.randomUUID();
+        java.time.LocalDateTime at = sql(ended.minus(Duration.ofMinutes(40)));
+        jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,fare_version,"
+                + "band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at) VALUES (?,?,?,?,?,'shared',1,500,'launch-v1','B01',150,150,'cle-locale',?,?,?)",
+                gate, quote.toString(), rider.account.toString(), mac(), mac(), new byte[32], at, at.plusMinutes(5));
+        jdbc.update("INSERT INTO ride_search (gate_hash,id,quote_id,client_account_id,state,reservation_id,request_mac,created_at,expires_at) "
+                + "VALUES (?,?,?,?,'matched',?,?,?,?)", gate, search.toString(), quote.toString(), rider.account.toString(), ride.toString(), mac(), at, at.plusMinutes(5));
+        jdbc.update("INSERT INTO ride_reservation (gate_hash,id,search_id,client_account_id,driver_account_id,mode,seats,price_xaf,commission_xaf,driver_xaf,"
+                + "fare_version,state,active_marker,hold_expires_at,ended_at,key_id,boarding_code_mac,boarding_code_cipher,created_at) "
+                + "VALUES (?,?,?,?,?,'shared',1,150,15,135,'launch-v1','finished',NULL,?,?,'cle-locale',?,?,?)", gate, ride.toString(), search.toString(),
+                rider.account.toString(), driver.account.toString(), at.plusMinutes(3), sql(ended), mac(), new byte[16], at);
+    }
+    private UUID voyage(Login driver, UUID application) {
+        UUID id = UUID.randomUUID();
+        java.time.LocalDateTime created = sql(clock.instant().minus(Duration.ofDays(40)));
+        jdbc.update("INSERT INTO voyage (gate_hash,id,driver_account_id,application_id,category,seats,state,departure_at,request_mac,payload_mac,created_at) "
+                + "VALUES (?,?,?,?,'taxi',4,'published',?,?,?,?)", gate, id.toString(), driver.account.toString(), application.toString(),
+                created.plusDays(10), mac(), mac(), created);
+        return id;
+    }
+    private void seat(UUID voyage, Login rider, Instant boarded) {
+        java.time.LocalDateTime created = sql(boarded.minus(Duration.ofDays(1)));
+        jdbc.update("INSERT INTO voyage_reservation (gate_hash,id,voyage_id,client_account_id,from_index,to_index,seats,seat_price_xaf,total_xaf,state,"
+                + "request_mac,payload_mac,created_at,hold_expires_at,boarded_at) VALUES (?,?,?,?,0,1,1,5000,5000,'boarded',?,?,?,?,?)", gate,
+                UUID.randomUUID().toString(), voyage.toString(), rider.account.toString(), mac(), mac(), created, created.plusMinutes(3), sql(boarded));
+    }
+    private static java.time.LocalDateTime sql(Instant value) { return java.time.LocalDateTime.ofInstant(value, ZoneOffset.UTC); }
+    private static String mac() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return java.util.HexFormat.of().formatHex(bytes);
     }
     private int journal(Login agent) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='CONNECTION_ZONES_READ' AND actor_ref=? "
