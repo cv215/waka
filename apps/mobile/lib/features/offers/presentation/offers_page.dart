@@ -8,6 +8,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/offer_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// « Offres et codes promo » (K43): the launch offers this account may use, and a code to type. The discount is applied
 /// by the server when a driver accepts the ride; nothing is chosen or computed here.
@@ -50,7 +51,7 @@ class _OffersPageState extends State<OffersPage> {
     final (session, client) = _context();
     final offer = await _gateway.claimOfferCode(session, client, code);
     _code.clear();
-    _message = 'Code ajouté : ${offer.label}. La réduction s’appliquera toute seule à ta prochaine course.';
+    _message = tr('Code ajouté : {label}. La réduction s’appliquera toute seule à ta prochaine course.', {'label': offer.label});
     await _load();
   });
 
@@ -75,19 +76,19 @@ class _OffersPageState extends State<OffersPage> {
 
   String? get _error => switch (_failure) {
     null => null,
-    PhotoFailure.codeNotRecognized => 'Ce code n’est pas valable : il n’existe pas, il est terminé ou tu l’as déjà utilisé.',
-    PhotoFailure.tooManyAttempts => 'Trop de codes non valables. Réessaie dans 24 heures.',
-    PhotoFailure.invalid => 'Un code compte 4 à 20 lettres ou chiffres.',
-    PhotoFailure.denied => 'Ta connexion doit être confirmée. Reconnecte-toi.',
-    PhotoFailure.unavailable => 'Les offres sont momentanément indisponibles. Réessaie plus tard.',
-    PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : le même code ne compte qu’une fois.',
-    _ => 'La réponse n’a pas pu être vérifiée. Réessaie.',
+    PhotoFailure.codeNotRecognized => tr('Ce code n’est pas valable : il n’existe pas, il est terminé ou tu l’as déjà utilisé.'),
+    PhotoFailure.tooManyAttempts => tr('Trop de codes non valables. Réessaie dans 24 heures.'),
+    PhotoFailure.invalid => tr('Un code compte 4 à 20 lettres ou chiffres.'),
+    PhotoFailure.denied => tr('Ta connexion doit être confirmée. Reconnecte-toi.'),
+    PhotoFailure.unavailable => tr('Les offres sont momentanément indisponibles. Réessaie plus tard.'),
+    PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : le même code ne compte qu’une fois.'),
+    _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),
   };
 
   static String _until(DateTime at) {
     final local = at.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
-    return 'Jusqu’au ${two(local.day)}/${two(local.month)}/${local.year}';
+    return tr('Jusqu’au {v1}/{v2}/{year}', {'v1': two(local.day), 'v2': two(local.month), 'year': local.year});
   }
 
   @override
@@ -97,31 +98,30 @@ class _OffersPageState extends State<OffersPage> {
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return WakaPage(
       busy: _busy,
-      title: 'Offres et codes promo',
+      title: tr('Offres et codes promo'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const OuimoonPhoto('amies-offres.webp', height: 150, alignment: Alignment(0, -0.3), caption: 'Les offres de lancement Ouimoon'),
+        OuimoonPhoto('amies-offres.webp', height: 150, alignment: Alignment(0, -0.3), caption: tr('Les offres de lancement Ouimoon')),
         const SizedBox(height: 16),
         if (offers == null && _busy) const WakaLoading(),
         if (offers == null && !_busy) ...[
-          const Text('Tes offres n’ont pas pu être chargées. Vérifie ta connexion puis réessaie.'),
+          Text(tr('Tes offres n’ont pas pu être chargées. Vérifie ta connexion puis réessaie.')),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
+          OutlinedButton(onPressed: () => _run(_load), child: Text(tr('Réessayer'))),
           const SizedBox(height: 16),
         ],
         if (offers != null && offers.isEmpty) ...[
-          Text('Aucune offre pour le moment', style: theme.textTheme.titleMedium),
+          Text(tr('Aucune offre pour le moment'), style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
-          Text('Si on t’a donné un code promo, ajoute-le ci-dessous.', style: muted),
+          Text(tr('Si on t’a donné un code promo, ajoute-le ci-dessous.'), style: muted),
           const SizedBox(height: 20),
         ],
         if (offers != null)
           for (final offer in offers) ...[_card(theme, offer), const SizedBox(height: 12)],
         if (offers != null && offers.isNotEmpty) ...[
-          Text('La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : '
-              'c’est Ouimoon qui paie la différence.', style: muted),
+          Text(tr('La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence.'), style: muted),
           const Divider(height: 32),
         ],
-        Text('Ajouter un code promo', style: theme.textTheme.titleMedium),
+        Text(tr('Ajouter un code promo'), style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         TextField(
           controller: _code,
@@ -131,10 +131,10 @@ class _OffersPageState extends State<OffersPage> {
           enableSuggestions: false,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _busy ? null : _claim(),
-          decoration: const InputDecoration(labelText: 'Code promo', counterText: ''),
+          decoration: InputDecoration(labelText: tr('Code promo'), counterText: ''),
         ),
         const SizedBox(height: 12),
-        FilledButton(onPressed: _busy ? null : _claim, child: const Text('Ajouter le code')),
+        FilledButton(onPressed: _busy ? null : _claim, child: Text(tr('Ajouter le code'))),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),

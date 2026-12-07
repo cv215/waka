@@ -1,0 +1,2311 @@
+// The English version of every text of the app, keyed by its French text (founder, 7 December 2026). A French text
+// missing here stays in French: test/language_test.dart fails for any tr('…') of lib/ without its English entry.
+// `{name}` parts are kept as they are; the English sentence places them where English needs them.
+const english = <String, String>{
+  // Welcome and account opening.
+  'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.':
+      'Choose a password of at least 10 characters, different from your address and not too common.',
+  'Adresse ou mot de passe incorrect.': 'Wrong address or password.',
+  'Code incorrect ou expiré.': 'Wrong or expired code.',
+  'Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».':
+      'This address already has an account. Sign in, or choose “Forgot password”.',
+  'Trop d’essais. Réessaie dans 15 minutes.': 'Too many attempts. Try again in 15 minutes.',
+  'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.':
+      'E-mails cannot be sent yet. Use Google for now.',
+  'Vérifie ce que tu as saisi.': 'Check what you typed.',
+  'Service indisponible. Réessaie plus tard.': 'Service unavailable. Try again later.',
+  'Pas de réponse. Réessaie.': 'No answer. Try again.',
+  'Réponse illisible. Réessaie.': 'Unreadable answer. Try again.',
+  'Stockage du téléphone indisponible. Réessaie.': 'Phone storage unavailable. Try again.',
+  'Ce compte a déjà ce moyen de connexion.': 'This account already has this sign-in method.',
+  'Google n’a pas confirmé la connexion. Réessaie.': 'Google did not confirm the sign-in. Try again.',
+  'Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.':
+      'Google sign-in is unavailable for now. Use your e-mail address.',
+  'Connexion avec Google impossible pour le moment. Réessaie.': 'Google sign-in is not possible right now. Try again.',
+  'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.': 'Check your e-mail address, for example paul.etoa@gmail.com.',
+  'Saisis ton mot de passe.': 'Enter your password.',
+  'Saisis les 6 chiffres du code.': 'Enter the 6 digits of the code.',
+  'Ton prénom et ton nom.': 'Your first and last name.',
+  'Ce nom ne peut pas être utilisé.': 'This name cannot be used.',
+  'Le nom n’a pas été enregistré. Réessaie.': 'The name was not saved. Try again.',
+  'Démarrage impossible': 'Cannot start',
+  'Réessayer': 'Try again',
+  'Bienvenue sur {app}': 'Welcome to {app}',
+  'Conduis en ville et publie tes voyages, avec ton compte Ouimoon.':
+      'Drive in town and publish your trips, with your Ouimoon account.',
+  'Tes courses en ville et tes voyages au Cameroun.': 'Your rides in town and your trips across Cameroon.',
+  'Créer un compte': 'Create an account',
+  'J’ai déjà un compte': 'I already have an account',
+  'Voir le prix d’une course': 'See the price of a ride',
+  'ou': 'or',
+  'Crée ton compte': 'Create your account',
+  'Avec ton adresse e-mail ou ton compte Google.': 'With your e-mail address or your Google account.',
+  '10 caractères minimum': '10 characters minimum',
+  'Créer mon compte': 'Create my account',
+  'Me connecter avec cette adresse': 'Sign in with this address',
+  'Déjà un compte ? Se connecter': 'Already have an account? Sign in',
+  'Entre le code envoyé à {address}': 'Enter the code sent to {address}',
+  'Il est valable 15 minutes. Pense à regarder dans les courriers indésirables.':
+      'It is valid for 15 minutes. Remember to check your spam folder.',
+  'Se connecter': 'Sign in',
+  'Connecte-toi': 'Sign in',
+  'Avec l’adresse e-mail ou le compte Google de ton compte Ouimoon.':
+      'With the e-mail address or the Google account of your Ouimoon account.',
+  'Mot de passe oublié ?': 'Forgot password?',
+  'Pas encore de compte ? Créer un compte': 'No account yet? Create one',
+  'Mot de passe oublié': 'Forgot password',
+  'Entre l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.':
+      'Enter your account’s address: a 6-digit code will be sent to it.',
+  'Recevoir un code': 'Get a code',
+  'Puis choisis ton nouveau mot de passe. Le code est valable 15 minutes.':
+      'Then choose your new password. The code is valid for 15 minutes.',
+  'Code à 6 chiffres': '6-digit code',
+  'Nouveau mot de passe': 'New password',
+  'Changer le mot de passe': 'Change the password',
+  'Ton nom complet': 'Your full name',
+  'Ce compte est nouveau : il ne manque que ton nom pour entrer.': 'This account is new: only your name is missing.',
+  'Dernière étape : ton chauffeur verra ce nom.': 'Last step: your driver will see this name.',
+  'Prénom Nom': 'First Last',
+  'C’est parti': 'Let’s go',
+  'Retour': 'Back',
+
+  // Account > Language.
+  'Langue': 'Language',
+  // Every other screen of both apps.
+  'Ça prend un peu de temps : Ouimoon attend la réponse du serveur. Garde l’app ouverte, rien ne sera fait en double.':
+      'This is taking a moment: Ouimoon is waiting for the server. Keep the app open, nothing will be done twice.',
+  'Chargement':
+      'Loading',
+  'Non vérifiée':
+      'Not checked',
+  'Réponse reçue':
+      'Answer received',
+  'Connexion impossible. Vérifie le serveur et le réseau.':
+      'Cannot connect. Check the server and the network.',
+  'Délai dépassé. Tu peux réessayer.':
+      'Timed out. You can try again.',
+  'Réponse inattendue. Vérification impossible.':
+      'Unexpected answer. Cannot check.',
+  'Connexion locale à configurer dans les outils de développement.':
+      'Local connection to set up in the developer tools.',
+  'Diagnostic':
+      'Diagnostics',
+  'Contrôle technique local':
+      'Local technical check',
+  'Ce diagnostic concerne uniquement la réponse technique du serveur. Il ne confirme pas la disponibilité des chauffeurs, des réservations ou des paiements.':
+      'This check only covers the server’s technical answer. It does not confirm that drivers, bookings or payments are available.',
+  'Vérification non effectuée':
+      'Not checked yet',
+  'Serveur : {v1}':
+      'Server: {v1}',
+  'Base de données : {v1}':
+      'Database: {v1}',
+  'Vérification en cours…':
+      'Checking…',
+  'Vérifier la connexion':
+      'Check the connection',
+  'Aucun dossier chauffeur pour ce compte.':
+      'No driver application for this account.',
+  'Ton dossier n’est pas encore approuvé.':
+      'Your application is not approved yet.',
+  'Une pièce essentielle a expiré : renouvelle-la pour recevoir de nouvelles réservations.':
+      'A key document has expired: renew it to receive new bookings.',
+  'Une pièce essentielle n’est plus valable : remplace-la.':
+      'A key document is no longer valid: replace it.',
+  'Une exigence de ton dossier est en cours de confirmation par Ouimoon.':
+      'A requirement of your application is being confirmed by Ouimoon.',
+  'Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.':
+      'Your trial is over: a 3,000 F subscription for 30 days is needed for new rides in town.',
+  'Abonnement 30 jours':
+      '30-day subscription',
+  'Abonnement payé : 30 jours, qui commencent après ton essai ou ta période en cours.':
+      'Subscription paid: 30 days, starting after your trial or your current period.',
+  'Accès actif':
+      'Access active',
+  'Tu es dans ton essai de 7 jours.':
+      'You are in your 7-day trial.',
+  'Ton abonnement est en cours.':
+      'Your subscription is running.',
+  'En taxi, aucun abonnement n’est demandé.':
+      'As a taxi, no subscription is needed.',
+  'Abonnement nécessaire':
+      'Subscription needed',
+  'Les voyages entre villes restent possibles sans abonnement.':
+      'Trips between cities remain possible without a subscription.',
+  'Accès provisoire':
+      'Temporary access',
+  'Tu peux recevoir ta première réservation. L’essai de 7 périodes de 24 h sans abonnement commencera seulement après ta première course payée et terminée.':
+      'You can receive your first booking. The trial of 7 periods of 24 h without a subscription starts only after your first paid and finished ride.',
+  'Nouvelles réservations bloquées':
+      'New bookings blocked',
+  'Les courses déjà acceptées restent suivies par l’assistance Ouimoon.':
+      'Rides already accepted are still followed by Ouimoon support.',
+  'Pas encore d’accès chauffeur':
+      'No driver access yet',
+  'L’accès s’ouvre après l’approbation de ton dossier.':
+      'Access opens once your application is approved.',
+  'En cours':
+      'In progress',
+  'Mon accès chauffeur':
+      'My driver access',
+  'Actualiser':
+      'Refresh',
+  'La session est refusée. Reconnecte-toi.':
+      'The session was refused. Sign in again.',
+  'Ce service est momentanément indisponible. Réessaie plus tard.':
+      'This service is temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Actualise.':
+      'The answer did not arrive. Refresh.',
+  'La réponse n’a pas pu être vérifiée. Actualise.':
+      'The answer could not be checked. Refresh.',
+  'État':
+      'Status',
+  'Étapes':
+      'Steps',
+  'Dossier approuvé':
+      'Application approved',
+  'Première course payée et terminée':
+      'First ride paid and finished',
+  'Essai de 7 périodes de 24 h':
+      'Trial of 7 periods of 24 h',
+  'Abonnement de 30 jours (3 000 F)':
+      '30-day subscription (3,000 F)',
+  'À renouveler dans ma candidature : {length} pièce(s).':
+      'To renew in my application: {length} document(s).',
+  'Prendre 30 jours d’abonnement (3 000 F)':
+      'Take 30 days of subscription (3,000 F)',
+  'Date de fin de validité (Annuler s’il n’y en a pas)':
+      'Expiry date (Cancel if there is none)',
+  'Ce dossier n’est pas accessible.':
+      'This application is not accessible.',
+  'Cette photo a été refusée : utilise une photo JPEG ou PNG nette, d’au moins 320 × 240 pixels.':
+      'This photo was refused: use a sharp JPEG or PNG photo of at least 320 × 240 pixels.',
+  'Cette demande ne correspond plus au serveur. Choisis la photo à nouveau.':
+      'This request no longer matches the server. Choose the photo again.',
+  'Le dossier ne peut plus être modifié.':
+      'The application can no longer be changed.',
+  'La photo dépasse 10 Mo. Choisis une photo plus légère.':
+      'The photo is larger than 10 MB. Choose a lighter photo.',
+  'Format non accepté : seules les photos JPEG ou PNG sont possibles.':
+      'Format not accepted: only JPEG or PNG photos are possible.',
+  'L’envoi des photos est momentanément indisponible. Réessaie plus tard.':
+      'Sending photos is temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.':
+      'The answer did not arrive. Try the same upload again to know its result.',
+  'La réponse n’a pas pu être vérifiée. Réessaie ou relis l’état des photos.':
+      'The answer could not be checked. Try again or reload the photos’ status.',
+  'Cette action n’est pas possible maintenant.':
+      'This action is not possible now.',
+  'Cette pièce n’est pas demandée pour ta situation.':
+      'This document is not required for your situation.',
+  'Renseigne d’abord l’immatriculation du véhicule.':
+      'First enter the vehicle’s registration number.',
+  'La date de fin de validité est déjà passée : il faut une pièce en cours de validité.':
+      'The expiry date has already passed: you need a valid document.',
+  'Relire l’état des photos':
+      'Reload the photos’ status',
+  'Envoi en cours…':
+      'Sending…',
+  'Reçue, non examinée':
+      'Received, not reviewed',
+  'Réessayer l’envoi':
+      'Try the upload again',
+  'Prendre une photo':
+      'Take a photo',
+  'Choisir dans la galerie':
+      'Choose from the gallery',
+  'L’année s’écrit en 4 chiffres, entre 1900 et {v1} (par exemple 2015).':
+      'The year has 4 digits, between 1900 and {v1} (for example 2015).',
+  'Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).':
+      'Number of people allowed, driver included: between 2 and 99 (often 5 for a saloon car).',
+  'Entre 1 et 5 places : Ouimoon ne transporte pas plus de 5 passagers.':
+      'Between 1 and 5 seats: Ouimoon carries no more than 5 passengers.',
+  'Au plus {v1} : la capacité de {total} compte déjà le chauffeur.':
+      'At most {v1}: the capacity of {total} already counts the driver.',
+  'Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).':
+      'Letters and digits, with spaces or hyphens in between, at least 2 characters (for example CE 123 AB).',
+  'La session est refusée. Les informations locales de connexion ont été effacées.':
+      'The session was refused. The sign-in data on this phone has been erased.',
+  'Le dossier a changé depuis sa lecture. Il a été relu ; vérifie-le avant de modifier.':
+      'The application changed since it was read. It has been reloaded; check it before changing it.',
+  'La demande enregistrée ne correspond plus au serveur. Le dossier a été relu.':
+      'The saved request no longer matches the server. The application has been reloaded.',
+  'La reprise de cette demande a expiré. Le dossier a été relu ; vérifie son état.':
+      'Resuming this request has expired. The application has been reloaded; check its status.',
+  'Un dossier est déjà ouvert pour ce compte. Il a été relu.':
+      'An application is already open for this account. It has been reloaded.',
+  'Ce dossier n’est pas accessible. L’état actuel a été relu.':
+      'This application is not accessible. Its current status has been reloaded.',
+  'La candidature est momentanément indisponible. Réessaie plus tard.':
+      'Applications are temporarily unavailable. Try again later.',
+  'La réponse est incertaine. Reprends la même demande pour retrouver son résultat.':
+      'The answer is uncertain. Resume the same request to find its result.',
+  'La réponse n’a pas pu être vérifiée. Reprends la demande ou relis le dossier.':
+      'The answer could not be checked. Resume the request or reload the application.',
+  'Le stockage protégé n’a pas accepté la demande. Rien n’a été envoyé.':
+      'The protected storage did not accept the request. Nothing was sent.',
+  'Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).':
+      'Check the details: years, capacity and seats, registration number (letters, digits, space or hyphen).',
+  'Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.':
+      'The server refused these details without saving them. The application has been reloaded.',
+  'Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».':
+      'The application could not be sent. Reload it, then press “Send my application” again.',
+  'Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.':
+      'The application is being reviewed or is closed: it cannot be changed now.',
+  'Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. Remplis-les pour le modifier.':
+      'All the vehicle fields are empty: nothing was sent, your saved vehicle is kept. Fill them in to change it.',
+  'L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. Ton véhicule n’a pas été modifié.':
+      'The saved registration number cannot be erased, only corrected. Your vehicle was not changed.',
+  'Candidature chauffeur':
+      'Driver application',
+  'Reprendre la demande':
+      'Resume the request',
+  'Relire mon dossier':
+      'Reload my application',
+  'Commencer un dossier taxi':
+      'Start a taxi application',
+  'Commencer un dossier particulier':
+      'Start a private driver application',
+  'Étape {v1} sur 4':
+      'Step {v1} of 4',
+  'Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.':
+      'You don’t have all the photos? Go on: at the last step, you will say which ones are missing.',
+  'Marque':
+      'Make',
+  'Modèle':
+      'Model',
+  'Année':
+      'Year',
+  'Couleur':
+      'Colour',
+  'Immatriculation':
+      'Registration number',
+  'Capacité totale autorisée':
+      'Total authorised capacity',
+  'Places passagers proposées':
+      'Passenger seats offered',
+  'Droit d’utiliser le véhicule':
+      'Right to use the vehicle',
+  'Vidéo avec ta carte d’identité':
+      'Video with your ID card',
+  'Il manque un élément. Ce n’est pas grave : dis-nous si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.':
+      'One item is missing. That’s fine: tell us if you don’t have it or can’t provide it now.',
+  'Il manque {length} éléments. Ce n’est pas grave : dis-nous pour chacun si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.':
+      '{length} items are missing. That’s fine: tell us for each one if you don’t have it or can’t provide it now.',
+  'Choisis une réponse pour l’élément en rouge.':
+      'Choose an answer for the item in red.',
+  'Choisis une réponse pour les {unanswered} éléments en rouge.':
+      'Choose an answer for the {unanswered} items in red.',
+  'Ajouter':
+      'Add',
+  'Je ne l’ai pas':
+      'I don’t have it',
+  'Je ne peux pas maintenant':
+      'I can’t now',
+  'Envoyer mon dossier':
+      'Send my application',
+  'Dossier envoyé':
+      'Application sent',
+  'Dossier refusé':
+      'Application refused',
+  'Dossier remplacé':
+      'Application replaced',
+  'Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.':
+      'Thank you, your application has been sent. The Ouimoon team will review it and contact you.',
+  'Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.':
+      'You can switch to driver mode. Access also depends on the validity of your documents and, for a private driver, on the subscription.',
+  'Dernière décision':
+      'Latest decision',
+  'Le fabricant, par exemple Toyota.':
+      'The manufacturer, for example Toyota.',
+  'Par exemple Corolla.':
+      'For example Corolla.',
+  '4 chiffres, entre 1900 et {nextYear}.':
+      '4 digits, between 1900 and {nextYear}.',
+  'Celle que le client verra, par exemple blanc.':
+      'The one the client will see, for example white.',
+  'Lettres et chiffres, espaces ou tirets au milieu, 2 à 16 caractères (par exemple CE 123 AB).':
+      'Letters and digits, spaces or hyphens in between, 2 to 16 characters (for example CE 123 AB).',
+  'Capacité totale autorisée (chauffeur compris)':
+      'Total authorised capacity (driver included)',
+  'Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.':
+      'Number of people written on the registration card, driver included: 2 to 99.',
+  'Places passagers proposées (5 au maximum)':
+      'Passenger seats offered (5 at most)',
+  'De 1 à 5, et pas plus que la capacité moins le chauffeur.':
+      '1 to 5, and no more than the capacity minus the driver.',
+  'Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.':
+      'Owner: the registration card is in your name. Otherwise, the owner allows you to use it.',
+  'Je suis titulaire':
+      'I am the owner',
+  'J’ai un droit d’utilisation':
+      'I have a right of use',
+  'brouillon, non envoyé':
+      'draft, not sent',
+  'envoyé, en attente d’examen':
+      'sent, waiting for review',
+  'correction demandée':
+      'correction requested',
+  'refusé':
+      'refused',
+  'approuvé':
+      'approved',
+  'En cours de confirmation par Ouimoon : facultatif pour l’instant':
+      'Being confirmed by Ouimoon: optional for now',
+  'À fournir':
+      'To provide',
+  'Expirée : à fournir de nouveau':
+      'Expired: provide it again',
+  'Acceptée':
+      'Accepted',
+  'À corriger : dépose une nouvelle pièce':
+      'To correct: upload a new document',
+  'Reçue, en attente d’examen':
+      'Received, waiting for review',
+  '{state}{until} – exigence en cours de confirmation par Ouimoon':
+      '{state}{until} – requirement being confirmed by Ouimoon',
+  'Cette image a été refusée : photographie le document en entier, net et lisible (JPEG ou PNG).':
+      'This image was refused: photograph the whole document, sharp and readable (JPEG or PNG).',
+  'Cette pièce se rattache à l’immatriculation : ajoute-la à l’étape 1, ou continue et indique à la dernière étape que tu ne peux pas la fournir.':
+      'This document is tied to the registration number: add it at step 1, or go on and say at the last step that you cannot provide it.',
+  'L’image dépasse 10 Mo. Choisis une image plus légère.':
+      'The image is larger than 10 MB. Choose a lighter image.',
+  'Format non accepté : seules les images JPEG ou PNG sont possibles.':
+      'Format not accepted: only JPEG or PNG images are possible.',
+  'Les pièces sont momentanément indisponibles. Réessaie plus tard.':
+      'Documents are temporarily unavailable. Try again later.',
+  'Cette action n’a pas abouti. Relis l’état des pièces.':
+      'This action did not go through. Reload the documents’ status.',
+  'L’état de ta vidéo n’a pas pu être lu.':
+      'The status of your video could not be read.',
+  'Vérifiée par l’équipe.':
+      'Checked by the team.',
+  'Envoyée. L’équipe va la regarder.':
+      'Sent. The team will watch it.',
+  'Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).':
+      'Film yourself holding your national ID card, clearly readable (4 to 20 seconds).',
+  'Vidéo d’identité':
+      'Identity video',
+  'Relire':
+      'Reload',
+  'Faire la vidéo':
+      'Record the video',
+  'Refaire la vidéo':
+      'Record the video again',
+  'Voir ou refaire':
+      'View or record again',
+  'Relire mes pièces':
+      'Reload my documents',
+  'Photographier':
+      'Photograph',
+  'Choisir une image':
+      'Choose an image',
+  'Guide du chauffeur':
+      'Driver’s guide',
+  'De l’inscription à ta première course':
+      'From sign-up to your first ride',
+  'Toutes les étapes, dans l’ordre. Touche une étape pour la lire.':
+      'Every step, in order. Tap a step to read it.',
+  'Ouimoon roule pour l’instant à Yaoundé. Les voyages relient les villes du Cameroun.':
+      'Ouimoon runs in Yaoundé for now. Trips connect the cities of Cameroon.',
+  'Avant de conduire':
+      'Before you drive',
+  'Ouvre Ouimoon Chauffeur et touche « Créer un compte », avec ton adresse e-mail ou ton compte Google.':
+      'Open Ouimoon Chauffeur and tap “Create an account”, with your e-mail address or your Google account.',
+  'Avec ton adresse e-mail, ton compte s’ouvre tout de suite, sans code. Mot de passe oublié : « Mot de passe oublié ? » t’envoie un code par e-mail.':
+      'With your e-mail address, your account opens at once, without a code. Forgot your password: “Forgot password?” sends you a code by e-mail.',
+  'Choisis un mot de passe d’au moins 10 caractères, puis écris ton prénom et ton nom. Tes clients ne voient que ton prénom.':
+      'Choose a password of at least 10 characters, then write your first and last name. Your clients only see your first name.',
+  'Le même compte marche aussi dans l’application Ouimoon, pour commander une course.':
+      'The same account also works in the Ouimoon app, to order a ride.',
+  'Choisis Taxi ou Particulier':
+      'Choose Taxi or Private driver',
+  'Va dans Compte, puis « Devenir chauffeur ». Un seul profil à la fois.':
+      'Go to Account, then “Become a driver”. One profile at a time.',
+  'Taxi : sans abonnement.':
+      'Taxi: no subscription.',
+  'Particulier : un essai gratuit, puis 3 000 F pour 30 jours (voir l’étape « Ton accès de particulier »).':
+      'Private driver: a free trial, then 3,000 F for 30 days (see the step “Your access as a private driver”).',
+  'Plus tard, tu peux changer de situation sans nouveau compte. Ton profil actuel reste actif pendant l’examen du nouveau dossier.':
+      'Later, you can change your situation without a new account. Your current profile stays active while the new application is reviewed.',
+  'Décris ton véhicule':
+      'Describe your vehicle',
+  'Le dossier se fait en 4 étapes : véhicule, photos, pièces, envoi. Tu peux t’arrêter et reprendre plus tard.':
+      'The application takes 4 steps: vehicle, photos, documents, sending. You can stop and resume later.',
+  'Indique la marque, le modèle, l’année, la couleur et l’immatriculation.':
+      'Enter the make, the model, the year, the colour and the registration number.',
+  'Indique la capacité totale autorisée (chauffeur compris) et les places passagers proposées : 5 au maximum.':
+      'Enter the total authorised capacity (driver included) and the passenger seats offered: 5 at most.',
+  'Dis si tu es titulaire du véhicule ou si tu as un droit de l’utiliser.':
+      'Say whether you own the vehicle or have a right to use it.',
+  'Prends les six photos':
+      'Take the six photos',
+  'Avant, arrière avec la plaque lisible, côté gauche, côté droit, intérieur avant et intérieur arrière.':
+      'Front, back with the plate readable, left side, right side, front interior and back interior.',
+  'Le même véhicule sur les six photos, en entier, de préférence en plein jour.':
+      'The same vehicle on all six photos, whole, preferably in daylight.',
+  'Ajoute tes pièces':
+      'Add your documents',
+  'Pour tous : carte nationale d’identité ou passeport, permis de conduire de la catégorie du véhicule, carte grise et attestation d’assurance en cours de validité.':
+      'For everyone: national ID card or passport, driving licence for the vehicle’s category, registration card and valid insurance certificate.',
+  'Pour un taxi, en plus : certificat de visite technique, licence de transport de première catégorie et carte bleue du taxi.':
+      'For a taxi, also: roadworthiness certificate, first-category transport licence and the taxi’s blue card.',
+  'Si le véhicule n’est pas à ton nom : l’autorisation écrite et signée du propriétaire.':
+      'If the vehicle is not in your name: the owner’s written and signed authorisation.',
+  'Touche « Photographier » ou « Choisir une image », puis indique la date de fin de validité si la pièce en a une.':
+      'Tap “Photograph” or “Choose an image”, then enter the expiry date if the document has one.',
+  'Une pièce déjà acceptée et encore valable est reprise : tu n’as pas à la renvoyer.':
+      'A document already accepted and still valid is reused: you don’t have to send it again.',
+  'Fais ta vidéo d’identité':
+      'Record your identity video',
+  'Entre 4 et 20 secondes : ton visage dans le cadre du haut, le recto de ta carte d’identité dans le cadre du bas.':
+      'Between 4 and 20 seconds: your face in the top frame, the front of your ID card in the bottom frame.',
+  'Mets-toi dans un endroit bien éclairé, sans lunettes de soleil ni casquette. Le son n’est pas enregistré.':
+      'Stand in a well-lit place, without sunglasses or a cap. Sound is not recorded.',
+  'La vidéo est gardée chiffrée et effacée 30 jours après la décision.':
+      'The video is kept encrypted and erased 30 days after the decision.',
+  'Envoie ton dossier':
+      'Send your application',
+  'À la dernière étape, touche « Envoyer mon dossier ».':
+      'At the last step, tap “Send my application”.',
+  'Il te manque une photo ou une pièce ? Ce n’est pas grave : pour chacune, choisis « Je ne l’ai pas » ou « Je ne peux pas maintenant ». L’agent le verra en examinant ton dossier.':
+      'Missing a photo or a document? That’s fine: for each one, choose “I don’t have it” or “I can’t now”. The agent will see it when reviewing your application.',
+  'Un agent l’examine. S’il demande une correction, le motif s’affiche : corrige, puis renvoie.':
+      'An agent reviews it. If a correction is requested, the reason is shown: correct it, then send it again.',
+  'Une fois ton dossier approuvé, Compte affiche « Mon profil chauffeur ».':
+      'Once your application is approved, Account shows “My driver profile”.',
+  'Conduire en ville':
+      'Driving in town',
+  'Autorise ta position':
+      'Allow your location',
+  'Ta position est obligatoire pour conduire : elle sert à te proposer les clients proches et à les guider jusqu’à toi.':
+      'Your location is required to drive: it is used to offer you nearby clients and to guide them to you.',
+  'Touche « Autoriser la position ». Si la localisation du téléphone est éteinte, touche « Activer la localisation ».':
+      'Tap “Allow location”. If the phone’s location is off, tap “Turn on location”.',
+  'Sans ta position, Voyages, Activité et Compte restent ouverts.':
+      'Without your location, Trips, Activity and Account stay open.',
+  'Passe en ligne':
+      'Go online',
+  'Touche le gros bouton « En ligne ». Pour t’arrêter, touche « Passer hors ligne ».':
+      'Tap the big “Online” button. To stop, tap “Go offline”.',
+  '« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, à 10 minutes au plus, qui vont dans ton sens.':
+      '“Where are you going?” is optional. With a direction, you only receive shared-ride clients, 10 minutes away at most, going your way.',
+  'Sans direction, tu fais une course à la fois, en partagé ou en VIP (la voiture entière pour un seul client).':
+      'Without a direction, you do one ride at a time, shared or VIP (the whole car for a single client).',
+  'Hors ligne, « Me prévenir des courses près de moi » t’envoie une notification quand un client cherche près de l’endroit où tu t’es arrêté.':
+      'Offline, “Tell me about rides near me” sends you a notification when a client is looking near the place where you stopped.',
+  'Accepte une course':
+      'Accept a ride',
+  'Une proposition montre le mode (partagé ou VIP), les places, le prix, ta part, le temps de route jusqu’au client et le détour.':
+      'An offer shows the mode (shared or VIP), the seats, the price, your share, the driving time to the client and the detour.',
+  'Tu as 30 secondes : « Accepter » ou glisse vers la droite ; « Refuser » ou glisse vers la gauche.':
+      'You have 30 seconds: “Accept” or swipe right; “Decline” or swipe left.',
+  'Un client refusé peut te revenir une minute plus tard s’il cherche encore.':
+      'A declined client may come back to you a minute later if they are still looking.',
+  'En rouge sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.':
+      'In red on the map: a nearby client, off your route. You can take them if you want.',
+  'Va chercher le client':
+      'Pick up the client',
+  'Après ton accord, le client a 3 minutes pour payer. Attends le message « Course payée : rends-toi au point de départ ».':
+      'After you accept, the client has 3 minutes to pay. Wait for the message “Ride paid: go to the pickup point”.',
+  '« Google Maps » ou « Waze » ouvre le guidage, gratuit, avec le point de départ déjà rempli.':
+      '“Google Maps” or “Waze” opens free navigation, with the pickup point already filled in.',
+  'Tu vois le prénom du client, rien d’autre.':
+      'You see the client’s first name, nothing else.',
+  'Une fois sur place, touche « Je suis arrivé au départ ».':
+      'Once there, tap “I have arrived at pickup”.',
+  'Fais monter le client':
+      'Let the client in',
+  'Demande au client son code à 6 chiffres, affiché sur son téléphone, et saisis-le. Sans le bon code, la course ne commence pas.':
+      'Ask the client for their 6-digit code, shown on their phone, and enter it. Without the right code, the ride does not start.',
+  'Après 5 minutes d’attente au point de départ, tu peux déclarer « Client absent ». Le client est remboursé.':
+      'After 5 minutes of waiting at the pickup point, you can report “Client absent”. The client is refunded.',
+  'Trop de codes faux bloquent l’embarquement : contacte alors l’assistance Ouimoon.':
+      'Too many wrong codes block boarding: then contact Ouimoon support.',
+  'Termine la course':
+      'Finish the ride',
+  'Conduis le client jusqu’à l’arrivée, puis touche « Terminer la course ».':
+      'Drive the client to the destination, then tap “Finish the ride”.',
+  'Ta part arrive tout de suite dans tes gains : Compte, puis « Mon argent ».':
+      'Your share goes straight into your earnings: Account, then “My money”.',
+  'Un souci pendant la course : touche « Signaler un problème ».':
+      'A problem during the ride: tap “Report a problem”.',
+  'Voyages entre villes':
+      'Trips between cities',
+  'Publie un voyage':
+      'Publish a trip',
+  'Dans l’onglet Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, avec la date et l’heure de chaque arrêt.':
+      'In the Trips tab, tap “Publish a trip”: departure, stops if any, arrival, with the date and time of each stop.',
+  'Fixe un prix par place pour chaque trajet possible entre tes arrêts, de 1 à 10 000 F.':
+      'Set a price per seat for each possible journey between your stops, from 1 to 10,000 F.',
+  'Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix.':
+      'No subscription is needed for trips. Ouimoon keeps 10% of the price.',
+  'Embarque tes passagers':
+      'Board your passengers',
+  'Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.':
+      'At departure, ask each passenger for their 6-digit code. Only a passenger who has paid can board.',
+  'Tu es payé à l’embarquement de chaque passager.':
+      'You are paid when each passenger boards.',
+  'Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.':
+      'An absent passenger can be reported after the scheduled time at their stop: 30% of the price is kept, half of it for you.',
+  'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi.':
+      'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you.',
+  'Si tu annules ton voyage, chaque passager est remboursé en entier.':
+      'If you cancel your trip, each passenger is refunded in full.',
+  'Ton argent et ton accès':
+      'Your money and your access',
+  'Ce que tu gagnes':
+      'What you earn',
+  'Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.':
+      'The client pays by MTN Mobile Money, Orange Money or their Ouimoon credit. Never cash.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 600 F, ta part est de 540 F ; pour un VIP à 7 500 F, elle est de 6 750 F.':
+      'Your share is shown before you accept. For example: for a 600 F seat, your share is 540 F; for a 7,500 F VIP ride, it is 6,750 F.',
+  'Taxi et particulier ont les mêmes prix et la même commission.':
+      'Taxi and private drivers have the same prices and the same commission.',
+  'Retire ton argent':
+      'Withdraw your money',
+  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, seulement vers ton numéro de retrait.':
+      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, only to your withdrawal number.',
+  'Ce numéro s’ajoute dans Compte, puis « Moyens de connexion ».':
+      'This number is added in Account, then “Sign-in methods”.',
+  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F. Ils s’affichent avant que tu confirmes.':
+      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F. They are shown before you confirm.',
+  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 350 F.':
+      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 350 F.',
+  'Ton accès de particulier':
+      'Your access as a private driver',
+  'Après l’approbation, un accès provisoire te permet de faire ta première course.':
+      'After approval, temporary access lets you do your first ride.',
+  'Ta première course terminée et payée lance ton essai gratuit : 7 jours.':
+      'Your first finished and paid ride starts your free trial: 7 days.',
+  'Ensuite, 3 000 F pour 30 jours, depuis « Mon accès chauffeur ». Rien n’est renouvelé sans toi.':
+      'Then 3,000 F for 30 days, from “My driver access”. Nothing renews without you.',
+  'Le taxi n’a pas d’abonnement, et les voyages n’en demandent jamais.':
+      'Taxis have no subscription, and trips never need one.',
+  'Le réglage n’a pas pu être enregistré. Réessaie.':
+      'The setting could not be saved. Try again.',
+  'Passer chauffeur taxi ?':
+      'Switch to taxi driver?',
+  'Passer chauffeur particulier ?':
+      'Switch to private driver?',
+  'Une fois approuvé, il remplace l’ancien. S’il est refusé, rien ne change.':
+      'Once approved, it replaces the old one. If it is refused, nothing changes.',
+  'Ton abonnement de particulier s’arrête ; les jours déjà payés ne sont pas remboursés.':
+      'Your private driver subscription stops; days already paid are not refunded.',
+  'Annuler':
+      'Cancel',
+  'Changer':
+      'Change',
+  'À compléter':
+      'To complete',
+  'En cours d’examen':
+      'Under review',
+  'Correction demandée':
+      'Correction requested',
+  'Approuvé':
+      'Approved',
+  'Refusé':
+      'Refused',
+  'Mon profil chauffeur':
+      'My driver profile',
+  'Devenir chauffeur':
+      'Become a driver',
+  'Ta dernière demande n’a pas reçu de réponse. Reprends-la pour continuer.':
+      'Your last request got no answer. Resume it to continue.',
+  'Reprendre ma demande':
+      'Resume my request',
+  'Ton dossier n’a pas pu être lu. Vérifie ta connexion puis réessaie.':
+      'Your application could not be read. Check your connection and try again.',
+  'Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.':
+      'Your sign-in must be confirmed first. Sign in again, then come back here.',
+  'Choisis ton type de chauffeur. Un seul profil à la fois.':
+      'Choose your type of driver. One profile at a time.',
+  'Sans abonnement':
+      'No subscription',
+  'Essai, puis 3 000 F pour 30 jours':
+      'Trial, then 3,000 F for 30 days',
+  'Actif pendant le changement':
+      'Active during the change',
+  'Mode chauffeur':
+      'Driver mode',
+  'Me prévenir des courses près de moi':
+      'Tell me about rides near me',
+  'Hors ligne, une notification quand un client cherche près de l’endroit où tu t’es arrêté, pendant 12 h. Seul le quartier est gardé, jamais ta position exacte.':
+      'Offline, a notification when a client is looking near where you stopped, for 12 h. Only the neighbourhood is kept, never your exact location.',
+  'Changement de situation':
+      'Change of situation',
+  'Complète ton dossier : une étape à la fois.':
+      'Complete your application: one step at a time.',
+  'Un agent examine ton dossier.':
+      'An agent is reviewing your application.',
+  'Guide du chauffeur : toutes les étapes':
+      'Driver’s guide: every step',
+  'Chauffeur {v1}':
+      'Driver {v1}',
+  'Voyage entre villes':
+      'Trip between cities',
+  '{title} · {v1} · {priceXaf} F':
+      '{title} · {v1} · {priceXaf} F',
+  'Contester la décision':
+      'Dispute the decision',
+  'Répondre':
+      'Reply',
+  'Contestation envoyée : l’examen est rouvert.':
+      'Dispute sent: the review is reopened.',
+  'Réponse envoyée.':
+      'Reply sent.',
+  'Course en ville':
+      'Ride in town',
+  'Signaler un problème':
+      'Report a problem',
+  'Contester le paiement':
+      'Dispute the payment',
+  'Possible {v1}.':
+      'Possible {v1}.',
+  'Suivi':
+      'Follow-up',
+  'Client':
+      'Client',
+  'Chauffeur':
+      'Driver',
+  'Course':
+      'Ride',
+  'Voyages':
+      'Trips',
+  'Activité':
+      'Activity',
+  'Compte':
+      'Account',
+  'Conduire':
+      'Drive',
+  'Terminée':
+      'Finished',
+  'Annulée':
+      'Cancelled',
+  'Annulée par le chauffeur':
+      'Cancelled by the driver',
+  'Absent au départ':
+      'Absent at pickup',
+  'Non payée':
+      'Not paid',
+  ' · remboursé {refund} F':
+      ' · refunded {refund} F',
+  'L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.':
+      'Your activity could not be read. Pull down to try again.',
+  '{v1} · {priceXaf} F · {outcome}':
+      '{v1} · {priceXaf} F · {outcome}',
+  'À payer':
+      'To pay',
+  'Payé':
+      'Paid',
+  '{v1} · {totalXaf} F · {outcome}':
+      '{v1} · {totalXaf} F · {outcome}',
+  'Avant':
+      'Before',
+  'accès provisoire':
+      'temporary access',
+  'abonnement nécessaire':
+      'subscription needed',
+  'réservations bloquées':
+      'bookings blocked',
+  'Changer mon nom':
+      'Change my name',
+  'Mon argent':
+      'My money',
+  'Conduire avec Ouimoon':
+      'Drive with Ouimoon',
+  'Vérifier mon identité':
+      'Verify my identity',
+  'Offres et codes promo':
+      'Offers and promo codes',
+  'Moyens de connexion':
+      'Sign-in methods',
+  'Mes données':
+      'My data',
+  'Se déconnecter':
+      'Sign out',
+  'Clair (noir et blanc)':
+      'Light (black and white)',
+  'Cameroun (vert, rouge, jaune)':
+      'Cameroon (green, red, yellow)',
+  'Enregistrer':
+      'Save',
+  'Les courses et les voyages se conduisent dans l’application Ouimoon Chauffeur. Installe-la, puis connecte-toi avec ce même compte : ton dossier, tes gains et ton identité t’y attendent.':
+      'Rides and trips are driven in the Ouimoon Chauffeur app. Install it, then sign in with this same account: your application, your earnings and your identity are waiting for you there.',
+  'Installer Ouimoon Chauffeur':
+      'Install Ouimoon Chauffeur',
+  'Autorise la position pour ce site dans les réglages du navigateur (le cadenas à gauche de l’adresse), puis touche « J’ai autorisé ».':
+      'Allow location for this site in the browser settings (the padlock left of the address), then tap “I have allowed it”.',
+  'Ouvre les réglages du téléphone, puis Applications, Ouimoon Chauffeur, Autorisations, Position.':
+      'Open the phone settings, then Apps, Ouimoon Chauffeur, Permissions, Location.',
+  'Active la localisation du téléphone':
+      'Turn on the phone’s location',
+  'Activer la localisation':
+      'Turn on location',
+  'Autorise la position dans les réglages':
+      'Allow location in the settings',
+  'Ouvrir les réglages':
+      'Open settings',
+  'Autorise ta position pour conduire':
+      'Allow your location to drive',
+  'Autoriser la position':
+      'Allow location',
+  'Pour conduire avec Ouimoon, ta position est obligatoire : elle sert à te proposer les clients près de toi et à les guider jusqu’à toi. Sans elle, tu gardes tes voyages, ton activité et ton compte.':
+      'To drive with Ouimoon, your location is required: it is used to offer you clients near you and to guide them to you. Without it, you keep your trips, your activity and your account.',
+  'J’ai autorisé':
+      'I have allowed it',
+  'La session n’est plus acceptée. Les données de connexion locales ont été effacées. Reconnecte-toi pour continuer.':
+      'The session is no longer accepted. The local sign-in data has been erased. Sign in again to continue.',
+  'Une modification de profil reste à reprendre. Reprends-la pour connaître son résultat.':
+      'A profile change is still to be resumed. Resume it to know its result.',
+  'Une demande de candidature reste à reprendre. Reprends-la pour connaître son résultat.':
+      'An application request is still to be resumed. Resume it to know its result.',
+  'La session est refusée par le serveur. Les données de connexion locales ont été effacées.':
+      'The session was refused by the server. The local sign-in data has been erased.',
+  'Déconnexion confirmée.':
+      'Signed out.',
+  'Ton compte Google est associé : il ouvre maintenant ce compte Ouimoon.':
+      'Your Google account is linked: it now opens this Ouimoon account.',
+  'Tes retraits iront à ce numéro.':
+      'Your withdrawals will go to this number.',
+  'Trop de demandes. Réessaie dans une minute.':
+      'Too many requests. Try again in a minute.',
+  'Trop de demandes. Réessaie dans {minutes} minutes.':
+      'Too many requests. Try again in {minutes} minutes.',
+  'Trop de demandes. Réessaie dans {hours} heures.':
+      'Too many requests. Try again in {hours} hours.',
+  '−{discountValue} % (jusqu’à {v1})':
+      '−{discountValue}% (up to {v1})',
+  'Sur ta prochaine course':
+      'On your next ride',
+  'Sur tes {ridesLeft} prochaines courses':
+      'On your next {ridesLeft} rides',
+  'Arrière avec plaque lisible':
+      'Back with readable plate',
+  'Côté gauche':
+      'Left side',
+  'Côté droit':
+      'Right side',
+  'Habitacle avant':
+      'Front interior',
+  'Habitacle arrière':
+      'Back interior',
+  'Absence contestée':
+      'Absence disputed',
+  'Sécurité':
+      'Safety',
+  'Comportement':
+      'Behaviour',
+  'Paiement':
+      'Payment',
+  'Véhicule':
+      'Vehicle',
+  'Objet oublié':
+      'Lost item',
+  'Retard':
+      'Delay',
+  'Autre':
+      'Other',
+  'Sans suite':
+      'No further action',
+  'Remboursement à étudier':
+      'Refund to consider',
+  'Avertissement au chauffeur':
+      'Warning to the driver',
+  'Revue du compte':
+      'Account review',
+  'Adresse e-mail':
+      'E-mail address',
+  'Masquer le mot de passe':
+      'Hide password',
+  'Afficher le mot de passe':
+      'Show password',
+  'Renvoyer le code dans {_left} s':
+      'Resend the code in {_left} s',
+  'Renvoyer le code':
+      'Resend the code',
+  'La connexion avec Google est indisponible sur cet appareil pour le moment.':
+      'Google sign-in is not available on this device for now.',
+  'S’inscrire avec Google':
+      'Sign up with Google',
+  'Se connecter avec Google':
+      'Sign in with Google',
+  'Associer mon compte Google':
+      'Link my Google account',
+  'La caméra s’est fermée quand tu as quitté l’application. Recommence quand tu es prêt.':
+      'The camera closed when you left the app. Start again when you are ready.',
+  'Ce téléphone n’a pas de caméra utilisable. Fais la vidéo depuis un autre téléphone, avec ton compte.':
+      'This phone has no usable camera. Record the video from another phone, with your account.',
+  'Ouimoon n’a pas accès à la caméra. Autorise-la dans les réglages du téléphone, puis réessaie.':
+      'Ouimoon has no access to the camera. Allow it in the phone settings, then try again.',
+  'La caméra n’a pas pu s’ouvrir. Ferme les autres applications qui l’utilisent, puis réessaie.':
+      'The camera could not open. Close the other apps using it, then try again.',
+  'L’enregistrement n’a pas pu commencer. Réessaie.':
+      'Recording could not start. Try again.',
+  'La vidéo n’a pas pu être enregistrée. Recommence.':
+      'The video could not be saved. Start again.',
+  'La vidéo est trop lourde. Recommence en filmant moins longtemps (10 secondes suffisent).':
+      'The video is too large. Start again and film for less time (10 seconds is enough).',
+  'Cette vidéo ne peut pas être lue. Recommence.':
+      'This video cannot be played. Start again.',
+  'Mise à jour nécessaire':
+      'Update needed',
+  'Cette version de l’application ne peut pas envoyer la vidéo. Mets-la à jour.':
+      'This version of the app cannot send the video. Update it.',
+  'Ta vidéo':
+      'Your video',
+  'Pour conduire avec Ouimoon, l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
+      'To drive with Ouimoon, the team checks that you are the person on your national ID card.',
+  'Facultatif pour voyager : une identité vérifiée rassure les chauffeurs et l’équipe en cas de problème.':
+      'Optional for travelling: a verified identity reassures drivers and the team if there is a problem.',
+  'Mets-toi dans un endroit bien éclairé, sans lumière derrière toi.':
+      'Stand in a well-lit place, with no light behind you.',
+  'Garde ton visage dans le cadre du haut, sans lunettes de soleil ni casquette.':
+      'Keep your face in the top frame, without sunglasses or a cap.',
+  'Approche le recto de ta carte du cadre du bas, jusqu’à ce que ton nom et ta photo se lisent bien.':
+      'Bring the front of your card close to the bottom frame, until your name and photo are easy to read.',
+  'Entre 4 et 20 secondes. Le son n’est pas enregistré.':
+      'Between 4 and 20 seconds. Sound is not recorded.',
+  'J’accepte que l’équipe Ouimoon regarde cette vidéo pour vérifier mon identité.':
+      'I agree that the Ouimoon team watches this video to verify my identity.',
+  'Elle est gardée chiffrée et effacée 30 jours après la décision. Seule la décision est conservée.':
+      'It is kept encrypted and erased 30 days after the decision. Only the decision is kept.',
+  'Ouvrir la caméra':
+      'Open the camera',
+  'Encore 1 envoi possible aujourd’hui.':
+      '1 more upload possible today.',
+  'Encore {sendingsLeft} envois possibles aujourd’hui.':
+      '{sendingsLeft} more uploads possible today.',
+  'Tu as envoyé 5 vidéos en 24 heures. Tu pourras en envoyer une nouvelle demain.':
+      'You have sent 5 videos in 24 hours. You can send a new one tomorrow.',
+  'Identité vérifiée':
+      'Identity verified',
+  'L’équipe a vérifié ta vidéo. Tu n’as plus rien à faire.':
+      'The team has checked your video. You have nothing more to do.',
+  'Vidéo envoyée':
+      'Video sent',
+  'L’équipe Ouimoon va la regarder. Tu peux en envoyer une nouvelle si la première n’était pas nette : elle remplacera l’ancienne.':
+      'The Ouimoon team will watch it. You can send a new one if the first was not sharp: it will replace the old one.',
+  'Vidéo à refaire':
+      'Video to redo',
+  'L’équipe n’a pas pu vérifier ton identité.':
+      'The team could not verify your identity.',
+  'Pas encore de vidéo':
+      'No video yet',
+  'Tu n’as pas encore envoyé ta vidéo avec ta carte d’identité.':
+      'You have not sent your video with your ID card yet.',
+  'Place ton visage en haut et ta carte en bas, puis appuie sur le bouton.':
+      'Put your face at the top and your card at the bottom, then press the button.',
+  'Regarde la caméra.':
+      'Look at the camera.',
+  'Approche ta carte jusqu’à ce qu’elle soit bien lisible.':
+      'Bring your card closer until it is easy to read.',
+  'Fermer la caméra':
+      'Close the camera',
+  'Enregistrement, {_seconds} secondes sur {maxIdentityVideoSeconds}':
+      'Recording, {_seconds} seconds of {maxIdentityVideoSeconds}',
+  'Caméra prête':
+      'Camera ready',
+  'Arrêter':
+      'Stop',
+  'Encore {left} s':
+      '{left} s left',
+  'Ta vidéo est prête':
+      'Your video is ready',
+  'Envoyer ma vidéo':
+      'Send my video',
+  'Envoi en cours. Sur un réseau lent, cela peut prendre une minute.':
+      'Sending. On a slow network, this can take a minute.',
+  'La réponse n’est pas arrivée. Réessaie : la même vidéo sera reprise, sans compter deux envois.':
+      'The answer did not arrive. Try again: the same video will be resumed, without counting two uploads.',
+  'Ouimoon ne répond pas pour le moment. Réessaie dans un instant.':
+      'Ouimoon is not answering right now. Try again in a moment.',
+  'Cette vidéo n’a pas été acceptée (trop courte, trop longue ou illisible). Refais-la.':
+      'This video was not accepted (too short, too long or unreadable). Record it again.',
+  'La vidéo est trop lourde. Refais-la en filmant moins longtemps.':
+      'The video is too large. Record it again and film for less time.',
+  'Ce format de vidéo n’est pas pris en charge. Refais-la avec la caméra de l’application.':
+      'This video format is not supported. Record it again with the app’s camera.',
+  'Ton identité est déjà vérifiée.':
+      'Your identity is already verified.',
+  'Ta session a pris fin. Reconnecte-toi.':
+      'Your session has ended. Sign in again.',
+  'Une erreur est survenue. Réessaie.':
+      'Something went wrong. Try again.',
+  'Arrêter l’enregistrement':
+      'Stop recording',
+  'Commencer l’enregistrement':
+      'Start recording',
+  'Ton visage':
+      'Your face',
+  'Ta carte d’identité':
+      'Your ID card',
+  'Ce compte Google ouvre déjà un autre compte Ouimoon. Connecte-toi avec lui, ou choisis-en un autre.':
+      'This Google account already opens another Ouimoon account. Sign in with it, or choose another one.',
+  'Ton compte n’a pas encore d’adresse e-mail : le code ne peut pas t’être envoyé.':
+      'Your account has no e-mail address yet: the code cannot be sent to you.',
+  'Ce numéro est déjà utilisé par un autre compte.':
+      'This number is already used by another account.',
+  'Ce compte a déjà son propre compte Google : il ne peut pas être remplacé ici.':
+      'This account already has its own Google account: it cannot be replaced here.',
+  'L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.':
+      'Sending e-mails is not open yet. Try again later.',
+  'Service momentanément indisponible. Réessaie plus tard.':
+      'Service temporarily unavailable. Try again later.',
+  'Un numéro mobile à 9 chiffres, commençant par 6.':
+      'A 9-digit mobile number starting with 6.',
+  'Relire mes moyens de connexion':
+      'Reload my sign-in methods',
+  'Pour te connecter':
+      'To sign in',
+  'Pas encore ajoutée':
+      'Not added yet',
+  'Avec mot de passe':
+      'With password',
+  'Sans mot de passe':
+      'Without password',
+  'Compte Google':
+      'Google account',
+  'Associé':
+      'Linked',
+  'Non associé':
+      'Not linked',
+  'Numéro de retrait':
+      'Withdrawal number',
+  'Enregistré':
+      'Saved',
+  'Pas encore ajouté':
+      'Not added yet',
+  'Tes retraits partent vers ce numéro. Pour le changer, un code est envoyé à ton adresse e-mail.':
+      'Your withdrawals go to this number. To change it, a code is sent to your e-mail address.',
+  'Ajoute le numéro qui recevra tes retraits. Un code est envoyé à ton adresse e-mail pour le confirmer.':
+      'Add the number that will receive your withdrawals. A code is sent to your e-mail address to confirm it.',
+  'Entre le code envoyé à ton adresse e-mail pour le {payoutPhone}.':
+      'Enter the code sent to your e-mail address for {payoutPhone}.',
+  'Changer de numéro':
+      'Change number',
+  'Ajouter mon numéro de retrait':
+      'Add my withdrawal number',
+  'Numéro Mobile Money':
+      'Mobile Money number',
+  '6XX XX XX XX':
+      '6XX XX XX XX',
+  'Recevoir un code par e-mail':
+      'Get a code by e-mail',
+  'Vérifie les informations saisies.':
+      'Check the details you entered.',
+  'La session n’est plus acceptée. Recommence la connexion.':
+      'The session is no longer accepted. Sign in again.',
+  'Cette demande ne correspond pas à l’état du compte. Recommence la connexion.':
+      'This request does not match the account’s status. Sign in again.',
+  'Trop de tentatives rapprochées. Patiente avant de réessayer.':
+      'Too many attempts in a row. Wait before trying again.',
+  'Connexion momentanément indisponible. Réessaie plus tard.':
+      'Sign-in temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie la même demande pour retrouver son résultat.':
+      'The answer did not arrive. Try the same request again to find its result.',
+  'La réponse n’a pas pu être vérifiée. Réessaie la même demande.':
+      'The answer could not be checked. Try the same request again.',
+  'Le stockage protégé est indisponible. Réessaie avant de poursuivre.':
+      'The protected storage is unavailable. Try again before going on.',
+  'Ce compte a déjà son propre moyen de connexion de ce type.':
+      'This account already has its own sign-in method of this type.',
+  'Ce mot de passe est refusé. Choisis-en un plus long et moins courant.':
+      'This password is refused. Choose a longer and less common one.',
+  'Le profil a changé depuis sa lecture. Relis-le avant de décider quoi faire.':
+      'The profile changed since it was read. Reload it before deciding what to do.',
+  'La demande enregistrée ne correspond plus à la réponse du serveur. Relis le profil avant de continuer.':
+      'The saved request no longer matches the server’s answer. Reload the profile before going on.',
+  'La reprise de cette demande a expiré. Relis le profil et choisis ensuite une nouvelle modification.':
+      'Resuming this request has expired. Reload the profile, then choose a new change.',
+  'Le profil est momentanément indisponible. Réessaie plus tard.':
+      'The profile is temporarily unavailable. Try again later.',
+  'La réponse est incertaine. Réessaie la même demande pour retrouver son résultat.':
+      'The answer is uncertain. Try the same request again to find its result.',
+  'La réponse du profil n’a pas pu être vérifiée. Relis-le avant de continuer.':
+      'The profile’s answer could not be checked. Reload it before going on.',
+  'Le stockage protégé n’a pas accepté la demande. Aucune modification n’a été envoyée.':
+      'The protected storage did not accept the request. No change was sent.',
+  'Cette action sur le profil ne peut pas être effectuée maintenant.':
+      'This profile action cannot be done now.',
+  'Le serveur a refusé ce nom sans l’enregistrer. Le profil a été relu ; choisis un autre nom.':
+      'The server refused this name without saving it. The profile has been reloaded; choose another name.',
+  'Connexion':
+      'Sign-in',
+  'Déconnexion à terminer':
+      'Sign-out to finish',
+  'Connexion refusée':
+      'Sign-in refused',
+  'Enregistrement à terminer':
+      'Saving to finish',
+  'Connexion expirée':
+      'Sign-in expired',
+  'Connexion confirmée':
+      'Sign-in confirmed',
+  'Connexion enregistrée':
+      'Sign-in saved',
+  'La déconnexion du serveur attend une confirmation. Réessaie lorsque le réseau est disponible.':
+      'Signing out from the server is waiting for confirmation. Try again when the network is available.',
+  'Le serveur refuse cette session. Son effacement du stockage protégé reste à terminer.':
+      'The server refuses this session. Erasing it from the protected storage is still to be finished.',
+  'La session n’a pas pu être enregistrée de façon protégée.':
+      'The session could not be saved in a protected way.',
+  'Ton compte est actif et ton accès client de base a été vérifié. Les réservations ne sont pas encore ouvertes.':
+      'Your account is active and your basic client access has been checked. Bookings are not open yet.',
+  'La connexion a été confirmée. Vérifie ton compte pour retrouver son état et ton accès client.':
+      'The sign-in has been confirmed. Check your account to see its status and your client access.',
+  'La session est enregistrée, mais ton compte n’est pas encore confirmé. Vérifie-le avant toute utilisation.':
+      'The session is saved, but your account is not confirmed yet. Check it before any use.',
+  'Terminer l’effacement local':
+      'Finish the local erasing',
+  'Réessayer l’enregistrement':
+      'Try saving again',
+  'Actualiser mon compte':
+      'Refresh my account',
+  'Réessayer la vérification du compte':
+      'Try checking the account again',
+  'Vérifier mon compte':
+      'Check my account',
+  'Réessayer la déconnexion':
+      'Try signing out again',
+  'Ma candidature chauffeur':
+      'My driver application',
+  'Parrainage':
+      'Referral',
+  'Mon profil':
+      'My profile',
+  'Nom complet':
+      'Full name',
+  'Relire mon profil':
+      'Reload my profile',
+  'Enregistrer le nom':
+      'Save the name',
+  'Apparence':
+      'Appearance',
+  'Connecte-toi à Ouimoon':
+      'Sign in to Ouimoon',
+  'Reviens à l’accueil pour te connecter avec ton adresse e-mail et ton mot de passe, ou avec Google.':
+      'Go back to the home screen to sign in with your e-mail address and password, or with Google.',
+  'Réessayer le stockage protégé':
+      'Try the protected storage again',
+  'Demande en cours':
+      'Request in progress',
+  'janvier':
+      'January',
+  'février':
+      'February',
+  'mars':
+      'March',
+  'avril':
+      'April',
+  'mai':
+      'May',
+  'juin':
+      'June',
+  'juillet':
+      'July',
+  'août':
+      'August',
+  'septembre':
+      'September',
+  'octobre':
+      'October',
+  'novembre':
+      'November',
+  'décembre':
+      'December',
+  'jusqu’à {v1}':
+      'until {v1}',
+  'jusqu’à demain {v1}':
+      'until tomorrow {v1}',
+  'jusqu’au {v1}':
+      'until {v1}',
+  'Montant différent du prix affiché':
+      'Amount different from the price shown',
+  'Payé deux fois':
+      'Paid twice',
+  'Le chauffeur a demandé plus':
+      'The driver asked for more',
+  'Trajet non fait ou écourté':
+      'Journey not made or cut short',
+  'Ce trajet n’a pas été payé : il n’y a pas de paiement à contester.':
+      'This journey was not paid: there is no payment to dispute.',
+  'Tu pourras signaler un problème une fois le trajet payé.':
+      'You can report a problem once the journey is paid.',
+  'Ce trajet date de plus de 30 jours : écris au service client.':
+      'This journey is more than 30 days old: write to customer service.',
+  'Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.':
+      'This payment cannot be disputed: only a finished ride, or a trip you boarded, can be.',
+  'Le délai pour contester le paiement de cette course est passé.':
+      'The time to dispute the payment for this ride has passed.',
+  'Le délai est passé : un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.':
+      'The time has passed: a payment can be disputed within 48 h after the end of the journey.',
+  'Explique ce qui s’est passé en {minDisputeLength} caractères au moins.':
+      'Explain what happened in at least {minDisputeLength} characters.',
+  'Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).':
+      'Message too long: 1,000 characters at most (fewer with emojis).',
+  'Coche la case pour confirmer que tu as lu l’avertissement.':
+      'Tick the box to confirm that you have read the warning.',
+  'Tu as atteint la limite de {maxIncidentMessages} messages pour ce signalement. Le service client te répondra ici.':
+      'You have reached the limit of {maxIncidentMessages} messages for this report. Customer service will answer you here.',
+  'Trop de demandes. Réessaie plus tard.':
+      'Too many requests. Try again later.',
+  'Ce trajet est introuvable sur ton compte.':
+      'This journey cannot be found on your account.',
+  'Cette demande ne correspond plus au serveur. Recommence.':
+      'This request no longer matches the server. Start again.',
+  'Le service est momentanément indisponible. Réessaie plus tard.':
+      'The service is temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie : le même envoi sera repris, sans doublon.':
+      'The answer did not arrive. Try again: the same message will be resumed, without duplicates.',
+  'Envoi refusé : vérifie le type de problème et le texte (1\u202f000 caractères au plus).':
+      'Sending refused: check the type of problem and the text (1,000 characters at most).',
+  'Ce paiement ne peut pas être contesté pour l’instant.':
+      'This payment cannot be disputed for now.',
+  'Ce trajet ne peut pas être signalé : il n’a pas été payé, ou il a pris fin il y a plus de 30 jours.':
+      'This journey cannot be reported: it was not paid, or it ended more than 30 days ago.',
+  'L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.':
+      'The app is out of date: reload the page (or update the app), then try again.',
+  'Envoi refusé. Réessaie plus tard.':
+      'Sending refused. Try again later.',
+  'Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire au support par e-mail.':
+      'This decision is final: support has already answered {maxIncidentDecisions} times. You can write to support by e-mail.',
+  'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.':
+      'This decision is final: support has closed this report. You can write to support by e-mail.',
+  'Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.':
+      'You already have a report in progress for this journey: Ouimoon support is following it. Write to them in its follow-up.',
+  'Signalement envoyé à l’assistance Ouimoon.':
+      'Report sent to Ouimoon support.',
+  'Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.':
+      'Dispute sent to customer service. Its answer will appear in the follow-up below.',
+  'L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.':
+      'Ouimoon support reads every report. The other person never sees your name.',
+  'En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).':
+      'In danger now? Call the police ({policeNumber}), the gendarmerie ({gendarmerieNumber}) or the fire brigade ({fireBrigadeNumber}).',
+  'Ce qui s’est passé':
+      'What happened',
+  'Envoyer':
+      'Send',
+  'Fermer':
+      'Close',
+  'Choisis le motif.':
+      'Choose the reason.',
+  'Motif : {_motive}\n{text}':
+      'Reason: {_motive}\n{text}',
+  'Un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet, 3 fois au plus en 30 jours.':
+      'A payment can be disputed within 48 h after the end of the journey, 3 times at most in 30 days.',
+  'Ce paiement se conteste {v1} ; 3 contestations au plus en 30 jours.':
+      'This payment can be disputed {v1}; 3 disputes at most in 30 days.',
+  'Le service client examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. {window}':
+      'Customer service reviews every dispute. If you are right, you are refunded, at most what you paid. {window}',
+  'Motif':
+      'Reason',
+  'Ce qui s’est passé, en détail':
+      'What happened, in detail',
+  '{count} / {minDisputeLength} caractères minimum':
+      '{count} / {minDisputeLength} characters minimum',
+  '{count} caractères':
+      '{count} characters',
+  'Envoyer la contestation':
+      'Send the dispute',
+  'Assistance Ouimoon':
+      'Ouimoon support',
+  'Réponse sous 24\u202fh.':
+      'Answer within 24 h.',
+  'Réponse au plus tard le {v1}.':
+      'Answer by {v1} at the latest.',
+  'Contester':
+      'Dispute',
+  'Urgence':
+      'Emergency',
+  'Appeler la police ({policeNumber})':
+      'Call the police ({policeNumber})',
+  'Appeler la gendarmerie ({gendarmerieNumber})':
+      'Call the gendarmerie ({gendarmerieNumber})',
+  'Appeler les pompiers ({fireBrigadeNumber})':
+      'Call the fire brigade ({fireBrigadeNumber})',
+  'Ton téléphone prépare l’appel : appuie ensuite sur son bouton d’appel.':
+      'Your phone is preparing the call: then press its call button.',
+  'L’appel n’a pas pu s’ouvrir. Compose ce numéro sur ton téléphone :':
+      'The call could not open. Dial this number on your phone:',
+  'Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.':
+      'Notifications are blocked on this phone. Allow them in the phone settings: Apps, Ouimoon, Notifications.',
+  'Ce choix n’a pas pu être enregistré. Réessaie.':
+      'This choice could not be saved. Try again.',
+  'Notifications':
+      'Notifications',
+  'Un petit rappel de temps en temps quand tu n’as pas ouvert Ouimoon depuis une semaine. Jamais la nuit, au plus un tous les dix jours, et plus rien après trois rappels sans retour.':
+      'A small reminder now and then when you have not opened Ouimoon for a week. Never at night, at most one every ten days, and nothing more after three reminders without an answer.',
+  'Rappels sur ce téléphone':
+      'Reminders on this phone',
+  'Une notification, comme un message.':
+      'A notification, like a message.',
+  'Rappels par e-mail':
+      'Reminders by e-mail',
+  'Chaque e-mail a un lien pour ne plus en recevoir, en un clic.':
+      'Each e-mail has a link to stop receiving them, in one click.',
+  'Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.':
+      'Your address is not verified yet: reminders will be sent once it is.',
+  'Les e-mails importants (codes, sécurité du compte) arrivent toujours, quel que soit ce choix.':
+      'Important e-mails (codes, account security) always arrive, whatever this choice.',
+  'Un rappel de temps en temps ?':
+      'A reminder now and then?',
+  'Activer les rappels':
+      'Turn on reminders',
+  'Plus tard':
+      'Later',
+  'Code ajouté : {label}. La réduction s’appliquera toute seule à ta prochaine course.':
+      'Code added: {label}. The discount will apply by itself to your next ride.',
+  'Ce code n’est pas valable : il n’existe pas, il est terminé ou tu l’as déjà utilisé.':
+      'This code is not valid: it does not exist, it has ended or you have already used it.',
+  'Trop de codes non valables. Réessaie dans 24 heures.':
+      'Too many invalid codes. Try again in 24 hours.',
+  'Un code compte 4 à 20 lettres ou chiffres.':
+      'A code has 4 to 20 letters or digits.',
+  'Ta connexion doit être confirmée. Reconnecte-toi.':
+      'Your sign-in must be confirmed. Sign in again.',
+  'Les offres sont momentanément indisponibles. Réessaie plus tard.':
+      'Offers are temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie : le même code ne compte qu’une fois.':
+      'The answer did not arrive. Try again: the same code only counts once.',
+  'La réponse n’a pas pu être vérifiée. Réessaie.':
+      'The answer could not be checked. Try again.',
+  'Jusqu’au {v1}/{v2}/{year}':
+      'Until {v1}/{v2}/{year}',
+  'Aucune offre pour le moment':
+      'No offers for now',
+  'Si on t’a donné un code promo, ajoute-le ci-dessous.':
+      'If someone gave you a promo code, add it below.',
+  'La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence.':
+      'The discount applies by itself when you pay for your ride. Your driver receives their normal price: Ouimoon pays the difference.',
+  'Ajouter un code promo':
+      'Add a promo code',
+  'Code promo':
+      'Promo code',
+  'Ajouter le code':
+      'Add the code',
+  'Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.':
+      'There is nothing left to pay here: the time has passed or it is already paid.',
+  'Le solde de cette poche ne suffit pas.':
+      'The balance of this pocket is not enough.',
+  'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.':
+      'Your Ouimoon credit cannot go over 300,000 F, pending top-ups included.',
+  'Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.':
+      'A withdrawal only goes to your withdrawal number. Add it or check it in Account > Sign-in methods: a code is sent to your e-mail address.',
+  'Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.':
+      'Only an approved private driver can take a subscription period.',
+  'Vérifie le montant et le numéro (9 chiffres commençant par 6).':
+      'Check the amount and the number (9 digits starting with 6).',
+  'Le paiement est momentanément indisponible. Réessaie plus tard.':
+      'Payment is temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans double paiement.':
+      'The answer did not arrive. Try again: the same request will be sent again, without paying twice.',
+  'La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».':
+      'The payment page did not open. Tap “Open the payment page”.',
+  'Termine le paiement de {chargedXaf} F sur la page MoneyFusion : choisis MTN ou Orange puis confirme avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…':
+      'Finish paying {chargedXaf} F on the MoneyFusion page: choose MTN or Orange, then confirm with your Mobile Money PIN. Ouimoon checks automatically…',
+  'Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…':
+      'Confirm the payment of {chargedXaf} F on your phone with your Mobile Money PIN. Ouimoon checks automatically…',
+  'Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.':
+      'Top-up received: {chargedXaf} F added to your Ouimoon credit.',
+  'Paiement confirmé.':
+      'Payment confirmed.',
+  'Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.':
+      'Payment received after the deadline: the booking could not be kept. The money is in your Ouimoon credit.',
+  'Paiement refusé ou annulé. Aucun argent n’a été pris.':
+      'Payment refused or cancelled. No money was taken.',
+  'Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.':
+      'Payment being checked by Ouimoon: the amount received does not match. Support will contact you again.',
+  'Montant : {amountXaf} F':
+      'Amount: {amountXaf} F',
+  'Aucun frais à la recharge.':
+      'No fee on top-ups.',
+  'Numéro qui paie (6XXXXXXXX)':
+      'Paying number (6XXXXXXXX)',
+  'Payer {amountXaf} F':
+      'Pay {amountXaf} F',
+  'Ouvrir la page de paiement':
+      'Open the payment page',
+  'Vérifier':
+      'Check',
+  'Recharge':
+      'Top-up',
+  'Remboursement ou gain':
+      'Refund or earning',
+  'Retrait':
+      'Withdrawal',
+  'Retrait annulé, rendu':
+      'Withdrawal cancelled, returned',
+  'Bonus de parrainage':
+      'Referral bonus',
+  'Bonus de parrainage repris':
+      'Referral bonus taken back',
+  'Mouvement':
+      'Transaction',
+  'Tes gains sont négatifs : tes prochaines courses les remettent à zéro.':
+      'Your earnings are negative: your next rides bring them back to zero.',
+  'Ton crédit est négatif : une recharge le remet à zéro.':
+      'Your credit is negative: a top-up brings it back to zero.',
+  'Recharger mon crédit':
+      'Top up my credit',
+  'Retrait de {amountXaf} F en cours (frais {feeXaf} F). Il arrive en général en quelques minutes.':
+      'Withdrawal of {amountXaf} F in progress (fee {feeXaf} F). It usually arrives within a few minutes.',
+  'Retrait de {amountXaf} F envoyé.':
+      'Withdrawal of {amountXaf} F sent.',
+  'Le retrait a échoué : {v1} F ont été rendus, frais compris.':
+      'The withdrawal failed: {v1} F have been returned, fee included.',
+  'Crédit Ouimoon':
+      'Ouimoon credit',
+  'Paie tes courses · frais au retrait':
+      'Pays your rides · fee on withdrawal',
+  'Mes gains':
+      'My earnings',
+  'Chauffeur, parrainage · frais au retrait':
+      'Driver, referral · fee on withdrawal',
+  'Recharger':
+      'Top up',
+  'Retirer':
+      'Withdraw',
+  'Vérifier le retrait':
+      'Check the withdrawal',
+  'Récent':
+      'Recent',
+  'Aucun mouvement pour l’instant.':
+      'No transactions yet.',
+  'Montant en F ({topupMin} à {topupMax})':
+      'Amount in F ({topupMin} to {topupMax})',
+  'Entre {topupMin} et {topupMax} F.':
+      'Between {topupMin} and {topupMax} F.',
+  'Continuer':
+      'Continue',
+  'Plus tu retires d’un coup, moins tu paies en proportion : {withdrawMin} F coûtent {small} F de frais ({v1}), {big} F coûtent {large} F ({v2}). Un seul gros retrait coûte moins cher que plusieurs petits.':
+      'The more you withdraw at once, the less you pay proportionally: {withdrawMin} F cost {small} F in fees ({v1}), {big} F cost {large} F ({v2}). One large withdrawal costs less than several small ones.',
+  'Retirer vers mon numéro':
+      'Withdraw to my number',
+  'Mes gains ({earningsXaf} F)':
+      'My earnings ({earningsXaf} F)',
+  'Mon crédit ({creditXaf} F)':
+      'My credit ({creditXaf} F)',
+  'Montant à recevoir ({withdrawMin} à {withdrawMax} F)':
+      'Amount to receive ({withdrawMin} to {withdrawMax} F)',
+  'Frais : {fee} F · retiré de la poche : {v1} F':
+      'Fee: {fee} F · taken from the pocket: {v1} F',
+  'Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.':
+      'Fees on earnings: MTN 2.5% + 100 F · Orange 4.2% + 50 F.',
+  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.':
+      'Credit pays your rides with no fee at all. Withdrawing it costs: MTN 6.5% + 105 F · Orange 8% + 55 F.',
+  'Mon numéro de retrait':
+      'My withdrawal number',
+  'Celui enregistré dans Compte > Moyens de connexion.':
+      'The one saved in Account > Sign-in methods.',
+  'Entre {withdrawMin} et {withdrawMax} F.':
+      'Between {withdrawMin} and {withdrawMax} F.',
+  'Cette poche ne contient pas {v1} F.':
+      'This pocket does not hold {v1} F.',
+  'Numéro attendu : 9 chiffres commençant par 6.':
+      'Number expected: 9 digits starting with 6.',
+  'Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.':
+      'You are part of the Ouimoon team. Ask the founder to remove your administration access, then come back here.',
+  'Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.':
+      'A ride is in progress or being searched for. Finish it or cancel it first.',
+  'Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.':
+      'You have an upcoming trip, booked or published. Cancel it or wait until it has passed.',
+  'Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.':
+      'A payment or a withdrawal is in progress. Wait until it is finished (a few minutes), then come back here.',
+  'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».':
+      'Your Ouimoon balance is negative: it must first come back to zero. A top-up brings your credit back to zero; if you are a driver, your next rides pay back your earnings. The details are in “My money”.',
+  'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.':
+      'A client is disputing the payment for one of your journeys: wait for customer service’s decision, then come back here.',
+  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, plus les frais), puis reviens ici.':
+      'You still have {v1} on your account. Withdraw it first from your wallet ({v2} minimum, plus fees), then come back here.',
+  'Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.':
+      'Your account has no e-mail address to receive the confirmation code. Ask the Ouimoon team below to close it.',
+  'Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.':
+      'Your balance has changed. Check the new amount, tick the box if you give it up, then confirm again.',
+  'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.':
+      'An operation in progress on your account still prevents its deletion. Try again later or write to customer service.',
+  'Saisis les 6 chiffres reçus par e-mail.':
+      'Enter the 6 digits received by e-mail.',
+  'Ton compte est fermé. Il sera supprimé pour de bon le {v1}. Tu changes d’avis ? Reconnecte-toi avant cette date : la suppression est annulée.':
+      'Your account is closed. It will be deleted for good on {v1}. Changed your mind? Sign in again before that date: the deletion is cancelled.',
+  'Ton compte est fermé : la session ne fonctionne plus. Pour annuler la suppression, reconnecte-toi dans les 30 jours.':
+      'Your account is closed: the session no longer works. To cancel the deletion, sign in again within 30 days.',
+  'Code incorrect ou expiré. Vérifie l’e-mail, ou demande un nouveau code.':
+      'Wrong or expired code. Check the e-mail, or ask for a new code.',
+  'L’envoi des e-mails ou le service est momentanément indisponible. Réessaie plus tard.':
+      'Sending e-mails or the service is temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie.':
+      'The answer did not arrive. Try again.',
+  'La réponse n’est pas arrivée. Réessaie avec le même code : si ton compte est déjà fermé, tu seras simplement déconnecté.':
+      'The answer did not arrive. Try again with the same code: if your account is already closed, you will simply be signed out.',
+  'Cette action n’est pas possible maintenant. Réessaie.':
+      'This action is not possible now. Try again.',
+  'Supprimer mon compte':
+      'Delete my account',
+  'Ce qui se passe':
+      'What happens',
+  'Ton compte est fermé tout de suite : tu es déconnecté sur tous tes téléphones et tu ne reçois plus rien. Il est supprimé pour de bon dans {days} jours. Tu changes d’avis ? Reconnecte-toi avant : la suppression est annulée.':
+      'Your account is closed at once: you are signed out on all your phones and you no longer receive anything. It is deleted for good in {days} days. Changed your mind? Sign in again before then: the deletion is cancelled.',
+  'Ce qui est gardé':
+      'What is kept',
+  'Demander la fermeture à l’équipe':
+      'Ask the team to close it',
+  'Vérifier de nouveau':
+      'Check again',
+  'Je renonce à ces {v1}':
+      'I give up these {v1}',
+  'Recevoir le code par e-mail':
+      'Get the code by e-mail',
+  'Code reçu par e-mail':
+      'Code received by e-mail',
+  'Renvoyer un code':
+      'Resend a code',
+  'Tu ne reçois pas le code ?':
+      'Not receiving the code?',
+  'Demande sur mes données':
+      'Request about my data',
+  'Prix demandé':
+      'Price asked',
+  'brouillon':
+      'draft',
+  'envoyée à l’examen':
+      'sent for review',
+  'refusée':
+      'refused',
+  'approuvée':
+      'approved',
+  'reçue':
+      'received',
+  'encore valable':
+      'still valid',
+  'plus valable':
+      'no longer valid',
+  'La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.':
+      'The answer did not arrive. Try again: the same request will be sent again, without duplicates.',
+  'La réponse n’a pas pu être vérifiée. Vérifie le texte saisi puis réessaie.':
+      'The answer could not be checked. Check the text you entered, then try again.',
+  'Précision (facultatif)':
+      'Details (optional)',
+  'Demander mes données':
+      'Request my data',
+  'Ce que Ouimoon a enregistré':
+      'What Ouimoon has recorded',
+  'L’activité n’a pas pu être lue : appuie sur l’icône Actualiser pour réessayer.':
+      'Your activity could not be read: tap the Refresh icon to try again.',
+  'Aucune activité pour l’instant.':
+      'No activity yet.',
+  'Voir plus':
+      'See more',
+  'Identifiant de ton compte':
+      'Your account ID',
+  'Copier l’identifiant':
+      'Copy the ID',
+  'Identifiant copié.':
+      'ID copied.',
+  'Tu as reçu {v1}\u00a0F de bonus sur {rides}.':
+      'You received {v1} F in bonuses for {rides}.',
+  'dans {rest}\u202fmin':
+      'in {rest} min',
+  'dans {hours}\u202fh':
+      'in {hours} h',
+  'Les bonus d’une journée sont validés {validationHours}\u202fh après chaque course s’il n’y a pas de réclamation, puis versés tous ensemble le lendemain à 4\u202fh (heure de Douala). Après une réclamation suite à un incident, un bonus peut être annulé.':
+      'A day’s bonuses are confirmed {validationHours} h after each ride if there is no complaint, then paid all together the next day at 4 am (Douala time). After a complaint following an incident, a bonus can be cancelled.',
+  'Parrain enregistré.':
+      'Referrer saved.',
+  'Ce parrain était déjà enregistré.':
+      'This referrer was already saved.',
+  'C’est ton propre code : tu ne peux pas être ton propre parrain.':
+      'This is your own code: you cannot be your own referrer.',
+  'Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.':
+      'This code is not recognised. Check it with the person who gave it to you.',
+  'Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.':
+      'A referrer is already saved. For a mistake, contact Ouimoon support.',
+  'Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.':
+      'This person is already someone you referred: you cannot refer each other.',
+  'Le parrain ne peut plus être ajouté : il se choisit avant ta première course.':
+      'The referrer can no longer be added: it is chosen before your first ride.',
+  'Trop de codes non reconnus. Réessaie dans 24 heures.':
+      'Too many unrecognised codes. Try again in 24 hours.',
+  'Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).':
+      'The code has 8 characters (letters and digits, without 0, O, 1 or I).',
+  'Le parrainage est momentanément indisponible. Réessaie plus tard.':
+      'Referral is temporarily unavailable. Try again later.',
+  'La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.':
+      'The answer did not arrive. Try again: the same code does not create a duplicate.',
+  'Rejoins Ouimoon avec mon code de parrainage : {code}':
+      'Join Ouimoon with my referral code: {code}',
+  'WhatsApp n’a pas pu s’ouvrir : copie ton code.':
+      'WhatsApp could not open: copy your code.',
+  'Code copié.':
+      'Code copied.',
+  'Mon code':
+      'My code',
+  'Partager sur WhatsApp':
+      'Share on WhatsApp',
+  'Copier mon code':
+      'Copy my code',
+  'Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, selon les règles de Ouimoon ; l’inscription seule ne donne rien.':
+      'A bonus is only due after a paid and finished booking by the referred person, under Ouimoon’s rules; signing up alone gives nothing.',
+  'Mon parrain':
+      'My referrer',
+  'Code de mon parrain':
+      'My referrer’s code',
+  'Enregistrer ce parrain':
+      'Save this referrer',
+  'Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.':
+      'Ouimoon only runs in Yaoundé for now: choose a pickup and a destination in the city.',
+  'Aucune route praticable entre ces deux points. Choisis-en d’autres.':
+      'No drivable road between these two points. Choose others.',
+  'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.':
+      'Too far for a ride in town: 30 km of road at most for now. For another city, look at Trips.',
+  'Ce prix a expiré. Redemande le prix.':
+      'This price has expired. Ask for the price again.',
+  'Cette course ne peut plus être modifiée.':
+      'This ride can no longer be changed.',
+  'Cette course n’existe plus.':
+      'This ride no longer exists.',
+  'Demande refusée : vérifie le départ, l’arrivée et le nombre de personnes.':
+      'Request refused: check the pickup, the destination and the number of people.',
+  'Chauffeur trouvé : paie pour confirmer':
+      'Driver found: pay to confirm',
+  'Ton chauffeur arrive':
+      'Your driver is coming',
+  'Ton chauffeur est là':
+      'Your driver is here',
+  'Tu es à bord. Bonne route !':
+      'You are on board. Have a good trip!',
+  'Course terminée. Merci d’avoir voyagé avec Ouimoon.':
+      'Ride finished. Thank you for travelling with Ouimoon.',
+  'Course annulée.':
+      'Ride cancelled.',
+  'Le chauffeur a annulé : la course est remboursée.':
+      'The driver cancelled: the ride is refunded.',
+  'Le chauffeur ne t’a pas trouvé au départ.':
+      'The driver did not find you at pickup.',
+  'Le délai de paiement est passé : la course est annulée.':
+      'The payment time has passed: the ride is cancelled.',
+  'Départ':
+      'Pickup',
+  'Arrivée':
+      'Destination',
+  'Ton chauffeur':
+      'Your driver',
+  'Ton client':
+      'Your client',
+  'Client possible':
+      'Possible client',
+  'Changer l’adresse : {name}':
+      'Change the address: {name}',
+  'Retirer {name}':
+      'Remove {name}',
+  'Payer la course':
+      'Pay for the ride',
+  'Position introuvable : autorise la localisation, ou écris le lieu de départ.':
+      'Location not found: allow location, or write the pickup place.',
+  'Service momentanément indisponible':
+      'Service temporarily unavailable',
+  'Pas de connexion':
+      'No connection',
+  'Réessaie dans un instant.':
+      'Try again in a moment.',
+  'Vérifie ton réseau.':
+      'Check your network.',
+  'Une personne':
+      'One person',
+  'Enregistrer comme Maison':
+      'Save as Home',
+  'Enregistrer comme Travail':
+      'Save as Work',
+  'Départ : {pickup}. Changer le départ':
+      'Pickup: {pickup}. Change the pickup',
+  'Où vas-tu ?':
+      'Where are you going?',
+  'Maintenant':
+      'Now',
+  'Pour vous':
+      'For you',
+  'Partagé':
+      'Shared',
+  'Voyages entre les villes':
+      'Trips between cities',
+  'Voyager entre les villes':
+      'Travel between cities',
+  'Réserve ta place pour un voyage entre deux villes.':
+      'Book your seat for a trip between two cities.',
+  'Adresse de ta maison':
+      'Your home address',
+  'Adresse de ton travail':
+      'Your work address',
+  'Planifie ta course':
+      'Plan your ride',
+  'Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.':
+      'Kept on this phone only. You can change it or remove it.',
+  'Pour moi':
+      'For me',
+  'D’où pars-tu ?':
+      'Where are you leaving from?',
+  'Chercher l’adresse':
+      'Search for the address',
+  'Ma position':
+      'My location',
+  'Enregistrer ce lieu':
+      'Save this place',
+  'Choisir sur la carte':
+      'Choose on the map',
+  'Ajouter {name}':
+      'Add {name}',
+  'Modifier {name}':
+      'Edit {name}',
+  'Indique l’adresse':
+      'Enter the address',
+  'Indique ton départ':
+      'Enter your pickup',
+  'Indique ta destination':
+      'Enter your destination',
+  'Fais glisser la carte pour déplacer le repère':
+      'Drag the map to move the pin',
+  'Confirmer l’adresse':
+      'Confirm the address',
+  'Confirmer le départ':
+      'Confirm the pickup',
+  'Confirmer la destination':
+      'Confirm the destination',
+  'Changer le trajet':
+      'Change the route',
+  'une place':
+      'one seat',
+  'Personnes':
+      'People',
+  'une personne':
+      'one person',
+  'voiture entière':
+      'whole car',
+  'Commander · {totalXaf} F':
+      'Order · {totalXaf} F',
+  'Recherche d’un chauffeur proche…':
+      'Looking for a nearby driver…',
+  'Aucun chauffeur disponible pour l’instant.':
+      'No driver available for now.',
+  'Recherche annulée.':
+      'Search cancelled.',
+  'Recherche en cours':
+      'Searching',
+  'VIP · voiture entière':
+      'VIP · whole car',
+  'Annuler la recherche':
+      'Cancel the search',
+  'Chercher encore':
+      'Search again',
+  'Nouvelle course':
+      'New ride',
+  'Ton code à donner au chauffeur':
+      'Your code to give the driver',
+  'Payer {toPayXaf} F':
+      'Pay {toPayXaf} F',
+  'Annuler la course':
+      'Cancel the ride',
+  'Repère au centre de la carte':
+      'Pin at the centre of the map',
+  'Seul un chauffeur approuvé, avec un accès actif, peut recevoir des courses.':
+      'Only an approved driver, with active access, can receive rides.',
+  'Cette proposition a expiré.':
+      'This offer has expired.',
+  'Ta voiture n’a plus de place pour ce client, ou cette étape n’est pas possible maintenant.':
+      'Your car has no more room for this client, or this step is not possible now.',
+  'Le client n’a pas encore payé : attends la confirmation du paiement.':
+      'The client has not paid yet: wait for the payment confirmation.',
+  'Ce code ne correspond pas : demande au client le code affiché sur son téléphone.':
+      'This code does not match: ask the client for the code shown on their phone.',
+  'Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.':
+      'Too many wrong codes: boarding for this ride is blocked. Contact Ouimoon support.',
+  'Le client peut être déclaré absent seulement après 5 minutes d’attente.':
+      'The client can only be reported absent after 5 minutes of waiting.',
+  'Course acceptée : le client a 3 minutes pour payer.':
+      'Ride accepted: the client has 3 minutes to pay.',
+  'Course payée : rends-toi au point de départ.':
+      'Ride paid: go to the pickup point.',
+  'Tu es au départ : demande le code au client pour le faire monter.':
+      'You are at pickup: ask the client for the code to let them in.',
+  'Client à bord : conduis-le à l’arrivée.':
+      'Client on board: drive them to the destination.',
+  'Course terminée : ta part est dans tes gains.':
+      'Ride finished: your share is in your earnings.',
+  'Le client a annulé la course.':
+      'The client cancelled the ride.',
+  'Tu as annulé la course : le client est remboursé.':
+      'You cancelled the ride: the client is refunded.',
+  'Client absent : la course est close et le client remboursé.':
+      'Client absent: the ride is closed and the client refunded.',
+  'Le client n’a pas payé à temps : la course est annulée.':
+      'The client did not pay in time: the ride is cancelled.',
+  'Ta position est introuvable : écris où tu es, ou touche la carte.':
+      'Your location cannot be found: write where you are, or tap the map.',
+  'Impossible d’ouvrir l’application de navigation sur ce téléphone.':
+      'Cannot open the navigation app on this phone.',
+  'Ton trajet':
+      'Your route',
+  'Jusqu’à ton client':
+      'To your client',
+  'Client qui attend ta réponse':
+      'Client waiting for your answer',
+  'Client hors de ton chemin':
+      'Client off your route',
+  'Ton trajet avec tes clients':
+      'Your route with your clients',
+  '{label} · Google Maps':
+      '{label} · Google Maps',
+  'Le code du client a 6 chiffres.':
+      'The client’s code has 6 digits.',
+  'moins d’une minute':
+      'less than a minute',
+  'Sans direction':
+      'No direction',
+  'Aller chercher {who}':
+      'Pick up {who}',
+  'Tu es au départ : demande le code à {who}':
+      'You are at pickup: ask {who} for the code',
+  'Déposer {who}':
+      'Drop off {who}',
+  'Course {v1} sur {count}':
+      'Ride {v1} of {count}',
+  'Aller au client':
+      'Go to the client',
+  'Aller à l’arrivée':
+      'Go to the destination',
+  'Je suis arrivé au départ':
+      'I have arrived at pickup',
+  'Code du client (6 chiffres)':
+      'Client’s code (6 digits)',
+  'Faire monter le client':
+      'Let the client in',
+  'Client absent (après 5 min)':
+      'Client absent (after 5 min)',
+  'Terminer la course':
+      'Finish the ride',
+  'Annuler cette course (client remboursé)':
+      'Cancel this ride (client refunded)',
+  'Ta part : {driverXaf} F':
+      'Your share: {driverXaf} F',
+  'Client à {v1} de route':
+      'Client {v1} away by road',
+  'Détour sur ton chemin : {v1}':
+      'Detour on your route: {v1}',
+  '+ {others} autre(s) en attente':
+      '+ {others} more waiting',
+  'Refuser':
+      'Decline',
+  'Accepter':
+      'Accept',
+  'Ignorer':
+      'Ignore',
+  'Prendre':
+      'Take',
+  'Point choisi sur la carte':
+      'Point chosen on the map',
+  'En ligne':
+      'Online',
+  'Hors ligne':
+      'Offline',
+  'En route vers {text} : clients dans ton sens':
+      'On the way to {text}: clients going your way',
+  'Position envoyée à {v1}':
+      'Location sent {v1}',
+  'Passer en ligne':
+      'Go online',
+  'Où es-tu ?':
+      'Where are you?',
+  'Où vas-tu ? (facultatif)':
+      'Where are you going? (optional)',
+  'Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.':
+      'With a direction, you receive clients 10 min away at most who are going your way.',
+  'Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer':
+      'Off your route · swipe right to take, left to ignore',
+  'Arrêter le suivi':
+      'Stop following',
+  'Démarrer le trajet':
+      'Start the route',
+  'Tout le trajet · Google Maps':
+      'The whole route · Google Maps',
+  'Google Maps':
+      'Google Maps',
+  'En attente d’un autre client sur ton chemin…':
+      'Waiting for another client on your route…',
+  'En attente d’une course…':
+      'Waiting for a ride…',
+  'Passer hors ligne':
+      'Go offline',
+  '{left} secondes pour répondre':
+      '{left} seconds to answer',
+  'Ta position n’est pas disponible. Autorise la localisation, ou écris ton point de départ.':
+      'Your location is not available. Allow location, or write your pickup point.',
+  'Beaucoup de recherches en peu de temps. Crée ton compte pour continuer : c’est rapide.':
+      'Many searches in a short time. Create your account to go on: it’s quick.',
+  'Prix d’une course':
+      'Price of a ride',
+  'Sans compte : le prix exact de ton trajet, calculé par Ouimoon.':
+      'Without an account: the exact price of your journey, calculated by Ouimoon.',
+  'Utiliser ma position':
+      'Use my location',
+  'Destination':
+      'Destination',
+  'Une personne de moins':
+      'One person fewer',
+  'Une personne de plus':
+      'One person more',
+  'Tu partages la voiture sur le trajet.':
+      'You share the car on the journey.',
+  'La voiture rien que pour toi.':
+      'The car just for you.',
+  'Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.':
+      'Same price with a taxi or a private driver. It is confirmed when you order.',
+  'Commander : créer mon compte':
+      'Order: create my account',
+  'Aujourd’hui':
+      'Today',
+  'Seul un chauffeur approuvé, avec ses pièces valables, peut publier un voyage.':
+      'Only an approved driver, with valid documents, can publish a trip.',
+  'Il ne reste plus assez de places sur ce trajet.':
+      'There are not enough seats left on this journey.',
+  'Tu ne peux pas réserver ton propre voyage.':
+      'You cannot book your own trip.',
+  'Ce départ est déjà passé.':
+      'This departure has already passed.',
+  'Ton véhicule approuvé ne propose pas autant de places.':
+      'Your approved vehicle does not offer that many seats.',
+  'Ce code ne correspond à aucun passager de ce voyage.':
+      'This code does not match any passenger on this trip.',
+  'Cette réservation n’est pas encore payée : le passager ne peut pas embarquer.':
+      'This booking is not paid yet: the passenger cannot board.',
+  'Un passager ne peut être déclaré absent qu’après l’heure de départ prévue.':
+      'A passenger can only be reported absent after the scheduled departure time.',
+  'Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance Ouimoon.':
+      'Too many wrong codes: boarding for this trip is blocked. Contact Ouimoon support.',
+  'Ce voyage n’est plus disponible.':
+      'This trip is no longer available.',
+  'Les voyages sont momentanément indisponibles. Réessaie plus tard.':
+      'Trips are temporarily unavailable. Try again later.',
+  'Demande refusée : vérifie les informations saisies.':
+      'Request refused: check the details you entered.',
+  'Demande publiée. Aucun chauffeur ne fait encore ce trajet : on te prévient dès qu’un voyage y répond.':
+      'Request published. No driver makes this journey yet: we will tell you as soon as a trip matches it.',
+  'Demande publiée : {driversAlerted} chauffeur(s) qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.':
+      'Request published: {driversAlerted} driver(s) making this journey have been told. We will tell you as soon as a trip matches it.',
+  'Demande annulée.':
+      'Request cancelled.',
+  'Réservation enregistrée : {totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.':
+      'Booking saved: {totalXaf} F. Your seats are held for 3 minutes: pay now.',
+  'Payer mes places':
+      'Pay for my seats',
+  'Places payées : ton code d’embarquement est actif.':
+      'Seats paid: your boarding code is active.',
+  'Réservation annulée.':
+      'Booking cancelled.',
+  'Réservation annulée : {refundXaf} F remboursés (frais {feePercent} %).':
+      'Booking cancelled: {refundXaf} F refunded (fee {feePercent}%).',
+  'Voyage annulé : chaque passager est remboursé en entier.':
+      'Trip cancelled: each passenger is refunded in full.',
+  'Voyage publié.':
+      'Trip published.',
+  'Mes réservations':
+      'My bookings',
+  'Mes voyages':
+      'My trips',
+  'Publier un voyage':
+      'Publish a trip',
+  'Voyage d’une ville à l’autre, place par place':
+      'Travel from one city to another, seat by seat',
+  'Tous':
+      'All',
+  'Aucun voyage à venir pour l’instant.':
+      'No upcoming trips for now.',
+  'Aucun voyage pour cette recherche.':
+      'No trips for this search.',
+  'Personne ne fait encore ce voyage ?':
+      'Nobody makes this trip yet?',
+  'Pas de voyage qui te convient ?':
+      'No trip that suits you?',
+  'Publie ta demande : les chauffeurs qui font ce trajet sont prévenus, et toi aussi dès qu’un voyage y répond.':
+      'Publish your request: drivers making this journey are told, and so are you as soon as a trip matches it.',
+  'Publier une demande':
+      'Publish a request',
+  'Mes demandes':
+      'My requests',
+  'Aucune réservation.':
+      'No bookings.',
+  '{seats} place(s) · {totalXaf} F · {v1}':
+      '{seats} seat(s) · {totalXaf} F · {v1}',
+  'Payer':
+      'Pay',
+  'Signaler':
+      'Report',
+  'Aucun incident.':
+      'No incidents.',
+  'Annuler cette réservation ?':
+      'Cancel this booking?',
+  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.':
+      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h.',
+  'Garder':
+      'Keep',
+  'Annuler la réservation':
+      'Cancel the booking',
+  'Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.':
+      'No subscription is needed for trips. Ouimoon keeps 10% of the price; you are paid at boarding.',
+  'Tu n’as publié aucun voyage.':
+      'You have not published any trips.',
+  'Passagers':
+      'Passengers',
+  'en attente de paiement':
+      'waiting for payment',
+  'expirée (non payée)':
+      'expired (not paid)',
+  'confirmée':
+      'confirmed',
+  'embarqué':
+      'boarded',
+  'annulée par toi':
+      'cancelled by you',
+  'annulée par le chauffeur':
+      'cancelled by the driver',
+  'absent au départ':
+      'absent at departure',
+  '{v1} · départ {v2} · arrivée vers {v3}':
+      '{v1} · departure {v2} · arrival around {v3}',
+  'Arrêts : {v1}':
+      'Stops: {v1}',
+  'Je monte à':
+      'I get on at',
+  'Je descends à':
+      'I get off at',
+  'Places':
+      'Seats',
+  'Moins':
+      'Fewer',
+  'Plus':
+      'More',
+  'Plus de place sur ce trajet.':
+      'No more seats on this journey.',
+  'Total : {v1} F ({price} F la place).':
+      'Total: {v1} F ({price} F per seat).',
+  'Annulation gratuite jusqu’à 12 h avant le départ.':
+      'Free cancellation up to 12 h before departure.',
+  'Réserver · {v1} F':
+      'Book · {v1} F',
+  'Les chauffeurs qui font ce trajet reçoivent ta demande. Ils fixent eux-mêmes le prix quand ils publient leur voyage.':
+      'Drivers making this journey receive your request. They set the price themselves when they publish their trip.',
+  'Ville de départ':
+      'Departure city',
+  'Ville d’arrivée':
+      'Arrival city',
+  'Choisis deux villes différentes.':
+      'Choose two different cities.',
+  'Jour':
+      'Day',
+  'Autre jour':
+      'Another day',
+  'Publier ma demande':
+      'Publish my request',
+  'Ta demande reste visible jusqu’au jour du voyage. Tu peux l’annuler à tout moment.':
+      'Your request stays visible until the day of the trip. You can cancel it at any time.',
+  'Donne un nom à chaque arrêt (2 à 60 caractères).':
+      'Give each stop a name (2 to 60 characters).',
+  'Choisis la date et l’heure de chaque arrêt.':
+      'Choose the date and time of each stop.',
+  'Chaque arrêt doit venir après le précédent.':
+      'Each stop must come after the previous one.',
+  'Chaque prix va de 1 à 10 000 F la place.':
+      'Each price goes from 1 to 10,000 F per seat.',
+  'arrêt {v1}':
+      'stop {v1}',
+  'Lieu de départ':
+      'Departure place',
+  'Lieu d’arrivée':
+      'Arrival place',
+  'Escale {i}':
+      'Stop {i}',
+  'Date et heure à choisir':
+      'Date and time to choose',
+  'Ajouter une escale':
+      'Add a stop',
+  'Places proposées':
+      'Seats offered',
+  'Prix par place (10 000 F au plus)':
+      'Price per seat (10,000 F at most)',
+  '{v1} – {v2} (F)':
+      '{v1} – {v2} (F)',
+  'Publier':
+      'Publish',
+  'Passager embarqué : {seats} place(s). Tu recevras {driverXaf} F.':
+      'Passenger boarded: {seats} seat(s). You will receive {driverXaf} F.',
+  'Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.':
+      'Passenger reported absent: 30% kept, {driverXaf} F for you, the rest is refunded to them.',
+  'Code du passager':
+      'Passenger’s code',
+  'Embarquer':
+      'Board',
+  'Aucun passager pour l’instant.':
+      'No passengers yet.',
+  '{v1} · {seats} place(s)':
+      '{v1} · {seats} seat(s)',
+  'En attente de paiement':
+      'Waiting for payment',
+  'Payé, à embarquer':
+      'Paid, to board',
+  'Absent · {driverXaf} F pour toi':
+      'Absent · {driverXaf} F for you',
+  'Embarqué · {driverXaf} F pour toi':
+      'Boarded · {driverXaf} F for you',
+  'Absent':
+      'Absent',
+  // Every other screen of both apps.
+  'Ton véhicule':
+      'Your vehicle',
+  'Photos du véhicule':
+      'Vehicle photos',
+  'Tes pièces':
+      'Your documents',
+  'Six vues du même véhicule : avant, arrière avec la plaque, les deux côtés, l’intérieur.':
+      'Six views of the same vehicle: front, back with the plate, both sides, the interior.',
+  'À remplir.':
+      'To fill in.',
+  'Ta connexion doit d’abord être confirmée sur la page de connexion.':
+      'Your sign-in must first be confirmed on the sign-in page.',
+  'Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute autre modification.':
+      'A saved request is waiting to be resumed. Its result must be known before any other change.',
+  'Aucun dossier ouvert. Choisis la catégorie demandée :':
+      'No application open. Choose the category you are applying for:',
+  'Un agent demande une correction : {reason}':
+      'An agent is asking for a correction: {reason}',
+  'voir les pièces':
+      'see the documents',
+  'L’état des photos ou des pièces n’a pas pu être lu.':
+      'The status of the photos or documents could not be read.',
+  'Ton dossier est complet. Il ne reste qu’à l’envoyer.':
+      'Your application is complete. All that is left is to send it.',
+  '{decision} – motif : {reason}':
+      '{decision} – reason: {reason}',
+  'Une déclaration : la capacité et le droit réels sont vérifiés avec les pièces.':
+      'A statement: the real capacity and right of use are checked against the documents.',
+  'Un champ est à corriger : regarde les messages en rouge.':
+      'One field needs correcting: look at the messages in red.',
+  '{count} champs sont à corriger : regarde les messages en rouge.':
+      '{count} fields need correcting: look at the messages in red.',
+  ' (valable jusqu’au {day})':
+      ' (valid until {day})',
+  'Lecture…':
+      'Loading…',
+  'À refaire : {reason}':
+      'To redo: {reason}',
+  'l’équipe n’a pas pu vérifier ton identité.':
+      'the team could not verify your identity.',
+  'Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.':
+      'Only the documents for your situation are asked for. A document already accepted and still valid is reused. Missing a document? Go on: you will say so at the last step.',
+  'Un nouveau dossier taxi est examiné par un agent. Ton profil actuel reste actif pendant ce temps.':
+      'A new taxi application is being reviewed by an agent. Your current profile stays active meanwhile.',
+  'Un nouveau dossier particulier est examiné par un agent. Ton profil actuel reste actif pendant ce temps.':
+      'A new private driver application is being reviewed by an agent. Your current profile stays active meanwhile.',
+  'Conduis avec Ouimoon':
+      'Drive with Ouimoon',
+  'Changer de situation : devenir particulier':
+      'Change situation: become a private driver',
+  'Changer de situation : devenir taxi':
+      'Change situation: become a taxi',
+  '{day} {month} {year} à {time}':
+      '{day} {month} {year} at {time}',
+  'Tes courses et tes voyages apparaîtront ici.':
+      'Your rides and trips will appear here.',
+  'Chauffeur taxi · {state}':
+      'Taxi driver · {state}',
+  'Chauffeur particulier · {state}':
+      'Private driver · {state}',
+  'Mot de passe':
+      'Password',
+  '{seconds} secondes · {size} Mo. Envoie-la si ton visage et ta carte étaient bien visibles ; sinon, refais-la.':
+      '{seconds} seconds · {size} MB. Send it if your face and your card were clearly visible; otherwise, record it again.',
+  'Pour te connecter aussi avec ton adresse, choisis un mot de passe : « Mot de passe oublié ? » sur l’écran de connexion t’envoie un code.':
+      'To also sign in with your address, choose a password: “Forgot password?” on the sign-in screen sends you a code.',
+  'Tu pourras ensuite ouvrir ce compte avec Google, sans mot de passe.':
+      'You can then open this account with Google, without a password.',
+  'Le profil n’est pas chargé. Relis-le avant de le modifier.':
+      'The profile is not loaded. Reload it before changing it.',
+  'Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.':
+      'Your driver sees this name. It changes neither your address nor your rights.',
+  'Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute nouvelle modification.':
+      'A saved request is waiting to be resumed. Its result must be known before any new change.',
+  '{day} {month} à {hour}':
+      '{month} {day} at {hour}',
+  '1er':
+      '1',
+  'Je sais qu’un faux signalement peut entraîner une revue de mon compte.':
+      'I know that a false report can lead to a review of my account.',
+  'Tu as déjà contesté 3 paiements en 30 jours.':
+      'You have already disputed 3 payments in 30 days.',
+  'Réessaie plus tard.':
+      'Try again later.',
+  'Tu as déjà envoyé 10 signalements en 24\u202fh.':
+      'You have already sent 10 reports in 24 h.',
+  'Le paiement de ce trajet a reçu une décision définitive : il ne peut plus être contesté. Tu peux encore signaler un autre problème.':
+      'The payment for this journey has received a final decision: it can no longer be disputed. You can still report another problem.',
+  'Le paiement de ce trajet a déjà reçu une décision définitive : il ne peut plus être contesté. Tu peux encore signaler un autre problème (objet oublié, comportement, sécurité), ou écrire au support par e-mail.':
+      'The payment for this journey has already received a final decision: it can no longer be disputed. You can still report another problem (lost item, behaviour, safety), or write to support by e-mail.',
+  'Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.':
+      'This decision is final: you can no longer reply or dispute it. You can write to support by e-mail.',
+  'Tu as déjà signalé un problème sur ce trajet : ce nouveau message n’a pas été envoyé. Pour compléter ton signalement, réponds dans son suivi.':
+      'You have already reported a problem on this journey: this new message was not sent. To add to your report, reply in its follow-up.',
+  'Tu as déjà contesté le paiement de ce trajet : cette nouvelle contestation n’a pas été envoyée. Retrouve la première dans le suivi ci-dessous.':
+      'You have already disputed the payment for this journey: this new dispute was not sent. Find the first one in the follow-up below.',
+  '{who} – décision : {decision}':
+      '{who} – decision: {decision}',
+  '{who} : {text}':
+      '{who}: {text}',
+  'décision définitive':
+      'final decision',
+  'en examen':
+      'under review',
+  'décidé':
+      'decided',
+  'contesté':
+      'disputed',
+  'Ouimoon te fait signe quand tu ne l’as pas ouvert depuis une semaine. Jamais la nuit, et tu peux l’arrêter à tout moment dans Compte, Notifications.':
+      'Ouimoon gives you a nudge when you have not opened it for a week. Never at night, and you can stop it at any time in Account, Notifications.',
+  'Les offres de lancement Ouimoon':
+      'Ouimoon launch offers',
+  'Tes offres n’ont pas pu être chargées. Vérifie ta connexion puis réessaie.':
+      'Your offers could not be loaded. Check your connection and try again.',
+  'Mon crédit Ouimoon':
+      'My Ouimoon credit',
+  'Mon crédit Ouimoon ({creditXaf} F)':
+      'My Ouimoon credit ({creditXaf} F)',
+  'Un paiement était déjà en cours pour ce service ({operator}) : c’est lui qui continue, rien de plus ne sera pris.':
+      'A payment was already in progress for this service ({operator}): that one continues, nothing more will be taken.',
+  'Sans ton nom ni ton adresse e-mail : les paiements et les écritures comptables, tes courses et tes voyages (dates, lieux de départ et d’arrivée) et les messages de tes signalements. Si tu es chauffeur, ton dossier chauffeur (pièces et photos) reste dans un espace privé et n’est plus utilisé.':
+      'Without your name or your e-mail address: payments and accounting records, your rides and trips (dates, pickup and arrival places) and the messages of your reports. If you are a driver, your driver application (documents and photos) stays in a private space and is no longer used.',
+  'Demande envoyée à l’équipe Ouimoon. Ton compte sera fermé dès qu’elle l’aura traitée.':
+      'Request sent to the Ouimoon team. Your account will be closed as soon as they have handled it.',
+  'Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, plus les frais) : pour supprimer ton compte, tu dois y renoncer.':
+      'You still have {left} ({detail}). That is too little for a withdrawal ({minimum} minimum, plus fees): to delete your account, you must give it up.',
+  'crédit {v1}':
+      'credit {v1}',
+  'gains {v1}':
+      'earnings {v1}',
+  'Un code à 6 chiffres vient d’être envoyé à l’adresse e-mail de ton compte. Il est valable 15 minutes.':
+      'A 6-digit code has just been sent to your account’s e-mail address. It is valid for 15 minutes.',
+  'Demande envoyée à l’équipe Ouimoon. Elle te répond à l’adresse de ton compte, puis ferme le compte.':
+      'Request sent to the Ouimoon team. They will answer you at your account’s address, then close the account.',
+  '{day} {month} à {time}':
+      '{month} {day} at {time}',
+  'Tu peux demander une copie de tes données : Ouimoon te répondra après examen. Tu peux aussi supprimer ton compte.':
+      'You can ask for a copy of your data: Ouimoon will answer you after review. You can also delete your account.',
+  'Demande d’accès reçue. Rien n’a encore été supprimé.':
+      'Access request received. Nothing has been deleted yet.',
+  'Demande de suppression reçue. Rien n’a encore été supprimé.':
+      'Deletion request received. Nothing has been deleted yet.',
+  'Une demande d’accès est déjà en cours : elle est conservée.':
+      'An access request is already in progress: it is kept.',
+  'Une demande de suppression est déjà en cours : elle est conservée.':
+      'A deletion request is already in progress: it is kept.',
+  'une course':
+      'one ride',
+  '{count} courses':
+      '{count} rides',
+  'dans {hours}\u202fh\u202f{rest}':
+      'in {hours} h {rest}',
+  'En attente : {v1} F – versé à 4 h si tout est en ordre.':
+      'Pending: {v1} F – paid at 4 am if everything is in order.',
+  'En attente : {v1} F – versé à 4 h ({left}) si tout est en ordre.':
+      'Pending: {v1} F – paid at 4 am ({left}) if everything is in order.',
+  'Fais découvrir Ouimoon à tes proches':
+      'Introduce Ouimoon to your friends and family',
+  'Ton code n’a pas pu être chargé. Vérifie ta connexion puis réessaie.':
+      'Your code could not be loaded. Check your connection and try again.',
+  'Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.':
+      'A referrer is saved for your account. It cannot be changed freely.',
+  'Facultatif : si quelqu’un t’a recommandé Ouimoon, saisis son code. Ce choix est définitif.':
+      'Optional: if someone recommended Ouimoon to you, enter their code. This choice is final.',
+  'Point sur la carte':
+      'Point on the map',
+  'Choisis ton départ':
+      'Choose your pickup',
+  'Partagé · une place':
+      'Shared · one seat',
+  'Partagé · {count} places':
+      'Shared · {count} seats',
+  '{priceXaf} F · offre Ouimoon −{discountXaf} F · tu paies {toPayXaf} F':
+      '{priceXaf} F · Ouimoon offer −{discountXaf} F · you pay {toPayXaf} F',
+  ' · remboursé : {refundXaf} F':
+      ' · refunded: {refundXaf} F',
+  'le client':
+      'the client',
+  '{mode} · {priceXaf} F · ta part {driverXaf} F':
+      '{mode} · {priceXaf} F · your share {driverXaf} F',
+  '{seats} place(s)':
+      '{seats} seat(s)',
+  'Nouvelle course · VIP':
+      'New ride · VIP',
+  'Nouvelle course · {seats} place(s) partagée(s)':
+      'New ride · {seats} shared seat(s)',
+  'Client hors de ton chemin · {seats} place(s)':
+      'Client off your route · {seats} seat(s)',
+  'Client hors de ton chemin · {seats} place(s) · à environ {km} km':
+      'Client off your route · {seats} seat(s) · about {km} km away',
+  '{km} km de route':
+      '{km} km of road',
+  'lun.':
+      'Mon',
+  'mar.':
+      'Tue',
+  'mer.':
+      'Wed',
+  'jeu.':
+      'Thu',
+  'ven.':
+      'Fri',
+  'sam.':
+      'Sat',
+  'dim.':
+      'Sun',
+  'Demain':
+      'Tomorrow',
+  'Cette liste n’a pas pu être lue. Vérifie ta connexion puis réessaie.':
+      'This list could not be read. Check your connection and try again.',
+  'Tu pourras publier tes voyages dès que ton dossier chauffeur sera accepté. Complète-le depuis l’onglet Conduire.':
+      'You can publish your trips once your driver application is accepted. Complete it from the Drive tab.',
+  'en attente d’un chauffeur':
+      'waiting for a driver',
+  '{count} chauffeur(s) prévenu(s)':
+      '{count} driver(s) told',
+  'Embarquement prévu {when}':
+      'Boarding planned {when}',
+  ' · remboursé {refundXaf} F (frais {feePercent} %)':
+      ' · refunded {refundXaf} F (fee {feePercent}%)',
+  'Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.':
+      'Boarding code: {code} – to give to the driver at departure, to nobody else.',
+  'Départ {when} · {state} · {free} place(s) libre(s) sur {seats}':
+      'Departure {when} · {state} · {free} seat(s) free out of {seats}',
+  'publié':
+      'published',
+  'annulé':
+      'cancelled',
+  'Choisir – départ':
+      'Choose – departure',
+  'Choisir – arrêt {n}':
+      'Choose – stop {n}',
+  'Envoi': 'Sending',
+  'Position actuelle': 'Current location',
+  'Clair': 'Light',
+  'Sombre': 'Dark',
+  'Cameroun': 'Cameroon',
+  'Indisponible': 'Unavailable',
+  'Manquante': 'Missing',
+  'Taxi': 'Taxi',
+  'Particulier': 'Private driver',
+  'Prix': 'Price',
+  'Commencer': 'Start',
+  'Maison': 'Home',
+  'Travail': 'Work',
+  'Offres': 'Offers',
+  '{name} : {place}': '{name}: {place}',
+  'Commander': 'Order',
+  'actif': 'active',
+  'gains': 'earnings',
+  'crédit': 'credit',
+};

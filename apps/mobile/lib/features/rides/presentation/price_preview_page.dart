@@ -11,6 +11,7 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../data/recent_places.dart';
 import 'city_ride_page.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// K44, « Voir, puis compte rapide » (founder, 4 December 2026): before any account, where from, where to, and the two
 /// prices computed by the server. Ordering needs an account; the destination is kept on this phone so that, once the
@@ -100,7 +101,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
       setState(() => _failure = PhotoFailure.notFound);
       return;
     }
-    await _run(() => _set(_Side.origin, point, 'Ma position'));
+    await _run(() => _set(_Side.origin, point, tr('Ma position')));
   }
 
   Future<void> _set(_Side side, RidePoint point, String label) async {
@@ -144,8 +145,8 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
 
   String? get _error => switch (_failure) {
     null => null,
-    PhotoFailure.notFound => 'Ta position n’est pas disponible. Autorise la localisation, ou écris ton point de départ.',
-    PhotoFailure.tooManyAttempts => 'Beaucoup de recherches en peu de temps. Crée ton compte pour continuer : c’est rapide.',
+    PhotoFailure.notFound => tr('Ta position n’est pas disponible. Autorise la localisation, ou écris ton point de départ.'),
+    PhotoFailure.tooManyAttempts => tr('Beaucoup de recherches en peu de temps. Crée ton compte pour continuer : c’est rapide.'),
     final failure => rideMessage(failure),
   };
 
@@ -165,11 +166,11 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
     final prices = _prices;
     return WakaPage(
       busy: _busy || _locating,
-      title: 'Prix d’une course',
+      title: tr('Prix d’une course'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Où vas-tu ?', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text(tr('Où vas-tu ?'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        Text('Sans compte : le prix exact de ton trajet, calculé par Ouimoon.', style: muted),
+        Text(tr('Sans compte : le prix exact de ton trajet, calculé par Ouimoon.'), style: muted),
         const SizedBox(height: 20),
         TextField(
           controller: _originText,
@@ -178,10 +179,10 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
           onTap: () => setState(() => _active = _Side.origin),
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            labelText: 'Départ',
+            labelText: tr('Départ'),
             prefixIcon: const Icon(Icons.trip_origin, size: 18),
             suffixIcon: IconButton(
-              tooltip: 'Utiliser ma position',
+              tooltip: tr('Utiliser ma position'),
               onPressed: _busy || _locating ? null : _here,
               icon: const Icon(Icons.my_location),
             ),
@@ -194,7 +195,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
           onChanged: (text) => _typed(_Side.destination, text),
           onTap: () => setState(() => _active = _Side.destination),
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(labelText: 'Destination', prefixIcon: Icon(Icons.place_outlined, size: 20)),
+          decoration: InputDecoration(labelText: tr('Destination'), prefixIcon: Icon(Icons.place_outlined, size: 20)),
         ),
         for (final place in _suggestions)
           ListTile(
@@ -216,15 +217,15 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
         ],
         const SizedBox(height: 16),
         Row(children: [
-          Expanded(child: Text(_people == 1 ? 'Une personne' : '$_people personnes', style: theme.textTheme.titleMedium)),
+          Expanded(child: Text(_people == 1 ? tr('Une personne') : '$_people personnes', style: theme.textTheme.titleMedium)),
           IconButton.outlined(
-            tooltip: 'Une personne de moins',
+            tooltip: tr('Une personne de moins'),
             onPressed: _busy || _people <= 1 ? null : () => _changePeople(_people - 1),
             icon: const Icon(Icons.remove),
           ),
           const SizedBox(width: 8),
           IconButton.outlined(
-            tooltip: 'Une personne de plus',
+            tooltip: tr('Une personne de plus'),
             onPressed: _busy || _people >= 5 ? null : () => _changePeople(_people + 1),
             icon: const Icon(Icons.add),
           ),
@@ -233,24 +234,25 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
             child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
         if (prices != null) ...[
           const SizedBox(height: 20),
-          Semantics(liveRegion: true, child: Text('${(prices.distanceMetres / 1000).toStringAsFixed(1).replaceAll('.', ',')} km de route',
+          Semantics(liveRegion: true, child: Text(tr('{km} km de route', {'km': decimalText(prices.distanceMetres / 1000, 1)}),
               style: muted)),
           const SizedBox(height: 10),
           _price(theme, vip: false, prices.sharedXaf,
-              'Partagé · ${prices.passengerCount == 1 ? 'une place' : '${prices.passengerCount} places'}',
-              'Tu partages la voiture sur le trajet.'),
+              prices.passengerCount == 1 ? tr('Partagé · une place')
+                  : tr('Partagé · {count} places', {'count': prices.passengerCount}),
+              tr('Tu partages la voiture sur le trajet.')),
           const SizedBox(height: 10),
-          _price(theme, vip: true, prices.vipXaf, 'VIP · voiture entière', 'La voiture rien que pour toi.'),
+          _price(theme, vip: true, prices.vipXaf, tr('VIP · voiture entière'), tr('La voiture rien que pour toi.')),
           const SizedBox(height: 12),
-          Text('Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.', style: muted),
+          Text(tr('Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.'), style: muted),
         ],
         const SizedBox(height: 28),
         FilledButton(
           onPressed: _busy ? null : _order,
-          child: Text(prices == null ? 'Créer mon compte' : 'Commander : créer mon compte'),
+          child: Text(prices == null ? tr('Créer mon compte') : tr('Commander : créer mon compte')),
         ),
         const SizedBox(height: 8),
-        TextButton(onPressed: _busy ? null : () => widget.onAccount(signUp: false), child: const Text('J’ai déjà un compte')),
+        TextButton(onPressed: _busy ? null : () => widget.onAccount(signUp: false), child: Text(tr('J’ai déjà un compte'))),
       ]),
     );
   }

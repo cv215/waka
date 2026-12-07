@@ -7,6 +7,7 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import 'urgency_sheet.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Contract E1/E5 (founder, 5 December 2026): a problem is reported fast and easily; the payment is contested on purpose
 /// less easily (from Activité only, within the ride's own window or 48 h after boarding a voyage, a detailed account, a
@@ -26,8 +27,6 @@ const maxDisputeLength = 900;
 /// send the ride's own deadline yet (founder, 6 December 2026: 1 to 4 hours for a city ride, set by the server).
 const disputeWindow = Duration(hours: 48), reportWindow = Duration(days: 30);
 
-const _monthNames = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre',
-  'décembre'];
 
 /// The wall clock of Douala (UTC+1 all year, no daylight saving), whatever the phone's own zone: the deadlines are the
 /// server's.
@@ -42,7 +41,7 @@ String doualaHour(DateTime at) {
 /// « 7 décembre à 14 h 05 », « 1er décembre à 0 h 30 », in Douala time.
 String doualaDayAndHour(DateTime at) {
   final d = _douala(at);
-  return '${d.day == 1 ? '1er' : d.day} ${_monthNames[d.month - 1]} à ${doualaHour(at)}';
+  return tr('{day} {month} à {hour}', {'day': d.day == 1 ? tr('1er') : d.day, 'month': monthName(d.month), 'hour': doualaHour(at)});
 }
 
 /// The last moment to contest a payment, as the person reads it at [now], in Douala time: « jusqu’à 14 h 05 » the same
@@ -50,58 +49,58 @@ String doualaDayAndHour(DateTime at) {
 String disputeUntilText(DateTime until, DateTime now) {
   final u = _douala(until), n = _douala(now);
   final days = DateTime.utc(u.year, u.month, u.day).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
-  if (days == 0) return 'jusqu’à ${doualaHour(until)}';
-  if (days == 1) return 'jusqu’à demain ${doualaHour(until)}';
-  return 'jusqu’au ${doualaDayAndHour(until)}';
+  if (days == 0) return tr('jusqu’à {v1}', {'v1': doualaHour(until)});
+  if (days == 1) return tr('jusqu’à demain {v1}', {'v1': doualaHour(until)});
+  return tr('jusqu’au {v1}', {'v1': doualaDayAndHour(until)});
 }
 
 /// Second review of 6 December 2026 (L-5): the messages a person (client or driver) may post on one incident.
 const maxIncidentMessages = 20;
 /// Why the payment is contested; written as the first line of the account sent to the service client.
-const disputeMotives = ['Montant différent du prix affiché', 'Payé deux fois', 'Le chauffeur a demandé plus',
-  'Trajet non fait ou écourté', 'Autre'];
-const _warning = 'Je sais qu’un faux signalement peut entraîner une revue de mon compte.';
+List<String> get disputeMotives => [tr('Montant différent du prix affiché'), tr('Payé deux fois'), tr('Le chauffeur a demandé plus'),
+  tr('Trajet non fait ou écourté'), tr('Autre')];
+String get _warning => tr('Je sais qu’un faux signalement peut entraîner une revue de mon compte.');
 
 /// The words for each refusal of a report or a dispute. [payment]: the refusal of « Contester le paiement ».
 /// [ride]: the refusal of a city ride, whose window (1 to 4 h, set by Ouimoon) is its own.
 String incidentRefusalText(PhotoProblem problem, {bool payment = false, bool ride = false}) => switch (problem.code) {
   'NOT_REPORTABLE' => payment
-      ? 'Ce trajet n’a pas été payé : il n’y a pas de paiement à contester.'
-      : 'Tu pourras signaler un problème une fois le trajet payé.',
-  'REPORT_WINDOW_CLOSED' => 'Ce trajet date de plus de 30 jours : écris au service client.',
-  'NOT_DISPUTABLE' => 'Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.',
+      ? tr('Ce trajet n’a pas été payé : il n’y a pas de paiement à contester.')
+      : tr('Tu pourras signaler un problème une fois le trajet payé.'),
+  'REPORT_WINDOW_CLOSED' => tr('Ce trajet date de plus de 30 jours : écris au service client.'),
+  'NOT_DISPUTABLE' => tr('Ce paiement ne peut pas être contesté : seule une course terminée, ou un voyage où tu es monté, peut l’être.'),
   'DISPUTE_WINDOW_CLOSED' => ride
-      ? 'Le délai pour contester le paiement de cette course est passé.'
-      : 'Le délai est passé : un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.',
-  'TEXT_TOO_SHORT' => 'Explique ce qui s’est passé en $minDisputeLength caractères au moins.',
+      ? tr('Le délai pour contester le paiement de cette course est passé.')
+      : tr('Le délai est passé : un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet.'),
+  'TEXT_TOO_SHORT' => tr('Explique ce qui s’est passé en {minDisputeLength} caractères au moins.', {'minDisputeLength': minDisputeLength}),
   // Review 7, H1: a message over 1 000 code points or 2 000 UTF-8 bytes (an emoji takes up to 4).
-  'TEXT_TOO_LONG' => 'Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).',
-  'ACKNOWLEDGEMENT_REQUIRED' => 'Coche la case pour confirmer que tu as lu l’avertissement.',
+  'TEXT_TOO_LONG' => tr('Message trop long : 1\u202f000 caractères au plus (moins avec des émojis).'),
+  'ACKNOWLEDGEMENT_REQUIRED' => tr('Coche la case pour confirmer que tu as lu l’avertissement.'),
   'TOO_MANY_DISPUTES' =>
-    'Tu as déjà contesté 3 paiements en 30 jours. ${tooManyRequestsText(problem.retryAfter, 'Réessaie plus tard.')}',
+    '${tr('Tu as déjà contesté 3 paiements en 30 jours.')} ${tooManyRequestsText(problem.retryAfter, tr('Réessaie plus tard.'))}',
   'TOO_MANY_REPORTS' =>
-    'Tu as déjà envoyé 10 signalements en 24\u202fh. ${tooManyRequestsText(problem.retryAfter, 'Réessaie plus tard.')}',
+    '${tr('Tu as déjà envoyé 10 signalements en 24\u202fh.')} ${tooManyRequestsText(problem.retryAfter, tr('Réessaie plus tard.'))}',
   // A reply or a contest beyond the limit (422): the assistance still answers in the same follow-up.
   'MESSAGE_LIMIT_REACHED' =>
-    'Tu as atteint la limite de $maxIncidentMessages messages pour ce signalement. Le service client te répondra ici.',
+    tr('Tu as atteint la limite de {maxIncidentMessages} messages pour ce signalement. Le service client te répondra ici.', {'maxIncidentMessages': maxIncidentMessages}),
   // Review 8, M-1: closed since the page was read. The pages reload it and say which closing it was (incidentFinalText).
   'DECISION_FINAL' => incidentFinalAnyText,
   // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): the payment of this trip already has a final decision.
   'PAYMENT_DECISION_FINAL' => paymentFinalRefusalText,
   _ => switch (problem.failure) {
-    PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, 'Trop de demandes. Réessaie plus tard.'),
-    PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-    PhotoFailure.notFound => 'Ce trajet est introuvable sur ton compte.',
-    PhotoFailure.keyReused => 'Cette demande ne correspond plus au serveur. Recommence.',
-    PhotoFailure.unavailable => 'Le service est momentanément indisponible. Réessaie plus tard.',
-    PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : le même envoi sera repris, sans doublon.',
-    PhotoFailure.invalid => 'Envoi refusé : vérifie le type de problème et le texte (1\u202f000 caractères au plus).',
+    PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, tr('Trop de demandes. Réessaie plus tard.')),
+    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+    PhotoFailure.notFound => tr('Ce trajet est introuvable sur ton compte.'),
+    PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
+    PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
+    PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : le même envoi sera repris, sans doublon.'),
+    PhotoFailure.invalid => tr('Envoi refusé : vérifie le type de problème et le texte (1\u202f000 caractères au plus).'),
     // A refusal with a code this app does not know yet.
     PhotoFailure.invalidResponse when problem.code != null => payment
-        ? 'Ce paiement ne peut pas être contesté pour l’instant.'
-        : 'Ce trajet ne peut pas être signalé : il n’a pas été payé, ou il a pris fin il y a plus de 30 jours.',
-    PhotoFailure.invalidResponse => 'L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.',
-    _ => 'Envoi refusé. Réessaie plus tard.',
+        ? tr('Ce paiement ne peut pas être contesté pour l’instant.')
+        : tr('Ce trajet ne peut pas être signalé : il n’a pas été payé, ou il a pris fin il y a plus de 30 jours.'),
+    PhotoFailure.invalidResponse => tr('L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.'),
+    _ => tr('Envoi refusé. Réessaie plus tard.'),
   },
 };
 
@@ -111,20 +110,18 @@ const maxIncidentDecisions = 20;
 /// Founder, 6 December 2026 (« Plus d’argent, le reste oui »): once a payment dispute of a trip is closed by a final
 /// decision, nobody contests that payment again; every other report stays possible. [paymentFinalText] replaces
 /// « Contester le paiement » in Activité; [paymentFinalRefusalText] answers a dispute sent meanwhile.
-const paymentFinalText = 'Le paiement de ce trajet a reçu une décision définitive : il ne peut plus être contesté. '
-    'Tu peux encore signaler un autre problème.';
-const paymentFinalRefusalText = 'Le paiement de ce trajet a déjà reçu une décision définitive : il ne peut plus être contesté. '
-    'Tu peux encore signaler un autre problème (objet oublié, comportement, sécurité), ou écrire au support par e-mail.';
+String get paymentFinalText => tr('Le paiement de ce trajet a reçu une décision définitive : il ne peut plus être contesté. Tu peux encore signaler un autre problème.');
+String get paymentFinalRefusalText => tr('Le paiement de ce trajet a déjà reçu une décision définitive : il ne peut plus être contesté. Tu peux encore signaler un autre problème (objet oublié, comportement, sécurité), ou écrire au support par e-mail.');
 
 /// A closed incident, when the app cannot tell how it was closed.
-const incidentFinalAnyText = 'Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.';
+String get incidentFinalAnyText => tr('Cette décision est définitive : tu ne peux plus répondre ni la contester. Tu peux écrire au support par e-mail.');
 
 /// Review 8, M-1 (founder, 6 December 2026, « 20e décision définitive »): after twenty decisions, the founder's own words;
 /// closed earlier by the agent in charge, the same sentence for that case.
 String incidentFinalText(IncidentView incident) =>
     incident.messages.where((m) => m.kind == 'decision').length >= maxIncidentDecisions
-        ? 'Cette décision est définitive : l’assistance a déjà répondu $maxIncidentDecisions fois. Tu peux écrire au support par e-mail.'
-        : 'Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.';
+        ? tr('Cette décision est définitive : l’assistance a déjà répondu {maxIncidentDecisions} fois. Tu peux écrire au support par e-mail.', {'maxIncidentDecisions': maxIncidentDecisions})
+        : tr('Cette décision est définitive : l’assistance a clos ce signalement. Tu peux écrire au support par e-mail.');
 
 /// The two classes of incident (V52, 6 December 2026): a payment dispute, and a problem report of any other type. A
 /// person holds at most one of each on a trip, so one never stands in the way of the other.
@@ -132,21 +129,19 @@ String incidentClass(String category) => category == 'payment' ? 'payment' : 'ot
 
 /// The person already reported a problem on that trip ([IncidentView.existing]): the server answered with that report
 /// and recorded nothing new, so the new words go in its follow-up.
-const reportCompletedText = 'Tu as déjà signalé un problème sur ce trajet : ce nouveau message n’a pas été envoyé. '
-    'Pour compléter ton signalement, réponds dans son suivi.';
+String get reportCompletedText => tr('Tu as déjà signalé un problème sur ce trajet : ce nouveau message n’a pas été envoyé. Pour compléter ton signalement, réponds dans son suivi.');
 
 /// The person already contested the payment of that trip: one dispute per trip, found again by the server.
-const disputeCompletedText = 'Tu as déjà contesté le paiement de ce trajet : cette nouvelle contestation n’a pas été envoyée. '
-    'Retrouve la première dans le suivi ci-dessous.';
+String get disputeCompletedText => tr('Tu as déjà contesté le paiement de ce trajet : cette nouvelle contestation n’a pas été envoyée. Retrouve la première dans le suivi ci-dessous.');
 
 /// A server from before V52 answered with the person's incident of the other class: nothing new was recorded.
-const _otherIncidentText =
-    'Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.';
+String get _otherIncidentText =>
+    tr('Tu as déjà un signalement en cours pour ce trajet : l’assistance Ouimoon le suit. Écris-lui dans son suivi.');
 
 /// What the person reads once the server took a problem report ([category] is not 'payment'). `existing` now means
 /// « already there in the same class »: a payment dispute on the trip never answers a problem report.
 String reportSentText(IncidentView view, String category) {
-  if (!view.existing && view.category == category) return 'Signalement envoyé à l’assistance Ouimoon.';
+  if (!view.existing && view.category == category) return tr('Signalement envoyé à l’assistance Ouimoon.');
   if (view.existing && incidentClass(view.category) == incidentClass(category)) return reportCompletedText;
   return _otherIncidentText;
 }
@@ -157,7 +152,7 @@ String disputeSentText(IncidentView view) {
   if (view.category != 'payment') return _otherIncidentText;
   return view.existing
       ? disputeCompletedText
-      : 'Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.';
+      : tr('Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.');
 }
 
 /// Sends reports, disputes and answers with one key per request: the same request after a lost answer reuses its key,
@@ -255,9 +250,9 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('Signaler un problème', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text(tr('Signaler un problème'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          Text('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.', style: muted),
+          Text(tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
@@ -266,21 +261,21 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
           ]),
           if (_category == 'safety')
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-                'En danger maintenant ? Appelle la police ($policeNumber), la gendarmerie ($gendarmerieNumber) ou les pompiers ($fireBrigadeNumber).',
+                tr('En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).', {'policeNumber': policeNumber, 'gendarmerieNumber': gendarmerieNumber, 'fireBrigadeNumber': fireBrigadeNumber}),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error, fontWeight: FontWeight.w600))),
           const SizedBox(height: 8),
           TextField(controller: _text, maxLength: maxReportLength, minLines: 3, maxLines: 6, enabled: !_busy,
               textCapitalization: TextCapitalization.sentences, onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Ce qui s’est passé')),
+              decoration: InputDecoration(labelText: tr('Ce qui s’est passé'))),
           if (_problem != null)
             Padding(padding: const EdgeInsets.only(top: 4, bottom: 4), child: Semantics(liveRegion: true,
                 child: Text(_problem!, style: TextStyle(color: theme.colorScheme.error)))),
           const SizedBox(height: 8),
           FilledButton(
             onPressed: _busy || _category == null || _text.text.trim().isEmpty ? null : _send,
-            child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Text('Envoyer'),
+            child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(tr('Envoyer')),
           ),
-          TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Fermer')),
+          TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: Text(tr('Fermer'))),
         ]),
       ),
     );
@@ -318,7 +313,7 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
     final text = _text.text.trim();
     // The same words as the server's refusals, said before anything is sent.
     final local = _motive == null
-        ? 'Choisis le motif.'
+        ? tr('Choisis le motif.')
         : text.length < minDisputeLength
             ? incidentRefusalText(const PhotoProblem(PhotoFailure.invalidResponse, 'TEXT_TOO_SHORT'), payment: true)
             : !_acknowledged
@@ -330,7 +325,7 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
     }
     setState(() { _busy = true; _problem = null; });
     try {
-      final view = await widget.send('Motif : $_motive\n$text');
+      final view = await widget.send(tr('Motif : {_motive}\n{text}', {'_motive': _motive, 'text': text}));
       if (mounted) Navigator.of(context).pop(view);
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() => _problem = incidentRefusalText(problem, payment: true, ride: widget.rideUntil != null));
@@ -347,17 +342,16 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
     final until = widget.rideUntil;
     // A city ride has its own deadline; a voyage seat keeps its 48 hours.
     final window = until == null
-        ? 'Un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet, 3 fois au plus en 30 jours.'
-        : 'Ce paiement se conteste ${disputeUntilText(until, DateTime.now())} ; 3 contestations au plus en 30 jours.';
+        ? tr('Un paiement se conteste dans les 48\u202fh qui suivent la fin du trajet, 3 fois au plus en 30 jours.')
+        : tr('Ce paiement se conteste {v1} ; 3 contestations au plus en 30 jours.', {'v1': disputeUntilText(until, DateTime.now())});
     return Scaffold(
-      appBar: AppBar(title: const Text('Contester le paiement')),
+      appBar: AppBar(title: Text(tr('Contester le paiement'))),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         Text(widget.summary, style: theme.textTheme.titleMedium),
         const SizedBox(height: 6),
-        Text('Le service client examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. '
-            '$window', style: muted),
+        Text(tr('Le service client examine chaque contestation. Si tu as raison, tu es remboursé, au plus de ce que tu as payé. {window}', {'window': window}), style: muted),
         const SizedBox(height: 16),
-        Text('Motif', style: theme.textTheme.titleSmall),
+        Text(tr('Motif'), style: theme.textTheme.titleSmall),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 4, children: [
           for (final m in disputeMotives)
@@ -367,10 +361,10 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
         TextField(
           controller: _text, maxLength: maxDisputeLength, minLines: 4, maxLines: 8, enabled: !_busy,
           textCapitalization: TextCapitalization.sentences, onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(labelText: 'Ce qui s’est passé, en détail'),
+          decoration: InputDecoration(labelText: tr('Ce qui s’est passé, en détail')),
           // Live: how many characters are written, and how many are needed.
           buildCounter: (context, {required currentLength, required isFocused, maxLength}) => Text(
-              count < minDisputeLength ? '$count / $minDisputeLength caractères minimum' : '$count caractères',
+              count < minDisputeLength ? tr('{count} / {minDisputeLength} caractères minimum', {'count': count, 'minDisputeLength': minDisputeLength}) : tr('{count} caractères', {'count': count}),
               key: const Key('compteur-contestation'),
               style: theme.textTheme.bodySmall?.copyWith(
                   color: count < minDisputeLength ? theme.colorScheme.onSurfaceVariant : successColor(theme.colorScheme))),
@@ -381,7 +375,7 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
           onChanged: _busy ? null : (v) => setState(() => _acknowledged = v ?? false),
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
-          title: const Text(_warning),
+          title: Text(_warning),
         ),
         if (_problem != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true,
@@ -391,7 +385,7 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
           onPressed: _busy ? null : _send,
           child: _busy
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-              : const Text('Envoyer la contestation'),
+              : Text(tr('Envoyer la contestation')),
         ),
       ])),
     );
@@ -402,16 +396,17 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
 /// granted or refused, an amount taken from the earnings) are shown as they come.
 String incidentLine(IncidentMessage m) {
   final who = switch (m.authorRole) {
-    'client' => 'Client',
-    'driver' => 'Chauffeur',
-    'assistance' => 'Assistance Ouimoon',
+    'client' => tr('Client'),
+    'driver' => tr('Chauffeur'),
+    'assistance' => tr('Assistance Ouimoon'),
     _ => 'Ouimoon',
   };
   final decision = incidentDecisions[m.decision];
   if (m.kind == 'decision' && decision != null) {
-    return '$who – décision : $decision${m.text == null ? '' : ' · ${m.text}'}';
+    final line = tr('{who} – décision : {decision}', {'who': who, 'decision': decision});
+    return m.text == null ? line : '$line · ${m.text}';
   }
-  return '$who : ${m.text ?? ''}';
+  return tr('{who} : {text}', {'who': who, 'text': m.text ?? ''});
 }
 
 /// When the person will have an answer to a payment dispute still waiting for its first decision (founder, 6 December
@@ -421,8 +416,8 @@ String incidentLine(IncidentMessage m) {
 String? disputeAnswerText(IncidentView incident, DateTime now) {
   if (incident.category != 'payment' || incident.state != 'open') return null;
   final due = incident.decisionDueAt;
-  if (due == null) return 'Réponse sous 24\u202fh.';
-  return now.isBefore(due) ? 'Réponse au plus tard le ${doualaDayAndHour(due)}.' : null;
+  if (due == null) return tr('Réponse sous 24\u202fh.');
+  return now.isBefore(due) ? tr('Réponse au plus tard le {v1}.', {'v1': doualaDayAndHour(due)}) : null;
 }
 
 /// One incident and its follow-up, with « Répondre » and, once decided, « Contester ». The same card in Voyages >
@@ -440,11 +435,11 @@ class IncidentCard extends StatelessWidget {
     final i = incident;
     final answer = disputeAnswerText(i, DateTime.now());
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${incidentCategories[i.category]} · ${i.decisionFinal ? 'décision définitive'
-          : switch (i.state) { 'open' => 'en examen', 'decided' => 'décidé', _ => 'contesté' }}',
+      Text('${incidentCategories[i.category]} · ${i.decisionFinal ? tr('décision définitive')
+          : switch (i.state) { 'open' => tr('en examen'), 'decided' => tr('décidé'), _ => tr('contesté') }}',
           style: theme.textTheme.titleSmall),
       if (i.reservationKind != null)
-        Text(i.reservationKind == 'ride' ? 'Course en ville' : 'Voyage entre villes',
+        Text(i.reservationKind == 'ride' ? tr('Course en ville') : tr('Voyage entre villes'),
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       if (answer != null)
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(answer, key: const Key('reponse-contestation'),
@@ -455,8 +450,8 @@ class IncidentCard extends StatelessWidget {
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)))
       else
         Wrap(spacing: 4, children: [
-          TextButton(onPressed: busy ? null : () => onAnswer(i, 'reply'), child: const Text('Répondre')),
-          if (i.state == 'decided') TextButton(onPressed: busy ? null : () => onAnswer(i, 'contest'), child: const Text('Contester')),
+          TextButton(onPressed: busy ? null : () => onAnswer(i, 'reply'), child: Text(tr('Répondre'))),
+          if (i.state == 'decided') TextButton(onPressed: busy ? null : () => onAnswer(i, 'contest'), child: Text(tr('Contester'))),
         ]),
     ])));
   }
@@ -483,8 +478,8 @@ class _IncidentTextDialogState extends State<IncidentTextDialog> {
     title: Text(widget.title),
     content: TextField(controller: _text, maxLength: maxReportLength, maxLines: 4, onChanged: (_) => setState(() {})),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
-      FilledButton(onPressed: _text.text.trim().isEmpty ? null : () => Navigator.pop(context, _text.text.trim()), child: const Text('Envoyer')),
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Fermer'))),
+      FilledButton(onPressed: _text.text.trim().isEmpty ? null : () => Navigator.pop(context, _text.text.trim()), child: Text(tr('Envoyer'))),
     ],
   );
 }

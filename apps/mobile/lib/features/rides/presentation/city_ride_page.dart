@@ -23,42 +23,43 @@ import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../data/recent_places.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Launch city (R11): Yaoundé. The server alone decides whether a point is inside the area.
 const yaoundeCentre = RidePoint(3.848, 11.502);
 
 String rideMessage(PhotoFailure failure) => switch (failure) {
-  PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-  PhotoFailure.outsideServiceArea => 'Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.',
-  PhotoFailure.noRoute => 'Aucune route praticable entre ces deux points. Choisis-en d’autres.',
+  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.outsideServiceArea => tr('Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.'),
+  PhotoFailure.noRoute => tr('Aucune route praticable entre ces deux points. Choisis-en d’autres.'),
   // The server's cap for a city ride (30 km of road since the founder's grid of 6 December 2026); the Voyages tab goes
   // from one town to another.
   PhotoFailure.distanceOutOfRange =>
-    'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.',
-  PhotoFailure.expired => 'Ce prix a expiré. Redemande le prix.',
-  PhotoFailure.notEditable => 'Cette course ne peut plus être modifiée.',
-  PhotoFailure.notFound => 'Cette course n’existe plus.',
-  PhotoFailure.keyReused => 'Cette demande ne correspond plus au serveur. Recommence.',
-  PhotoFailure.unavailable => 'Le service est momentanément indisponible. Réessaie plus tard.',
-  PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.',
+    tr('Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.'),
+  PhotoFailure.expired => tr('Ce prix a expiré. Redemande le prix.'),
+  PhotoFailure.notEditable => tr('Cette course ne peut plus être modifiée.'),
+  PhotoFailure.notFound => tr('Cette course n’existe plus.'),
+  PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
+  PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
+  PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   // Usually an app older than the server (a page left open across an update): reloading fixes it.
-  PhotoFailure.invalidResponse => 'L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.',
-  _ => 'Demande refusée : vérifie le départ, l’arrivée et le nombre de personnes.',
+  PhotoFailure.invalidResponse => tr('L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.'),
+  _ => tr('Demande refusée : vérifie le départ, l’arrivée et le nombre de personnes.'),
 };
 
 /// On board or after: the passenger's trip turns from blue to black.
 bool _aboard(String state) => state == 'boarded' || state == 'finished';
 
 String rideStateLabel(String state) => switch (state) {
-  'awaiting_payment' => 'Chauffeur trouvé : paie pour confirmer',
-  'confirmed' => 'Ton chauffeur arrive',
-  'driver_arrived' => 'Ton chauffeur est là',
-  'boarded' => 'Tu es à bord. Bonne route !',
-  'finished' => 'Course terminée. Merci d’avoir voyagé avec Ouimoon.',
-  'cancelled_by_client' => 'Course annulée.',
-  'cancelled_by_driver' => 'Le chauffeur a annulé : la course est remboursée.',
-  'client_absent' => 'Le chauffeur ne t’a pas trouvé au départ.',
-  'expired' => 'Le délai de paiement est passé : la course est annulée.',
+  'awaiting_payment' => tr('Chauffeur trouvé : paie pour confirmer'),
+  'confirmed' => tr('Ton chauffeur arrive'),
+  'driver_arrived' => tr('Ton chauffeur est là'),
+  'boarded' => tr('Tu es à bord. Bonne route !'),
+  'finished' => tr('Course terminée. Merci d’avoir voyagé avec Ouimoon.'),
+  'cancelled_by_client' => tr('Course annulée.'),
+  'cancelled_by_driver' => tr('Le chauffeur a annulé : la course est remboursée.'),
+  'client_absent' => tr('Le chauffeur ne t’a pas trouvé au départ.'),
+  'expired' => tr('Le délai de paiement est passé : la course est annulée.'),
   _ => state,
 };
 
@@ -568,10 +569,10 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     markers: {
       // In navigation the car arrow already shows where the driver starts from.
       if (widget.origin != null && !widget.follow)
-        Marker(markerId: const MarkerId('depart'), position: _at(widget.origin!), infoWindow: const InfoWindow(title: 'Départ'),
+        Marker(markerId: const MarkerId('depart'), position: _at(widget.origin!), infoWindow: InfoWindow(title: tr('Départ')),
             icon: _start ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), anchor: _start != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),
       if (widget.destination != null)
-        Marker(markerId: const MarkerId('arrivee'), position: _at(widget.destination!), infoWindow: const InfoWindow(title: 'Arrivée'),
+        Marker(markerId: const MarkerId('arrivee'), position: _at(widget.destination!), infoWindow: InfoWindow(title: tr('Arrivée')),
             icon: _end ?? BitmapDescriptor.defaultMarker, anchor: _end != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),
       if (widget.driver != null && widget.follow && _arrow != null)
         // The driver's own car in navigation: an arrow turned where it goes, lying flat on the map.
@@ -579,15 +580,15 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
             rotation: widget.heading ?? 0, anchor: const Offset(0.5, 0.5), zIndexInt: 10)
       else if (widget.driver != null)
         // The passenger's driver: the car seen from above, in its colour, lying on the map and turned where it goes.
-        Marker(markerId: const MarkerId('chauffeur'), position: _at(widget.driver!), infoWindow: const InfoWindow(title: 'Ton chauffeur'),
+        Marker(markerId: const MarkerId('chauffeur'), position: _at(widget.driver!), infoWindow: InfoWindow(title: tr('Ton chauffeur')),
             icon: _car ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), flat: _car != null,
             rotation: _car != null ? _carHeading : 0, anchor: _car != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1),
             zIndexInt: 10),
       for (final (i, client) in widget.clients.indexed)
-        Marker(markerId: MarkerId('client$i'), position: _at(client), infoWindow: const InfoWindow(title: 'Ton client'),
+        Marker(markerId: MarkerId('client$i'), position: _at(client), infoWindow: InfoWindow(title: tr('Ton client')),
             icon: _client ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), zIndexInt: 6),
       for (final (i, prospect) in widget.prospects.indexed)
-        Marker(markerId: MarkerId('possible$i'), position: _at(prospect), infoWindow: const InfoWindow(title: 'Client possible'),
+        Marker(markerId: MarkerId('possible$i'), position: _at(prospect), infoWindow: InfoWindow(title: tr('Client possible')),
             icon: _prospect ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange), zIndexInt: 5),
     },
   );
@@ -804,12 +805,12 @@ class _CityRidePageState extends State<CityRidePage> {
 
   /// Change or remove a saved place.
   Future<void> _manage(String slot) async {
-    final name = slot == 'home' ? 'Maison' : 'Travail';
+    final name = slot == 'home' ? tr('Maison') : tr('Travail');
     final choice = await showModalBottomSheet<String>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.edit_location_alt_outlined), title: Text('Changer l’adresse : $name'),
+        ListTile(leading: const Icon(Icons.edit_location_alt_outlined), title: Text(tr('Changer l’adresse : {name}', {'name': name})),
             onTap: () => Navigator.of(sheet).pop('change')),
-        ListTile(leading: const Icon(Icons.delete_outline), title: Text('Retirer $name'),
+        ListTile(leading: const Icon(Icons.delete_outline), title: Text(tr('Retirer {name}', {'name': name})),
             onTap: () => Navigator.of(sheet).pop('remove')),
       ]),
     ));
@@ -900,7 +901,7 @@ class _CityRidePageState extends State<CityRidePage> {
   Future<void> _pay(CityRideView ride) async {
     if (widget.login.gateway is! PaymentGateway) return;
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
-        login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.toPayXaf, title: 'Payer la course',
+        login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.toPayXaf, title: tr('Payer la course'),
         pollEvery: widget.pollEvery));
     if (payment != null && payment.state == 'succeeded' && payment.applied && mounted) setState(() => _message = null);
     await _run(_refreshNow);
@@ -945,7 +946,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final point = await widget.readPosition();
     if (!mounted) return;
     if (point == null) {
-      setState(() => _message = 'Position introuvable : autorise la localisation, ou écris le lieu de départ.');
+      setState(() => _message = tr('Position introuvable : autorise la localisation, ou écris le lieu de départ.'));
       return;
     }
     if (_set(_Field.origin, point, _hereLabel)) await _askPrices();
@@ -991,8 +992,8 @@ class _CityRidePageState extends State<CityRidePage> {
         SafeArea(child: Padding(
           padding: const EdgeInsets.fromLTRB(ouimoonEdge - 8, 10, ouimoonEdge, 0),
           child: Row(children: [
-            if (priced) _round(IconButton(tooltip: 'Retour', onPressed: _busy ? null : _restart, icon: const Icon(Icons.arrow_back))),
-            if (_pinning) _round(IconButton(tooltip: 'Retour', onPressed: _closeSearch, icon: const Icon(Icons.arrow_back))),
+            if (priced) _round(IconButton(tooltip: tr('Retour'), onPressed: _busy ? null : _restart, icon: const Icon(Icons.arrow_back))),
+            if (_pinning) _round(IconButton(tooltip: tr('Retour'), onPressed: _closeSearch, icon: const Icon(Icons.arrow_back))),
             const Spacer(),
             if (!planning && !_pinning) for (final action in widget.actions ?? const <Widget>[]) _round(action),
           ]),
@@ -1080,12 +1081,12 @@ class _CityRidePageState extends State<CityRidePage> {
             Icon(Icons.wifi_off, color: scheme.onSurface),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(down ? 'Service momentanément indisponible' : 'Pas de connexion',
+              Text(down ? tr('Service momentanément indisponible') : tr('Pas de connexion'),
                   style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onSurface)),
-              Text(down ? 'Réessaie dans un instant.' : 'Vérifie ton réseau.',
+              Text(down ? tr('Réessaie dans un instant.') : tr('Vérifie ton réseau.'),
                   style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
             ])),
-            TextButton(onPressed: _busy ? null : _retryNow, child: const Text('Réessayer')),
+            TextButton(onPressed: _busy ? null : _retryNow, child: Text(tr('Réessayer'))),
           ])),
         ),
       )),
@@ -1121,7 +1122,8 @@ class _CityRidePageState extends State<CityRidePage> {
         child: SizedBox(width: 48, height: 48, child: Center(child: child)))),
   );
 
-  static const _hereLabel = 'Ma position', _onMap = 'Point sur la carte';
+  static String get _hereLabel => tr('Ma position');
+  static String get _onMap => tr('Point sur la carte');
 
   /// Opens « Planifie ta course » on [field] (the pickup from the home's first row, else the destination).
   void _startPlan(_Field field) => setState(() {
@@ -1139,7 +1141,7 @@ class _CityRidePageState extends State<CityRidePage> {
         for (var n = 1; n <= 5; n++)
           ListTile(
             leading: Icon(n == 1 ? Icons.person_outline : Icons.group_outlined),
-            title: Text(n == 1 ? 'Une personne' : '$n personnes'),
+            title: Text(n == 1 ? tr('Une personne') : '$n personnes'),
             trailing: n == _people ? const Icon(Icons.check) : null,
             onTap: () => Navigator.of(sheet).pop(n),
           ),
@@ -1170,9 +1172,9 @@ class _CityRidePageState extends State<CityRidePage> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8),
             child: Text(place.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(sheet).textTheme.titleMedium)),
-        ListTile(leading: const Icon(Icons.home_outlined), title: const Text('Enregistrer comme Maison'),
+        ListTile(leading: const Icon(Icons.home_outlined), title: Text(tr('Enregistrer comme Maison')),
             onTap: () => Navigator.of(sheet).pop('home')),
-        ListTile(leading: const Icon(Icons.work_outline), title: const Text('Enregistrer comme Travail'),
+        ListTile(leading: const Icon(Icons.work_outline), title: Text(tr('Enregistrer comme Travail')),
             onTap: () => Navigator.of(sheet).pop('work')),
       ]),
     ));
@@ -1204,10 +1206,10 @@ class _CityRidePageState extends State<CityRidePage> {
     final places = <(IconData, String, String, RecentPlace)>[
       for (final slot in savedSlots)
         if (_saved.of(slot) case final place?)
-          (slot == 'home' ? Icons.home_outlined : Icons.work_outline, slot == 'home' ? 'Maison' : 'Travail', place.label, place),
+          (slot == 'home' ? Icons.home_outlined : Icons.work_outline, slot == 'home' ? tr('Maison') : tr('Travail'), place.label, place),
       for (final recent in _recents) (Icons.schedule, recent.label, recent.detail, recent),
     ].take(3).toList();
-    final pickup = _origin == null ? 'Choisis ton départ' : _originText.text == _hereLabel ? 'Position actuelle' : _originText.text;
+    final pickup = _origin == null ? tr('Choisis ton départ') : _originText.text == _hereLabel ? tr('Position actuelle') : _originText.text;
     return SafeArea(bottom: false, child: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 640),
       child: ListView(padding: EdgeInsets.fromLTRB(ouimoonEdge, 8 + widget.topGap, ouimoonEdge,
@@ -1215,7 +1217,7 @@ class _CityRidePageState extends State<CityRidePage> {
         Row(children: [
           // All the width the account button leaves (a Spacer would take half of it and cut the name).
           Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(button: true,
-            label: 'Départ : $pickup. Changer le départ', excludeSemantics: true,
+            label: tr('Départ : {pickup}. Changer le départ', {'pickup': pickup}), excludeSemantics: true,
             child: InkWell(
               borderRadius: BorderRadius.circular(OuimoonRadius.small),
               onTap: _busy ? null : () => _startPlan(_Field.origin),
@@ -1230,7 +1232,7 @@ class _CityRidePageState extends State<CityRidePage> {
         ]),
         const SizedBox(height: 6),
         // The big search, as on Uber: a grey stadium, the question in bold, « Maintenant » on the right.
-        Semantics(button: true, label: 'Où vas-tu ?', excludeSemantics: true, child: Material(
+        Semantics(button: true, label: tr('Où vas-tu ?'), excludeSemantics: true, child: Material(
           color: scheme.surfaceContainerHigh,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
@@ -1239,7 +1241,7 @@ class _CityRidePageState extends State<CityRidePage> {
             child: SizedBox(height: 60, child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 8, 0), child: Row(children: [
               Icon(Icons.search, size: 26, color: scheme.onSurface),
               const SizedBox(width: 12),
-              Expanded(child: Text('Où vas-tu ?', maxLines: 1, overflow: TextOverflow.ellipsis,
+              Expanded(child: Text(tr('Où vas-tu ?'), maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface))),
               Container(
                 height: 40,
@@ -1248,7 +1250,7 @@ class _CityRidePageState extends State<CityRidePage> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.schedule, size: 18, color: scheme.onSurface),
                   const SizedBox(width: 6),
-                  Text('Maintenant', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface)),
+                  Text(tr('Maintenant'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface)),
                 ]),
               ),
             ]))),
@@ -1284,35 +1286,35 @@ class _CityRidePageState extends State<CityRidePage> {
           ),
         ],
         const SizedBox(height: 28),
-        Text('Pour vous', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface)),
+        Text(tr('Pour vous'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface)),
         const SizedBox(height: 14),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: _tile('Partagé', _car(vip: false), () { setState(() => _mode = 'shared'); _startPlan(_Field.destination); })),
+          Expanded(child: _tile(tr('Partagé'), _car(vip: false), () { setState(() => _mode = 'shared'); _startPlan(_Field.destination); })),
           const SizedBox(width: 10),
           Expanded(child: _tile('VIP', _car(vip: true), () { setState(() => _mode = 'vip'); _startPlan(_Field.destination); })),
           if (widget.onOpenVoyages case final open?) ...[
             const SizedBox(width: 10),
-            Expanded(child: _tile('Voyages', Icon(Icons.route_outlined, size: 30, color: scheme.onSurface), open)),
+            Expanded(child: _tile(tr('Voyages'), Icon(Icons.route_outlined, size: 30, color: scheme.onSurface), open)),
           ],
           if (widget.onOpenOffers case final open?) ...[
             const SizedBox(width: 10),
-            Expanded(child: _tile('Offres', Icon(Icons.local_offer_outlined, size: 28, color: scheme.onSurface), open)),
+            Expanded(child: _tile(tr('Offres'), Icon(Icons.local_offer_outlined, size: 28, color: scheme.onSurface), open)),
           ],
         ]),
         if (widget.onOpenVoyages case final open?) ...[
           const SizedBox(height: 28),
-          Semantics(button: true, label: 'Voyages entre les villes', excludeSemantics: true, child: InkWell(
+          Semantics(button: true, label: tr('Voyages entre les villes'), excludeSemantics: true, child: InkWell(
             borderRadius: BorderRadius.circular(OuimoonRadius.large),
             onTap: open,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const OuimoonPhoto('route-yaounde.webp', height: 150, radius: OuimoonRadius.large, alignment: Alignment(0, 0.2)),
               const SizedBox(height: 10),
               Row(children: [
-                Expanded(child: Text('Voyager entre les villes', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
+                Expanded(child: Text(tr('Voyager entre les villes'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700,
                     color: scheme.onSurface))),
                 Icon(Icons.arrow_forward, size: 20, color: scheme.onSurface),
               ]),
-              Text('Réserve ta place pour un voyage entre deux villes.', style: muted),
+              Text(tr('Réserve ta place pour un voyage entre deux villes.'), style: muted),
             ]),
           )),
         ],
@@ -1367,22 +1369,22 @@ class _CityRidePageState extends State<CityRidePage> {
               Center(child: Container(width: 38, height: 5, margin: const EdgeInsets.only(bottom: 4),
                   decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(3)))),
               SizedBox(height: 52, child: Stack(alignment: Alignment.center, children: [
-                Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: 'Retour', onPressed: _closeSearch,
+                Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: tr('Retour'), onPressed: _closeSearch,
                     icon: const Icon(Icons.arrow_back))),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 52), child: Text(
-                    saving != null ? (saving == 'home' ? 'Adresse de ta maison' : 'Adresse de ton travail') : 'Planifie ta course',
+                    saving != null ? (saving == 'home' ? tr('Adresse de ta maison') : tr('Adresse de ton travail')) : tr('Planifie ta course'),
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scheme.onSurface))),
               ])),
               if (saving != null)
                 Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(
-                    'Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.', textAlign: TextAlign.center, style: muted))
+                    tr('Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.'), textAlign: TextAlign.center, style: muted))
               else ...[
                 const SizedBox(height: 6),
                 Row(children: [
-                  _chip(Icons.schedule, 'Maintenant'),
+                  _chip(Icons.schedule, tr('Maintenant')),
                   const SizedBox(width: 8),
-                  _chip(Icons.person_outline, _people == 1 ? 'Pour moi' : '$_people personnes',
+                  _chip(Icons.person_outline, _people == 1 ? tr('Pour moi') : '$_people personnes',
                       onTap: _busy ? null : _choosePeople),
                 ]),
                 const SizedBox(height: 14),
@@ -1405,10 +1407,10 @@ class _CityRidePageState extends State<CityRidePage> {
                   const SizedBox(width: 12),
                   Expanded(child: Column(children: [
                     if (saving == null) ...[
-                      _field(_Field.origin, 'champ-depart', 'D’où pars-tu ?'),
+                      _field(_Field.origin, 'champ-depart', tr('D’où pars-tu ?')),
                       Divider(height: 1, color: scheme.outlineVariant),
                     ],
-                    _field(_Field.destination, 'champ-arrivee', saving != null ? 'Chercher l’adresse' : 'Où vas-tu ?'),
+                    _field(_Field.destination, 'champ-arrivee', saving != null ? tr('Chercher l’adresse') : tr('Où vas-tu ?')),
                   ])),
                 ]),
               ),
@@ -1424,7 +1426,7 @@ class _CityRidePageState extends State<CityRidePage> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: _roundIcon(Icons.my_location),
-                  title: const Text('Ma position', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: Text(tr('Ma position'), style: TextStyle(fontWeight: FontWeight.w600)),
                   onTap: _busy ? null : _here,
                 ),
               for (final place in _suggestions)
@@ -1447,13 +1449,13 @@ class _CityRidePageState extends State<CityRidePage> {
                     title: Text(recent.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: recent.detail.isEmpty ? null : Text(recent.detail, maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: _busy ? null : () { if (_set(_Field.destination, recent.point, recent.label, detail: recent.detail)) _prices(); },
-                    trailing: saving != null ? null : IconButton(tooltip: 'Enregistrer ce lieu', onPressed: _busy ? null : () => _starPlace(recent),
+                    trailing: saving != null ? null : IconButton(tooltip: tr('Enregistrer ce lieu'), onPressed: _busy ? null : () => _starPlace(recent),
                         icon: const Icon(Icons.star_outline)),
                   ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: _roundIcon(Icons.location_on),
-                title: const Text('Choisir sur la carte', style: TextStyle(fontWeight: FontWeight.w600)),
+                title: Text(tr('Choisir sur la carte'), style: TextStyle(fontWeight: FontWeight.w600)),
                 onTap: _busy ? null : _startPin,
               ),
             ]),
@@ -1510,8 +1512,8 @@ class _CityRidePageState extends State<CityRidePage> {
   Widget _savedChip(String slot) {
     final scheme = Theme.of(context).colorScheme;
     final place = _saved.of(slot);
-    final name = slot == 'home' ? 'Maison' : 'Travail';
-    return Semantics(button: true, label: place == null ? 'Ajouter $name' : '$name : ${place.label}', excludeSemantics: true,
+    final name = slot == 'home' ? tr('Maison') : tr('Travail');
+    return Semantics(button: true, label: place == null ? tr('Ajouter {name}', {'name': name}) : tr('{name} : {place}', {'name': name, 'place': place.label}), excludeSemantics: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: _busy ? null : () => place == null ? _startSaving(slot) : _go(place),
@@ -1522,11 +1524,11 @@ class _CityRidePageState extends State<CityRidePage> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(slot == 'home' ? Icons.home_outlined : Icons.work_outline, size: 18, color: scheme.onSurface),
             const SizedBox(width: 6),
-            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150), child: Text(place == null ? 'Ajouter $name' : name,
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150), child: Text(place == null ? tr('Ajouter {name}', {'name': name}) : name,
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface))),
             if (place != null)
-              IconButton(tooltip: 'Modifier $name', visualDensity: VisualDensity.compact, iconSize: 18,
+              IconButton(tooltip: tr('Modifier {name}', {'name': name}), visualDensity: VisualDensity.compact, iconSize: 18,
                   onPressed: _busy ? null : () => _manage(slot), icon: const Icon(Icons.more_horiz))
             else
               const SizedBox(width: 8),
@@ -1547,10 +1549,10 @@ class _CityRidePageState extends State<CityRidePage> {
     final origin = _active == _Field.origin;
     final text = origin ? _originText.text : _destinationText.text;
     return [
-      Text(_saving != null ? 'Indique l’adresse' : origin ? 'Indique ton départ' : 'Indique ta destination', textAlign: TextAlign.center,
+      Text(_saving != null ? tr('Indique l’adresse') : origin ? tr('Indique ton départ') : tr('Indique ta destination'), textAlign: TextAlign.center,
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: scheme.onSurface)),
       const SizedBox(height: 4),
-      Text('Fais glisser la carte pour déplacer le repère', textAlign: TextAlign.center,
+      Text(tr('Fais glisser la carte pour déplacer le repère'), textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
       const SizedBox(height: 14),
       Divider(height: 1, color: scheme.outlineVariant),
@@ -1562,7 +1564,7 @@ class _CityRidePageState extends State<CityRidePage> {
           borderRadius: BorderRadius.circular(OuimoonRadius.small),
           onTap: _closeSearch,
           child: SizedBox(height: 52, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
-            Expanded(child: Text(text.isEmpty || text == _onMap ? (origin ? 'D’où pars-tu ?' : 'Où vas-tu ?') : text,
+            Expanded(child: Text(text.isEmpty || text == _onMap ? (origin ? tr('D’où pars-tu ?') : tr('Où vas-tu ?')) : text,
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface))),
             Icon(Icons.search, color: scheme.onSurface),
@@ -1572,7 +1574,7 @@ class _CityRidePageState extends State<CityRidePage> {
       const SizedBox(height: 14),
       FilledButton(
         onPressed: _busy ? null : _confirmPin,
-        child: Text(_saving != null ? 'Confirmer l’adresse' : origin ? 'Confirmer le départ' : 'Confirmer la destination'),
+        child: Text(_saving != null ? tr('Confirmer l’adresse') : origin ? tr('Confirmer le départ') : tr('Confirmer la destination')),
       ),
     ];
   }
@@ -1584,7 +1586,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final km = (shared ?? vip)?.distanceMetres;
     return [
       // One touch on the trip opens the search again, to change the pickup or the destination.
-      Semantics(button: true, label: 'Changer le trajet', child: InkWell(
+      Semantics(button: true, label: tr('Changer le trajet'), child: InkWell(
         borderRadius: BorderRadius.circular(OuimoonRadius.small),
         onTap: _busy ? null : () => _startPlan(_Field.destination),
         child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
@@ -1595,12 +1597,12 @@ class _CityRidePageState extends State<CityRidePage> {
       )),
       if (_showMessage) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: _messageText()),
       const SizedBox(height: 4),
-      _option('shared', 'Partagé', shared == null ? null : '${shared.totalXaf} F',
-          _people == 1 ? 'une place' : '$_people places', vip: false),
+      _option('shared', tr('Partagé'), shared == null ? null : '${shared.totalXaf} F',
+          _people == 1 ? tr('une place') : '$_people places', vip: false),
       const SizedBox(height: 6),
       // People: five at most besides the driver, within the legal capacity.
       Row(children: [
-        Text('Personnes', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        Text(tr('Personnes'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(width: 10),
         Expanded(child: Container(
           padding: const EdgeInsets.all(3),
@@ -1610,7 +1612,7 @@ class _CityRidePageState extends State<CityRidePage> {
               Expanded(child: Semantics(
                 button: true,
                 selected: n == _people,
-                label: n == 1 ? 'une personne' : '$n personnes',
+                label: n == 1 ? tr('une personne') : '$n personnes',
                 enabled: !_busy,
                 onTap: _busy || n == _people ? null : () => _changePeople(n),
                 excludeSemantics: true,
@@ -1635,13 +1637,13 @@ class _CityRidePageState extends State<CityRidePage> {
         )),
       ]),
       const SizedBox(height: 6),
-      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', 'voiture entière', vip: true),
+      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', tr('voiture entière'), vip: true),
       const SizedBox(height: 12),
       FilledButton(
         onPressed: _busy || chosen == null ? null : _order,
         child: _busy && chosen == null
             ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-            : Text(chosen == null ? 'Commander' : 'Commander · ${chosen.totalXaf} F'),
+            : Text(chosen == null ? tr('Commander') : tr('Commander · {totalXaf} F', {'totalXaf': chosen.totalXaf})),
       ),
     ];
   }
@@ -1688,14 +1690,14 @@ class _CityRidePageState extends State<CityRidePage> {
     return [
       // Like Uber: a firm title, a thin bar that runs while drivers are asked, what was ordered underneath.
       Text(switch (search.state) {
-        'searching' => 'Recherche d’un chauffeur proche…',
-        'expired' => 'Aucun chauffeur disponible pour l’instant.',
-        _ => 'Recherche annulée.',
+        'searching' => tr('Recherche d’un chauffeur proche…'),
+        'expired' => tr('Aucun chauffeur disponible pour l’instant.'),
+        _ => tr('Recherche annulée.'),
       }, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 22)),
       const SizedBox(height: 14),
       if (searching)
         ClipRRect(borderRadius: BorderRadius.circular(2),
-            child: const LinearProgressIndicator(minHeight: 4, semanticsLabel: 'Recherche en cours'))
+            child: LinearProgressIndicator(minHeight: 4, semanticsLabel: tr('Recherche en cours')))
       else
         Divider(height: 4, thickness: 1, color: theme.colorScheme.outlineVariant),
       const SizedBox(height: 14),
@@ -1703,21 +1705,22 @@ class _CityRidePageState extends State<CityRidePage> {
         Row(children: [
           _car(vip: quote.mode == 'vip'),
           const SizedBox(width: 12),
-          Expanded(child: Text(quote.mode == 'vip' ? 'VIP · voiture entière'
-              : 'Partagé · ${quote.passengerCount == 1 ? 'une place' : '${quote.passengerCount} places'}', style: muted)),
+          Expanded(child: Text(quote.mode == 'vip' ? tr('VIP · voiture entière')
+              : quote.passengerCount == 1 ? tr('Partagé · une place')
+                  : tr('Partagé · {count} places', {'count': quote.passengerCount}), style: muted)),
           Text('${quote.totalXaf} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
               fontFeatures: const [ui.FontFeature.tabularFigures()])),
         ]),
       const SizedBox(height: 16),
       if (searching)
-        OutlinedButton(onPressed: _busy ? null : _cancel, child: const Text('Annuler la recherche'))
+        OutlinedButton(onPressed: _busy ? null : _cancel, child: Text(tr('Annuler la recherche')))
       else ...[
         if (search.state == 'expired' && quote != null)
-          FilledButton(onPressed: _busy ? null : _searchAgain, child: const Text('Chercher encore')),
+          FilledButton(onPressed: _busy ? null : _searchAgain, child: Text(tr('Chercher encore'))),
         if (search.state == 'expired' && quote != null) const SizedBox(height: 10),
         (search.state == 'expired' && quote != null)
-            ? OutlinedButton(onPressed: _restart, child: const Text('Nouvelle course'))
-            : FilledButton(onPressed: _restart, child: const Text('Nouvelle course')),
+            ? OutlinedButton(onPressed: _restart, child: Text(tr('Nouvelle course')))
+            : FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       ],
     ];
   }
@@ -1736,7 +1739,7 @@ class _CityRidePageState extends State<CityRidePage> {
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
           decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
           child: Row(children: [
-            Expanded(child: Text('Ton code à donner au chauffeur', style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+            Expanded(child: Text(tr('Ton code à donner au chauffeur'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
             SelectableText(ride.boardingCode!, style: theme.textTheme.headlineSmall?.copyWith(letterSpacing: 4, fontWeight: FontWeight.w700,
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),
           ]),
@@ -1782,20 +1785,21 @@ class _CityRidePageState extends State<CityRidePage> {
       ],
       const SizedBox(height: 8),
       Text(ride.discountXaf > 0
-          ? '${ride.priceXaf} F · offre Ouimoon −${ride.discountXaf} F · tu paies ${ride.toPayXaf} F'
-              '${ride.refundXaf != null ? ' · remboursé : ${ride.refundXaf} F' : ''}'
-          : '${ride.priceXaf} F${ride.refundXaf != null ? ' · remboursé : ${ride.refundXaf} F' : ''}',
+          ? tr('{priceXaf} F · offre Ouimoon −{discountXaf} F · tu paies {toPayXaf} F',
+                  {'priceXaf': ride.priceXaf, 'discountXaf': ride.discountXaf, 'toPayXaf': ride.toPayXaf}) +
+              (ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : '')
+          : '${ride.priceXaf} F${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
       if (ride.state == 'awaiting_payment')
-        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text('Payer ${ride.toPayXaf} F')),
+        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
       if (ride.active && ride.state != 'boarded')
-        TextButton(onPressed: _busy ? null : _cancel, child: const Text('Annuler la course')),
-      if (!ride.active) FilledButton(onPressed: _restart, child: const Text('Nouvelle course')),
+        TextButton(onPressed: _busy ? null : _cancel, child: Text(tr('Annuler la course'))),
+      if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
       if (_incidents.available && reportableRideStates.contains(ride.state))
         TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
-            label: const Text('Signaler un problème')),
+            label: Text(tr('Signaler un problème'))),
     ];
   }
 }
@@ -1849,7 +1853,7 @@ class _CentrePin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Semantics(label: 'Repère au centre de la carte', child: SizedBox(width: 40, height: 64, child: Column(children: [
+    return Semantics(label: tr('Repère au centre de la carte'), child: SizedBox(width: 40, height: 64, child: Column(children: [
       Container(
         width: 38, height: 38, alignment: Alignment.center,
         decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.onSurface,

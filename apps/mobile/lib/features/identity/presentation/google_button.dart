@@ -7,6 +7,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../data/login_models.dart';
 import 'google_button_android.dart' if (dart.library.js_interop) 'google_button_web.dart' as platform;
 import 'google_wording.dart';
+import '../../../core/presentation/language_choice.dart';
 
 export 'google_wording.dart';
 
@@ -94,7 +95,7 @@ class _GoogleContinueButtonState extends State<GoogleContinueButton> {
   Widget build(BuildContext context) {
     if (!googleSignInConfigured) return const SizedBox.shrink();
     if (_failed) {
-      return Text('La connexion avec Google est indisponible sur cet appareil pour le moment.',
+      return Text(tr('La connexion avec Google est indisponible sur cet appareil pour le moment.'),
           style: Theme.of(context).textTheme.bodySmall, textAlign: TextAlign.center);
     }
     if (!_ready) return const SizedBox(height: 48);
@@ -113,5 +114,5 @@ class _GoogleInitial extends StatelessWidget {
   const _GoogleInitial();
   @override
   Widget build(BuildContext context) =>
-      const Text('G', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: Color(0xFF4285F4)));
+      Text('G', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: Color(0xFF4285F4)));
 }

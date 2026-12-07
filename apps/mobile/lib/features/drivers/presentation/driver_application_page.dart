@@ -14,6 +14,7 @@ import '../../identity/presentation/identity_camera.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../application/driver_document_flow.dart';
 import '../application/vehicle_photo_flow.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Returns the chosen photo's bytes, or null when the person cancels.
 typedef PhotoPicker = Future<List<int>?> Function({required bool camera});
@@ -26,7 +27,7 @@ Future<DateTime?> pickValidity(BuildContext context) {
     context: context,
     firstDate: today,
     lastDate: DateTime(today.year + 20),
-    helpText: 'Date de fin de validité (Annuler s’il n’y en a pas)',
+    helpText: tr('Date de fin de validité (Annuler s’il n’y en a pas)'),
   );
 }
 
@@ -74,7 +75,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   bool _askAnswers = false;
   /// The step shown while the file can be edited: 0 vehicle, 1 photos, 2 documents, 3 sending.
   late int _step = widget.initialStep.clamp(0, 3);
-  static const _steps = ['Ton véhicule', 'Photos du véhicule', 'Tes pièces', 'Envoi'];
+  static List<String> get _steps => [tr('Ton véhicule'), tr('Photos du véhicule'), tr('Tes pièces'), tr('Envoi')];
   late final VehiclePhotoFlow? _photos =
       _flow.gateway is VehiclePhotoGateway ? VehiclePhotoFlow(_flow, _flow.gateway as VehiclePhotoGateway) : null;
   late final DriverDocumentFlow? _documents =
@@ -147,27 +148,27 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   }
 
   String? get _photoError => switch (_photos?.failure) {
-    PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-    PhotoFailure.notFound => 'Ce dossier n’est pas accessible.',
-    PhotoFailure.rejectedFile => 'Cette photo a été refusée : utilise une photo JPEG ou PNG nette, d’au moins 320 × 240 pixels.',
-    PhotoFailure.keyReused => 'Cette demande ne correspond plus au serveur. Choisis la photo à nouveau.',
-    PhotoFailure.notEditable => 'Le dossier ne peut plus être modifié.',
-    PhotoFailure.tooLarge => 'La photo dépasse 10 Mo. Choisis une photo plus légère.',
-    PhotoFailure.unsupported => 'Format non accepté : seules les photos JPEG ou PNG sont possibles.',
-    PhotoFailure.unavailable => 'L’envoi des photos est momentanément indisponible. Réessaie plus tard.',
-    PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.',
-    PhotoFailure.invalidResponse => 'La réponse n’a pas pu être vérifiée. Réessaie ou relis l’état des photos.',
-    PhotoFailure.invalid => 'Cette action n’est pas possible maintenant.',
-    PhotoFailure.notApplicable => 'Cette pièce n’est pas demandée pour ta situation.',
-    PhotoFailure.registrationRequired => 'Renseigne d’abord l’immatriculation du véhicule.',
-    PhotoFailure.expired => 'La date de fin de validité est déjà passée : il faut une pièce en cours de validité.',
+    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+    PhotoFailure.notFound => tr('Ce dossier n’est pas accessible.'),
+    PhotoFailure.rejectedFile => tr('Cette photo a été refusée : utilise une photo JPEG ou PNG nette, d’au moins 320 × 240 pixels.'),
+    PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Choisis la photo à nouveau.'),
+    PhotoFailure.notEditable => tr('Le dossier ne peut plus être modifié.'),
+    PhotoFailure.tooLarge => tr('La photo dépasse 10 Mo. Choisis une photo plus légère.'),
+    PhotoFailure.unsupported => tr('Format non accepté : seules les photos JPEG ou PNG sont possibles.'),
+    PhotoFailure.unavailable => tr('L’envoi des photos est momentanément indisponible. Réessaie plus tard.'),
+    PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.'),
+    PhotoFailure.invalidResponse => tr('La réponse n’a pas pu être vérifiée. Réessaie ou relis l’état des photos.'),
+    PhotoFailure.invalid => tr('Cette action n’est pas possible maintenant.'),
+    PhotoFailure.notApplicable => tr('Cette pièce n’est pas demandée pour ta situation.'),
+    PhotoFailure.registrationRequired => tr('Renseigne d’abord l’immatriculation du véhicule.'),
+    PhotoFailure.expired => tr('La date de fin de validité est déjà passée : il faut une pièce en cours de validité.'),
     PhotoFailure.selfReferral || PhotoFailure.codeNotRecognized || PhotoFailure.referrerAlreadySet ||
     PhotoFailure.driverNotAllowed || PhotoFailure.notEnoughSeats || PhotoFailure.ownVoyage || PhotoFailure.departed ||
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.phoneNotAccount ||
     PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar =>
-      'Cette action n’est pas possible maintenant.',
+      tr('Cette action n’est pas possible maintenant.'),
     null => null,
   };
 
@@ -175,14 +176,14 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final photos = _photos;
     if (photos == null) return const [];
     return [
-      const Text('Six vues du même véhicule : avant, arrière avec la plaque, les deux côtés, l’intérieur.'),
+      Text(tr('Six vues du même véhicule : avant, arrière avec la plaque, les deux côtés, l’intérieur.')),
       const SizedBox(height: 8),
       AnimatedBuilder(
         animation: photos,
         builder: (context, _) {
           final views = photos.views;
           if (views == null) {
-            return OutlinedButton(onPressed: photos.busy ? null : photos.refresh, child: const Text('Relire l’état des photos'));
+            return OutlinedButton(onPressed: photos.busy ? null : photos.refresh, child: Text(tr('Relire l’état des photos')));
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -193,23 +194,23 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                   leading: Icon(status.received ? Icons.check_circle_outline : Icons.radio_button_unchecked),
                   title: Text('${status.view} – ${vehiclePhotoLabels[status.view]}'),
                   subtitle: Text(photos.busyView == status.view
-                      ? 'Envoi en cours…'
-                      : status.received ? 'Reçue, non examinée' : 'Manquante'),
+                      ? tr('Envoi en cours…')
+                      : status.received ? tr('Reçue, non examinée') : tr('Manquante')),
                   trailing: Wrap(spacing: 4, children: [
                     if (photos.hasPending(status.view))
                       IconButton(
-                        tooltip: 'Réessayer l’envoi',
+                        tooltip: tr('Réessayer l’envoi'),
                         onPressed: photos.busy ? null : () => photos.retry(status.view),
                         icon: const Icon(Icons.refresh),
                       ),
                     if (_flow.application?.editable ?? false) ...[
                       IconButton(
-                        tooltip: 'Prendre une photo',
+                        tooltip: tr('Prendre une photo'),
                         onPressed: photos.busy ? null : () => _pick(status.view, camera: true),
                         icon: const Icon(Icons.photo_camera_outlined),
                       ),
                       IconButton(
-                        tooltip: 'Choisir dans la galerie',
+                        tooltip: tr('Choisir dans la galerie'),
                         onPressed: photos.busy ? null : () => _pick(status.view, camera: false),
                         icon: const Icon(Icons.photo_library_outlined),
                       ),
@@ -259,21 +260,21 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     int? value(TextEditingController c) => int.tryParse(c.text.trim());
     final year = value(_year), total = value(_total), seats = value(_seats);
     if (_year.text.trim().isNotEmpty && (year == null || year < 1900 || year > now + 1)) {
-      errors['year'] = 'L’année s’écrit en 4 chiffres, entre 1900 et ${now + 1} (par exemple 2015).';
+      errors['year'] = tr('L’année s’écrit en 4 chiffres, entre 1900 et {v1} (par exemple 2015).', {'v1': now + 1});
     }
     if (_total.text.trim().isNotEmpty && (total == null || total < 2 || total > 99)) {
-      errors['total'] = 'Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).';
+      errors['total'] = tr('Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).');
     }
     if (_seats.text.trim().isNotEmpty) {
       if (seats == null || seats < 1 || seats > 5) {
-        errors['seats'] = 'Entre 1 et 5 places : Ouimoon ne transporte pas plus de 5 passagers.';
+        errors['seats'] = tr('Entre 1 et 5 places : Ouimoon ne transporte pas plus de 5 passagers.');
       } else if (total != null && errors['total'] == null && seats > total - 1) {
-        errors['seats'] = 'Au plus ${total - 1} : la capacité de $total compte déjà le chauffeur.';
+        errors['seats'] = tr('Au plus {v1} : la capacité de {total} compte déjà le chauffeur.', {'v1': total - 1, 'total': total});
       }
     }
     final plate = _plate.text.trim().toUpperCase();
     if (plate.isNotEmpty && !RegExp(r'^[A-Z0-9][A-Z0-9 -]{0,14}[A-Z0-9]$').hasMatch(plate)) {
-      errors['plate'] = 'Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).';
+      errors['plate'] = tr('Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).');
     }
     return errors;
   }
@@ -284,7 +285,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final controllers = {'brand': _brand, 'model': _model, 'year': _year, 'color': _color, 'plate': _plate, 'total': _total, 'seats': _seats};
     setState(() => _fieldErrors = {
       for (final e in _fieldErrors.entries)
-        if (e.value == 'À remplir.' && (e.key == 'usage' ? _usageRight == null : controllers[e.key]!.text.trim().isEmpty)) e.key: e.value,
+        if (e.value == tr('À remplir.') && (e.key == 'usage' ? _usageRight == null : controllers[e.key]!.text.trim().isEmpty)) e.key: e.value,
       ..._check(),
     });
   }
@@ -311,25 +312,24 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   }
 
   String? get _error => switch (_flow.applicationFailure) {
-    ApplicationFailure.denied => 'La session est refusée. Les informations locales de connexion ont été effacées.',
-    ApplicationFailure.versionConflict => 'Le dossier a changé depuis sa lecture. Il a été relu ; vérifie-le avant de modifier.',
-    ApplicationFailure.keyReused => 'La demande enregistrée ne correspond plus au serveur. Le dossier a été relu.',
-    ApplicationFailure.replayExpired => 'La reprise de cette demande a expiré. Le dossier a été relu ; vérifie son état.',
-    ApplicationFailure.alreadyOpen => 'Un dossier est déjà ouvert pour ce compte. Il a été relu.',
-    ApplicationFailure.notFound => 'Ce dossier n’est pas accessible. L’état actuel a été relu.',
-    ApplicationFailure.unavailable => 'La candidature est momentanément indisponible. Réessaie plus tard.',
-    ApplicationFailure.uncertain => 'La réponse est incertaine. Reprends la même demande pour retrouver son résultat.',
-    ApplicationFailure.invalidResponse => 'La réponse n’a pas pu être vérifiée. Reprends la demande ou relis le dossier.',
-    ApplicationFailure.storage => 'Le stockage protégé n’a pas accepté la demande. Rien n’a été envoyé.',
-    ApplicationFailure.invalid => 'Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).',
-    ApplicationFailure.rejected => 'Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.',
-    ApplicationFailure.incomplete => 'Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».',
-    ApplicationFailure.notEditable => 'Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.',
+    ApplicationFailure.denied => tr('La session est refusée. Les informations locales de connexion ont été effacées.'),
+    ApplicationFailure.versionConflict => tr('Le dossier a changé depuis sa lecture. Il a été relu ; vérifie-le avant de modifier.'),
+    ApplicationFailure.keyReused => tr('La demande enregistrée ne correspond plus au serveur. Le dossier a été relu.'),
+    ApplicationFailure.replayExpired => tr('La reprise de cette demande a expiré. Le dossier a été relu ; vérifie son état.'),
+    ApplicationFailure.alreadyOpen => tr('Un dossier est déjà ouvert pour ce compte. Il a été relu.'),
+    ApplicationFailure.notFound => tr('Ce dossier n’est pas accessible. L’état actuel a été relu.'),
+    ApplicationFailure.unavailable => tr('La candidature est momentanément indisponible. Réessaie plus tard.'),
+    ApplicationFailure.uncertain => tr('La réponse est incertaine. Reprends la même demande pour retrouver son résultat.'),
+    ApplicationFailure.invalidResponse => tr('La réponse n’a pas pu être vérifiée. Reprends la demande ou relis le dossier.'),
+    ApplicationFailure.storage => tr('Le stockage protégé n’a pas accepté la demande. Rien n’a été envoyé.'),
+    ApplicationFailure.invalid => tr('Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).'),
+    ApplicationFailure.rejected => tr('Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.'),
+    ApplicationFailure.incomplete => tr('Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».'),
+    ApplicationFailure.notEditable => tr('Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.'),
     ApplicationFailure.vehicleEmpty =>
-      'Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. '
-      'Remplis-les pour le modifier.',
+      tr('Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. Remplis-les pour le modifier.'),
     ApplicationFailure.registrationCleared =>
-      'L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. Ton véhicule n’a pas été modifié.',
+      tr('L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. Ton véhicule n’a pas été modifié.'),
     null => null,
   };
 
@@ -342,33 +342,33 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       final busy = _flow.busy;
       return WakaPage(
         busy: busy,
-        title: current == null ? 'Candidature chauffeur'
+        title: current == null ? tr('Candidature chauffeur')
             : 'Chauffeur ${current.requestedCategory == 'taxi' ? 'taxi' : 'particulier'}',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (!_flow.confirmedNow)
-              const Text('Ta connexion doit d’abord être confirmée sur la page de connexion.')
+              Text(tr('Ta connexion doit d’abord être confirmée sur la page de connexion.'))
             else ...[
               if (_flow.pendingApplication != null) ...[
-                const Text('Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute autre modification.'),
+                Text(tr('Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute autre modification.')),
                 FilledButton(
                   onPressed: busy ? null : () async { await _flow.resumeApplication(); if (mounted) _fill(); },
-                  child: const Text('Reprendre la demande'),
+                  child: Text(tr('Reprendre la demande')),
                 ),
               ],
               if (current == null && !_flow.noApplication)
-                OutlinedButton(onPressed: busy ? null : _reload, child: const Text('Relire mon dossier')),
+                OutlinedButton(onPressed: busy ? null : _reload, child: Text(tr('Relire mon dossier'))),
               if (_flow.noApplication && _flow.pendingApplication == null) ...[
-                const Text('Aucun dossier ouvert. Choisis la catégorie demandée :'),
+                Text(tr('Aucun dossier ouvert. Choisis la catégorie demandée :')),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: busy || !_flow.canStartApplication ? null : () async { await _flow.startApplication('taxi'); if (mounted) _fill(); },
-                  child: const Text('Commencer un dossier taxi'),
+                  child: Text(tr('Commencer un dossier taxi')),
                 ),
                 OutlinedButton(
                   onPressed: busy || !_flow.canStartApplication ? null : () async { await _flow.startApplication('private'); if (mounted) _fill(); },
-                  child: const Text('Commencer un dossier particulier'),
+                  child: Text(tr('Commencer un dossier particulier')),
                 ),
               ],
               if (current != null && current.editable) ..._wizard(current, busy),
@@ -389,7 +389,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   List<Widget> _header() {
     final theme = Theme.of(context);
     return [
-      Text('Étape ${_step + 1} sur 4', style: theme.textTheme.bodySmall),
+      Text(tr('Étape {v1} sur 4', {'v1': _step + 1}), style: theme.textTheme.bodySmall),
       const SizedBox(height: 6),
       Row(children: [
         for (var i = 0; i < 4; i++) ...[
@@ -405,14 +405,14 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     ];
   }
 
-  Widget _nav({required VoidCallback? next, String label = 'Continuer'}) => Padding(
+  Widget _nav({required VoidCallback? next, String? label}) => Padding(
     padding: const EdgeInsets.only(top: 20),
     child: Row(children: [
       if (_step > 0) ...[
-        Expanded(child: OutlinedButton(onPressed: () => setState(() => _step--), child: const Text('Retour'))),
+        Expanded(child: OutlinedButton(onPressed: () => setState(() => _step--), child: Text(tr('Retour')))),
         const SizedBox(width: 10),
       ],
-      Expanded(flex: 2, child: FilledButton(onPressed: next, child: Text(label))),
+      Expanded(flex: 2, child: FilledButton(onPressed: next, child: Text(label ?? tr('Continuer')))),
     ]),
   );
 
@@ -422,7 +422,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     return [
       ..._header(),
       if (current.state == 'correction_requested') ...[
-        Text('Un agent demande une correction : ${_lastDecision() ?? 'voir les pièces'}',
+        Text(tr('Un agent demande une correction : {reason}', {'reason': _lastDecision() ?? tr('voir les pièces')}),
             style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 12),
       ],
@@ -443,7 +443,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
           })],
         1 => [..._photoSection(),
             if (photosMissing > 0) Padding(padding: const EdgeInsets.only(top: 12), child: Text(
-                'Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.', style: hint)),
+                tr('Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.'), style: hint)),
             _nav(next: () => setState(() => _step = 2))],
         2 => [..._documentSection(current), _nav(next: () => setState(() => _step = 3))],
         _ => [..._sending(current), _sendNav(current)],
@@ -458,9 +458,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     return last.details ?? last.reasonCode;
   }
 
-  static const _fieldLabels = {'brand': 'Marque', 'model': 'Modèle', 'year': 'Année', 'color': 'Couleur',
-      'registration': 'Immatriculation', 'authorizedTotalCapacity': 'Capacité totale autorisée',
-      'offeredPassengerSeats': 'Places passagers proposées', 'usageRight': 'Droit d’utiliser le véhicule'};
+  static Map<String, String> get _fieldLabels => {'brand': tr('Marque'), 'model': tr('Modèle'), 'year': tr('Année'), 'color': tr('Couleur'),
+      'registration': tr('Immatriculation'), 'authorizedTotalCapacity': tr('Capacité totale autorisée'),
+      'offeredPassengerSeats': tr('Places passagers proposées'), 'usageRight': tr('Droit d’utiliser le véhicule')};
 
   /// What is still missing, in the order of the steps: (code for the server, label, step where it is added). A document
   /// Ouimoon is still confirming is optional and never asked about.
@@ -471,7 +471,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     for (final r in _documents?.requirements ?? const <RequirementView>[])
       if ((r.established || r.documentId != null) && (r.documentId == null || r.expired || r.reviewState == 'to_correct'))
         (r.code, r.document, 2),
-    if (_video?.status case final video? when !video.provided) (identityVideoItem, 'Vidéo avec ta carte d’identité', 2),
+    if (_video?.status case final video? when !video.provided) (identityVideoItem, tr('Vidéo avec ta carte d’identité'), 2),
   ];
 
   /// Sending: what is still missing, each with « Je ne l’ai pas » or « Je ne peux pas maintenant », then the button.
@@ -481,23 +481,22 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final unanswered = items.where((i) => !_answers.containsKey(i.$1)).length;
     return [
       if ((_photos != null && _photos.views == null) || (_documents != null && _documents.requirements == null)) ...[
-        const Text('L’état des photos ou des pièces n’a pas pu être lu.'),
+        Text(tr('L’état des photos ou des pièces n’a pas pu être lu.')),
         Align(alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _flow.busy ? null : _refreshParts, child: const Text('Relire mon dossier'))),
+            child: TextButton(onPressed: _flow.busy ? null : _refreshParts, child: Text(tr('Relire mon dossier')))),
       ],
       if (items.isEmpty)
-        const Text('Ton dossier est complet. Il ne reste qu’à l’envoyer.')
+        Text(tr('Ton dossier est complet. Il ne reste qu’à l’envoyer.'))
       else ...[
         Text(items.length == 1
-            ? 'Il manque un élément. Ce n’est pas grave : dis-nous si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.'
-            : 'Il manque ${items.length} éléments. Ce n’est pas grave : dis-nous pour chacun si tu ne l’as pas '
-              'ou si tu ne peux pas le fournir maintenant.'),
+            ? tr('Il manque un élément. Ce n’est pas grave : dis-nous si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.')
+            : tr('Il manque {length} éléments. Ce n’est pas grave : dis-nous pour chacun si tu ne l’as pas ou si tu ne peux pas le fournir maintenant.', {'length': items.length})),
         for (final (code, label, step) in items) _missingRow(code, label, step),
         if (_askAnswers && unanswered > 0)
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(
-                unanswered == 1 ? 'Choisis une réponse pour l’élément en rouge.' : 'Choisis une réponse pour les $unanswered éléments en rouge.',
+                unanswered == 1 ? tr('Choisis une réponse pour l’élément en rouge.') : tr('Choisis une réponse pour les {unanswered} éléments en rouge.', {'unanswered': unanswered}),
                 style: TextStyle(color: theme.colorScheme.error))),
           ),
       ],
@@ -513,10 +512,10 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(child: Text(label, style: theme.textTheme.titleSmall?.copyWith(color: red ? theme.colorScheme.error : null))),
-          TextButton(onPressed: _flow.busy ? null : () => setState(() => _step = step), child: const Text('Ajouter')),
+          TextButton(onPressed: _flow.busy ? null : () => setState(() => _step = step), child: Text(tr('Ajouter'))),
         ]),
         Wrap(spacing: 8, runSpacing: 6, children: [
-          for (final (value, text) in const [('absent', 'Je ne l’ai pas'), ('unable', 'Je ne peux pas maintenant')])
+          for (final (value, text) in [('absent', tr('Je ne l’ai pas')), ('unable', tr('Je ne peux pas maintenant'))])
             ChoiceChip(
               label: Text(text),
               selected: answer == value,
@@ -542,7 +541,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       }
       _submit({for (final (code, _, _) in items) code: _answers[code]!});
     },
-    label: 'Envoyer mon dossier',
+    label: tr('Envoyer mon dossier'),
   );
 
   /// Once sent: where the file stands and the last decision.
@@ -551,26 +550,26 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final decisions = _documents?.decisions ?? const <DecisionView>[];
     return [
       Text(switch (current.state) {
-        'submitted' => 'Dossier envoyé',
-        'approved' => 'Dossier approuvé',
-        'refused' => 'Dossier refusé',
-        'replaced' => 'Dossier remplacé',
+        'submitted' => tr('Dossier envoyé'),
+        'approved' => tr('Dossier approuvé'),
+        'refused' => tr('Dossier refusé'),
+        'replaced' => tr('Dossier remplacé'),
         _ => _stateLabel(current.state),
       }, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
       Text(switch (current.state) {
-        'submitted' => 'Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.',
-        'approved' => 'Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.',
+        'submitted' => tr('Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.'),
+        'approved' => tr('Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.'),
         _ => '',
       }),
       if (decisions.isNotEmpty) ...[
         const SizedBox(height: 16),
-        Text('Dernière décision', style: theme.textTheme.titleSmall),
-        Text('${switch (decisions.last.action) {
-          'approve' => 'Approuvé',
-          'refuse' => 'Refusé',
-          _ => 'Correction demandée',
-        }} – motif : ${decisions.last.reasonCode}'),
+        Text(tr('Dernière décision'), style: theme.textTheme.titleSmall),
+        Text(tr('{decision} – motif : {reason}', {'decision': switch (decisions.last.action) {
+          'approve' => tr('Approuvé'),
+          'refuse' => tr('Refusé'),
+          _ => tr('Correction demandée'),
+        }, 'reason': decisions.last.reasonCode})),
         if (decisions.last.details != null) Text(decisions.last.details!),
       ],
     ];
@@ -588,99 +587,99 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final nextYear = DateTime.now().year + 1;
     return [
       TextField(controller: _brand, readOnly: !editable, maxLength: 40, onChanged: changed,
-          decoration: label('Marque', 'brand', 'Le fabricant, par exemple Toyota.')),
+          decoration: label(tr('Marque'), 'brand', tr('Le fabricant, par exemple Toyota.'))),
       gap(),
       TextField(controller: _model, readOnly: !editable, maxLength: 40, onChanged: changed,
-          decoration: label('Modèle', 'model', 'Par exemple Corolla.')),
+          decoration: label(tr('Modèle'), 'model', tr('Par exemple Corolla.'))),
       gap(),
       TextField(controller: _year, readOnly: !editable, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 4,
-          onChanged: changed, decoration: label('Année', 'year', '4 chiffres, entre 1900 et $nextYear.')),
+          onChanged: changed, decoration: label(tr('Année'), 'year', tr('4 chiffres, entre 1900 et {nextYear}.', {'nextYear': nextYear}))),
       gap(),
       TextField(controller: _color, readOnly: !editable, maxLength: 40, onChanged: changed,
-          decoration: label('Couleur', 'color', 'Celle que le client verra, par exemple blanc.')),
+          decoration: label(tr('Couleur'), 'color', tr('Celle que le client verra, par exemple blanc.'))),
       gap(),
       TextField(controller: _plate, readOnly: !editable, maxLength: 16, textCapitalization: TextCapitalization.characters,
-          onChanged: changed, decoration: label('Immatriculation', 'plate',
-              'Lettres et chiffres, espaces ou tirets au milieu, 2 à 16 caractères (par exemple CE 123 AB).')),
+          onChanged: changed, decoration: label(tr('Immatriculation'), 'plate',
+              tr('Lettres et chiffres, espaces ou tirets au milieu, 2 à 16 caractères (par exemple CE 123 AB).'))),
       gap(),
       TextField(controller: _total, readOnly: !editable, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 2,
-          onChanged: changed, decoration: label('Capacité totale autorisée (chauffeur compris)', 'total',
-              'Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.')),
+          onChanged: changed, decoration: label(tr('Capacité totale autorisée (chauffeur compris)'), 'total',
+              tr('Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.'))),
       gap(),
       TextField(controller: _seats, readOnly: !editable, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 1,
-          onChanged: changed, decoration: label('Places passagers proposées (5 au maximum)', 'seats',
-              'De 1 à 5, et pas plus que la capacité moins le chauffeur.')),
+          onChanged: changed, decoration: label(tr('Places passagers proposées (5 au maximum)'), 'seats',
+              tr('De 1 à 5, et pas plus que la capacité moins le chauffeur.'))),
       gap(),
       DropdownButtonFormField<String>(
         initialValue: _usageRight,
-        decoration: label('Droit d’utiliser le véhicule', 'usage',
-            'Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.'),
-        items: const [
-          DropdownMenuItem(value: 'holder', child: Text('Je suis titulaire')),
-          DropdownMenuItem(value: 'authorized_use', child: Text('J’ai un droit d’utilisation')),
+        decoration: label(tr('Droit d’utiliser le véhicule'), 'usage',
+            tr('Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.')),
+        items: [
+          DropdownMenuItem(value: 'holder', child: Text(tr('Je suis titulaire'))),
+          DropdownMenuItem(value: 'authorized_use', child: Text(tr('J’ai un droit d’utilisation'))),
         ],
         onChanged: editable ? (value) { setState(() => _usageRight = value); _recheck(); } : null,
       ),
       gap(),
-      const Text('Une déclaration : la capacité et le droit réels sont vérifiés avec les pièces.'),
+      Text(tr('Une déclaration : la capacité et le droit réels sont vérifiés avec les pièces.')),
       if (_fieldErrors.isNotEmpty) Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Semantics(liveRegion: true, child: Text(
-            '${_fieldErrors.length == 1 ? 'Un champ est à corriger' : '${_fieldErrors.length} champs sont à corriger'} : regarde les messages en rouge.',
+            _fieldErrors.length == 1 ? tr('Un champ est à corriger : regarde les messages en rouge.')
+                : tr('{count} champs sont à corriger : regarde les messages en rouge.', {'count': _fieldErrors.length}),
             style: TextStyle(color: Theme.of(context).colorScheme.error))),
       ),
     ];
   }
 
   static String _stateLabel(String state) => switch (state) {
-    'draft' => 'brouillon, non envoyé',
-    'submitted' => 'envoyé, en attente d’examen',
-    'correction_requested' => 'correction demandée',
-    'refused' => 'refusé',
-    'approved' => 'approuvé',
+    'draft' => tr('brouillon, non envoyé'),
+    'submitted' => tr('envoyé, en attente d’examen'),
+    'correction_requested' => tr('correction demandée'),
+    'refused' => tr('refusé'),
+    'approved' => tr('approuvé'),
     _ => state,
   };
 
   static String _reviewLabel(RequirementView r) {
-    if (!r.established && r.documentId == null) return 'En cours de confirmation par Ouimoon : facultatif pour l’instant';
-    if (r.documentId == null) return 'À fournir';
-    if (r.expired) return 'Expirée : à fournir de nouveau';
+    if (!r.established && r.documentId == null) return tr('En cours de confirmation par Ouimoon : facultatif pour l’instant');
+    if (r.documentId == null) return tr('À fournir');
+    if (r.expired) return tr('Expirée : à fournir de nouveau');
     final state = switch (r.reviewState) {
-      'accepted' => 'Acceptée',
-      'to_correct' => 'À corriger : dépose une nouvelle pièce',
-      _ => 'Reçue, en attente d’examen',
+      'accepted' => tr('Acceptée'),
+      'to_correct' => tr('À corriger : dépose une nouvelle pièce'),
+      _ => tr('Reçue, en attente d’examen'),
     };
-    final until = r.validUntil == null ? '' : ' (valable jusqu’au ${dayText(r.validUntil!)})';
-    return r.established ? '$state$until' : '$state$until – exigence en cours de confirmation par Ouimoon';
+    final until = r.validUntil == null ? '' : tr(' (valable jusqu’au {day})', {'day': dayText(r.validUntil!)});
+    return r.established ? '$state$until' : tr('{state}{until} – exigence en cours de confirmation par Ouimoon', {'state': state, 'until': until});
   }
 
   String? get _documentError {
     final failure = _documents?.failure;
     if (failure == null) return null;
     return switch (failure) {
-      PhotoFailure.rejectedFile => 'Cette image a été refusée : photographie le document en entier, net et lisible (JPEG ou PNG).',
-      PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.',
+      PhotoFailure.rejectedFile => tr('Cette image a été refusée : photographie le document en entier, net et lisible (JPEG ou PNG).'),
+      PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie le même envoi pour connaître son résultat.'),
       _ => _photoErrorFor(failure),
     };
   }
 
   String? _photoErrorFor(PhotoFailure failure) => switch (failure) {
-    PhotoFailure.notApplicable => 'Cette pièce n’est pas demandée pour ta situation.',
-    PhotoFailure.registrationRequired => 'Cette pièce se rattache à l’immatriculation : ajoute-la à l’étape 1, ou continue '
-        'et indique à la dernière étape que tu ne peux pas la fournir.',
-    PhotoFailure.expired => 'La date de fin de validité est déjà passée : il faut une pièce en cours de validité.',
+    PhotoFailure.notApplicable => tr('Cette pièce n’est pas demandée pour ta situation.'),
+    PhotoFailure.registrationRequired => tr('Cette pièce se rattache à l’immatriculation : ajoute-la à l’étape 1, ou continue et indique à la dernière étape que tu ne peux pas la fournir.'),
+    PhotoFailure.expired => tr('La date de fin de validité est déjà passée : il faut une pièce en cours de validité.'),
     PhotoFailure.selfReferral || PhotoFailure.codeNotRecognized || PhotoFailure.referrerAlreadySet ||
     PhotoFailure.driverNotAllowed || PhotoFailure.notEnoughSeats || PhotoFailure.ownVoyage || PhotoFailure.departed ||
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.phoneNotAccount ||
     PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar =>
-      'Cette action n’est pas possible maintenant.',
-    PhotoFailure.tooLarge => 'L’image dépasse 10 Mo. Choisis une image plus légère.',
-    PhotoFailure.unsupported => 'Format non accepté : seules les images JPEG ou PNG sont possibles.',
-    PhotoFailure.notEditable => 'Le dossier ne peut plus être modifié.',
-    PhotoFailure.unavailable => 'Les pièces sont momentanément indisponibles. Réessaie plus tard.',
-    _ => 'Cette action n’a pas abouti. Relis l’état des pièces.',
+      tr('Cette action n’est pas possible maintenant.'),
+    PhotoFailure.tooLarge => tr('L’image dépasse 10 Mo. Choisis une image plus légère.'),
+    PhotoFailure.unsupported => tr('Format non accepté : seules les images JPEG ou PNG sont possibles.'),
+    PhotoFailure.notEditable => tr('Le dossier ne peut plus être modifié.'),
+    PhotoFailure.unavailable => tr('Les pièces sont momentanément indisponibles. Réessaie plus tard.'),
+    _ => tr('Cette action n’a pas abouti. Relis l’état des pièces.'),
   };
 
   /// First piece of the file: the video where the candidate holds his identity card, filmed in the app.
@@ -688,27 +687,27 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final theme = Theme.of(context);
     final status = video.status;
     final text = switch (status?.state) {
-      null => video.busy ? 'Lecture…' : 'L’état de ta vidéo n’a pas pu être lu.',
-      'accepted' => 'Vérifiée par l’équipe.',
-      'received' => 'Envoyée. L’équipe va la regarder.',
-      'refused' => 'À refaire : ${status!.reason ?? 'l’équipe n’a pas pu vérifier ton identité.'}',
-      _ => 'Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).',
+      null => video.busy ? tr('Lecture…') : tr('L’état de ta vidéo n’a pas pu être lu.'),
+      'accepted' => tr('Vérifiée par l’équipe.'),
+      'received' => tr('Envoyée. L’équipe va la regarder.'),
+      'refused' => tr('À refaire : {reason}', {'reason': status!.reason ?? tr('l’équipe n’a pas pu vérifier ton identité.')}),
+      _ => tr('Filme-toi en tenant ta carte nationale d’identité, bien lisible (4 à 20 secondes).'),
     };
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Vidéo d’identité', style: theme.textTheme.titleSmall),
+          Text(tr('Vidéo d’identité'), style: theme.textTheme.titleSmall),
           const SizedBox(height: 2),
           Text(text, style: status?.refused == true ? TextStyle(color: theme.colorScheme.error) : null),
           if (status == null && !video.busy)
-            Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: video.refresh, child: const Text('Relire'))),
+            Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: video.refresh, child: Text(tr('Relire')))),
           if (status != null && !status.accepted)
             Align(alignment: Alignment.centerLeft, child: TextButton.icon(
               onPressed: _flow.busy ? null : _openVideo,
               icon: const Icon(Icons.videocam_outlined),
-              label: Text(status.state == 'none' ? 'Faire la vidéo' : status.refused ? 'Refaire la vidéo' : 'Voir ou refaire'),
+              label: Text(status.state == 'none' ? tr('Faire la vidéo') : status.refused ? tr('Refaire la vidéo') : tr('Voir ou refaire')),
             )),
         ]),
       ),
@@ -720,15 +719,14 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     if (documents == null) return const [];
     return [
       if (_video != null) _videoCard(_video),
-      const Text('Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. '
-          'Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.'),
+      Text(tr('Seules les pièces de ta situation sont demandées. Une pièce déjà acceptée et encore valide est réutilisée. Il te manque une pièce ? Continue : tu l’indiqueras à la dernière étape.')),
       const SizedBox(height: 8),
       AnimatedBuilder(
         animation: documents,
         builder: (context, _) {
           final requirements = documents.requirements;
           if (requirements == null) {
-            return OutlinedButton(onPressed: documents.busy ? null : documents.refresh, child: const Text('Relire mes pièces'));
+            return OutlinedButton(onPressed: documents.busy ? null : documents.refresh, child: Text(tr('Relire mes pièces')));
           }
           final editable = current.editable && !_flow.busy;
           return Column(
@@ -744,21 +742,21 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                         Text(r.document, style: Theme.of(context).textTheme.titleSmall),
                         Text(r.explanation),
                         const SizedBox(height: 4),
-                        Text(documents.busyCode == r.code ? 'Envoi en cours…' : _reviewLabel(r)),
+                        Text(documents.busyCode == r.code ? tr('Envoi en cours…') : _reviewLabel(r)),
                         if (editable && (r.needsUpload || r.reviewState == 'received'))
                           Wrap(spacing: 4, children: [
                             if (documents.hasPending(r.code))
                               TextButton.icon(
                                 onPressed: documents.busy ? null : () => documents.retry(r.code),
-                                icon: const Icon(Icons.refresh), label: const Text('Réessayer'),
+                                icon: const Icon(Icons.refresh), label: Text(tr('Réessayer')),
                               ),
                             TextButton.icon(
                               onPressed: documents.busy ? null : () => _pickDocument(r.code, camera: true),
-                              icon: const Icon(Icons.photo_camera_outlined), label: const Text('Photographier'),
+                              icon: const Icon(Icons.photo_camera_outlined), label: Text(tr('Photographier')),
                             ),
                             TextButton.icon(
                               onPressed: documents.busy ? null : () => _pickDocument(r.code, camera: false),
-                              icon: const Icon(Icons.photo_library_outlined), label: const Text('Choisir une image'),
+                              icon: const Icon(Icons.photo_library_outlined), label: Text(tr('Choisir une image')),
                             ),
                           ]),
                       ],

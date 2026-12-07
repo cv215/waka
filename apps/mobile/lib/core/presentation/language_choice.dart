@@ -1,0 +1,79 @@
+import 'package:flutter/widgets.dart';
+
+import '../l10n/english.dart';
+import 'preference_store.dart';
+
+/// The two languages of Ouimoon (founder, 7 December 2026): chosen on the first screen when the app opens, changed later
+/// in Compte > Langue. French is the language the texts are written in; English comes from [english].
+enum AppLanguage {
+  fr('Français'),
+  en('English');
+
+  const AppLanguage(this.label);
+  final String label;
+  Locale get locale => Locale(name);
+}
+
+/// The language in use, for the whole app.
+final ValueNotifier<AppLanguage> appLanguage = ValueNotifier(AppLanguage.fr);
+
+/// False only on a phone that never chose: the first screen asks. Tests and callers that never load the choice see the
+/// app as before, in French, without the question.
+bool languageChosen = true;
+
+const _key = 'ouimoon_language';
+
+Future<void> loadLanguageChoice() async {
+  final name = await readPreference(_key);
+  final saved = AppLanguage.values.where((l) => l.name == name).firstOrNull;
+  languageChosen = saved != null;
+  appLanguage.value = saved ?? _phoneLanguage();
+}
+
+/// Before any choice, the phone's own language preselects English for an English-speaking phone.
+AppLanguage _phoneLanguage() =>
+    WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'en' ? AppLanguage.en : AppLanguage.fr;
+
+Future<void> chooseLanguage(AppLanguage language) async {
+  languageChosen = true;
+  final changed = appLanguage.value != language;
+  appLanguage.value = language;
+  // Every screen already open is drawn again in the new language (texts are read when a screen is built).
+  if (changed) _redrawAll();
+  await writePreference(_key, language.name);
+}
+
+void _redrawAll() {
+  final root = WidgetsBinding.instance.rootElement;
+  if (root == null) return;
+  void mark(Element element) {
+    element.markNeedsBuild();
+    element.visitChildren(mark);
+  }
+  root.visitChildren(mark);
+}
+
+const _monthsFr = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const _monthsFrShort = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const _monthsEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const _monthsEnShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// The month [month] (1 to 12) in the chosen language, in full (« décembre », « December ») or [short] (« déc. », « Dec »).
+String monthName(int month, {bool short = false}) {
+  final en = appLanguage.value == AppLanguage.en;
+  return (en ? (short ? _monthsEnShort : _monthsEn) : (short ? _monthsFrShort : _monthsFr))[month - 1];
+}
+
+/// A decimal number as each language writes it: « 2,5 » in French, « 2.5 » in English.
+String decimalText(num value, int digits) {
+  final text = value.toStringAsFixed(digits);
+  return appLanguage.value == AppLanguage.en ? text : text.replaceAll('.', ',');
+}
+
+/// The text in the chosen language. [french] is the French text, also the key of its English version; `{name}` parts
+/// are filled from [values], after translation, so a sentence keeps its own word order in each language.
+String tr(String french, [Map<String, Object?> values = const {}]) {
+  var text = appLanguage.value == AppLanguage.en ? (english[french] ?? french) : french;
+  values.forEach((name, value) => text = text.replaceAll('{$name}', '${value ?? ''}'));
+  return text;
+}

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'phone_format_client.dart';
+import '../../../core/presentation/language_choice.dart';
 
 enum LoginFailure {
   invalid,
@@ -45,10 +46,10 @@ String tooManyRequestsText(Duration? retryAfter, String fallback) {
   if (retryAfter == null) return fallback;
   final minutes = max(1, (retryAfter.inSeconds / 60).ceil());
   if (minutes <= 60) {
-    return minutes == 1 ? 'Trop de demandes. Réessaie dans une minute.' : 'Trop de demandes. Réessaie dans $minutes minutes.';
+    return minutes == 1 ? tr('Trop de demandes. Réessaie dans une minute.') : tr('Trop de demandes. Réessaie dans {minutes} minutes.', {'minutes': minutes});
   }
   final hours = (minutes / 60).ceil();
-  return 'Trop de demandes. Réessaie dans $hours heures.';
+  return tr('Trop de demandes. Réessaie dans {hours} heures.', {'hours': hours});
 }
 
 bool isLoginUuid(Object? value) =>

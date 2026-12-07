@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// The fields shared by the e-mail sign-up, the sign-in, the forgotten password and the withdrawal number.
 /// Colours and shapes come from the theme only.
@@ -15,7 +16,7 @@ class BusyLabel extends StatelessWidget {
   Widget build(BuildContext context) => Stack(alignment: Alignment.center, children: [
     Opacity(opacity: busy ? 0 : 1, child: Text(text)),
     if (busy)
-      const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, semanticsLabel: 'Demande en cours')),
+      SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, semanticsLabel: tr('Demande en cours'))),
   ]);
 }
 
@@ -40,17 +41,18 @@ class EmailField extends StatelessWidget {
     autofillHints: const [AutofillHints.email],
     maxLength: 254,
     onSubmitted: onSubmitted,
-    decoration: InputDecoration(labelText: 'Adresse e-mail', hintText: 'prenom.nom@gmail.com', counterText: '',
+    decoration: InputDecoration(labelText: tr('Adresse e-mail'), hintText: 'prenom.nom@gmail.com', counterText: '',
         errorText: errorText),
   );
 }
 
 /// A password, hidden by default; the eye shows or hides it. Its text is never kept outside the field's controller.
 class PasswordField extends StatefulWidget {
-  const PasswordField({super.key, required this.controller, this.label = 'Mot de passe', this.newPassword = false,
+  const PasswordField({super.key, required this.controller, this.label, this.newPassword = false,
       this.readOnly = false, this.errorText, this.helperText, this.onSubmitted});
   final TextEditingController controller;
-  final String label;
+  /// The field’s name; « Mot de passe » when none is given.
+  final String? label;
   /// A password being chosen (sign-up, reset): the phone's password manager may propose a strong one.
   final bool newPassword;
   final bool readOnly;
@@ -64,7 +66,7 @@ class _PasswordFieldState extends State<PasswordField> {
   bool _visible = false;
   @override
   Widget build(BuildContext context) => TextField(
-    key: ValueKey(widget.label),
+    key: ValueKey(widget.label ?? 'Mot de passe'),
     controller: widget.controller,
     readOnly: widget.readOnly,
     obscureText: !_visible,
@@ -76,13 +78,13 @@ class _PasswordFieldState extends State<PasswordField> {
     autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
     onSubmitted: widget.onSubmitted,
     decoration: InputDecoration(
-      labelText: widget.label,
+      labelText: widget.label ?? tr('Mot de passe'),
       helperText: widget.helperText,
       errorText: widget.errorText,
       errorMaxLines: 3,
       counterText: '',
       suffixIcon: IconButton(
-        tooltip: _visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe',
+        tooltip: _visible ? tr('Masquer le mot de passe') : tr('Afficher le mot de passe'),
         onPressed: () => setState(() => _visible = !_visible),
         icon: Icon(_visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
       ),
@@ -159,6 +161,6 @@ class _ResendCodeButtonState extends State<ResendCodeButton> {
   @override
   Widget build(BuildContext context) => TextButton(
     onPressed: _left > 0 ? null : widget.onResend,
-    child: Text(_left > 0 ? 'Renvoyer le code dans $_left s' : 'Renvoyer le code'),
+    child: Text(_left > 0 ? tr('Renvoyer le code dans {_left} s', {'_left': _left}) : tr('Renvoyer le code')),
   );
 }

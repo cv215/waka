@@ -1,14 +1,18 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
+import 'language_choice.dart';
 
 /// The three looks chosen by the founder: light black and white (the default), dark, and the national colours.
 enum WakaThemeChoice {
-  light('Clair'),
-  dark('Sombre'),
-  cameroon('Cameroun');
+  light,
+  dark,
+  cameroon;
 
-  const WakaThemeChoice(this.label);
-  final String label;
+  String get label => switch (this) {
+    WakaThemeChoice.light => tr('Clair'),
+    WakaThemeChoice.dark => tr('Sombre'),
+    WakaThemeChoice.cameroon => tr('Cameroun'),
+  };
 }
 
 // Ouimoon's own tokens (founder, 4 December 2026: "les couleurs de l'app comme celles d'Uber"). The idea is borrowed,

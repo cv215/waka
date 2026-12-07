@@ -1,4 +1,5 @@
 import 'vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Same shape as the server (K43): 4 to 20 capital letters or digits, typed in any case.
 final offerCodePattern = RegExp(r'^[A-Z0-9]{4,20}$');
@@ -16,11 +17,11 @@ class OfferView {
 
   /// « −50 % (jusqu’à 1 000 F) » or « −300 F ».
   String get amountText => discountKind == 'percent'
-      ? '−$discountValue % (jusqu’à ${_francs(maxDiscountXaf)})'
+      ? tr('−{discountValue} % (jusqu’à {v1})', {'discountValue': discountValue, 'v1': _francs(maxDiscountXaf)})
       : '−${_francs(discountValue)}';
 
   /// « Sur tes 2 prochaines courses » / « Sur ta prochaine course ».
-  String get ridesText => ridesLeft <= 1 ? 'Sur ta prochaine course' : 'Sur tes $ridesLeft prochaines courses';
+  String get ridesText => ridesLeft <= 1 ? tr('Sur ta prochaine course') : tr('Sur tes {ridesLeft} prochaines courses', {'ridesLeft': ridesLeft});
 
   static List<OfferView> parseList(Object? value) {
     try {

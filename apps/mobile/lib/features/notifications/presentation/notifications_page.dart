@@ -7,6 +7,7 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../data/notification_models.dart';
 import '../data/phone_notifications.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// « Notifications » in the account (K45): a reminder on this phone, a reminder by e-mail, each with its own switch.
 class NotificationsPage extends StatefulWidget {
@@ -43,8 +44,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (on) {
       final token = await widget.phone.enable();
       if (token == null) {
-        _message = 'Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : '
-            'Applications, Ouimoon, Notifications.';
+        _message = tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
         return;
       }
       await _gateway.registerPushDevice(session, client, token);
@@ -82,8 +82,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   String? get _error => switch (_failure) {
     null => null,
-    PhotoFailure.unavailable || PhotoFailure.uncertain => 'Ouimoon ne répond pas pour le moment. Réessaie dans un instant.',
-    _ => 'Ce choix n’a pas pu être enregistré. Réessaie.',
+    PhotoFailure.unavailable || PhotoFailure.uncertain => tr('Ouimoon ne répond pas pour le moment. Réessaie dans un instant.'),
+    _ => tr('Ce choix n’a pas pu être enregistré. Réessaie.'),
   };
 
   @override
@@ -93,38 +93,37 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final preferences = _preferences;
     return WakaPage(
       busy: _busy,
-      title: 'Notifications',
+      title: tr('Notifications'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Un petit rappel de temps en temps quand tu n’as pas ouvert Ouimoon depuis une semaine. Jamais la nuit, au plus '
-            'un tous les dix jours, et plus rien après trois rappels sans retour.', style: muted),
+        Text(tr('Un petit rappel de temps en temps quand tu n’as pas ouvert Ouimoon depuis une semaine. Jamais la nuit, au plus un tous les dix jours, et plus rien après trois rappels sans retour.'), style: muted),
         const SizedBox(height: 12),
         if (preferences == null && _error == null) const LinearProgressIndicator(),
         if (preferences != null) ...[
           if (widget.phone.available)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Rappels sur ce téléphone'),
-              subtitle: const Text('Une notification, comme un message.'),
+              title: Text(tr('Rappels sur ce téléphone')),
+              subtitle: Text(tr('Une notification, comme un message.')),
               value: preferences.pushReminders && _phoneReady,
               onChanged: _busy ? null : _phone,
             ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Rappels par e-mail'),
+            title: Text(tr('Rappels par e-mail')),
             subtitle: Text(preferences.emailVerified
-                ? 'Chaque e-mail a un lien pour ne plus en recevoir, en un clic.'
-                : 'Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.'),
+                ? tr('Chaque e-mail a un lien pour ne plus en recevoir, en un clic.')
+                : tr('Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.')),
             value: preferences.emailReminders,
             onChanged: _busy ? null : _email,
           ),
           const SizedBox(height: 8),
-          Text('Les e-mails importants (codes, sécurité du compte) arrivent toujours, quel que soit ce choix.', style: muted),
+          Text(tr('Les e-mails importants (codes, sécurité du compte) arrivent toujours, quel que soit ce choix.'), style: muted),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 16),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
-          if (preferences == null) TextButton(onPressed: _busy ? null : () => _run(_load), child: const Text('Réessayer')),
+          if (preferences == null) TextButton(onPressed: _busy ? null : () => _run(_load), child: Text(tr('Réessayer'))),
         ])),
       ]),
     );
@@ -154,14 +153,13 @@ Future<void> offerPhoneNotifications(BuildContext context, LoginFlow login,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Un rappel de temps en temps ?', style: Theme.of(context).textTheme.titleLarge),
+        Text(tr('Un rappel de temps en temps ?'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
-        const Text('Ouimoon te fait signe quand tu ne l’as pas ouvert depuis une semaine. Jamais la nuit, et tu peux l’arrêter '
-            'à tout moment dans Compte, Notifications.'),
+        Text(tr('Ouimoon te fait signe quand tu ne l’as pas ouvert depuis une semaine. Jamais la nuit, et tu peux l’arrêter à tout moment dans Compte, Notifications.')),
         const SizedBox(height: 20),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Activer les rappels')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Activer les rappels'))),
         const SizedBox(height: 8),
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Plus tard')),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Plus tard'))),
       ],
     ))),
   );

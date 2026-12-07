@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/login_client.dart';
 import '../data/login_models.dart';
 import 'login_flow.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// The ways into the signed-in account (e-mail address, Google) and its withdrawal number (founder, 4 December 2026).
 /// The withdrawal number is confirmed by a code sent to the account's e-mail address, never by SMS.
@@ -31,7 +32,7 @@ class SignInMethodsFlow extends ChangeNotifier {
 
   Future<void> linkGoogle(String idToken) => _run((session, client) async {
     await _gateway!.linkGoogle(session, client, idToken);
-    notice = 'Ton compte Google est associé : il ouvre maintenant ce compte Ouimoon.';
+    notice = tr('Ton compte Google est associé : il ouvre maintenant ce compte Ouimoon.');
     methods = await _gateway!.signInMethods(session, client);
   });
 
@@ -57,7 +58,7 @@ class SignInMethodsFlow extends ChangeNotifier {
     await _payout!.confirmPayoutNumber(session, client, id, code);
     payoutCodeId = null;
     payoutPhone = null;
-    notice = 'Tes retraits iront à ce numéro.';
+    notice = tr('Tes retraits iront à ce numéro.');
     if (supported) methods = await _gateway!.signInMethods(session, client);
   });
 

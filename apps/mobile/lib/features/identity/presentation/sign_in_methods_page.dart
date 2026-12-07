@@ -7,6 +7,7 @@ import '../data/login_models.dart';
 import '../data/phone_format_client.dart';
 import 'account_fields.dart';
 import 'google_button.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Compte > Moyens de connexion: the e-mail address and the Google account that open this account, and the withdrawal
 /// number, set with a code sent to the account's e-mail address (founder, 4 December 2026).
@@ -47,25 +48,25 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
   String? get _error => switch (_flow.failure) {
     null => null,
     LoginFailure.conflict => _viaGoogle
-        ? 'Ce compte Google ouvre déjà un autre compte Ouimoon. Connecte-toi avec lui, ou choisis-en un autre.'
+        ? tr('Ce compte Google ouvre déjà un autre compte Ouimoon. Connecte-toi avec lui, ou choisis-en un autre.')
         : _flow.methods?.email == false
-        ? 'Ton compte n’a pas encore d’adresse e-mail : le code ne peut pas t’être envoyé.'
-        : 'Ce numéro est déjà utilisé par un autre compte.',
-    LoginFailure.alreadyLinked => 'Ce compte a déjà son propre compte Google : il ne peut pas être remplacé ici.',
-    LoginFailure.denied => _viaGoogle ? 'Google n’a pas confirmé la connexion. Réessaie.' : 'Code incorrect ou expiré.',
-    LoginFailure.limited => tooManyRequestsText(_flow.retryAfter, 'Trop d’essais. Réessaie dans 15 minutes.'),
-    LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.',
-    LoginFailure.unavailable => 'Service momentanément indisponible. Réessaie plus tard.',
-    LoginFailure.uncertain => 'Pas de réponse. Réessaie.',
-    LoginFailure.invalidResponse => 'Réponse illisible. Réessaie.',
-    LoginFailure.invalid || LoginFailure.passwordRefused => 'Vérifie ce que tu as saisi.',
-    LoginFailure.storage => 'Stockage du téléphone indisponible. Réessaie.',
+        ? tr('Ton compte n’a pas encore d’adresse e-mail : le code ne peut pas t’être envoyé.')
+        : tr('Ce numéro est déjà utilisé par un autre compte.'),
+    LoginFailure.alreadyLinked => tr('Ce compte a déjà son propre compte Google : il ne peut pas être remplacé ici.'),
+    LoginFailure.denied => _viaGoogle ? tr('Google n’a pas confirmé la connexion. Réessaie.') : tr('Code incorrect ou expiré.'),
+    LoginFailure.limited => tooManyRequestsText(_flow.retryAfter, tr('Trop d’essais. Réessaie dans 15 minutes.')),
+    LoginFailure.emailUnavailable => tr('L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.'),
+    LoginFailure.unavailable => tr('Service momentanément indisponible. Réessaie plus tard.'),
+    LoginFailure.uncertain => tr('Pas de réponse. Réessaie.'),
+    LoginFailure.invalidResponse => tr('Réponse illisible. Réessaie.'),
+    LoginFailure.invalid || LoginFailure.passwordRefused => tr('Vérifie ce que tu as saisi.'),
+    LoginFailure.storage => tr('Stockage du téléphone indisponible. Réessaie.'),
   };
 
   Future<void> _sendPhone() async {
     final full = '+237${_phone.text.trim()}';
     if (!isValidCameroonMobilePhoneFormat(full)) {
-      setState(() => _phoneError = 'Un numéro mobile à 9 chiffres, commençant par 6.');
+      setState(() => _phoneError = tr('Un numéro mobile à 9 chiffres, commençant par 6.'));
       return;
     }
     setState(() {
@@ -102,32 +103,31 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
       final theme = Theme.of(context);
       final methods = _flow.methods;
       return Scaffold(
-        appBar: AppBar(title: const Text('Moyens de connexion')),
+        appBar: AppBar(title: Text(tr('Moyens de connexion'))),
         body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
           if (_flow.busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
           if (methods == null && !_flow.busy)
-            OutlinedButton(onPressed: _flow.read, child: const Text('Relire mes moyens de connexion')),
+            OutlinedButton(onPressed: _flow.read, child: Text(tr('Relire mes moyens de connexion'))),
           if (methods != null) ...[
-            Text('Pour te connecter', style: theme.textTheme.titleMedium),
-            _line(Icons.alternate_email, 'Adresse e-mail',
-                !methods.email ? 'Pas encore ajoutée' : methods.password ? 'Avec mot de passe' : 'Sans mot de passe'),
+            Text(tr('Pour te connecter'), style: theme.textTheme.titleMedium),
+            _line(Icons.alternate_email, tr('Adresse e-mail'),
+                !methods.email ? tr('Pas encore ajoutée') : methods.password ? tr('Avec mot de passe') : tr('Sans mot de passe')),
             if (methods.email && !methods.password)
-              const Text('Pour te connecter aussi avec ton adresse, choisis un mot de passe : « Mot de passe oublié ? » '
-                  'sur l’écran de connexion t’envoie un code.'),
-            _line(Icons.account_circle_outlined, 'Compte Google', methods.google ? 'Associé' : 'Non associé'),
+              Text(tr('Pour te connecter aussi avec ton adresse, choisis un mot de passe : « Mot de passe oublié ? » sur l’écran de connexion t’envoie un code.')),
+            _line(Icons.account_circle_outlined, tr('Compte Google'), methods.google ? tr('Associé') : tr('Non associé')),
             if (!methods.google && methods.googleAvailable && googleSignInConfigured) ...[
               const SizedBox(height: 8),
-              const Text('Tu pourras ensuite ouvrir ce compte avec Google, sans mot de passe.'),
+              Text(tr('Tu pourras ensuite ouvrir ce compte avec Google, sans mot de passe.')),
               const SizedBox(height: 12),
               GoogleContinueButton(wording: GoogleWording.link, enabled: !_flow.busy, onToken: _linkGoogle),
             ],
             if (_flow.payoutSupported) ...[
               const Divider(height: 32),
-              Text('Numéro de retrait', style: theme.textTheme.titleMedium),
-              _line(Icons.phone_android_outlined, 'Mobile Money', methods.phone ? 'Enregistré' : 'Pas encore ajouté'),
+              Text(tr('Numéro de retrait'), style: theme.textTheme.titleMedium),
+              _line(Icons.phone_android_outlined, 'Mobile Money', methods.phone ? tr('Enregistré') : tr('Pas encore ajouté')),
               Text(methods.phone
-                  ? 'Tes retraits partent vers ce numéro. Pour le changer, un code est envoyé à ton adresse e-mail.'
-                  : 'Ajoute le numéro qui recevra tes retraits. Un code est envoyé à ton adresse e-mail pour le confirmer.'),
+                  ? tr('Tes retraits partent vers ce numéro. Pour le changer, un code est envoyé à ton adresse e-mail.')
+                  : tr('Ajoute le numéro qui recevra tes retraits. Un code est envoyé à ton adresse e-mail pour le confirmer.')),
               const SizedBox(height: 16),
               ..._payout(methods),
             ],
@@ -146,13 +146,13 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
   List<Widget> _payout(SignInMethods methods) {
     if (_flow.payoutCodeId != null) {
       return [
-        Text('Entre le code envoyé à ton adresse e-mail pour le ${_flow.payoutPhone}.'),
+        Text(tr('Entre le code envoyé à ton adresse e-mail pour le {payoutPhone}.', {'payoutPhone': _flow.payoutPhone})),
         const SizedBox(height: 12),
         CodeField(controller: _code, readOnly: _flow.busy, onChanged: _confirm, errorText: _error),
         ResendCodeButton(codeKey: _flow.payoutCodeId, onResend: _flow.busy ? null : () { _code.clear(); _flow.resendPayoutCode(); }),
         TextButton(
           onPressed: _flow.busy ? null : () { _code.clear(); _flow.restartPayout(); },
-          child: const Text('Changer de numéro'),
+          child: Text(tr('Changer de numéro')),
         ),
       ];
     }
@@ -160,9 +160,9 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
       return [
         methods.phone
             ? OutlinedButton(onPressed: _flow.busy ? null : () => setState(() => _editing = true),
-                child: const Text('Changer de numéro'))
+                child: Text(tr('Changer de numéro')))
             : FilledButton(onPressed: _flow.busy ? null : () => setState(() => _editing = true),
-                child: const Text('Ajouter mon numéro de retrait')),
+                child: Text(tr('Ajouter mon numéro de retrait'))),
       ];
     }
     return [
@@ -174,14 +174,14 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
         autofillHints: const [AutofillHints.telephoneNumberNational],
         inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
         onSubmitted: (_) => _sendPhone(),
-        decoration: InputDecoration(labelText: 'Numéro Mobile Money', prefixText: '+237  ', hintText: '6XX XX XX XX',
+        decoration: InputDecoration(labelText: tr('Numéro Mobile Money'), prefixText: '+237  ', hintText: tr('6XX XX XX XX'),
             errorText: _phoneError),
       ),
       const SizedBox(height: 12),
-      FilledButton(onPressed: _flow.busy ? null : _sendPhone, child: BusyLabel('Recevoir un code par e-mail', busy: _flow.busy)),
+      FilledButton(onPressed: _flow.busy ? null : _sendPhone, child: BusyLabel(tr('Recevoir un code par e-mail'), busy: _flow.busy)),
       TextButton(
         onPressed: _flow.busy ? null : () => setState(() { _editing = false; _phoneError = null; _flow.restartPayout(); }),
-        child: const Text('Annuler'),
+        child: Text(tr('Annuler')),
       ),
     ];
   }

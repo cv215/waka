@@ -5,13 +5,13 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
-
-const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+import '../../../core/presentation/language_choice.dart';
 
 /// « 5 déc. 2026 à 14:32 », on the phone's clock.
 String activityMoment(DateTime at) {
   final l = at.toLocal();
-  return '${l.day} ${_months[l.month - 1]} ${l.year} à ${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+  return tr('{day} {month} {year} à {time}', {'day': l.day, 'month': monthName(l.month, short: true), 'year': l.year,
+      'time': '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}'});
 }
 
 /// One past ride or trip of Activité, as its detail shows it.
@@ -32,7 +32,7 @@ class ActivityItem {
 
   /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time.
   factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
-      title: 'Voyage entre villes', at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
+      title: tr('Voyage entre villes'), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
       disputeUntil: t.state == 'boarded' ? t.boardingAt.add(disputeWindow) : null,
       reportFrom: {'awaiting_payment', 'expired'}.contains(t.state) ? null : t.boardingAt);
 
@@ -101,7 +101,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   Future<void> _dispute() async {
     final item = widget.item;
     final view = await Navigator.of(context).push<IncidentView>(MaterialPageRoute(builder: (_) => PaymentDisputePage(
-        summary: '${item.title} · ${activityMoment(item.at)} · ${item.priceXaf} F',
+        summary: tr('{title} · {v1} · {priceXaf} F', {'title': item.title, 'v1': activityMoment(item.at), 'priceXaf': item.priceXaf}),
         rideUntil: item.kind == 'ride' ? item.disputeUntil : null,
         send: (description) => _incidents.report(item.kind, item.reservationId, 'payment', description, acknowledged: true))));
     if (!mounted) return;
@@ -116,12 +116,12 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
 
   Future<void> _answer(IncidentView incident, String kind) async {
     final text = await showDialog<String>(context: context, builder: (_) => IncidentTextDialog(
-        title: kind == 'contest' ? 'Contester la décision' : 'Répondre'));
+        title: kind == 'contest' ? tr('Contester la décision') : tr('Répondre')));
     if (text == null || !mounted) return;
     setState(() { _busy = true; _message = null; });
     try {
       await _incidents.answer(incident.incidentId, kind, text);
-      if (mounted) setState(() => _message = kind == 'contest' ? 'Contestation envoyée : l’examen est rouvert.' : 'Réponse envoyée.');
+      if (mounted) setState(() => _message = kind == 'contest' ? tr('Contestation envoyée : l’examen est rouvert.') : tr('Réponse envoyée.'));
       await _loadFollowUp();
     } on PhotoProblem catch (problem) {
       if (problem.code == 'DECISION_FINAL') {
@@ -155,34 +155,34 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
     // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): a payment dispute of this trip closed by a final decision.
     final paymentClosed = followUp.any((i) => i.category == 'payment' && i.decisionFinal);
     return Scaffold(
-      appBar: AppBar(title: Text(item.kind == 'ride' ? 'Course en ville' : 'Voyage entre villes')),
+      appBar: AppBar(title: Text(item.kind == 'ride' ? tr('Course en ville') : tr('Voyage entre villes'))),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         Text(item.title, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Text(activityMoment(item.at), style: muted),
         const SizedBox(height: 12),
-        _row('Prix', '${item.priceXaf} F'),
-        _row('État', item.outcome),
+        _row(tr('Prix'), '${item.priceXaf} F'),
+        _row(tr('État'), item.outcome),
         const SizedBox(height: 16),
         if (_incidents.available && item.canReport(now))
           OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.flag_outlined),
-              label: const Text('Signaler un problème')),
+              label: Text(tr('Signaler un problème'))),
         if (_incidents.available && item.canDispute(now) && paymentClosed)
           Padding(padding: const EdgeInsets.only(top: 10),
               child: Text(paymentFinalText, key: const Key('paiement-definitif'), style: muted)),
         if (_incidents.available && item.canDispute(now) && !paymentClosed) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(onPressed: _busy ? null : _dispute, icon: const Icon(Icons.receipt_long_outlined),
-              label: const Text('Contester le paiement')),
+              label: Text(tr('Contester le paiement'))),
           Padding(padding: const EdgeInsets.only(top: 4),
-              child: Text('Possible ${disputeUntilText(item.disputeUntil!, now)}.', key: const Key('delai-contestation'),
+              child: Text(tr('Possible {v1}.', {'v1': disputeUntilText(item.disputeUntil!, now)}), key: const Key('delai-contestation'),
                   style: muted)),
         ],
         if (_message != null)
           Padding(padding: const EdgeInsets.only(top: 16), child: Semantics(liveRegion: true, child: Text(_message!))),
         if (followUp.isNotEmpty) ...[
           const SizedBox(height: 24),
-          Text('Suivi', style: theme.textTheme.titleMedium),
+          Text(tr('Suivi'), style: theme.textTheme.titleMedium),
           const SizedBox(height: 6),
           for (final i in followUp) IncidentCard(incident: i, busy: _busy, onAnswer: _answer),
         ],

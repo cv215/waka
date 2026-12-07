@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../../core/app_variant.dart';
 import '../../../core/config/local_api_configuration.dart';
+import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/language_step.dart';
 import '../../../core/presentation/ouimoon_launch.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_logo.dart';
@@ -19,7 +21,7 @@ import '../../rides/presentation/price_preview_page.dart';
 import 'sign_in_page.dart';
 
 /// The password rules, said simply; also the answer to a refused password (422).
-const passwordRule = 'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.';
+String get passwordRule => tr('Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.');
 
 /// The first screens (founder, 4 December 2026): a welcome with two clear choices (« Créer un compte » or « J'ai déjà un
 /// compte »), then the e-mail address and a password, or Google. A new account opens at once, without a code (founder,
@@ -98,27 +100,27 @@ class _WelcomePageState extends State<WelcomePage> {
   /// The refusal of the last e-mail action, in plain words. [signIn]: a 401 is a wrong address or password, not a code.
   String? _failure({bool signIn = false}) => _viaGoogle ? null : switch (_flow.failure) {
     null => null,
-    LoginFailure.denied => signIn ? 'Adresse ou mot de passe incorrect.' : 'Code incorrect ou expiré.',
+    LoginFailure.denied => signIn ? tr('Adresse ou mot de passe incorrect.') : tr('Code incorrect ou expiré.'),
     LoginFailure.passwordRefused => passwordRule,
-    LoginFailure.conflict => 'Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».',
-    LoginFailure.limited => tooManyRequestsText(_flow.failureRetryAfter, 'Trop d’essais. Réessaie dans 15 minutes.'),
-    LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
-    LoginFailure.invalid => 'Vérifie ce que tu as saisi.',
-    LoginFailure.unavailable => 'Service indisponible. Réessaie plus tard.',
-    LoginFailure.uncertain => 'Pas de réponse. Réessaie.',
-    LoginFailure.invalidResponse => 'Réponse illisible. Réessaie.',
-    LoginFailure.storage => 'Stockage du téléphone indisponible. Réessaie.',
-    LoginFailure.alreadyLinked => 'Ce compte a déjà ce moyen de connexion.',
+    LoginFailure.conflict => tr('Cette adresse a déjà un compte. Connecte-toi, ou choisis « Mot de passe oublié ».'),
+    LoginFailure.limited => tooManyRequestsText(_flow.failureRetryAfter, tr('Trop d’essais. Réessaie dans 15 minutes.')),
+    LoginFailure.emailUnavailable => tr('L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.'),
+    LoginFailure.invalid => tr('Vérifie ce que tu as saisi.'),
+    LoginFailure.unavailable => tr('Service indisponible. Réessaie plus tard.'),
+    LoginFailure.uncertain => tr('Pas de réponse. Réessaie.'),
+    LoginFailure.invalidResponse => tr('Réponse illisible. Réessaie.'),
+    LoginFailure.storage => tr('Stockage du téléphone indisponible. Réessaie.'),
+    LoginFailure.alreadyLinked => tr('Ce compte a déjà ce moyen de connexion.'),
   };
 
   String? get _googleError => switch (_flow.failure) {
     null => null,
-    LoginFailure.denied => 'Google n’a pas confirmé la connexion. Réessaie.',
-    LoginFailure.unavailable => 'Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.',
-    LoginFailure.limited => 'Trop d’essais. Réessaie dans 15 minutes.',
-    LoginFailure.uncertain => 'Pas de réponse. Réessaie.',
-    LoginFailure.storage => 'Stockage du téléphone indisponible. Réessaie.',
-    _ => 'Connexion avec Google impossible pour le moment. Réessaie.',
+    LoginFailure.denied => tr('Google n’a pas confirmé la connexion. Réessaie.'),
+    LoginFailure.unavailable => tr('Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.'),
+    LoginFailure.limited => tr('Trop d’essais. Réessaie dans 15 minutes.'),
+    LoginFailure.uncertain => tr('Pas de réponse. Réessaie.'),
+    LoginFailure.storage => tr('Stockage du téléphone indisponible. Réessaie.'),
+    _ => tr('Connexion avec Google impossible pour le moment. Réessaie.'),
   };
 
   Future<void> _google(String idToken) async {
@@ -140,7 +142,7 @@ class _WelcomePageState extends State<WelcomePage> {
 
   bool _checkAddress() {
     final ok = isEmailAddress(_email.text);
-    setState(() => _emailError = ok ? null : 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.');
+    setState(() => _emailError = ok ? null : tr('Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.'));
     return ok;
   }
 
@@ -175,7 +177,7 @@ class _WelcomePageState extends State<WelcomePage> {
     if (_flow.busy) return;
     setState(() => _viaGoogle = false);
     final address = _checkAddress();
-    setState(() => _passwordError = _password.text.isEmpty ? 'Saisis ton mot de passe.' : null);
+    setState(() => _passwordError = _password.text.isEmpty ? tr('Saisis ton mot de passe.') : null);
     if (!address || _password.text.isEmpty) return;
     FocusScope.of(context).unfocus();
     await _flow.signInWithEmail(_email.text, _password.text);
@@ -195,7 +197,7 @@ class _WelcomePageState extends State<WelcomePage> {
     final code = _code.text.length == 6;
     final password = isAcceptablePassword(_password.text, email: _flow.resetEmail);
     setState(() {
-      _codeError = code ? null : 'Saisis les 6 chiffres du code.';
+      _codeError = code ? null : tr('Saisis les 6 chiffres du code.');
       _passwordError = password ? null : passwordRule;
     });
     if (!code || !password) return;
@@ -211,22 +213,30 @@ class _WelcomePageState extends State<WelcomePage> {
   Future<void> _saveName() async {
     final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (name.split(' ').where((w) => w.isNotEmpty).length < 2) {
-      setState(() => _nameError = 'Ton prénom et ton nom.');
+      setState(() => _nameError = tr('Ton prénom et ton nom.'));
       return;
     }
     if (!isAcceptableProfileName(name)) {
-      setState(() => _nameError = 'Ce nom ne peut pas être utilisé.');
+      setState(() => _nameError = tr('Ce nom ne peut pas être utilisé.'));
       return;
     }
     setState(() => _nameError = null);
     await _flow.saveDisplayName(name);
-    if (mounted && _flow.profileFailure != null) setState(() => _nameError = 'Le nom n’a pas été enregistré. Réessaie.');
+    if (mounted && _flow.profileFailure != null) setState(() => _nameError = tr('Le nom n’a pas été enregistré. Réessaie.'));
   }
 
   @override
   Widget build(BuildContext context) {
     if (_showLaunch) {
       return OuimoonLaunch(onFinished: () => setState(() => _showLaunch = false));
+    }
+    // The language first, when the app opens on a phone that never chose (founder, 7 December 2026).
+    if (!languageChosen) {
+      return LanguageStep(onChosen: (language) {
+        // Shown at once; the choice is saved on the phone meanwhile.
+        chooseLanguage(language);
+        setState(() {});
+      });
     }
     return AnimatedBuilder(animation: _flow, builder: _buildStep);
   }
@@ -235,9 +245,9 @@ class _WelcomePageState extends State<WelcomePage> {
     final f = _flow;
     if (!f.ready) {
       return f.failure == null ? const _Splash() : _Step(
-        title: 'Démarrage impossible',
+        title: tr('Démarrage impossible'),
         field: Text(_failure() ?? ''),
-        action: FilledButton(onPressed: f.busy ? null : f.initialize, child: const Text('Réessayer')),
+        action: FilledButton(onPressed: f.busy ? null : f.initialize, child: Text(tr('Réessayer'))),
       );
     }
     if (f.session != null) {
@@ -269,9 +279,10 @@ class _WelcomePageState extends State<WelcomePage> {
     return Scaffold(body: LayoutBuilder(builder: (context, box) {
       // Low screens (small or older phones) keep everything visible without scrolling: a shorter photo.
       final photo = (box.maxHeight * (box.maxHeight < 680 ? 0.34 : 0.44)).clamp(170.0, 420.0);
-      return SingleChildScrollView(child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: box.maxHeight),
-        child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // A phone held sideways (390 px high or less): the same content, simply scrolled, so nothing is cut.
+      final sideways = box.maxHeight < 480;
+      Widget fill(Widget child) => sideways ? child : Expanded(child: child);
+      final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Stack(children: [
             OuimoonPhoto('yaounde-taxis.webp', height: photo, radius: 0, alignment: const Alignment(0, 0.35)),
             // A shade at the top only, so the white logo reads on the sky.
@@ -284,32 +295,35 @@ class _WelcomePageState extends State<WelcomePage> {
               child: const WakaLogo(height: 28),
             )),
           ]),
-          Expanded(child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+          fill(Align(alignment: Alignment.topCenter, child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Padding(
               padding: EdgeInsets.fromLTRB(24, 28, 24, 20 + padding.bottom),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Semantics(header: true, child: Text('Bienvenue sur ${appVariant.title}',
+                Semantics(header: true, child: Text(tr('Bienvenue sur {app}', {'app': appVariant.title}),
                     style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700))),
                 const SizedBox(height: 8),
                 Text(appVariant == AppVariant.driver
-                    ? 'Conduis en ville et publie tes voyages, avec ton compte Ouimoon.'
-                    : 'Tes courses en ville et tes voyages au Cameroun.', style: theme.textTheme.titleMedium),
-                const Spacer(),
+                    ? tr('Conduis en ville et publie tes voyages, avec ton compte Ouimoon.')
+                    : tr('Tes courses en ville et tes voyages au Cameroun.'), style: theme.textTheme.titleMedium),
+                if (!sideways) const Spacer(),
                 const SizedBox(height: 24),
-                FilledButton(onPressed: () => _choose(_Path.signUp), child: const Text('Créer un compte')),
+                FilledButton(onPressed: () => _choose(_Path.signUp), child: Text(tr('Créer un compte'))),
                 const SizedBox(height: 12),
-                OutlinedButton(onPressed: () => _choose(_Path.signIn), child: const Text('J’ai déjà un compte')),
+                OutlinedButton(onPressed: () => _choose(_Path.signIn), child: Text(tr('J’ai déjà un compte'))),
                 // K44: the price of a trip first, the account when ordering (founder, 4 December 2026).
                 if (f.gateway is PreviewGateway && appVariant.rides) ...[
                   const SizedBox(height: 4),
                   TextButton.icon(onPressed: () => _preview(f.gateway as PreviewGateway), icon: const Icon(Icons.local_taxi_outlined),
-                      label: const Text('Voir le prix d’une course')),
+                      label: Text(tr('Voir le prix d’une course'))),
                 ],
               ]),
             ),
           ))),
-        ])),
+        ]);
+      return SingleChildScrollView(child: sideways ? column : ConstrainedBox(
+        constraints: BoxConstraints(minHeight: box.maxHeight),
+        child: IntrinsicHeight(child: column),
       ));
     }));
   }
@@ -343,7 +357,7 @@ class _WelcomePageState extends State<WelcomePage> {
 
   Widget _googleBlock(LoginFlow f, GoogleWording wording) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('ou', textAlign: TextAlign.center)),
+      Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(tr('ou'), textAlign: TextAlign.center)),
       GoogleContinueButton(
         // A new key per screen: the website redraws Google's button with the matching words.
         key: ValueKey(wording),
@@ -360,27 +374,27 @@ class _WelcomePageState extends State<WelcomePage> {
 
   Widget _signUpStep(LoginFlow f) => _Step(
     back: f.busy ? null : () => _choose(null),
-    title: 'Crée ton compte',
-    subtitle: 'Avec ton adresse e-mail ou ton compte Google.',
+    title: tr('Crée ton compte'),
+    subtitle: tr('Avec ton adresse e-mail ou ton compte Google.'),
     field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError),
       const SizedBox(height: 16),
-      PasswordField(controller: _password, newPassword: true, readOnly: f.busy, helperText: '10 caractères minimum',
+      PasswordField(controller: _password, newPassword: true, readOnly: f.busy, helperText: tr('10 caractères minimum'),
           errorText: _passwordError, onSubmitted: (_) => _signUp()),
       _problem(_failure()),
     ])),
     action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      FilledButton(onPressed: f.busy ? null : _signUp, child: BusyLabel('Créer mon compte', busy: f.busy)),
+      FilledButton(onPressed: f.busy ? null : _signUp, child: BusyLabel(tr('Créer mon compte'), busy: f.busy)),
       // The address already has an account: the way out is right here.
       if (f.failure == LoginFailure.conflict && !_viaGoogle) ...[
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: f.busy ? null : () => _choose(_Path.signIn), child: const Text('Me connecter avec cette adresse')),
+        OutlinedButton(onPressed: f.busy ? null : () => _choose(_Path.signIn), child: Text(tr('Me connecter avec cette adresse'))),
       ],
       if (_googleShown) _googleBlock(f, GoogleWording.signUp),
       const SizedBox(height: 8),
       TextButton(
         onPressed: f.busy ? null : () => _choose(_Path.signIn),
-        child: const Text('Déjà un compte ? Se connecter'),
+        child: Text(tr('Déjà un compte ? Se connecter')),
       ),
     ]),
   );
@@ -388,8 +402,8 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget _signUpCodeStep(LoginFlow f, String address) => _Step(
     // Back to the address and the password, still typed, to correct them.
     back: f.busy ? null : () { _code.clear(); f.cancelSignUp(); },
-    title: 'Entre le code envoyé à $address',
-    subtitle: 'Il est valable 15 minutes. Pense à regarder dans les courriers indésirables.',
+    title: tr('Entre le code envoyé à {address}', {'address': address}),
+    subtitle: tr('Il est valable 15 minutes. Pense à regarder dans les courriers indésirables.'),
     field: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       CodeField(controller: _code, readOnly: f.busy, onChanged: _confirmSignUp, errorText: _failure()),
       if (f.busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
@@ -398,7 +412,7 @@ class _WelcomePageState extends State<WelcomePage> {
       if (f.failure == LoginFailure.conflict)
         OutlinedButton(
           onPressed: f.busy ? null : () { _code.clear(); f.cancelSignUp(); _choose(_Path.signIn); },
-          child: const Text('Se connecter'),
+          child: Text(tr('Se connecter')),
         ),
       ResendCodeButton(codeKey: f.signUpCodeId, onResend: f.busy ? null : _resendSignUp),
     ]),
@@ -406,39 +420,39 @@ class _WelcomePageState extends State<WelcomePage> {
 
   Widget _signInStep(LoginFlow f) => _Step(
     back: f.busy ? null : () => _choose(null),
-    title: 'Connecte-toi',
-    subtitle: 'Avec l’adresse e-mail ou le compte Google de ton compte Ouimoon.',
+    title: tr('Connecte-toi'),
+    subtitle: tr('Avec l’adresse e-mail ou le compte Google de ton compte Ouimoon.'),
     field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError),
       const SizedBox(height: 16),
       PasswordField(controller: _password, readOnly: f.busy, errorText: _passwordError, onSubmitted: (_) => _signIn()),
       Align(
         alignment: Alignment.centerRight,
-        child: TextButton(onPressed: f.busy ? null : () => _choose(_Path.reset), child: const Text('Mot de passe oublié ?')),
+        child: TextButton(onPressed: f.busy ? null : () => _choose(_Path.reset), child: Text(tr('Mot de passe oublié ?'))),
       ),
       _problem(_failure(signIn: true)),
     ])),
     action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      FilledButton(onPressed: f.busy ? null : _signIn, child: BusyLabel('Se connecter', busy: f.busy)),
+      FilledButton(onPressed: f.busy ? null : _signIn, child: BusyLabel(tr('Se connecter'), busy: f.busy)),
       if (_googleShown) _googleBlock(f, GoogleWording.signIn),
       const SizedBox(height: 8),
       TextButton(
         onPressed: f.busy ? null : () => _choose(_Path.signUp),
-        child: const Text('Pas encore de compte ? Créer un compte'),
+        child: Text(tr('Pas encore de compte ? Créer un compte')),
       ),
     ]),
   );
 
   Widget _resetStep(LoginFlow f) => _Step(
     back: f.busy ? null : () => _choose(_Path.signIn),
-    title: 'Mot de passe oublié',
-    subtitle: 'Entre l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.',
+    title: tr('Mot de passe oublié'),
+    subtitle: tr('Entre l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.'),
     field: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError,
           onSubmitted: (_) => _requestReset()),
       _problem(_failure()),
     ]),
-    action: FilledButton(onPressed: f.busy ? null : _requestReset, child: BusyLabel('Recevoir un code', busy: f.busy)),
+    action: FilledButton(onPressed: f.busy ? null : _requestReset, child: BusyLabel(tr('Recevoir un code'), busy: f.busy)),
   );
 
   Widget _resetCodeStep(LoginFlow f, String address) {
@@ -446,18 +460,18 @@ class _WelcomePageState extends State<WelcomePage> {
     final passwordProblem = f.failure == LoginFailure.passwordRefused;
     return _Step(
       back: f.busy ? null : () { _code.clear(); _password.clear(); f.cancelPasswordReset(); },
-      title: 'Entre le code envoyé à $address',
-      subtitle: 'Puis choisis ton nouveau mot de passe. Le code est valable 15 minutes.',
+      title: tr('Entre le code envoyé à {address}', {'address': address}),
+      subtitle: tr('Puis choisis ton nouveau mot de passe. Le code est valable 15 minutes.'),
       field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        CodeField(controller: _code, readOnly: f.busy, label: 'Code à 6 chiffres',
+        CodeField(controller: _code, readOnly: f.busy, label: tr('Code à 6 chiffres'),
             errorText: _codeError ?? (passwordProblem ? null : failure)),
         const SizedBox(height: 16),
-        PasswordField(controller: _password, label: 'Nouveau mot de passe', newPassword: true, readOnly: f.busy,
-            helperText: '10 caractères minimum', errorText: _passwordError ?? (passwordProblem ? failure : null),
+        PasswordField(controller: _password, label: tr('Nouveau mot de passe'), newPassword: true, readOnly: f.busy,
+            helperText: tr('10 caractères minimum'), errorText: _passwordError ?? (passwordProblem ? failure : null),
             onSubmitted: (_) => _confirmReset()),
       ])),
       action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        FilledButton(onPressed: f.busy ? null : _confirmReset, child: BusyLabel('Changer le mot de passe', busy: f.busy)),
+        FilledButton(onPressed: f.busy ? null : _confirmReset, child: BusyLabel(tr('Changer le mot de passe'), busy: f.busy)),
         const SizedBox(height: 8),
         ResendCodeButton(codeKey: f.resetCodeId, onResend: f.busy ? null : () { _code.clear(); f.resendResetCode(); }),
       ]),
@@ -467,10 +481,10 @@ class _WelcomePageState extends State<WelcomePage> {
   /// A new account: its name is the last step. Chosen « J'ai déjà un compte » with a new Google account, the account has
   /// just been created: the screen says so rather than failing.
   Widget _nameStep(LoginFlow f) => _Step(
-    title: 'Ton nom complet',
+    title: tr('Ton nom complet'),
     subtitle: _path == _Path.signIn
-        ? 'Ce compte est nouveau : il ne manque que ton nom pour entrer.'
-        : 'Dernière étape : ton chauffeur verra ce nom.',
+        ? tr('Ce compte est nouveau : il ne manque que ton nom pour entrer.')
+        : tr('Dernière étape : ton chauffeur verra ce nom.'),
     field: TextField(
       controller: _name,
       autofocus: true,
@@ -480,9 +494,9 @@ class _WelcomePageState extends State<WelcomePage> {
       autofillHints: const [AutofillHints.name],
       style: const TextStyle(fontSize: 20),
       onSubmitted: (_) => _saveName(),
-      decoration: InputDecoration(hintText: 'Prénom Nom', counterText: '', errorText: _nameError),
+      decoration: InputDecoration(hintText: tr('Prénom Nom'), counterText: '', errorText: _nameError),
     ),
-    action: FilledButton(onPressed: f.busy ? null : _saveName, child: BusyLabel('C’est parti', busy: f.busy)),
+    action: FilledButton(onPressed: f.busy ? null : _saveName, child: BusyLabel(tr('C’est parti'), busy: f.busy)),
   );
 }
 
@@ -505,7 +519,7 @@ class _Step extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: 480, minHeight: box.maxHeight - 40),
           child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(height: 48, child: Align(alignment: Alignment.centerLeft, child: back != null
-                ? IconButton(tooltip: 'Retour', onPressed: back, icon: const Icon(Icons.arrow_back))
+                ? IconButton(tooltip: tr('Retour'), onPressed: back, icon: const Icon(Icons.arrow_back))
                 : const SizedBox.shrink())),
             const SizedBox(height: 48),
             Semantics(header: true, child: Text(title,

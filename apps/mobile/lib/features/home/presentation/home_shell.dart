@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../../../core/app_variant.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
+import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/language_step.dart';
 import '../../../core/presentation/theme_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_guide_page.dart';
@@ -147,7 +149,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       return LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''));
     }
     if (_access == null && !_accessUnknown) {
-      return Center(child: Semantics(label: 'Chargement', child: const CircularProgressIndicator()));
+      return Center(child: Semantics(label: tr('Chargement'), child: const CircularProgressIndicator()));
     }
     return widget.hub ?? DriverHubPage(login: login);
   }
@@ -185,7 +187,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               child: OuimoonGlass(
                 radius: OuimoonRadius.medium + 4,
                 child: Material(type: MaterialType.transparency, child: Padding(padding: const EdgeInsets.all(4), child: SegmentedButton<bool>(
-                  segments: const [ButtonSegment(value: false, label: Text('Client')), ButtonSegment(value: true, label: Text('Chauffeur'))],
+                  segments: [ButtonSegment(value: false, label: Text(tr('Client'))), ButtonSegment(value: true, label: Text(tr('Chauffeur')))],
                   selected: {_driving},
                   showSelectedIcon: false,
                   onSelectionChanged: (s) => setState(() => _driving = s.first),
@@ -215,13 +217,13 @@ class FloatingTabs extends StatefulWidget {
   /// The driver app: its first tab is « Conduire ».
   final bool drive;
 
-  static const _tabs = [
-    (Icons.local_taxi_outlined, Icons.local_taxi, 'Course'),
-    (Icons.route_outlined, Icons.route, 'Voyages'),
-    (Icons.receipt_long_outlined, Icons.receipt_long, 'Activité'),
-    (Icons.person_outline, Icons.person, 'Compte'),
+  static List<(IconData, IconData, String)> get _tabs => [
+    (Icons.local_taxi_outlined, Icons.local_taxi, tr('Course')),
+    (Icons.route_outlined, Icons.route, tr('Voyages')),
+    (Icons.receipt_long_outlined, Icons.receipt_long, tr('Activité')),
+    (Icons.person_outline, Icons.person, tr('Compte')),
   ];
-  static const _driveTab = (Icons.directions_car_outlined, Icons.directions_car, 'Conduire');
+  static (IconData, IconData, String) get _driveTab => (Icons.directions_car_outlined, Icons.directions_car, tr('Conduire'));
 
   @override
   State<FloatingTabs> createState() => _FloatingTabsState();
@@ -302,20 +304,19 @@ class _FloatingTabsState extends State<FloatingTabs> {
   }
 }
 
-const _months = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 String _day(DateTime at) {
   final local = at.toLocal();
-  return '${local.day} ${_months[local.month - 1]}';
+  return '${local.day} ${monthName(local.month, short: true)}';
 }
 
 String _outcome(String state, int? refund) => switch (state) {
-  'finished' || 'boarded' => 'Terminée',
-  'cancelled_by_client' => 'Annulée',
-  'cancelled_by_driver' => 'Annulée par le chauffeur',
-  'client_absent' || 'no_show' => 'Absent au départ',
-  'expired' => 'Non payée',
+  'finished' || 'boarded' => tr('Terminée'),
+  'cancelled_by_client' => tr('Annulée'),
+  'cancelled_by_driver' => tr('Annulée par le chauffeur'),
+  'client_absent' || 'no_show' => tr('Absent au départ'),
+  'expired' => tr('Non payée'),
   _ => state,
-} + (refund != null && refund > 0 ? ' · remboursé $refund F' : '');
+} + (refund != null && refund > 0 ? tr(' · remboursé {refund} F', {'refund': refund}) : '');
 
 /// Activité: the ride in progress at the top (a touch opens it on the map), then the past rides and trips.
 class ActivityTab extends StatefulWidget {
@@ -369,7 +370,7 @@ class _ActivityTabState extends State<ActivityTab> {
       if (gateway is VoyageGateway) trips = await (gateway as VoyageGateway).myVoyageReservations(session, client);
       if (mounted) setState(() { _current = current; _rides = rides; _trips = trips; _read = true; });
     } on PhotoProblem {
-      if (mounted) setState(() => _problem = 'L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.');
+      if (mounted) setState(() => _problem = tr('L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -386,12 +387,12 @@ class _ActivityTabState extends State<ActivityTab> {
     final past = <(DateTime, Widget)>[
       for (final r in _rides)
         (r.createdAt, () {
-          final title = nameNear(_places, r.dropoff) ?? 'Course en ville', outcome = _outcome(r.state, r.refundXaf);
+          final title = nameNear(_places, r.dropoff) ?? tr('Course en ville'), outcome = _outcome(r.state, r.refundXaf);
           return ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.local_taxi_outlined),
             title: Text(title),
-            subtitle: Text('${_day(r.createdAt)} · ${r.priceXaf} F · $outcome'),
+            subtitle: Text(tr('{v1} · {priceXaf} F · {outcome}', {'v1': _day(r.createdAt), 'priceXaf': r.priceXaf, 'outcome': outcome})),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.ride(r, title, outcome)),
           );
@@ -399,22 +400,22 @@ class _ActivityTabState extends State<ActivityTab> {
       for (final t in _trips)
         (t.boardingAt, () {
           final outcome = switch (t.state) {
-            'awaiting_payment' => 'À payer',
-            'confirmed' => 'Payé',
+            'awaiting_payment' => tr('À payer'),
+            'confirmed' => tr('Payé'),
             _ => _outcome(t.state, t.refundXaf),
           };
           return ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.route_outlined),
-            title: const Text('Voyage entre villes'),
-            subtitle: Text('${_day(t.boardingAt)} · ${t.totalXaf} F · $outcome'),
+            title: Text(tr('Voyage entre villes')),
+            subtitle: Text(tr('{v1} · {totalXaf} F · {outcome}', {'v1': _day(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome})),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.voyage(t, outcome)),
           );
         }()),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
     return Scaffold(
-      appBar: AppBar(title: const Text('Activité'), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
+      appBar: AppBar(title: Text(tr('Activité')), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
           child: _loading && _read ? const LinearProgressIndicator(minHeight: 2) : const SizedBox(height: 2))),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -423,19 +424,19 @@ class _ActivityTabState extends State<ActivityTab> {
             Card(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.primary, width: 2)),
               child: ListTile(
-                title: Text('En cours', style: theme.textTheme.bodySmall),
-                subtitle: Text('${nameNear(_places, current.dropoff) ?? 'Course en ville'} · ${rideStateLabel(current.state)}',
+                title: Text(tr('En cours'), style: theme.textTheme.bodySmall),
+                subtitle: Text('${nameNear(_places, current.dropoff) ?? tr('Course en ville')} · ${rideStateLabel(current.state)}',
                     style: theme.textTheme.titleMedium),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: widget.openRide,
               ),
             ),
           if (past.isNotEmpty) ...[
-            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text('Avant', style: theme.textTheme.titleSmall)),
+            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Avant'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
           if (!_loading && current == null && past.isEmpty && _problem == null)
-            const Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text('Tes courses et tes voyages apparaîtront ici.'))),
+            Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(tr('Tes courses et tes voyages apparaîtront ici.')))),
           // The first reading shows the shape of the list; a later one keeps the list and only a thin line moves.
           if (_loading && !_read) const LoadingRows(),
           if (_problem != null) Padding(padding: const EdgeInsets.only(top: 24), child: Text(_problem!)),
@@ -500,12 +501,13 @@ class _AccountTabState extends State<AccountTab> {
     final access = _access;
     if (access == null || access.category == null || access.access == 'none') return null;
     final state = switch (access.access) {
-      'active' => 'actif',
-      'provisional' => 'accès provisoire',
-      'subscription_required' => 'abonnement nécessaire',
-      _ => 'réservations bloquées',
+      'active' => tr('actif'),
+      'provisional' => tr('accès provisoire'),
+      'subscription_required' => tr('abonnement nécessaire'),
+      _ => tr('réservations bloquées'),
     };
-    return 'Chauffeur ${access.category == 'taxi' ? 'taxi' : 'particulier'} · $state';
+    return access.category == 'taxi' ? tr('Chauffeur taxi · {state}', {'state': state})
+        : tr('Chauffeur particulier · {state}', {'state': state});
   }
 
   void _open(BuildContext context, Widget page) =>
@@ -518,7 +520,7 @@ class _AccountTabState extends State<AccountTab> {
     final initials = name.split(' ').where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
     final gateway = login.gateway;
     return Scaffold(
-      appBar: AppBar(title: const Text('Compte')),
+      appBar: AppBar(title: Text(tr('Compte'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         Row(children: [
           CircleAvatar(radius: 28, backgroundColor: theme.colorScheme.primary, foregroundColor: theme.colorScheme.onPrimary,
@@ -529,38 +531,39 @@ class _AccountTabState extends State<AccountTab> {
             if (_driverLine != null)
               Text(_driverLine!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ])),
-          IconButton(tooltip: 'Changer mon nom', onPressed: login.busy ? null : () => _rename(context), icon: const Icon(Icons.edit_outlined)),
+          IconButton(tooltip: tr('Changer mon nom'), onPressed: login.busy ? null : () => _rename(context), icon: const Icon(Icons.edit_outlined)),
         ]),
         const SizedBox(height: 16),
         if (gateway is PaymentGateway)
-          _row(Icons.account_balance_wallet_outlined, 'Mon argent', () => _open(context, WalletPage(login: login)),
+          _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
               detail: _balance == null ? null : '$_balance F'),
         // The client app sends drivers to their own app, with the same account (Uber's « Conduire avec Uber »).
         if (appVariant == AppVariant.client)
-          _row(Icons.directions_car_outlined, 'Conduire avec Ouimoon', () => showDriverAppSheet(context))
+          _row(Icons.directions_car_outlined, tr('Conduire avec Ouimoon'), () => showDriverAppSheet(context))
         else
-          _row(Icons.directions_car_outlined, _driverLine == null ? 'Devenir chauffeur' : 'Mon profil chauffeur',
+          _row(Icons.directions_car_outlined, _driverLine == null ? tr('Devenir chauffeur') : tr('Mon profil chauffeur'),
               () => _open(context, DriverHubPage(login: login))),
         // The driver's guide, offline, from sign-up to the first ride (founder, 7 December 2026).
         if (appVariant.drives)
-          _row(Icons.menu_book_outlined, 'Guide du chauffeur', () => _open(context, const DriverGuidePage())),
+          _row(Icons.menu_book_outlined, tr('Guide du chauffeur'), () => _open(context, const DriverGuidePage())),
         if (gateway is IdentityVideoGateway)
-          _row(Icons.verified_user_outlined, 'Vérifier mon identité', () => _open(context, IdentityVideoPage(login: login))),
+          _row(Icons.verified_user_outlined, tr('Vérifier mon identité'), () => _open(context, IdentityVideoPage(login: login))),
         if (gateway is OfferGateway && appVariant.rides)
-          _row(Icons.local_offer_outlined, 'Offres et codes promo', () => _open(context, OffersPage(login: login))),
+          _row(Icons.local_offer_outlined, tr('Offres et codes promo'), () => _open(context, OffersPage(login: login))),
         if (gateway is ReferralGateway)
-          _row(Icons.card_giftcard_outlined, 'Parrainage', () => _open(context, ReferralPage(login: login))),
+          _row(Icons.card_giftcard_outlined, tr('Parrainage'), () => _open(context, ReferralPage(login: login))),
         if (gateway is GoogleSignInGateway)
-          _row(Icons.key_outlined, 'Moyens de connexion', () => _open(context, SignInMethodsPage(login: login))),
+          _row(Icons.key_outlined, tr('Moyens de connexion'), () => _open(context, SignInMethodsPage(login: login))),
         if (gateway is NotificationGateway)
-          _row(Icons.notifications_none_outlined, 'Notifications', () => _open(context, NotificationsPage(login: login))),
-        _row(Icons.palette_outlined, 'Apparence', () => _appearance(context)),
+          _row(Icons.notifications_none_outlined, tr('Notifications'), () => _open(context, NotificationsPage(login: login))),
+        _row(Icons.palette_outlined, tr('Apparence'), () => _appearance(context)),
+        _row(Icons.translate, tr('Langue'), () => _language(context), detail: appLanguage.value.label),
         if (gateway is PrivacyGateway)
-          _row(Icons.privacy_tip_outlined, 'Mes données', () => _open(context, MyDataPage(login: login))),
+          _row(Icons.privacy_tip_outlined, tr('Mes données'), () => _open(context, MyDataPage(login: login))),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.logout, color: theme.colorScheme.error),
-          title: Text('Se déconnecter', style: TextStyle(color: theme.colorScheme.error)),
+          title: Text(tr('Se déconnecter'), style: TextStyle(color: theme.colorScheme.error)),
           onTap: login.busy ? null : () async {
             await forgetThisPhone(login);
             await login.revoke();
@@ -591,9 +594,9 @@ class _AccountTabState extends State<AccountTab> {
           ListTile(
             leading: Icon(choice == c ? Icons.radio_button_checked : Icons.radio_button_off),
             title: Text(switch (c) {
-              WakaThemeChoice.light => 'Clair (noir et blanc)',
-              WakaThemeChoice.dark => 'Sombre',
-              WakaThemeChoice.cameroon => 'Cameroun (vert, rouge, jaune)',
+              WakaThemeChoice.light => tr('Clair (noir et blanc)'),
+              WakaThemeChoice.dark => tr('Sombre'),
+              WakaThemeChoice.cameroon => tr('Cameroun (vert, rouge, jaune)'),
             }),
             onTap: () => chooseTheme(c),
           ),
@@ -602,15 +605,37 @@ class _AccountTabState extends State<AccountTab> {
     ),
   );
 
+  /// French or English, the choice of the first screen, changed here at any time.
+  void _language(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    // Scrolls on a phone held sideways, where two large tiles do not fit under the handle.
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr('Langue'), style: Theme.of(sheet).textTheme.titleLarge),
+        const SizedBox(height: 16),
+        for (final language in AppLanguage.values) ...[
+          LanguageTile(language: language, selected: language == appLanguage.value, onTap: () {
+            Navigator.of(sheet).pop();
+            chooseLanguage(language);
+          }),
+          const SizedBox(height: 12),
+        ],
+      ]),
+    )),
+  );
+
   Future<void> _rename(BuildContext context) async {
     final field = TextEditingController(text: login.profile?.displayName ?? '');
     final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Ton nom complet'),
+      title: Text(tr('Ton nom complet')),
       content: TextField(controller: field, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annuler'))),
         FilledButton(onPressed: () => Navigator.pop(context, field.text.trim().replaceAll(RegExp(r'\s+'), ' ')),
-            child: const Text('Enregistrer')),
+            child: Text(tr('Enregistrer'))),
       ],
     ));
     field.dispose();
@@ -629,7 +654,7 @@ class LoadingRows extends StatelessWidget {
     final shade = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.07);
     Widget bar(double width, double height) =>
         Container(width: width, height: height, decoration: BoxDecoration(color: shade, borderRadius: BorderRadius.circular(6)));
-    return Semantics(label: 'Chargement', child: ExcludeSemantics(child: Column(children: [
+    return Semantics(label: tr('Chargement'), child: ExcludeSemantics(child: Column(children: [
       for (var i = 0; i < count; i++)
         Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [
           bar(24, 24),
@@ -653,10 +678,9 @@ Future<void> showDriverAppSheet(BuildContext context, {Future<bool> Function(Uri
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Semantics(header: true, child: Text('Conduire avec Ouimoon', style: theme.textTheme.titleLarge)),
+      Semantics(header: true, child: Text(tr('Conduire avec Ouimoon'), style: theme.textTheme.titleLarge)),
       const SizedBox(height: 8),
-      Text('Les courses et les voyages se conduisent dans l’application Ouimoon Chauffeur. Installe-la, puis connecte-toi '
-          'avec ce même compte : ton dossier, tes gains et ton identité t’y attendent.', style: theme.textTheme.bodyLarge),
+      Text(tr('Les courses et les voyages se conduisent dans l’application Ouimoon Chauffeur. Installe-la, puis connecte-toi avec ce même compte : ton dossier, tes gains et ton identité t’y attendent.'), style: theme.textTheme.bodyLarge),
       const SizedBox(height: 20),
       FilledButton.icon(
         onPressed: () async {
@@ -664,7 +688,7 @@ Future<void> showDriverAppSheet(BuildContext context, {Future<bool> Function(Uri
           await open(Uri.parse(driverAppStoreLink));
         },
         icon: const Icon(Icons.open_in_new),
-        label: const Text('Installer Ouimoon Chauffeur'),
+        label: Text(tr('Installer Ouimoon Chauffeur')),
       ),
     ],
   )));

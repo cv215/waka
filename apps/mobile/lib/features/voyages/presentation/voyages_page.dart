@@ -14,6 +14,7 @@ import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../payments/presentation/pay_dialog.dart';
+import '../../../core/presentation/language_choice.dart';
 
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context);
 
@@ -28,33 +29,33 @@ Future<DateTime?> pickWithDialogs(BuildContext context) async {
 
 String _when(DateTime value) => value.toLocal().toString().substring(0, 16);
 String _hour(DateTime value) => value.toLocal().toString().substring(11, 16);
-const _weekdays = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+List<String> get _weekdays => [tr('lun.'), tr('mar.'), tr('mer.'), tr('jeu.'), tr('ven.'), tr('sam.'), tr('dim.')];
 /// « Aujourd'hui », « Demain », or the day and its date (« sam. 15 »).
 String _dayLabel(DateTime day) {
   final today = DateTime.now();
   final start = DateTime(today.year, today.month, today.day);
   final d = DateTime(day.year, day.month, day.day);
   final gap = d.difference(start).inDays;
-  return gap == 0 ? 'Aujourd’hui' : gap == 1 ? 'Demain' : '${_weekdays[d.weekday - 1]} ${d.day}';
+  return gap == 0 ? tr('Aujourd’hui') : gap == 1 ? tr('Demain') : '${_weekdays[d.weekday - 1]} ${d.day}';
 }
 String _route(VoyageView v) => v.stops.map((s) => s.place).join(' – ');
 
 String voyageMessage(PhotoFailure failure) => switch (failure) {
-  PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-  PhotoFailure.driverNotAllowed => 'Seul un chauffeur approuvé, avec ses pièces valables, peut publier un voyage.',
-  PhotoFailure.notEnoughSeats => 'Il ne reste plus assez de places sur ce trajet.',
-  PhotoFailure.ownVoyage => 'Tu ne peux pas réserver ton propre voyage.',
-  PhotoFailure.departed => 'Ce départ est déjà passé.',
-  PhotoFailure.tooManySeats => 'Ton véhicule approuvé ne propose pas autant de places.',
-  PhotoFailure.wrongCode => 'Ce code ne correspond à aucun passager de ce voyage.',
-  PhotoFailure.notPaid => 'Cette réservation n’est pas encore payée : le passager ne peut pas embarquer.',
-  PhotoFailure.tooEarly => 'Un passager ne peut être déclaré absent qu’après l’heure de départ prévue.',
-  PhotoFailure.boardingLocked => 'Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance Ouimoon.',
-  PhotoFailure.notFound => 'Ce voyage n’est plus disponible.',
-  PhotoFailure.keyReused => 'Cette demande ne correspond plus au serveur. Recommence.',
-  PhotoFailure.unavailable => 'Les voyages sont momentanément indisponibles. Réessaie plus tard.',
-  PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.',
-  _ => 'Demande refusée : vérifie les informations saisies.',
+  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.driverNotAllowed => tr('Seul un chauffeur approuvé, avec ses pièces valables, peut publier un voyage.'),
+  PhotoFailure.notEnoughSeats => tr('Il ne reste plus assez de places sur ce trajet.'),
+  PhotoFailure.ownVoyage => tr('Tu ne peux pas réserver ton propre voyage.'),
+  PhotoFailure.departed => tr('Ce départ est déjà passé.'),
+  PhotoFailure.tooManySeats => tr('Ton véhicule approuvé ne propose pas autant de places.'),
+  PhotoFailure.wrongCode => tr('Ce code ne correspond à aucun passager de ce voyage.'),
+  PhotoFailure.notPaid => tr('Cette réservation n’est pas encore payée : le passager ne peut pas embarquer.'),
+  PhotoFailure.tooEarly => tr('Un passager ne peut être déclaré absent qu’après l’heure de départ prévue.'),
+  PhotoFailure.boardingLocked => tr('Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance Ouimoon.'),
+  PhotoFailure.notFound => tr('Ce voyage n’est plus disponible.'),
+  PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
+  PhotoFailure.unavailable => tr('Les voyages sont momentanément indisponibles. Réessaie plus tard.'),
+  PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
+  _ => tr('Demande refusée : vérifie les informations saisies.'),
 };
 
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
@@ -164,9 +165,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
           .requestVoyage(session, client, _key(request), from, to, day, seats);
       _keys.remove(request);
       _message = made.driversAlerted == 0
-          ? 'Demande publiée. Aucun chauffeur ne fait encore ce trajet : on te prévient dès qu’un voyage y répond.'
-          : 'Demande publiée : ${made.driversAlerted} chauffeur(s) qui font ce trajet sont prévenus. '
-              'On te prévient dès qu’un voyage y répond.';
+          ? tr('Demande publiée. Aucun chauffeur ne fait encore ce trajet : on te prévient dès qu’un voyage y répond.')
+          : tr('Demande publiée : {driversAlerted} chauffeur(s) qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.', {'driversAlerted': made.driversAlerted});
       await _load();
     });
   }
@@ -174,7 +174,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<void> _cancelRequest(VoyageRequestView request) => _run(() async {
     final (session, client) = _context();
     await (widget.login.gateway as VoyageRequestGateway).cancelVoyageRequest(session, client, request.requestId);
-    _message = 'Demande annulée.';
+    _message = tr('Demande annulée.');
     await _load();
   });
 
@@ -185,17 +185,17 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final request = 'reserve:${voyage.voyageId}:$from:$to:$seats';
     final reservation = await _gateway.reserveVoyage(session, client, _key(request), voyage.voyageId, from, to, seats);
     _keys.remove(request);
-    _message = 'Réservation enregistrée : ${reservation.totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.';
+    _message = tr('Réservation enregistrée : {totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.', {'totalXaf': reservation.totalXaf});
     await _load();
     if (mounted && widget.login.gateway is PaymentGateway) await _pay(reservation.reservationId, reservation.totalXaf, reload: false);
   });
 
   Future<void> _pay(String reservationId, int amount, {bool reload = true}) async {
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
-        login: widget.login, purpose: 'voyage', targetId: reservationId, amountXaf: amount, title: 'Payer mes places',
+        login: widget.login, purpose: 'voyage', targetId: reservationId, amountXaf: amount, title: tr('Payer mes places'),
         pollEvery: widget.pollEvery));
     if (payment != null && payment.state == 'succeeded' && payment.applied) {
-      _message = 'Places payées : ton code d’embarquement est actif.';
+      _message = tr('Places payées : ton code d’embarquement est actif.');
     }
     if (reload) {
       await _run(_load);
@@ -208,15 +208,15 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final (session, client) = _context();
     final result = await _gateway.cancelVoyageReservation(session, client, reservation.reservationId);
     _message = result.refundXaf == null
-        ? 'Réservation annulée.'
-        : 'Réservation annulée : ${result.refundXaf} F remboursés (frais ${result.feePercent} %).';
+        ? tr('Réservation annulée.')
+        : tr('Réservation annulée : {refundXaf} F remboursés (frais {feePercent} %).', {'refundXaf': result.refundXaf, 'feePercent': result.feePercent});
     await _load();
   });
 
   Future<void> _cancelVoyage(VoyageView voyage) => _run(() async {
     final (session, client) = _context();
     await _gateway.cancelVoyage(session, client, voyage.voyageId, 'DRIVER_CANCELLED');
-    _message = 'Voyage annulé : chaque passager est remboursé en entier.';
+    _message = tr('Voyage annulé : chaque passager est remboursé en entier.');
     await _load();
   });
 
@@ -227,7 +227,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final request = 'publish:${stops.map((s) => '${s.place}@${s.plannedAt.toIso8601String()}').join('|')}:$seats:$prices';
     await _gateway.publishVoyage(session, client, _key(request), stops, seats, prices);
     _keys.remove(request);
-      _message = 'Voyage publié.';
+      _message = tr('Voyage publié.');
       published = true;
       await _load();
     });
@@ -238,9 +238,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Widget _notLoaded() => Center(child: Padding(
     padding: const EdgeInsets.all(24),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Text('Cette liste n’a pas pu être lue. Vérifie ta connexion puis réessaie.', textAlign: TextAlign.center),
+      Text(tr('Cette liste n’a pas pu être lue. Vérifie ta connexion puis réessaie.'), textAlign: TextAlign.center),
       const SizedBox(height: 12),
-      OutlinedButton(onPressed: _refresh, child: const Text('Réessayer')),
+      OutlinedButton(onPressed: _refresh, child: Text(tr('Réessayer'))),
     ]),
   ));
 
@@ -251,8 +251,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final booking = variant.rides, publishing = variant.drives && (_driver || variant == AppVariant.driver);
     final tabs = <(String, Widget Function())>[
       if (booking) ('Trouver', _find),
-      if (booking) ('Mes réservations', _myReservations),
-      if (publishing) ('Mes voyages', _driver ? _myVoyages : _notYetDriver),
+      if (booking) (tr('Mes réservations'), _myReservations),
+      if (publishing) (tr('Mes voyages'), _driver ? _myVoyages : _notYetDriver),
       ('Incidents', _myIncidents),
     ];
     return DefaultTabController(
@@ -260,8 +260,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
       length: tabs.length,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Voyages'),
-          actions: [IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
+          title: Text(tr('Voyages')),
+          actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh))],
           bottom: TabBar(isScrollable: true, tabs: [for (final (label, _) in tabs) Tab(text: label)]),
         ),
         body: Column(children: [
@@ -276,9 +276,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   /// The driver app before the file is accepted: publishing a trip waits for it.
   Widget _notYetDriver() => ListView(padding: const EdgeInsets.fromLTRB(16, 24, 16, 24), children: [
-    Text('Publier un voyage', style: Theme.of(context).textTheme.titleMedium),
+    Text(tr('Publier un voyage'), style: Theme.of(context).textTheme.titleMedium),
     const SizedBox(height: 8),
-    const Text('Tu pourras publier tes voyages dès que ton dossier chauffeur sera accepté. Complète-le depuis l’onglet Conduire.'),
+    Text(tr('Tu pourras publier tes voyages dès que ton dossier chauffeur sera accepté. Complète-le depuis l’onglet Conduire.')),
   ]);
 
   /// Step 6 of the redesign: where from, where to, which day, then simple cards; one opens the trip.
@@ -310,23 +310,23 @@ class _VoyagesPageState extends State<VoyagesPage> {
         fillColor: theme.colorScheme.surfaceContainerHigh,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-      const OuimoonPhoto('route-yaounde.webp', height: 132, alignment: Alignment(0, 0.2),
-          caption: 'Voyage d’une ville à l’autre, place par place'),
+      OuimoonPhoto('route-yaounde.webp', height: 132, alignment: Alignment(0, 0.2),
+          caption: tr('Voyage d’une ville à l’autre, place par place')),
       const SizedBox(height: 14),
-      TextField(controller: _fromText, onChanged: (_) => setState(() {}), decoration: field('Départ', Icons.trip_origin)),
+      TextField(controller: _fromText, onChanged: (_) => setState(() {}), decoration: field(tr('Départ'), Icons.trip_origin)),
       const SizedBox(height: 8),
-      TextField(controller: _toText, onChanged: (_) => setState(() {}), decoration: field('Arrivée', Icons.place_outlined)),
+      TextField(controller: _toText, onChanged: (_) => setState(() {}), decoration: field(tr('Arrivée'), Icons.place_outlined)),
       const SizedBox(height: 10),
       if (days.length > 1)
         Wrap(spacing: 8, children: [
-          ChoiceChip(label: const Text('Tous'), selected: _day == null, onSelected: (_) => setState(() => _day = null)),
+          ChoiceChip(label: Text(tr('Tous')), selected: _day == null, onSelected: (_) => setState(() => _day = null)),
           for (final d in days)
             ChoiceChip(label: Text(_dayLabel(d)), selected: _day == d, onSelected: (_) => setState(() => _day = d)),
         ]),
       const SizedBox(height: 8),
       if (shown.isEmpty)
         Padding(padding: const EdgeInsets.only(top: 32), child: Center(child: Text(voyages.isEmpty
-            ? 'Aucun voyage à venir pour l’instant.' : 'Aucun voyage pour cette recherche.'))),
+            ? tr('Aucun voyage à venir pour l’instant.') : tr('Aucun voyage pour cette recherche.')))),
       if (widget.login.gateway is VoyageRequestGateway) ...[
         if (shown.isEmpty) const SizedBox(height: 20),
         _askCard(theme, shown.isEmpty),
@@ -358,25 +358,25 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final open = [for (final r in _requests ?? const <VoyageRequestView>[]) if (r.open) r];
     return Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(nothingFound ? 'Personne ne fait encore ce voyage ?' : 'Pas de voyage qui te convient ?', style: theme.textTheme.titleMedium),
+        Text(nothingFound ? tr('Personne ne fait encore ce voyage ?') : tr('Pas de voyage qui te convient ?'), style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text('Publie ta demande : les chauffeurs qui font ce trajet sont prévenus, et toi aussi dès qu’un voyage y répond.',
+        Text(tr('Publie ta demande : les chauffeurs qui font ce trajet sont prévenus, et toi aussi dès qu’un voyage y répond.'),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
         OutlinedButton.icon(onPressed: _busy ? null : _openRequest, icon: const Icon(Icons.campaign_outlined),
-            label: const Text('Publier une demande')),
+            label: Text(tr('Publier une demande'))),
       ]))),
       if (open.isNotEmpty) ...[
         const SizedBox(height: 12),
-        Text('Mes demandes', style: theme.textTheme.titleMedium),
+        Text(tr('Mes demandes'), style: theme.textTheme.titleMedium),
         for (final r in open)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.campaign_outlined),
             title: Text('${r.fromPlace} → ${r.toPlace}'),
-            subtitle: Text('${_dayLabel(r.travelDay)} · ${r.seats} place(s) · '
-                '${r.driversAlerted == 0 ? 'en attente d’un chauffeur' : '${r.driversAlerted} chauffeur(s) prévenu(s)'}'),
-            trailing: TextButton(onPressed: _busy ? null : () => _cancelRequest(r), child: const Text('Annuler')),
+            subtitle: Text('${_dayLabel(r.travelDay)} · ${tr('{seats} place(s)', {'seats': r.seats})} · '
+                '${r.driversAlerted == 0 ? tr('en attente d’un chauffeur') : tr('{count} chauffeur(s) prévenu(s)', {'count': r.driversAlerted})}'),
+            trailing: TextButton(onPressed: _busy ? null : () => _cancelRequest(r), child: Text(tr('Annuler'))),
           ),
       ],
     ]));
@@ -391,20 +391,22 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Widget _myReservations() {
     final reservations = _reservations;
     if (reservations == null) return _busy ? const WakaLoading() : _notLoaded();
-    if (reservations.isEmpty) return const Center(child: Text('Aucune réservation.'));
+    if (reservations.isEmpty) return Center(child: Text(tr('Aucune réservation.')));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       for (final r in reservations)
         Card(child: ListTile(
-          title: Text('${r.seats} place(s) · ${r.totalXaf} F · ${_stateLabel(r.state)}'),
-          subtitle: Text('Embarquement prévu ${_when(r.boardingAt)}'
-              '${r.refundXaf == null || r.state == 'boarded' ? '' : ' · remboursé ${r.refundXaf} F (frais ${r.feePercent} %)'}'
-              '${r.boardingCode == null ? '' : '\nCode d’embarquement : ${r.boardingCode} – à donner au chauffeur au départ, à personne d’autre.'}'),
+          title: Text(tr('{seats} place(s) · {totalXaf} F · {v1}', {'seats': r.seats, 'totalXaf': r.totalXaf, 'v1': _stateLabel(r.state)})),
+          subtitle: Text(tr('Embarquement prévu {when}', {'when': _when(r.boardingAt)}) +
+              (r.refundXaf == null || r.state == 'boarded' ? ''
+                  : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': r.refundXaf, 'feePercent': r.feePercent})) +
+              (r.boardingCode == null ? ''
+                  : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
           trailing: Wrap(spacing: 4, children: [
             if (r.state == 'awaiting_payment' && widget.login.gateway is PaymentGateway)
-              FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: const Text('Payer')),
-            TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: const Text('Signaler')),
+              FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
+            TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
             if ({'awaiting_payment', 'confirmed'}.contains(r.state))
-              TextButton(onPressed: _busy ? null : () => _confirmCancel(r), child: const Text('Annuler')),
+              TextButton(onPressed: _busy ? null : () => _confirmCancel(r), child: Text(tr('Annuler'))),
           ]),
         )),
     ]);
@@ -428,7 +430,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _answer(IncidentView incident, String kind) async {
     final text = await showDialog<String>(context: context, builder: (_) => IncidentTextDialog(
-        title: kind == 'contest' ? 'Contester la décision' : 'Répondre'));
+        title: kind == 'contest' ? tr('Contester la décision') : tr('Répondre')));
     if (text == null) return;
     await _run(() async {
       final (session, client) = _context();
@@ -450,7 +452,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         return;
       }
       _keys.remove(request);
-      _message = kind == 'contest' ? 'Contestation envoyée : l’examen est rouvert.' : 'Réponse envoyée.';
+      _message = kind == 'contest' ? tr('Contestation envoyée : l’examen est rouvert.') : tr('Réponse envoyée.');
       await _load();
     });
   }
@@ -459,7 +461,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Widget _myIncidents() {
     final incidents = _incidents;
     if (incidents == null) return _busy ? const WakaLoading() : _notLoaded();
-    if (incidents.isEmpty) return const Center(child: Text('Aucun incident.'));
+    if (incidents.isEmpty) return Center(child: Text(tr('Aucun incident.')));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       for (final i in incidents) IncidentCard(incident: i, busy: _busy, onAnswer: _answer),
     ]);
@@ -467,11 +469,11 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _confirmCancel(ReservationView r) async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Annuler cette réservation ?'),
-      content: const Text('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.'),
+      title: Text(tr('Annuler cette réservation ?')),
+      content: Text(tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Garder')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Annuler la réservation')),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Garder'))),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Annuler la réservation'))),
       ],
     ));
     if (ok == true) await _cancelReservation(r);
@@ -484,23 +486,27 @@ class _VoyagesPageState extends State<VoyagesPage> {
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish))),
         icon: const Icon(Icons.add),
-        label: const Text('Publier un voyage'),
+        label: Text(tr('Publier un voyage')),
       ),
       const SizedBox(height: 8),
-      Text('Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.',
+      Text(tr('Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.'),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
-      if (mine != null && mine.isEmpty) const Text('Tu n’as publié aucun voyage.'),
+      if (mine != null && mine.isEmpty) Text(tr('Tu n’as publié aucun voyage.')),
       for (final v in mine ?? const <VoyageView>[])
         Card(child: ListTile(
           title: Text(_route(v)),
-          subtitle: Text('Départ ${_when(v.stops.first.plannedAt)} · ${v.state == 'published' ? 'publié' : 'annulé'} · '
-              '${v.availableSeats['0-${v.stops.length - 1}']} place(s) libre(s) sur ${v.seats}'),
+          subtitle: Text(tr('Départ {when} · {state} · {free} place(s) libre(s) sur {seats}', {
+            'when': _when(v.stops.first.plannedAt),
+            'state': v.state == 'published' ? tr('publié') : tr('annulé'),
+            'free': v.availableSeats['0-${v.stops.length - 1}'],
+            'seats': v.seats,
+          })),
           trailing: v.state == 'published'
               ? Wrap(spacing: 4, children: [
                   TextButton(onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                      builder: (_) => PassengersPage(login: widget.login, voyage: v))), child: const Text('Passagers')),
-                  TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: const Text('Annuler')),
+                      builder: (_) => PassengersPage(login: widget.login, voyage: v))), child: Text(tr('Passagers'))),
+                  TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: Text(tr('Annuler'))),
                 ])
               : null,
         )),
@@ -508,13 +514,13 @@ class _VoyagesPageState extends State<VoyagesPage> {
   }
 
   static String _stateLabel(String state) => switch (state) {
-    'awaiting_payment' => 'en attente de paiement',
-    'expired' => 'expirée (non payée)',
-    'confirmed' => 'confirmée',
-    'boarded' => 'embarqué',
-    'cancelled_by_client' => 'annulée par toi',
-    'cancelled_by_driver' => 'annulée par le chauffeur',
-    'no_show' => 'absent au départ',
+    'awaiting_payment' => tr('en attente de paiement'),
+    'expired' => tr('expirée (non payée)'),
+    'confirmed' => tr('confirmée'),
+    'boarded' => tr('embarqué'),
+    'cancelled_by_client' => tr('annulée par toi'),
+    'cancelled_by_driver' => tr('annulée par le chauffeur'),
+    'no_show' => tr('absent au départ'),
     _ => state,
   };
 }
@@ -540,40 +546,40 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
     return Scaffold(
       appBar: AppBar(title: Text('${v.stops[_from].place} – ${v.stops[_to].place}')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-        Text('${_dayLabel(v.stops[_from].plannedAt.toLocal())} · départ ${_hour(v.stops[_from].plannedAt)} · arrivée vers ${_hour(v.stops[_to].plannedAt)}',
+        Text(tr('{v1} · départ {v2} · arrivée vers {v3}', {'v1': _dayLabel(v.stops[_from].plannedAt.toLocal()), 'v2': _hour(v.stops[_from].plannedAt), 'v3': _hour(v.stops[_to].plannedAt)}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (v.driverFirstName != null || v.vehicle != null)
             Text([?v.driverFirstName, ?v.vehicle].join(' · '), style: theme.textTheme.titleMedium),
-          Text('Arrêts : ${_route(v)}', style: theme.textTheme.bodyMedium),
+          Text(tr('Arrêts : {v1}', {'v1': _route(v)}), style: theme.textTheme.bodyMedium),
         ]))),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
-          initialValue: _from, isExpanded: true, decoration: const InputDecoration(labelText: 'Je monte à'),
+          initialValue: _from, isExpanded: true, decoration: InputDecoration(labelText: tr('Je monte à')),
           items: [for (var i = 0; i < v.stops.length - 1; i++) DropdownMenuItem(value: i, child: Text(v.stops[i].place))],
           onChanged: (value) => setState(() { _from = value!; if (_to <= _from) _to = _from + 1; }),
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<int>(
           key: ValueKey(_from),
-          initialValue: _to, isExpanded: true, decoration: const InputDecoration(labelText: 'Je descends à'),
+          initialValue: _to, isExpanded: true, decoration: InputDecoration(labelText: tr('Je descends à')),
           items: [for (var i = _from + 1; i < v.stops.length; i++) DropdownMenuItem(value: i, child: Text(v.stops[i].place))],
           onChanged: (value) => setState(() => _to = value!),
         ),
         const SizedBox(height: 10),
         Row(children: [
-          Expanded(child: Text('Places', style: theme.textTheme.bodyLarge)),
-          IconButton(tooltip: 'Moins', onPressed: _seats <= 1 ? null : () => setState(() => _seats--), icon: const Icon(Icons.remove_circle_outline)),
+          Expanded(child: Text(tr('Places'), style: theme.textTheme.bodyLarge)),
+          IconButton(tooltip: tr('Moins'), onPressed: _seats <= 1 ? null : () => setState(() => _seats--), icon: const Icon(Icons.remove_circle_outline)),
           Text('$_seats', style: theme.textTheme.titleMedium),
-          IconButton(tooltip: 'Plus', onPressed: _seats >= free ? null : () => setState(() => _seats++), icon: const Icon(Icons.add_circle_outline)),
+          IconButton(tooltip: tr('Plus'), onPressed: _seats >= free ? null : () => setState(() => _seats++), icon: const Icon(Icons.add_circle_outline)),
         ]),
-        Text(free == 0 ? 'Plus de place sur ce trajet.' : 'Total : ${price! * _seats} F ($price F la place).'),
+        Text(free == 0 ? tr('Plus de place sur ce trajet.') : tr('Total : {v1} F ({price} F la place).', {'v1': price! * _seats, 'price': price})),
         const SizedBox(height: 4),
-        Text('Annulation gratuite jusqu’à 12 h avant le départ.', style: theme.textTheme.bodySmall),
+        Text(tr('Annulation gratuite jusqu’à 12 h avant le départ.'), style: theme.textTheme.bodySmall),
         const SizedBox(height: 20),
         FilledButton(onPressed: free == 0 ? null : () => Navigator.pop(context, (_from, _to, _seats)),
-            child: Text(free == 0 ? 'Complet' : 'Réserver · ${price! * _seats} F')),
+            child: Text(free == 0 ? 'Complet' : tr('Réserver · {v1} F', {'v1': price! * _seats}))),
       ])),
     );
   }
@@ -619,40 +625,40 @@ class _VoyageRequestPageState extends State<VoyageRequestPage> {
         fillColor: theme.colorScheme.surfaceContainerHigh, counterText: '',
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(OuimoonRadius.small), borderSide: BorderSide.none));
     return Scaffold(
-      appBar: AppBar(title: const Text('Publier une demande')),
+      appBar: AppBar(title: Text(tr('Publier une demande'))),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-        Text('Les chauffeurs qui font ce trajet reçoivent ta demande. Ils fixent eux-mêmes le prix quand ils publient leur voyage.',
+        Text(tr('Les chauffeurs qui font ce trajet reçoivent ta demande. Ils fixent eux-mêmes le prix quand ils publient leur voyage.'),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 14),
         TextField(controller: _from, maxLength: 60, onChanged: (_) => setState(() {}), textCapitalization: TextCapitalization.words,
-            decoration: field('Ville de départ', Icons.trip_origin)),
+            decoration: field(tr('Ville de départ'), Icons.trip_origin)),
         const SizedBox(height: 8),
         TextField(controller: _to, maxLength: 60, onChanged: (_) => setState(() {}), textCapitalization: TextCapitalization.words,
-            decoration: field('Ville d’arrivée', Icons.place_outlined)),
+            decoration: field(tr('Ville d’arrivée'), Icons.place_outlined)),
         if (_sameTown && _from.text.trim().isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Text('Choisis deux villes différentes.',
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(tr('Choisis deux villes différentes.'),
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
         const SizedBox(height: 14),
-        Text('Jour', style: theme.textTheme.titleMedium),
+        Text(tr('Jour'), style: theme.textTheme.titleMedium),
         const SizedBox(height: 6),
         Wrap(spacing: 8, runSpacing: 4, children: [
           for (final d in quick) ChoiceChip(label: Text(_dayLabel(d)), selected: _day == d, onSelected: (_) => setState(() => _day = d)),
-          ChoiceChip(label: Text(quick.contains(_day) ? 'Autre jour' : _dayLabel(_day)), selected: !quick.contains(_day),
+          ChoiceChip(label: Text(quick.contains(_day) ? tr('Autre jour') : _dayLabel(_day)), selected: !quick.contains(_day),
               avatar: const Icon(Icons.calendar_today_outlined, size: 18), onSelected: (_) => _otherDay()),
         ]),
         const SizedBox(height: 14),
         Row(children: [
-          Expanded(child: Text('Places', style: theme.textTheme.bodyLarge)),
-          IconButton(tooltip: 'Moins', onPressed: _seats <= 1 ? null : () => setState(() => _seats--), icon: const Icon(Icons.remove_circle_outline)),
+          Expanded(child: Text(tr('Places'), style: theme.textTheme.bodyLarge)),
+          IconButton(tooltip: tr('Moins'), onPressed: _seats <= 1 ? null : () => setState(() => _seats--), icon: const Icon(Icons.remove_circle_outline)),
           Text('$_seats', style: theme.textTheme.titleMedium),
-          IconButton(tooltip: 'Plus', onPressed: _seats >= maxRequestSeats ? null : () => setState(() => _seats++),
+          IconButton(tooltip: tr('Plus'), onPressed: _seats >= maxRequestSeats ? null : () => setState(() => _seats++),
               icon: const Icon(Icons.add_circle_outline)),
         ]),
         const SizedBox(height: 20),
         FilledButton(onPressed: _ready ? () => Navigator.pop(context, (_from.text.trim(), _to.text.trim(), _day, _seats)) : null,
-            child: const Text('Publier ma demande')),
+            child: Text(tr('Publier ma demande'))),
         const SizedBox(height: 8),
-        Text('Ta demande reste visible jusqu’au jour du voyage. Tu peux l’annuler à tout moment.', style: theme.textTheme.bodySmall),
+        Text(tr('Ta demande reste visible jusqu’au jour du voyage. Tu peux l’annuler à tout moment.'), style: theme.textTheme.bodySmall),
       ])),
     );
   }
@@ -690,13 +696,13 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
   String? get _problem {
     for (var i = 0; i < _places.length; i++) {
       final place = _places[i].text.trim();
-      if (place.length < 2 || place.length > 60) return 'Donne un nom à chaque arrêt (2 à 60 caractères).';
-      if (_times[i] == null) return 'Choisis la date et l’heure de chaque arrêt.';
-      if (i > 0 && !_times[i]!.isAfter(_times[i - 1]!)) return 'Chaque arrêt doit venir après le précédent.';
+      if (place.length < 2 || place.length > 60) return tr('Donne un nom à chaque arrêt (2 à 60 caractères).');
+      if (_times[i] == null) return tr('Choisis la date et l’heure de chaque arrêt.');
+      if (i > 0 && !_times[i]!.isAfter(_times[i - 1]!)) return tr('Chaque arrêt doit venir après le précédent.');
     }
     for (final pair in _pairs) {
       final price = int.tryParse(_prices[pair]?.text.trim() ?? '');
-      if (price == null || price < 1 || price > maxSeatPriceXaf) return 'Chaque prix va de 1 à 10 000 F la place.';
+      if (price == null || price < 1 || price > maxSeatPriceXaf) return tr('Chaque prix va de 1 à 10 000 F la place.');
     }
     return null;
   }
@@ -706,20 +712,20 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
     for (final pair in _pairs) {
       _prices.putIfAbsent(pair, TextEditingController.new);
     }
-    String name(int i) => _places[i].text.trim().isEmpty ? 'arrêt ${i + 1}' : _places[i].text.trim();
+    String name(int i) => _places[i].text.trim().isEmpty ? tr('arrêt {v1}', {'v1': i + 1}) : _places[i].text.trim();
     return Scaffold(
-      appBar: AppBar(title: const Text('Publier un voyage')),
+      appBar: AppBar(title: Text(tr('Publier un voyage'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         for (var i = 0; i < _places.length; i++)
           Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             TextField(controller: _places[i], onChanged: (_) => setState(() {}), decoration: InputDecoration(
-                labelText: i == 0 ? 'Lieu de départ' : i == _places.length - 1 ? 'Lieu d’arrivée' : 'Escale $i')),
+                labelText: i == 0 ? tr('Lieu de départ') : i == _places.length - 1 ? tr('Lieu d’arrivée') : tr('Escale {i}', {'i': i}))),
             Row(children: [
-              Expanded(child: Text(_times[i] == null ? 'Date et heure à choisir' : _when(_times[i]!))),
+              Expanded(child: Text(_times[i] == null ? tr('Date et heure à choisir') : _when(_times[i]!))),
               TextButton(onPressed: () async {
                 final picked = await widget.pickDateTime(context);
                 if (picked != null) setState(() => _times[i] = picked);
-              }, child: Text('Choisir – ${i == 0 ? 'départ' : 'arrêt ${i + 1}'}')),
+              }, child: Text(i == 0 ? tr('Choisir – départ') : tr('Choisir – arrêt {n}', {'n': i + 1}))),
             ]),
           ]))),
         if (_places.length < 6)
@@ -727,17 +733,17 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
             _places.insert(_places.length - 1, TextEditingController());
             _times.insert(_times.length - 1, null);
             _prices.clear();
-          }), icon: const Icon(Icons.add_location_alt_outlined), label: const Text('Ajouter une escale')),
+          }), icon: const Icon(Icons.add_location_alt_outlined), label: Text(tr('Ajouter une escale'))),
         DropdownButtonFormField<int>(
-          initialValue: _seats, decoration: const InputDecoration(labelText: 'Places proposées'),
+          initialValue: _seats, decoration: InputDecoration(labelText: tr('Places proposées')),
           items: [for (var n = 1; n <= 5; n++) DropdownMenuItem(value: n, child: Text('$n'))],
           onChanged: (value) => setState(() => _seats = value!),
         ),
         const SizedBox(height: 12),
-        Text('Prix par place (10 000 F au plus)', style: Theme.of(context).textTheme.titleMedium),
+        Text(tr('Prix par place (10 000 F au plus)'), style: Theme.of(context).textTheme.titleMedium),
         for (final pair in _pairs)
           TextField(controller: _prices[pair], keyboardType: TextInputType.number, onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: '${name(int.parse(pair[0]))} – ${name(int.parse(pair[2]))} (F)')),
+              decoration: InputDecoration(labelText: tr('{v1} – {v2} (F)', {'v1': name(int.parse(pair[0])), 'v2': name(int.parse(pair[2]))}))),
         const SizedBox(height: 12),
         if (_problem != null) Text(_problem!),
         FilledButton(
@@ -750,7 +756,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
             );
             if (published) navigator.pop();
           },
-          child: const Text('Publier'),
+          child: Text(tr('Publier')),
         ),
       ]),
     );
@@ -812,7 +818,7 @@ class _PassengersPageState extends State<PassengersPage> {
     }
     final passenger = await _gateway.boardPassenger(session, client, widget.voyage.voyageId, code);
     _code.clear();
-    _message = 'Passager embarqué : ${passenger.seats} place(s). Tu recevras ${passenger.driverXaf} F.';
+    _message = tr('Passager embarqué : {seats} place(s). Tu recevras {driverXaf} F.', {'seats': passenger.seats, 'driverXaf': passenger.driverXaf});
     await _load();
   });
 
@@ -820,7 +826,7 @@ class _PassengersPageState extends State<PassengersPage> {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
     final result = await _gateway.markNoShow(session, client, widget.voyage.voyageId, p.reservationId);
-    _message = 'Passager déclaré absent : 30 % retenus, ${result.driverXaf} F pour toi, le reste lui est remboursé.';
+    _message = tr('Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.', {'driverXaf': result.driverXaf});
     await _load();
   });
 
@@ -830,33 +836,33 @@ class _PassengersPageState extends State<PassengersPage> {
   Widget build(BuildContext context) {
     final passengers = _passengers;
     return Scaffold(
-      appBar: AppBar(title: const Text('Passagers')),
+      appBar: AppBar(title: Text(tr('Passagers'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text(_route(widget.voyage), style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.'),
+        Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),
         const SizedBox(height: 8),
         TextField(controller: _code, keyboardType: TextInputType.number, maxLength: 6,
-            decoration: const InputDecoration(labelText: 'Code du passager')),
-        FilledButton(onPressed: _busy ? null : _board, child: const Text('Embarquer')),
+            decoration: InputDecoration(labelText: tr('Code du passager'))),
+        FilledButton(onPressed: _busy ? null : _board, child: Text(tr('Embarquer'))),
         BusyNotice(busy: _busy),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         const Divider(height: 32),
         if (passengers == null) const WakaLoading(),
-        if (passengers != null && passengers.isEmpty) const Text('Aucun passager pour l’instant.'),
+        if (passengers != null && passengers.isEmpty) Text(tr('Aucun passager pour l’instant.')),
         for (final p in passengers ?? const <PassengerView>[])
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text('${_section(p)} · ${p.seats} place(s)'),
+            title: Text(tr('{v1} · {seats} place(s)', {'v1': _section(p), 'seats': p.seats})),
             subtitle: Text(switch (p.state) {
-              'awaiting_payment' => 'En attente de paiement',
-              'confirmed' => 'Payé, à embarquer',
-              'no_show' => 'Absent · ${p.driverXaf} F pour toi',
-              _ => 'Embarqué · ${p.driverXaf} F pour toi',
+              'awaiting_payment' => tr('En attente de paiement'),
+              'confirmed' => tr('Payé, à embarquer'),
+              'no_show' => tr('Absent · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
+              _ => tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
             }),
             trailing: p.state == 'confirmed'
-                ? TextButton(onPressed: _busy ? null : () => _noShow(p), child: const Text('Absent'))
+                ? TextButton(onPressed: _busy ? null : () => _noShow(p), child: Text(tr('Absent')))
                 : null,
           ),
       ]),

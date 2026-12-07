@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../core/presentation/language_choice.dart';
 
 /// Le défilement conserve les actions sur petit écran ou avec du texte agrandi.
 class WakaPage extends StatelessWidget {
@@ -93,7 +94,7 @@ class _BusyNoticeState extends State<BusyNotice> {
       if (_slow) Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Semantics(liveRegion: true, child: Text(
-          'Ça prend un peu de temps : Ouimoon attend la réponse du serveur. Garde l’app ouverte, rien ne sera fait en double.',
+          tr('Ça prend un peu de temps : Ouimoon attend la réponse du serveur. Garde l’app ouverte, rien ne sera fait en double.'),
           style: TextStyle(color: scheme.onSurfaceVariant))),
       ),
     ]);
@@ -105,9 +106,9 @@ class WakaLoading extends StatelessWidget {
   const WakaLoading({super.key});
 
   @override
-  Widget build(BuildContext context) => const Center(child: Padding(
+  Widget build(BuildContext context) => Center(child: Padding(
     padding: EdgeInsets.all(24),
-    child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, semanticsLabel: 'Chargement')),
+    child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, semanticsLabel: tr('Chargement'))),
   ));
 }
 

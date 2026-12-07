@@ -5,6 +5,7 @@ import '../data/login_client.dart';
 import '../data/login_models.dart';
 import '../data/login_store.dart';
 import '../data/profile_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Serializes user commands and persists their identity before any network effect.
 class LoginFlow extends ChangeNotifier {
@@ -307,7 +308,7 @@ class LoginFlow extends ChangeNotifier {
     _snapshot = cleared;
     sessionSaved = true;
     _sessionRejected = false;
-    notice = 'La session n’est plus acceptée. Les données de connexion locales ont été effacées. Reconnecte-toi pour continuer.';
+    notice = tr('La session n’est plus acceptée. Les données de connexion locales ont été effacées. Reconnecte-toi pour continuer.');
   }
 
   /// The account was just closed from « Supprimer mon compte »: the server already ended every session, so only
@@ -351,7 +352,7 @@ class LoginFlow extends ChangeNotifier {
       return;
     }
     if (pendingProfile != null) {
-      notice = 'Une modification de profil reste à reprendre. Reprends-la pour connaître son résultat.';
+      notice = tr('Une modification de profil reste à reprendre. Reprends-la pour connaître son résultat.');
     }
   }
 
@@ -448,7 +449,7 @@ class LoginFlow extends ChangeNotifier {
       return;
     }
     if (pendingApplication != null) {
-      notice = 'Une demande de candidature reste à reprendre. Reprends-la pour connaître son résultat.';
+      notice = tr('Une demande de candidature reste à reprendre. Reprends-la pour connaître son résultat.');
     }
   }
 
@@ -587,8 +588,8 @@ class LoginFlow extends ChangeNotifier {
     sessionSaved = true;
     _sessionRejected = false;
     notice = alreadyInvalid
-        ? 'La session est refusée par le serveur. Les données de connexion locales ont été effacées.'
-        : 'Déconnexion confirmée.';
+        ? tr('La session est refusée par le serveur. Les données de connexion locales ont été effacées.')
+        : tr('Déconnexion confirmée.');
   }
 
   Future<void> _run(Future<void> Function() operation) async {

@@ -9,22 +9,22 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 const operatorLabels = {'cm.mtn': 'MTN Mobile Money', 'cm.orange': 'Orange Money'};
 
 String paymentMessage(PhotoFailure failure) => switch (failure) {
-  PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-  PhotoFailure.notPayable => 'Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.',
-  PhotoFailure.insufficientCredit => 'Le solde de cette poche ne suffit pas.',
-  PhotoFailure.creditLimit => 'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.',
+  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.notPayable => tr('Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.'),
+  PhotoFailure.insufficientCredit => tr('Le solde de cette poche ne suffit pas.'),
+  PhotoFailure.creditLimit => tr('Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.'),
   PhotoFailure.phoneNotAccount =>
-    'Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : '
-    'un code est envoyé à ton adresse e-mail.',
-  PhotoFailure.driverNotAllowed => 'Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.',
-  PhotoFailure.invalid => 'Vérifie le montant et le numéro (9 chiffres commençant par 6).',
-  PhotoFailure.unavailable => 'Le paiement est momentanément indisponible. Réessaie plus tard.',
-  PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans double paiement.',
-  _ => 'La réponse n’a pas pu être vérifiée. Réessaie.',
+    tr('Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.'),
+  PhotoFailure.driverNotAllowed => tr('Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.'),
+  PhotoFailure.invalid => tr('Vérifie le montant et le numéro (9 chiffres commençant par 6).'),
+  PhotoFailure.unavailable => tr('Le paiement est momentanément indisponible. Réessaie plus tard.'),
+  PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans double paiement.'),
+  _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),
 };
 
 /// A Cameroon mobile number as the server expects it, or null.
@@ -43,12 +43,12 @@ final _serviceKeys = <String, String>{};
 /// except for a top-up.
 class PayDialog extends StatefulWidget {
   const PayDialog({super.key, required this.login, required this.purpose, required this.amountXaf, this.targetId,
-      this.title = 'Payer', this.pollEvery = const Duration(seconds: 4), this.openPage});
+      this.title, this.pollEvery = const Duration(seconds: 4), this.openPage});
   final LoginFlow login;
   final String purpose;
   final String? targetId;
   final int amountXaf;
-  final String title;
+  final String? title;
   /// Null in tests: the payer then checks by hand.
   final Duration? pollEvery;
   /// Opens the provider's payment page; the phone's browser by default.
@@ -166,28 +166,26 @@ class _PayDialogState extends State<PayDialog> {
     } catch (_) {
       opened = false;
     }
-    if (!opened && mounted) setState(() => _message = 'La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».');
+    if (!opened && mounted) setState(() => _message = tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».'));
   }
 
   String _status(PaymentView p) => switch (p.state) {
-    'pending' when p.checkoutUrl != null => 'Termine le paiement de ${p.chargedXaf} F sur la page MoneyFusion : choisis MTN ou Orange '
-        'puis confirme avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…',
-    'pending' => 'Confirme le paiement de ${p.chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. '
-        'Ouimoon vérifie automatiquement…',
-    'succeeded' when p.applied || _topup => _topup ? 'Recharge reçue : ${p.chargedXaf} F ajoutés à ton crédit Ouimoon.' : 'Paiement confirmé.',
-    'succeeded' => 'Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.',
-    'failed' => 'Paiement refusé ou annulé. Aucun argent n’a été pris.',
-    _ => 'Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.',
+    'pending' when p.checkoutUrl != null => tr('Termine le paiement de {chargedXaf} F sur la page MoneyFusion : choisis MTN ou Orange puis confirme avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
+    'pending' => tr('Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
+    'succeeded' when p.applied || _topup => _topup ? tr('Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.', {'chargedXaf': p.chargedXaf}) : tr('Paiement confirmé.'),
+    'succeeded' => tr('Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.'),
+    'failed' => tr('Paiement refusé ou annulé. Aucun argent n’a été pris.'),
+    _ => tr('Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.'),
   };
 
   @override
   Widget build(BuildContext context) {
     final payment = _payment, wallet = _wallet;
     return AlertDialog(
-      title: Text(widget.title),
+      title: Text(widget.title ?? tr('Payer')),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Montant : ${widget.amountXaf} F', style: Theme.of(context).textTheme.titleMedium),
-        if (_topup) const Text('Aucun frais à la recharge.'),
+        Text(tr('Montant : {amountXaf} F', {'amountXaf': widget.amountXaf}), style: Theme.of(context).textTheme.titleMedium),
+        if (_topup) Text(tr('Aucun frais à la recharge.')),
         const SizedBox(height: 8),
         if (payment == null) ...[
           RadioGroup<String>(
@@ -197,32 +195,34 @@ class _PayDialogState extends State<PayDialog> {
               for (final entry in operatorLabels.entries)
                 RadioListTile<String>(value: entry.key, title: Text(entry.value)),
               if (!_topup) ...[
-                RadioListTile<String>(value: 'credit', title: Text('Mon crédit Ouimoon${wallet == null ? '' : ' (${wallet.creditXaf} F)'}')),
-                RadioListTile<String>(value: 'earnings', title: Text('Mes gains${wallet == null ? '' : ' (${wallet.earningsXaf} F)'}')),
+                RadioListTile<String>(value: 'credit', title: Text(wallet == null ? tr('Mon crédit Ouimoon')
+                    : tr('Mon crédit Ouimoon ({creditXaf} F)', {'creditXaf': wallet.creditXaf}))),
+                RadioListTile<String>(value: 'earnings', title: Text(wallet == null ? tr('Mes gains')
+                    : tr('Mes gains ({earningsXaf} F)', {'earningsXaf': wallet.earningsXaf}))),
               ],
             ]),
           ),
           if (operatorLabels.containsKey(_method))
             TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16,
-                decoration: const InputDecoration(labelText: 'Numéro qui paie (6XXXXXXXX)')),
+                decoration: InputDecoration(labelText: tr('Numéro qui paie (6XXXXXXXX)'))),
         ],
         if (payment != null && _existing && payment.pending)
-          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Un paiement était déjà en cours pour ce service '
-              '(${operatorLabels[payment.method] ?? 'Mobile Money'}) : c’est lui qui continue, rien de plus ne sera pris.')),
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr('Un paiement était déjà en cours pour ce service ({operator}) : c’est lui qui continue, rien de plus ne sera pris.',
+              {'operator': operatorLabels[payment.method] ?? 'Mobile Money'}))),
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
         BusyNotice(busy: _busy),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!)),
       ])),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(payment), child: Text(payment == null ? 'Annuler' : 'Fermer')),
-        if (payment == null) FilledButton(onPressed: _busy ? null : _pay, child: Text('Payer ${widget.amountXaf} F')),
+        TextButton(onPressed: () => Navigator.of(context).pop(payment), child: Text(payment == null ? tr('Annuler') : tr('Fermer'))),
+        if (payment == null) FilledButton(onPressed: _busy ? null : _pay, child: Text(tr('Payer {amountXaf} F', {'amountXaf': widget.amountXaf}))),
         if (payment != null && payment.pending && payment.checkoutUrl != null)
-          OutlinedButton(onPressed: () => _openPage(payment.checkoutUrl!), child: const Text('Ouvrir la page de paiement')),
-        if (payment != null && payment.pending) FilledButton(onPressed: _busy ? null : _check, child: const Text('Vérifier')),
+          OutlinedButton(onPressed: () => _openPage(payment.checkoutUrl!), child: Text(tr('Ouvrir la page de paiement'))),
+        if (payment != null && payment.pending) FilledButton(onPressed: _busy ? null : _check, child: Text(tr('Vérifier'))),
         // Refused or cancelled on the phone (wrong number, not enough money): nothing was taken, try again here.
         if (payment != null && payment.state == 'failed')
           FilledButton(onPressed: _busy ? null : () => setState(() { _payment = null; _polls = 0; _newKey(); _existing = false; _openedFor = null; }),
-              child: const Text('Réessayer')),
+              child: Text(tr('Réessayer'))),
       ],
     );
   }

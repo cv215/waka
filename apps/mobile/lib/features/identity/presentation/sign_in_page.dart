@@ -19,6 +19,7 @@ import '../data/login_client.dart';
 import '../data/login_models.dart';
 import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 class SignInPage extends StatefulWidget {
   const SignInPage({super.key, this.flow});
@@ -59,35 +60,35 @@ class _SignInPageState extends State<SignInPage> {
   }
 
   String? get _error => switch (_flow.failure) {
-    LoginFailure.invalid => 'Vérifie les informations saisies.',
-    LoginFailure.denied => 'La session n’est plus acceptée. Recommence la connexion.',
-    LoginFailure.conflict => 'Cette demande ne correspond pas à l’état du compte. Recommence la connexion.',
+    LoginFailure.invalid => tr('Vérifie les informations saisies.'),
+    LoginFailure.denied => tr('La session n’est plus acceptée. Recommence la connexion.'),
+    LoginFailure.conflict => tr('Cette demande ne correspond pas à l’état du compte. Recommence la connexion.'),
     LoginFailure.limited =>
-      'Trop de tentatives rapprochées. Patiente avant de réessayer.',
+      tr('Trop de tentatives rapprochées. Patiente avant de réessayer.'),
     LoginFailure.unavailable =>
-      'Connexion momentanément indisponible. Réessaie plus tard.',
-    LoginFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie la même demande pour retrouver son résultat.',
+      tr('Connexion momentanément indisponible. Réessaie plus tard.'),
+    LoginFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie la même demande pour retrouver son résultat.'),
     LoginFailure.invalidResponse =>
-      'La réponse n’a pas pu être vérifiée. Réessaie la même demande.',
+      tr('La réponse n’a pas pu être vérifiée. Réessaie la même demande.'),
     LoginFailure.storage =>
-      'Le stockage protégé est indisponible. Réessaie avant de poursuivre.',
-    LoginFailure.alreadyLinked => 'Ce compte a déjà son propre moyen de connexion de ce type.',
-    LoginFailure.passwordRefused => 'Ce mot de passe est refusé. Choisis-en un plus long et moins courant.',
-    LoginFailure.emailUnavailable => 'L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.',
+      tr('Le stockage protégé est indisponible. Réessaie avant de poursuivre.'),
+    LoginFailure.alreadyLinked => tr('Ce compte a déjà son propre moyen de connexion de ce type.'),
+    LoginFailure.passwordRefused => tr('Ce mot de passe est refusé. Choisis-en un plus long et moins courant.'),
+    LoginFailure.emailUnavailable => tr('L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.'),
     null => null,
   };
 
   String? get _profileError => switch (_flow.profileFailure) {
-    ProfileFailure.denied => 'La session est refusée. Les informations locales de connexion ont été effacées.',
-    ProfileFailure.versionConflict => 'Le profil a changé depuis sa lecture. Relis-le avant de décider quoi faire.',
-    ProfileFailure.keyReused => 'La demande enregistrée ne correspond plus à la réponse du serveur. Relis le profil avant de continuer.',
-    ProfileFailure.replayExpired => 'La reprise de cette demande a expiré. Relis le profil et choisis ensuite une nouvelle modification.',
-    ProfileFailure.unavailable => 'Le profil est momentanément indisponible. Réessaie plus tard.',
-    ProfileFailure.uncertain => 'La réponse est incertaine. Réessaie la même demande pour retrouver son résultat.',
-    ProfileFailure.invalidResponse => 'La réponse du profil n’a pas pu être vérifiée. Relis-le avant de continuer.',
-    ProfileFailure.storage => 'Le stockage protégé n’a pas accepté la demande. Aucune modification n’a été envoyée.',
-    ProfileFailure.invalid => 'Cette action sur le profil ne peut pas être effectuée maintenant.',
-    ProfileFailure.rejected => 'Le serveur a refusé ce nom sans l’enregistrer. Le profil a été relu ; choisis un autre nom.',
+    ProfileFailure.denied => tr('La session est refusée. Les informations locales de connexion ont été effacées.'),
+    ProfileFailure.versionConflict => tr('Le profil a changé depuis sa lecture. Relis-le avant de décider quoi faire.'),
+    ProfileFailure.keyReused => tr('La demande enregistrée ne correspond plus à la réponse du serveur. Relis le profil avant de continuer.'),
+    ProfileFailure.replayExpired => tr('La reprise de cette demande a expiré. Relis le profil et choisis ensuite une nouvelle modification.'),
+    ProfileFailure.unavailable => tr('Le profil est momentanément indisponible. Réessaie plus tard.'),
+    ProfileFailure.uncertain => tr('La réponse est incertaine. Réessaie la même demande pour retrouver son résultat.'),
+    ProfileFailure.invalidResponse => tr('La réponse du profil n’a pas pu être vérifiée. Relis-le avant de continuer.'),
+    ProfileFailure.storage => tr('Le stockage protégé n’a pas accepté la demande. Aucune modification n’a été envoyée.'),
+    ProfileFailure.invalid => tr('Cette action sur le profil ne peut pas être effectuée maintenant.'),
+    ProfileFailure.rejected => tr('Le serveur a refusé ce nom sans l’enregistrer. Le profil a été relu ; choisis un autre nom.'),
     null => null,
   };
 
@@ -97,51 +98,51 @@ class _SignInPageState extends State<SignInPage> {
     builder: (context, _) {
       return WakaPage(
         busy: _flow.busy,
-        title: 'Connexion',
+        title: tr('Connexion'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_flow.session != null) ...[
               Text(
                 _flow.logoutPending
-                    ? 'Déconnexion à terminer'
+                    ? tr('Déconnexion à terminer')
                     : _flow.cleanupPending
-                    ? 'Connexion refusée'
+                    ? tr('Connexion refusée')
                     : !_flow.sessionSaved
-                    ? 'Enregistrement à terminer'
+                    ? tr('Enregistrement à terminer')
                     : _flow.locallyExpired
-                    ? 'Connexion expirée'
+                    ? tr('Connexion expirée')
                     : _flow.confirmedNow
-                    ? 'Connexion confirmée'
-                    : 'Connexion enregistrée',
+                    ? tr('Connexion confirmée')
+                    : tr('Connexion enregistrée'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
               Text(
                 _flow.logoutPending
-                    ? 'La déconnexion du serveur attend une confirmation. Réessaie lorsque le réseau est disponible.'
+                    ? tr('La déconnexion du serveur attend une confirmation. Réessaie lorsque le réseau est disponible.')
                     : _flow.cleanupPending
-                    ? 'Le serveur refuse cette session. Son effacement du stockage protégé reste à terminer.'
+                    ? tr('Le serveur refuse cette session. Son effacement du stockage protégé reste à terminer.')
                     : !_flow.sessionSaved
-                    ? 'La session n’a pas pu être enregistrée de façon protégée.'
+                    ? tr('La session n’a pas pu être enregistrée de façon protégée.')
                     : _flow.account != null
-                    ? 'Ton compte est actif et ton accès client de base a été vérifié. Les réservations ne sont pas encore ouvertes.'
+                    ? tr('Ton compte est actif et ton accès client de base a été vérifié. Les réservations ne sont pas encore ouvertes.')
                     : _flow.confirmedNow && !_flow.locallyExpired
-                    ? 'La connexion a été confirmée. Vérifie ton compte pour retrouver son état et ton accès client.'
-                    : 'La session est enregistrée, mais ton compte n’est pas encore confirmé. Vérifie-le avant toute utilisation.',
+                    ? tr('La connexion a été confirmée. Vérifie ton compte pour retrouver son état et ton accès client.')
+                    : tr('La session est enregistrée, mais ton compte n’est pas encore confirmé. Vérifie-le avant toute utilisation.'),
               ),
               const SizedBox(height: 20),
               if (_flow.cleanupPending && !_flow.logoutPending)
                 FilledButton(
                   onPressed: _flow.busy ? null : _flow.retrySessionCleanup,
-                  child: const Text('Terminer l’effacement local'),
+                  child: Text(tr('Terminer l’effacement local')),
                 ),
               if (!_flow.sessionSaved &&
                   !_flow.logoutPending &&
                   !_flow.cleanupPending)
                 FilledButton(
                   onPressed: _flow.busy ? null : _flow.retrySessionStorage,
-                  child: const Text('Réessayer l’enregistrement'),
+                  child: Text(tr('Réessayer l’enregistrement')),
                 ),
               if (_flow.sessionSaved &&
                   !_flow.logoutPending &&
@@ -150,10 +151,10 @@ class _SignInPageState extends State<SignInPage> {
                   onPressed: _flow.busy ? null : _flow.checkAccount,
                   child: Text(
                     _flow.account != null
-                        ? 'Actualiser mon compte'
+                        ? tr('Actualiser mon compte')
                         : _flow.failure != null
-                        ? 'Réessayer la vérification du compte'
-                        : 'Vérifier mon compte',
+                        ? tr('Réessayer la vérification du compte')
+                        : tr('Vérifier mon compte'),
                   ),
                 ),
               if (!_flow.cleanupPending || _flow.logoutPending)
@@ -162,8 +163,8 @@ class _SignInPageState extends State<SignInPage> {
                   icon: const Icon(Icons.logout),
                   label: Text(
                     _flow.logoutPending
-                        ? 'Réessayer la déconnexion'
-                        : 'Se déconnecter',
+                        ? tr('Réessayer la déconnexion')
+                        : tr('Se déconnecter'),
                   ),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.applicationGateway != null)
@@ -174,7 +175,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => DriverApplicationPage(flow: _flow)),
                         ),
                   icon: const Icon(Icons.badge_outlined),
-                  label: const Text('Ma candidature chauffeur'),
+                  label: Text(tr('Ma candidature chauffeur')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is VoyageGateway)
                 TextButton.icon(
@@ -184,7 +185,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => VoyagesPage(login: _flow)),
                         ),
                   icon: const Icon(Icons.route_outlined),
-                  label: const Text('Voyage entre villes'),
+                  label: Text(tr('Voyage entre villes')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is RideGateway)
                 TextButton.icon(
@@ -194,7 +195,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => CityRidePage(login: _flow)),
                         ),
                   icon: const Icon(Icons.local_taxi_outlined),
-                  label: const Text('Course en ville'),
+                  label: Text(tr('Course en ville')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is DriverRideGateway)
                 TextButton.icon(
@@ -204,7 +205,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => DriverRidePage(login: _flow)),
                         ),
                   icon: const Icon(Icons.drive_eta_outlined),
-                  label: const Text('Mode chauffeur'),
+                  label: Text(tr('Mode chauffeur')),
                 ),              if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is PaymentGateway)
                 TextButton.icon(
                   onPressed: _flow.busy
@@ -213,7 +214,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => WalletPage(login: _flow)),
                         ),
                   icon: const Icon(Icons.account_balance_wallet_outlined),
-                  label: const Text('Mon argent'),
+                  label: Text(tr('Mon argent')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is PrivacyGateway)
                 TextButton.icon(
@@ -223,7 +224,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => MyDataPage(login: _flow)),
                         ),
                   icon: const Icon(Icons.privacy_tip_outlined),
-                  label: const Text('Mes données'),
+                  label: Text(tr('Mes données')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is ReferralGateway)
                 TextButton.icon(
@@ -233,7 +234,7 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => ReferralPage(login: _flow)),
                         ),
                   icon: const Icon(Icons.card_giftcard_outlined),
-                  label: const Text('Parrainage'),
+                  label: Text(tr('Parrainage')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.gateway is DriverAccessGateway)
                 TextButton.icon(
@@ -243,39 +244,39 @@ class _SignInPageState extends State<SignInPage> {
                           MaterialPageRoute<void>(builder: (_) => DriverAccessPage(login: _flow)),
                         ),
                   icon: const Icon(Icons.verified_user_outlined),
-                  label: const Text('Mon accès chauffeur'),
+                  label: Text(tr('Mon accès chauffeur')),
                 ),
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending && _flow.profileGateway != null) ...[
                 const Divider(height: 32),
-                Text('Mon profil', style: Theme.of(context).textTheme.titleLarge),
+                Text(tr('Mon profil'), style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
                 if (_flow.profile == null)
-                  const Text('Le profil n’est pas chargé. Relis-le avant de le modifier.'),
+                  Text(tr('Le profil n’est pas chargé. Relis-le avant de le modifier.')),
                 if (_flow.profile != null) ...[
                   TextFormField(
                     controller: _profileName,
                     maxLength: 80,
                     maxLines: 1,
                     readOnly: _flow.busy || !_flow.canEditProfile || _flow.pendingProfile != null,
-                    decoration: const InputDecoration(labelText: 'Nom complet'),
+                    decoration: InputDecoration(labelText: tr('Nom complet')),
                   ),
-                  const Text('Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.'),
+                  Text(tr('Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.')),
                 ],
                 if (_flow.profileNeedsReview || _flow.profile == null)
-                  OutlinedButton(onPressed: _flow.busy ? null : () async { await _flow.refreshProfile(); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: const Text('Relire mon profil')),
+                  OutlinedButton(onPressed: _flow.busy ? null : () async { await _flow.refreshProfile(); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: Text(tr('Relire mon profil'))),
                 if (_flow.pendingProfile != null) ...[
                   // No abandon here: a read cannot prove that an uncertain change has finished.
-                  const Text('Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute nouvelle modification.'),
-                  FilledButton(onPressed: _flow.busy ? null : () async { await _flow.resumeProfile(); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: const Text('Reprendre la demande')),
+                  Text(tr('Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute nouvelle modification.')),
+                  FilledButton(onPressed: _flow.busy ? null : () async { await _flow.resumeProfile(); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: Text(tr('Reprendre la demande'))),
                 ],
                 if (_flow.profile != null && _flow.pendingProfile == null)
                   Wrap(spacing: 8, children: [
-                  FilledButton(onPressed: _flow.busy || !_flow.canEditProfile ? null : () async { await _flow.saveDisplayName(_profileName.text); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: const Text('Enregistrer le nom')),
+                  FilledButton(onPressed: _flow.busy || !_flow.canEditProfile ? null : () async { await _flow.saveDisplayName(_profileName.text); if (mounted) _profileName.text = _flow.profile?.displayName ?? ''; }, child: Text(tr('Enregistrer le nom'))),
                   ]),
               ],
               if (_flow.confirmedNow && !_flow.logoutPending && !_flow.cleanupPending) ...[
                 const Divider(height: 32),
-                Text('Apparence', style: Theme.of(context).textTheme.titleLarge),
+                Text(tr('Apparence'), style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
                 ValueListenableBuilder<WakaThemeChoice>(
                   valueListenable: wakaThemeChoice,
@@ -289,26 +290,26 @@ class _SignInPageState extends State<SignInPage> {
               ],
             ] else ...[
               Text(
-                'Connecte-toi à Ouimoon',
+                tr('Connecte-toi à Ouimoon'),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Reviens à l’accueil pour te connecter avec ton adresse e-mail et ton mot de passe, ou avec Google.',
+              Text(
+                tr('Reviens à l’accueil pour te connecter avec ton adresse e-mail et ton mot de passe, ou avec Google.'),
               ),
               if (!_flow.ready && !_flow.busy) ...[
                 const SizedBox(height: 20),
                 OutlinedButton(
                   onPressed: _flow.initialize,
-                  child: const Text('Réessayer le stockage protégé'),
+                  child: Text(tr('Réessayer le stockage protégé')),
                 ),
               ],
             ],
             if (_flow.busy)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: LinearProgressIndicator(
-                  semanticsLabel: 'Demande en cours',
+                  semanticsLabel: tr('Demande en cours'),
                 ),
               ),
             if (_error != null)

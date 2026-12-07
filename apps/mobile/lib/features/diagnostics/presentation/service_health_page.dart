@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../data/service_health_client.dart';
+import '../../../core/presentation/language_choice.dart';
 
 class ServiceHealthPage extends StatefulWidget {
   const ServiceHealthPage({super.key});
@@ -36,45 +37,43 @@ class _ServiceHealthPageState extends State<ServiceHealthPage> {
   }
 
   String _label(HealthState state) => switch (state) {
-    HealthState.notChecked => 'Non vérifiée',
-    HealthState.up => 'Réponse reçue',
-    HealthState.down => 'Indisponible',
+    HealthState.notChecked => tr('Non vérifiée'),
+    HealthState.up => tr('Réponse reçue'),
+    HealthState.down => tr('Indisponible'),
     HealthState.unreachable =>
-      'Connexion impossible. Vérifie le serveur et le réseau.',
-    HealthState.timedOut => 'Délai dépassé. Tu peux réessayer.',
-    HealthState.invalid => 'Réponse inattendue. Vérification impossible.',
+      tr('Connexion impossible. Vérifie le serveur et le réseau.'),
+    HealthState.timedOut => tr('Délai dépassé. Tu peux réessayer.'),
+    HealthState.invalid => tr('Réponse inattendue. Vérification impossible.'),
     HealthState.unconfigured =>
-      'Connexion locale à configurer dans les outils de développement.',
+      tr('Connexion locale à configurer dans les outils de développement.'),
   };
 
   @override
   Widget build(BuildContext context) {
     return WakaPage(
-      title: 'Diagnostic',
+      title: tr('Diagnostic'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const InformationPanel(
-            title: 'Contrôle technique local',
+          InformationPanel(
+            title: tr('Contrôle technique local'),
             description:
-                'Ce diagnostic concerne uniquement la réponse technique du serveur. '
-                'Il ne confirme pas la disponibilité des chauffeurs, '
-                'des réservations ou des paiements.',
+                tr('Ce diagnostic concerne uniquement la réponse technique du serveur. Il ne confirme pas la disponibilité des chauffeurs, des réservations ou des paiements.'),
             icon: Icons.info_outline,
           ),
           const SizedBox(height: 20),
-          if (_snapshot == null) const Text('Vérification non effectuée'),
+          if (_snapshot == null) Text(tr('Vérification non effectuée')),
           if (_snapshot != null) ...[
-            Text('Serveur : ${_label(_snapshot!.process)}'),
+            Text(tr('Serveur : {v1}', {'v1': _label(_snapshot!.process)})),
             const SizedBox(height: 12),
-            Text('Base de données : ${_label(_snapshot!.database)}'),
+            Text(tr('Base de données : {v1}', {'v1': _label(_snapshot!.database)})),
           ],
           const SizedBox(height: 20),
           if (_loading) const LinearProgressIndicator(),
           FilledButton(
             onPressed: _loading ? null : _check,
             child: Text(
-              _loading ? 'Vérification en cours…' : 'Vérifier la connexion',
+              _loading ? tr('Vérification en cours…') : tr('Vérifier la connexion'),
             ),
           ),
         ],

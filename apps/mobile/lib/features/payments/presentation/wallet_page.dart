@@ -9,16 +9,17 @@ import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import 'pay_dialog.dart';
+import '../../../core/presentation/language_choice.dart';
 
-const _kindLabels = {
-  'deposit': 'Recharge',
-  'service_payment': 'Paiement',
-  'settlement': 'Remboursement ou gain',
-  'withdrawal': 'Retrait',
-  'withdrawal_reversed': 'Retrait annulé, rendu',
-  'referral_bonus': 'Bonus de parrainage',
-  'referral_bonus_reversal': 'Bonus de parrainage repris',
-  'other': 'Mouvement',
+Map<String, String> get _kindLabels => {
+  'deposit': tr('Recharge'),
+  'service_payment': tr('Paiement'),
+  'settlement': tr('Remboursement ou gain'),
+  'withdrawal': tr('Retrait'),
+  'withdrawal_reversed': tr('Retrait annulé, rendu'),
+  'referral_bonus': tr('Bonus de parrainage'),
+  'referral_bonus_reversal': tr('Bonus de parrainage repris'),
+  'other': tr('Mouvement'),
 };
 
 /// Lines the server dates by the day only.
@@ -30,8 +31,8 @@ String _doualaDay(DateTime at) => at.toUtc().add(const Duration(hours: 1)).toStr
 
 /// A pocket below zero (a driver's earnings after a refund taken back from them), with the way back to zero.
 String walletDebtText(WalletView wallet) => [
-  if (wallet.earningsXaf < 0) 'Tes gains sont négatifs : tes prochaines courses les remettent à zéro.',
-  if (wallet.creditXaf < 0) 'Ton crédit est négatif : une recharge le remet à zéro.',
+  if (wallet.earningsXaf < 0) tr('Tes gains sont négatifs : tes prochaines courses les remettent à zéro.'),
+  if (wallet.creditXaf < 0) tr('Ton crédit est négatif : une recharge le remet à zéro.'),
 ].join(' ');
 
 /// « Mon argent » (R14): the WAKA credit and the earnings, recent movements, top-up and withdrawal.
@@ -94,7 +95,7 @@ class _WalletPageState extends State<WalletPage> {
     final amount = await showDialog<int>(context: context, builder: (_) => const _AmountDialog());
     if (amount == null || !mounted) return;
     await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
-        login: widget.login, purpose: 'topup', amountXaf: amount, title: 'Recharger mon crédit', pollEvery: widget.pollEvery));
+        login: widget.login, purpose: 'topup', amountXaf: amount, title: tr('Recharger mon crédit'), pollEvery: widget.pollEvery));
     await _run(_load);
   }
 
@@ -124,9 +125,9 @@ class _WalletPageState extends State<WalletPage> {
   });
 
   String _withdrawalText(WithdrawalView w) => switch (w.state) {
-    'pending' => 'Retrait de ${w.amountXaf} F en cours (frais ${w.feeXaf} F). Il arrive en général en quelques minutes.',
-    'succeeded' => 'Retrait de ${w.amountXaf} F envoyé.',
-    _ => 'Le retrait a échoué : ${w.amountXaf + w.feeXaf} F ont été rendus, frais compris.',
+    'pending' => tr('Retrait de {amountXaf} F en cours (frais {feeXaf} F). Il arrive en général en quelques minutes.', {'amountXaf': w.amountXaf, 'feeXaf': w.feeXaf}),
+    'succeeded' => tr('Retrait de {amountXaf} F envoyé.', {'amountXaf': w.amountXaf}),
+    _ => tr('Le retrait a échoué : {v1} F ont été rendus, frais compris.', {'v1': w.amountXaf + w.feeXaf}),
   };
 
   @override
@@ -141,8 +142,8 @@ class _WalletPageState extends State<WalletPage> {
     ]));
     return WakaPage(
         busy: _busy,
-      title: 'Mon argent',
-      actions: [IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh))],
+      title: tr('Mon argent'),
+      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (wallet == null && _message == null) const WakaLoading(),
         if (wallet != null) ...[
@@ -151,22 +152,22 @@ class _WalletPageState extends State<WalletPage> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              pocket('Crédit Ouimoon', wallet.creditXaf, 'Paie tes courses · frais au retrait'),
+              pocket(tr('Crédit Ouimoon'), wallet.creditXaf, tr('Paie tes courses · frais au retrait')),
               const SizedBox(width: 12),
-              pocket('Mes gains', wallet.earningsXaf, 'Chauffeur, parrainage · frais au retrait'),
+              pocket(tr('Mes gains'), wallet.earningsXaf, tr('Chauffeur, parrainage · frais au retrait')),
             ]),
           ),
           const SizedBox(height: 12),
           Row(children: [
-            Expanded(child: FilledButton.icon(onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: const Text('Recharger'))),
+            Expanded(child: FilledButton.icon(onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: Text(tr('Recharger')))),
             const SizedBox(width: 10),
             Expanded(child: OutlinedButton.icon(onPressed: _busy || (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0) ? null : _withdraw,
-                icon: const Icon(Icons.call_made), label: const Text('Retirer'))),
+                icon: const Icon(Icons.call_made), label: Text(tr('Retirer')))),
           ]),
           if (wallet.creditXaf < 0 || wallet.earningsXaf < 0)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(walletDebtText(wallet))),
           if (_withdrawal?.state == 'pending')
-            TextButton(onPressed: _busy ? null : _checkWithdrawal, child: const Text('Vérifier le retrait')),
+            TextButton(onPressed: _busy ? null : _checkWithdrawal, child: Text(tr('Vérifier le retrait'))),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
@@ -174,17 +175,17 @@ class _WalletPageState extends State<WalletPage> {
           Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton(
             onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
                 builder: (_) => SignInMethodsPage(login: widget.login, payoutFirst: true))),
-            child: const Text('Ajouter mon numéro de retrait'),
+            child: Text(tr('Ajouter mon numéro de retrait')),
           )),
         if (wallet != null) ...[
           const SizedBox(height: 20),
-          Text('Récent', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          if (wallet.lines.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Aucun mouvement pour l’instant.')),
+          Text(tr('Récent'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          if (wallet.lines.isEmpty) Padding(padding: EdgeInsets.only(top: 8), child: Text(tr('Aucun mouvement pour l’instant.'))),
           for (final line in wallet.lines)
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: Text('${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? 'gains' : 'crédit'}'),
+              title: Text('${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? tr('gains') : tr('crédit')}'),
               // Bonus lines carry the day only (midnight in Douala): no « 00:00 » shown.
               subtitle: Text(_dayOnlyKinds.contains(line.kind)
                   ? _doualaDay(line.at)
@@ -211,19 +212,19 @@ class _AmountDialogState extends State<_AmountDialog> {
   void dispose() { _amount.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Recharger mon crédit'),
+    title: Text(tr('Recharger mon crédit')),
     content: TextField(controller: _amount, keyboardType: TextInputType.number, decoration: InputDecoration(
-        labelText: 'Montant en F ($topupMin à $topupMax)', errorText: _error)),
+        labelText: tr('Montant en F ({topupMin} à {topupMax})', {'topupMin': topupMin, 'topupMax': topupMax}), errorText: _error)),
     actions: [
-      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Annuler'))),
       FilledButton(onPressed: () {
         final value = int.tryParse(_amount.text.trim());
         if (value == null || value < topupMin || value > topupMax) {
-          setState(() => _error = 'Entre $topupMin et $topupMax F.');
+          setState(() => _error = tr('Entre {topupMin} et {topupMax} F.', {'topupMin': topupMin, 'topupMax': topupMax}));
         } else {
           Navigator.of(context).pop(value);
         }
-      }, child: const Text('Continuer')),
+      }, child: Text(tr('Continuer'))),
     ],
   );
 }
@@ -265,9 +266,7 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
     }
     const big = 10000;
     final small = withdrawalFee(_pocket, _method, withdrawMin), large = withdrawalFee(_pocket, _method, big);
-    return 'Plus tu retires d’un coup, moins tu paies en proportion : $withdrawMin F coûtent $small F de frais '
-        '(${share(small, withdrawMin)}), $big F coûtent $large F (${share(large, big)}). '
-        'Un seul gros retrait coûte moins cher que plusieurs petits.';
+    return tr('Plus tu retires d’un coup, moins tu paies en proportion : {withdrawMin} F coûtent {small} F de frais ({v1}), {big} F coûtent {large} F ({v2}). Un seul gros retrait coûte moins cher que plusieurs petits.', {'withdrawMin': withdrawMin, 'small': small, 'v1': share(small, withdrawMin), 'big': big, 'large': large, 'v2': share(large, big)});
   }
 
   @override
@@ -275,42 +274,42 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
     final amount = int.tryParse(_amount.text.trim());
     final fee = amount == null ? null : withdrawalFee(_pocket, _method, amount);
     return AlertDialog(
-      title: const Text('Retirer vers mon numéro'),
+      title: Text(tr('Retirer vers mon numéro')),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         RadioGroup<String>(groupValue: _pocket, onChanged: (v) => setState(() => _pocket = v!), child: Column(children: [
-          RadioListTile<String>(value: 'earnings', title: Text('Mes gains (${widget.wallet.earningsXaf} F)')),
-          RadioListTile<String>(value: 'credit', title: Text('Mon crédit (${widget.wallet.creditXaf} F)')),
+          RadioListTile<String>(value: 'earnings', title: Text(tr('Mes gains ({earningsXaf} F)', {'earningsXaf': widget.wallet.earningsXaf}))),
+          RadioListTile<String>(value: 'credit', title: Text(tr('Mon crédit ({creditXaf} F)', {'creditXaf': widget.wallet.creditXaf}))),
         ])),
         TextField(controller: _amount, keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: 'Montant à recevoir ($withdrawMin à $withdrawMax F)')),
+            decoration: InputDecoration(labelText: tr('Montant à recevoir ({withdrawMin} à {withdrawMax} F)', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax}))),
         if (amount != null && fee != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text('Frais : $fee F · retiré de la poche : ${amount + fee} F')),
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Frais : {fee} F · retiré de la poche : {v1} F', {'fee': fee, 'v1': amount + fee}))),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_pocket == 'earnings'
-            ? 'Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.'
-            : 'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.')),
+            ? tr('Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.')
+            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.'))),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_biggerIsCheaper())),
         const SizedBox(height: 8),
         RadioGroup<String>(groupValue: _method, onChanged: (v) => setState(() => _method = v!), child: Column(children: [
           for (final entry in operatorLabels.entries) RadioListTile<String>(value: entry.key, title: Text(entry.value)),
         ])),
-        TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16, decoration: const InputDecoration(
-            labelText: 'Mon numéro de retrait', helperText: 'Celui enregistré dans Compte > Moyens de connexion.')),
+        TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16, decoration: InputDecoration(
+            labelText: tr('Mon numéro de retrait'), helperText: tr('Celui enregistré dans Compte > Moyens de connexion.'))),
         if (_error != null) Text(_error!),
       ])),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Annuler'))),
         FilledButton(onPressed: () {
           final phone = cameroonPhone(_phone.text);
           if (amount == null || fee == null || amount < withdrawMin || amount > withdrawMax) {
-            setState(() => _error = 'Entre $withdrawMin et $withdrawMax F.');
+            setState(() => _error = tr('Entre {withdrawMin} et {withdrawMax} F.', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax}));
           } else if (amount + fee > _available) {
-            setState(() => _error = 'Cette poche ne contient pas ${amount + fee} F.');
+            setState(() => _error = tr('Cette poche ne contient pas {v1} F.', {'v1': amount + fee}));
           } else if (phone == null) {
-            setState(() => _error = 'Numéro attendu : 9 chiffres commençant par 6.');
+            setState(() => _error = tr('Numéro attendu : 9 chiffres commençant par 6.'));
           } else {
             Navigator.of(context).pop(_WithdrawRequest(_pocket, amount, _method, phone));
           }
-        }, child: const Text('Retirer')),
+        }, child: Text(tr('Retirer'))),
       ],
     );
   }

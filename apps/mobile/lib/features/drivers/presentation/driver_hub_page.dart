@@ -10,6 +10,7 @@ import '../../rides/presentation/driver_ride_page.dart';
 import 'driver_access_page.dart';
 import 'driver_application_page.dart';
 import 'driver_guide_page.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Step 4 of the redesign, « Devenir chauffeur »: one driver profile at a time (R16). Without a file, two cards · Taxi
 /// or Particulier; with one, where it stands; once approved, the driver mode and a change of situation, the approved
@@ -72,7 +73,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
     } on PhotoProblem {
       if (!mounted) return;
       setState(() => _nearby = !on);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Le réglage n’a pas pu être enregistré. Réessaie.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Le réglage n’a pas pu être enregistré. Réessaie.'))));
     } finally {
       if (mounted) setState(() => _savingNearby = false);
     }
@@ -90,28 +91,29 @@ class _DriverHubPageState extends State<DriverHubPage> {
   Future<void> _change(String category) async {
     final toTaxi = category == 'taxi';
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(toTaxi ? 'Passer chauffeur taxi ?' : 'Passer chauffeur particulier ?'),
+      title: Text(toTaxi ? tr('Passer chauffeur taxi ?') : tr('Passer chauffeur particulier ?')),
       content: Text([
-        'Un nouveau dossier ${toTaxi ? 'taxi' : 'particulier'} est examiné par un agent. Ton profil actuel reste actif pendant ce temps.',
-        'Une fois approuvé, il remplace l’ancien. S’il est refusé, rien ne change.',
-        if (toTaxi) 'Ton abonnement de particulier s’arrête ; les jours déjà payés ne sont pas remboursés.',
+        toTaxi ? tr('Un nouveau dossier taxi est examiné par un agent. Ton profil actuel reste actif pendant ce temps.')
+            : tr('Un nouveau dossier particulier est examiné par un agent. Ton profil actuel reste actif pendant ce temps.'),
+        tr('Une fois approuvé, il remplace l’ancien. S’il est refusé, rien ne change.'),
+        if (toTaxi) tr('Ton abonnement de particulier s’arrête ; les jours déjà payés ne sont pas remboursés.'),
       ].join('\n\n')),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Changer')),
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Annuler'))),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Changer'))),
       ],
     ));
     if (ok == true) await _start(category);
   }
 
-  static String _name(String category) => category == 'taxi' ? 'Taxi' : 'Particulier';
+  static String _name(String category) => category == 'taxi' ? tr('Taxi') : tr('Particulier');
 
   static String _state(String state) => switch (state) {
-    'draft' => 'À compléter',
-    'submitted' => 'En cours d’examen',
-    'correction_requested' => 'Correction demandée',
-    'approved' => 'Approuvé',
-    'refused' => 'Refusé',
+    'draft' => tr('À compléter'),
+    'submitted' => tr('En cours d’examen'),
+    'correction_requested' => tr('Correction demandée'),
+    'approved' => tr('Approuvé'),
+    'refused' => tr('Refusé'),
     _ => state,
   };
 
@@ -124,58 +126,57 @@ class _DriverHubPageState extends State<DriverHubPage> {
         'subscription_required'}.contains(access.access);
     final changing = approved && file != null && file.requestedCategory != access.category && file.state != 'approved';
     return Scaffold(
-      appBar: AppBar(title: Text(approved ? 'Mon profil chauffeur' : 'Devenir chauffeur')),
+      appBar: AppBar(title: Text(approved ? tr('Mon profil chauffeur') : tr('Devenir chauffeur'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
         if (_login.busy && file == null) const LinearProgressIndicator(),
         // Never a page without an action: a request left waiting is resumed, a failed read is tried again.
         if (_login.pendingApplication != null && !_login.busy) ...[
-          Text('Ta dernière demande n’a pas reçu de réponse. Reprends-la pour continuer.', style: theme.textTheme.bodyLarge),
+          Text(tr('Ta dernière demande n’a pas reçu de réponse. Reprends-la pour continuer.'), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 12),
           FilledButton(onPressed: () async { await _login.resumeApplication(); if (mounted) await _load(); },
-              child: const Text('Reprendre ma demande')),
+              child: Text(tr('Reprendre ma demande'))),
         ] else if (_loaded && file == null && !_login.noApplication && !_login.busy) ...[
-          Text(_login.confirmedNow ? 'Ton dossier n’a pas pu être lu. Vérifie ta connexion puis réessaie.'
-              : 'Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.', style: theme.textTheme.bodyLarge),
+          Text(_login.confirmedNow ? tr('Ton dossier n’a pas pu être lu. Vérifie ta connexion puis réessaie.')
+              : tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.'), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 12),
-          if (_login.confirmedNow) FilledButton(onPressed: _load, child: const Text('Réessayer')),
+          if (_login.confirmedNow) FilledButton(onPressed: _load, child: Text(tr('Réessayer'))),
         ],
         if (_login.noApplication && _login.pendingApplication == null) ...[
-          const OuimoonPhoto('chauffeur.webp', height: 190, alignment: Alignment(0, -0.2), caption: 'Conduis avec Ouimoon'),
+          OuimoonPhoto('chauffeur.webp', height: 190, alignment: Alignment(0, -0.2), caption: tr('Conduis avec Ouimoon')),
           const SizedBox(height: 16),
-          Text('Choisis ton type de chauffeur. Un seul profil à la fois.', style: theme.textTheme.bodyLarge),
+          Text(tr('Choisis ton type de chauffeur. Un seul profil à la fois.'), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 16),
-          _choice(Icons.local_taxi_outlined, 'Taxi', 'Sans abonnement', () => _start('taxi')),
-          _choice(Icons.directions_car_outlined, 'Particulier', 'Essai, puis 3 000 F pour 30 jours', () => _start('private')),
+          _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _start('taxi')),
+          _choice(Icons.directions_car_outlined, tr('Particulier'), tr('Essai, puis 3 000 F pour 30 jours'), () => _start('private')),
         ],
         if (approved) ...[
-          _profileCard(theme, _name(access.category!), changing ? 'Actif pendant le changement' : 'Approuvé', selected: true),
+          _profileCard(theme, _name(access.category!), changing ? tr('Actif pendant le changement') : tr('Approuvé'), selected: true),
           const SizedBox(height: 8),
           if (_login.gateway is DriverRideGateway)
             FilledButton.icon(onPressed: () => _open(DriverRidePage(login: _login)), icon: const Icon(Icons.drive_eta_outlined),
-                label: const Text('Mode chauffeur')),
+                label: Text(tr('Mode chauffeur'))),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: () => _open(DriverAccessPage(login: _login)), child: const Text('Mon accès chauffeur')),
+          OutlinedButton(onPressed: () => _open(DriverAccessPage(login: _login)), child: Text(tr('Mon accès chauffeur'))),
           if (_nearby != null) ...[
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _nearby!,
               onChanged: _savingNearby ? null : _changeNearby,
-              title: const Text('Me prévenir des courses près de moi'),
-              subtitle: const Text('Hors ligne, une notification quand un client cherche près de l’endroit où tu t’es arrêté, '
-                  'pendant 12 h. Seul le quartier est gardé, jamais ta position exacte.'),
+              title: Text(tr('Me prévenir des courses près de moi')),
+              subtitle: Text(tr('Hors ligne, une notification quand un client cherche près de l’endroit où tu t’es arrêté, pendant 12 h. Seul le quartier est gardé, jamais ta position exacte.')),
             ),
           ],
         ],
         if (changing) ...[
           const SizedBox(height: 20),
-          Text('Changement de situation', style: theme.textTheme.titleMedium),
+          Text(tr('Changement de situation'), style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           _profileCard(theme, _name(file.requestedCategory), _state(file.state), onTap: _openFile),
         ] else if (file != null && !approved) ...[
           _profileCard(theme, _name(file.requestedCategory), _state(file.state), selected: true, onTap: _openFile),
           const SizedBox(height: 8),
-          Text(file.editable ? 'Complète ton dossier : une étape à la fois.' : 'Un agent examine ton dossier.',
+          Text(file.editable ? tr('Complète ton dossier : une étape à la fois.') : tr('Un agent examine ton dossier.'),
               style: theme.textTheme.bodyMedium),
         ],
         if (approved && !changing && file != null && file.state == 'approved') ...[
@@ -183,12 +184,13 @@ class _DriverHubPageState extends State<DriverHubPage> {
           TextButton.icon(
             onPressed: _login.busy ? null : () => _change(file.requestedCategory == 'taxi' ? 'private' : 'taxi'),
             icon: const Icon(Icons.swap_horiz),
-            label: Text('Changer de situation : devenir ${file.requestedCategory == 'taxi' ? 'particulier' : 'taxi'}'),
+            label: Text(file.requestedCategory == 'taxi' ? tr('Changer de situation : devenir particulier')
+                : tr('Changer de situation : devenir taxi')),
           ),
         ],
         const SizedBox(height: 12),
         TextButton.icon(onPressed: () => _open(const DriverGuidePage()), icon: const Icon(Icons.menu_book_outlined),
-            label: const Text('Guide du chauffeur : toutes les étapes')),
+            label: Text(tr('Guide du chauffeur : toutes les étapes'))),
       ]),
     );
   });
@@ -210,8 +212,8 @@ class _DriverHubPageState extends State<DriverHubPage> {
         side: BorderSide(color: selected ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: selected ? 2 : 1)),
     child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      leading: Icon(title == 'Taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined, size: 30),
-      title: Text('Chauffeur ${title.toLowerCase()}', style: theme.textTheme.titleMedium),
+      leading: Icon(title == tr('Taxi') ? Icons.local_taxi_outlined : Icons.directions_car_outlined, size: 30),
+      title: Text(tr('Chauffeur {v1}', {'v1': title.toLowerCase()}), style: theme.textTheme.titleMedium),
       subtitle: Text(state),
       trailing: onTap == null ? null : const Icon(Icons.chevron_right),
       onTap: onTap,

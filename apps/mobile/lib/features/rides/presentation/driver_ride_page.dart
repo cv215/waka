@@ -15,32 +15,33 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import 'city_ride_page.dart';
+import '../../../core/presentation/language_choice.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
-  PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-  PhotoFailure.driverNotAllowed => 'Seul un chauffeur approuvé, avec un accès actif, peut recevoir des courses.',
-  PhotoFailure.expired => 'Cette proposition a expiré.',
-  PhotoFailure.notEditable => 'Ta voiture n’a plus de place pour ce client, ou cette étape n’est pas possible maintenant.',
-  PhotoFailure.notPaid => 'Le client n’a pas encore payé : attends la confirmation du paiement.',
-  PhotoFailure.wrongCode => 'Ce code ne correspond pas : demande au client le code affiché sur son téléphone.',
-  PhotoFailure.boardingLocked => 'Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.',
-  PhotoFailure.tooEarly => 'Le client peut être déclaré absent seulement après 5 minutes d’attente.',
-  PhotoFailure.notFound => 'Cette course n’existe plus.',
-  PhotoFailure.unavailable => 'Le service est momentanément indisponible. Réessaie plus tard.',
-  PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie.',
-  _ => 'Cette action n’est pas possible maintenant.',
+  PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+  PhotoFailure.driverNotAllowed => tr('Seul un chauffeur approuvé, avec un accès actif, peut recevoir des courses.'),
+  PhotoFailure.expired => tr('Cette proposition a expiré.'),
+  PhotoFailure.notEditable => tr('Ta voiture n’a plus de place pour ce client, ou cette étape n’est pas possible maintenant.'),
+  PhotoFailure.notPaid => tr('Le client n’a pas encore payé : attends la confirmation du paiement.'),
+  PhotoFailure.wrongCode => tr('Ce code ne correspond pas : demande au client le code affiché sur son téléphone.'),
+  PhotoFailure.boardingLocked => tr('Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.'),
+  PhotoFailure.tooEarly => tr('Le client peut être déclaré absent seulement après 5 minutes d’attente.'),
+  PhotoFailure.notFound => tr('Cette course n’existe plus.'),
+  PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
+  PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie.'),
+  _ => tr('Cette action n’est pas possible maintenant.'),
 };
 
 String driverStateLabel(String state) => switch (state) {
-  'awaiting_payment' => 'Course acceptée : le client a 3 minutes pour payer.',
-  'confirmed' => 'Course payée : rends-toi au point de départ.',
-  'driver_arrived' => 'Tu es au départ : demande le code au client pour le faire monter.',
-  'boarded' => 'Client à bord : conduis-le à l’arrivée.',
-  'finished' => 'Course terminée : ta part est dans tes gains.',
-  'cancelled_by_client' => 'Le client a annulé la course.',
-  'cancelled_by_driver' => 'Tu as annulé la course : le client est remboursé.',
-  'client_absent' => 'Client absent : la course est close et le client remboursé.',
-  'expired' => 'Le client n’a pas payé à temps : la course est annulée.',
+  'awaiting_payment' => tr('Course acceptée : le client a 3 minutes pour payer.'),
+  'confirmed' => tr('Course payée : rends-toi au point de départ.'),
+  'driver_arrived' => tr('Tu es au départ : demande le code au client pour le faire monter.'),
+  'boarded' => tr('Client à bord : conduis-le à l’arrivée.'),
+  'finished' => tr('Course terminée : ta part est dans tes gains.'),
+  'cancelled_by_client' => tr('Le client a annulé la course.'),
+  'cancelled_by_driver' => tr('Tu as annulé la course : le client est remboursé.'),
+  'client_absent' => tr('Client absent : la course est close et le client remboursé.'),
+  'expired' => tr('Le client n’a pas payé à temps : la course est annulée.'),
   _ => state,
 };
 
@@ -66,9 +67,9 @@ Uri wazeNavigation(RidePoint to) => Uri.https('waze.com', '/ul', {'ll': '${to.la
 /// receives a proposal, the price, the driver's share and the order of the stops. « Démarrer » keeps the map on the
 /// car and sends the position more often; the turn-by-turn guidance stays in Google Maps or Waze (free).
 class DriverRidePage extends StatefulWidget {
-  const DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
+  DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
-      this.followEvery = const Duration(seconds: 5), this.title = 'Mode chauffeur'});
+      this.followEvery = const Duration(seconds: 5), String? title}) : title = title ?? tr('Mode chauffeur');
   /// Empty when the page sits under the Client | Chauffeur switch.
   final String title;
   final LoginFlow login;
@@ -188,7 +189,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _gpsMissing = gps == null;
       where = gps ?? _position;
       if (where == null) {
-        if (mounted) setState(() => _message = 'Ta position est introuvable : écris où tu es, ou touche la carte.');
+        if (mounted) setState(() => _message = tr('Ta position est introuvable : écris où tu es, ou touche la carte.'));
         return;
       }
     }
@@ -352,17 +353,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   Future<void> _navigate(Uri link) async {
     final opened = await widget.openLink(link);
-    if (!opened && mounted) setState(() => _message = 'Impossible d’ouvrir l’application de navigation sur ce téléphone.');
+    if (!opened && mounted) setState(() => _message = tr('Impossible d’ouvrir l’application de navigation sur ce téléphone.'));
   }
 
   Widget _legend(List<RidePath> drawn) => Wrap(spacing: 12, runSpacing: 4, children: [
     for (final path in {for (final p in drawn) p.name: p}.values)
       _swatch(path.color, switch (path.name) {
-        'normal' => 'Ton trajet',
-        'approche' => 'Jusqu’à ton client',
-        'client' => 'Client qui attend ta réponse',
-        'nearby' => 'Client hors de ton chemin',
-        _ => 'Ton trajet avec tes clients',
+        'normal' => tr('Ton trajet'),
+        'approche' => tr('Jusqu’à ton client'),
+        'client' => tr('Client qui attend ta réponse'),
+        'nearby' => tr('Client hors de ton chemin'),
+        _ => tr('Ton trajet avec tes clients'),
       }),
   ]);
 
@@ -374,7 +375,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   Widget _navigation(String label, RidePoint to) => Row(children: [
     Expanded(child: OutlinedButton.icon(onPressed: () => _navigate(googleMapsNavigation(to)), icon: const Icon(Icons.navigation_outlined),
-        label: Text('$label · Google Maps'))),
+        label: Text(tr('{label} · Google Maps', {'label': label})))),
     const SizedBox(width: 8),
     OutlinedButton(onPressed: () => _navigate(wazeNavigation(to)), child: const Text('Waze')),
   ]);
@@ -412,7 +413,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final (session, client) = _context();
     final code = action == 'board' ? _code(ride.reservationId).text.trim() : null;
     if (action == 'board' && !RegExp(r'^[0-9]{6}$').hasMatch(code!)) {
-      setState(() => _message = 'Le code du client a 6 chiffres.');
+      setState(() => _message = tr('Le code du client a 6 chiffres.'));
       return;
     }
     final fresh = await _gateway.driverRideAction(session, client, ride.reservationId, action, code);
@@ -430,7 +431,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _message = null;
   });
 
-  String _minutes(int seconds) => seconds < 60 ? 'moins d’une minute' : '${(seconds / 60).round()} min';
+  String _minutes(int seconds) => seconds < 60 ? tr('moins d’une minute') : '${(seconds / 60).round()} min';
 
   Widget _placeField(_Spot spot, TextEditingController controller, String label, IconData icon, RidePoint? chosen) =>
       TextField(
@@ -447,7 +448,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           suffixIcon: chosen == null
               ? null
               : spot == _Spot.there
-                  ? IconButton(tooltip: 'Sans direction', icon: const Icon(Icons.clear),
+                  ? IconButton(tooltip: tr('Sans direction'), icon: const Icon(Icons.clear),
                       onPressed: _busy ? null : () => setState(() { _destination = null; _whereTo.clear(); }))
                   : const Icon(Icons.check_circle_outline),
         ),
@@ -468,12 +469,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// One ride: what to do next, one main button, the way there.
   Widget _rideCard(ThemeData theme, CityRideView ride, int index, int count) {
-    final who = ride.clientFirstName ?? 'le client';
+    final who = ride.clientFirstName ?? tr('le client');
     final title = switch (ride.state) {
-      'awaiting_payment' => 'Course acceptée : le client a 3 minutes pour payer.',
-      'confirmed' => 'Aller chercher $who',
-      'driver_arrived' => 'Tu es au départ : demande le code à $who',
-      'boarded' => 'Déposer $who',
+      'awaiting_payment' => tr('Course acceptée : le client a 3 minutes pour payer.'),
+      'confirmed' => tr('Aller chercher {who}', {'who': who}),
+      'driver_arrived' => tr('Tu es au départ : demande le code à {who}', {'who': who}),
+      'boarded' => tr('Déposer {who}', {'who': who}),
       _ => driverStateLabel(ride.state),
     };
     return Container(
@@ -482,33 +483,35 @@ class _DriverRidePageState extends State<DriverRidePage> {
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(OuimoonRadius.medium),
           border: Border.all(color: ride.active ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: ride.active ? 2 : 1)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (count > 1) Text('Course ${index + 1} sur $count', style: theme.textTheme.bodySmall),
+        if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        Text('${ride.mode == 'vip' ? 'VIP' : '${ride.seats} place(s)'} · ${ride.priceXaf} F · ta part ${ride.driverXaf} F',
+        Text(tr('{mode} · {priceXaf} F · ta part {driverXaf} F', {
+          'mode': ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats}),
+          'priceXaf': ride.priceXaf, 'driverXaf': ride.driverXaf}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
-        if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation('Aller au client', ride.pickup),
-        if (ride.state == 'boarded') _navigation('Aller à l’arrivée', ride.dropoff),
+        if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),
+        if (ride.state == 'boarded') _navigation(tr('Aller à l’arrivée'), ride.dropoff),
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
-              icon: const Icon(Icons.flag_outlined), label: const Text('Je suis arrivé au départ'))),
+              icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
         if (ride.state == 'driver_arrived') ...[
           TextField(controller: _code(ride.reservationId), keyboardType: TextInputType.number, maxLength: 6,
-              decoration: const InputDecoration(labelText: 'Code du client (6 chiffres)')),
+              decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
           FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
-              label: const Text('Faire monter le client')),
-          TextButton(onPressed: _busy ? null : () => _act(ride, 'client_absent'), child: const Text('Client absent (après 5 min)')),
+              label: Text(tr('Faire monter le client'))),
+          TextButton(onPressed: _busy ? null : () => _act(ride, 'client_absent'), child: Text(tr('Client absent (après 5 min)'))),
         ],
         if (ride.state == 'boarded')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'finish'),
-              icon: const Icon(Icons.check_circle_outline), label: const Text('Terminer la course'))),
+              icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
         if ({'awaiting_payment', 'confirmed', 'driver_arrived'}.contains(ride.state))
-          TextButton(onPressed: _busy ? null : () => _act(ride, 'cancel'), child: const Text('Annuler cette course (client remboursé)')),
+          TextButton(onPressed: _busy ? null : () => _act(ride, 'cancel'), child: Text(tr('Annuler cette course (client remboursé)'))),
         // During the ride and once it ended, as for the client; not before it is paid.
         if (_incidents.available && reportableRideStates.contains(ride.state))
           TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
-              label: const Text('Signaler un problème')),
-        if (!ride.active) FilledButton(onPressed: () => _close(ride), child: const Text('Fermer')),
+              label: Text(tr('Signaler un problème'))),
+        if (!ride.active) FilledButton(onPressed: () => _close(ride), child: Text(tr('Fermer'))),
       ]),
     );
   }
@@ -516,22 +519,23 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// A proposal: 30 seconds to answer, the price and the share, how far and how long a detour.
   Widget _proposalCard(ThemeData theme, DriverProposalView p, int others) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Row(children: [
-      Expanded(child: Text('Nouvelle course · ${p.mode == 'vip' ? 'VIP' : '${p.seats} place(s) partagée(s)'}',
+      Expanded(child: Text(p.mode == 'vip' ? tr('Nouvelle course · VIP')
+          : tr('Nouvelle course · {seats} place(s) partagée(s)', {'seats': p.seats}),
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
       _Countdown(until: p.expiresAt),
     ]),
     const SizedBox(height: 4),
     Text('${p.priceXaf} F', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-    Text('Ta part : ${p.driverXaf} F', style: theme.textTheme.bodyMedium),
+    Text(tr('Ta part : {driverXaf} F', {'driverXaf': p.driverXaf}), style: theme.textTheme.bodyMedium),
     const SizedBox(height: 4),
-    Text('Client à ${_minutes(p.pickupSeconds)} de route'),
-    if (_destination != null) Text('Détour sur ton chemin : ${_minutes(p.detourSeconds)}'),
-    if (others > 0) Text('+ $others autre(s) en attente', style: theme.textTheme.bodySmall),
+    Text(tr('Client à {v1} de route', {'v1': _minutes(p.pickupSeconds)})),
+    if (_destination != null) Text(tr('Détour sur ton chemin : {v1}', {'v1': _minutes(p.detourSeconds)})),
+    if (others > 0) Text(tr('+ {others} autre(s) en attente', {'others': others}), style: theme.textTheme.bodySmall),
     const SizedBox(height: 12),
     Row(children: [
-      Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _answer(p, false), child: const Text('Refuser'))),
+      Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _answer(p, false), child: Text(tr('Refuser')))),
       const SizedBox(width: 10),
-      Expanded(flex: 2, child: FilledButton(onPressed: _busy ? null : () => _answer(p, true), child: const Text('Accepter'))),
+      Expanded(flex: 2, child: FilledButton(onPressed: _busy ? null : () => _answer(p, true), child: Text(tr('Accepter')))),
     ]),
   ]);
 
@@ -569,11 +573,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
       child: Row(children: [
         const Icon(Icons.alt_route, color: Color(0xAAE53935)),
         const SizedBox(width: 10),
-        Expanded(child: Text('Client hors de ton chemin · ${n.seats} place(s)${km == null ? '' : ' · à environ $km km'}')),
+        Expanded(child: Text(km == null ? tr('Client hors de ton chemin · {seats} place(s)', {'seats': n.seats})
+            : tr('Client hors de ton chemin · {seats} place(s) · à environ {km} km', {'seats': n.seats, 'km': km}))),
         // The same answers as the swipe, for a mouse or anyone who prefers to tap.
-        IconButton(tooltip: 'Ignorer', onPressed: _busy ? null : () => setState(() => _hiddenNearby.add(n.searchId)),
+        IconButton(tooltip: tr('Ignorer'), onPressed: _busy ? null : () => setState(() => _hiddenNearby.add(n.searchId)),
             icon: const Icon(Icons.close)),
-        IconButton(tooltip: 'Prendre', onPressed: _busy ? null : () => _take(n), icon: const Icon(Icons.check)),
+        IconButton(tooltip: tr('Prendre'), onPressed: _busy ? null : () => _take(n), icon: const Icon(Icons.check)),
       ]),
     );
   }
@@ -604,10 +609,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
               setState(() {
                 if (_spot == _Spot.there) {
                   _destination = point;
-                  _whereTo.text = 'Point choisi sur la carte';
+                  _whereTo.text = tr('Point choisi sur la carte');
                 } else {
                   _position = point;
-                  _where.text = 'Point choisi sur la carte';
+                  _where.text = tr('Point choisi sur la carte');
                 }
                 _places = const [];
               });
@@ -615,7 +620,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (widget.title.isNotEmpty)
           SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: MapShield(child: Material(
             color: scheme.surface, shape: const CircleBorder(), elevation: 3,
-            child: IconButton(tooltip: 'Retour', onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
+            child: IconButton(tooltip: tr('Retour'), onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
           )))),
         // In a browser the map is a page element that would take the touches meant for the panel over it.
         // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
@@ -636,20 +641,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
                     decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(2)))),
                 Row(children: [
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_online ? 'En ligne' : 'Hors ligne', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                    Text(_online ? tr('En ligne') : tr('Hors ligne'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                     if (_online && _destination != null)
-                      Text('En route vers ${_whereTo.text} : clients dans ton sens', style: theme.textTheme.bodySmall)
+                      Text(tr('En route vers {text} : clients dans ton sens', {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
                     else if (_online && _positionAt != null)
-                      Text('Position envoyée à ${TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}',
+                      Text(tr('Position envoyée à {v1}', {'v1': TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}),
                           style: theme.textTheme.bodySmall),
                   ])),
                   if (_online || _carrying)
-                    IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_refreshNow), icon: const Icon(Icons.refresh)),
+                    IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_refreshNow), icon: const Icon(Icons.refresh)),
                 ]),
                 if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
                 const SizedBox(height: 12),
                 if (!_online) ...[
-                  Center(child: Semantics(button: true, label: 'Passer en ligne', child: Material(
+                  Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
                     color: scheme.primary,
                     shape: const CircleBorder(),
                     elevation: 4,
@@ -659,43 +664,43 @@ class _DriverRidePageState extends State<DriverRidePage> {
                       onTap: _busy ? null : _goOnline,
                       child: SizedBox(width: 96, height: 96, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         Icon(Icons.power_settings_new, color: scheme.onPrimary, size: 30),
-                        Text('En ligne', style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+                        Text(tr('En ligne'), style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
                       ])),
                     ),
                   ))),
                   const SizedBox(height: 16),
                   if (widget.login.gateway is RideGateway) ...[
                     if (_gpsMissing || _where.text.isNotEmpty) ...[
-                      _placeField(_Spot.here, _where, 'Où es-tu ?', Icons.my_location, _position),
+                      _placeField(_Spot.here, _where, tr('Où es-tu ?'), Icons.my_location, _position),
                       ..._suggestions(_Spot.here),
                       const SizedBox(height: 8),
                     ],
-                    _placeField(_Spot.there, _whereTo, 'Où vas-tu ? (facultatif)', Icons.flag_outlined, _destination),
+                    _placeField(_Spot.there, _whereTo, tr('Où vas-tu ? (facultatif)'), Icons.flag_outlined, _destination),
                     ..._suggestions(_Spot.there),
                     const SizedBox(height: 4),
-                    Text('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.',
+                    Text(tr('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.'),
                         style: theme.textTheme.bodySmall),
                   ],
                   if (_gpsMissing && _position == null)
-                    const Padding(padding: EdgeInsets.only(top: 8),
-                        child: Text('Ta position est introuvable : écris où tu es, ou touche la carte.')),
+                    Padding(padding: EdgeInsets.only(top: 8),
+                        child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
                 ],
                 if (offer != null) _swipe(
                   key: 'offre-${offer.proposalId}',
                   onRight: () async { await _answer(offer, true); return !_proposals.contains(offer); },
                   onLeft: () async { await _answer(offer, false); return !_proposals.contains(offer); },
-                  right: 'Accepter', left: 'Refuser',
+                  right: tr('Accepter'), left: tr('Refuser'),
                   child: _proposalCard(theme, offer, _proposals.length - 1),
                 ),
                 if (_visibleNearby.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  Text('Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer', style: theme.textTheme.bodySmall),
+                  Text(tr('Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer'), style: theme.textTheme.bodySmall),
                   const SizedBox(height: 6),
                   for (final n in _visibleNearby) _swipe(
                     key: 'proche-${n.searchId}',
                     onRight: () async { await _take(n); return !_nearby.contains(n); },
                     onLeft: () async { setState(() => _hiddenNearby.add(n.searchId)); return true; },
-                    right: 'Prendre', left: 'Ignorer',
+                    right: tr('Prendre'), left: tr('Ignorer'),
                     child: _nearbyCard(theme, n),
                   ),
                 ],
@@ -705,20 +710,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
                     Expanded(flex: 2, child: FilledButton.icon(
                       onPressed: _toggleFollow,
                       icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
-                      label: Text(_following ? 'Arrêter le suivi' : 'Démarrer le trajet'),
+                      label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
                     )),
                     const SizedBox(width: 8),
                     OutlinedButton(onPressed: () => _navigate(wazeNavigation(tour.first)), child: const Text('Waze')),
                   ]),
                   TextButton.icon(onPressed: () => _navigate(googleMapsTour(tour)), icon: const Icon(Icons.map_outlined),
-                      label: Text(tour.length > 1 ? 'Tout le trajet · Google Maps' : 'Google Maps')),
+                      label: Text(tour.length > 1 ? tr('Tout le trajet · Google Maps') : tr('Google Maps'))),
                   const SizedBox(height: 4),
                 ],
                 for (final (i, ride) in _rides.indexed) _rideCard(theme, ride, i, _rides.length),
                 if (_canReceive && offer == null)
-                  Text(_carrying ? 'En attente d’un autre client sur ton chemin…' : 'En attente d’une course…'),
+                  Text(_carrying ? tr('En attente d’un autre client sur ton chemin…') : tr('En attente d’une course…')),
                 if (_online && !_carrying)
-                  TextButton(onPressed: _busy ? null : _goOffline, child: const Text('Passer hors ligne')),
+                  TextButton(onPressed: _busy ? null : _goOffline, child: Text(tr('Passer hors ligne'))),
                 if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
                 BusyNotice(busy: _busy),
                 if (_message != null) Padding(
@@ -773,7 +778,7 @@ class _CountdownState extends State<_Countdown> {
   Widget build(BuildContext context) {
     final left = widget.until.difference(DateTime.now()).inSeconds.clamp(0, 99);
     final scheme = Theme.of(context).colorScheme;
-    return Semantics(label: '$left secondes pour répondre', child: Container(
+    return Semantics(label: tr('{left} secondes pour répondre', {'left': left}), child: Container(
       width: 40, height: 40,
       alignment: Alignment.center,
       decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: left <= 10 ? scheme.error : scheme.primary, width: 3)),

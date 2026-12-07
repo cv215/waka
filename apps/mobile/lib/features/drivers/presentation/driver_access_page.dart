@@ -9,14 +9,15 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
-const _reasonTexts = {
-  'NO_APPLICATION': 'Aucun dossier chauffeur pour ce compte.',
-  'NOT_APPROVED': 'Ton dossier n’est pas encore approuvé.',
-  'DOCUMENT_EXPIRED': 'Une pièce essentielle a expiré : renouvelle-la pour recevoir de nouvelles réservations.',
-  'DOCUMENT_NOT_VALID': 'Une pièce essentielle n’est plus valable : remplace-la.',
-  'REQUIREMENTS_NOT_QUALIFIED': 'Une exigence de ton dossier est en cours de confirmation par Ouimoon.',
-  'SUBSCRIPTION_REQUIRED': 'Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.',
+Map<String, String> get _reasonTexts => {
+  'NO_APPLICATION': tr('Aucun dossier chauffeur pour ce compte.'),
+  'NOT_APPROVED': tr('Ton dossier n’est pas encore approuvé.'),
+  'DOCUMENT_EXPIRED': tr('Une pièce essentielle a expiré : renouvelle-la pour recevoir de nouvelles réservations.'),
+  'DOCUMENT_NOT_VALID': tr('Une pièce essentielle n’est plus valable : remplace-la.'),
+  'REQUIREMENTS_NOT_QUALIFIED': tr('Une exigence de ton dossier est en cours de confirmation par Ouimoon.'),
+  'SUBSCRIPTION_REQUIRED': tr('Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.'),
 };
 
 /// « Mon accès chauffeur » : what the server allows now, and why. Nothing is decided on the phone.
@@ -74,26 +75,25 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     if (period == null || !mounted) return;
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
         login: widget.login, purpose: 'subscription', targetId: period!.periodId, amountXaf: period.priceXaf,
-        title: 'Abonnement 30 jours', pollEvery: widget.pollEvery));
+        title: tr('Abonnement 30 jours'), pollEvery: widget.pollEvery));
     if (payment != null && payment.state == 'succeeded' && payment.applied && mounted) {
-      setState(() => _message = 'Abonnement payé : 30 jours, qui commencent après ton essai ou ta période en cours.');
+      setState(() => _message = tr('Abonnement payé : 30 jours, qui commencent après ton essai ou ta période en cours.'));
     }
     await _load();
   }
 
   (String, String) _summary(DriverAccessView view) => switch (view.access) {
-    'active' => ('Accès actif', switch (view.basis) {
-      'trial' => 'Tu es dans ton essai de 7 jours.',
-      'paid_period' => 'Ton abonnement est en cours.',
-      _ => 'En taxi, aucun abonnement n’est demandé.',
+    'active' => (tr('Accès actif'), switch (view.basis) {
+      'trial' => tr('Tu es dans ton essai de 7 jours.'),
+      'paid_period' => tr('Ton abonnement est en cours.'),
+      _ => tr('En taxi, aucun abonnement n’est demandé.'),
     }),
-    'subscription_required' => ('Abonnement nécessaire', 'Les voyages entre villes restent possibles sans abonnement.'),
-    'provisional' => ('Accès provisoire',
-        'Tu peux recevoir ta première réservation. L’essai de 7 périodes de 24 h sans abonnement commencera seulement après ta première '
-            'course payée et terminée.'),
-    'new_reservations_blocked' => ('Nouvelles réservations bloquées',
-        'Les courses déjà acceptées restent suivies par l’assistance Ouimoon.'),
-    _ => ('Pas encore d’accès chauffeur', 'L’accès s’ouvre après l’approbation de ton dossier.'),
+    'subscription_required' => (tr('Abonnement nécessaire'), tr('Les voyages entre villes restent possibles sans abonnement.')),
+    'provisional' => (tr('Accès provisoire'),
+        tr('Tu peux recevoir ta première réservation. L’essai de 7 périodes de 24 h sans abonnement commencera seulement après ta première course payée et terminée.')),
+    'new_reservations_blocked' => (tr('Nouvelles réservations bloquées'),
+        tr('Les courses déjà acceptées restent suivies par l’assistance Ouimoon.')),
+    _ => (tr('Pas encore d’accès chauffeur'), tr('L’accès s’ouvre après l’approbation de ton dossier.')),
   };
 
   Widget _step(String label, {required bool done, bool now = false}) {
@@ -104,7 +104,7 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
       leading: Icon(done ? Icons.check_circle : now ? Icons.timelapse : Icons.radio_button_unchecked,
           color: done || now ? scheme.primary : scheme.outline),
       title: Text(label),
-      subtitle: now ? const Text('En cours') : null,
+      subtitle: now ? Text(tr('En cours')) : null,
     );
   }
 
@@ -114,16 +114,16 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     final theme = Theme.of(context), scheme = theme.colorScheme;
     return WakaPage(
         busy: _busy,
-      title: 'Mon accès chauffeur',
-      actions: [IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))],
+      title: tr('Mon accès chauffeur'),
+      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (view == null && _failure == null) const WakaLoading(),
         if (_failure != null)
           Text(switch (_failure) {
-            PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-            PhotoFailure.unavailable => 'Ce service est momentanément indisponible. Réessaie plus tard.',
-            PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Actualise.',
-            _ => 'La réponse n’a pas pu être vérifiée. Actualise.',
+            PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+            PhotoFailure.unavailable => tr('Ce service est momentanément indisponible. Réessaie plus tard.'),
+            PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Actualise.'),
+            _ => tr('La réponse n’a pas pu être vérifiée. Actualise.'),
           }),
         if (view != null) ...[
           // Step 7 of the redesign: the state in one block, then where a private driver stands.
@@ -131,7 +131,7 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('État', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
+              Text(tr('État'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimary.withValues(alpha: 0.75))),
               Semantics(header: true, child: Text(_summary(view).$1,
                   style: theme.textTheme.headlineSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w700))),
               const SizedBox(height: 6),
@@ -140,20 +140,20 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
           ),
           if (view.category == 'private' && view.access != 'none' && !view.reasons.contains('NOT_APPROVED')) ...[
             const SizedBox(height: 16),
-            Text('Étapes', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            _step('Dossier approuvé', done: true),
-            _step('Première course payée et terminée', done: view.trial == 'running' || view.trial == 'ended'),
-            _step('Essai de 7 périodes de 24 h', done: view.trial == 'ended', now: view.trial == 'running'),
-            _step('Abonnement de 30 jours (3 000 F)', done: view.basis == 'paid_period'),
+            Text(tr('Étapes'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            _step(tr('Dossier approuvé'), done: true),
+            _step(tr('Première course payée et terminée'), done: view.trial == 'running' || view.trial == 'ended'),
+            _step(tr('Essai de 7 périodes de 24 h'), done: view.trial == 'ended', now: view.trial == 'running'),
+            _step(tr('Abonnement de 30 jours (3 000 F)'), done: view.basis == 'paid_period'),
           ],
           for (final reason in view.reasons)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_reasonTexts[reason] ?? reason)),
           if (view.documentsToRenew.isNotEmpty)
             Padding(padding: const EdgeInsets.only(top: 8),
-                child: Text('À renouveler dans ma candidature : ${view.documentsToRenew.length} pièce(s).')),
+                child: Text(tr('À renouveler dans ma candidature : {length} pièce(s).', {'length': view.documentsToRenew.length}))),
           if (view.category == 'private' && view.trial != null && view.trial != 'not_started' && widget.login.gateway is PaymentGateway)
             Padding(padding: const EdgeInsets.only(top: 16), child: FilledButton(onPressed: _busy ? null : _subscribe,
-                child: const Text('Prendre 30 jours d’abonnement (3 000 F)'))),
+                child: Text(tr('Prendre 30 jours d’abonnement (3 000 F)')))),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),

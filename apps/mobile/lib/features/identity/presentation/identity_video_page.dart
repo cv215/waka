@@ -9,6 +9,7 @@ import '../data/identity_video_models.dart';
 import '../data/login_client.dart';
 import '../data/vehicle_photo_models.dart';
 import 'identity_camera.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// « Vérifier mon identité » (founder, 6 December 2026): the person films themself holding their national identity
 /// card, easy to read. Required in a driver's file, optional for a client. Three moments: what to do and the consent,
@@ -63,7 +64,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       _closeCamera();
       setState(() {
         _stage = _Stage.intro;
-        _notice = 'La caméra s’est fermée quand tu as quitté l’application. Recommence quand tu es prêt.';
+        _notice = tr('La caméra s’est fermée quand tu as quitté l’application. Recommence quand tu es prêt.');
       });
     }
   }
@@ -80,9 +81,9 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       await camera.close();
       if (mounted) {
         setState(() => _notice = switch (problem.trouble) {
-          CameraTrouble.none => 'Ce téléphone n’a pas de caméra utilisable. Fais la vidéo depuis un autre téléphone, avec ton compte.',
-          CameraTrouble.denied => 'Ouimoon n’a pas accès à la caméra. Autorise-la dans les réglages du téléphone, puis réessaie.',
-          CameraTrouble.failed => 'La caméra n’a pas pu s’ouvrir. Ferme les autres applications qui l’utilisent, puis réessaie.',
+          CameraTrouble.none => tr('Ce téléphone n’a pas de caméra utilisable. Fais la vidéo depuis un autre téléphone, avec ton compte.'),
+          CameraTrouble.denied => tr('Ouimoon n’a pas accès à la caméra. Autorise-la dans les réglages du téléphone, puis réessaie.'),
+          CameraTrouble.failed => tr('La caméra n’a pas pu s’ouvrir. Ferme les autres applications qui l’utilisent, puis réessaie.'),
         });
       }
     } finally {
@@ -105,7 +106,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
     try {
       await camera.start();
     } on CameraUnavailable {
-      if (mounted) setState(() => _notice = 'L’enregistrement n’a pas pu commencer. Réessaie.');
+      if (mounted) setState(() => _notice = tr('L’enregistrement n’a pas pu commencer. Réessaie.'));
       return;
     }
     if (!mounted) return;
@@ -128,7 +129,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
     try {
       bytes = await camera.stop();
     } on CameraUnavailable {
-      if (mounted) setState(() => _notice = 'La vidéo n’a pas pu être enregistrée. Recommence.');
+      if (mounted) setState(() => _notice = tr('La vidéo n’a pas pu être enregistrée. Recommence.'));
       return;
     }
     await _closeCamera();
@@ -137,8 +138,8 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       setState(() {
         _stage = _Stage.intro;
         _notice = bytes.length > maxIdentityVideoBytes
-            ? 'La vidéo est trop lourde. Recommence en filmant moins longtemps (10 secondes suffisent).'
-            : 'Cette vidéo ne peut pas être lue. Recommence.';
+            ? tr('La vidéo est trop lourde. Recommence en filmant moins longtemps (10 secondes suffisent).')
+            : tr('Cette vidéo ne peut pas être lue. Recommence.');
       });
       return;
     }
@@ -163,13 +164,13 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
   Widget build(BuildContext context) {
     final flow = _flow;
     if (flow == null) {
-      return const WakaPage(title: 'Vérifier mon identité', child: InformationPanel(icon: Icons.system_update_outlined,
-          title: 'Mise à jour nécessaire', description: 'Cette version de l’application ne peut pas envoyer la vidéo. Mets-la à jour.'));
+      return WakaPage(title: tr('Vérifier mon identité'), child: InformationPanel(icon: Icons.system_update_outlined,
+          title: tr('Mise à jour nécessaire'), description: tr('Cette version de l’application ne peut pas envoyer la vidéo. Mets-la à jour.')));
     }
     return AnimatedBuilder(animation: flow, builder: (context, _) => switch (_stage) {
       _Stage.camera => _cameraScreen(context),
-      _Stage.recorded => WakaPage(title: 'Ta vidéo', busy: flow.busy, child: _recordedScreen(context, flow)),
-      _Stage.intro => WakaPage(title: 'Vérifier mon identité', busy: flow.busy || _opening, child: _introScreen(context, flow)),
+      _Stage.recorded => WakaPage(title: tr('Ta vidéo'), busy: flow.busy, child: _recordedScreen(context, flow)),
+      _Stage.intro => WakaPage(title: tr('Vérifier mon identité'), busy: flow.busy || _opening, child: _introScreen(context, flow)),
     });
   }
 
@@ -185,7 +186,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       if (status == null && flow.failure != null) ...[
         Text(_message(flow.failure!)),
         Align(alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: flow.busy ? null : flow.refresh, child: const Text('Réessayer'))),
+            child: TextButton(onPressed: flow.busy ? null : flow.refresh, child: Text(tr('Réessayer')))),
       ],
       if (status != null) _statusCard(context, status),
       if (status != null && flow.failure != null && _stage == _Stage.intro) Padding(
@@ -199,15 +200,15 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       if (canFilm) ...[
         const SizedBox(height: 20),
         Text(widget.forDriver
-            ? 'Pour conduire avec Ouimoon, l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.'
-            : 'Facultatif pour voyager : une identité vérifiée rassure les chauffeurs et l’équipe en cas de problème.',
+            ? tr('Pour conduire avec Ouimoon, l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.')
+            : tr('Facultatif pour voyager : une identité vérifiée rassure les chauffeurs et l’équipe en cas de problème.'),
             style: theme.textTheme.bodyLarge),
         const SizedBox(height: 16),
-        for (final (icon, text) in const [
-          (Icons.wb_sunny_outlined, 'Mets-toi dans un endroit bien éclairé, sans lumière derrière toi.'),
-          (Icons.face_outlined, 'Garde ton visage dans le cadre du haut, sans lunettes de soleil ni casquette.'),
-          (Icons.badge_outlined, 'Approche le recto de ta carte du cadre du bas, jusqu’à ce que ton nom et ta photo se lisent bien.'),
-          (Icons.timer_outlined, 'Entre 4 et 20 secondes. Le son n’est pas enregistré.'),
+        for (final (icon, text) in [
+          (Icons.wb_sunny_outlined, tr('Mets-toi dans un endroit bien éclairé, sans lumière derrière toi.')),
+          (Icons.face_outlined, tr('Garde ton visage dans le cadre du haut, sans lunettes de soleil ni casquette.')),
+          (Icons.badge_outlined, tr('Approche le recto de ta carte du cadre du bas, jusqu’à ce que ton nom et ta photo se lisent bien.')),
+          (Icons.timer_outlined, tr('Entre 4 et 20 secondes. Le son n’est pas enregistré.')),
         ]) Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -222,24 +223,24 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
           controlAffinity: ListTileControlAffinity.leading,
           value: _consent,
           onChanged: flow.busy ? null : (value) => setState(() => _consent = value ?? false),
-          title: const Text('J’accepte que l’équipe Ouimoon regarde cette vidéo pour vérifier mon identité.'),
-          subtitle: Text('Elle est gardée chiffrée et effacée 30 jours après la décision. Seule la décision est conservée.', style: hint),
+          title: Text(tr('J’accepte que l’équipe Ouimoon regarde cette vidéo pour vérifier mon identité.')),
+          subtitle: Text(tr('Elle est gardée chiffrée et effacée 30 jours après la décision. Seule la décision est conservée.'), style: hint),
         ),
         const SizedBox(height: 12),
         FilledButton.icon(
           onPressed: !_consent || flow.busy || _opening ? null : _openCamera,
           icon: const Icon(Icons.videocam_outlined),
-          label: Text(status.refused ? 'Refaire la vidéo' : 'Ouvrir la caméra'),
+          label: Text(status.refused ? tr('Refaire la vidéo') : tr('Ouvrir la caméra')),
         ),
         if (status.sendingsLeft < 5) Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: Text(status.sendingsLeft == 1 ? 'Encore 1 envoi possible aujourd’hui.' : 'Encore ${status.sendingsLeft} envois possibles aujourd’hui.',
+          child: Text(status.sendingsLeft == 1 ? tr('Encore 1 envoi possible aujourd’hui.') : tr('Encore {sendingsLeft} envois possibles aujourd’hui.', {'sendingsLeft': status.sendingsLeft}),
               style: hint, textAlign: TextAlign.center),
         ),
       ],
       if (status != null && !status.accepted && status.sendingsLeft == 0) Padding(
         padding: const EdgeInsets.only(top: 16),
-        child: Text('Tu as envoyé 5 vidéos en 24 heures. Tu pourras en envoyer une nouvelle demain.', style: hint),
+        child: Text(tr('Tu as envoyé 5 vidéos en 24 heures. Tu pourras en envoyer une nouvelle demain.'), style: hint),
       ),
     ]);
   }
@@ -247,13 +248,12 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
   Widget _statusCard(BuildContext context, IdentityVideoStatus status) {
     final theme = Theme.of(context);
     final (icon, title, text, color) = switch (status.state) {
-      'accepted' => (Icons.verified_outlined, 'Identité vérifiée', 'L’équipe a vérifié ta vidéo. Tu n’as plus rien à faire.',
+      'accepted' => (Icons.verified_outlined, tr('Identité vérifiée'), tr('L’équipe a vérifié ta vidéo. Tu n’as plus rien à faire.'),
           theme.colorScheme.primary),
-      'received' => (Icons.hourglass_top_outlined, 'Vidéo envoyée', 'L’équipe Ouimoon va la regarder. Tu peux en envoyer une nouvelle si '
-          'la première n’était pas nette : elle remplacera l’ancienne.', theme.colorScheme.onSurface),
-      'refused' => (Icons.error_outline, 'Vidéo à refaire', status.reason ?? 'L’équipe n’a pas pu vérifier ton identité.',
+      'received' => (Icons.hourglass_top_outlined, tr('Vidéo envoyée'), tr('L’équipe Ouimoon va la regarder. Tu peux en envoyer une nouvelle si la première n’était pas nette : elle remplacera l’ancienne.'), theme.colorScheme.onSurface),
+      'refused' => (Icons.error_outline, tr('Vidéo à refaire'), status.reason ?? tr('L’équipe n’a pas pu vérifier ton identité.'),
           theme.colorScheme.error),
-      _ => (Icons.videocam_outlined, 'Pas encore de vidéo', 'Tu n’as pas encore envoyé ta vidéo avec ta carte d’identité.',
+      _ => (Icons.videocam_outlined, tr('Pas encore de vidéo'), tr('Tu n’as pas encore envoyé ta vidéo avec ta carte d’identité.'),
           theme.colorScheme.onSurface),
     };
     return Semantics(
@@ -281,8 +281,8 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
     final left = minIdentityVideoSeconds - _seconds;
     final canStop = _recording && _seconds >= minIdentityVideoSeconds;
     final instruction = !_recording
-        ? 'Place ton visage en haut et ta carte en bas, puis appuie sur le bouton.'
-        : _seconds < 3 ? 'Regarde la caméra.' : 'Approche ta carte jusqu’à ce qu’elle soit bien lisible.';
+        ? tr('Place ton visage en haut et ta carte en bas, puis appuie sur le bouton.')
+        : _seconds < 3 ? tr('Regarde la caméra.') : tr('Approche ta carte jusqu’à ce qu’elle soit bien lisible.');
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(child: Column(children: [
@@ -290,7 +290,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
           padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
           child: Row(children: [
             IconButton(
-              tooltip: 'Fermer la caméra',
+              tooltip: tr('Fermer la caméra'),
               color: Colors.white,
               onPressed: () async {
                 await _closeCamera();
@@ -301,9 +301,9 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
             const Spacer(),
             Semantics(
               liveRegion: true,
-              label: _recording ? 'Enregistrement, $_seconds secondes sur $maxIdentityVideoSeconds' : null,
+              label: _recording ? tr('Enregistrement, {_seconds} secondes sur {maxIdentityVideoSeconds}', {'_seconds': _seconds, 'maxIdentityVideoSeconds': maxIdentityVideoSeconds}) : null,
               child: ExcludeSemantics(child: Text(
-                _recording ? '● ${_clock(_seconds)} / ${_clock(maxIdentityVideoSeconds)}' : 'Caméra prête',
+                _recording ? '● ${_clock(_seconds)} / ${_clock(maxIdentityVideoSeconds)}' : tr('Caméra prête'),
                 style: TextStyle(color: _recording ? const Color(0xFFFF5A5F) : Colors.white, fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()]),
               )),
@@ -336,7 +336,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
             ),
             const SizedBox(height: 8),
             Text(
-              !_recording ? 'Commencer' : canStop ? 'Arrêter' : 'Encore $left s',
+              !_recording ? tr('Commencer') : canStop ? tr('Arrêter') : tr('Encore {left} s', {'left': left}),
               style: const TextStyle(color: Colors.white70),
             ),
           ]),
@@ -353,10 +353,10 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
     final theme = Theme.of(context);
     final size = (_recorded?.length ?? 0) / (1024 * 1024);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Ta vidéo est prête', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+      Text(tr('Ta vidéo est prête'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      Text('$_recordedSeconds secondes · ${size.toStringAsFixed(1).replaceAll('.', ',')} Mo. Envoie-la si ton visage et ta carte '
-          'étaient bien visibles ; sinon, refais-la.'),
+      Text(tr('{seconds} secondes · {size} Mo. Envoie-la si ton visage et ta carte étaient bien visibles ; sinon, refais-la.',
+          {'seconds': _recordedSeconds, 'size': decimalText(size, 1)})),
       if (flow.failure != null) Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Semantics(liveRegion: true, child: Text(_message(flow.failure!), style: TextStyle(color: theme.colorScheme.error))),
@@ -365,28 +365,28 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       FilledButton.icon(
         onPressed: flow.busy ? null : _send,
         icon: const Icon(Icons.upload_outlined),
-        label: Text(flow.hasPending ? 'Réessayer l’envoi' : 'Envoyer ma vidéo'),
+        label: Text(flow.hasPending ? tr('Réessayer l’envoi') : tr('Envoyer ma vidéo')),
       ),
       const SizedBox(height: 10),
-      OutlinedButton(onPressed: flow.busy ? null : _again, child: const Text('Refaire la vidéo')),
+      OutlinedButton(onPressed: flow.busy ? null : _again, child: Text(tr('Refaire la vidéo'))),
       if (flow.busy) Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text('Envoi en cours. Sur un réseau lent, cela peut prendre une minute.', textAlign: TextAlign.center,
+        child: Text(tr('Envoi en cours. Sur un réseau lent, cela peut prendre une minute.'), textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
       ),
     ]);
   }
 
   String _message(PhotoFailure failure) => switch (failure) {
-    PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : la même vidéo sera reprise, sans compter deux envois.',
-    PhotoFailure.unavailable => 'Ouimoon ne répond pas pour le moment. Réessaie dans un instant.',
-    PhotoFailure.rejectedFile => 'Cette vidéo n’a pas été acceptée (trop courte, trop longue ou illisible). Refais-la.',
-    PhotoFailure.tooLarge => 'La vidéo est trop lourde. Refais-la en filmant moins longtemps.',
-    PhotoFailure.unsupported => 'Ce format de vidéo n’est pas pris en charge. Refais-la avec la caméra de l’application.',
-    PhotoFailure.tooManyAttempts => 'Tu as envoyé 5 vidéos en 24 heures. Tu pourras en envoyer une nouvelle demain.',
-    PhotoFailure.notEditable => 'Ton identité est déjà vérifiée.',
-    PhotoFailure.denied => 'Ta session a pris fin. Reconnecte-toi.',
-    _ => 'Une erreur est survenue. Réessaie.',
+    PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même vidéo sera reprise, sans compter deux envois.'),
+    PhotoFailure.unavailable => tr('Ouimoon ne répond pas pour le moment. Réessaie dans un instant.'),
+    PhotoFailure.rejectedFile => tr('Cette vidéo n’a pas été acceptée (trop courte, trop longue ou illisible). Refais-la.'),
+    PhotoFailure.tooLarge => tr('La vidéo est trop lourde. Refais-la en filmant moins longtemps.'),
+    PhotoFailure.unsupported => tr('Ce format de vidéo n’est pas pris en charge. Refais-la avec la caméra de l’application.'),
+    PhotoFailure.tooManyAttempts => tr('Tu as envoyé 5 vidéos en 24 heures. Tu pourras en envoyer une nouvelle demain.'),
+    PhotoFailure.notEditable => tr('Ton identité est déjà vérifiée.'),
+    PhotoFailure.denied => tr('Ta session a pris fin. Reconnecte-toi.'),
+    _ => tr('Une erreur est survenue. Réessaie.'),
   };
 }
 
@@ -400,7 +400,7 @@ class _RecordButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     enabled: enabled,
-    label: recording ? 'Arrêter l’enregistrement' : 'Commencer l’enregistrement',
+    label: recording ? tr('Arrêter l’enregistrement') : tr('Commencer l’enregistrement'),
     child: GestureDetector(
       onTap: enabled ? onPressed : null,
       child: AnimatedOpacity(
@@ -437,8 +437,8 @@ class _Guides extends StatelessWidget {
     final card = Rect.fromCenter(center: Offset(width / 2, height * 0.74), width: cardWidth, height: cardWidth / 1.585);
     return Stack(children: [
       Positioned.fill(child: CustomPaint(painter: _GuidePainter(face, card))),
-      Positioned(left: 0, right: 0, top: face.bottom + 6, child: const _GuideLabel('Ton visage')),
-      Positioned(left: 0, right: 0, top: card.bottom + 6, child: const _GuideLabel('Ta carte d’identité')),
+      Positioned(left: 0, right: 0, top: face.bottom + 6, child: _GuideLabel(tr('Ton visage'))),
+      Positioned(left: 0, right: 0, top: card.bottom + 6, child: _GuideLabel(tr('Ta carte d’identité'))),
     ]);
   });
 }

@@ -1,4 +1,5 @@
 import 'login_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 class PhotoProblem implements Exception {
   const PhotoProblem(this.failure, [this.code, this.retryAfter]);
@@ -64,13 +65,13 @@ enum PhotoFailure {
 }
 
 const vehiclePhotoViews = ['PH01', 'PH02', 'PH03', 'PH04', 'PH05', 'PH06'];
-const vehiclePhotoLabels = {
-  'PH01': 'Avant',
-  'PH02': 'Arrière avec plaque lisible',
-  'PH03': 'Côté gauche',
-  'PH04': 'Côté droit',
-  'PH05': 'Habitacle avant',
-  'PH06': 'Habitacle arrière',
+Map<String, String> get vehiclePhotoLabels => {
+  'PH01': tr('Avant'),
+  'PH02': tr('Arrière avec plaque lisible'),
+  'PH03': tr('Côté gauche'),
+  'PH04': tr('Côté droit'),
+  'PH05': tr('Habitacle avant'),
+  'PH06': tr('Habitacle arrière'),
 };
 const maxPhotoBytes = 10 * 1024 * 1024;
 

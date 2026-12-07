@@ -12,6 +12,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/referral_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Digits grouped by three with a narrow no-break space, as in « 1 250 ».
 String _grouped(int number) {
@@ -27,8 +28,8 @@ String _grouped(int number) {
 /// the first bonus: the rule under the code already says how one is earned.
 String? referralBonusText(ReferralView view) {
   if (view.bonusesXaf <= 0 || view.bonusCount <= 0) return null;
-  final rides = view.bonusCount == 1 ? 'une course' : '${_grouped(view.bonusCount)} courses';
-  return 'Tu as reçu ${_grouped(view.bonusesXaf)}\u00a0F de bonus sur $rides.';
+  final rides = view.bonusCount == 1 ? tr('une course') : tr('{count} courses', {'count': _grouped(view.bonusCount)});
+  return tr('Tu as reçu {v1}\u00a0F de bonus sur {rides}.', {'v1': _grouped(view.bonusesXaf), 'rides': rides});
 }
 
 /// « dans 3 h 20 », « dans 3 h », « dans 45 min »: the time left before [at], rounded up to the minute (never
@@ -38,8 +39,8 @@ String? payoutCountdownText(DateTime at, DateTime now) {
   if (left <= 0) return null;
   final minutes = (left + Duration.microsecondsPerMinute - 1) ~/ Duration.microsecondsPerMinute;
   final hours = minutes ~/ 60, rest = minutes % 60;
-  if (hours == 0) return 'dans $rest\u202fmin';
-  return rest == 0 ? 'dans $hours\u202fh' : 'dans $hours\u202fh\u202f${rest.toString().padLeft(2, '0')}';
+  if (hours == 0) return tr('dans {rest}\u202fmin', {'rest': rest});
+  return rest == 0 ? tr('dans {hours}\u202fh', {'hours': hours}) : tr('dans {hours}\u202fh\u202f{rest}', {'hours': hours, 'rest': rest.toString().padLeft(2, '0')});
 }
 
 /// The bonuses waiting to be paid (founder, 6 December 2026): one total, from rides of earlier days only, never one line
@@ -48,14 +49,13 @@ String? payoutCountdownText(DateTime at, DateTime now) {
 String? referralPendingText(ReferralView view, DateTime now) {
   if (view.pendingXaf <= 0) return null;
   final at = view.nextPayoutAt, left = at == null ? null : payoutCountdownText(at, now);
-  return 'En attente : ${_grouped(view.pendingXaf)}\u00a0F – versé à 4\u202fh${left == null ? '' : ' ($left)'} '
-      'si tout est en ordre.';
+  return left == null
+      ? tr('En attente : {v1} F – versé à 4 h si tout est en ordre.', {'v1': _grouped(view.pendingXaf)})
+      : tr('En attente : {v1} F – versé à 4 h ({left}) si tout est en ordre.', {'v1': _grouped(view.pendingXaf), 'left': left});
 }
 
 /// How a bonus becomes due, always under the totals; the hours are the server's window (4 from an older server).
-String referralRuleText(ReferralView view) => 'Les bonus d’une journée sont validés ${view.validationHours}\u202fh après '
-    'chaque course s’il n’y a pas de réclamation, puis versés tous ensemble le lendemain à 4\u202fh (heure de Douala). '
-    'Après une réclamation suite à un incident, un bonus peut être annulé.';
+String referralRuleText(ReferralView view) => tr('Les bonus d’une journée sont validés {validationHours}\u202fh après chaque course s’il n’y a pas de réclamation, puis versés tous ensemble le lendemain à 4\u202fh (heure de Douala). Après une réclamation suite à un incident, un bonus peut être annulé.', {'validationHours': view.validationHours});
 
 /// « Parrainage » : one's own code to share, and the single referrer one may attach (R05).
 class ReferralPage extends StatefulWidget {
@@ -123,7 +123,7 @@ class _ReferralPageState extends State<ReferralPage> {
     final (session, client) = _context();
     final linkage = await _gateway.attachReferrer(session, client, code);
     _code.clear();
-    _message = linkage.created ? 'Parrain enregistré.' : 'Ce parrain était déjà enregistré.';
+    _message = linkage.created ? tr('Parrain enregistré.') : tr('Ce parrain était déjà enregistré.');
     await _load();
   });
 
@@ -148,29 +148,29 @@ class _ReferralPageState extends State<ReferralPage> {
 
   String? get _error => switch (_failure) {
     null => null,
-    PhotoFailure.selfReferral => 'C’est ton propre code : tu ne peux pas être ton propre parrain.',
-    PhotoFailure.codeNotRecognized => 'Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.',
-    PhotoFailure.referrerAlreadySet => 'Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.',
-    PhotoFailure.mutualReferral => 'Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.',
-    PhotoFailure.referralWindowClosed => 'Le parrain ne peut plus être ajouté : il se choisit avant ta première course.',
-    PhotoFailure.tooManyAttempts => 'Trop de codes non reconnus. Réessaie dans 24 heures.',
-    PhotoFailure.invalid => 'Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).',
-    PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-    PhotoFailure.unavailable => 'Le parrainage est momentanément indisponible. Réessaie plus tard.',
-    PhotoFailure.uncertain => 'La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.',
-    _ => 'La réponse n’a pas pu être vérifiée. Réessaie.',
+    PhotoFailure.selfReferral => tr('C’est ton propre code : tu ne peux pas être ton propre parrain.'),
+    PhotoFailure.codeNotRecognized => tr('Ce code n’est pas reconnu. Vérifie-le auprès de la personne qui te l’a donné.'),
+    PhotoFailure.referrerAlreadySet => tr('Un parrain est déjà enregistré. Pour une erreur, contacte l’assistance Ouimoon.'),
+    PhotoFailure.mutualReferral => tr('Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.'),
+    PhotoFailure.referralWindowClosed => tr('Le parrain ne peut plus être ajouté : il se choisit avant ta première course.'),
+    PhotoFailure.tooManyAttempts => tr('Trop de codes non reconnus. Réessaie dans 24 heures.'),
+    PhotoFailure.invalid => tr('Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'),
+    PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+    PhotoFailure.unavailable => tr('Le parrainage est momentanément indisponible. Réessaie plus tard.'),
+    PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : le même code ne crée pas de doublon.'),
+    _ => tr('La réponse n’a pas pu être vérifiée. Réessaie.'),
   };
 
   /// WhatsApp opens with the message ready; the person chooses to whom it goes.
   Future<void> _share(String code) async {
-    final link = Uri.https('wa.me', '/', {'text': 'Rejoins Ouimoon avec mon code de parrainage : $code'});
+    final link = Uri.https('wa.me', '/', {'text': tr('Rejoins Ouimoon avec mon code de parrainage : {code}', {'code': code})});
     final opened = await (widget.openLink ?? ((Uri l) => launchUrl(l, mode: LaunchMode.externalApplication)))(link);
-    if (!opened && mounted) setState(() => _message = 'WhatsApp n’a pas pu s’ouvrir : copie ton code.');
+    if (!opened && mounted) setState(() => _message = tr('WhatsApp n’a pas pu s’ouvrir : copie ton code.'));
   }
 
   Future<void> _copy(String code) async {
     await Clipboard.setData(ClipboardData(text: code));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié.')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Code copié.'))));
   }
 
   @override
@@ -179,15 +179,15 @@ class _ReferralPageState extends State<ReferralPage> {
     final theme = Theme.of(context);
     return WakaPage(
         busy: _busy,
-      title: 'Parrainage',
+      title: tr('Parrainage'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const OuimoonPhoto('amies-parrainage.webp', height: 150, alignment: Alignment(0, -0.4), caption: 'Fais découvrir Ouimoon à tes proches'),
+        OuimoonPhoto('amies-parrainage.webp', height: 150, alignment: Alignment(0, -0.4), caption: tr('Fais découvrir Ouimoon à tes proches')),
         const SizedBox(height: 16),
         if (view == null && _busy) const WakaLoading(),
         if (view == null && !_busy) ...[
-          const Text('Ton code n’a pas pu être chargé. Vérifie ta connexion puis réessaie.'),
+          Text(tr('Ton code n’a pas pu être chargé. Vérifie ta connexion puis réessaie.')),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
+          OutlinedButton(onPressed: () => _run(_load), child: Text(tr('Réessayer'))),
           const SizedBox(height: 12),
         ],
         if (view != null) ...[
@@ -197,15 +197,15 @@ class _ReferralPageState extends State<ReferralPage> {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(OuimoonRadius.medium),
                 border: Border.all(color: theme.colorScheme.primary, width: 1.5)),
             child: Column(children: [
-              Text('Mon code', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              Text(tr('Mon code'), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               SelectableText(view.code, textAlign: TextAlign.center,
                   style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 3)),
             ]),
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: () => _share(view.code), icon: const Icon(Icons.share), label: const Text('Partager sur WhatsApp')),
+          FilledButton.icon(onPressed: () => _share(view.code), icon: const Icon(Icons.share), label: Text(tr('Partager sur WhatsApp'))),
           const SizedBox(height: 8),
-          OutlinedButton.icon(onPressed: () => _copy(view.code), icon: const Icon(Icons.copy), label: const Text('Copier mon code')),
+          OutlinedButton.icon(onPressed: () => _copy(view.code), icon: const Icon(Icons.copy), label: Text(tr('Copier mon code'))),
           const SizedBox(height: 10),
           if (referralBonusText(view) case final bonus?) ...[
             Text(bonus, key: const Key('bonus-parrainage'),
@@ -221,20 +221,19 @@ class _ReferralPageState extends State<ReferralPage> {
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: 6),
         ],
-        Text('Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, '
-            'selon les règles de Ouimoon ; l’inscription seule ne donne rien.',
+        Text(tr('Un bonus n’est dû qu’après une réservation payée et terminée par la personne parrainée, selon les règles de Ouimoon ; l’inscription seule ne donne rien.'),
             style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const Divider(height: 32),
-        Text('Mon parrain', style: Theme.of(context).textTheme.titleLarge),
+        Text(tr('Mon parrain'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
         if (view != null && view.attached)
-          const Text('Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.'),
+          Text(tr('Un parrain est enregistré pour ton compte. Il ne peut pas être changé librement.')),
         if (view != null && !view.attached) ...[
-          const Text('Facultatif : si quelqu’un t’a recommandé Ouimoon, saisis son code. Ce choix est définitif.'),
+          Text(tr('Facultatif : si quelqu’un t’a recommandé Ouimoon, saisis son code. Ce choix est définitif.')),
           const SizedBox(height: 8),
           TextField(controller: _code, textCapitalization: TextCapitalization.characters, maxLength: 12,
-              decoration: const InputDecoration(labelText: 'Code de mon parrain')),
-          FilledButton(onPressed: _busy ? null : _attach, child: const Text('Enregistrer ce parrain')),
+              decoration: InputDecoration(labelText: tr('Code de mon parrain'))),
+          FilledButton(onPressed: _busy ? null : _attach, child: Text(tr('Enregistrer ce parrain'))),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),

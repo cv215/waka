@@ -7,11 +7,11 @@ import '../../identity/data/account_deletion_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
-const _months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 String _day(DateTime at) {
   final l = at.toLocal();
-  return '${l.day} ${_months[l.month - 1]} ${l.year}';
+  return '${l.day} ${monthName(l.month)} ${l.year}';
 }
 
 /// « 1 900 F ».
@@ -27,22 +27,19 @@ String _francs(int amount) {
 
 /// What to finish first, in the person's words.
 String blockerText(String blocker, AccountDeletionCheck? check) => switch (blocker) {
-  'STAFF' => 'Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.',
-  'RIDE_IN_PROGRESS' => 'Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.',
-  'VOYAGE_AHEAD' => 'Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.',
-  'PAYMENT_IN_PROGRESS' => 'Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.',
+  'STAFF' => tr('Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.'),
+  'RIDE_IN_PROGRESS' => tr('Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.'),
+  'VOYAGE_AHEAD' => tr('Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.'),
+  'PAYMENT_IN_PROGRESS' => tr('Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.'),
   // A client's credit or a driver's earnings below zero: each way back to zero is named, so the words fit both.
-  'DEBT_TO_SETTLE' => 'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; '
-      'si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».',
+  'DEBT_TO_SETTLE' => tr('Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».'),
   // A driver only: a client who deletes during a dispute simply gives it up.
-  'PAYMENT_DISPUTE_OPEN' => 'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, '
-      'puis reviens ici.',
-  'MONEY_TO_WITHDRAW' => 'Il te reste ${_francs(check?.leftXaf ?? 0)} sur ton compte. Retire-les d’abord depuis ton portefeuille '
-      '(${_francs(check?.withdrawFirstXaf ?? 2000)} minimum, plus les frais), puis reviens ici.',
-  'NO_EMAIL' => 'Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.',
-  'RENOUNCE_REQUIRED' => 'Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.',
+  'PAYMENT_DISPUTE_OPEN' => tr('Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.'),
+  'MONEY_TO_WITHDRAW' => tr('Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, plus les frais), puis reviens ici.', {'v1': _francs(check?.leftXaf ?? 0), 'v2': _francs(check?.withdrawFirstXaf ?? 2000)}),
+  'NO_EMAIL' => tr('Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.'),
+  'RENOUNCE_REQUIRED' => tr('Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.'),
   // A blocker a newer server added: the page keeps working and says it in general words.
-  _ => 'Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.',
+  _ => tr('Une opération en cours sur ton compte empêche encore sa suppression. Réessaie plus tard ou écris au service client.'),
 };
 
 /// « Supprimer mon compte » (simulation of 5 December 2026, blocker B2; Google Play asks for it in the app). The account
@@ -83,7 +80,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     final context = _context;
     if (_busy || _gone) return;
     if (context == null) {
-      setState(() => _error = 'La session est refusée. Reconnecte-toi.');
+      setState(() => _error = tr('La session est refusée. Reconnecte-toi.'));
       return;
     }
     setState(() { _busy = true; _error = null; });
@@ -92,7 +89,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     } on PhotoProblem catch (problem) {
       await _failed(problem, context);
     } on FormatException {
-      _error = 'La réponse n’a pas pu être vérifiée. Réessaie.';
+      _error = tr('La réponse n’a pas pu être vérifiée. Réessaie.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -112,15 +109,14 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
   Future<void> _confirm() => _step((c) async {
     final codeId = _codeId;
     if (codeId == null || !isEmailCode(_code.text)) {
-      _error = 'Saisis les 6 chiffres reçus par e-mail.';
+      _error = tr('Saisis les 6 chiffres reçus par e-mail.');
       return;
     }
     // The exact amount shown and accepted: the server refuses if the balance changed in between.
     final check = _check;
     final renounceXaf = check != null && check.renounceNeeded && _renounce ? check.leftXaf : 0;
     final due = await _gateway.confirmDeletion(c.$1, c.$2, codeId, _code.text, renounceXaf);
-    await _closed('Ton compte est fermé. Il sera supprimé pour de bon le ${_day(due)}. Tu changes d’avis ? '
-        'Reconnecte-toi avant cette date : la suppression est annulée.');
+    await _closed(tr('Ton compte est fermé. Il sera supprimé pour de bon le {v1}. Tu changes d’avis ? Reconnecte-toi avant cette date : la suppression est annulée.', {'v1': _day(due)}));
   });
 
   Future<void> _askTeam() => _step((c) async {
@@ -134,8 +130,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     final code = problem.code;
     if (problem.failure == PhotoFailure.denied && _uncertain) {
       // The answer of the confirmation was lost and the session now fails: the account was closed.
-      await _closed('Ton compte est fermé : la session ne fonctionne plus. Pour annuler la suppression, reconnecte-toi '
-          'dans les 30 jours.');
+      await _closed(tr('Ton compte est fermé : la session ne fonctionne plus. Pour annuler la suppression, reconnecte-toi dans les 30 jours.'));
       return;
     }
     // A blocker of a newer server comes as a refusal (409) with a name of the same shape: it is one too.
@@ -156,14 +151,14 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     }
     if (problem.failure == PhotoFailure.uncertain && _codeId != null) _uncertain = true;
     _error = switch (problem.failure) {
-      PhotoFailure.wrongCode => 'Code incorrect ou expiré. Vérifie l’e-mail, ou demande un nouveau code.',
-      PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, 'Trop d’essais. Réessaie dans 15 minutes.'),
-      PhotoFailure.denied => 'La session est refusée. Reconnecte-toi.',
-      PhotoFailure.unavailable => 'L’envoi des e-mails ou le service est momentanément indisponible. Réessaie plus tard.',
+      PhotoFailure.wrongCode => tr('Code incorrect ou expiré. Vérifie l’e-mail, ou demande un nouveau code.'),
+      PhotoFailure.tooManyAttempts => tooManyRequestsText(problem.retryAfter, tr('Trop d’essais. Réessaie dans 15 minutes.')),
+      PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
+      PhotoFailure.unavailable => tr('L’envoi des e-mails ou le service est momentanément indisponible. Réessaie plus tard.'),
       PhotoFailure.uncertain => _codeId == null
-          ? 'La réponse n’est pas arrivée. Réessaie.'
-          : 'La réponse n’est pas arrivée. Réessaie avec le même code : si ton compte est déjà fermé, tu seras simplement déconnecté.',
-      _ => 'Cette action n’est pas possible maintenant. Réessaie.',
+          ? tr('La réponse n’est pas arrivée. Réessaie.')
+          : tr('La réponse n’est pas arrivée. Réessaie avec le même code : si ton compte est déjà fermé, tu seras simplement déconnecté.'),
+      _ => tr('Cette action n’est pas possible maintenant. Réessaie.'),
     };
   }
 
@@ -183,47 +178,48 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     final destructive = FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError);
     return WakaPage(
       busy: _busy,
-      title: 'Supprimer mon compte',
+      title: tr('Supprimer mon compte'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Ce qui se passe', style: theme.textTheme.titleMedium),
+        Text(tr('Ce qui se passe'), style: theme.textTheme.titleMedium),
         const SizedBox(height: 6),
-        Text('Ton compte est fermé tout de suite : tu es déconnecté sur tous tes téléphones et tu ne reçois plus rien. '
-            'Il est supprimé pour de bon dans $days jours. Tu changes d’avis ? Reconnecte-toi avant : la suppression est annulée.'),
+        Text(tr('Ton compte est fermé tout de suite : tu es déconnecté sur tous tes téléphones et tu ne reçois plus rien. Il est supprimé pour de bon dans {days} jours. Tu changes d’avis ? Reconnecte-toi avant : la suppression est annulée.', {'days': days})),
         const SizedBox(height: 12),
-        Text('Ce qui est gardé', style: theme.textTheme.titleMedium),
+        Text(tr('Ce qui est gardé'), style: theme.textTheme.titleMedium),
         const SizedBox(height: 6),
-        const Text('Sans ton nom ni ton adresse e-mail : les paiements et les écritures comptables, tes courses et tes voyages '
-            '(dates, lieux de départ et d’arrivée) et les messages de tes signalements. Si tu es chauffeur, ton dossier '
-            'chauffeur (pièces et photos) reste dans un espace privé et n’est plus utilisé.'),
+        Text(tr('Sans ton nom ni ton adresse e-mail : les paiements et les écritures comptables, tes courses et tes voyages (dates, lieux de départ et d’arrivée) et les messages de tes signalements. Si tu es chauffeur, ton dossier chauffeur (pièces et photos) reste dans un espace privé et n’est plus utilisé.')),
         const SizedBox(height: 20),
         if (check == null && _busy) const WakaLoading(),
         if (check == null && !_busy && _error != null)
-          OutlinedButton(onPressed: _load, child: const Text('Réessayer')),
+          OutlinedButton(onPressed: _load, child: Text(tr('Réessayer'))),
         if (blocked) ...[
           Semantics(liveRegion: true, child: Text(blockerText(_blocker!, check), style: theme.textTheme.bodyLarge)),
           if (_blocker == 'NO_EMAIL') ...[
             const SizedBox(height: 12),
             if (_teamAsked)
-              const Text('Demande envoyée à l’équipe Ouimoon. Ton compte sera fermé dès qu’elle l’aura traitée.')
+              Text(tr('Demande envoyée à l’équipe Ouimoon. Ton compte sera fermé dès qu’elle l’aura traitée.'))
             else
-              OutlinedButton(onPressed: _busy ? null : _askTeam, child: const Text('Demander la fermeture à l’équipe')),
+              OutlinedButton(onPressed: _busy ? null : _askTeam, child: Text(tr('Demander la fermeture à l’équipe'))),
           ] else ...[
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Vérifier de nouveau')),
+            OutlinedButton(onPressed: _busy ? null : _load, child: Text(tr('Vérifier de nouveau'))),
           ],
         ],
         if (check != null && !blocked) ...[
           if (needsRenounce) ...[
-            Text('Il te reste ${_francs(check.leftXaf)} '
-                '(${[if (check.creditXaf > 0) 'crédit ${_francs(check.creditXaf)}', if (check.earningsXaf > 0) 'gains ${_francs(check.earningsXaf)}'].join(', ')}). '
-                'C’est trop peu pour un retrait (${_francs(check.withdrawFirstXaf)} minimum, plus les frais) : pour supprimer ton compte, '
-                'tu dois y renoncer.'),
+            Text(tr('Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, plus les frais) : pour supprimer ton compte, tu dois y renoncer.', {
+              'left': _francs(check.leftXaf),
+              'detail': [
+                if (check.creditXaf > 0) tr('crédit {v1}', {'v1': _francs(check.creditXaf)}),
+                if (check.earningsXaf > 0) tr('gains {v1}', {'v1': _francs(check.earningsXaf)}),
+              ].join(', '),
+              'minimum': _francs(check.withdrawFirstXaf),
+            })),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               value: _renounce,
               onChanged: _busy ? null : (value) => setState(() { _renounce = value ?? false; if (_blocker == 'RENOUNCE_REQUIRED') _blocker = null; }),
-              title: Text('Je renonce à ces ${_francs(check.leftXaf)}'),
+              title: Text(tr('Je renonce à ces {v1}', {'v1': _francs(check.leftXaf)})),
             ),
             if (_blocker == 'RENOUNCE_REQUIRED') Text(blockerText('RENOUNCE_REQUIRED', check), style: TextStyle(color: scheme.error)),
             const SizedBox(height: 8),
@@ -231,33 +227,33 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
           if (_codeId == null)
             FilledButton(
               onPressed: _busy || (needsRenounce && !_renounce) ? null : _sendCode,
-              child: const Text('Recevoir le code par e-mail'),
+              child: Text(tr('Recevoir le code par e-mail')),
             )
           else ...[
-            const Text('Un code à 6 chiffres vient d’être envoyé à l’adresse e-mail de ton compte. Il est valable 15 minutes.'),
+            Text(tr('Un code à 6 chiffres vient d’être envoyé à l’adresse e-mail de ton compte. Il est valable 15 minutes.')),
             const SizedBox(height: 8),
             TextField(
               controller: _code,
               keyboardType: TextInputType.number,
               autofillHints: const [AutofillHints.oneTimeCode],
               inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-              decoration: const InputDecoration(labelText: 'Code reçu par e-mail'),
+              decoration: InputDecoration(labelText: tr('Code reçu par e-mail')),
               onSubmitted: (_) => _confirm(),
             ),
             const SizedBox(height: 12),
             FilledButton(
               style: destructive,
               onPressed: _busy || (needsRenounce && !_renounce) ? null : _confirm,
-              child: const Text('Supprimer mon compte'),
+              child: Text(tr('Supprimer mon compte')),
             ),
-            TextButton(onPressed: _busy ? null : _sendCode, child: const Text('Renvoyer un code')),
+            TextButton(onPressed: _busy ? null : _sendCode, child: Text(tr('Renvoyer un code'))),
             const SizedBox(height: 12),
-            Text('Tu ne reçois pas le code ?', style: theme.textTheme.titleSmall),
+            Text(tr('Tu ne reçois pas le code ?'), style: theme.textTheme.titleSmall),
             const SizedBox(height: 6),
             if (_teamAsked)
-              const Text('Demande envoyée à l’équipe Ouimoon. Elle te répond à l’adresse de ton compte, puis ferme le compte.')
+              Text(tr('Demande envoyée à l’équipe Ouimoon. Elle te répond à l’adresse de ton compte, puis ferme le compte.'))
             else
-              OutlinedButton(onPressed: _busy ? null : _askTeam, child: const Text('Demander la fermeture à l’équipe')),
+              OutlinedButton(onPressed: _busy ? null : _askTeam, child: Text(tr('Demander la fermeture à l’équipe'))),
           ],
         ],
         if (_error != null) Padding(

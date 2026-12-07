@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/waka_theme.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// Founder, 5 December 2026: in danger during a ride, call the forces of order from the app; 6 December 2026: the fire
 /// brigade too. The three numbers of Cameroon.
@@ -46,7 +47,7 @@ class UrgencyButton extends StatelessWidget {
     ),
     onPressed: () => showUrgencySheet(context, dial: dial),
     icon: const Icon(Icons.sos),
-    label: const Text('Urgence'),
+    label: Text(tr('Urgence')),
   ));
 }
 
@@ -109,16 +110,16 @@ class _UrgencySheetState extends State<_UrgencySheet> {
     final size = MediaQuery.sizeOf(context);
     final sideways = size.width > size.height && size.width >= 480;
     final calls = [
-      ('Appeler la police ($policeNumber)', policeNumber, Icons.local_police_outlined),
-      ('Appeler la gendarmerie ($gendarmerieNumber)', gendarmerieNumber, Icons.shield_outlined),
-      ('Appeler les pompiers ($fireBrigadeNumber)', fireBrigadeNumber, Icons.local_fire_department_outlined),
+      (tr('Appeler la police ({policeNumber})', {'policeNumber': policeNumber}), policeNumber, Icons.local_police_outlined),
+      (tr('Appeler la gendarmerie ({gendarmerieNumber})', {'gendarmerieNumber': gendarmerieNumber}), gendarmerieNumber, Icons.shield_outlined),
+      (tr('Appeler les pompiers ({fireBrigadeNumber})', {'fireBrigadeNumber': fireBrigadeNumber}), fireBrigadeNumber, Icons.local_fire_department_outlined),
     ];
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Text('Urgence', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text(tr('Urgence'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        Text('Ton téléphone prépare l’appel : appuie ensuite sur son bouton d’appel.',
+        Text(tr('Ton téléphone prépare l’appel : appuie ensuite sur son bouton d’appel.'),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 16),
         if (sideways)
@@ -139,7 +140,7 @@ class _UrgencySheetState extends State<_UrgencySheet> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
             child: Column(children: [
-              Text('L’appel n’a pas pu s’ouvrir. Compose ce numéro sur ton téléphone :', textAlign: TextAlign.center,
+              Text(tr('L’appel n’a pas pu s’ouvrir. Compose ce numéro sur ton téléphone :'), textAlign: TextAlign.center,
                   style: theme.textTheme.bodyLarge),
               const SizedBox(height: 6),
               SelectableText(failed, key: const Key('numero-urgence'), textAlign: TextAlign.center,
@@ -148,7 +149,7 @@ class _UrgencySheetState extends State<_UrgencySheet> {
           )),
         ],
         const SizedBox(height: 8),
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fermer')),
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Fermer'))),
       ]),
     );
   }

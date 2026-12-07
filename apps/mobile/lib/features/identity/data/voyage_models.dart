@@ -1,4 +1,5 @@
 import 'vehicle_photo_models.dart';
+import '../../../core/presentation/language_choice.dart';
 
 /// R11 (K25): intercity voyages. Every amount and seat count comes from the server; the phone only shows them.
 const maxSeatPriceXaf = 10000;
@@ -166,21 +167,21 @@ class PassengerView {
   }
 }
 /// Every category an incident may carry (contract E1/E5 of 5 December 2026 adds lost_item and delay), with its label.
-const incidentCategories = {
-  'no_show_dispute': 'Absence contestée',
-  'safety': 'Sécurité',
-  'behaviour': 'Comportement',
-  'payment': 'Paiement',
-  'vehicle': 'Véhicule',
-  'lost_item': 'Objet oublié',
-  'delay': 'Retard',
-  'other': 'Autre',
+Map<String, String> get incidentCategories => {
+  'no_show_dispute': tr('Absence contestée'),
+  'safety': tr('Sécurité'),
+  'behaviour': tr('Comportement'),
+  'payment': tr('Paiement'),
+  'vehicle': tr('Véhicule'),
+  'lost_item': tr('Objet oublié'),
+  'delay': tr('Retard'),
+  'other': tr('Autre'),
 };
-const incidentDecisions = {
-  'no_action': 'Sans suite',
-  'refund_review': 'Remboursement à étudier',
-  'driver_warning': 'Avertissement au chauffeur',
-  'account_review': 'Revue du compte',
+Map<String, String> get incidentDecisions => {
+  'no_action': tr('Sans suite'),
+  'refund_review': tr('Remboursement à étudier'),
+  'driver_warning': tr('Avertissement au chauffeur'),
+  'account_review': tr('Revue du compte'),
 };
 /// What an incident is attached to: a voyage seat (the default) or a city ride.
 const incidentReservationKinds = {'voyage', 'ride'};
