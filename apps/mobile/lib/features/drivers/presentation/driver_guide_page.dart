@@ -144,7 +144,8 @@ const driverGuide = <GuideChapter>[
       'La vidéo est gardée chiffrée et effacée 30 jours après la décision.',
     ]),
     GuideStep(Icons.send_outlined, 'Envoie ton dossier', [
-      'Quand tout est complet, touche « Envoyer mon dossier ».',
+      'À la dernière étape, touche « Envoyer mon dossier ».',
+      'Il te manque une photo ou une pièce ? Ce n’est pas grave : pour chacune, choisis « Je ne l’ai pas » ou « Je ne peux pas maintenant ». L’agent le verra en examinant ton dossier.',
       'Un agent l’examine. S’il demande une correction, le motif s’affiche : corrige, puis renvoie.',
       'Une fois ton dossier approuvé, Compte affiche « Mon profil chauffeur ».',
     ]),
