@@ -35,6 +35,9 @@ void main() {
     ]) {
       expect(text, contains(fact));
     }
+    // Founder, 4 December 2026: « Créer mon compte » opens the account at once (LoginFlow.register), no code to type.
+    expect(text, contains('ton compte s’ouvre tout de suite, sans code'));
+    expect(text, isNot(contains('code à 6 chiffres t’est envoyé')));
     for (final taxiOnly in ['visite technique', 'licence de transport', 'carte bleue']) {
       expect(text, contains(taxiOnly));
     }

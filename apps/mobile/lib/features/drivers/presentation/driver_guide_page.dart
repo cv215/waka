@@ -111,7 +111,7 @@ const driverGuide = <GuideChapter>[
   GuideChapter('Avant de conduire', [
     GuideStep(Icons.person_add_alt_1_outlined, 'Crée ton compte', [
       'Ouvre Ouimoon Chauffeur et touche « Créer un compte », avec ton adresse e-mail ou ton compte Google.',
-      'Avec ton adresse e-mail, un code à 6 chiffres t’est envoyé. Il est valable 15 minutes : regarde aussi dans les courriers indésirables.',
+      'Avec ton adresse e-mail, ton compte s’ouvre tout de suite, sans code. Mot de passe oublié : « Mot de passe oublié ? » t’envoie un code par e-mail.',
       'Choisis un mot de passe d’au moins 10 caractères, puis écris ton prénom et ton nom. Tes clients ne voient que ton prénom.',
       'Le même compte marche aussi dans l’application Ouimoon, pour commander une course.',
     ]),
