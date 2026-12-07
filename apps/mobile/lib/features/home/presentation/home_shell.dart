@@ -26,21 +26,26 @@ import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import '../../voyages/presentation/voyages_page.dart';
+import '../data/connection_zone.dart';
 import 'activity_detail_page.dart';
+import 'location_gate.dart';
 
 /// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
 /// between Client and Chauffeur at its top.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver, this.hub});
+  const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver, this.hub,
+      this.readPosition = devicePosition});
   final LoginFlow login;
+  /// Where the phone is, for its zone when the app opens (tests give a fixed point).
+  final ReadPosition readPosition;
   /// The ride, trip and driver screens; tests replace the maps and the polling pages.
   final Widget? course, voyages, driver, hub;
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMixin {
+class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _tab = 0;
   /// The tab just opened fades in over a fifth of a second (not the map: a browser cannot fade it).
   late final AnimationController _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
@@ -59,7 +64,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _readAccess();
+    _reportZone();
     // K45: once on this phone, a few seconds after the account opens (not on top of the opening animation).
     if (const FirebasePhoneNotifications().available) {
       _notificationsOffer = Timer(const Duration(seconds: 3), () {
@@ -71,9 +78,39 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _notificationsOffer?.cancel();
     _fade.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _reportZone(ask: false);
+  }
+
+  /// When the app was last asked for its zone; at most once every 10 minutes (the server keeps the same spacing).
+  DateTime? _zoneAskedAt;
+
+  /// Connections by zone (founder, 7 December 2026): « GPS à l'ouverture de l'app ». The square of about 1 km is sent,
+  /// never the point. Refused or not found, the app works all the same, and the person's first ride gives the zone.
+  /// The system's question comes when the app opens, never when the person comes back to it.
+  Future<void> _reportZone({bool ask = true}) async {
+    final gateway = widget.login.gateway, session = widget.login.session, client = widget.login.clientInstance;
+    if (gateway is! ConnectionZoneGateway || session == null || client == null) return;
+    final now = DateTime.now();
+    if (_zoneAskedAt != null && now.difference(_zoneAskedAt!) < const Duration(minutes: 10)) return;
+    _zoneAskedAt = now;
+    try {
+      if (!ask && await locationAccess() != LocationAccess.granted) return;
+      final point = await widget.readPosition();
+      if (point == null) return;
+      final lat = zoneCell(point.latitude), lng = zoneCell(point.longitude);
+      if (!zoneInCameroon(lat, lng)) return;
+      await (gateway as ConnectionZoneGateway).reportConnectionZone(session, client, lat, lng);
+    } on Exception {
+      // Nothing to show: the zone is a count for the team, never a step the person must take.
+    }
   }
 
   void _select(int i) {
@@ -104,7 +141,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 
   /// The driver app's first tab: driving once the account may take city rides, the driver's file before that.
   Widget _driverHome(LoginFlow login) {
-    if (canDriveCityRides(_access) && login.gateway is DriverRideGateway) return widget.driver ?? DriverRidePage(login: login, title: '');
+    if (canDriveCityRides(_access) && login.gateway is DriverRideGateway) {
+      return LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''));
+    }
     if (_access == null && !_accessUnknown) {
       return Center(child: Semantics(label: 'Chargement', child: const CircularProgressIndicator()));
     }
@@ -129,7 +168,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
           Positioned.fill(child: driverApp
               ? _driverHome(login)
               : _driving
-              ? widget.driver ?? DriverRidePage(login: login, title: '')
+              ? LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''))
               : widget.course ?? CityRidePage(login: login,
                   onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
                   onOpenVoyages: login.gateway is VoyageGateway ? () => _select(1) : null,

@@ -11,6 +11,7 @@ import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
+import '../../home/data/connection_zone.dart' show zoneInCameroon;
 import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
@@ -92,6 +93,11 @@ abstract interface class IdentityVideoGateway {
   Future<IdentityVideoStatus> identityVideo(LoginSession session, String client);
   Future<IdentityVideoStatus> sendIdentityVideo(LoginSession session, String client, String key, List<int> bytes, String contentType);
   void dispose();
+}
+
+/// Connections by zone (founder, 7 December 2026): the square of about 1 km where the app opens, never the point.
+abstract interface class ConnectionZoneGateway {
+  Future<void> reportConnectionZone(LoginSession session, String client, int cellLat, int cellLng);
 }
 
 /// The driver's own effective access (K23), read only.
@@ -262,7 +268,8 @@ abstract interface class DriverDocumentGateway {
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
-        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway {
+        PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
+        ConnectionZoneGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -306,6 +313,13 @@ class LoginClient
     if (push == null && email == null) throw const PhotoProblem(PhotoFailure.invalid);
     return NotificationPreferences.parse(await _photoSend(session, client, 'POST', '/api/v1/me/notification-preferences', 200,
         contentType: 'application/json', bytes: _json({'pushReminders': push?.toString() ?? '', 'emailReminders': email?.toString() ?? ''})));
+  }
+
+  @override
+  Future<void> reportConnectionZone(LoginSession session, String client, int cellLat, int cellLng) async {
+    if (!zoneInCameroon(cellLat, cellLng)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'PUT', '/api/v1/me/connection-zone', 204, contentType: 'application/json',
+        bytes: _json({'cellLat': '$cellLat', 'cellLng': '$cellLng'}));
   }
 
   @override

@@ -324,6 +324,12 @@ public final class PersistentRideService {
             String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO ride_search (gate_hash,id,quote_id,client_account_id,state,request_mac,created_at,expires_at) VALUES (?,?,?,?,'searching',?,?,?)",
                     gate, id, quoteId.toString(), actor, request, sql(now), sql(expires));
+            // Founder, 7 December 2026: without the phone's position, the departure gives the client's zone of connection.
+            // A count for the team never stops a ride: a failed statement is left out (MySQL undoes only that statement);
+            // a lost lock, which undoes the whole transaction, still fails the search as before.
+            try { com.waka.identity.admin.ConnectionZones.fromRide(jdbc, gate, actor, quote.origin(), now); }
+            catch (org.springframework.dao.PessimisticLockingFailureException lost) { throw lost; }
+            catch (org.springframework.dao.DataAccessException ignored) { /* the zone waits for the next ride */ }
             return new Out<>(searchView(id, actor, now, false), null);
         }));
         advance(token, client, created.searchId());

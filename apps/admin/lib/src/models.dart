@@ -82,9 +82,10 @@ class Enrollment {
 /// Every function the server can put in a session. K42 (4 December 2026) adds TEAM, STATISTICS and MEDIA: the
 /// founder holds them all, so a session listing one this page does not know would be refused at sign-in. K43 adds
 /// PROMOTIONS (launch offers). The founder's decision of 6 December 2026 adds EMAIL_BUDGET (« Budget d'e-mails »), which
-/// only the super administrator holds and gives.
+/// only the super administrator holds and gives. The founder's decision of 7 December 2026 adds CONNECTION_ZONES
+/// (« Connexions par zone »), given the same way.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS', 'EMAIL_BUDGET'};
+    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -1180,5 +1181,67 @@ class ActiveByCity {
     final rows = [for (final c in cities) CityActivity.parse(c)];
     if (rows.map((r) => r.city).toSet().length != rows.length) throw const ResponseShapeError();
     return ActiveByCity(instant(m['generatedAt']), List.unmodifiable(rows), CityActivity.parse(m['total'], total: true));
+  }
+}
+
+/// Connections by zone (founder, 7 December 2026): how many people were connected in each square of about 1 km, the
+/// share of them who travelled and the share of drivers. Counts only: no name, no identifier. Security review of
+/// 7 December 2026: only the zones of 5 people or more come with their square; the others make one group, « autres
+/// zones », with no square, shown « moins de 5 » under 5 and then left out of the total.
+class ZoneCount {
+  const ZoneCount(this.connected, this.activePercent, this.driverPercent, {required this.fewerThanFive});
+  /// Null when nobody is there, or fewer than 5 ([fewerThanFive]).
+  final int? connected, activePercent, driverPercent;
+  final bool fewerThanFive;
+
+  factory ZoneCount.parse(Map<String, dynamic> m) {
+    final connected = m['connected'], active = m['activePercent'], drivers = m['driverPercent'], few = m['fewerThanFive'];
+    if (few is! bool) throw const ResponseShapeError();
+    if (connected == null) {
+      if (active != null || drivers != null) throw const ResponseShapeError();
+      return ZoneCount(null, null, null, fewerThanFive: few);
+    }
+    if (few || connected is! int || connected < 5 || !_share(active) || !_share(drivers)) throw const ResponseShapeError();
+    return ZoneCount(connected, active as int, drivers as int, fewerThanFive: false);
+  }
+}
+
+bool _share(Object? v) => v is int && v >= 0 && v <= 100;
+
+class ConnectionZone {
+  const ConnectionZone(this.cellLat, this.cellLng, this.connected, this.activePercent, this.driverPercent);
+  /// The square's south-west corner, in hundredths of a degree.
+  final int cellLat, cellLng;
+  /// Always 5 or more.
+  final int connected, activePercent, driverPercent;
+}
+
+class ConnectionZonesView {
+  const ConnectionZonesView(this.generatedAt, this.zones, this.others, this.total);
+  final DateTime generatedAt;
+  final List<ConnectionZone> zones;
+  final ZoneCount others, total;
+
+  /// Every square of Cameroon could be listed; far more than the people of Ouimoon will fill.
+  static const maxZones = 20000;
+
+  factory ConnectionZonesView.parse(Object? value) {
+    final m = exact(value, {'generatedAt', 'cellsPerDegree', 'zones', 'others', 'total'});
+    final zones = m['zones'];
+    if (m['cellsPerDegree'] != 100 || zones is! List || zones.length > maxZones) throw const ResponseShapeError();
+    final seen = <int>{};
+    final rows = [
+      for (final z in zones) () {
+        final f = exact(z, {'cellLat', 'cellLng', 'connected', 'activePercent', 'driverPercent'});
+        final lat = f['cellLat'], lng = f['cellLng'], n = f['connected'], active = f['activePercent'], drivers = f['driverPercent'];
+        if (lat is! int || lng is! int || lat < 150 || lat > 1320 || lng < 830 || lng > 1630 || !seen.add(lat * 10000 + lng)
+            || n is! int || n < 5 || !_share(active) || !_share(drivers)) {
+          throw const ResponseShapeError();
+        }
+        return ConnectionZone(lat, lng, n, active as int, drivers as int);
+      }(),
+    ];
+    ZoneCount group(Object? g) => ZoneCount.parse(exact(g, {'connected', 'activePercent', 'driverPercent', 'fewerThanFive'}));
+    return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), group(m['others']), group(m['total']));
   }
 }

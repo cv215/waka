@@ -176,6 +176,8 @@ public final class AccountDeletions {
                 sql(at), gate, account);
         jdbc.update("DELETE FROM driver_alert_area WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND account_id=?", gate, account);
+        // Founder, 7 December 2026: the person's square of connection goes with the closing.
+        jdbc.update("DELETE FROM connection_zone WHERE gate_hash=? AND account_id=?", gate, account);
         // Identity video (founder, 6 December 2026; security review of 7 December, point 3): its content goes at the
         // closing, by the next hourly sweep and unseen until then; a video never examined leaves the examiners' list. The
         // decisions stay. A person who comes back films again if their video had not been accepted.
@@ -323,7 +325,8 @@ public final class AccountDeletions {
         }
         jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash "
                 + "SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=?", gate, account);
-        for (String table : List.of("push_device", "notification_preference", "driver_alert_setting", "driver_alert_area", "driver_presence")) {
+        for (String table : List.of("push_device", "notification_preference", "driver_alert_setting", "driver_alert_area", "driver_presence",
+                "connection_zone")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
         jdbc.update("DELETE m FROM voyage_request_match m JOIN voyage_request r ON r.gate_hash=m.gate_hash AND r.id=m.request_id "

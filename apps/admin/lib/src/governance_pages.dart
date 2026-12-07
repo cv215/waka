@@ -16,6 +16,7 @@ const functionLabels = {
   'MEDIA': 'Médiathèque',
   'PROMOTIONS': 'Offres et codes promo',
   'EMAIL_BUDGET': 'Budget d’e-mails',
+  'CONNECTION_ZONES': 'Connexions par zone',
 };
 
 /// What each access opens, in the words shown when choosing it.
@@ -32,11 +33,13 @@ const functionDetails = {
   'PROMOTIONS': 'Créer, suspendre et arrêter les offres de lancement, payées par Ouimoon dans leur budget.',
   'EMAIL_BUDGET': 'Suivre les e-mails envoyés par Ouimoon et monter leur limite jusqu’à 10\u202f000 par jour, pour 24 heures, '
       '7 jours ou 30 jours. Tu reçois un e-mail à chaque hausse.',
+  'CONNECTION_ZONES': 'Voir combien de personnes se connectent dans chaque zone d’environ 1 km, la part active et la part de '
+      'chauffeurs, sans aucun nom. Chaque consultation est inscrite au journal.',
 };
 
 /// The accesses a super administrator can give: every one except his own. EMAIL_BUDGET (founder, 6 December 2026) is
-/// given only here, by him: no post carries it and no chief can give it.
-const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT', 'EMAIL_BUDGET'];
+/// given only here, by him: no post carries it and no chief can give it; so is CONNECTION_ZONES (7 December 2026).
+const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT', 'EMAIL_BUDGET', 'CONNECTION_ZONES'];
 
 /// Reasons kept in the journal, as server codes with their words.
 const grantReasons = {'NOUVEL_AGENT': 'Nouvel agent', 'NOUVELLE_MISSION': 'Nouvelle mission', 'REMPLACEMENT': 'Remplacement temporaire'};

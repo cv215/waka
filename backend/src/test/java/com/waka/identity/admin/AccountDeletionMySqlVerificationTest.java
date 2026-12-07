@@ -113,7 +113,7 @@ class AccountDeletionMySqlVerificationTest {
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
-                        "identity_session_recovery", "identity_session", "identity_video", "identity_account", "identity_session_gate")) {
+                        "identity_session_recovery", "identity_session", "identity_video", "connection_zone", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -726,6 +726,9 @@ class AccountDeletionMySqlVerificationTest {
         jdbc.update("INSERT INTO identity_video (gate_hash,id,account_id,current_marker,state,container,byte_size,duration_ms,width,height,"
                 + "consent_version,key_id,request_mac,payload_mac,created_at) VALUES (?,?,?,1,'received','mp4',4096,8000,1280,720,"
                 + "'identity-video-v1','fixture',?,?,?)", gate, video.toString(), account, "e".repeat(64), "f".repeat(64), now);
+        // Founder, 7 December 2026: the person's square of connection.
+        jdbc.update("INSERT INTO connection_zone (gate_hash,account_id,cell_lat,cell_lng,source,seen_at) VALUES (?,?,386,1151,'gps',?)",
+                gate, account, now);
 
         UUID codeId = emails.startDeletion(paul.token, client);
         emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
@@ -737,6 +740,7 @@ class AccountDeletionMySqlVerificationTest {
         // closing itself, not 30 days later.
         var closed = jdbc.queryForMap("SELECT current_marker,superseded_at,erase_after FROM identity_video WHERE gate_hash=? AND id=?",
                 gate, video.toString());
+        assertEquals(0, rows("connection_zone", "account_id", account), "the square of connection goes with the closing");
         assertNull(closed.get("current_marker"), "no longer waiting for an examiner");
         assertNotNull(closed.get("superseded_at"));
         assertNotNull(closed.get("erase_after"), "due for erasure from the closing");

@@ -109,6 +109,8 @@ class AgentSession extends ChangeNotifier {
   bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
   /// Founder, 6 December 2026: the super administrator, and whoever he gave « Budget d'e-mails » to.
   bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;
+  /// Founder, 7 December 2026: « Connexions par zone », the super administrator and whoever he gave it to.
+  bool get canSeeConnectionZones => _admin?.functions.contains('CONNECTION_ZONES') ?? false;
   /// E6: anyone's file may be deleted by a chief of a media post, the deputy (both hold MEDIA with TEAM) and the super
   /// administrator; others only their own. The server decides in the end (POST_NOT_ALLOWED).
   bool get canDeleteAnyMedia => canManageMedia && (canManageTeam || canManageGrants);

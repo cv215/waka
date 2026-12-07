@@ -23,6 +23,11 @@ public final class OperationalEvents {
         LOG.info("REMINDER_ROUND reached={} failed={} stopped={}", reached, failed, stopped);
     }
 
+    /** The hourly removal of connection squares older than 30 days failed (its class only); the next hour tries again. */
+    public static void connectionZoneSweepFailed(String failureClass) {
+        LOG.info("CONNECTION_ZONE_SWEEP_FAILED failure={}", failureClass);
+    }
+
     public static void reminderRoundFailed(String failureClass) {
         LOG.info("REMINDER_ROUND_FAILED failure={}", failureClass);
     }

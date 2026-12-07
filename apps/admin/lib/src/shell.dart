@@ -14,6 +14,7 @@ import 'settings_page.dart';
 import 'statistics_page.dart';
 import 'tasks.dart';
 import 'team_page.dart';
+import 'zones_page.dart';
 
 /// Direction B, « File de travail » (founder, 4 December 2026): every agent lands on the work that waits for them. The
 /// founder starts on « Aujourd'hui »; an agent with several kinds of work on « À traiter »; an agent with one kind of work
@@ -33,6 +34,7 @@ const _infos = {
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
   AdminSection.statistics: _Info('Statistiques', 'Statistiques', Icons.insights_outlined, Icons.insights),
+  AdminSection.zones: _Info('Connexions par zone', 'Zones', Icons.grid_on_outlined, Icons.grid_on),
   AdminSection.media: _Info('Médiathèque', 'Médiathèque', Icons.photo_library_outlined, Icons.photo_library),
   AdminSection.team: _Info('Équipe', 'Équipe', Icons.groups_outlined, Icons.groups),
   AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),
@@ -46,7 +48,7 @@ const _infos = {
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
   ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
-  ('Communication', [AdminSection.statistics, AdminSection.media]),
+  ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
   ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.notes,
     AdminSection.audit,
     AdminSection.upcoming]),
@@ -60,7 +62,7 @@ const _groups = [
 List<AdminSection> sectionsFor(AgentSession s) {
   final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
   final tools = [s.canExamine, s.canAssist, s.canFinance, s.canManagePromotions, s.canHandlePrivacy, s.canSeeStatistics,
-    s.canManageMedia, s.canManageTeam, s.canReadAudit].where((held) => held).length;
+    s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones].where((held) => held).length;
   final held = {
     if (s.canManageGrants) AdminSection.today,
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
@@ -70,6 +72,7 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canManagePromotions) AdminSection.promotions,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canSeeStatistics) AdminSection.statistics,
+    if (s.canSeeConnectionZones) AdminSection.zones,
     if (s.canManageMedia) AdminSection.media,
     if (s.canManageTeam) AdminSection.team,
     if (s.canManageGrants) AdminSection.grants,
@@ -153,6 +156,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.promotions => PromotionsPage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
     AdminSection.statistics => StatisticsPage(session: s),
+    AdminSection.zones => ZonesPage(session: s),
     AdminSection.media => MediaPage(session: s),
     AdminSection.team => TeamPage(session: s),
     AdminSection.grants => GrantsPage(session: s),

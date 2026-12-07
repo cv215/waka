@@ -182,7 +182,7 @@ class IncidentRefundMySqlVerificationTest {
                         "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "platform_setting_change",
-                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "identity_account",
+                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "connection_zone", "identity_account",
                         "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }

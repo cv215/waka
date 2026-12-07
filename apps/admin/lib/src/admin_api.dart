@@ -418,6 +418,12 @@ class AdminApi {
       ActiveByCity.parse(await _json('GET', '/api/v1/admin/statistics/cities', 200, session: session, clientRef: clientRef,
           admin: admin, maxBytes: 65536));
 
+  /// CONNECTION_ZONES (founder, 7 December 2026): people connected by square of about 1 km, counts only. The server
+  /// writes each reading to the journal.
+  Future<ConnectionZonesView> connectionZones(ClientSession session, String clientRef, AdminSession admin) async =>
+      ConnectionZonesView.parse(await _json('GET', '/api/v1/admin/statistics/zones', 200, session: session, clientRef: clientRef,
+          admin: admin, maxBytes: 4194304));
+
   /// ADMISSION: the identity videos waiting for a decision, oldest first.
   Future<List<IdentityVideoItem>> identityVideos(ClientSession session, String clientRef, AdminSession admin) async =>
       IdentityVideoItem.parseList(await _json('GET', '/api/v1/admin/identity-videos', 200, session: session, clientRef: clientRef,

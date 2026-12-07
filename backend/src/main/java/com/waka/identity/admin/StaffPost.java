@@ -38,6 +38,8 @@ public enum StaffPost {
         // given by him only, member by member (founder, 6 December 2026), so no chief or deputy can hand it on.
         all.remove(AdminFunction.HABILITATIONS);
         all.remove(AdminFunction.EMAIL_BUDGET);
+        // Founder, 7 December 2026: where people connect, even counted by zone, is given by the super administrator only.
+        all.remove(AdminFunction.CONNECTION_ZONES);
         return all;
     }
 
