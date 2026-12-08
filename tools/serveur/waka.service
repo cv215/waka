@@ -2,14 +2,19 @@
 Description=Serveur WAKA
 After=network-online.target mysql.service
 Wants=network-online.target
-Requires=mysql.service
+# Wants et non Requires : avec Requires, chaque mise a jour automatique de MySQL
+# arretait le serveur WAKA sans jamais le relancer (panne du 8/12/2026, 06:03 UTC).
+# Le serveur garde ainsi la main pendant les quelques secondes de redemarrage de
+# MySQL et retrouve ses connexions des que la base revient.
+Wants=mysql.service
 
 [Service]
 User=waka
 Group=waka
 EnvironmentFile=/etc/waka/waka.env
 ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar /opt/waka/waka-backend.jar --spring.profiles.active=prod --server.port=8080
-Restart=on-failure
+# always : relance aussi apres un arret propre qui ne vient pas d'un systemctl stop.
+Restart=always
 RestartSec=10
 SuccessExitStatus=143
 # Durcissement : le service ne peut ecrire que dans ses donnees.
