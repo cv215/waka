@@ -538,7 +538,10 @@ class _AccountTabState extends State<AccountTab> {
           _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
               detail: _balance == null ? null : '$_balance F'),
         // The client app sends drivers to their own app, with the same account (Uber's « Conduire avec Uber »).
-        if (appVariant == AppVariant.client)
+        // On ouimoon.com the client side says nothing of drivers (founder, 7 December 2026: « Plus rien côté client »).
+        if (appVariant == AppVariant.client && !inviteDrivers)
+          const SizedBox.shrink()
+        else if (appVariant == AppVariant.client)
           _row(Icons.directions_car_outlined, tr('Conduire avec Ouimoon'), () => showDriverAppSheet(context))
         else
           _row(Icons.directions_car_outlined, _driverLine == null ? tr('Devenir chauffeur') : tr('Mon profil chauffeur'),

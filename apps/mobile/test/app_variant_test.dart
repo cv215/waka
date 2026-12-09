@@ -68,6 +68,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('le web : chauffeur.ouimoon.com est le côté chauffeur, ouimoon.com le côté client, ailleurs les deux', () {
+    expect(AppVariant.fromWebHost('chauffeur.ouimoon.com', production: true), AppVariant.driver);
+    expect(AppVariant.fromWebHost('CHAUFFEUR.ouimoon.com', production: true), AppVariant.driver);
+    expect(AppVariant.fromWebHost('ouimoon.com', production: true), AppVariant.client);
+    expect(AppVariant.fromWebHost('www.ouimoon.com', production: true), AppVariant.client);
+    expect(AppVariant.fromWebHost('ouimoon.com.chauffeur.example', production: true), AppVariant.client,
+        reason: 'only an address that starts with chauffeur. opens the driver side');
+    expect(AppVariant.fromWebHost('127.0.0.1', production: false), AppVariant.combined);
+    expect(AppVariant.fromWebHost('chauffeur.ouimoon.com', production: false), AppVariant.combined);
+  });
+
+  testWidgets('ouimoon.com (client du navigateur) : plus rien du côté chauffeur, même pas l’invitation', (tester) async {
+    variant(AppVariant.client);
+    final before = inviteDrivers;
+    inviteDrivers = false;
+    addTearDown(() => inviteDrivers = before);
+    await home(tester, DriverFixture.new);
+    await tester.tap(tab('Compte'));
+    await settle(tester);
+    for (final text in ['Conduire avec Ouimoon', 'Devenir chauffeur', 'Mon profil chauffeur', 'Guide du chauffeur']) {
+      expect(find.text(text), findsNothing, reason: text);
+    }
+    expect(find.text('Chauffeur'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('la fiche ouvre la page Play Store de Ouimoon Chauffeur', (tester) async {
     final opened = <Uri>[];
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
