@@ -27,6 +27,9 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
             "X-Waka-Client-Instance", "X-Waka-Admin-Session", "X-Waka-Valid-Until", "X-Waka-Consent");
     /** Response headers a page of another origin may read: the request reference and the wait after a refusal. */
     static final List<String> EXPOSED = List.of("X-Request-Id", "Retry-After");
+    /** The app's routes that take PUT (9 December 2026); every other route of the app keeps GET, POST and PATCH. */
+    static final List<String> APP_PUT = List.of("/api/v1/driver/presence", "/api/v1/driver/alert-settings",
+            "/api/v1/me/connection-zone");
     private final List<String> origins, administration;
 
     public AdminWebCorsConfiguration(@Value("${waka.admin-web.allowed-origins:}") String configured,
@@ -87,6 +90,18 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
                 .exposedHeaders(EXPOSED.toArray(String[]::new))
                 .allowCredentials(false)
                 .maxAge(600);
+        // 9 December 2026: the three routes of the app that take PUT, from the app's origins too. The driver side
+        // (https://chauffeur.<domain>) calls the server of the site from another origin: without this, a driver could not go
+        // online, set their ride alerts or their connection zone there. PUT nowhere else outside the administration.
+        for (String path : APP_PUT) {
+            registry.addMapping(path)
+                    .allowedOrigins(origins.toArray(String[]::new))
+                    .allowedMethods("GET", "PUT")
+                    .allowedHeaders(HEADERS.toArray(String[]::new))
+                    .exposedHeaders(EXPOSED.toArray(String[]::new))
+                    .allowCredentials(false)
+                    .maxAge(600);
+        }
         registry.addMapping("/api/v1/**")
                 .allowedOrigins(origins.toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PATCH")

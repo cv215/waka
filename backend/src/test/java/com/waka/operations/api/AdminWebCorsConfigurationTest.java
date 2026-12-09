@@ -130,6 +130,40 @@ class AdminWebCorsConfigurationTest {
     }
 
     /**
+     * 9 December 2026: on chauffeur.<domain>, « Passer en ligne » was refused (preflight 403), because going online is a PUT
+     * and the app's routes allowed only GET, POST and PATCH from another origin. The three PUT routes of the app now answer
+     * the app's origins; PUT stays refused on every other route of the app, and for an origin that is not listed.
+     */
+    @Test void theDriverSideMayGoOnlineSetItsAlertsAndItsZone() throws Exception {
+        String app = "https://ouimoon.example.org", admin = "https://admin.ouimoon.example.org",
+                driver = "https://chauffeur.ouimoon.example.org";
+        String headers = "authorization,content-type,idempotency-key,x-waka-client-instance";
+        MockMvc installed = mvc(admin + "," + app + "," + driver);
+        for (String path : new String[] { "/api/v1/driver/presence", "/api/v1/driver/alert-settings", "/api/v1/me/connection-zone" }) {
+            for (String origin : new String[] { driver, app }) {
+                installed.perform(options(path).header("Origin", origin).header("Access-Control-Request-Method", "PUT")
+                                .header("Access-Control-Request-Headers", headers))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Access-Control-Allow-Origin", origin))
+                        .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString("PUT")))
+                        .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+            }
+            installed.perform(options(path).header("Origin", "https://ailleurs.example.org").header("Access-Control-Request-Method", "PUT"))
+                    .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+            installed.perform(options(path).header("Origin", driver).header("Access-Control-Request-Method", "DELETE"))
+                    .andExpect(status().isForbidden());
+            installed.perform(get(path).header("Origin", driver)).andExpect(header().string("Access-Control-Allow-Origin", driver));
+        }
+        for (String path : new String[] { "/api/v1/me", "/api/v1/driver/proposals", "/api/v1/driver/presence/x" }) {
+            installed.perform(options(path).header("Origin", driver).header("Access-Control-Request-Method", "PUT"))
+                    .andExpect(status().isForbidden());
+        }
+        installed.perform(options("/api/v1/admin/settings/payment-dispute-window").header("Origin", driver)
+                        .header("Access-Control-Request-Method", "PUT"))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
      * Review 7 (L5): the trusted-device routes, the only ones that take a cookie, answer only the administration's
      * origins, whatever the method; never the app's web origin, even when no administration origin is known.
      */
