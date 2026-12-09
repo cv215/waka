@@ -381,8 +381,10 @@ class AdmissionReviewMySqlVerificationTest {
         var cancelled = voyages.cancelReservation(rider.token, client, first.reservationId());
         assertEquals(15, cancelled.feePercent(), "5 h before departure");
         assertEquals(6800, cancelled.refundXaf());
-        assertEquals(600, cancelled.driverXaf());
-        assertEquals(600, cancelled.wakaXaf());
+        assertNull(cancelled.driverXaf(), "the client never receives the driver's part");
+        assertNull(cancelled.wakaXaf(), "the client never receives Ouimoon's part");
+        assertEquals(600, jdbc.queryForObject("SELECT driver_xaf FROM voyage_reservation WHERE gate_hash=? AND id=?", Integer.class,
+                gate, first.reservationId().toString()), "the driver still gets half of the 15 % kept");
         assertEquals(cancelled.refundXaf(), voyages.cancelReservation(rider.token, client, first.reservationId()).refundXaf(), "repeat changes nothing");
         var held = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 3);
         clock.advance(181);
@@ -514,10 +516,19 @@ class AdmissionReviewMySqlVerificationTest {
         var search = rides.readSearch(rider.token, client, tooFar.searchId());
         assertTrue(search.proposalPending());
         var proposal = rides.proposals(driver.token, client).getFirst();
-        assertEquals(1200, proposal.priceXaf());
         assertEquals(1080, proposal.driverXaf(), "R03: commission 120 F on 2 x 600 F");
         assertEquals(420, proposal.pickupSeconds());
         var ride = rides.respond(driver.token, client, proposal.proposalId(), true);
+        // Founder, 9 December 2026: the driver sees only his share, the client only his price; neither sees the other.
+        var asDriver = rides.ride(driver.token, client, ride.reservationId());
+        var asClient = rides.ride(rider.token, client, ride.reservationId());
+        assertEquals(0, ride.priceXaf(), "the driver never receives the client's price");
+        assertEquals(0, asDriver.priceXaf(), "the driver never receives the client's price");
+        assertEquals(1080, asDriver.driverXaf());
+        assertEquals(1200, asClient.priceXaf());
+        assertEquals(0, asClient.driverXaf(), "the client never receives the driver's share");
+        assertTrue(java.util.Arrays.stream(proposal.getClass().getRecordComponents()).noneMatch(c -> c.getName().equals("priceXaf")),
+                "the proposal carries no client price");
         assertEquals("awaiting_payment", ride.state());
         assertEquals("matched", rides.readSearch(rider.token, client, search.searchId()).state());
         String boardingCode = rides.readSearch(rider.token, client, search.searchId()).ride().boardingCode();
@@ -579,8 +590,8 @@ class AdmissionReviewMySqlVerificationTest {
         var s3 = rides.search(rider.token, client, UUID.randomUUID(), third.quoteId());
         assertTrue(s3.proposalPending());
         var p3 = rides.proposals(driver.token, client).getFirst();
-        assertEquals(7500, p3.priceXaf(), "VIP at 600 F a seat");
         var r3 = rides.respond(driver.token, client, p3.proposalId(), true);
+        assertEquals(7500, rides.ride(rider.token, client, r3.reservationId()).priceXaf(), "VIP at 600 F a seat");
         jdbc.update("UPDATE ride_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, r3.reservationId().toString());
         // Security audit of 3 December 2026: ten wrong codes lock boarding, so the six digits cannot be tried one by one.
         String code3 = rides.readSearch(rider.token, client, s3.searchId()).ride().boardingCode();
@@ -913,7 +924,7 @@ class AdmissionReviewMySqlVerificationTest {
 
         // A ride paid with credit: the money waits in the ride's hold, then goes to the driver and WAKA at the end.
         var first = newRide.apply(rider);
-        int price = (int) first.priceXaf();
+        int price = (int) rides.ride(rider.token, client, first.reservationId()).priceXaf();
         var paid = pay.pay(rider.token, client, UUID.randomUUID(), "ride", first.reservationId(), "credit", null, null);
         assertTrue(paid.applied());
         assertEquals("confirmed", rides.ride(rider.token, client, first.reservationId()).state());
@@ -1222,13 +1233,13 @@ class AdmissionReviewMySqlVerificationTest {
 
         // First ride: the welcome offer (50 %, at most 1 000 F, within its 1 500 F budget) is the largest.
         var first = newRide.get();
-        long price = first.priceXaf(), driverShare = first.driverXaf();
+        long price = rides.ride(rider.token, client, first.reservationId()).priceXaf(), driverShare = first.driverXaf();
         long expected = Math.min(Math.min((price * 50 + 50) / 100, 1000), price - 100);
         assertEquals(0, first.discountXaf(), "the driver never sees the client's offer");
         var mine = rides.ride(rider.token, client, first.reservationId());
         assertEquals(expected, mine.discountXaf());
         assertEquals(price, mine.priceXaf());
-        assertEquals(driverShare, mine.driverXaf(), "the driver's share is that of a ride without an offer");
+        assertEquals(0, mine.driverXaf(), "the client never receives the driver's share");
         var paid = pay.pay(rider.token, client, UUID.randomUUID(), "ride", first.reservationId(), "credit", null, null);
         assertEquals(price - expected, paid.creditedXaf(), "the client pays the price less the offer");
         assertEquals(20_000 - (price - expected), pay.wallet(rider.token, client).creditXaf());

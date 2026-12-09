@@ -27,6 +27,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   final states = <String, String>{};
 
   Map<String, Object?> driverRide(String id) => {...rideJson(), 'reservationId': id, 'state': states[id] ?? rideState,
+    'priceXaf': 0, 'driverXaf': 333,
     'viewerRole': 'driver', 'boardingCode': null, 'refundXaf': null, 'driverPosition': null, 'driverPositionAt': null,
     'driver': null, 'clientFirstName': {'confirmed', 'driver_arrived', 'boarded'}.contains(states[id] ?? rideState) ? 'Awa' : null, 'discountXaf': 0};
 
@@ -65,7 +66,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     return _proposals();
   }
   List<DriverProposalView> _proposals() => DriverProposalView.parseList([
-    if (offers > 0) {'proposalId': _proposalIds[accepted.length], 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 333,
+    if (offers > 0) {'proposalId': _proposalIds[accepted.length], 'mode': 'shared', 'seats': 1, 'driverXaf': 333,
       'pickupSeconds': 240, 'expiresAt': iso(departure), 'pickup': {'latitude': 3.8667, 'longitude': 11.5167},
       'dropoff': {'latitude': 3.8935, 'longitude': 11.509}, 'detourSeconds': 120, 'route': '_p~iF~ps|U_ulLnnqC'},
   ]);
@@ -151,15 +152,23 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
 }
 
 void main() {
-  test('lecture stricte : une proposition où la part dépasse le prix est refusée', () {
-    expect(() => DriverProposalView.parseList([{'proposalId': _proposalIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 100,
-      'driverXaf': 101, 'pickupSeconds': 60, 'expiresAt': '2026-10-30T10:00:00Z', 'pickup': {'latitude': 3.8, 'longitude': 11.5},
+  test('lecture stricte : le chauffeur ne reçoit jamais le prix du client, le client jamais la part du chauffeur', () {
+    expect(() => DriverProposalView.parseList([{'proposalId': _proposalIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 370,
+      'driverXaf': 333, 'pickupSeconds': 60, 'expiresAt': '2026-10-30T10:00:00Z', 'pickup': {'latitude': 3.8, 'longitude': 11.5},
       'dropoff': {'latitude': 3.9, 'longitude': 11.5}, 'detourSeconds': 0, 'route': null}]), throwsA(isA<PhotoProblem>()));
-    expect(DriverProposalView.parseList([{'proposalId': _proposalIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 370,
+    expect(DriverProposalView.parseList([{'proposalId': _proposalIds.first, 'mode': 'shared', 'seats': 1,
       'driverXaf': 333, 'pickupSeconds': 600, 'expiresAt': '2026-10-30T10:00:00Z', 'pickup': {'latitude': 3.8, 'longitude': 11.5},
       'dropoff': {'latitude': 3.9, 'longitude': 11.5}, 'detourSeconds': 1500, 'route': null}]).single.detourSeconds, 1500,
         reason: 'revised R15: a long detour is shown, no longer refused');
-    expect(() => CityRideView.parse({'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 333,
+    Map<String, Object?> seen(String role, int price, int share) => {'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1,
+      'priceXaf': price, 'driverXaf': share, 'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': role,
+      'boardingCode': null, 'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0};
+    expect(CityRideView.parse(seen('driver', 0, 333)).driverXaf, 333);
+    expect(CityRideView.parse(seen('client', 370, 0)).priceXaf, 370);
+    expect(() => CityRideView.parse(seen('driver', 370, 333)), throwsA(isA<PhotoProblem>()), reason: 'no client price for the driver');
+    expect(() => CityRideView.parse(seen('client', 370, 333)), throwsA(isA<PhotoProblem>()), reason: 'no driver share for the client');
+    expect(() => CityRideView.parse({'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 0, 'driverXaf': 333,
       'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': 'driver', 'boardingCode': '123456',
       'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
       'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0}),
@@ -175,8 +184,8 @@ void main() {
     await settle(tester);
     expect(find.text('Client à 4 min de route'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('secondes pour répondre')), findsOneWidget, reason: 'the 30-second countdown');
-    expect(find.text('370 F'), findsOneWidget);
-    expect(find.text('Ta part : 333 F'), findsOneWidget);
+    expect(find.text('Tu gagnes 333 F'), findsOneWidget);
+    expect(find.textContaining('370'), findsNothing, reason: 'the client price never shows on the driver side');
     await tester.tap(find.text('Accepter'));
     await settle(tester);
     expect(find.textContaining('Course acceptée : le client a 3 minutes pour payer.'), findsOneWidget);

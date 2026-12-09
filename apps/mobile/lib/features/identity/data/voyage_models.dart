@@ -118,8 +118,9 @@ class ReservationView {
       }
       final refund = m['refundXaf'], driver = m['driverXaf'], waka = m['wakaXaf'], fee = m['feePercent'];
       final settled = refund != null;
-      if (settled && (refund is! int || driver is! int || waka is! int || fee is! int || refund + driver + waka != total ||
-          !{0, 15, 30}.contains(fee))) {
+      // The server no longer sends the driver's and Ouimoon's parts to the client (founder, 9 December 2026).
+      if (driver != null || waka != null) throw const FormatException();
+      if (settled && (refund is! int || fee is! int || refund < 0 || refund > total || !{0, 15, 30}.contains(fee))) {
         throw const FormatException();
       }
       final code = m['boardingCode'];

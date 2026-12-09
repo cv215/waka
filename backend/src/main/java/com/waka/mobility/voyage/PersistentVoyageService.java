@@ -425,7 +425,9 @@ public final class PersistentVoyageService {
             code = new String(crypto.decrypt(r.codeCipher, codeAad(r.id, r.keyId)), StandardCharsets.US_ASCII);
         }
         return new ReservationView(UUID.fromString(r.id), UUID.fromString(r.voyage), r.from, r.to, r.seats, r.seatPrice, r.total,
-                state, r.holdExpiresAt, r.boardingAt, r.refund, r.driver, r.waka, r.fee, code, replay);
+                // Founder, 9 December 2026: the client sees only what he pays and gets back, never the driver's or
+                // Ouimoon's part of a settlement (driverXaf and wakaXaf stay null for him).
+                state, r.holdExpiresAt, r.boardingAt, r.refund, null, null, r.fee, code, replay);
     }
     /** Seats held on each leg k (from stop k to stop k+1). */
     private int[] legUse(UUID voyageId, Instant now) {

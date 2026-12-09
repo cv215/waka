@@ -35,7 +35,7 @@ class RideFixture extends PayFixture implements RideGateway {
   PhotoProblem? currentSearchProblem, activeRideProblem, locateProblem;
 
   Map<String, Object?> rideJson() => {
-    'reservationId': _ride, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 333, 'state': rideState,
+    'reservationId': _ride, 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'driverXaf': 0, 'state': rideState,
     'holdExpiresAt': iso(departure), 'arrivedAt': null, 'viewerRole': 'client',
     'boardingCode': rideState == 'awaiting_payment' ? null : '048213', 'refundXaf': rideState == 'cancelled_by_client' ? 370 : null,
     'pickup': {'latitude': 3.8667, 'longitude': 11.5167}, 'dropoff': {'latitude': 3.8935, 'longitude': 11.509},

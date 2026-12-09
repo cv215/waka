@@ -1784,8 +1784,8 @@ const english = <String, String>{
       'Finish the ride',
   'Annuler cette course (client remboursé)':
       'Cancel this ride (client refunded)',
-  'Ta part : {driverXaf} F':
-      'Your share: {driverXaf} F',
+  'Tu gagnes {driverXaf} F':
+      'You earn {driverXaf} F',
   'Client à {v1} de route':
       'Client {v1} away by road',
   'Détour sur ton chemin : {v1}':
@@ -2235,8 +2235,8 @@ const english = <String, String>{
       ' · refunded: {refundXaf} F',
   'le client':
       'the client',
-  '{mode} · {priceXaf} F · ta part {driverXaf} F':
-      '{mode} · {priceXaf} F · your share {driverXaf} F',
+  '{mode} · tu gagnes {driverXaf} F':
+      '{mode} · you earn {driverXaf} F',
   '{seats} place(s)':
       '{seats} seat(s)',
   'Nouvelle course · VIP':

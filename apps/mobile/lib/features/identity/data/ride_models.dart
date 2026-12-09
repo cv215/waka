@@ -206,12 +206,15 @@ class CityRideView {
           (m['clientFirstName'] != null && (role != 'driver' || m['clientFirstName'] is! String || (m['clientFirstName'] as String).length > 80))) {
         throw const FormatException();
       }
-      final price = _amount(m['priceXaf'], min: 1), discount = _amount(m['discountXaf']);
-      if (discount >= price || (discount > 0 && role != 'client')) throw const FormatException();
+      // Founder, 9 December 2026: the client receives only his price, the driver only his share (the other is 0).
+      final client = role == 'client';
+      final price = _amount(m['priceXaf'], min: client ? 1 : 0, max: client ? 1000000 : 0), discount = _amount(m['discountXaf']);
+      final share = _amount(m['driverXaf'], max: client ? 0 : 1000000);
+      if ((client && discount >= price) || (discount > 0 && !client)) throw const FormatException();
       return CityRideView(_id(m['reservationId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5),
-          _amount(m['priceXaf'], min: 1), m['state'] as String, _instantOrNull(m['holdExpiresAt']), _instantOrNull(m['arrivedAt']),
+          price, m['state'] as String, _instantOrNull(m['holdExpiresAt']), _instantOrNull(m['arrivedAt']),
           code as String?, refund == null ? null : _amount(refund), RidePoint.parse(m['pickup']), RidePoint.parse(m['dropoff']),
-          driverXaf: _amount(m['driverXaf']), viewerRole: role as String,
+          driverXaf: share, viewerRole: role as String,
           driverPosition: seen == null ? null : RidePoint.parse(seen), driverPositionAt: _instantOrNull(seenAt),
           route: _tripShape(m['route']), driver: m['driver'] == null ? null : DriverCardView.parse(m['driver']),
           clientFirstName: m['clientFirstName'] as String?, discountXaf: discount);
@@ -223,10 +226,11 @@ class CityRideView {
 
 /// A ride offered to this driver (K31): 30 seconds to answer.
 class DriverProposalView {
-  const DriverProposalView(this.proposalId, this.mode, this.seats, this.priceXaf, this.driverXaf, this.pickupSeconds,
+  const DriverProposalView(this.proposalId, this.mode, this.seats, this.driverXaf, this.pickupSeconds,
       this.expiresAt, this.pickup, this.dropoff, {this.detourSeconds = 0, this.route});
   final String proposalId, mode;
-  final int seats, priceXaf, driverXaf, pickupSeconds;
+  /// What the driver earns: the only amount he receives (never the client's price, founder 9 December 2026).
+  final int seats, driverXaf, pickupSeconds;
   /// R15: the detour this client adds to the driver's direction (0 without a direction), shown, not capped.
   final int detourSeconds;
   /// The client's trip by road (blue on the driver's map), or null.
@@ -234,12 +238,11 @@ class DriverProposalView {
   final DateTime expiresAt;
   final RidePoint pickup, dropoff;
   static DriverProposalView parse(Object? value) {
-    final m = _exact(value, {'proposalId', 'mode', 'seats', 'priceXaf', 'driverXaf', 'pickupSeconds', 'expiresAt', 'pickup', 'dropoff',
+    final m = _exact(value, {'proposalId', 'mode', 'seats', 'driverXaf', 'pickupSeconds', 'expiresAt', 'pickup', 'dropoff',
       'detourSeconds', 'route'});
     if (!{'shared', 'vip'}.contains(m['mode'])) throw const FormatException();
-    final price = _amount(m['priceXaf'], min: 1), share = _amount(m['driverXaf']);
-    if (share > price) throw const FormatException();
-    return DriverProposalView(_id(m['proposalId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5), price, share,
+    final share = _amount(m['driverXaf'], min: 1);
+    return DriverProposalView(_id(m['proposalId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5), share,
         _amount(m['pickupSeconds'], max: 600), _instant(m['expiresAt']), RidePoint.parse(m['pickup']), RidePoint.parse(m['dropoff']),
         detourSeconds: _amount(m['detourSeconds'], max: 7200), route: _tripShape(m['route']));
   }

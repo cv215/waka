@@ -29,8 +29,8 @@ Map<String, Object?> voyageJson(String id, {Map<String, int>? available}) => {
 Map<String, Object?> reservationJson(String voyage, {String state = 'awaiting_payment', int? refund, int? fee}) => {
   'reservationId': randomLoginId(), 'voyageId': voyage, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'seatPriceXaf': 6000,
   'totalXaf': 12000, 'state': state, 'holdExpiresAt': iso(departure), 'boardingAt': iso(departure),
-  'refundXaf': refund, 'driverXaf': refund == null ? null : (12000 - refund) ~/ 2,
-  'wakaXaf': refund == null ? null : 12000 - refund - (12000 - refund) ~/ 2, 'feePercent': fee,
+  'refundXaf': refund, 'driverXaf': null,
+  'wakaXaf': null, 'feePercent': fee,
   'boardingCode': {'awaiting_payment', 'confirmed'}.contains(state) ? '482913' : null, 'idempotentReplay': false,
 };
 

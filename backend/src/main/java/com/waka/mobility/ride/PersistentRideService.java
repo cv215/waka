@@ -81,10 +81,11 @@ public final class PersistentRideService {
     public record SearchView(UUID searchId, String state, Instant expiresAt, boolean proposalPending, RideView ride,
             boolean idempotentReplay) { }
     /**
+     * {@code driverXaf}: what the driver earns, the only amount he sees (never the client's price, founder 9 December 2026).
      * {@code detourSeconds}: R15 detour this client adds to a driver heading somewhere; 0 for a driver without direction.
      * {@code route}: the client's trip by road kept from the quote (blue on the driver's map), or null; no maps call.
      */
-    public record ProposalView(UUID proposalId, String mode, int seats, long priceXaf, long driverXaf, int pickupSeconds,
+    public record ProposalView(UUID proposalId, String mode, int seats, long driverXaf, int pickupSeconds,
             Instant expiresAt, GeoPoint pickup, GeoPoint dropoff, int detourSeconds, String route) {
         @Override public String toString() { return "ProposalView[REDACTED]"; }
     }
@@ -491,7 +492,7 @@ public final class PersistentRideService {
             for (Object[] r : rows) {
                 var quote = quotes.forRideLocked(UUID.fromString((String) r[4]), UUID.fromString((String) r[3]));
                 FareCalculation fare = fare(quote);
-                views.add(new ProposalView(UUID.fromString((String) r[0]), quote.mode(), quote.passengerCount(), fare.priceXaf(),
+                views.add(new ProposalView(UUID.fromString((String) r[0]), quote.mode(), quote.passengerCount(),
                         fare.driverXaf(), (Integer) r[1], (Instant) r[2], quote.origin(), quote.destination(), (Integer) r[5],
                         quotes.route(quote.quoteId())));
             }
@@ -1039,7 +1040,7 @@ public final class PersistentRideService {
         return new SearchView(UUID.fromString(id), state, (Instant) row[1], "searching".equals(state) && liveProposal(UUID.fromString(id), now),
                 row[2] == null ? null : ride((String) row[2], actor), replay);
     }
-    /** Each party sees the price; only the client sees the boarding code; points come from the quote. */
+    /** The client sees the price, the driver only his share; only the client sees the boarding code; points come from the quote. */
     private RideView ride(String id, String viewer) {
         return jdbc.query("SELECT r.*,s.quote_id FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.id=?", (rs, n) -> {
             String clientId = rs.getString("client_account_id");
@@ -1055,7 +1056,10 @@ public final class PersistentRideService {
             Seen driver = isClient && COMING.contains(state) ? driverPosition(rs.getString("driver_account_id")) : null;
             DriverCard card = isClient && PAID.contains(state) ? card(UUID.fromString(rs.getString("driver_account_id"))) : null;
             String clientName = !isClient && PAID.contains(state) ? firstName(UUID.fromString(clientId)) : null;
-            return new RideView(UUID.fromString(id), rs.getString("mode"), rs.getInt("seats"), rs.getLong("price_xaf"), rs.getLong("driver_xaf"),
+            // Founder, 9 December 2026: « le chauffeur ne voit que sa part et le client que son net à payer ». The client
+            // gets the price (with his launch offer below), never the driver's share; the driver his share, never the price.
+            return new RideView(UUID.fromString(id), rs.getString("mode"), rs.getInt("seats"),
+                    isClient ? rs.getLong("price_xaf") : 0, isClient ? 0 : rs.getLong("driver_xaf"),
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
                     isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), quote.origin(), quote.destination(),
                     driver == null ? null : driver.position(), driver == null ? null : driver.at(), quotes.route(quote.quoteId()), card, clientName,

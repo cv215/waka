@@ -485,9 +485,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        Text(tr('{mode} · {priceXaf} F · ta part {driverXaf} F', {
-          'mode': ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats}),
-          'priceXaf': ride.priceXaf, 'driverXaf': ride.driverXaf}),
+        // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
+        Text(tr('{mode} · tu gagnes {driverXaf} F', {
+          'mode': ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats}), 'driverXaf': ride.driverXaf}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),
@@ -516,7 +516,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     );
   }
 
-  /// A proposal: 30 seconds to answer, the price and the share, how far and how long a detour.
+  /// A proposal: 30 seconds to answer, what he earns (only that), how far and how long a detour.
   Widget _proposalCard(ThemeData theme, DriverProposalView p, int others) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Row(children: [
       Expanded(child: Text(p.mode == 'vip' ? tr('Nouvelle course · VIP')
@@ -525,8 +525,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _Countdown(until: p.expiresAt),
     ]),
     const SizedBox(height: 4),
-    Text('${p.priceXaf} F', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-    Text(tr('Ta part : {driverXaf} F', {'driverXaf': p.driverXaf}), style: theme.textTheme.bodyMedium),
+    Text(tr('Tu gagnes {driverXaf} F', {'driverXaf': p.driverXaf}),
+        style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
     const SizedBox(height: 4),
     Text(tr('Client à {v1} de route', {'v1': _minutes(p.pickupSeconds)})),
     if (_destination != null) Text(tr('Détour sur ton chemin : {v1}', {'v1': _minutes(p.detourSeconds)})),
