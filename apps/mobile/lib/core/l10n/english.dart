@@ -2308,4 +2308,127 @@ const english = <String, String>{
   'actif': 'active',
   'gains': 'earnings',
   'crédit': 'credit',
+  // Driver guide: taxi and private guides, progress and direct actions (9 December 2026).
+  '{v1} photos sur 6':
+      '{v1} photos out of 6',
+  'Validé':
+      'Done',
+  'À faire maintenant':
+      'To do now',
+  'Indiqué comme manquant à l’envoi':
+      'Marked as missing when sent',
+  'Disponible une fois ton dossier approuvé.':
+      'Available once your file is approved.',
+  'Ouvrir mon dossier particulier':
+      'Open my private driver file',
+  'Ouvrir mon dossier taxi':
+      'Open my taxi file',
+  'Décrire mon véhicule':
+      'Describe my vehicle',
+  'Prendre les photos':
+      'Take the photos',
+  'Ajouter mes pièces':
+      'Add my documents',
+  'Faire ma vidéo':
+      'Record my video',
+  'Corriger mon dossier':
+      'Correct my file',
+  'Ouvrir le mode chauffeur':
+      'Open driver mode',
+  'Ouvrir mes voyages':
+      'Open my trips',
+  'Ouvrir Mon argent':
+      'Open My money',
+  'Ta progression n’a pas pu être lue. Vérifie ta connexion puis réessaie.':
+      'Your progress could not be read. Check your connection, then try again.',
+  'Prochaine étape : {v1}':
+      'Next step: {v1}',
+  'Ton dossier est en cours d’examen. Tu seras prévenu de la décision.':
+      'Your file is being reviewed. You will be told the decision.',
+  'Tout est prêt : tu peux passer en ligne.':
+      'Everything is ready: you can go online.',
+  'Ton dossier est approuvé.':
+      'Your file is approved.',
+  'Ta progression':
+      'Your progress',
+  '{v1} étape validée sur {v2}':
+      '{v1} of {v2} steps done',
+  '{v1} étapes validées sur {v2}':
+      '{v1} of {v2} steps done',
+  'Étape {v1}, validée':
+      'Step {v1}, done',
+  'Étape {v1}':
+      'Step {v1}',
+  'Ton inscription':
+      'Your sign-up',
+  'Touche « Créer un compte » : ton adresse e-mail et un mot de passe d’au moins 10 caractères, ou ton compte Google.':
+      'Tap “Create an account”: your e-mail address and a password of at least 10 characters, or your Google account.',
+  'Avec ton adresse e-mail, ton compte s’ouvre tout de suite, sans code. Le même compte sert aussi pour commander dans Ouimoon.':
+      'With your e-mail address, your account opens at once, without a code. The same account also lets you order in Ouimoon.',
+  'Ouvre ton dossier taxi':
+      'Open your taxi file',
+  'Taxi : aucun abonnement, ni pour les courses ni pour les voyages.':
+      'Taxi: no subscription, neither for rides nor for trips.',
+  'Ouvre ton dossier particulier':
+      'Open your private driver file',
+  'Particulier : 7 jours d’essai gratuit après ta première course, puis 3 000 F pour 30 jours.':
+      'Private driver: a 7-day free trial after your first ride, then 3,000 F for 30 days.',
+  'Marque, modèle, année, couleur et immatriculation.':
+      'Make, model, year, colour and registration number.',
+  'Capacité totale autorisée (chauffeur compris) et places passagers proposées : 5 au maximum.':
+      'Total authorised capacity (driver included) and passenger seats offered: 5 at most.',
+  'Carte nationale d’identité ou passeport, permis de conduire de la catégorie du véhicule, carte grise et attestation d’assurance en cours de validité.':
+      'National identity card or passport, driving licence for the vehicle’s category, registration certificate and a valid insurance certificate.',
+  'Pour ton taxi, en plus : certificat de visite technique, licence de transport de première catégorie et carte bleue du taxi.':
+      'For your taxi, also: roadworthiness certificate, first-category transport licence and the taxi’s blue card.',
+  'Entre 4 et 20 secondes : ton visage dans le cadre du haut, le recto de ta carte d’identité dans le cadre du bas, dans un endroit bien éclairé.':
+      'Between 4 and 20 seconds: your face in the top frame, the front of your identity card in the bottom frame, in a well-lit place.',
+  'Le son n’est pas enregistré. La vidéo est gardée chiffrée et effacée 30 jours après la décision.':
+      'No sound is recorded. The video is kept encrypted and deleted 30 days after the decision.',
+  'Touche « Envoyer mon dossier ». Une photo ou une pièce manque ? Choisis « Je ne l’ai pas » ou « Je ne peux pas maintenant ».':
+      'Tap “Send my file”. A photo or a document is missing? Choose “I don’t have it” or “I can’t right now”.',
+  'Prise en main':
+      'Getting started',
+  'Découvre l’application':
+      'Discover the app',
+  'Quatre onglets : Conduire pour les courses en ville, Voyages pour les trajets entre villes, Activité pour ton historique, Compte pour ton argent et tes réglages.':
+      'Four tabs: Drive for city rides, Trips for journeys between cities, Activity for your history, Account for your money and settings.',
+  'Ce guide reste dans Compte, « Guide du chauffeur ».':
+      'This guide stays in Account, “Driver guide”.',
+  'Obligatoire pour conduire : elle sert à te proposer les clients proches et à les guider jusqu’à toi.':
+      'Required to drive: it is used to offer you nearby customers and to guide them to you.',
+  'Si la localisation du téléphone est éteinte, touche « Activer la localisation ».':
+      'If the phone’s location is off, tap “Turn on location”.',
+  'Dans Conduire, touche le gros bouton « En ligne ». Pour t’arrêter : « Passer hors ligne ».':
+      'In Drive, tap the big “Online” button. To stop: “Go offline”.',
+  'Hors ligne, « Me prévenir des courses près de moi » t’avertit quand un client cherche près de l’endroit où tu t’es arrêté.':
+      'Offline, “Tell me about rides near me” warns you when a customer is looking near the place where you stopped.',
+  'Ta course, étape par étape':
+      'Your ride, step by step',
+  'Une alerte montre le mode (partagé ou VIP), les places, le prix, ta part, le temps jusqu’au client et le détour.':
+      'An alert shows the mode (shared or VIP), the seats, the price, your share, the time to the customer and the detour.',
+  'Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».':
+      'The customer has 3 minutes to pay. Leave when “Ride paid: go to the pick-up point” appears.',
+  '« Google Maps » ou « Waze » ouvre le guidage. Tu vois le prénom du client, rien d’autre.':
+      '“Google Maps” or “Waze” opens the directions. You see the customer’s first name, nothing else.',
+  'Sur place, touche « Je suis arrivé au départ ».':
+      'Once there, tap “I have arrived at the pick-up”.',
+  'Saisis le code à 6 chiffres affiché sur son téléphone : sans le bon code, la course ne commence pas.':
+      'Enter the 6-digit code shown on their phone: without the right code, the ride does not start.',
+  'À l’arrivée, touche « Terminer la course » : ta part arrive tout de suite dans « Mon argent ».':
+      'At the destination, tap “Finish the ride”: your share arrives at once in “My money”.',
+  'Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, avec la date et l’heure de chaque arrêt.':
+      'In Trips, tap “Publish a trip”: departure, stopovers if any, arrival, with the date and time of each stop.',
+  'Un prix par place pour chaque trajet entre tes arrêts, de 1 à 10 000 F. Sans abonnement : Ouimoon garde 10 % du prix.':
+      'One price per seat for each leg between your stops, from 1 to 10,000 F. No subscription: Ouimoon keeps 10% of the price.',
+  'Demande à chaque passager son code à 6 chiffres : tu es payé à son embarquement.':
+      'Ask each passenger for their 6-digit code: you are paid when they board.',
+  'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi. Si tu annules, chacun est remboursé en entier.':
+      'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you. If you cancel, everyone is refunded in full.',
+  'Ton argent':
+      'Your money',
+  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
+      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, to your withdrawal number (Account, “Sign-in methods”).',
+  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.':
+      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 350 F.',
 };

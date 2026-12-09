@@ -548,7 +548,7 @@ class _AccountTabState extends State<AccountTab> {
               () => _open(context, DriverHubPage(login: login))),
         // The driver's guide, offline, from sign-up to the first ride (founder, 7 December 2026).
         if (appVariant.drives)
-          _row(Icons.menu_book_outlined, tr('Guide du chauffeur'), () => _open(context, const DriverGuidePage())),
+          _row(Icons.menu_book_outlined, tr('Guide du chauffeur'), () => _open(context, DriverGuidePage(login: login))),
         if (gateway is IdentityVideoGateway)
           _row(Icons.verified_user_outlined, tr('Vérifier mon identité'), () => _open(context, IdentityVideoPage(login: login))),
         if (gateway is OfferGateway && appVariant.rides)

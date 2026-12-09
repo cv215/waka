@@ -102,19 +102,24 @@ void main() {
 
   testWidgets('en anglais, le guide du chauffeur s’ouvre en entier sur 280 px, texte agrandi', (tester) async {
     use(tester, const Size(280, 653));
-    await tester.pumpWidget(MaterialApp(home: scaled(const DriverGuidePage(), 1.3)));
-    await tester.pumpAndSettle();
-    expect(find.text('Driver’s guide'), findsOneWidget);
-    for (final chapter in driverGuide) {
-      for (final step in chapter.steps) {
-        final title = find.text(step.title);
-        await tester.scrollUntilVisible(title, 200, scrollable: find.byType(Scrollable).first);
-        await tester.tap(title);
-        await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(find.text(step.lines.last), 200, scrollable: find.byType(Scrollable).first);
+    for (final category in ['taxi', 'private']) {
+      await tester.pumpWidget(MaterialApp(home: scaled(DriverGuidePage(key: ValueKey(category), category: category), 1.3)));
+      await tester.pumpAndSettle();
+      expect(find.text('Driver’s guide'), findsOneWidget);
+      for (final chapter in driverGuideFor(category)) {
+        for (final step in chapter.steps) {
+          final title = find.text(step.title);
+          await tester.scrollUntilVisible(title, 200, scrollable: find.byType(Scrollable).first);
+          await tester.ensureVisible(title);
+          await tester.pumpAndSettle();
+          await tester.tap(title);
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(find.text(step.lines.last), 200, scrollable: find.byType(Scrollable).first);
+        }
       }
     }
-    expect(driverGuide.first.title, 'Before you drive');
+    expect(driverGuide.first.title, 'Your sign-up');
+    expect(driverGuide[1].title, 'Getting started');
     expect(tester.takeException(), isNull);
   });
 }

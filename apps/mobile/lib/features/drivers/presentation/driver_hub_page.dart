@@ -189,7 +189,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
           ),
         ],
         const SizedBox(height: 12),
-        TextButton.icon(onPressed: () => _open(const DriverGuidePage()), icon: const Icon(Icons.menu_book_outlined),
+        TextButton.icon(onPressed: () => _open(DriverGuidePage(login: _login)), icon: const Icon(Icons.menu_book_outlined),
             label: Text(tr('Guide du chauffeur : toutes les étapes'))),
       ]),
     );
