@@ -68,9 +68,22 @@ public final class PersistentRideService {
     public record RideView(UUID reservationId, String mode, int seats, long priceXaf, long driverXaf, String state,
             Instant holdExpiresAt, Instant arrivedAt, String viewerRole, String boardingCode, Long refundXaf,
             GeoPoint pickup, GeoPoint dropoff, GeoPoint driverPosition, Instant driverPositionAt, String route, DriverCard driver,
-            String clientFirstName, long discountXaf) {
+            String clientFirstName, long discountXaf, MeetingProposal meetingProposal, int messagesFromOther) {
         @Override public String toString() { return "RideView[REDACTED]"; }
     }
+    /**
+     * A meeting point proposed by {@code by} (client or driver) and not yet answered by the other (founder, 9 December
+     * 2026). {@code pickup} of the ride stays the agreed point until the other accepts; null when there is none, or once
+     * the driver has arrived.
+     */
+    public record MeetingProposal(GeoPoint point, String by, Instant at) {
+        @Override public String toString() { return "MeetingProposal[REDACTED]"; }
+    }
+    /** At most this far from the ordered departure, and this many proposals per ride (no spam, the price unchanged). */
+    static final double MEETING_RADIUS_METRES = 500;
+    static final int MAX_MEETING_CHANGES = 6;
+    /** Before the driver is there: once arrived, the point no longer moves. */
+    private static final Set<String> MEETING_STATES = Set.of("awaiting_payment", "confirmed");
     /**
      * What the paying client needs to find his car, and nothing more (no phone, no full name): the driver's first name,
      * the vehicle (make and model), its colour and plate as declared in the approved file. Each may be null.
@@ -1056,16 +1069,93 @@ public final class PersistentRideService {
             Seen driver = isClient && COMING.contains(state) ? driverPosition(rs.getString("driver_account_id")) : null;
             DriverCard card = isClient && PAID.contains(state) ? card(UUID.fromString(rs.getString("driver_account_id"))) : null;
             String clientName = !isClient && PAID.contains(state) ? firstName(UUID.fromString(clientId)) : null;
+            byte[] meeting = rs.getBytes("meeting_cipher"), proposed = rs.getBytes("proposal_cipher");
+            String rideKey = rs.getString("key_id");
+            boolean keyOk = crypto.keyId().equals(rideKey);
+            GeoPoint pickup = meeting != null && keyOk ? point(crypto.decrypt(meeting, meetingAad(id, rideKey, "agreed"))) : quote.origin();
+            MeetingProposal proposal = proposed != null && keyOk && MEETING_STATES.contains(state)
+                    ? new MeetingProposal(point(crypto.decrypt(proposed, meetingAad(id, rideKey, "proposed"))), rs.getString("proposal_by"),
+                            instant(rs.getObject("proposal_at", LocalDateTime.class)))
+                    : null;
             // Founder, 9 December 2026: « le chauffeur ne voit que sa part et le client que son net à payer ». The client
             // gets the price (with his launch offer below), never the driver's share; the driver his share, never the price.
             return new RideView(UUID.fromString(id), rs.getString("mode"), rs.getInt("seats"),
                     isClient ? rs.getLong("price_xaf") : 0, isClient ? 0 : rs.getLong("driver_xaf"),
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
-                    isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), quote.origin(), quote.destination(),
+                    isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), pickup, quote.destination(),
                     driver == null ? null : driver.position(), driver == null ? null : driver.at(), quotes.route(quote.quoteId()), card, clientName,
                     // K43: only the client sees his launch offer; the driver sees his normal price and share.
-                    isClient ? rs.getLong("discount_xaf") : 0);
+                    isClient ? rs.getLong("discount_xaf") : 0, proposal,
+                    // Founder, 9 December 2026: how many messages the other party sent, so the screen shows a new one.
+                    com.waka.identity.files.RideChatService.fromOther(jdbc, gate, id, isClient ? "client" : "driver"));
         }, gate, id).getFirst();
+    }
+
+    /**
+     * Founder, 9 December 2026: the one who ordered set the base point; the client or the driver of the ride may propose
+     * another meeting point, at most {@link #MEETING_RADIUS_METRES} from the ordered departure, before the driver arrives.
+     * A new proposal replaces the pending one; the same point again by the same party changes nothing.
+     */
+    public RideView proposeMeetingPoint(char[] token, String client, UUID rideId, GeoPoint point) {
+        if (rideId == null || point == null) throw invalid();
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            Instant now = micros(session.serverTime());
+            String actor = session.accountId().toString(), id = rideId.toString();
+            expireHolds(now);
+            Meeting m = meetingLocked(id, actor);
+            if (m == null) return new Out<RideView>(null, RideException.Code.NOT_FOUND);
+            if (!MEETING_STATES.contains(m.state)) return new Out<RideView>(null, RideException.Code.MEETING_CLOSED);
+            if (!crypto.keyId().equals(m.keyId)) return new Out<RideView>(null, RideException.Code.SERVICE_UNAVAILABLE);
+            var quote = quotes.forRideLocked(UUID.fromString(m.client), UUID.fromString(m.quote));
+            if (metres(point, quote.origin()) > MEETING_RADIUS_METRES) return new Out<RideView>(null, RideException.Code.MEETING_TOO_FAR);
+            String role = actor.equals(m.client) ? "client" : "driver";
+            if (m.proposal != null && role.equals(m.by)
+                    && point(crypto.decrypt(m.proposal, meetingAad(id, m.keyId, "proposed"))).canonical().equals(point.canonical())) {
+                return new Out<>(ride(id, actor), null);
+            }
+            if (m.changes >= MAX_MEETING_CHANGES) return new Out<RideView>(null, RideException.Code.TOO_MANY_CHANGES);
+            jdbc.update("UPDATE ride_reservation SET proposal_cipher=?,proposal_by=?,proposal_at=?,meeting_changes=meeting_changes+1 WHERE gate_hash=? AND id=?",
+                    crypto.encrypt(point.canonical().getBytes(StandardCharsets.US_ASCII), meetingAad(id, m.keyId, "proposed")), role, sql(now), gate, id);
+            return new Out<>(ride(id, actor), null);
+        }));
+    }
+
+    /**
+     * The other party answers the proposal it saw ({@code point} must be the pending one, or PROPOSAL_CHANGED): accepted,
+     * it becomes the meeting point; refused, the point stays as it was. The proposer cannot answer his own proposal.
+     */
+    public RideView answerMeetingPoint(char[] token, String client, UUID rideId, boolean accept, GeoPoint point) {
+        if (rideId == null || point == null) throw invalid();
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            Instant now = micros(session.serverTime());
+            String actor = session.accountId().toString(), id = rideId.toString();
+            expireHolds(now);
+            Meeting m = meetingLocked(id, actor);
+            if (m == null) return new Out<RideView>(null, RideException.Code.NOT_FOUND);
+            if (!MEETING_STATES.contains(m.state)) return new Out<RideView>(null, RideException.Code.MEETING_CLOSED);
+            String role = actor.equals(m.client) ? "client" : "driver";
+            if (m.proposal == null || role.equals(m.by)) return new Out<RideView>(null, RideException.Code.NO_PROPOSAL);
+            if (!crypto.keyId().equals(m.keyId)) return new Out<RideView>(null, RideException.Code.SERVICE_UNAVAILABLE);
+            byte[] plain = crypto.decrypt(m.proposal, meetingAad(id, m.keyId, "proposed"));
+            if (!point(plain).canonical().equals(point.canonical())) return new Out<RideView>(null, RideException.Code.PROPOSAL_CHANGED);
+            if (accept) {
+                jdbc.update("UPDATE ride_reservation SET meeting_cipher=?,proposal_cipher=NULL,proposal_by=NULL,proposal_at=NULL WHERE gate_hash=? AND id=?",
+                        crypto.encrypt(plain, meetingAad(id, m.keyId, "agreed")), gate, id);
+            } else {
+                jdbc.update("UPDATE ride_reservation SET proposal_cipher=NULL,proposal_by=NULL,proposal_at=NULL WHERE gate_hash=? AND id=?", gate, id);
+            }
+            return new Out<>(ride(id, actor), null);
+        }));
+    }
+    private record Meeting(String client, String state, String keyId, byte[] proposal, String by, int changes, String quote) { }
+    /** The ride's meeting fields under its row lock, for its client or its driver only (anyone else: not found). */
+    private Meeting meetingLocked(String id, String actor) {
+        var rows = jdbc.query("SELECT r.client_account_id,r.state,r.key_id,r.proposal_cipher,r.proposal_by,r.meeting_changes,s.quote_id "
+                + "FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id "
+                + "WHERE r.gate_hash=? AND r.id=? AND (r.client_account_id=? OR r.driver_account_id=?) FOR UPDATE OF r",
+                (rs, n) -> new Meeting(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBytes(4), rs.getString(5), rs.getInt(6), rs.getString(7)),
+                gate, id, actor, actor);
+        return rows.isEmpty() ? null : rows.getFirst();
     }
     /** Paid and not yet dropped off: the client looks for his car. */
     private static final Set<String> PAID = Set.of("confirmed", "driver_arrived", "boarded");
@@ -1083,6 +1173,7 @@ public final class PersistentRideService {
                 vehicle == null ? null : vehicle.registration());
     }
     private String codeMac(String rideId, String code) { return crypto.requestMac(rideId, "ride-boarding-code-v1", code); }
+    private byte[] meetingAad(String rideId, String keyId, String use) { return ProfileCrypto.aad("waka-ride-meeting-point-v1", gate, rideId, keyId, use); }
     private byte[] codeAad(String rideId, String keyId) { return ProfileCrypto.aad("waka-ride-boarding-code-v1", gate, rideId, keyId); }
     private byte[] positionAad(String driver, String keyId) { return ProfileCrypto.aad("waka-driver-position-v1", gate, driver, keyId); }
     private byte[] destinationAad(String driver, String keyId) { return ProfileCrypto.aad("waka-driver-destination-v1", gate, driver, keyId); }

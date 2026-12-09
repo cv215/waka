@@ -14,9 +14,9 @@ import '../../../core/presentation/language_choice.dart';
 /// warning to tick, at most 3 a month).
 
 /// The quick form of a city ride, in this order.
-const rideReportCategories = ['safety', 'behaviour', 'vehicle', 'lost_item', 'delay', 'other'];
+const rideReportCategories = ['safety', 'behaviour', 'cash_request', 'vehicle', 'lost_item', 'delay', 'other'];
 /// The quick form of a voyage seat: the same, plus a contested absence at boarding.
-const voyageReportCategories = ['no_show_dispute', 'safety', 'behaviour', 'vehicle', 'lost_item', 'delay', 'other'];
+const voyageReportCategories = ['no_show_dispute', 'safety', 'behaviour', 'cash_request', 'vehicle', 'lost_item', 'delay', 'other'];
 /// A city ride a party may report: paid (in progress), or ended in any way except unpaid.
 const reportableRideStates = {'confirmed', 'driver_arrived', 'boarded', 'finished', 'client_absent', 'cancelled_by_client',
   'cancelled_by_driver'};

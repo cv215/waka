@@ -531,6 +531,7 @@ const incidentCategoryLabels = {
   'vehicle': 'Véhicule',
   'lost_item': 'Objet oublié',
   'delay': 'Retard',
+  'cash_request': 'Espèces demandées',
   'other': 'Autre',
 };
 /// The title of an incident in a work list: short enough for a small phone.
@@ -542,6 +543,7 @@ const incidentTitles = {
   'vehicle': 'Problème de véhicule',
   'lost_item': 'Objet oublié',
   'delay': 'Retard signalé',
+  'cash_request': 'Espèces demandées',
   'other': 'Autre incident',
 };
 const incidentStateLabels = {'open': 'À décider', 'decided': 'Décidé', 'contested': 'Contesté'};

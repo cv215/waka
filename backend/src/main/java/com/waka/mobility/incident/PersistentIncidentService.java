@@ -50,7 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 public final class PersistentIncidentService {
     public static final Set<String> CATEGORIES = Set.of("no_show_dispute", "safety", "behaviour", "payment", "vehicle", "lost_item",
-            "delay", "other");
+            "delay", "cash_request", "other");
     public static final Set<String> DECISIONS = Set.of("no_action", "refund_review", "driver_warning", "account_review");
     public static final Set<String> RESERVATION_KINDS = Set.of("voyage", "ride");
     public static final Set<String> FAULTS = Set.of("driver", "none");

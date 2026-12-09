@@ -120,6 +120,19 @@ class AdmissionReviewMySqlVerificationTest {
         nextYear = LocalDate.ofInstant(clock.instant(), ZoneId.of("Africa/Douala")).plusYears(1);
     }
 
+    /** The same JPEG with an Exif segment carrying a position, as a phone camera writes it. */
+    private static byte[] withPosition(byte[] jpeg) {
+        byte[] exif = "Exif\0\0MM\0*GPSLatitude 3.8667 GPSLongitude 11.5167".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        var out = new ByteArrayOutputStream();
+        out.write(0xFF); out.write(0xD8); out.write(0xFF); out.write(0xE1);
+        out.write((exif.length + 2) >> 8); out.write((exif.length + 2) & 0xFF);
+        out.write(exif, 0, exif.length);
+        out.write(jpeg, 2, jpeg.length - 2);
+        byte[] result = out.toByteArray();
+        assertTrue(new String(result, java.nio.charset.StandardCharsets.ISO_8859_1).contains("GPSLatitude"));
+        return result;
+    }
+
     private Stack stack(List<DocumentCatalog.Requirement> catalog) {
         var applications = new PersistentDriverApplicationService(sessions, jdbc, manager, admissionCrypto, Duration.ofSeconds(600), clock, catalog);
         return new Stack(applications, new DriverDocumentService(sessions, applications, jdbc, store, admin),
@@ -130,7 +143,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -467,7 +480,7 @@ class AdmissionReviewMySqlVerificationTest {
         assertTrue(voyages.upcoming(rider.token, client).isEmpty());
         assertEquals(1, voyages.mine(driver.token, client).size());
     }
-    @Test void cityRideFromQuoteToEndWithOneProposalAtATimeAndOneActiveRidePerCar() {
+    @Test void cityRideFromQuoteToEndWithOneProposalAtATimeAndOneActiveRidePerCar() throws Exception {
         Login driver = login(candidatePhone);
         UUID app = readyFile(current, driver, "taxi", "holder", "RS 11-AB", false);
         clock.advance(61);
@@ -556,6 +569,111 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_PAID,
                 code.apply(() -> rides.driverAction(driver.token, client, ride.reservationId(), "arrive", null)));
         jdbc.update("UPDATE ride_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, ride.reservationId().toString());
+
+        // Founder, 9 December 2026: the client set the base point; either may propose another (500 m at most), the other answers.
+        UUID rid = ride.reservationId();
+        var nearPharmacy = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.850"), new java.math.BigDecimal("11.502"));
+        var mainRoad = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.504"));
+        var farAway = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.856"), new java.math.BigDecimal("11.502"));
+        assertEquals(centre, rides.ride(driver.token, client, rid).pickup(), "first the point the client ordered from");
+        var proposedByClient = rides.proposeMeetingPoint(rider.token, client, rid, nearPharmacy);
+        assertEquals("client", proposedByClient.meetingProposal().by());
+        assertEquals(centre, proposedByClient.pickup(), "nothing moves before the driver answers");
+        assertEquals(nearPharmacy, rides.ride(driver.token, client, rid).meetingProposal().point(), "the driver sees the proposal");
+        assertEquals(com.waka.mobility.ride.RideException.Code.NO_PROPOSAL,
+                code.apply(() -> rides.answerMeetingPoint(rider.token, client, rid, true, nearPharmacy)), "nobody accepts his own proposal");
+        assertEquals(com.waka.mobility.ride.RideException.Code.PROPOSAL_CHANGED,
+                code.apply(() -> rides.answerMeetingPoint(driver.token, client, rid, true, mainRoad)), "only the point he saw");
+        assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND,
+                code.apply(() -> rides.proposeMeetingPoint(agent.token, client, rid, nearPharmacy)), "a third account sees nothing");
+        var agreed = rides.answerMeetingPoint(driver.token, client, rid, true, nearPharmacy);
+        assertEquals(nearPharmacy, agreed.pickup());
+        assertNull(agreed.meetingProposal());
+        assertEquals(nearPharmacy, rides.ride(rider.token, client, rid).pickup(), "both now go to the new point");
+        assertEquals(com.waka.mobility.ride.RideException.Code.MEETING_TOO_FAR,
+                code.apply(() -> rides.proposeMeetingPoint(driver.token, client, rid, farAway)), "900 m from the order: refused");
+        assertEquals("driver", rides.proposeMeetingPoint(driver.token, client, rid, mainRoad).meetingProposal().by());
+        var refused = rides.answerMeetingPoint(rider.token, client, rid, false, mainRoad);
+        assertEquals(nearPharmacy, refused.pickup(), "refused, the agreed point stays");
+        assertNull(refused.meetingProposal());
+        assertNotNull(jdbc.queryForObject("SELECT meeting_cipher FROM ride_reservation WHERE gate_hash=? AND id=?", byte[].class, gate, rid.toString()));
+        assertFalse(new String(jdbc.queryForObject("SELECT meeting_cipher FROM ride_reservation WHERE gate_hash=? AND id=?", byte[].class,
+                gate, rid.toString()), java.nio.charset.StandardCharsets.ISO_8859_1).contains("3.85"), "the point is stored encrypted");
+        // At most six proposals on a ride: the same one twice counts once, then the seventh is refused.
+        rides.proposeMeetingPoint(driver.token, client, rid, mainRoad);
+        rides.proposeMeetingPoint(driver.token, client, rid, mainRoad);
+        rides.proposeMeetingPoint(rider.token, client, rid, centre);
+        rides.proposeMeetingPoint(driver.token, client, rid, mainRoad);
+        rides.proposeMeetingPoint(rider.token, client, rid, nearPharmacy);
+        assertEquals(com.waka.mobility.ride.RideException.Code.TOO_MANY_CHANGES,
+                code.apply(() -> rides.proposeMeetingPoint(driver.token, client, rid, mainRoad)));
+        rides.answerMeetingPoint(driver.token, client, rid, false, nearPharmacy);
+
+        // Founder, 9 December 2026: messages inside the app between the two, never a phone number, a link or an e-mail;
+        // photos to show where one stands, without their metadata.
+        byte[] e3 = new byte[32], m3 = new byte[32], e4 = new byte[32], m4 = new byte[32];
+        for (byte[] k : new byte[][] { e3, m3, e4, m4 }) random.nextBytes(k);
+        var chat = new com.waka.identity.files.RideChatService(sessions, jdbc,
+                new PrivateFileStore(java.nio.file.Files.createDirectories(storage.resolve("messages-courses")), e3, m3, "test-key", random),
+                new com.waka.identity.profile.ProfileCrypto(e4, m4, "test-key", random));
+        java.util.function.Function<Runnable, com.waka.identity.files.FileException.Code> chatRefused = action -> {
+            try { action.run(); return null; } catch (com.waka.identity.files.FileException e) { return e.code(); }
+        };
+        var blocked = com.waka.identity.files.FileException.Code.CONTACT_BLOCKED;
+        var hello = chat.send(rider.token, client, rid, UUID.randomUUID(), "Je suis devant la pharmacie");
+        assertEquals("client", hello.by());
+        UUID sameKey = UUID.randomUUID();
+        var coming = chat.send(driver.token, client, rid, sameKey, "J'arrive");
+        assertEquals(coming.messageId(), chat.send(driver.token, client, rid, sameKey, "J'arrive").messageId(), "the same key, the same message once");
+        assertEquals(com.waka.identity.files.FileException.Code.IDEMPOTENCY_KEY_REUSED,
+                chatRefused.apply(() -> chat.send(driver.token, client, rid, sameKey, "Je suis là dans deux minutes")));
+        for (String contact : List.of("Appelle-moi au 6 90 12 34 56", "+237 690-123-456", "mon numéro : 69O.12.34.56",
+                "\uFF16\uFF19\uFF10\uFF11\uFF12\uFF13\uFF14\uFF15\uFF16", "écris à paul.etoa@exemple.cm", "paul arobase exemple point cm",
+                "https://exemple.cm/ma-position", "regarde www.exemple.com", "wa.me/237690123456", "exemple . com")) {
+            assertEquals(blocked, chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), contact)), contact);
+        }
+        assertEquals(com.waka.identity.files.FileException.Code.INVALID_REQUEST,
+                chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "x".repeat(301))), "300 characters at most");
+        assertEquals("text", chat.send(rider.token, client, rid, UUID.randomUUID(), "Le prix est 2 000 F, j'arrive dans 5 minutes au 3e carrefour").kind(),
+                "prices and short numbers pass");
+        assertEquals(com.waka.identity.files.FileException.Code.NOT_FOUND, chatRefused.apply(() -> chat.messages(agent.token, client, rid)),
+                "a third account reads nothing");
+        assertEquals(com.waka.identity.files.FileException.Code.NOT_FOUND,
+                chatRefused.apply(() -> chat.send(agent.token, client, rid, UUID.randomUUID(), "Bonjour")));
+        var listed = chat.messages(driver.token, client, rid);
+        assertEquals(List.of("Je suis devant la pharmacie", "J'arrive", "Le prix est 2 000 F, j'arrive dans 5 minutes au 3e carrefour"),
+                listed.stream().map(com.waka.identity.files.RideChatService.MessageView::text).toList());
+        assertFalse(listed.getFirst().mine());
+        assertTrue(listed.get(1).mine());
+        assertEquals(2, rides.ride(driver.token, client, rid).messagesFromOther());
+        assertEquals(1, rides.ride(rider.token, client, rid).messagesFromOther());
+        assertFalse(new String(jdbc.queryForObject("SELECT text_cipher FROM ride_message WHERE gate_hash=? AND id=?", byte[].class, gate,
+                hello.messageId().toString()), java.nio.charset.StandardCharsets.ISO_8859_1).contains("pharmacie"), "texts are stored encrypted");
+        UUID photoKey = UUID.randomUUID();
+        var photo = chat.sendPhoto(rider.token, client, rid, photoKey, "image/jpeg", withPosition(jpeg));
+        assertEquals(photo.messageId(), chat.sendPhoto(rider.token, client, rid, photoKey, "image/jpeg", withPosition(jpeg)).messageId(),
+                "a resent photo is recorded once");
+        assertEquals(com.waka.identity.files.FileException.Code.IDEMPOTENCY_KEY_REUSED, chatRefused.apply(() -> chat.sendPhoto(rider.token,
+                client, rid, photoKey, "image/jpeg", "pas une image".getBytes(java.nio.charset.StandardCharsets.US_ASCII))),
+                "the same key with other bytes is refused before any decoding (no INVALID_FILE)");
+        assertEquals(com.waka.identity.files.FileException.Code.INVALID_REQUEST,
+                chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "‮etoa luap")), "no direction override");
+        assertEquals("photo", photo.kind());
+        assertNull(photo.text());
+        byte[] seen = chat.photo(driver.token, client, rid, photo.messageId()).jpeg();
+        assertEquals((byte) 0xFF, seen[0]);
+        assertFalse(new String(seen, java.nio.charset.StandardCharsets.ISO_8859_1).contains("Exif"), "re-encoded: no metadata, no GPS position");
+        assertEquals(com.waka.identity.files.FileException.Code.NOT_FOUND, chatRefused.apply(() -> chat.photo(agent.token, client, rid, photo.messageId())));
+        assertEquals(com.waka.identity.files.FileException.Code.INVALID_FILE, chatRefused.apply(() -> chat.sendPhoto(rider.token, client, rid,
+                UUID.randomUUID(), "image/jpeg", "<script>alert(1)</script>".getBytes(java.nio.charset.StandardCharsets.US_ASCII))),
+                "only a real image is accepted");
+        // Twelve a minute at most for one sender (three so far): the thirteenth waits.
+        for (int i = 0; i < 9; i++) chat.send(rider.token, client, rid, UUID.randomUUID(), "Je suis là");
+        assertEquals(com.waka.identity.files.FileException.Code.TOO_MANY_ATTEMPTS,
+                chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "Je suis là")));
+        clock.advance(61);
+        rides.presence(driver.token, client, true, centre);
+
         // Paid: the client sees who to look for (car, colour, plate), the driver never gets such a card.
         var card = rides.ride(rider.token, client, ride.reservationId()).driver();
         assertEquals("Marque Modele", card.vehicle());
@@ -565,6 +683,8 @@ class AdmissionReviewMySqlVerificationTest {
         assertNull(rides.ride(driver.token, client, ride.reservationId()).driver());
         assertNull(rides.ride(rider.token, client, ride.reservationId()).clientFirstName(), "the client never gets his own name back");
         rides.driverAction(driver.token, client, ride.reservationId(), "arrive", null);
+        assertEquals(com.waka.mobility.ride.RideException.Code.MEETING_CLOSED,
+                code.apply(() -> rides.proposeMeetingPoint(rider.token, client, ride.reservationId(), centre)), "the driver is there: the point no longer moves");
         assertEquals(com.waka.mobility.ride.RideException.Code.TOO_EARLY,
                 code.apply(() -> rides.driverAction(driver.token, client, ride.reservationId(), "client_absent", null)), "five minutes of waiting first");
         String wrong = boardingCode.equals("000000") ? "000001" : "000000";
@@ -576,6 +696,12 @@ class AdmissionReviewMySqlVerificationTest {
         assertNull(rides.ride(rider.token, client, ride.reservationId()).driverPosition(), "on board: no more following");
         var finished = rides.driverAction(driver.token, client, ride.reservationId(), "finish", null);
         assertEquals("finished", finished.state());
+        assertEquals(com.waka.identity.files.FileException.Code.NOT_EDITABLE,
+                chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "Merci")), "the ride is over: no more messages");
+        assertEquals(13, chat.messages(rider.token, client, rid).size(), "still readable by the two, for a dispute");
+        assertEquals(0, chat.sweep(clock.instant(), 500));
+        assertEquals(13, chat.sweep(clock.instant().plus(java.time.Duration.ofDays(91)), 500), "erased after 90 days");
+        assertEquals(com.waka.identity.files.FileException.Code.NOT_FOUND, chatRefused.apply(() -> chat.photo(rider.token, client, rid, photo.messageId())));
         assertEquals(1080, finished.driverXaf());
         assertNull(rides.activeRide(rider.token, client), "a finished ride is no longer in progress");
         var history = rides.pastRides(rider.token, client);

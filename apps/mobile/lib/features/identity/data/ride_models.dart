@@ -171,7 +171,12 @@ class DriverCardView {
 class CityRideView {
   const CityRideView(this.reservationId, this.mode, this.seats, this.priceXaf, this.state, this.holdExpiresAt, this.arrivedAt,
       this.boardingCode, this.refundXaf, this.pickup, this.dropoff, {this.driverXaf = 0, this.viewerRole = 'client',
-      this.driverPosition, this.driverPositionAt, this.route, this.driver, this.clientFirstName, this.discountXaf = 0});
+      this.driverPosition, this.driverPositionAt, this.route, this.driver, this.clientFirstName, this.discountXaf = 0,
+      this.meetingProposal, this.messagesFromOther = 0});
+  /// How many messages the other party sent on this ride (the screen shows when a new one arrived).
+  final int messagesFromOther;
+  /// Founder, 9 December 2026: a meeting point proposed by one party and waiting for the other's answer, or null.
+  final MeetingProposalView? meetingProposal;
   final String reservationId, mode, state;
   /// The trip by road kept from the quote (blue), or null.
   final List<RidePoint>? route;
@@ -196,8 +201,12 @@ class CityRideView {
   bool get active => activeRideStates.contains(state);
   static CityRideView parse(Object? value) {
     try {
+      // The meeting point proposal and the message count (9 December 2026) may be absent: none, every other field exact.
+      if (value is Map<String, dynamic> && !value.containsKey('meetingProposal')) value = {...value, 'meetingProposal': null};
+      if (value is Map<String, dynamic> && !value.containsKey('messagesFromOther')) value = {...value, 'messagesFromOther': 0};
       final m = _exact(value, {'reservationId', 'mode', 'seats', 'priceXaf', 'driverXaf', 'state', 'holdExpiresAt', 'arrivedAt',
-        'viewerRole', 'boardingCode', 'refundXaf', 'pickup', 'dropoff', 'driverPosition', 'driverPositionAt', 'route', 'driver', 'clientFirstName', 'discountXaf'});
+        'viewerRole', 'boardingCode', 'refundXaf', 'pickup', 'dropoff', 'driverPosition', 'driverPositionAt', 'route', 'driver', 'clientFirstName', 'discountXaf',
+        'meetingProposal', 'messagesFromOther'});
       final code = m['boardingCode'], refund = m['refundXaf'], role = m['viewerRole'];
       final seen = m['driverPosition'], seenAt = m['driverPositionAt'];
       if (!{'shared', 'vip'}.contains(m['mode']) || !rideStates.contains(m['state']) || !{'client', 'driver'}.contains(role) ||
@@ -217,10 +226,64 @@ class CityRideView {
           driverXaf: share, viewerRole: role as String,
           driverPosition: seen == null ? null : RidePoint.parse(seen), driverPositionAt: _instantOrNull(seenAt),
           route: _tripShape(m['route']), driver: m['driver'] == null ? null : DriverCardView.parse(m['driver']),
-          clientFirstName: m['clientFirstName'] as String?, discountXaf: discount);
+          clientFirstName: m['clientFirstName'] as String?, discountXaf: discount,
+          meetingProposal: m['meetingProposal'] == null ? null : MeetingProposalView.parse(m['meetingProposal']),
+          messagesFromOther: _count(m['messagesFromOther']));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }
+  }
+}
+
+int _count(Object? value) {
+  if (value is! int || value < 0 || value > 1000) throw const FormatException();
+  return value;
+}
+
+/// Founder, 9 December 2026: 300 characters at most for a message of a ride.
+const maxRideMessage = 300;
+
+/// A message of a ride between its client and its driver: a text, or a photo read apart (founder, 9 December 2026).
+class RideMessageView {
+  const RideMessageView(this.messageId, this.by, this.kind, this.text, this.at, this.mine);
+  final String messageId;
+  /// 'client' or 'driver'.
+  final String by;
+  /// 'text' or 'photo'.
+  final String kind;
+  final String? text;
+  final DateTime at;
+  final bool mine;
+  static RideMessageView parse(Object? value) {
+    try {
+      final m = _exact(value, {'messageId', 'by', 'kind', 'text', 'at', 'mine', 'idempotentReplay'});
+      final kind = m['kind'], text = m['text'];
+      if (!{'client', 'driver'}.contains(m['by']) || m['mine'] is! bool || m['idempotentReplay'] is! bool) throw const FormatException();
+      if (!(kind == 'text' && text is String && text.length <= maxRideMessage) && !(kind == 'photo' && text == null)) {
+        throw const FormatException();
+      }
+      return RideMessageView(_id(m['messageId']), m['by'] as String, kind as String, text as String?, _instant(m['at']), m['mine'] as bool);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+  static List<RideMessageView> parseList(Object? value) {
+    if (value is! List || value.length > 200) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    return [for (final item in value) parse(item)];
+  }
+}
+
+/// A meeting point proposed by the client or the driver (founder, 9 December 2026), at most 500 m from the ordered one.
+class MeetingProposalView {
+  const MeetingProposalView(this.point, this.by, this.at);
+  final RidePoint point;
+  /// 'client' or 'driver': who proposed it (the other one answers).
+  final String by;
+  final DateTime at;
+  static MeetingProposalView parse(Object? value) {
+    final m = _exact(value, {'point', 'by', 'at'});
+    if (!{'client', 'driver'}.contains(m['by'])) throw const FormatException();
+    return MeetingProposalView(RidePoint.parse(m['point']), m['by'] as String, _instant(m['at']));
   }
 }
 

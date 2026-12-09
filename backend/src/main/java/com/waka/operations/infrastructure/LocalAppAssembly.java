@@ -632,6 +632,27 @@ public class LocalAppAssembly {
         return executor;
     }
 
+    /**
+     * Ride messages (founder, 9 December 2026): their photos in their own subfolder with keys of their own, the texts
+     * encrypted with the ride-chat key; every hour, what is older than 90 days is erased.
+     */
+    @Bean com.waka.identity.files.RideChatService rideChat(PersistentSessionService sessions, JdbcTemplate jdbc) throws IOException {
+        var photos = new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives").resolve("messages-courses")),
+                key("ride-chat-files:enc"), key("ride-chat-files:mac"), "local-1", random);
+        return new com.waka.identity.files.RideChatService(sessions, jdbc, photos, profileCrypto("ride-chat"));
+    }
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService rideChatSweep(com.waka.identity.files.RideChatService chat, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-ride-chat-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try { chat.sweep(clock.instant(), 500); } catch (RuntimeException failure) { /* the next hour tries again */ }
+        }, 37, 60, TimeUnit.MINUTES);
+        return executor;
+    }
+
     /** Fapshi never repeats a lost notification, and this computer cannot receive any: pending items are looked up every 30 s. */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

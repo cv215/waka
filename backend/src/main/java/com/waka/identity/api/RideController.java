@@ -182,6 +182,26 @@ public final class RideController {
                 (String) body.get("boardingCode")), HttpStatus.OK);
     }
 
+    /** Body {latitude, longitude}: the client or the driver proposes another meeting point (founder, 9 December 2026). */
+    @PostMapping(path = "/api/v1/rides/{rideId}/meeting-point", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentRideService.RideView> proposeMeetingPoint(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        GeoPoint where = point(read(request, Set.of("latitude", "longitude"), Set.of()), "latitude", "longitude");
+        return call(request, (token, client) -> service().proposeMeetingPoint(token, client, id, where), HttpStatus.OK);
+    }
+
+    /** Body {accept, latitude, longitude}: the other party answers the proposal it saw (the same point, or 409). */
+    @PostMapping(path = "/api/v1/rides/{rideId}/meeting-point/answer", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentRideService.RideView> answerMeetingPoint(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        Map<String, Object> body = read(request, Set.of("accept", "latitude", "longitude"), Set.of());
+        if (!(body.get("accept") instanceof Boolean accept)) throw LoginRequestReader.invalid();
+        GeoPoint where = point(body, "latitude", "longitude");
+        return call(request, (token, client) -> service().answerMeetingPoint(token, client, id, accept, where), HttpStatus.OK);
+    }
+
     @PostMapping(path = "/api/v1/rides/{rideId}/cancellations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentRideService.RideView> cancelByClient(@PathVariable String rideId, HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(rideId);
@@ -216,7 +236,7 @@ public final class RideController {
                         if ((value != JsonToken.VALUE_NUMBER_FLOAT && value != JsonToken.VALUE_NUMBER_INT)
                                 || !parser.getText().matches("-?(0|[1-9][0-9]{0,2})(\\.[0-9]{1,6})?")) throw LoginRequestReader.invalid();
                         fields.put(name, new BigDecimal(parser.getText()));
-                    } else if ("online".equals(name)) {
+                    } else if ("online".equals(name) || "accept".equals(name)) {
                         if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE) throw LoginRequestReader.invalid();
                         fields.put(name, value == JsonToken.VALUE_TRUE);
                     } else if (value == JsonToken.VALUE_STRING) {
@@ -249,8 +269,9 @@ public final class RideController {
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case DRIVER_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case QUOTE_EXPIRED, PROPOSAL_EXPIRED, CAR_BUSY, NOT_PAID, NOT_BOARDED, NOT_ARRIVED, ALREADY_BOARDED, TOO_FAR -> HttpStatus.CONFLICT;
-                case WRONG_CODE, TOO_EARLY -> HttpStatus.UNPROCESSABLE_CONTENT;
-                case BOARDING_LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
+                case MEETING_CLOSED, NO_PROPOSAL, PROPOSAL_CHANGED -> HttpStatus.CONFLICT;
+                case WRONG_CODE, TOO_EARLY, MEETING_TOO_FAR -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case BOARDING_LOCKED, TOO_MANY_CHANGES -> HttpStatus.TOO_MANY_REQUESTS;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ProfileHttpException(status, error.code() == RideException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());

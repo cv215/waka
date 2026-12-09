@@ -593,6 +593,15 @@ void main() {
     await _close(tester, login);
   });
 
+  testWidgets('pas d’espèces (fondateur, 9 décembre) : le client signale un chauffeur qui demande des espèces', (tester) async {
+    const ride = 'c1111111-2222-4333-8444-555555555555';
+    final (login, server) = await _openActivity(tester, (s) => s.past = [_past(ride, 370, 'finished', const Duration(hours: 2))]);
+    await _openLine(tester, '370 F · Terminée');
+    await _quickReport(tester, 'Espèces demandées', 'Le chauffeur m’a demandé 500 F en espèces en plus.');
+    expect(server.reports.single, (ride, 'cash_request', 'Le chauffeur m’a demandé 500 F en espèces en plus.', 'ride', false));
+    expect(find.text('Signalement envoyé à l’assistance Ouimoon.'), findsOneWidget);
+  });
+
   testWidgets('V52 : un signalement n’empêche pas de contester le paiement du même trajet, ni l’inverse', (tester) async {
     const first = 'a1111111-2222-4333-8444-555555555555', second = 'b1111111-2222-4333-8444-555555555555';
     final (login, server) = await _openActivity(tester, (s) => s.past = [

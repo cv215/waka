@@ -88,7 +88,7 @@ class ConnectionZonesMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE actor_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_reservation", "voyage", "ride_reservation", "ride_search", "quote",
+                for (String table : List.of("voyage_reservation", "voyage", "ride_message", "ride_reservation", "ride_search", "quote",
                         "connection_city", "connection_city_day", "driver_application", "admin_session", "admin_totp", "admin_grant", "identity_session",
                         "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);

@@ -15,6 +15,8 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import 'city_ride_page.dart';
+import 'meeting_point.dart';
+import 'ride_chat_page.dart';
 import '../../../core/presentation/language_choice.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
@@ -425,6 +427,55 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (action != 'arrive') await _refreshTour();
   });
 
+  /// Founder, 9 December 2026: messages with the other party inside Ouimoon (no phone number circulates).
+  RideChatGateway? get _chat => widget.login.gateway is RideChatGateway ? widget.login.gateway as RideChatGateway : null;
+  final Map<String, int> _seenChat = {};
+
+  Future<void> _openChat(CityRideView ride) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RideChatPage(login: widget.login, ride: ride,
+        onSeen: (count) => _seenChat[ride.reservationId] = count)));
+    if (mounted) setState(() {});
+  }
+
+  Widget _chatButton(CityRideView ride) => Padding(padding: const EdgeInsets.only(top: 6), child: OutlinedButton.icon(
+      onPressed: () => _openChat(ride), icon: const Icon(Icons.chat_bubble_outline),
+      label: Text(rideChatLabel(ride.messagesFromOther - (_seenChat[ride.reservationId] ?? 0)))));
+
+  /// Founder, 9 December 2026: the driver proposes another meeting point, or answers the client's.
+  MeetingPointGateway? get _meeting => widget.login.gateway is MeetingPointGateway ? widget.login.gateway as MeetingPointGateway : null;
+
+  Future<void> _proposeMeeting(CityRideView ride) async {
+    final point = await Navigator.of(context).push<RidePoint>(MaterialPageRoute(builder: (_) =>
+        MeetingPointPage(mapBuilder: widget.mapBuilder, point: ride.pickup, choose: true)));
+    if (point == null || !mounted) return;
+    await _meetingCall(ride, (session, client) => _meeting!.proposeMeetingPoint(session, client, ride.reservationId, point));
+  }
+
+  Future<void> _answerMeeting(CityRideView ride, bool accept) => _meetingCall(ride, (session, client) =>
+      _meeting!.answerMeetingPoint(session, client, ride.reservationId, accept, ride.meetingProposal!.point));
+
+  Future<void> _meetingCall(CityRideView ride, Future<CityRideView> Function(LoginSession, String) call) => _run(() async {
+    final (session, client) = _context();
+    CityRideView fresh;
+    String? text;
+    try {
+      fresh = await call(session, client);
+    } on PhotoProblem catch (problem) {
+      text = meetingMessage(problem);
+      if (text == null) rethrow;
+      fresh = await _gateway.cityRide(session, client, ride.reservationId);
+    }
+    if (!mounted) return;
+    setState(() {
+      _rides = [for (final r in _rides) r.reservationId == fresh.reservationId ? fresh : r];
+      _message = text;
+    });
+    await _refreshTour();
+  });
+
+  void _viewMeeting(CityRideView ride) => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+      MeetingPointPage(mapBuilder: widget.mapBuilder, point: ride.meetingProposal!.point, choose: false)));
+
   void _close(CityRideView ride) => setState(() {
     _rides = _rides.where((r) => r.reservationId != ride.reservationId).toList();
     _codes.remove(ride.reservationId)?.dispose();
@@ -491,6 +542,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),
+        if (_meeting != null)
+          ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
+              onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
+        if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
         if (ride.state == 'boarded') _navigation(tr('Aller à l’arrivée'), ride.dropoff),
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),

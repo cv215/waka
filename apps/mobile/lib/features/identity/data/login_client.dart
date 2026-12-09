@@ -191,6 +191,22 @@ abstract interface class DriverRideGateway {
   void dispose();
 }
 
+/// Founder, 9 December 2026: the client or the driver of a ride proposes another meeting point; the other answers.
+abstract interface class MeetingPointGateway {
+  Future<CityRideView> proposeMeetingPoint(LoginSession session, String client, String rideId, RidePoint point);
+  /// [point] is the proposal the person saw: if the other changed it meanwhile, the server answers PROPOSAL_CHANGED.
+  Future<CityRideView> answerMeetingPoint(LoginSession session, String client, String rideId, bool accept, RidePoint point);
+}
+
+/// Founder, 9 December 2026: messages between a ride's client and driver (no phone number circulates), with photos.
+abstract interface class RideChatGateway {
+  Future<List<RideMessageView>> rideMessages(LoginSession session, String client, String rideId);
+  /// [key]: the same for a resend of the same message, so the server records it once.
+  Future<RideMessageView> sendRideMessage(LoginSession session, String client, String rideId, String key, String text);
+  Future<RideMessageView> sendRidePhoto(LoginSession session, String client, String rideId, String key, List<int> bytes, String contentType);
+  Future<List<int>> ridePhoto(LoginSession session, String client, String rideId, String messageId);
+}
+
 /// Own referral code and the single referrer attachment (K22).
 abstract interface class ReferralGateway {
   Future<ReferralView> referral(LoginSession session, String client);
@@ -270,7 +286,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway {
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -548,6 +564,50 @@ class LoginClient
   }
 
   @override
+  Future<CityRideView> proposeMeetingPoint(LoginSession session, String client, String rideId, RidePoint point) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return CityRideView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/meeting-point', 200,
+        contentType: 'application/json', bytes: _json(point.toJson())));
+  }
+
+  @override
+  Future<CityRideView> answerMeetingPoint(LoginSession session, String client, String rideId, bool accept, RidePoint point) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return CityRideView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/meeting-point/answer', 200,
+        contentType: 'application/json', bytes: _json({'accept': accept, ...point.toJson()})));
+  }
+
+  @override
+  Future<List<RideMessageView>> rideMessages(LoginSession session, String client, String rideId) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return RideMessageView.parseList(await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/messages', 200, maxBytes: 262144));
+  }
+
+  @override
+  Future<RideMessageView> sendRideMessage(LoginSession session, String client, String rideId, String key, String text) async {
+    final clean = text.trim();
+    if (!isLoginUuid(rideId) || !isLoginUuid(key) || clean.isEmpty || clean.length > maxRideMessage) throw const PhotoProblem(PhotoFailure.invalid);
+    return RideMessageView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/messages', 201,
+        key: key, contentType: 'application/json', bytes: _json({'text': clean})));
+  }
+
+  @override
+  Future<RideMessageView> sendRidePhoto(LoginSession session, String client, String rideId, String key, List<int> bytes, String contentType) async {
+    if (!isLoginUuid(rideId) || !isLoginUuid(key) || photoContentType(bytes) != contentType || bytes.length > maxPhotoBytes) {
+      throw const PhotoProblem(PhotoFailure.invalid);
+    }
+    return RideMessageView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/photos', 201,
+        key: key, bytes: bytes, contentType: contentType));
+  }
+
+  @override
+  Future<List<int>> ridePhoto(LoginSession session, String client, String rideId, String messageId) async {
+    if (!isLoginUuid(rideId) || !isLoginUuid(messageId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return (await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/messages/$messageId/photo', 200,
+        maxBytes: 12 * 1024 * 1024, image: true))! as List<int>;
+  }
+
+  @override
   Future<CityRideView> cancelCityRide(LoginSession session, String client, String rideId) async {
     if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
     return CityRideView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/cancellations', 200));
@@ -812,7 +872,7 @@ class LoginClient
   /// (the incident list); otherwise 8 s, or 60 s for a request that sends a body.
   Future<Object?> _photoSend(LoginSession session, String client, String method, String path, int expected,
       {String? key, List<int>? bytes, String? contentType, Map<String, String> extra = const {},
-      int maxBytes = 8192, int? alsoExpected, bool deletion = false, Duration? timeout}) async {
+      int maxBytes = 8192, int? alsoExpected, bool deletion = false, Duration? timeout, bool image = false}) async {
     if (_closed || !configuration.isConfigured) throw const PhotoProblem(PhotoFailure.unavailable);
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     _active.add(http);
@@ -821,7 +881,7 @@ class LoginClient
       return await (() async {
         final request = await http.openUrl(method, configuration.baseUri!.resolve(path));
         request.followRedirects = false;
-        request.headers.set(HttpHeaders.acceptHeader, 'application/json, application/problem+json');
+        request.headers.set(HttpHeaders.acceptHeader, image ? 'image/jpeg, application/problem+json' : 'application/json, application/problem+json');
         request.headers.set('Authorization', 'Bearer ${session.token}');
         request.headers.set('X-Waka-Client-Instance', client);
         extra.forEach(request.headers.set);
@@ -848,6 +908,13 @@ class LoginClient
         final status = response.statusCode;
         if (status == expected || status == alsoExpected) {
           if (status == 204) return null; // no content: the caller asked for it (a refused proposal)
+          // A ride photo (9 December 2026): the JPEG itself, never anything else.
+          if (image) {
+            if (response.headers.contentType?.mimeType != 'image/jpeg' || photoContentType(received) != 'image/jpeg') {
+              throw const PhotoProblem(PhotoFailure.invalidResponse);
+            }
+            return received;
+          }
           if (response.headers.contentType?.mimeType != 'application/json') throw const PhotoProblem(PhotoFailure.invalidResponse);
           return jsonDecode(utf8.decode(received));
         }
@@ -897,6 +964,9 @@ class LoginClient
           (422, 'DISTANCE_OUT_OF_RANGE') => PhotoFailure.distanceOutOfRange,
           (409, 'QUOTE_EXPIRED' || 'PROPOSAL_EXPIRED') => PhotoFailure.expired,
           (409, 'TOO_FAR') => PhotoFailure.tooFar,
+          (422, 'MEETING_TOO_FAR') => PhotoFailure.tooFar,
+          (422, 'CONTACT_BLOCKED') => PhotoFailure.invalid,
+          (409, 'MEETING_CLOSED' || 'NO_PROPOSAL' || 'PROPOSAL_CHANGED') => PhotoFailure.notEditable,
           (409, 'CAR_BUSY' || 'NOT_BOARDED' || 'NOT_ARRIVED' || 'ALREADY_BOARDED') => PhotoFailure.notEditable,
           (413, _) => PhotoFailure.tooLarge,
           (415, _) => PhotoFailure.unsupported,

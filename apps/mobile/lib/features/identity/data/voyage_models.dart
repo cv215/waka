@@ -176,6 +176,8 @@ Map<String, String> get incidentCategories => {
   'vehicle': tr('Véhicule'),
   'lost_item': tr('Objet oublié'),
   'delay': tr('Retard'),
+  // Founder, 9 December 2026: Ouimoon stays without cash; asking for cash is reported, warned, then suspended.
+  'cash_request': tr('Espèces demandées'),
   'other': tr('Autre'),
 };
 Map<String, String> get incidentDecisions => {

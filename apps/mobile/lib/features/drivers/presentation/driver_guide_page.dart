@@ -624,6 +624,7 @@ List<GuideChapter> driverGuideFor(String category) {
     GuideChapter(taxi ? tr('Ton argent') : tr('Ton argent et ton accès'), [
       GuideStep(GuideStepId.earnings, Icons.payments_outlined, tr('Ce que tu gagnes'), [
         tr('Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.'),
+        tr('Demander des espèces à un client est interdit : un signalement vaut un avertissement, puis la suspension de ton compte.'),
         tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 600 F, ta part est de 540 F ; pour un VIP à 7 500 F, elle est de 6 750 F.'),
         tr('Taxi et particulier ont les mêmes prix et la même commission.'),
       ]),

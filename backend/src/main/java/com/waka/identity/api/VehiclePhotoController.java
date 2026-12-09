@@ -131,6 +131,7 @@ public final class VehiclePhotoController {
     static ProfileHttpException fileError(FileException error) {
         HttpStatus status = switch (error.code()) {
             case INVALID_REQUEST, INVALID_FILE, EXPIRED -> HttpStatus.BAD_REQUEST;
+            case CONTACT_BLOCKED -> HttpStatus.UNPROCESSABLE_CONTENT;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case IDEMPOTENCY_KEY_REUSED, NOT_EDITABLE, NOT_APPLICABLE, VEHICLE_REQUIRED, ALREADY_VERIFIED, ALREADY_DECIDED -> HttpStatus.CONFLICT;
             case CONSENT_REQUIRED -> HttpStatus.BAD_REQUEST;

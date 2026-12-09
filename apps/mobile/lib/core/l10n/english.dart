@@ -558,6 +558,12 @@ const english = <String, String>{
       'What you earn',
   'Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.':
       'The client pays by MTN Mobile Money, Orange Money or their Ouimoon credit. Never cash.',
+  'Demander des espèces à un client est interdit : un signalement vaut un avertissement, puis la suspension de ton compte.':
+      'Asking a client for cash is forbidden: a report means a warning, then the suspension of your account.',
+  'Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.':
+      'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
+  'Espèces demandées':
+      'Cash requested',
   'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 600 F, ta part est de 540 F ; pour un VIP à 7 500 F, elle est de 6 750 F.':
       'Your share is shown before you accept. For example: for a 600 F seat, your share is 540 F; for a 7,500 F VIP ride, it is 6,750 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
@@ -2431,4 +2437,82 @@ const english = <String, String>{
       'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, to your withdrawal number (Account, “Sign-in methods”).',
   'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.':
       'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 350 F.',
+  'Changer le point de rendez-vous':
+      'Change the meeting point',
+  'Tu as proposé un autre point de rendez-vous ({metres} m) : ton chauffeur doit répondre.':
+      'You proposed another meeting point ({metres} m): your driver must answer.',
+  'Tu as proposé un autre point de rendez-vous ({metres} m) : ton client doit répondre.':
+      'You proposed another meeting point ({metres} m): your client must answer.',
+  'Voir le point proposé':
+      'See the proposed point',
+  'Proposer un autre point':
+      'Propose another point',
+  'Ton chauffeur propose un autre point de rendez-vous, à {metres} m.':
+      'Your driver proposes another meeting point, {metres} m away.',
+  'Ton client propose un autre point de rendez-vous, à {metres} m.':
+      'Your client proposes another meeting point, {metres} m away.',
+  'Voir sur la carte':
+      'See on the map',
+  'Point de rendez-vous':
+      'Meeting point',
+  'Point proposé':
+      'Proposed point',
+  'Fais glisser la carte : le repère montre le nouveau point, à 500 m au plus du départ commandé.':
+      'Drag the map: the pin shows the new point, at most 500 m from the ordered pickup.',
+  'Le repère « Départ » montre le point proposé.':
+      'The “Pickup” mark shows the proposed point.',
+  'Proposer ce point':
+      'Propose this point',
+  'Ce point est à plus de 500 m du départ commandé : choisis-en un plus près.':
+      'This point is more than 500 m from the ordered pickup: choose a closer one.',
+  'Trop de changements de point pour cette course : retrouvez-vous au point actuel.':
+      'Too many point changes for this ride: meet at the current point.',
+  'Le chauffeur est au départ : le point de rendez-vous ne change plus.':
+      'The driver is at the pickup: the meeting point no longer changes.',
+  'La proposition a changé : regarde la nouvelle.':
+      'The proposal changed: look at the new one.',
+  'Cette photo est trop lourde (10 Mo au plus).':
+      'This photo is too heavy (10 MB at most).',
+  'Cette photo n’a pas pu être envoyée : choisis une photo JPEG ou PNG.':
+      'This photo could not be sent: choose a JPEG or PNG photo.',
+  'Choisir une photo':
+      'Choose a photo',
+  'Envoyer une photo':
+      'Send a photo',
+  'Je suis devant':
+      'I’m outside',
+  'Je suis là dans 2 minutes':
+      'I’ll be there in 2 minutes',
+  'J’arrive':
+      'On my way',
+  'La course est terminée : les messages sont fermés.':
+      'The ride is over: messages are closed.',
+  'La réponse n’est pas arrivée. Réessaie : le message ne sera envoyé qu’une fois.':
+      'The answer did not arrive. Try again: the message will be sent only once.',
+  'Le message n’est pas parti. Réessaie.':
+      'The message was not sent. Try again.',
+  'Messages':
+      'Messages',
+  'Messages · {count} nouveau(x)':
+      'Messages · {count} new',
+  'Ne partage jamais ton numéro : les numéros, liens et adresses e-mail sont bloqués. Les messages sont gardés 90 jours pour l’assistance en cas de litige.':
+      'Never share your number: numbers, links and e-mail addresses are blocked. Messages are kept 90 days for support in case of a dispute.',
+  'Où es-tu exactement ?':
+      'Where are you exactly?',
+  'Pas de numéro, de lien ni d’adresse e-mail dans les messages : tout passe par Ouimoon.':
+      'No number, link or e-mail address in messages: everything goes through Ouimoon.',
+  'Photo indisponible':
+      'Photo unavailable',
+  'Photo reçue':
+      'Photo received',
+  'Ta photo':
+      'Your photo',
+  'Trop de messages d’un coup : attends un peu.':
+      'Too many messages at once: wait a little.',
+  'Écris un message':
+      'Write a message',
+  'Écris à ton chauffeur, ou envoie une photo de l’endroit où tu es.':
+      'Write to your driver, or send a photo of where you are.',
+  'Écris à ton client, ou envoie une photo de l’endroit où tu es.':
+      'Write to your rider, or send a photo of where you are.',
 };

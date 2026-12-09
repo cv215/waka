@@ -178,7 +178,7 @@ class IncidentRefundMySqlVerificationTest {
                 for (String table : List.of("refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
                         "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference",
                         "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment",
-                        "subscription_period", "driver_trial", "referral_bonus", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
+                        "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
                         "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "platform_setting_change",
@@ -1151,7 +1151,9 @@ class IncidentRefundMySqlVerificationTest {
                 "Le passager dit avoir payé deux fois sa place, je n'en vois qu'une.", true)));
         assertEquals(Boolean.TRUE, report(paul, "voyage", seat, "payment", DISPUTE, true).existing(), "the client finds his own dispute");
         assertEquals("open", report(joseph, "voyage", seat, "behaviour", "Le passager a fumé dans le véhicule malgré la consigne.", null).state());
-        assertEquals("open", report(paul, "voyage", seat, "lost_item", "J'ai oublié ma valise bleue dans le coffre.", null).state());
+        // Founder, 9 December 2026: no cash; a passenger reports a driver who asked for it (migration V61).
+        assertEquals("open", report(paul, "voyage", seat, "cash_request", "Le chauffeur m'a demandé 2 000 F en espèces en plus.", null).state());
+        assertEquals(1, count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND category='cash_request' AND voyage_reservation_id='" + seat + "'"));
         assertEquals(1, count("SELECT COUNT(*) FROM incident WHERE gate_hash=? AND category='payment' AND voyage_reservation_id='" + seat + "'"));
     }
 

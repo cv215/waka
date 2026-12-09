@@ -23,6 +23,8 @@ import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../data/recent_places.dart';
+import 'meeting_point.dart';
+import 'ride_chat_page.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// Launch city (R11): Yaoundé. The server alone decides whether a point is inside the area.
@@ -1044,6 +1046,49 @@ class _CityRidePageState extends State<CityRidePage> {
     ));
   }
 
+  /// Founder, 9 December 2026: messages with the other party inside Ouimoon (no phone number circulates).
+  RideChatGateway? get _chat => widget.login.gateway is RideChatGateway ? widget.login.gateway as RideChatGateway : null;
+  final Map<String, int> _seenChat = {};
+
+  Future<void> _openChat(CityRideView ride) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RideChatPage(login: widget.login, ride: ride,
+        onSeen: (count) => _seenChat[ride.reservationId] = count)));
+    if (mounted) setState(() {});
+  }
+
+  Widget _chatButton(CityRideView ride) => Padding(padding: const EdgeInsets.only(top: 6), child: OutlinedButton.icon(
+      onPressed: () => _openChat(ride), icon: const Icon(Icons.chat_bubble_outline),
+      label: Text(rideChatLabel(ride.messagesFromOther - (_seenChat[ride.reservationId] ?? 0)))));
+
+  /// Founder, 9 December 2026: the client proposes another meeting point, or answers the driver's.
+  MeetingPointGateway? get _meeting => widget.login.gateway is MeetingPointGateway ? widget.login.gateway as MeetingPointGateway : null;
+
+  Future<void> _proposeMeeting(CityRideView ride) async {
+    final point = await Navigator.of(context).push<RidePoint>(MaterialPageRoute(builder: (_) =>
+        MeetingPointPage(mapBuilder: widget.mapBuilder, point: ride.pickup, choose: true)));
+    if (point == null || !mounted) return;
+    await _meetingCall(ride, (session, client) => _meeting!.proposeMeetingPoint(session, client, ride.reservationId, point));
+  }
+
+  Future<void> _answerMeeting(CityRideView ride, bool accept) => _meetingCall(ride, (session, client) =>
+      _meeting!.answerMeetingPoint(session, client, ride.reservationId, accept, ride.meetingProposal!.point));
+
+  Future<void> _meetingCall(CityRideView ride, Future<CityRideView> Function(LoginSession, String) call) => _run(() async {
+    final (session, client) = _context();
+    try {
+      final fresh = await call(session, client);
+      if (mounted) setState(() => _ride = fresh);
+    } on PhotoProblem catch (problem) {
+      final text = meetingMessage(problem);
+      if (text == null) rethrow;
+      final fresh = await _gateway.cityRide(session, client, ride.reservationId);
+      if (mounted) setState(() { _ride = fresh; _message = text; });
+    }
+  });
+
+  void _viewMeeting(CityRideView ride) => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+      MeetingPointPage(mapBuilder: widget.mapBuilder, point: ride.meetingProposal!.point, choose: false)));
+
   /// « Signaler un problème » (contract E1): the quick form, sent at once for this ride; a short line says it arrived.
   Future<void> _report(CityRideView ride) async {
     final sent = await showQuickReport(context, categories: rideReportCategories,
@@ -1790,6 +1835,15 @@ class _CityRidePageState extends State<CityRidePage> {
               (ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : '')
           : '${ride.priceXaf} F${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      // Founder, 9 December 2026: no cash, ever; a ride paid outside Ouimoon is neither refunded nor helped.
+      if ({'awaiting_payment', 'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state))
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text(
+            tr('Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.'),
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
+      if (_meeting != null)
+        ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
+            onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
+      if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
       const SizedBox(height: 12),
       if (ride.state == 'awaiting_payment')
         FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
