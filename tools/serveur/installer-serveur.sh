@@ -82,7 +82,8 @@ WAKA_DB_USER=waka_prod
 WAKA_DB_PASSWORD=${DB_PASSWORD}
 # Sites autorises a appeler le serveur : l'administration et le site lui-meme. Derriere Caddy, le serveur voit
 # http://127.0.0.1 : sans le site ici, il prend chaque demande du site pour celle d'un autre site et la refuse (403).
-WAKA_ADMIN_WEB_ORIGINS=https://admin.${DOMAIN},https://${DOMAIN}
+# Le cote chauffeur (chauffeur.<domaine>, 9 decembre 2026) appelle le serveur du domaine : il est autorise comme le site.
+WAKA_ADMIN_WEB_ORIGINS=https://admin.${DOMAIN},https://${DOMAIN},https://chauffeur.${DOMAIN}
 # Renseignes par configurer-services.sh :
 WAKA_COOMS_KEY=
 WAKA_COOMS_URL=

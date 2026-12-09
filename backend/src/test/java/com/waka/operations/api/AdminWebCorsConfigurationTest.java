@@ -110,6 +110,19 @@ class AdminWebCorsConfigurationTest {
         listed.perform(options("/api/v1/admin/media/7f1c2d3e-0000-4000-8000-000000000001").header("Origin", app)
                         .header("Access-Control-Request-Method", "DELETE"))
                 .andExpect(status().isForbidden());
+        // 9 December 2026: the driver side (https://chauffeur.<domain>) is listed like the site. It calls the app's routes,
+        // never the administration's, nor the trusted-device routes that take the cookie.
+        String driver = "https://chauffeur.ouimoon.example.org";
+        assertEquals(java.util.List.of(admin), AdminWebCorsConfiguration.administration(
+                AdminWebCorsConfiguration.parse(admin + "," + app + "," + driver)));
+        MockMvc installed = mvc(admin + "," + app + "," + driver);
+        installed.perform(options("/api/v1/me").header("Origin", driver).header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "content-type"))
+                .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", driver));
+        for (String path : new String[] { "/api/v1/admin/media/7f1c2d3e-0000-4000-8000-000000000001", "/api/v1/admin/trusted-devices" }) {
+            installed.perform(options(path).header("Origin", driver).header("Access-Control-Request-Method", "POST"))
+                    .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
         // No administration origin at all: nobody may use DELETE or PUT there.
         mvc(app).perform(options("/api/v1/admin/settings/payment-dispute-window").header("Origin", app)
                         .header("Access-Control-Request-Method", "PUT"))
