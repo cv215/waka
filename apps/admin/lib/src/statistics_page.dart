@@ -249,7 +249,7 @@ class _Figure extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     return MergeSemantics(child: Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: const BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
+      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.labelMedium?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 4),
@@ -257,7 +257,7 @@ class _Figure extends StatelessWidget {
         if (value == null) const SizedBox(height: 34, child: Align(alignment: Alignment.centerLeft, child: LoadingBar(width: 64, height: 24)))
         // A standalone figure keeps proportional digits: equal-width digits look loose this large.
         else FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value!, maxLines: 1,
-            style: const TextStyle(fontSize: 28, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: AdminColors.ink))),
+            style: TextStyle(fontSize: 28, height: 1.2, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: AdminColors.ink))),
         const SizedBox(height: 2),
         Text(foot, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.bodySmall),
       ]),
@@ -282,7 +282,7 @@ class DailyBars extends StatefulWidget {
 class _ChartColors {
   const _ChartColors(this.bar, this.selected, this.grid, this.surface);
   final Color bar, selected, grid, surface;
-  static const light = _ChartColors(Color(0xFF1D5FD6), Color(0xFF0E3D7E), AdminColors.line, AdminColors.paper);
+  static _ChartColors get light => _ChartColors(const Color(0xFF1D5FD6), const Color(0xFF0E3D7E), AdminColors.line, AdminColors.paper);
   static const dark = _ChartColors(Color(0xFF338CED), Color(0xFF84B9F3), Color(0xFF383838), Color(0xFF191919));
 }
 
@@ -378,7 +378,7 @@ class _DailyBarsState extends State<DailyBars> {
         Text(widget.title, style: text.titleMedium),
         const SizedBox(height: 2),
         Semantics(liveRegion: true, child: Text(readout, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: text.bodyMedium?.copyWith(color: AdminColors.mute, fontFeatures: const [FontFeature.tabularFigures()]))),
+            style: text.bodyMedium?.copyWith(color: AdminColors.mute, fontFeatures: [FontFeature.tabularFigures()]))),
         const SizedBox(height: 10),
         Semantics(
           label: summary,
@@ -476,7 +476,7 @@ class _DailyTable extends StatelessWidget {
     Widget row(Widget first, List<Widget> cells, {bool header = false}) => Container(
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: header ? null : const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
+      decoration: header ? null : BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
       child: Row(children: [
         Expanded(flex: 5, child: first),
         for (final cell in cells) Expanded(flex: 4, child: Align(alignment: Alignment.centerRight, child: cell)),

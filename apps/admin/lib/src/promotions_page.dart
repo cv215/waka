@@ -98,7 +98,7 @@ class _PromotionsPageState extends State<PromotionsPage> {
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
         const SizedBox(height: 16),
-        if (offers == null && _busy) const LinearProgressIndicator(color: AdminColors.ink),
+        if (offers == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
         if (offers == null && !_busy) OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
         if (offers != null && offers.isEmpty) _Empty(onCreate: _busy ? null : _create),
         for (final offer in offers ?? const <PromotionView>[]) ...[_card(offer), const SizedBox(height: 12)],
@@ -303,7 +303,7 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
         OutlinedButton.icon(onPressed: _pickEnd, icon: const Icon(Icons.event_outlined),
             label: Text('Jusqu’au ${_end.day.toString().padLeft(2, '0')}/${_end.month.toString().padLeft(2, '0')}/${_end.year}')),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Text(_error!, style: const TextStyle(color: AdminColors.red))),
+            child: Text(_error!, style: TextStyle(color: AdminColors.red))),
       ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),

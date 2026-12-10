@@ -318,6 +318,8 @@ public final class AccountDeletions {
         // Founder, 6 December 2026: the identity videos still kept are erased by their next hourly sweep; the decision stays.
         jdbc.update("UPDATE identity_video SET erase_after=? WHERE gate_hash=? AND account_id=? AND content_erased_at IS NULL", sql(now), gate, account);
         jdbc.update("DELETE FROM identity_profile_command WHERE gate_hash=? AND account_id=?", gate, account);
+        // Road reports (10 December 2026): a vote ties an account to a place and a time; the report itself stays anonymous.
+        jdbc.update("DELETE FROM road_report_vote WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_profile WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_email_code WHERE gate_hash=? AND account_id=?", gate, account);
         if (emailMac != null) {

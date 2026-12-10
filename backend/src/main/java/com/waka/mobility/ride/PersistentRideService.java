@@ -955,6 +955,18 @@ public final class PersistentRideService {
         }
         com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
     }
+    /**
+     * Road reports (security review of 10 December 2026): this driver's own position, when he is online and sent it less
+     * than {@code freshness} ago, otherwise null. A locking read of his presence row, so his own simultaneous reports wait
+     * for each other. To be called inside the caller's session transaction.
+     */
+    public GeoPoint freshDriverPositionLocked(UUID driver, Instant now, Duration freshness) {
+        return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND account_id=? "
+                + "AND online=1 AND position_cipher IS NOT NULL AND position_at>=? FOR UPDATE",
+                (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),
+                gate, driver.toString(), sql(now.minus(freshness)))
+                .stream().filter(Objects::nonNull).map(Candidate::position).filter(Objects::nonNull).findFirst().orElse(null);
+    }
     private List<Candidate> online(Instant now) {
         return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND online=1 AND position_at>=?",
                 (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),

@@ -167,7 +167,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar =>
+    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar || PhotoFailure.tooFarFromReport =>
       tr('Cette action n’est pas possible maintenant.'),
     null => null,
   };
@@ -673,7 +673,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar =>
+    PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar || PhotoFailure.tooFarFromReport =>
       tr('Cette action n’est pas possible maintenant.'),
     PhotoFailure.tooLarge => tr('L’image dépasse 10 Mo. Choisis une image plus légère.'),
     PhotoFailure.unsupported => tr('Format non accepté : seules les images JPEG ou PNG sont possibles.'),

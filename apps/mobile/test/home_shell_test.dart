@@ -99,7 +99,7 @@ void main() {
     expect(find.text('3200 F'), findsOneWidget, reason: 'credit and earnings beside « Mon argent »');
     await tester.tap(find.text('Apparence'));
     await settle(tester);
-    addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.light);
+    addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.dark);
     await tester.tap(find.text('Cameroun (vert, rouge, jaune)'));
     await settle(tester);
     expect(wakaThemeChoice.value, WakaThemeChoice.cameroon);

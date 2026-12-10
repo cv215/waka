@@ -326,7 +326,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-    decoration: const BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
+    decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
   );
 }

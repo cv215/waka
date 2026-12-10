@@ -641,6 +641,11 @@ public class LocalAppAssembly {
                 key("ride-chat-files:enc"), key("ride-chat-files:mac"), "local-1", random);
         return new com.waka.identity.files.RideChatService(sessions, jdbc, photos, profileCrypto("ride-chat"));
     }
+    /** The support team reads a ride's messages only through a report about it, each reading in the audit journal. */
+    @Bean com.waka.identity.files.RideChatReview rideChatReview(PersistentAdminService admin, JdbcTemplate jdbc,
+            com.waka.identity.files.RideChatService chat) {
+        return new com.waka.identity.files.RideChatReview(admin, jdbc, chat);
+    }
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService rideChatSweep(com.waka.identity.files.RideChatService chat, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-ride-chat-sweep");
@@ -650,6 +655,27 @@ public class LocalAppAssembly {
         executor.scheduleWithFixedDelay(() -> {
             try { chat.sweep(clock.instant(), 500); } catch (RuntimeException failure) { /* the next hour tries again */ }
         }, 37, 60, TimeUnit.MINUTES);
+        return executor;
+    }
+
+    /**
+     * Road events reported by drivers, seen by drivers only (founder, 10 December 2026); every hour, reports ended or
+     * expired for more than an hour are erased with their votes.
+     */
+    @Bean com.waka.mobility.road.PersistentRoadReportService roadReports(PersistentSessionService sessions, JdbcTemplate jdbc,
+            PersistentDriverApplicationService applications, PersistentRideService rides) {
+        return new com.waka.mobility.road.PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+    }
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService roadReportSweep(com.waka.mobility.road.PersistentRoadReportService roadReports,
+            Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-road-report-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try { roadReports.sweep(clock.instant(), 1000); } catch (RuntimeException failure) { /* the next hour tries again */ }
+        }, 17, 60, TimeUnit.MINUTES);
         return executor;
     }
 

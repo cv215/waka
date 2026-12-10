@@ -467,3 +467,27 @@ class RideSearchView {
     }
   }
 }
+
+/// Founder, 10 December 2026: what drivers report on the road, Waze-style. Seen by drivers only.
+const roadReportKinds = ['traffic', 'accident', 'check', 'camera'];
+
+/// One road report near the driver: never who reported it. [confirmed] once at least two drivers reported it (a red
+/// point and an alert), otherwise an orange « attention » point. [mine]: this driver already reported or confirmed it.
+class RoadReportView {
+  const RoadReportView(this.reportId, this.kind, this.point, this.confirmed, this.confirmations, this.expiresAt, this.mine);
+  final String reportId, kind;
+  final RidePoint point;
+  final bool confirmed, mine;
+  final int confirmations;
+  final DateTime expiresAt;
+
+  static RoadReportView parse(Object? value) {
+    final m = _exact(value, {'reportId', 'kind', 'latitude', 'longitude', 'confirmed', 'confirmations', 'expiresAt', 'mine'});
+    final kind = m['kind'], confirmed = m['confirmed'], mine = m['mine'];
+    if (kind is! String || !roadReportKinds.contains(kind) || confirmed is! bool || mine is! bool) throw const FormatException();
+    final confirmations = _amount(m['confirmations'], min: 1, max: 10000);
+    if (confirmed != (confirmations >= 2)) throw const FormatException();
+    return RoadReportView(_id(m['reportId']), kind, RidePoint(_degrees(m['latitude'], 90), _degrees(m['longitude'], 180)),
+        confirmed, confirmations, _instant(m['expiresAt']), mine);
+  }
+}

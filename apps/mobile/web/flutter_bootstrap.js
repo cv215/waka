@@ -5,11 +5,14 @@
 // instead of waiting for the map before downloading anything else.
 (function () {
   try {
-    if (window.localStorage.getItem('waka_theme') === 'dark') {
-      document.getElementById('demarrage').classList.add('sombre');
-      document.body.style.background = '#000';
+    // Founder, 10 December 2026: dark by default; light only for whoever chose the light or Cameroon theme.
+    var chosen = window.localStorage.getItem('waka_theme');
+    if (chosen === 'light' || chosen === 'cameroon') {
+      document.getElementById('demarrage').classList.remove('sombre');
+      document.documentElement.style.background = '#fff';
+      document.body.style.background = '#fff';
     }
-  } catch (e) { /* storage blocked: the light splash stays */ }
+  } catch (e) { /* storage blocked: the dark splash stays */ }
 
   var key = window.WAKA_MAPS_KEY || '';
   var maps = /^AIza[0-9A-Za-z_-]{35}$/.test(key)

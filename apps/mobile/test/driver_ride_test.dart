@@ -8,6 +8,7 @@ import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show RidePath;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
+import 'package:waka_mobile/features/rides/presentation/road_reports.dart';
 
 import 'city_ride_test.dart' show RideFixture;
 import 'driver_document_test.dart' as fixture;
@@ -117,19 +118,68 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   }
 }
 
+const _reportIds = ['81111111-2222-4333-8444-555555555555', '91111111-2222-4333-8444-555555555555'];
+
+/// The driver side with road reports (founder, 10 December 2026): a stand-in for the server's rules (two drivers confirm).
+class RoadFixture extends DriverFixture implements RoadReportGateway {
+  RoadFixture(super.session);
+  final roadCalls = <String>[];
+  final roadsKept = <String, Map<String, Object?>>{};
+  /// The server refuses: the driver is offline or more than a kilometre from the place.
+  bool farFromPlace = false;
+
+  Map<String, Object?> report(String id, String kind, RidePoint p, int confirmations, bool mine) => {'reportId': id, 'kind': kind,
+    'latitude': p.latitude, 'longitude': p.longitude, 'confirmed': confirmations >= 2, 'confirmations': confirmations,
+    'expiresAt': '2026-12-10T12:00:00Z', 'mine': mine};
+
+  @override
+  Future<List<RoadReportView>> roadReports(LoginSession s, String c, RidePoint near) async {
+    roadCalls.add('list');
+    return [for (final r in roadsKept.values) RoadReportView.parse(r)];
+  }
+
+  @override
+  Future<RoadReportView> reportRoad(LoginSession s, String c, String kind, RidePoint where) async {
+    roadCalls.add('report:$kind:${where.latitude},${where.longitude}');
+    if (farFromPlace) throw const PhotoProblem(PhotoFailure.tooFarFromReport);
+    final same = roadsKept.values.where((r) => r['kind'] == kind).firstOrNull;
+    final next = same == null ? report(_reportIds[roadsKept.length], kind, where, 1, true)
+        : report(same['reportId'] as String, kind, RidePoint(same['latitude'] as double, same['longitude'] as double),
+            (same['confirmations'] as int) + 1, true);
+    roadsKept[next['reportId'] as String] = next;
+    return RoadReportView.parse(next);
+  }
+
+  @override
+  Future<void> roadReportGone(LoginSession s, String c, String reportId) async {
+    roadCalls.add('gone:$reportId');
+    roadsKept.remove(reportId);
+  }
+}
+
 Widget _fakeMap(BuildContext context, RidePoint? a, RidePoint? b, void Function(RidePoint) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
         String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) =>
-    GestureDetector(
+    Stack(children: [
+  Positioned.fill(child: GestureDetector(
   key: const Key('carte'), onTap: () => onTap(const RidePoint(3.87, 11.51)),
   child: ColoredBox(color: Colors.green, child: Text('tracés ${(paths ?? const []).map((p) => p.name).join('+')}'
       '${(clients ?? const []).isEmpty ? '' : ' clients:${clients!.length}'}'
-      '${(prospects ?? const []).isEmpty ? '' : ' possibles:${prospects!.length}'}${follow ? ' suivi' : ''}')));
+      '${(prospects ?? const []).isEmpty ? '' : ' possibles:${prospects!.length}'}${follow ? ' suivi' : ''}')))),
+  // The road reports the real map draws as red or orange points (read below RoadMarks, as the real map does).
+  Positioned(left: 0, top: 300, child: Builder(builder: (context) {
+    final road = RoadMarks.maybeOf(context);
+    return Column(children: [
+      for (final r in road?.reports ?? const <RoadReportView>[])
+        TextButton(onPressed: () => road!.onTap(r), child: Text('point ${r.confirmed ? 'rouge' : 'orange'} ${r.kind}')),
+    ]);
+  })),
+]);
 
 final opened = <Uri>[];
 
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
-    void Function(DriverFixture)? before, Duration? pollEvery}) async {
+    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false}) async {
   opened.clear();
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1.0;
@@ -138,7 +188,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
     final session = fixture.grant();
     final store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
-    final gateway = DriverFixture(session);
+    final gateway = roads ? RoadFixture(session) : DriverFixture(session);
     before?.call(gateway);
     final login = LoginFlow(gateway, store);
     await login.initialize();
@@ -208,6 +258,59 @@ void main() {
     expect(find.textContaining('Course terminée : ta part est dans tes gains.'), findsOneWidget);
     expect(server.driverCalls, containsAllInOrder(['answer:true', 'action:arrive:-', 'action:board:111111', 'action:board:048213',
       'action:finish:-']));
+  });
+
+  testWidgets('signalements de route : un bouton, point orange puis rouge confirmé par un 2e chauffeur, « Plus là »', (tester) async {
+    final server = await _open(tester, roads: true) as RoadFixture;
+    expect(find.bySemanticsLabel('Signaler sur la route'), findsNothing, reason: 'only once online');
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('Signaler sur la route'));
+    await settle(tester);
+    expect(find.text('Contrôle routier'), findsOneWidget, reason: 'police or gendarmerie, said neutrally');
+    expect(find.text('Radar'), findsOneWidget);
+    await tester.tap(find.text('Accident'));
+    await settle(tester);
+    expect(server.roadCalls, ['report:accident:3.8601,11.5202'], reason: 'one touch, from where the car is');
+    expect(find.text('Accident signalé. Merci !'), findsOneWidget);
+    expect(find.text('point orange accident'), findsOneWidget, reason: 'one driver: orange, attention');
+
+    // Another driver reports it too: the server confirms it.
+    server.roadsKept[_reportIds.first] = server.report(_reportIds.first, 'accident', const RidePoint(3.8601, 11.5202), 2, true);
+    await tester.tap(find.text('point orange accident'));
+    await settle(tester);
+    expect(find.text('Toujours là'), findsNothing, reason: 'he already reported it');
+    await tester.tap(find.text('Plus là'));
+    await settle(tester);
+    expect(server.roadCalls.last, 'gone:${_reportIds.first}');
+    expect(find.textContaining('point '), findsNothing);
+    expect(find.text('Merci : c’est noté.'), findsOneWidget);
+  });
+
+  testWidgets('loin de l’endroit, le serveur refuse : le chauffeur sait pourquoi', (tester) async {
+    final server = await _open(tester, roads: true) as RoadFixture;
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    server.farFromPlace = true;
+    await tester.tap(find.bySemanticsLabel('Signaler sur la route'));
+    await settle(tester);
+    await tester.tap(find.text('Radar'));
+    await settle(tester);
+    expect(find.textContaining('à moins d’un kilomètre de l’endroit'), findsOneWidget);
+    expect(find.textContaining('point '), findsNothing, reason: 'nothing shown on the map');
+  });
+
+  testWidgets('sans signalements possibles (serveur ancien), aucun bouton', (tester) async {
+    await _open(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(find.bySemanticsLabel('Signaler sur la route'), findsNothing);
+  });
+
+  testWidgets('arrivé au point de rendez-vous : une voix le dit, avec le prénom du client, une seule fois', (tester) async {
+    await _open(tester, gps: const RidePoint(3.8667, 11.5167),
+        before: (s) { s.accepted.add(_rideIds.first); s.rideState = 'confirmed'; });
+    expect(find.text('Tu es arrivé au point de rendez-vous de Awa.'), findsOneWidget);
   });
 
   testWidgets('écran rouvert pendant une course payée : de nouveau en ligne, en navigation', (tester) async {

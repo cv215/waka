@@ -187,6 +187,31 @@ public final class RideChatService {
         return count == null ? 0 : count;
     }
 
+    // ---- For RideChatReview (ASSISTANCE, inside its own administrative transaction) ----
+
+    String gate() { return gate; }
+
+    /** Every listed message of a ride, oldest first, seen by nobody's side (mine is always false). */
+    List<MessageView> reviewMessages(String rideId) {
+        var rows = jdbc.query("SELECT id,sender_role,kind,key_id,text_cipher,created_at FROM ride_message WHERE gate_hash=? "
+                + "AND reservation_id=? ORDER BY seq DESC LIMIT " + LISTED,
+                (rs, n) -> view(rideId, rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                        rs.getBytes(5), rs.getObject(6, LocalDateTime.class), "", false),
+                gate, rideId);
+        var oldestFirst = new ArrayList<>(rows);
+        java.util.Collections.reverse(oldestFirst);
+        return List.copyOf(oldestFirst);
+    }
+
+    /** The stored file of a photo message of this ride, or null. */
+    String reviewPhotoFile(String rideId, String messageId) {
+        var files = jdbc.queryForList("SELECT photo_file_id FROM ride_message WHERE gate_hash=? AND id=? AND reservation_id=? AND kind='photo'",
+                String.class, gate, messageId, rideId);
+        return files.isEmpty() ? null : files.getFirst();
+    }
+
+    Photo readPhoto(String fileId) { return new Photo(store.read(UUID.fromString(fileId), gate)); }
+
     // ---- Internals ----
 
     private Ride ride(String id, String actor, boolean lock) {

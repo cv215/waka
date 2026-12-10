@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart' show ApiProblem;
@@ -423,8 +425,16 @@ class _AssistancePageState extends State<AssistancePage> {
           for (final m in i.messages)
             Text(m.$2 == 'decision' ? '${who(m.$1)} · décision : ${incidentDecisionLabels[m.$3]}${m.$4 == null ? '' : ' · ${m.$4}'}'
                 : '${who(m.$1)} : ${m.$4 ?? ''}'),
-          if (i.state != 'decided')
-            Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _busy ? null : () => _decide(i), child: const Text('Décider'))),
+          Wrap(spacing: 8, children: [
+            if (i.state != 'decided') TextButton(onPressed: _busy ? null : () => _decide(i), child: const Text('Décider')),
+            if (i.reservationKind == 'ride')
+              TextButton.icon(
+                onPressed: () => showDialog<void>(context: context,
+                    builder: (_) => RideMessagesDialog(session: s, incidentId: i.incidentId)),
+                icon: const Icon(Icons.forum_outlined),
+                label: const Text('Lire les messages de la course'),
+              ),
+          ]),
         ]))),
       const Divider(height: 32),
       Text('Voyages bloqués', style: Theme.of(context).textTheme.headlineSmall),
@@ -616,4 +626,90 @@ InputDecoration reasonDecoration(String label, String text, String example) {
         : 'Majuscules, chiffres et _ seulement, 3 caractères au moins (par exemple $example).',
     errorMaxLines: 2,
   );
+}
+
+/// « Écran de lecture » (founder, 9 December 2026): the messages of the city ride a report is about. The agent first
+/// confirms that the reading serves this report; the server writes every reading (the list and each photo) to the audit
+/// journal. Roles only: never a name, a number or an address.
+class RideMessagesDialog extends StatefulWidget {
+  const RideMessagesDialog({super.key, required this.session, required this.incidentId});
+  final AgentSession session;
+  final String incidentId;
+  @override
+  State<RideMessagesDialog> createState() => _RideMessagesDialogState();
+}
+
+class _RideMessagesDialogState extends State<RideMessagesDialog> {
+  List<ReviewMessage>? _messages;
+  final Map<String, Future<Uint8List>> _photos = {};
+  bool _busy = false;
+  String? _error;
+  AgentSession get s => widget.session;
+
+  static String _problem(Object error) => switch (error) {
+    ApiProblem(status: 403) => 'Cette lecture est réservée au service client (fonction Assistance).',
+    ApiProblem(status: 404) => 'Aucun message pour ce signalement : ce n’est pas une course en ville, tu es l’une des deux parties, '
+        'ou les messages ont été effacés (90 jours).',
+    ApiProblem(status: 401) => 'Ta session d’administration a expiré : reconnecte-toi.',
+    _ => 'Pas de réponse du serveur. Réessaie.',
+  };
+
+  Future<void> _read() async {
+    setState(() { _busy = true; _error = null; });
+    try {
+      final messages = await s.api.rideMessages(s.client!, s.clientRef, s.admin!, widget.incidentId);
+      if (mounted) setState(() => _messages = messages);
+    } catch (error) {
+      if (mounted) setState(() => _error = _problem(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _photo(String messageId) {
+    final photo = s.api.rideMessagePhoto(s.client!, s.clientRef, s.admin!, widget.incidentId, messageId);
+    // A refusal arrives through the FutureBuilder below, even if it comes before the next frame.
+    photo.ignore();
+    setState(() { _photos[messageId] = photo; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final messages = _messages;
+    return AlertDialog(
+      title: const Text('Messages de la course'),
+      content: SizedBox(width: 520, child: messages == null
+          ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Lis ces messages seulement pour traiter ce signalement. Chaque lecture, et chaque photo ouverte, '
+                  'est inscrite au journal avec ton compte et l’heure.'),
+              if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
+                  child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
+            ])
+          : messages.isEmpty
+              ? const Text('Les deux parties ne se sont envoyé aucun message.')
+              : ListView(shrinkWrap: true, children: [
+                  for (final m in messages)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${m.by == 'client' ? 'Client' : 'Chauffeur'} · ${doualaMoment(m.at)}', style: theme.textTheme.labelMedium),
+                        if (m.kind == 'text') SelectableText(m.text ?? '')
+                        else if (_photos[m.messageId] == null)
+                          TextButton.icon(onPressed: () => _photo(m.messageId), icon: const Icon(Icons.photo_outlined),
+                              label: const Text('Voir la photo'))
+                        else FutureBuilder<Uint8List>(future: _photos[m.messageId], builder: (context, shot) =>
+                            shot.hasError ? Text(_problem(shot.error!), style: TextStyle(color: theme.colorScheme.error))
+                            : !shot.hasData ? const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator())
+                            : ConstrainedBox(constraints: const BoxConstraints(maxHeight: 320),
+                                child: Image.memory(shot.data!, fit: BoxFit.contain,
+                                    semanticLabel: 'Photo envoyée par le ${m.by == 'client' ? 'client' : 'chauffeur'}'))),
+                      ])),
+                ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(messages == null ? 'Annuler' : 'Fermer')),
+        if (messages == null)
+          FilledButton(onPressed: _busy ? null : _read, child: Text(_busy ? 'Lecture…' : 'Lire les messages')),
+      ],
+    );
+  }
 }

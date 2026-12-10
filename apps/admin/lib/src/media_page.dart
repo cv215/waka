@@ -322,9 +322,9 @@ class _PdfReminder extends StatelessWidget {
     padding: const EdgeInsets.only(top: 10),
     child: Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: const BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
+      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.picture_as_pdf_outlined, size: 20, color: AdminColors.ink),
+        Icon(Icons.picture_as_pdf_outlined, size: 20, color: AdminColors.ink),
         const SizedBox(width: 10),
         Expanded(child: Text(pdfReminder, style: Theme.of(context).textTheme.bodyMedium)),
       ]),
@@ -338,7 +338,7 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 28),
     child: Center(child: Column(children: [
-      const Icon(Icons.photo_library_outlined, size: 40, color: AdminColors.mute),
+      Icon(Icons.photo_library_outlined, size: 40, color: AdminColors.mute),
       const SizedBox(height: 10),
       Text('Aucun fichier pour l’instant', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 4),

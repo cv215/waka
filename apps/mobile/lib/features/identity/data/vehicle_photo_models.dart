@@ -18,6 +18,8 @@ enum PhotoFailure {
   outsideServiceArea,
   /// R15: the nearby client is more than 10 minutes of road away.
   tooFar,
+  /// Road reports (10 December 2026): the driver is offline, or more than a kilometre from the place.
+  tooFarFromReport,
   noRoute,
   /// City ride: the road between the two points is longer than a city ride allows (30 km since 6 December 2026).
   distanceOutOfRange,

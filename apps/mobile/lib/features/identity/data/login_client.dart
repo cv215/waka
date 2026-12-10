@@ -207,6 +207,16 @@ abstract interface class RideChatGateway {
   Future<List<int>> ridePhoto(LoginSession session, String client, String rideId, String messageId);
 }
 
+/// Founder, 10 December 2026: drivers report traffic, accidents, road checks and speed cameras; drivers only.
+abstract interface class RoadReportGateway {
+  /// The active reports within about 15 km of [near], nearest first.
+  Future<List<RoadReportView>> roadReports(LoginSession session, String client, RidePoint near);
+  /// A new report, or the confirmation of the same kind reported within 500 m.
+  Future<RoadReportView> reportRoad(LoginSession session, String client, String kind, RidePoint where);
+  /// « Plus là »: two drivers saying so remove it.
+  Future<void> roadReportGone(LoginSession session, String client, String reportId);
+}
+
 /// Own referral code and the single referrer attachment (K22).
 abstract interface class ReferralGateway {
   Future<ReferralView> referral(LoginSession session, String client);
@@ -286,7 +296,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway {
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -575,6 +585,38 @@ class LoginClient
     if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
     return CityRideView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/meeting-point/answer', 200,
         contentType: 'application/json', bytes: _json({'accept': accept, ...point.toJson()})));
+  }
+
+  @override
+  Future<List<RoadReportView>> roadReports(LoginSession session, String client, RidePoint near) async {
+    final at = near.toJson();
+    final body = await _photoSend(session, client, 'GET',
+        '/api/v1/driver/road-reports?latitude=${at['latitude']}&longitude=${at['longitude']}', 200, maxBytes: 65536);
+    if (body is! List || body.length > 100) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    try {
+      return List.unmodifiable(body.map(RoadReportView.parse));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+
+  @override
+  Future<RoadReportView> reportRoad(LoginSession session, String client, String kind, RidePoint where) async {
+    if (!roadReportKinds.contains(kind)) throw const PhotoProblem(PhotoFailure.invalid);
+    final body = await _photoSend(session, client, 'POST', '/api/v1/driver/road-reports', 201,
+        contentType: 'application/json', bytes: _json({'kind': kind, ...where.toJson()}), maxBytes: 4096, alsoExpected: 200);
+    try {
+      return RoadReportView.parse(body);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+
+  @override
+  Future<void> roadReportGone(LoginSession session, String client, String reportId) async {
+    if (!isLoginUuid(reportId)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/driver/road-reports/$reportId/gone', 204,
+        contentType: 'application/json', bytes: _json(const {}));
   }
 
   @override
@@ -965,6 +1007,7 @@ class LoginClient
           (409, 'QUOTE_EXPIRED' || 'PROPOSAL_EXPIRED') => PhotoFailure.expired,
           (409, 'TOO_FAR') => PhotoFailure.tooFar,
           (422, 'MEETING_TOO_FAR') => PhotoFailure.tooFar,
+          (422, 'TOO_FAR_FROM_REPORT') => PhotoFailure.tooFarFromReport,
           (422, 'CONTACT_BLOCKED') => PhotoFailure.invalid,
           (409, 'MEETING_CLOSED' || 'NO_PROPOSAL' || 'PROPOSAL_CHANGED') => PhotoFailure.notEditable,
           (409, 'CAR_BUSY' || 'NOT_BOARDED' || 'NOT_ARRIVED' || 'ALREADY_BOARDED') => PhotoFailure.notEditable,

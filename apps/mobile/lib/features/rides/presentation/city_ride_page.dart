@@ -25,6 +25,7 @@ import '../../payments/presentation/pay_dialog.dart';
 import '../data/recent_places.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
+import 'road_reports.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// Launch city (R11): Yaoundé. The server alone decides whether a point is inside the area.
@@ -342,6 +343,23 @@ void paintPersonFigure(Canvas canvas, Color colour) {
       [tone(0.28), colour, tone(-0.16)], const [0, 0.55, 1]));
 }
 
+/// A road report on the map: a red point (confirmed) or an orange one (attention), white-ringed so it reads on the
+/// grey map by day and by night.
+Future<BitmapDescriptor> _roadDot(Color colour) async {
+  const size = 48.0;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawCircle(const Offset(size / 2, size / 2 + 1), 16, Paint()..color = const Color(0x55000000)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+  canvas.drawCircle(const Offset(size / 2, size / 2), 15, Paint()..color = const Color(0xFFFFFFFF));
+  canvas.drawCircle(const Offset(size / 2, size / 2), 11, Paint()..color = colour);
+  canvas.drawRect(Rect.fromCenter(center: const Offset(size / 2, size / 2 - 2), width: 3, height: 9), Paint()..color = const Color(0xFFFFFFFF));
+  canvas.drawCircle(const Offset(size / 2, size / 2 + 5), 1.8, Paint()..color = const Color(0xFFFFFFFF));
+  final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 26, height: 26);
+}
+
 Future<BitmapDescriptor> _personFigure(Color colour) async {
   final recorder = ui.PictureRecorder();
   paintPersonFigure(Canvas(recorder), colour);
@@ -392,7 +410,7 @@ CameraPosition get cityCamera =>
 
 class _GoogleRideMapState extends State<_GoogleRideMap> {
   GoogleMapController? _controller;
-  BitmapDescriptor? _arrow, _car, _client, _prospect;
+  BitmapDescriptor? _arrow, _car, _client, _prospect, _roadConfirmed, _roadWatch;
   // The two ends of the trip, drawn for the day or the night map.
   BitmapDescriptor? _start, _end;
   bool? _endsNight;
@@ -485,6 +503,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
     _carArrow().then((icon) { if (mounted) setState(() => _arrow = icon); });
     _personFigure(RidePath.blue).then((icon) { if (mounted) setState(() => _client = icon); });
     _personFigure(RidePath.orange).then((icon) { if (mounted) setState(() => _prospect = icon); });
+    _roadDot(roadRed).then((icon) { if (mounted) setState(() => _roadConfirmed = icon); });
+    _roadDot(roadOrange).then((icon) { if (mounted) setState(() => _roadWatch = icon); });
     _drawCar();
   }
 
@@ -543,6 +563,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
   Widget build(BuildContext context) {
     final night = Theme.of(context).brightness == Brightness.dark;
     _drawEnds(night);
+    final road = RoadMarks.maybeOf(context);
     return GoogleMap(
     // Greys only, by day and by night (no Map ID: its Google Cloud style would bring the green back in a browser).
     style: night ? darkMapStyle : lightMapStyle,
@@ -592,6 +613,13 @@ class _GoogleRideMapState extends State<_GoogleRideMap> {
       for (final (i, prospect) in widget.prospects.indexed)
         Marker(markerId: MarkerId('possible$i'), position: _at(prospect), infoWindow: InfoWindow(title: tr('Client possible')),
             icon: _prospect ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange), zIndexInt: 5),
+      // Drivers only (founder, 10 December 2026): red when confirmed by two drivers, orange to watch.
+      if (road != null)
+        for (final report in road.reports)
+          Marker(markerId: MarkerId('route-${report.reportId}'), position: _at(report.point), anchor: const Offset(0.5, 0.5),
+              icon: (report.confirmed ? _roadConfirmed : _roadWatch) ?? BitmapDescriptor.defaultMarkerWithHue(
+                  report.confirmed ? BitmapDescriptor.hueRed : BitmapDescriptor.hueOrange),
+              zIndexInt: report.confirmed ? 4 : 3, onTap: () => road.onTap(report)),
     },
   );
   }

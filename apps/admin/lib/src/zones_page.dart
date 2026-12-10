@@ -11,7 +11,7 @@ import 'statistics_page.dart' show grouped;
 /// innactifs en rose ». All dark enough for white figures inside (above 4.5:1), always in the same order, and the pink
 /// far from the red of the errors; the exact numbers are also in the list.
 const driverBlue = Color(0xFF1F5FD6);
-const passengerGreen = AdminColors.green;
+Color get passengerGreen => AdminColors.green;
 const inactivePink = Color(0xFFC8287A);
 
 /// « Connexions par ville » (founder, 7 December 2026): « juste la localisation (la ville) en schéma sur une carte du
@@ -124,7 +124,7 @@ String countWords(ConnectionCount c) =>
     '${c.passengers > 1 ? 'passagers' : 'passager'} et ${grouped(c.inactive)} ${c.inactive > 1 ? 'inactifs' : 'inactif'}';
 
 /// The three kinds in their fixed order, as the founder named them.
-const _kinds = [(driverBlue, 'Chauffeurs'), (passengerGreen, 'Passagers'), (inactivePink, 'Inactifs')];
+List<(Color, String)> get _kinds => [(driverBlue, 'Chauffeurs'), (passengerGreen, 'Passagers'), (inactivePink, 'Inactifs')];
 List<int> _numbers(ConnectionCount c) => [c.drivers, c.passengers, c.inactive];
 
 class _Dot extends StatelessWidget {
@@ -315,7 +315,7 @@ class _CityTable extends StatelessWidget {
           child: ExcludeSemantics(child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 11),
-            decoration: const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
             child: stacked
                 ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(label, style: body?.copyWith(fontWeight: FontWeight.w600)),

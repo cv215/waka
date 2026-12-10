@@ -143,7 +143,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -699,6 +699,44 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.identity.files.FileException.Code.NOT_EDITABLE,
                 chatRefused.apply(() -> chat.send(rider.token, client, rid, UUID.randomUUID(), "Merci")), "the ride is over: no more messages");
         assertEquals(13, chat.messages(rider.token, client, rid).size(), "still readable by the two, for a dispute");
+
+        // « Écran de lecture » (founder, 9 December 2026): support reads them only through a report on this ride, and every
+        // reading is in the audit journal.
+        byte[] e5 = new byte[32], m5 = new byte[32];
+        random.nextBytes(e5); random.nextBytes(m5);
+        var incidents = new com.waka.mobility.incident.PersistentIncidentService(sessions, admin, jdbc,
+                new com.waka.identity.profile.ProfileCrypto(e5, m5, "test-key", random), clock);
+        var report = incidents.report(rider.token, client, UUID.randomUUID(), "ride", rid, "behaviour",
+                "Le chauffeur m'a demandé de payer en espèces.", null);
+        var review = new com.waka.identity.files.RideChatReview(admin, jdbc, chat);
+        java.util.function.Function<Runnable, AdminException.Code> reviewRefused = action -> {
+            try { action.run(); return null; } catch (AdminException e) { return e.code(); }
+        };
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, reviewRefused.apply(() -> review.messages(agent.token, client, adminToken,
+                report.incidentId())), "admission alone does not read messages");
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
+                gate, UUID.randomUUID().toString(), agent.account.toString(), "ASSISTANCE",
+                java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC), agent.account.toString(), "SUPPORT_TEAM");
+        var read = review.messages(agent.token, client, adminToken, report.incidentId());
+        assertEquals(13, read.size());
+        assertEquals("Je suis devant la pharmacie", read.getFirst().text());
+        assertEquals("client", read.getFirst().by());
+        assertEquals("photo", read.stream().filter(m -> m.messageId().equals(photo.messageId())).findFirst().orElseThrow().kind());
+        assertEquals((byte) 0xFF, review.photo(agent.token, client, adminToken, report.incidentId(), photo.messageId()).jpeg()[0]);
+        assertEquals(AdminException.Code.NOT_FOUND, reviewRefused.apply(() -> review.photo(agent.token, client, adminToken,
+                report.incidentId(), hello.messageId())), "a text has no photo");
+        assertEquals(AdminException.Code.NOT_FOUND, reviewRefused.apply(() -> review.messages(agent.token, client, adminToken,
+                UUID.randomUUID())), "no report, no reading");
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type IN ('RIDE_CHAT_READ','RIDE_CHAT_PHOTO_READ') "
+                + "AND outcome='READ' AND actor_ref=? AND object_ref=?", Integer.class, agent.account.toString(), report.incidentId().toString()),
+                "the list and the photo, each written to the journal");
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type IN ('RIDE_CHAT_READ','RIDE_CHAT_PHOTO_READ') "
+                + "AND outcome='DENIED' AND actor_ref=?", Integer.class, agent.account.toString()),
+                "a refused attempt is written too: numbers tried one by one show in the journal");
+        jdbc.update("UPDATE incident SET state='decided', decision_final=1 WHERE gate_hash=? AND id=?", gate, report.incidentId().toString());
+        assertEquals(AdminException.Code.NOT_FOUND, reviewRefused.apply(() -> review.messages(agent.token, client, adminToken,
+                report.incidentId())), "a report closed for good no longer opens the messages");
+
         assertEquals(0, chat.sweep(clock.instant(), 500));
         assertEquals(13, chat.sweep(clock.instant().plus(java.time.Duration.ofDays(91)), 500), "erased after 90 days");
         assertEquals(com.waka.identity.files.FileException.Code.NOT_FOUND, chatRefused.apply(() -> chat.photo(rider.token, client, rid, photo.messageId())));

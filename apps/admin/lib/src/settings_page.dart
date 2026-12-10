@@ -167,7 +167,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Container(
       key: const ValueKey('payment-dispute-window'),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      decoration: const BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
+      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Délai pour contester le paiement d’une course', style: text.titleMedium),
         const SizedBox(height: 4),

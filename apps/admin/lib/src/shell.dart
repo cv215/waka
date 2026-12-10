@@ -235,7 +235,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     final task = _selected;
     if (task == null) {
       return Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(Icons.touch_app_outlined, size: 36, color: AdminColors.mute),
+        Icon(Icons.touch_app_outlined, size: 36, color: AdminColors.mute),
         const SizedBox(height: 12),
         Text('Choisis une ligne pour la traiter ici.', style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
         const SizedBox(height: 4),
@@ -261,7 +261,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
         Expanded(child: _pages((page) => page)),
       ])),
       bottomNavigationBar: ordered.length < 2 ? null : AnimatedBuilder(animation: _board, builder: (context, _) => DecoratedBox(
-        decoration: const BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: AdminColors.line))),
         child: NavigationBar(
           selectedIndex: index < 0 ? bar.length : index,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -294,6 +294,9 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
         if (s.api.remembersDevices)
           ListTile(leading: const Icon(Icons.devices_outlined), title: const Text('Mes appareils de confiance'),
               onTap: () { Navigator.of(context).pop(); _devices(); }),
+        ListTile(leading: Icon(adminDarkMode.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            title: Text(adminDarkMode.value ? 'Passer en thème clair' : 'Passer en thème sombre'),
+            onTap: () { Navigator.of(context).pop(); toggleAdminTheme(); }),
         ListTile(leading: const Icon(Icons.logout), title: const Text('Se déconnecter'),
             onTap: () { Navigator.of(context).pop(); s.logout(); }),
       ]),
@@ -305,8 +308,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key});
   @override
-  Widget build(BuildContext context) => const Text.rich(TextSpan(children: [
-    TextSpan(text: 'Ouimoon', style: TextStyle(fontWeight: FontWeight.w700)),
+  Widget build(BuildContext context) => Text.rich(TextSpan(children: [
+    const TextSpan(text: 'Ouimoon', style: TextStyle(fontWeight: FontWeight.w700)),
     TextSpan(text: ' Admin', style: TextStyle(fontWeight: FontWeight.w500, color: AdminColors.mute)),
   ]), style: TextStyle(fontSize: 20, letterSpacing: -0.4, color: AdminColors.ink));
 }
@@ -327,16 +330,23 @@ class _TopBar extends StatelessWidget {
       PopupMenuButton<String>(
         tooltip: 'Mon compte',
         position: PopupMenuPosition.under,
-        onSelected: (value) => value == 'devices' ? onDevices?.call() : session.logout(),
+        onSelected: (value) => switch (value) {
+          'devices' => onDevices?.call(),
+          'theme' => toggleAdminTheme(),
+          _ => session.logout(),
+        },
         itemBuilder: (_) => [
           PopupMenuItem(enabled: false, child: Text(_who(session), style: Theme.of(context).textTheme.bodySmall)),
           if (onDevices != null)
             const PopupMenuItem(value: 'devices', child: ListTile(contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.devices_outlined), title: Text('Mes appareils de confiance'))),
+          PopupMenuItem(value: 'theme', child: ListTile(contentPadding: EdgeInsets.zero,
+              leading: Icon(adminDarkMode.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+              title: Text(adminDarkMode.value ? 'Passer en thème clair' : 'Passer en thème sombre'))),
           const PopupMenuItem(value: 'logout', child: ListTile(contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.logout), title: Text('Se déconnecter'))),
         ],
-        child: const Padding(padding: EdgeInsets.all(4), child: CircleAvatar(radius: 18, backgroundColor: AdminColors.chip,
+        child: Padding(padding: EdgeInsets.all(4), child: CircleAvatar(radius: 18, backgroundColor: AdminColors.chip,
             child: Icon(Icons.person_outline, color: AdminColors.ink, size: 22))),
       ),
     ])),
@@ -363,7 +373,7 @@ class _Sidebar extends StatelessWidget {
           child: InkWell(onTap: onTap, borderRadius: AdminRadii.control, child: SizedBox(height: 44, child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
-              Icon(icon, size: 21, color: selected ? AdminColors.ink : const Color(0xFF333333)),
+              Icon(icon, size: 21, color: selected ? AdminColors.ink : AdminColors.soft),
               const SizedBox(width: 12),
               Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: text.titleSmall?.copyWith(fontWeight: selected ? FontWeight.w700 : FontWeight.w500))),
@@ -392,6 +402,8 @@ class _Sidebar extends StatelessWidget {
         const Divider(),
         Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (onDevices != null) item(Icons.devices_outlined, 'Mes appareils de confiance', onTap: onDevices),
+          item(adminDarkMode.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              adminDarkMode.value ? 'Passer en thème clair' : 'Passer en thème sombre', onTap: toggleAdminTheme),
           item(Icons.logout, 'Se déconnecter', onTap: session.logout),
           Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Text(_who(session), style: text.bodySmall)),
         ])),
@@ -437,6 +449,7 @@ class TodayPage extends StatelessWidget {
                   : '$waiting invitation${waiting == 1 ? '' : 's'} en attente';
             }(), onTap: () => onGo(AdminSection.team)),
     ];
+    final activity = _activity(board, onGo);
     final top = (tasks ?? const <AdminTask>[]).take(narrow ? 3 : 5).toList();
     final grid = LayoutBuilder(builder: (context, box) {
       final columns = box.maxWidth >= 760 ? 4 : box.maxWidth >= 520 ? 3 : 2;
@@ -469,17 +482,67 @@ class TodayPage extends StatelessWidget {
         const SizedBox(height: 20),
         // A phone shows what to do first, then the figures; a computer has room for the figures on top.
         if (narrow) ...[...urgentList, if (tiles.isNotEmpty) ...[const SizedBox(height: 28),
-          Text('En chiffres', style: text.titleLarge), const SizedBox(height: 12), grid]]
-        else ...[if (tiles.isNotEmpty) ...[grid, const SizedBox(height: 32)], ...urgentList],
+          Text('En chiffres', style: text.titleLarge), const SizedBox(height: 12), grid], ...activity]
+        else ...[if (tiles.isNotEmpty) ...[grid, const SizedBox(height: 32)], ...urgentList, ...activity],
       ],
     ));
   });
 }
 
+/// The founder's dashboard (« un dashboard complet », 10 December 2026): today against yesterday and the week, from the
+/// statistics (counts only, never a person) and who is connected. Empty for whoever may not read them.
+List<Widget> _activity(TaskBoard board, ValueChanged<AdminSection> onGo) {
+  final week = board.week, zones = board.zones, s = board.session;
+  final readsWeek = s.canSeeStatistics && board.readsSummary, readsZones = s.canSeeConnectionZones && board.readsSummary;
+  if (!readsWeek && !readsZones) return const [];
+  String plural(int n, String one, String many) => n > 1 ? many : one;
+  Widget daily(String key, String label, String one, String many, {bool sums = true}) {
+    if (week == null) {
+      return _StatTile(label: label, value: '', foot: '', onTap: () => onGo(AdminSection.statistics));
+    }
+    final series = week.series;
+    final today = series.last.counts[key]!, yesterday = series.length > 1 ? series[series.length - 2].counts[key]! : 0;
+    final total = series.fold<int>(0, (sum, d) => sum + d.counts[key]!);
+    final trend = today > yesterday ? '↑' : today < yesterday ? '↓' : '=';
+    return _StatTile(label: label, value: grouped(today),
+        foot: sums ? '$trend hier ${grouped(yesterday)} · 7 jours ${grouped(total)} ${plural(total, one, many)}'
+            : '$trend hier ${grouped(yesterday)} ${plural(yesterday, one, many)}',
+        onTap: () => onGo(AdminSection.statistics), bars: [for (final d in series) d.counts[key]!]);
+  }
+  final tiles = <Widget>[
+    if (readsWeek) ...[
+      daily('ridesFinished', 'Courses terminées aujourd’hui', 'course', 'courses'),
+      daily('voyageSeatsBoarded', 'Places de voyage aujourd’hui', 'place', 'places'),
+      daily('newAccounts', 'Nouveaux comptes aujourd’hui', 'compte', 'comptes'),
+      daily('activeClients', 'Clients actifs aujourd’hui', 'client', 'clients', sums: false),
+    ],
+    if (readsZones)
+      _StatTile(label: 'Connectés (30 derniers jours)', value: zones == null ? '' : grouped(zones.total.people),
+          foot: zones == null ? '' : '${grouped(zones.total.drivers)} ${plural(zones.total.drivers, 'chauffeur', 'chauffeurs')} · '
+              '${grouped(zones.total.passengers)} ${plural(zones.total.passengers, 'passager', 'passagers')}',
+          onTap: () => onGo(AdminSection.zones)),
+  ];
+  return [
+    const SizedBox(height: 32),
+    Builder(builder: (context) => Text('Activité', style: Theme.of(context).textTheme.titleLarge)),
+    const SizedBox(height: 4),
+    Builder(builder: (context) => Text('Aujourd’hui à l’heure de Douala, comparé à hier et aux 7 derniers jours.',
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AdminColors.mute))),
+    const SizedBox(height: 12),
+    LayoutBuilder(builder: (context, box) {
+      final columns = box.maxWidth >= 760 ? 3 : box.maxWidth >= 420 ? 2 : 1;
+      final width = (box.maxWidth - 12 * (columns - 1)) / columns;
+      return Wrap(spacing: 12, runSpacing: 12, children: [for (final t in tiles) SizedBox(width: width, child: t)]);
+    }),
+  ];
+}
+
 class _StatTile extends StatelessWidget {
   const _StatTile({required this.label, required this.value, required this.foot, this.footUrgency = Urgency.normal,
-      required this.onTap});
+      required this.onTap, this.bars});
   final String label, value, foot;
+  /// The last days, oldest first, drawn as small columns under the figure (today in full colour).
+  final List<int>? bars;
   final Urgency footUrgency;
   final VoidCallback onTap;
 
@@ -499,6 +562,7 @@ class _StatTile extends StatelessWidget {
           else FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, maxLines: 1,
               style: const TextStyle(fontSize: 32, height: 1.1, fontWeight: FontWeight.w700, letterSpacing: -0.6,
                   fontFeatures: [FontFeature.tabularFigures()]))),
+          if (bars != null && value.isNotEmpty) ...[const SizedBox(height: 8), _MiniBars(bars!)],
           const SizedBox(height: 4),
           Text(foot, maxLines: 2, overflow: TextOverflow.ellipsis,
               style: text.bodySmall?.copyWith(color: footColor, fontWeight: footUrgency == Urgency.normal ? null : FontWeight.w600)),
@@ -514,7 +578,7 @@ class _AllClear extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 28),
     child: Column(children: [
-      const Icon(Icons.check_circle_outline_rounded, size: 40, color: AdminColors.green),
+      Icon(Icons.check_circle_outline_rounded, size: 40, color: AdminColors.green),
       const SizedBox(height: 10),
       Text('Rien à traiter', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: 4),
@@ -530,7 +594,7 @@ class _Problem extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Icon(Icons.error_outline, size: 18, color: AdminColors.red),
+      Icon(Icons.error_outline, size: 18, color: AdminColors.red),
       const SizedBox(width: 8),
       Expanded(child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AdminColors.ink))),
     ]),
@@ -609,4 +673,25 @@ class _TasksPageState extends State<TasksPage> {
       ],
     ));
   });
+}
+
+/// Seven small columns, the last one (today) in full colour; decorative, the figures are written beside them.
+class _MiniBars extends StatelessWidget {
+  const _MiniBars(this.values);
+  final List<int> values;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = values.fold<int>(0, (m, v) => v > m ? v : m);
+    return ExcludeSemantics(child: SizedBox(height: 28, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      for (final (i, v) in values.indexed) ...[
+        if (i > 0) const SizedBox(width: 3),
+        Expanded(child: Container(
+          height: top == 0 ? 2 : 2 + 26 * v / top,
+          decoration: BoxDecoration(color: i == values.length - 1 ? AdminColors.ink : AdminColors.line,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(2))),
+        )),
+      ],
+    ])));
+  }
 }

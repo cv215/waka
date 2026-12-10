@@ -155,6 +155,47 @@ void main() {
     expect(find.textContaining('seul l’agent qui a envoyé le code peut la terminer'), findsOneWidget);
   });
 
+  // « Écran de lecture » (founder, 9 December 2026): only on a city-ride report, nothing is read before the agent confirms,
+  // roles only, and a photo is fetched only when asked.
+  testWidgets('incidents : les messages d’une course se lisent après confirmation, par rôle, la photo à la demande', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final ride = g.id(), voyage = g.id(), photo = g.id();
+    Map<String, Object?> json(String id, String kind) => {'incidentId': id, 'reservationId': g.id(), 'category': 'cash_request',
+      'state': 'open', 'version': 1, 'viewerRole': 'assistance', 'createdAt': g.now(), 'idempotentReplay': false,
+      'reservationKind': kind,
+      'messages': [{'kind': 'report', 'authorRole': 'client', 'decision': null, 'reasonCode': null, 'text': 'Espèces demandées', 'at': g.now()}]};
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [json(ride, 'ride'), json(voyage, 'voyage')]));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/incidents/$ride/ride-messages', (_) => g.json(200, [
+      {'messageId': g.id(), 'by': 'driver', 'kind': 'text', 'text': 'Il faut payer en liquide', 'at': g.now()},
+      {'messageId': photo, 'by': 'client', 'kind': 'photo', 'text': null, 'at': g.now()},
+    ]));
+    server.on('GET /api/v1/admin/incidents/$ride/ride-messages/$photo/photo', (_) => g.problem(403, 'ACTION_NOT_ALLOWED'));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.text('Lire les messages de la course'), findsOneWidget, reason: 'the ride report only, not the voyage');
+    await tester.tap(find.text('Lire les messages de la course'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('avec ton compte et l’heure'), findsOneWidget);
+    expect(server.requests.where((r) => r.url.path.endsWith('/ride-messages')), isEmpty, reason: 'nothing read before confirming');
+    await tester.tap(find.widgetWithText(FilledButton, 'Lire les messages'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.text('Il faut payer en liquide'), findsOneWidget);
+    expect(find.textContaining('Chauffeur · '), findsOneWidget);
+    expect(find.textContaining('Client · '), findsOneWidget);
+    expect(server.requests.where((r) => r.url.path.endsWith('/photo')), isEmpty, reason: 'a photo only when asked');
+    await tester.tap(find.text('Voir la photo'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(server.requests.where((r) => r.url.path.endsWith('/$photo/photo')).length, 1);
+    expect(find.textContaining('réservée au service client'), findsOneWidget);
+  });
+
   testWidgets('assistance : un voyage bloqué est débloqué avec un motif', (tester) async {
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 1.0;

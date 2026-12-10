@@ -515,6 +515,32 @@ class LockedVoyage {
     return List.unmodifiable(value.map(LockedVoyage.parse));
   }
 }
+/// « Écran de lecture » (founder, 9 December 2026): one message of the city ride a report is about, by role only.
+class ReviewMessage {
+  const ReviewMessage(this.messageId, this.by, this.kind, this.text, this.at);
+  final String messageId;
+  /// 'client' or 'driver'.
+  final String by;
+  /// 'text' or 'photo'.
+  final String kind;
+  final String? text;
+  final DateTime at;
+  static const maxText = 300, maxListed = 200;
+  factory ReviewMessage.parse(Object? value) {
+    final m = exact(value, {'messageId', 'by', 'kind', 'text', 'at'});
+    final kind = m['kind'], text = m['text'];
+    if (!{'client', 'driver'}.contains(m['by'])) throw const ResponseShapeError();
+    if (!(kind == 'text' && text is String && text.length <= maxText) && !(kind == 'photo' && text == null)) {
+      throw const ResponseShapeError();
+    }
+    return ReviewMessage(uuid(m['messageId']), m['by'] as String, kind as String, text as String?, instant(m['at']));
+  }
+  static List<ReviewMessage> parseList(Object? value) {
+    if (value is! List || value.length > maxListed) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(ReviewMessage.parse));
+  }
+}
+
 const incidentDecisionLabels = {
   'no_action': 'Sans suite',
   'refund_review': 'Remboursement à étudier (finance)',

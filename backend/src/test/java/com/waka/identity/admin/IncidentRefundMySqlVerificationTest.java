@@ -1690,6 +1690,24 @@ class IncidentRefundMySqlVerificationTest {
         assertNotNull(rides.respond(jean.token, jean.client, proposal.proposalId(), true).reservationId(), "a fresh position again: accepted");
     }
 
+    /** Road reports (10 December 2026) are bound to the driver's own fresh position, read here from his presence. */
+    @Test void roadReportsReadTheDriversOwnFreshPosition() {
+        Login jean = driver(phone(11), "CE 656-AB");
+        Duration fresh = Duration.ofSeconds(120);
+        assertNull(rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh), "never online");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        var position = rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh);
+        assertEquals(0, CENTRE.latitude().compareTo(position.latitude()));
+        assertEquals(0, CENTRE.longitude().compareTo(position.longitude()));
+        clock.advance(121);
+        assertNull(rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh), "more than two minutes old");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        assertNotNull(rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh));
+        rides.presence(jean.token, jean.client, false, null);
+        assertNull(rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh), "offline");
+        assertNull(rides.freshDriverPositionLocked(UUID.randomUUID(), clock.instant(), fresh), "someone else");
+    }
+
     // ---- Helpers: rides, voyages, money ----
 
     private UUID accepted(Login rider, Login driver, Mode mode, int seats) {

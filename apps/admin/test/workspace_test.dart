@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_admin/main.dart' show WakaAdminApp;
+import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/agent_session.dart';
 import 'package:waka_admin/src/pages.dart';
 import 'package:waka_admin/src/shell.dart' show phoneOrder, sectionsFor;
@@ -165,6 +167,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Journal'), findsOneWidget);
     expect(find.text('Se déconnecter'), findsOneWidget);
+  });
+
+  testWidgets('tableau de bord du fondateur : l’activité du jour, comparée à hier et à la semaine, et le thème sombre à changer', (tester) async {
+    final s = await session(tester, ['HABILITATIONS', 'STATISTICS', 'TEAM'], (server) {
+      server.on('GET /api/v1/admin/statistics', (_) => g.json(200, st.statistics(7)));
+      server.on('GET /api/v1/admin/team', (_) => g.json(200, {'members': [], 'invitations': []}));
+    });
+    addTearDown(() { adminDarkMode.value = true; AdminColors.dark = true; });
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(WakaAdminApp(session: s));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pumpAndSettle();
+    expect(find.text('Activité'), findsOneWidget);
+    expect(find.text('Courses terminées aujourd’hui'), findsOneWidget);
+    expect(find.text('↑ hier 5 · 7 jours 31 courses'), findsOneWidget, reason: 'aujourd’hui 10 contre 5 hier, 31 sur la semaine');
+    expect(find.text('Clients actifs aujourd’hui'), findsOneWidget);
+    expect(find.text('Connectés (30 derniers jours)'), findsNothing, reason: 'sans CONNECTION_ZONES, pas de lecture des connectés');
+    expect(tester.takeException(), isNull);
+    expect(adminDarkMode.value, isTrue, reason: 'sombre par défaut (fondateur, 10 décembre)');
+    await tester.tap(find.text('Passer en thème clair'));
+    await tester.pumpAndSettle();
+    expect(adminDarkMode.value, isFalse);
+    expect(find.text('Passer en thème sombre'), findsOneWidget, reason: 'tout l’écran est reconstruit, les couleurs aussi');
+    expect(Theme.of(tester.element(find.text('Activité'))).brightness, Brightness.light);
   });
 
   testWidgets('ordinateur : la barre latérale groupée, la file et la ligne ouverte à côté', (tester) async {

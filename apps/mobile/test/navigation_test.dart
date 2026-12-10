@@ -357,8 +357,8 @@ void main() {
     expect(built, 1, reason: 'the same screens stay: the tab in use is kept');
   });
 
-  testWidgets('trois thèmes : clair noir et blanc par défaut, sombre, Cameroun', (tester) async {
-    expect(wakaThemeChoice.value, WakaThemeChoice.light);
+  testWidgets('trois thèmes : sombre par défaut (fondateur, 10 décembre), clair noir et blanc, Cameroun', (tester) async {
+    expect(wakaThemeChoice.value, WakaThemeChoice.dark);
     final light = buildWakaTheme();
     expect(light.colorScheme.primary, const Color(0xFF000000));
     expect(light.colorScheme.surface, const Color(0xFFFFFFFF));
@@ -371,11 +371,11 @@ void main() {
     addTearDown(flow.dispose);
     await tester.pumpWidget(WakaApp(flow: flow));
     await tester.pumpAndSettle();
-    expect(Theme.of(tester.element(find.text('Bienvenue sur Ouimoon'))).colorScheme.primary, const Color(0xFF000000));
-    wakaThemeChoice.value = WakaThemeChoice.dark;
-    addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.light);
-    await tester.pumpAndSettle();
     expect(Theme.of(tester.element(find.text('Bienvenue sur Ouimoon'))).brightness, Brightness.dark);
+    wakaThemeChoice.value = WakaThemeChoice.light;
+    addTearDown(() => wakaThemeChoice.value = WakaThemeChoice.dark);
+    await tester.pumpAndSettle();
+    expect(Theme.of(tester.element(find.text('Bienvenue sur Ouimoon'))).colorScheme.primary, const Color(0xFF000000));
   });
 
   testWidgets('petit écran et texte agrandi : le premier écran reste utilisable et accessible', (tester) async {

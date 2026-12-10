@@ -5,6 +5,25 @@ import 'package:web/web.dart' as web;
 /// can write here.
 const _key = 'ouimoon_admin_trusted_account';
 
+/// The theme this browser chose: 'light' or 'dark' (dark when nothing was chosen). Not a secret.
+const _themeKey = 'ouimoon_admin_theme';
+
+String? readThemeChoice() {
+  try {
+    return web.window.localStorage.getItem(_themeKey);
+  } on Object {
+    return null;
+  }
+}
+
+void writeThemeChoice(String choice) {
+  try {
+    web.window.localStorage.setItem(_themeKey, choice);
+  } on Object {
+    // Storage blocked: the choice lasts until the page is closed.
+  }
+}
+
 String? readTrustedAccount() {
   try {
     return web.window.localStorage.getItem(_key);

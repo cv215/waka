@@ -86,6 +86,8 @@ class TaskBoard extends ChangeNotifier {
   bool _loading = false, _disposed = false;
   FinanceOverview? _finance;
   TeamView? _team;
+  StatisticsView? _week;
+  ConnectionZonesView? _zones;
   int _generation = 0;
 
   List<AdminTask>? get tasks => _tasks;
@@ -93,6 +95,9 @@ class TaskBoard extends ChangeNotifier {
   bool get loading => _loading;
   FinanceOverview? get finance => _finance;
   TeamView? get team => _team;
+  /// The founder's dashboard (10 December 2026): the last 7 days of activity and who is connected, counts only.
+  StatisticsView? get week => _week;
+  ConnectionZonesView? get zones => _zones;
   DateTime get now => _now();
 
   /// The functions that bring work into « À traiter ». EMAIL_BUDGET (6 December 2026) brings the budget's alert.
@@ -207,6 +212,12 @@ class TaskBoard extends ChangeNotifier {
       if (session.canManageTeam && readsSummary) read('Équipe', () async {
         _team = await api.team(client, ref, admin);
       }),
+      if (session.canSeeStatistics && readsSummary) read('Activité', () async {
+        _week = await api.statistics(client, ref, admin, 7);
+      }),
+      if (session.canSeeConnectionZones && readsSummary) read('Connectés', () async {
+        _zones = await api.connectionZones(client, ref, admin);
+      }),
       // Founder, 6 December 2026: 80 % of the hour or of the day, or the limit reached, waits for whoever may raise it.
       if (session.canManageEmailBudget) read('Budget d’e-mails', () async {
         final budget = await api.emailBudget(client, ref, admin);
@@ -314,7 +325,7 @@ class TaskRow extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12, vertical: 10),
             child: Row(children: [
               Container(width: 40, height: 40, alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: AdminColors.chip, borderRadius: AdminRadii.tile),
+                  decoration: BoxDecoration(color: AdminColors.chip, borderRadius: AdminRadii.tile),
                   child: Icon(icon, size: 22, color: AdminColors.ink)),
               SizedBox(width: compact ? 10 : 14),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -324,7 +335,7 @@ class TaskRow extends StatelessWidget {
                 if (compact && pill != null) Padding(padding: const EdgeInsets.only(top: 6), child: UrgencyPill(pill!, urgency)),
               ])),
               if (!compact && pill != null) ...[const SizedBox(width: 10), UrgencyPill(pill!, urgency)],
-              if (onTap != null) const Padding(padding: EdgeInsets.only(left: 4),
+              if (onTap != null) Padding(padding: const EdgeInsets.only(left: 4),
                   child: Icon(Icons.chevron_right_rounded, color: AdminColors.mute)),
             ]),
           );

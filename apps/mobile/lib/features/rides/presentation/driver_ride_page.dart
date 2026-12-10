@@ -17,6 +17,8 @@ import '../../incidents/presentation/urgency_sheet.dart';
 import 'city_ride_page.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
+import 'road_reports.dart';
+import '../../../core/platform/speech.dart';
 import '../../../core/presentation/language_choice.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
@@ -29,6 +31,7 @@ String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.boardingLocked => tr('Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.'),
   PhotoFailure.tooEarly => tr('Le client peut être déclaré absent seulement après 5 minutes d’attente.'),
   PhotoFailure.notFound => tr('Cette course n’existe plus.'),
+  PhotoFailure.tooFarFromReport => tr('Tu dois être en ligne et à moins d’un kilomètre de l’endroit pour le signaler ou le confirmer.'),
   PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie.'),
   _ => tr('Cette action n’est pas possible maintenant.'),
@@ -111,8 +114,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Rides carried now, plus the ones that just ended until the driver closes them.
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
-  Timer? _poll, _presence, _gps;
+  Timer? _poll, _presence, _gps, _roadTimer;
   late final _incidents = IncidentSender(widget.login);
+  /// Founder, 10 December 2026: road reports near the car (drivers only) and what the voice already said.
+  RoadReportGateway? get _roads => widget.login.gateway is RoadReportGateway ? widget.login.gateway as RoadReportGateway : null;
+  List<RoadReportView> _roadReports = const [];
+  final Set<String> _announced = {}, _arrivalsSaid = {};
 
   @override
   void initState() {
@@ -138,6 +145,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   @override
   void dispose() {
     _poll?.cancel();
+    _roadTimer?.cancel();
     _presence?.cancel();
     _gps?.cancel();
     _typing?.cancel();
@@ -222,6 +230,82 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (dLat * dLat + dLon * dLon > 2e-9) _heading = (math.atan2(dLon, dLat) * 180 / math.pi + 360) % 360;
     }
     _position = next;
+    _checkArrivals(next);
+  }
+
+  /// Founder, 10 December 2026: a voice tells the driver he has reached his client, who he knows only by first name or
+  /// nickname, at the pickup and at the drop-off; once each, within about 70 m.
+  void _checkArrivals(RidePoint here) {
+    for (final ride in _rides) {
+      final who = ride.clientFirstName ?? tr('ton client');
+      final (key, target, sentence) = switch (ride.state) {
+        'confirmed' => ('p${ride.reservationId}', ride.pickup, tr('Tu es arrivé au point de rendez-vous de {who}.', {'who': who})),
+        'boarded' => ('d${ride.reservationId}', ride.dropoff,
+            tr('Tu es arrivé à la destination de {who}. Tu peux terminer la course.', {'who': who})),
+        _ => (null, null, null),
+      };
+      if (key == null || target == null || sentence == null || _arrivalsSaid.contains(key)) continue;
+      if (metresBetween(here, target) > 70) continue;
+      _arrivalsSaid.add(key);
+      _say(sentence);
+    }
+  }
+
+  /// Said aloud with the phone's own voice (free), and written, for a phone on silent or without a voice.
+  void _say(String sentence) {
+    speak(sentence, english: appLanguage.value == AppLanguage.en);
+    if (!mounted) return;
+    _tell(sentence, seconds: 5);
+  }
+
+  /// A short line at the bottom; the newest replaces the one shown, so nothing waits behind an old one.
+  void _tell(String text, {int seconds = 4}) => ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: seconds)));
+
+  /// The reports within reach; a newly confirmed one within 3 km is announced, once.
+  Future<void> _refreshRoads() async {
+    final roads = _roads, here = _position;
+    if (roads == null || here == null || !_online) return;
+    final (session, client) = _context();
+    final found = await roads.roadReports(session, client, here);
+    if (!mounted) return;
+    setState(() => _roadReports = found);
+    final fresh = found.where((r) => r.confirmed && !_announced.contains(r.reportId) && metresBetween(here, r.point) <= 3000).toList();
+    _announced.addAll(fresh.map((r) => r.reportId));
+    if (fresh.isNotEmpty) _say(roadAlertSentence(fresh.first, metresBetween(here, fresh.first.point)));
+  }
+
+  /// One touch: sent from where the car is now (or, from a point touched on the map, its place).
+  Future<void> _reportRoad(String kind, {RidePoint? at}) => _run(() async {
+    final roads = _roads, where = at ?? _position;
+    if (roads == null) return;
+    if (where == null) {
+      setState(() => _message = tr('Ta position est introuvable : écris où tu es, ou touche la carte.'));
+      return;
+    }
+    final (session, client) = _context();
+    final report = await roads.reportRoad(session, client, kind, where);
+    if (!mounted) return;
+    // Its own report is not announced back to him.
+    _announced.add(report.reportId);
+    setState(() => _roadReports = [report, for (final r in _roadReports) if (r.reportId != report.reportId) r]);
+    _tell(report.confirmed
+        ? tr('{kind} confirmé : les chauffeurs autour sont prévenus.', {'kind': roadKindLabel(kind)})
+        : tr('{kind} signalé. Merci !', {'kind': roadKindLabel(kind)}));
+  });
+
+  Future<void> _openRoad(RoadReportView report) async {
+    final answer = await showRoadReport(context, report, _position);
+    if (!mounted || answer == null) return;
+    if (answer == 'seen') return _reportRoad(report.kind, at: report.point);
+    await _run(() async {
+      final (session, client) = _context();
+      await _roads!.roadReportGone(session, client, report.reportId);
+      if (!mounted) return;
+      setState(() => _roadReports = [for (final r in _roadReports) if (r.reportId != report.reportId) r]);
+      _tell(tr('Merci : c’est noté.'));
+    });
   }
 
   void _typedPlace(_Spot spot, String text) {
@@ -281,11 +365,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
     // The server forgets a position older than 60 seconds.
     if (presence != null) {
       _presence = Timer.periodic(presence, (_) { if (mounted && _online) _run(() => _sendPresence(true), quiet: true); });
+      // The road reports around: every 30 seconds while online, and once now.
+      if (_roads != null) {
+        _roadTimer = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted && _online) _run(_refreshRoads, quiet: true); });
+        Future<void>.delayed(const Duration(seconds: 1), () { if (mounted && _online) _run(_refreshRoads, quiet: true); });
+      }
     }
   }
 
   void _stopTimers() {
     _poll?.cancel();
+    _roadTimer?.cancel();
     _presence?.cancel();
     _gps?.cancel();
   }
@@ -658,7 +748,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final offer = _canReceive ? _proposals.firstOrNull : null;
     return Scaffold(
       body: Stack(children: [
-        Positioned.fill(child: widget.mapBuilder(context, _position, _destination ?? (_stops.isEmpty ? null : _stops.last.point),
+        Positioned.fill(child: RoadMarks(reports: _online ? _roadReports : const [], onTap: _openRoad,
+            child: widget.mapBuilder(context, _position, _destination ?? (_stops.isEmpty ? null : _stops.last.point),
             (point) {
               if (_online) return;
               setState(() {
@@ -671,7 +762,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 }
                 _places = const [];
               });
-            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading)),
+            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading))),
         if (widget.title.isNotEmpty)
           SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: MapShield(child: Material(
             color: scheme.surface, shape: const CircleBorder(), elevation: 3,
@@ -680,6 +771,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
         // In a browser the map is a page element that would take the touches meant for the panel over it.
         // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
         Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // One round button on the right edge, a thumb away, above the panel: it never covers the way ahead.
+        if (_online && _roads != null)
+          SizedBox(width: math.min(MediaQuery.sizeOf(context).width, 640), child: Align(alignment: Alignment.centerRight,
+              child: Padding(padding: const EdgeInsets.fromLTRB(0, 0, 16, 10),
+                  child: MapShield(child: RoadReportButton(onReport: _reportRoad, enabled: !_busy))))),
         if (_rides.any((r) => urgencyRideStates.contains(r.state)))
           const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 10), child: UrgencyButton()),
         MapShield(child: ConstrainedBox(

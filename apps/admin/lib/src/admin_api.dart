@@ -305,6 +305,25 @@ class AdminApi {
       AdminIncident.parseList(await _json('GET', '/api/v1/admin/incidents', 200, session: session, clientRef: clientRef, admin: admin,
           maxBytes: incidentListMaxBytes, timeout: incidentListTimeout));
 
+  /// « Écran de lecture » (founder, 9 December 2026): the messages of the city ride this report is about. Every reading
+  /// is written to the audit journal by the server. 200 messages of 300 characters, each at most a six-byte escape.
+  Future<List<ReviewMessage>> rideMessages(ClientSession session, String clientRef, AdminSession admin, String incidentId) async =>
+      ReviewMessage.parseList(await _json('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/ride-messages', 200,
+          session: session, clientRef: clientRef, admin: admin, maxBytes: 524288));
+
+  /// One photo of those messages, audited like the list; only a JPEG is accepted.
+  Future<Uint8List> rideMessagePhoto(ClientSession session, String clientRef, AdminSession admin, String incidentId,
+      String messageId) async {
+    final response = await _send('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/ride-messages/${uuid(messageId)}/photo',
+        session: session, clientRef: clientRef, admin: admin);
+    if (response.statusCode != 200) throw _problem(response);
+    final bytes = response.bodyBytes;
+    if (response.headers['content-type'] != 'image/jpeg' || bytes.length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8) {
+      throw const ApiProblem(0, null);
+    }
+    return bytes;
+  }
+
   /// A39: [key] stays the same when the agent retries after a lost answer. E5 (5 December 2026): « Remboursement à
   /// étudier » carries the amount, at most what the client paid minus what was already given back, and who is at fault.
   /// No money moves here: the request waits for FINANCE. Second review (6 December 2026): a refund only on a payment
