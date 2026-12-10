@@ -141,6 +141,49 @@ final class DriverApplicationRequestReader {
         } finally { Arrays.fill(body, (byte) 0); }
     }
 
+    record CategoryChange(long expectedVersion, String requestedCategory) { }
+
+    /** Exactly {"requestedCategory": "taxi"|"private", "expectedVersion": n}, each once, nothing else. */
+    static CategoryChange categoryChange(HttpServletRequest request) throws IOException {
+        if (request.getQueryString() != null) throw LoginRequestReader.invalid();
+        if (request.getCharacterEncoding() != null && !"UTF-8".equalsIgnoreCase(request.getCharacterEncoding())) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        }
+        Enumeration<String> encodings = request.getHeaders("Content-Encoding");
+        if (encodings != null && encodings.hasMoreElements()) {
+            String value = encodings.nextElement();
+            if (encodings.hasMoreElements() || !"identity".equalsIgnoreCase(value)) {
+                throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+            }
+        }
+        byte[] body = request.getInputStream().readNBytes(257);
+        try {
+            if (body.length > 256) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+            var decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT);
+            try (var reader = new InputStreamReader(new ByteArrayInputStream(body), decoder);
+                    JsonParser parser = JSON.createParser(reader)) {
+                if (parser.nextToken() != JsonToken.START_OBJECT) throw LoginRequestReader.invalid();
+                Long version = null;
+                String category = null;
+                while (parser.nextToken() != JsonToken.END_OBJECT) {
+                    if (parser.currentToken() != JsonToken.PROPERTY_NAME) throw LoginRequestReader.invalid();
+                    String field = parser.getString();
+                    JsonToken value = parser.nextToken();
+                    if ("expectedVersion".equals(field) && version == null && value == JsonToken.VALUE_NUMBER_INT) {
+                        version = integer(parser.getText(), 16);
+                        if (version > 9007199254740991L) throw LoginRequestReader.invalid();
+                    } else if ("requestedCategory".equals(field) && category == null && value == JsonToken.VALUE_STRING) {
+                        category = parser.getString();
+                        if (!"taxi".equals(category) && !"private".equals(category)) throw LoginRequestReader.invalid();
+                    } else throw LoginRequestReader.invalid();
+                }
+                if (version == null || category == null || parser.nextToken() != null) throw LoginRequestReader.invalid();
+                return new CategoryChange(version, category);
+            } catch (JacksonException | IllegalArgumentException | IOException hidden) { throw LoginRequestReader.invalid(); }
+        } finally { Arrays.fill(body, (byte) 0); }
+    }
+
     /** All eight keys are required; null explicitly means "not yet known" in a draft. */
     private static Map<String, Object> vehicleObject(JsonParser parser) {
         Map<String, Object> values = new HashMap<>();

@@ -183,6 +183,59 @@ class DriverApplicationMySqlVerificationTest {
         assertEquals("CE 3187 TX", applications.readCurrent(token, client).vehicleFields().registration());
     }
 
+    /**
+     * Founder, 10 December 2026: a file still being filled in switches between taxi and private, keeping its vehicle;
+     * never once sent, never another candidate's, never with an old version, and a replay changes nothing.
+     */
+    @Test void aDraftNeverSentSwitchesBetweenTaxiAndPrivate() {
+        char[] token = token(contact);
+        var draft = applications.create(token, client, UUID.randomUUID(), "taxi");
+        var declared = applications.updateVehicle(token, client, draft.applicationId(), UUID.randomUUID(), 1, CAR);
+        UUID key = UUID.randomUUID();
+        var switched = applications.changeCategory(token, client, draft.applicationId(), key, 2, "private");
+        assertEquals("private", switched.requestedCategory());
+        assertEquals("draft", switched.state());
+        assertEquals(3, switched.version());
+        assertEquals(declared.vehicleFields(), switched.vehicleFields(), "the vehicle is kept");
+        assertEquals("private", applications.readCurrent(token, client).requestedCategory());
+        assertEquals("private", jdbc.queryForObject("SELECT requested_category FROM driver_application WHERE gate_hash=?", String.class, gate));
+        // A lost answer sent again: the same answer, nothing changes twice.
+        var replay = applications.changeCategory(token, client, draft.applicationId(), key, 2, "private");
+        assertTrue(replay.idempotentReplay());
+        assertEquals(3, applications.readCurrent(token, client).version());
+        assertFailure(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED,
+                () -> applications.changeCategory(token, client, draft.applicationId(), key, 2, "taxi"));
+        assertFailure(AdmissionException.Code.VERSION_CONFLICT,
+                () -> applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 2, "taxi"));
+        // The same category again: nothing changes.
+        assertEquals(3, applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 3, "private").version());
+        assertFailure(AdmissionException.Code.INVALID_REQUEST,
+                () -> applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 3, "vip"));
+        // Back to taxi works too.
+        assertEquals("taxi", applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 3, "taxi").requestedCategory());
+
+        // Another candidate cannot touch it, and cannot tell it exists.
+        clock.advance(61);
+        char[] theirs = token(otherContact);
+        assertFailure(AdmissionException.Code.NOT_FOUND,
+                () -> applications.changeCategory(theirs, client, draft.applicationId(), UUID.randomUUID(), 4, "private"));
+
+        // An approved driver's change of situation is never switched this way (it keeps its own confirmation).
+        jdbc.update("UPDATE driver_application SET replaces_id=id WHERE gate_hash=?", gate);
+        assertFailure(AdmissionException.Code.NOT_EDITABLE,
+                () -> applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 4, "private"));
+        jdbc.update("UPDATE driver_application SET replaces_id=NULL WHERE gate_hash=?", gate);
+
+        // Once sent to examination, never.
+        applications.submit(token, client, draft.applicationId(), UUID.randomUUID(), 4);
+        assertFailure(AdmissionException.Code.NOT_EDITABLE,
+                () -> applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 5, "private"));
+        assertEquals("taxi", applications.readCurrent(token, client).requestedCategory());
+        jdbc.update("UPDATE driver_application SET state='correction_requested' WHERE gate_hash=?", gate);
+        assertFailure(AdmissionException.Code.NOT_EDITABLE,
+                () -> applications.changeCategory(token, client, draft.applicationId(), UUID.randomUUID(), 5, "private"));
+    }
+
     @Test void anotherCandidatesFileIsIndistinguishableFromAnUnknownOne() {
         char[] mine = token(contact);
         clock.advance(61);

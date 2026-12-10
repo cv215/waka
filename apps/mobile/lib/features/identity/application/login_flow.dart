@@ -40,6 +40,11 @@ class LoginFlow extends ChangeNotifier {
   bool canChangeTo(String category) =>
       application?.state == 'approved' && application!.requestedCategory != category && applicationGateway != null &&
       !applicationNeedsReview && pendingApplication == null;
+  /// Founder, 10 December 2026: a file never sent may still switch between taxi and private (not during examination,
+  /// not an approved driver's change of situation, which keeps its own confirmation).
+  bool canSwitchTo(String category) =>
+      application?.state == 'draft' && application!.requestedCategory != category && applicationGateway != null &&
+      !applicationNeedsReview && pendingApplication == null;
   bool get canEditVehicle =>
       application != null && application!.editable && applicationGateway != null && !applicationNeedsReview &&
       pendingApplication == null;
@@ -460,6 +465,14 @@ class LoginFlow extends ChangeNotifier {
       throw const ApplicationProblem(ApplicationFailure.invalid);
     }
     await _persistAndSend(CreateApplicationCommand(randomLoginId(), session!.accountId, category));
+  });
+
+  Future<void> switchApplication(String category) => _run(() async {
+    if (!canSwitchTo(category) || (category != 'taxi' && category != 'private')) {
+      throw const ApplicationProblem(ApplicationFailure.invalid);
+    }
+    await _persistAndSend(CategoryApplicationCommand(
+      randomLoginId(), session!.accountId, application!.applicationId, application!.version, category));
   });
 
   Future<void> saveVehicle(VehicleData input) => _run(() async {

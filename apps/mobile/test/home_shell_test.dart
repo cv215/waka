@@ -52,7 +52,9 @@ void main() {
     await settle(tester);
     expect(find.text('Devenir chauffeur'), findsWidgets);
     expect(find.text('Chauffeur particulier'), findsOneWidget, reason: 'the file in progress, one profile at a time');
-    expect(find.text('Taxi'), findsNothing, reason: 'no second type to start while a file is open');
+    // Founder, 10 December 2026: a file not yet sent may still switch type, in place (never a second file).
+    expect(find.text('Tu t’es trompé de type ?'), findsOneWidget);
+    expect(find.text('Taxi'), findsOneWidget, reason: 'the other type, to switch the same file');
   });
 
   testWidgets('Activité : la course en cours en haut (un toucher la rouvre), puis l’historique', (tester) async {

@@ -83,6 +83,21 @@ public final class DriverApplicationController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /** Founder, 10 December 2026: {"requestedCategory": "taxi"|"private", "expectedVersion": n}; a draft never sent only. */
+    @PostMapping(path = "/api/v1/driver-applications/{applicationId}/category", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentDriverApplicationService.ApplicationView> changeCategory(@PathVariable String applicationId,
+            HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(applicationId);
+        UUID key = LoginRequestReader.key(request);
+        var input = DriverApplicationRequestReader.categoryChange(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(invoke(() -> service().changeCategory(token, client, id, key, input.expectedVersion(), input.requestedCategory())));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     /** A29: {"expectedVersion": n} and, optionally, the candidate's answers about missing pieces; never refused as incomplete. */
     @PostMapping(path = "/api/v1/driver-applications/{applicationId}/submissions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

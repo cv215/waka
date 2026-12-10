@@ -592,6 +592,13 @@ const english = <String, String>{
       'The setting could not be saved. Try again.',
   'Passer chauffeur taxi ?':
       'Switch to taxi driver?',
+  'Plutôt chauffeur taxi ?': 'Taxi driver instead?',
+  'Plutôt chauffeur particulier ?': 'Private driver instead?',
+  'Ton dossier n’est pas encore envoyé : il change de type. Ta voiture, tes photos et tes papiers déjà donnés sont gardés ; seules les pièces du nouveau type te seront demandées.':
+      'Your file has not been sent yet: it changes type. Your car, photos and papers already given are kept; only the documents of the new type will be asked for.',
+  'Devenir taxi': 'Become a taxi driver',
+  'Devenir particulier': 'Become a private driver',
+  'Tu t’es trompé de type ?': 'Picked the wrong type?',
   'Passer chauffeur particulier ?':
       'Switch to private driver?',
   'Une fois approuvé, il remplace l’ancien. S’il est refusé, rien ne change.':

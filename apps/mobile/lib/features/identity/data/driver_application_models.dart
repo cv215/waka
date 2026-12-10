@@ -222,6 +222,11 @@ class DriverApplicationSnapshot {
           (version != command.expectedVersion + 1 || id != command.applicationId || m['state'] != 'submitted')) {
         throw const FormatException();
       }
+      if (command is CategoryApplicationCommand &&
+          (version != command.expectedVersion + 1 || id != command.applicationId ||
+              m['requestedCategory'] != command.requestedCategory || m['state'] != 'draft')) {
+        throw const FormatException();
+      }
       if (command is VehicleApplicationCommand &&
           // The server may normalize further (NFC): only the version and the target are bound here.
           (version != command.expectedVersion + 1 || id != command.applicationId)) {
@@ -266,6 +271,7 @@ sealed class ApplicationCommand {
           'create' => {'kind', 'key', 'accountId', 'requestedCategory'},
           'submit' => {'kind', 'key', 'accountId', 'applicationId', 'expectedVersion',
               if (value is Map && value.containsKey('declarations')) 'declarations'},
+          'category' => {'kind', 'key', 'accountId', 'applicationId', 'expectedVersion', 'requestedCategory'},
           _ => {'kind', 'key', 'accountId', 'applicationId', 'expectedVersion', 'vehicleFields'},
         },
       );
@@ -273,6 +279,15 @@ sealed class ApplicationCommand {
       if (kind == 'create') {
         if (m['requestedCategory'] != 'taxi' && m['requestedCategory'] != 'private') throw const FormatException();
         return CreateApplicationCommand(m['key'] as String, m['accountId'] as String, m['requestedCategory'] as String);
+      }
+      if (kind == 'category') {
+        if (!isLoginUuid(m['applicationId']) || m['expectedVersion'] is! int ||
+            (m['expectedVersion'] as int) < 1 || (m['expectedVersion'] as int) > 9007199254740991 ||
+            (m['requestedCategory'] != 'taxi' && m['requestedCategory'] != 'private')) {
+          throw const FormatException();
+        }
+        return CategoryApplicationCommand(m['key'] as String, m['accountId'] as String, m['applicationId'] as String,
+            m['expectedVersion'] as int, m['requestedCategory'] as String);
       }
       if (kind == 'submit') {
         if (!isLoginUuid(m['applicationId']) || m['expectedVersion'] is! int ||
@@ -329,6 +344,25 @@ class CreateApplicationCommand extends ApplicationCommand {
     'kind': 'create',
     'key': key,
     'accountId': accountId,
+    'requestedCategory': requestedCategory,
+  };
+}
+
+/// Founder, 10 December 2026: a file still being filled in (never sent) switches between taxi and private; the same
+/// file keeps its vehicle, photos and documents.
+class CategoryApplicationCommand extends ApplicationCommand {
+  const CategoryApplicationCommand(super.key, super.accountId, this.applicationId, this.expectedVersion, this.requestedCategory);
+  final String applicationId;
+  final int expectedVersion;
+  final String requestedCategory;
+  Map<String, Object?> body() => {'requestedCategory': requestedCategory, 'expectedVersion': expectedVersion};
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'category',
+    'key': key,
+    'accountId': accountId,
+    'applicationId': applicationId,
+    'expectedVersion': expectedVersion,
     'requestedCategory': requestedCategory,
   };
 }

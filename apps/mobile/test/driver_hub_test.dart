@@ -20,6 +20,7 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
   String access = 'none';
   String? accessCategory;
   final created = <String>[];
+  final switched = <String>[];
 
   @override
   Future<DriverApplicationSnapshot?> currentApplication(LoginSession s, String client) async => fileCategory == null
@@ -33,6 +34,16 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
 
   @override
   Future<DriverApplicationSnapshot> sendApplication(LoginSession s, String client, ApplicationCommand c) async {
+    if (c is CategoryApplicationCommand) {
+      switched.add(c.requestedCategory);
+      fileCategory = c.requestedCategory;
+      return DriverApplicationSnapshot.parse({
+        'applicationId': applicationId, 'accountId': s.accountId, 'requestedCategory': fileCategory, 'state': 'draft',
+        'version': c.expectedVersion + 1, 'vehicleFields': VehicleData(usageRight: 'holder', registration: 'AB 12').toJson(),
+        'missingVehicleFields': VehicleData(usageRight: 'holder', registration: 'AB 12').missing,
+        'createdAt': fixture.now(), 'updatedAt': fixture.now(), 'serverTime': fixture.now(), 'idempotentReplay': false,
+      }, s, command: c);
+    }
     final category = (c as CreateApplicationCommand).requestedCategory;
     created.add(category);
     // The new file opens; an approved profile keeps serving (the access does not change).
@@ -82,6 +93,33 @@ void main() {
     await settle(tester);
     expect(server.created, ['taxi']);
     expect(opened, ['taxi']);
+  });
+
+  testWidgets('dossier taxi à compléter : la carte Particulier reste visible et change le type du même dossier', (tester) async {
+    final (login, server, _) = await _open(tester, (s) {
+      s.fileCategory = 'taxi';
+      s.fileState = 'draft';
+    });
+    expect(find.text('Tu t’es trompé de type ?'), findsOneWidget);
+    expect(find.text('Particulier'), findsOneWidget);
+    await tester.tap(find.text('Particulier'));
+    await settle(tester);
+    expect(find.text('Plutôt chauffeur particulier ?'), findsOneWidget);
+    await tester.tap(find.text('Devenir particulier'));
+    await settle(tester);
+    expect(server.switched, ['private']);
+    expect(server.created, isEmpty, reason: 'le même dossier, pas un nouveau');
+    expect(login.application!.requestedCategory, 'private');
+    expect(find.text('Taxi'), findsOneWidget, reason: 'on peut encore revenir à taxi');
+  });
+
+  testWidgets('dossier en cours d’examen : plus de changement de type', (tester) async {
+    await _open(tester, (s) {
+      s.fileCategory = 'taxi';
+      s.fileState = 'submitted';
+    });
+    expect(find.text('Tu t’es trompé de type ?'), findsNothing);
+    expect(find.text('Particulier'), findsNothing);
   });
 
   testWidgets('chauffeur approuvé : changer de situation garde le profil actif pendant l’examen', (tester) async {

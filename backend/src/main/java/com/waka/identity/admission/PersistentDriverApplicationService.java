@@ -224,6 +224,50 @@ public final class PersistentDriverApplicationService {
         }));
     }
 
+    /**
+     * Founder, 10 December 2026: « faut que ça affiche aussi le chauffeur particulier ». A file still being filled in
+     * (draft, never sent, not a change of situation of an approved driver) may switch between taxi and private. The
+     * same file keeps its vehicle, photos and documents; only the documents of the new situation are then asked for.
+     * The same category again changes nothing.
+     */
+    public ApplicationView changeCategory(char[] token, String client, UUID applicationId, UUID key, long expectedVersion,
+            String requestedCategory) {
+        if (applicationId == null || key == null || expectedVersion < 1 || expectedVersion > MAX_VERSION
+                || !("taxi".equals(requestedCategory) || "private".equals(requestedCategory))) throw invalid();
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            UUID account = session.accountId();
+            String actor = account.toString();
+            Instant now = session.serverTime();
+            String request = crypto.mac("admission-request-v1", actor,
+                    "POST /api/v1/driver-applications/" + applicationId + "/category", key.toString());
+            String payload = crypto.mac("admission-category-v1", actor, applicationId.toString(), Long.toString(expectedVersion),
+                    requestedCategory);
+            Outcome replay = replay(account, request, payload, now);
+            if (replay != null) return replay;
+            Row row = owned(account, applicationId);
+            if (row == null) return new Outcome(null, AdmissionException.Code.NOT_FOUND);
+            Row open = openApplication(account);
+            String replaces = jdbc.queryForObject("SELECT replaces_id FROM driver_application WHERE gate_hash=? AND id=?",
+                    String.class, gate, applicationId.toString());
+            // Only a draft never sent, the open one, and not an approved driver's change of situation.
+            if (!DRAFT.equals(row.state) || open == null || !open.id.equals(row.id) || replaces != null) {
+                return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
+            }
+            if (expectedVersion != row.version || row.version == MAX_VERSION) return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
+            VehicleFields fields = current(account, row, now).vehicleFields();
+            if (row.category.equals(requestedCategory)) {
+                return new Outcome(view(applicationId, account, row.category, row.state, row.version, fields, row.createdAt, row.updatedAt, now, false), null);
+            }
+            long next = reencrypt(actor, row, fields, now);
+            // Security review of 10 December 2026: bound to the version just written, and exactly one row.
+            if (jdbc.update("UPDATE driver_application SET requested_category=? WHERE gate_hash=? AND id=? AND account_id=? AND state='draft' AND version=? AND replaces_id IS NULL",
+                    requestedCategory, gate, applicationId.toString(), actor, next) != 1) throw unavailable();
+            ApplicationView view = view(applicationId, account, requestedCategory, row.state, next, fields, row.createdAt, now, now, false);
+            remember(actor, request, payload, view, now);
+            return new Outcome(view, null);
+        }));
+    }
+
     /** A29 without any answer about missing pieces. */
     public ApplicationView submit(char[] token, String client, UUID applicationId, UUID key, long expectedVersion) {
         return submit(token, client, applicationId, key, expectedVersion, List.of());

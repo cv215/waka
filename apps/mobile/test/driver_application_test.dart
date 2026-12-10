@@ -104,6 +104,10 @@ class Gateway implements LoginGateway, DriverApplicationGateway, ProfileGateway 
           if (state != 'draft' && state != 'correction_requested') throw const ApplicationProblem(ApplicationFailure.notEditable);
           if (c.expectedVersion != version) throw const ApplicationProblem(ApplicationFailure.versionConflict);
           version++; vehicle = c.vehicle;
+        case CategoryApplicationCommand c:
+          if (state != 'draft') throw const ApplicationProblem(ApplicationFailure.notEditable);
+          if (c.expectedVersion != version) throw const ApplicationProblem(ApplicationFailure.versionConflict);
+          version++; category = c.requestedCategory;
         case SubmitApplicationCommand c:
           if (state != 'draft' && state != 'correction_requested') throw const ApplicationProblem(ApplicationFailure.notEditable);
           if (c.expectedVersion != version) throw const ApplicationProblem(ApplicationFailure.versionConflict);
@@ -168,6 +172,31 @@ void main() {
       expect(store.command, isNull);
       expect(flow.canStartApplication, isFalse);
       expect(flow.canEditVehicle, isTrue);
+      flow.dispose();
+    });
+
+    test('Dossier pas encore envoyé : il change de type et garde la voiture, plus après l’envoi', () async {
+      final (flow, gateway, store) = await confirmed();
+      await flow.startApplication('taxi');
+      final car = VehicleData.parse({'brand': 'Toyota', 'model': 'Corolla', 'year': 2016, 'color': 'Blanc',
+        'registration': 'CE 3187 TX', 'authorizedTotalCapacity': 5, 'offeredPassengerSeats': 4, 'usageRight': 'holder'});
+      await flow.saveVehicle(car);
+      expect(flow.canSwitchTo('taxi'), isFalse, reason: 'déjà taxi');
+      expect(flow.canSwitchTo('private'), isTrue);
+      final id = flow.application!.applicationId;
+      await flow.switchApplication('private');
+      expect(flow.applicationFailure, isNull);
+      expect(flow.application!.requestedCategory, 'private');
+      expect(flow.application!.applicationId, id, reason: 'le même dossier');
+      expect(flow.application!.version, 3);
+      expect(flow.application!.vehicle, car);
+      expect(gateway.sent.last, isA<CategoryApplicationCommand>());
+      expect(store.command, isNull);
+      await flow.submitApplication();
+      expect(flow.canSwitchTo('taxi'), isFalse, reason: 'envoyé : un agent l’examine');
+      await flow.switchApplication('taxi');
+      expect(flow.applicationFailure, ApplicationFailure.invalid);
+      expect(gateway.category, 'private');
       flow.dispose();
     });
 
@@ -439,6 +468,31 @@ void main() {
           throwsA(isA<LoginProblem>()));
       expect(() => LoginSnapshot.parse(jsonEncode({...v2.toJson(), 'version': 2})), throwsA(isA<LoginProblem>()));
     });
+  });
+
+  test('Changement de type gardé tel quel puis relu ; une réponse qui ne correspond pas est refusée', () {
+    final session = grant();
+    final id = randomLoginId();
+    final command = CategoryApplicationCommand(randomLoginId(), session.accountId, id, 2, 'private');
+    expect(ApplicationCommand.parse(jsonDecode(jsonEncode(command.toJson()))).toJson(), command.toJson());
+    expect(command.body(), {'requestedCategory': 'private', 'expectedVersion': 2});
+    for (final bad in [
+      {...command.toJson(), 'requestedCategory': 'vip'},
+      {...command.toJson(), 'expectedVersion': 0},
+      {...command.toJson(), 'state': 'approved'},
+    ]) {
+      expect(() => ApplicationCommand.parse(bad), throwsA(isA<ApplicationProblem>()));
+    }
+    final ok = applicationJson(session, id: id, category: 'private', version: 3, vehicle: VehicleData.empty);
+    expect(DriverApplicationSnapshot.parse(ok, session, command: command).requestedCategory, 'private');
+    for (final wrong in [
+      applicationJson(session, id: id, category: 'taxi', version: 3, vehicle: VehicleData.empty),
+      applicationJson(session, id: id, category: 'private', version: 4, vehicle: VehicleData.empty),
+      applicationJson(session, id: id, category: 'private', version: 3, vehicle: VehicleData.empty, state: 'submitted'),
+      applicationJson(session, id: randomLoginId(), category: 'private', version: 3, vehicle: VehicleData.empty),
+    ]) {
+      expect(() => DriverApplicationSnapshot.parse(wrong, session, command: command), throwsA(isA<ApplicationProblem>()));
+    }
   });
 
   group('Client HTTP candidature', () {

@@ -106,6 +106,21 @@ class _DriverHubPageState extends State<DriverHubPage> {
     if (ok == true) await _start(category);
   }
 
+  /// Founder, 10 December 2026: « faut que ça affiche aussi le chauffeur particulier ». A file not yet sent changes
+  /// type in place: the car, photos and documents already given are kept.
+  Future<void> _switch(String category) async {
+    final toTaxi = category == 'taxi';
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(toTaxi ? tr('Plutôt chauffeur taxi ?') : tr('Plutôt chauffeur particulier ?')),
+      content: Text(tr('Ton dossier n’est pas encore envoyé : il change de type. Ta voiture, tes photos et tes papiers déjà donnés sont gardés ; seules les pièces du nouveau type te seront demandées.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Annuler'))),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(toTaxi ? tr('Devenir taxi') : tr('Devenir particulier'))),
+      ],
+    ));
+    if (ok == true) await _login.switchApplication(category);
+  }
+
   static String _name(String category) => category == 'taxi' ? tr('Taxi') : tr('Particulier');
 
   static String _state(String state) => switch (state) {
@@ -178,6 +193,16 @@ class _DriverHubPageState extends State<DriverHubPage> {
           const SizedBox(height: 8),
           Text(file.editable ? tr('Complète ton dossier : une étape à la fois.') : tr('Un agent examine ton dossier.'),
               style: theme.textTheme.bodyMedium),
+          if (_login.canSwitchTo(file.requestedCategory == 'taxi' ? 'private' : 'taxi')) ...[
+            const SizedBox(height: 20),
+            Text(tr('Tu t’es trompé de type ?'), style: theme.textTheme.titleSmall),
+            const SizedBox(height: 8),
+            if (file.requestedCategory == 'taxi')
+              _choice(Icons.directions_car_outlined, tr('Particulier'), tr('Essai, puis 3 000 F pour 30 jours'),
+                  () => _switch('private'), enabled: true)
+            else
+              _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _switch('taxi'), enabled: true),
+          ],
         ],
         if (approved && !changing && file != null && file.state == 'approved') ...[
           const SizedBox(height: 20),
@@ -195,7 +220,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
     );
   });
 
-  Widget _choice(IconData icon, String title, String detail, VoidCallback onTap) => Card(
+  Widget _choice(IconData icon, String title, String detail, VoidCallback onTap, {bool? enabled}) => Card(
     margin: const EdgeInsets.only(bottom: 12),
     child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -203,7 +228,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
       title: Text(title, style: Theme.of(context).textTheme.titleMedium),
       subtitle: Text(detail),
       trailing: const Icon(Icons.chevron_right),
-      onTap: _login.busy || !_login.canStartApplication ? null : onTap,
+      onTap: _login.busy || !(enabled ?? _login.canStartApplication) ? null : onTap,
     ),
   );
 

@@ -107,6 +107,40 @@ class DriverApplicationControllerTest {
         mvc.perform(read(CURRENT)).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
     }
 
+    /** Founder, 10 December 2026: a draft switches between taxi and private; strict body, refusals as codes. */
+    @Test void aDraftChangesItsCategoryWithAStrictBody() throws Exception {
+        var service = mock(PersistentDriverApplicationService.class);
+        Instant now = Instant.parse("2026-12-10T21:00:00Z");
+        var switched = new PersistentDriverApplicationService.ApplicationView(id, account, "private", "draft", 3,
+                VehicleFields.EMPTY, VehicleFields.EMPTY.missing(), now, now, now, false);
+        when(service.changeCategory(any(), eq(client), eq(id), any(UUID.class), eq(2L), eq("private")))
+                .thenReturn(switched)
+                .thenThrow(new AdmissionException(AdmissionException.Code.NOT_EDITABLE))
+                .thenThrow(new AdmissionException(AdmissionException.Code.NOT_FOUND));
+        MockMvc mvc = mvc(service);
+        String path = CREATE + "/" + id + "/category";
+        for (String body : new String[] { "{}", "{\"requestedCategory\":\"private\"}", "{\"expectedVersion\":2}",
+                "{\"requestedCategory\":\"vip\",\"expectedVersion\":2}", "{\"requestedCategory\":\"private\",\"expectedVersion\":\"2\"}",
+                "{\"requestedCategory\":\"private\",\"expectedVersion\":2,\"state\":\"approved\"}",
+                "{\"requestedCategory\":\"private\",\"requestedCategory\":\"taxi\",\"expectedVersion\":2}",
+                "{\"requestedCategory\":\"private\",\"expectedVersion\":0}" }) {
+            mvc.perform(category(path, body)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(service);
+        String body = "{\"requestedCategory\":\"private\",\"expectedVersion\":2}";
+        mvc.perform(category(path, body)).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.requestedCategory").value("private")).andExpect(jsonPath("$.version").value(3));
+        mvc.perform(category(path, body)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_EDITABLE"));
+        mvc.perform(category(path, body)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        mvc.perform(post(path).header("X-Waka-Client-Instance", client).header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder category(String path, String body) {
+        return post(path).header("Authorization", "Bearer " + token).header("X-Waka-Client-Instance", client)
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
     @Test void refusalsKeepDistinctCodesAndHideOtherCandidates() throws Exception {
         var service = mock(PersistentDriverApplicationService.class);
         when(service.updateVehicle(any(), eq(client), eq(id), any(UUID.class), anyLong(), any()))
