@@ -68,6 +68,11 @@ class GooglePlacesProviderTest {
                 && call.contains("\"radius\":20000") && call.contains("\"latitude\":3.848"), call);
         answer = "{}";
         assertTrue(provider.suggestions("zzzz", session).isEmpty(), "nothing matches");
+        // Founder, 11 December 2026: every city of Cameroon; the phone's point (here Douala) guides the search.
+        provider.suggestions("Akwa", session, new GeoPoint(new BigDecimal("4.0511"), new BigDecimal("9.7679")));
+        String douala = seen.getLast();
+        assertTrue(douala.contains("\"latitude\":4.0511") && douala.contains("\"longitude\":9.7679")
+                && douala.contains("\"includedRegionCodes\":[\"cm\"]"), douala);
     }
 
     @Test void locationAsksOnlyThePointAndKeepsSixDecimals() throws Exception {

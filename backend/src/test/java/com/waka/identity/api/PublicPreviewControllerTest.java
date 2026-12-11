@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -99,7 +100,7 @@ class PublicPreviewControllerTest {
 
     @Test void addressSearchWorksWithoutAccountAndIsCounted() throws Exception {
         var places = mock(GooglePlacesProvider.class);
-        when(places.suggestions(eq("Poste centrale"), any())).thenReturn(List.of(new GooglePlacesProvider.Suggestion("pl-1", "Poste centrale", "Yaoundé")));
+        when(places.suggestions(eq("Poste centrale"), any(), isNull())).thenReturn(List.of(new GooglePlacesProvider.Suggestion("pl-1", "Poste centrale", "Yaoundé")));
         var typing = new AddressLimiter(1, Duration.ofMinutes(15), 1, Duration.ofDays(1), Clock.systemUTC());
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("places", places);
@@ -112,7 +113,33 @@ class PublicPreviewControllerTest {
         mvc.perform(suggest("Poste centrale", "198.51.100.7")).andExpect(status().isTooManyRequests());
         mvc.perform(post("/api/v1/public/places/suggestions").with(from("198.51.100.8")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"query\":\"Poste\",\"sessionToken\":\"s\",\"key\":\"x\"}")).andExpect(status().isBadRequest());
-        verify(places, times(1)).suggestions(any(), any());
+        verify(places, times(1)).suggestions(any(), any(), any());
+    }
+
+    /** Founder, 11 December 2026: every city of Cameroon; the phone's point guides the search, never outside Cameroon. */
+    @Test void addressSearchIsGuidedByThePhonePointInCameroonOnly() throws Exception {
+        var places = mock(GooglePlacesProvider.class);
+        when(places.suggestions(any(), any(), any())).thenReturn(List.of());
+        var typing = new AddressLimiter(5, Duration.ofMinutes(15), 5, Duration.ofDays(1), Clock.systemUTC());
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("places", places);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(GooglePlacesProvider.class),
+                new DefaultListableBeanFactory().getBeanProvider(PersistentQuoteService.class), typing, wide(),
+                new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC()), new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC())))
+                .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
+        mvc.perform(near("Akwa", "4.0511,9.7679")).andExpect(status().isOk());
+        verify(places).suggestions(eq("Akwa"), any(), eq(new com.waka.geo.GeoPoint(new java.math.BigDecimal("4.0511"), new java.math.BigDecimal("9.7679"))));
+        mvc.perform(near("Gare", "48.8566,2.3522")).andExpect(status().isOk());
+        verify(places).suggestions(eq("Gare"), any(), isNull()); // Paris: not used, the search stays in Cameroon
+        for (String bad : List.of("abc", "4.05", "4.0511;9.7679", "4.0511,9.7679,1", "91,9.7", "4.1234567,9.7")) {
+            mvc.perform(near("Bonapriso", bad)).andExpect(status().isBadRequest());
+        }
+        verify(places, times(2)).suggestions(any(), any(), any());
+    }
+
+    private static org.springframework.test.web.servlet.RequestBuilder near(String query, String near) {
+        return post("/api/v1/public/places/suggestions").with(from("198.51.100.30")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"" + query + "\",\"sessionToken\":\"9b2f6c1e-4a51-4f6e-9a54-0d8c1f2b3a4c\",\"near\":\"" + near + "\"}");
     }
 
     @Test void theServiceCeilingStartsAgainEachHourAndEachDay() {

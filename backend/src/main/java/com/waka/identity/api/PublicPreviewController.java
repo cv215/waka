@@ -63,15 +63,16 @@ public final class PublicPreviewController {
         this.choicesCeiling = choicesCeiling;
     }
 
-    /** Body {query, sessionToken}: the same five suggestions as for a signed-in account. */
+    /** Body {query, sessionToken, near?}: the same five suggestions as for a signed-in account. */
     @PostMapping(path = "/api/v1/public/places/suggestions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PlaceController.SuggestionView>> suggestions(HttpServletRequest request) throws IOException {
-        Map<String, String> body = PlaceController.read(request, Set.of("query", "sessionToken"));
+        Map<String, String> body = PlaceController.read(request, Set.of("query", "sessionToken"), Set.of("near"));
+        var near = PlaceController.near(body.get("near"));
         GooglePlacesProvider provider = provider();
         allow(typing, suggestionsCeiling, request);
         try {
-            var list = provider.suggestions(body.get("query"), body.get("sessionToken"));
+            var list = provider.suggestions(body.get("query"), body.get("sessionToken"), near);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                     .body(list.stream().map(s -> new PlaceController.SuggestionView(s.placeId(), s.mainText(), s.secondaryText())).toList());
         } catch (IllegalArgumentException invalid) {

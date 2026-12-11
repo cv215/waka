@@ -218,6 +218,10 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
 **Zone et grille.**
 - Lancement à **Yaoundé** seulement ; d'autres villes suivront rapidement.
 - La zone desservie est un cercle de 20 km autour du centre de Yaoundé (3,848° N ; 11,502° E). C'est un choix technique fait à la demande du fondateur (« le plus pratique pour les utilisateurs ») : large pour ne refuser personne en ville, gratuit, sans service de cartes. Ajouter une ville revient à ajouter un centre et un rayon.
+- **Depuis le 11 décembre 2026**, ce cercle est remplacé. Le fondateur a écrit : « rends le disponible dans toutes les villes du pays […] mais restreint au pays quand même ». Les courses en ville sont donc ouvertes **partout au Cameroun, et seulement au Cameroun** : le départ et l'arrivée doivent être dans le pays.
+  - La frontière vient de Natural Earth (échelle 1:10 000 000, domaine public), dans `backend/src/main/resources/geo/cameroun-frontiere.txt`.
+  - Ce tracé est précis à 1 ou 2 km. Un point à **1,2 km au plus** de la ligne est donc accepté : une ville frontalière comme Kousseri ou Kyé-Ossi n'est jamais refusée, alors que le centre de N'Djamena (environ 1,5 km au-delà du Chari) reste refusé.
+  - La grille de prix est la même dans toutes les villes, avec la même limite de 30 km de route par course.
 - La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route.
 
 **Voyages entre villes (« Voyage »), dès le lancement.**

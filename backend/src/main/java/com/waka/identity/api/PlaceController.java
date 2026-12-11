@@ -45,13 +45,14 @@ public final class PlaceController {
     public record SuggestionView(String placeId, String mainText, String secondaryText) { }
     public record LocationView(String placeId, java.math.BigDecimal latitude, java.math.BigDecimal longitude) { }
 
-    /** Body {query, sessionToken}: at most five places in Cameroon, closest to the launch city first. */
+    /** Body {query, sessionToken, near?}: at most five places in Cameroon, closest to {@code near} (else the launch city) first. */
     @PostMapping(path = "/api/v1/places/suggestions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<SuggestionView>> suggestions(HttpServletRequest request) throws IOException {
-        Map<String, String> body = read(request, Set.of("query", "sessionToken"));
+        Map<String, String> body = read(request, Set.of("query", "sessionToken"), Set.of("near"));
+        var near = near(body.get("near"));
         GooglePlacesProvider provider = signedIn(request);
         try {
-            var list = provider.suggestions(body.get("query"), body.get("sessionToken"));
+            var list = provider.suggestions(body.get("query"), body.get("sessionToken"), near);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                     .body(list.stream().map(s -> new SuggestionView(s.placeId(), s.mainText(), s.secondaryText())).toList());
         } catch (IllegalArgumentException invalid) {
@@ -96,6 +97,27 @@ public final class PlaceController {
 
     /** Exactly the given string fields. */
     static Map<String, String> read(HttpServletRequest request, Set<String> fields) throws IOException {
+        return read(request, fields, Set.of());
+    }
+
+    /**
+     * The optional {@code near} of a search, « latitude,longitude » in degrees (founder, 11 December 2026: rides in every
+     * city of Cameroon). Malformed is refused; a point outside Cameroon is only not used.
+     */
+    static com.waka.geo.GeoPoint near(String text) {
+        if (text == null) return null;
+        if (!text.matches("-?[0-9]{1,2}(\\.[0-9]{1,6})?,-?[0-9]{1,3}(\\.[0-9]{1,6})?")) throw LoginRequestReader.invalid();
+        String[] parts = text.split(",");
+        com.waka.geo.GeoPoint point;
+        try {
+            point = new com.waka.geo.GeoPoint(new java.math.BigDecimal(parts[0]), new java.math.BigDecimal(parts[1]));
+        } catch (IllegalArgumentException invalid) {
+            throw LoginRequestReader.invalid();
+        }
+        return com.waka.geo.CountryServiceArea.CAMEROON.covers(point) ? point : null;
+    }
+
+    static Map<String, String> read(HttpServletRequest request, Set<String> fields, Set<String> optional) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         byte[] bytes = request.getInputStream().readNBytes(1025);
         try {
@@ -106,12 +128,13 @@ public final class PlaceController {
                 Map<String, String> out = new HashMap<>();
                 while (parser.nextToken() != JsonToken.END_OBJECT) {
                     String name = parser.getString();
-                    if (!fields.contains(name) || out.containsKey(name) || parser.nextToken() != JsonToken.VALUE_STRING) {
+                    if (!(fields.contains(name) || optional.contains(name)) || out.containsKey(name)
+                            || parser.nextToken() != JsonToken.VALUE_STRING) {
                         throw LoginRequestReader.invalid();
                     }
                     out.put(name, parser.getString());
                 }
-                if (!out.keySet().equals(fields) || parser.nextToken() != null) throw LoginRequestReader.invalid();
+                if (!out.keySet().containsAll(fields) || parser.nextToken() != null) throw LoginRequestReader.invalid();
                 return out;
             } catch (JacksonException hidden) {
                 throw LoginRequestReader.invalid();

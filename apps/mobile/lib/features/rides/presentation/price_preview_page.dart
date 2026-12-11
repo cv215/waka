@@ -81,7 +81,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
     });
     if (text.trim().length < 3) return;
     _typing = Timer(widget.typingDelay, () => _run(() async {
-      final list = await widget.gateway.previewSuggestions(text.trim(), _placeSession);
+      final list = await widget.gateway.previewSuggestions(text.trim(), _placeSession, near: _origin ?? _destination);
       if (mounted && side == _active) setState(() => _suggestions = list);
     }, quiet: true));
   }

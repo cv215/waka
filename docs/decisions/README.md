@@ -17,7 +17,7 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 - **Sources** : celles déjà citées [S4][S5][S6][S8]. Aucun texte officiel n'a été consulté. Une confirmation écrite du ministère des Transports et d'un assureur reste recommandée avant le lancement réel.
 
 29 octobre 2026, décisions du fondateur sur le lancement (règle R11 dans `specifications/ouimoon_regles_adoptees.md`) :
-- **Lancement** : Yaoundé, dans un cercle de 20 km choisi à sa demande ; grille **launch-v1** en vente.
+- **Lancement** : Yaoundé, dans un cercle de 20 km choisi à sa demande ; grille **launch-v1** en vente. **Depuis le 11 décembre 2026** : courses en ville dans **tout le Cameroun, et seulement au Cameroun** (frontière Natural Earth, tolérance de 1,2 km), voir R11.
 - **Voyages entre villes** :
   - publiés par tout chauffeur approuvé, sans abonnement ;
   - prix par paire d'arrêts fixé par le chauffeur, au plus 10 000 F la place ; commission Ouimoon de 10 % ;

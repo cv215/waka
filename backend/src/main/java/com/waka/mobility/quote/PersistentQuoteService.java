@@ -111,8 +111,10 @@ public final class PersistentQuoteService {
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS), expires = now.plus(VALIDITY);
             byte[] points = (origin.canonical() + ";" + destination.canonical()).getBytes(StandardCharsets.US_ASCII);
             byte[] cipher = crypto.encrypt(points, pointsAad(actor, id, crypto.keyId()));
-            // Founder, 6 December 2026: the served city of the departure, in clear, for the active clients city by city.
-            String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin) : null;
+            // Founder, 6 December 2026: the city of the departure, in clear, for the active clients city by city. Since
+            // 11 December every city of Cameroon is served: the town of the list, else AUTRE (elsewhere in Cameroon).
+            String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin)
+                    : com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
             jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,"
                     + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     gate, id.toString(), actor, requestMac(actor, key), payloadMac(actor, payloadFields), mode.name().toLowerCase(),

@@ -24,6 +24,7 @@ const _shape = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 class RideFixture extends PayFixture implements RideGateway {
   RideFixture(super.session);
   final rideCalls = <String>[];
+  RidePoint? lastNear;
   String rideState = 'awaiting_payment';
   String searchState = 'searching';
   bool outside = false, inProgress = false, offline = false;
@@ -73,8 +74,9 @@ class RideFixture extends PayFixture implements RideGateway {
   };
 
   @override
-  Future<List<PlaceSuggestion>> placeSuggestions(LoginSession s, String c, String query, String token) async {
+  Future<List<PlaceSuggestion>> placeSuggestions(LoginSession s, String c, String query, String token, {RidePoint? near}) async {
     rideCalls.add('suggest:$query');
+    lastNear = near;
     return PlaceSuggestion.parseList([
       {'placeId': 'ChIJposte0001', 'mainText': 'Poste centrale', 'secondaryText': 'Yaoundé, Cameroun'},
       {'placeId': 'ChIJbastos0001', 'mainText': 'Bastos', 'secondaryText': 'Yaoundé, Cameroun'},
@@ -298,6 +300,8 @@ void main() {
     expect(find.text('carte D-'), findsOneWidget, reason: 'the map under the search, which can be lowered');
     expect(find.byType(DraggableScrollableSheet), findsOneWidget);
     await _type(tester, 'champ-arrivee', 'Bast');
+    // Founder, 11 December 2026: every city of Cameroon; the places near the pickup come first.
+    expect([server.lastNear?.latitude, server.lastNear?.longitude], [3.8667, 11.5167], reason: 'the search is told where the phone is');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('370 F'), findsOneWidget);
@@ -427,7 +431,7 @@ void main() {
     await _type(tester, 'champ-depart', 'Poste');
     await tester.tap(find.widgetWithText(ListTile, 'Poste centrale'));
     await settle(tester);
-    expect(find.textContaining('Yaoundé seulement'), findsOneWidget);
+    expect(find.textContaining('partout au Cameroun, mais pas hors du pays'), findsOneWidget);
   });
 
   testWidgets('la recherche et le choix du prix prennent tout l’écran : les onglets se cachent, puis reviennent', (tester) async {

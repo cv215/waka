@@ -317,7 +317,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
     _typing = Timer(const Duration(milliseconds: 400), () => _run(() async {
       final (session, client) = _context();
-      final list = await (widget.login.gateway as RideGateway).placeSuggestions(session, client, text.trim(), _placeSession);
+      final list = await (widget.login.gateway as RideGateway)
+          .placeSuggestions(session, client, text.trim(), _placeSession, near: _position ?? _destination);
       if (mounted && spot == _spot) setState(() => _places = list);
     }, quiet: true));
   }

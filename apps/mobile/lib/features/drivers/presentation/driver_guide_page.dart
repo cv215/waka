@@ -334,7 +334,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
                   ),
               ],
               const SizedBox(height: 24),
-              Text(tr('Ouimoon roule pour l’instant à Yaoundé. Les voyages relient les villes du Cameroun.'),
+              Text(tr('Ouimoon roule dans toutes les villes du Cameroun. Les voyages relient les villes entre elles.'),
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
             ]),
           ),

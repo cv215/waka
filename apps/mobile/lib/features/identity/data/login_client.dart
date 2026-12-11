@@ -152,7 +152,9 @@ abstract interface class PaymentGateway {
 
 /// City rides (K31) and the address search behind them (K35). Prices and distances are the server's.
 abstract interface class RideGateway {
-  Future<List<PlaceSuggestion>> placeSuggestions(LoginSession session, String client, String query, String sessionToken);
+  /// [near]: the point the phone knows (founder, 11 December 2026: every city of Cameroon); its places come first.
+  Future<List<PlaceSuggestion>> placeSuggestions(LoginSession session, String client, String query, String sessionToken,
+      {RidePoint? near});
   Future<RidePoint> placeLocation(LoginSession session, String client, String placeId, String sessionToken);
   Future<RideQuoteView> quoteRide(LoginSession session, String client, String key, String mode, int passengerCount,
       RidePoint origin, RidePoint destination);
@@ -259,7 +261,7 @@ abstract interface class VoyageRequestGateway {
 /// K44: an address and the two prices of a trip without an account. Limited per address and for the whole service by
 /// the server (429 then: the person is invited to create an account).
 abstract interface class PreviewGateway {
-  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken);
+  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken, {RidePoint? near});
   Future<RidePoint> previewLocation(String placeId, String sessionToken);
   Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination);
 }
@@ -477,9 +479,16 @@ class LoginClient
   List<int> _json(Object? body) => utf8.encode(jsonEncode(body));
 
   @override
-  Future<List<PlaceSuggestion>> placeSuggestions(LoginSession session, String client, String query, String sessionToken) async =>
+  Future<List<PlaceSuggestion>> placeSuggestions(LoginSession session, String client, String query, String sessionToken,
+          {RidePoint? near}) async =>
       PlaceSuggestion.parseList(await _photoSend(session, client, 'POST', '/api/v1/places/suggestions', 200,
-          contentType: 'application/json', bytes: _json({'query': query, 'sessionToken': sessionToken}), maxBytes: 16384));
+          contentType: 'application/json', bytes: _json({'query': query, 'sessionToken': sessionToken, 'near': ?nearText(near)}),
+          maxBytes: 16384));
+
+  /// « latitude,longitude », six decimals at most, as the server reads it.
+  static String? nearText(RidePoint? point) => point == null || !point.latitude.isFinite || !point.longitude.isFinite
+      ? null
+      : '${point.latitude.toStringAsFixed(6)},${point.longitude.toStringAsFixed(6)}';
 
   @override
   Future<RidePoint> placeLocation(LoginSession session, String client, String placeId, String sessionToken) async =>
@@ -508,8 +517,9 @@ class LoginClient
   }
 
   @override
-  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken) async =>
-      PlaceSuggestion.parseList(await _preview('/api/v1/public/places/suggestions', {'query': query, 'sessionToken': sessionToken}));
+  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken, {RidePoint? near}) async =>
+      PlaceSuggestion.parseList(await _preview('/api/v1/public/places/suggestions',
+          {'query': query, 'sessionToken': sessionToken, 'near': ?nearText(near)}));
 
   @override
   Future<RidePoint> previewLocation(String placeId, String sessionToken) async =>

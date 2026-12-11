@@ -20,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Address search for the pickup and drop-off (Google Places API, New): {@code POST /v1/places:autocomplete} limited to
- * Cameroon and biased towards the launch city, then {@code GET /v1/places/{id}} asking only {@code location}
+ * Cameroon and biased towards the phone's point (else the launch city), then {@code GET /v1/places/{id}} asking only {@code location}
  * (Essentials tier). The phone's session token groups the typing and the final choice into one billed session.
  * The key stays on the server; queries and points are never logged; at most {@link #DAILY_LIMIT} calls a day.
  */
@@ -69,8 +69,17 @@ public final class GooglePlacesProvider {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
-    /** At most five places for what was typed (2 to 100 characters). */
+    /** At most five places for what was typed (2 to 100 characters), the closest to the launch city first. */
     public List<Suggestion> suggestions(String query, String sessionToken) throws PlacesUnavailableException {
+        return suggestions(query, sessionToken, null);
+    }
+
+    /**
+     * Founder, 11 December 2026: rides in every city of Cameroon. The phone may say where it is (or the point it shows);
+     * the places closest to that point come first. Still limited to Cameroon; without a point, the launch city.
+     */
+    public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) throws PlacesUnavailableException {
+        GeoPoint around = near == null ? centre : near;
         if (query == null || query.strip().length() < 2 || query.length() > 100 || !token(sessionToken)) {
             throw new IllegalArgumentException("INVALID_QUERY");
         }
@@ -80,7 +89,7 @@ public final class GooglePlacesProvider {
                 "includedRegionCodes", List.of("cm"),
                 "sessionToken", sessionToken,
                 "locationBias", Map.of("circle", Map.of(
-                        "center", Map.of("latitude", centre.latitude(), "longitude", centre.longitude()),
+                        "center", Map.of("latitude", around.latitude(), "longitude", around.longitude()),
                         "radius", radiusMetres)));
         JsonNode json = send(HttpRequest.newBuilder(base.resolve("/v1/places:autocomplete"))
                 .header("Content-Type", "application/json")

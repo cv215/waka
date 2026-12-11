@@ -12,7 +12,7 @@ class PreviewFixture implements PreviewGateway {
   bool limited = false;
 
   @override
-  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken) async {
+  Future<List<PlaceSuggestion>> previewSuggestions(String query, String sessionToken, {RidePoint? near}) async {
     sessions.add(sessionToken);
     if (limited) throw const PhotoProblem(PhotoFailure.tooManyAttempts);
     return PlaceSuggestion.parseList([

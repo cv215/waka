@@ -407,8 +407,8 @@ const english = <String, String>{
       'From sign-up to your first ride',
   'Toutes les étapes, dans l’ordre. Touche une étape pour la lire.':
       'Every step, in order. Tap a step to read it.',
-  'Ouimoon roule pour l’instant à Yaoundé. Les voyages relient les villes du Cameroun.':
-      'Ouimoon runs in Yaoundé for now. Trips connect the cities of Cameroon.',
+  'Ouimoon roule dans toutes les villes du Cameroun. Les voyages relient les villes entre elles.':
+      'Ouimoon runs in every city of Cameroon. Trips connect the cities with each other.',
   'Avant de conduire':
       'Before you drive',
   'Ouvre Ouimoon Chauffeur et touche « Créer un compte », avec ton adresse e-mail ou ton compte Google.':
@@ -1566,8 +1566,8 @@ const english = <String, String>{
       'My referrer’s code',
   'Enregistrer ce parrain':
       'Save this referrer',
-  'Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.':
-      'Ouimoon only runs in Yaoundé for now: choose a pickup and a destination in the city.',
+  'Ouimoon roule partout au Cameroun, mais pas hors du pays : choisis un départ et une arrivée au Cameroun.':
+      'Ouimoon runs everywhere in Cameroon, but not outside the country: choose a pickup and a destination in Cameroon.',
   'Aucune route praticable entre ces deux points. Choisis-en d’autres.':
       'No drivable road between these two points. Choose others.',
   'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.':

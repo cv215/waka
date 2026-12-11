@@ -93,7 +93,10 @@ void main() {
     }
     expect(rideMessage(PhotoFailure.distanceOutOfRange), startsWith('Trop loin pour une course en ville'));
     expect(rideMessage(PhotoFailure.noRoute), 'Aucune route praticable entre ces deux points. Choisis-en d’autres.');
-    expect(rideMessage(PhotoFailure.outsideServiceArea), startsWith('Ouimoon roule pour l’instant à Yaoundé seulement'));
+    expect(rideMessage(PhotoFailure.outsideServiceArea), startsWith('Ouimoon roule partout au Cameroun, mais pas hors du pays'));
+    expect(LoginClient.nearText(const RidePoint(4.0511, 9.7679)), '4.051100,9.767900', reason: 'the point the place search is biased to');
+    expect(LoginClient.nearText(null), isNull);
+    expect(LoginClient.nearText(const RidePoint(double.nan, 9.7)), isNull);
   });
 
   test('recherche en cours : 200 la rend, 204 et 404 (serveur plus ancien) ne rendent rien, avec la session', () async {

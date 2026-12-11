@@ -504,7 +504,7 @@ Réponse 201 : `quoteId, mode, passengerCount, distanceMetres, fareVersion, band
 Même clé, même demande : le même devis est rendu en 200, même s'il a expiré. Son prix et son échéance ne changent pas, et le fournisseur n'est pas rappelé. Même clé avec une autre demande : 409 `IDEMPOTENCY_KEY_REUSED`.
 
 Refus :
-- 422 `OUTSIDE_SERVICE_AREA` : point hors du territoire, sans appel au fournisseur ;
+- 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026), sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
 - 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04 ; jusque-là, 17 900 m avec `launch-v1`) ;
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
@@ -780,7 +780,7 @@ Réalisées côté serveur, assemblées seulement quand la clé serveur Google e
 
 | Route | Rôle |
 |---|---|
-| `POST /api/v1/places/suggestions` | Corps `{query, sessionToken}` : 2 à 100 caractères, et un jeton de session choisi par le téléphone. Répond au plus 5 lieux `{placeId, mainText, secondaryText}`, au Cameroun, les plus proches de Yaoundé d'abord. |
+| `POST /api/v1/places/suggestions` | Corps `{query, sessionToken, near?}` : 2 à 100 caractères, et un jeton de session choisi par le téléphone. `near`, facultatif, est le point que le téléphone connaît, sous la forme « latitude,longitude » (six décimales au plus) ; une forme invalide donne 400, un point hors du Cameroun est ignoré. Répond au plus 5 lieux `{placeId, mainText, secondaryText}`, au Cameroun, les plus proches de `near` d'abord (sinon de Yaoundé). La recherche sans compte (`/api/v1/public/places/suggestions`) accepte le même `near`. |
 | `POST /api/v1/places/locations` | Corps `{placeId, sessionToken}`. Répond `{placeId, latitude, longitude}` à six décimales, ou 404 si Google ne connaît pas la position. |
 
 Le même jeton regroupe la saisie et le choix final en une seule session facturée ; le téléphone en prend un nouveau après chaque lieu choisi. La clé Google reste sur le serveur. Le serveur fait au plus 300 appels par jour à Google Places et 300 à Google Routes, puis répond 503. La distance du devis (K31) est celle de la route en voiture, sans trafic en direct.
@@ -1016,7 +1016,7 @@ Le fondateur : « Mettre une vérification par caméra utilisateur se filmer ave
 
 Le fondateur : « Je veux qu'on puisse voir le client par ville actif », puis « avec en plus des utilisateurs connectés, la part de chauffeurs et la part de clients ». `GET /api/v1/admin/statistics/cities` (`STATISTICS`, sans paramètre, sinon 400) : exactement `{generatedAt, cities: [{city, label, active7, active30, active90, connected, connectedDrivers, connectedClients}], total}`, `total` ayant la même forme (`TOUTES`, « Toutes les villes »). Des nombres seulement, jamais un nom, un identifiant ni le texte d'un arrêt ; réponse gardée 60 secondes, droits vérifiés à chaque appel.
 
-- **Client actif** : au moins un trajet (course en ville terminée, ou place de voyage embarquée) dans les 7, 30 ou 90 derniers jours, compté dans la ville de départ : la ville desservie du devis pour une course (colonne `quote.city_code`, V58 ; tous les devis passés étaient à Yaoundé), la ville reconnue dans le nom de l'arrêt de départ pour un voyage, sinon « Autre ville ». Une personne active dans deux villes compte dans chacune, et une seule fois dans le total.
+- **Client actif** : au moins un trajet (course en ville terminée, ou place de voyage embarquée) dans les 7, 30 ou 90 derniers jours, compté dans la ville de départ : la ville du devis pour une course (colonne `quote.city_code`, V58 ; jusqu'au 11 décembre 2026, tous les devis étaient à Yaoundé ; depuis, c'est la ville de `CameroonCities` où se trouve le départ, sinon `AUTRE`), la ville reconnue dans le nom de l'arrêt de départ pour un voyage, sinon « Autre ville ». Une personne active dans deux villes compte dans chacune, et une seule fois dans le total.
 - **Connecté** : compte ouvert (actif ou en fermeture) dont une session a servi dans les 30 derniers jours, compté dans la ville de son dernier trajet des 90 derniers jours (comme client ou comme chauffeur), sinon « Ville non connue » ; chauffeur si son dossier est approuvé, client sinon.
 - **Ordre** : les villes connues d'abord, la plus active sur 30 jours en tête (puis le plus de connectés, puis le nom), « Autre ville » et « Ville non connue » en dernier. La page Statistiques de l'administration écrit ces deux définitions au-dessus du tableau.
 

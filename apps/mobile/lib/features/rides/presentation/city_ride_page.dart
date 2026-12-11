@@ -30,12 +30,13 @@ import 'road_reports.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'car_pictures.dart';
 
-/// Launch city (R11): Yaoundé. The server alone decides whether a point is inside the area.
+/// Where the map opens without a position: Yaoundé. Rides are served in all of Cameroon (founder, 11 December 2026);
+/// the server alone decides whether a point is inside the country.
 const yaoundeCentre = RidePoint(3.848, 11.502);
 
 String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
-  PhotoFailure.outsideServiceArea => tr('Ouimoon roule pour l’instant à Yaoundé seulement : choisis un départ et une arrivée dans la ville.'),
+  PhotoFailure.outsideServiceArea => tr('Ouimoon roule partout au Cameroun, mais pas hors du pays : choisis un départ et une arrivée au Cameroun.'),
   PhotoFailure.noRoute => tr('Aucune route praticable entre ces deux points. Choisis-en d’autres.'),
   // The server's cap for a city ride (30 km of road since the founder's grid of 6 December 2026); the Voyages tab goes
   // from one town to another.
@@ -761,6 +762,8 @@ class _CityRidePageState extends State<CityRidePage> {
 
   void _typed(_Field field, String text) {
     _active = field;
+    // The places near what the phone already knows come first: any city of Cameroon (founder, 11 December 2026).
+    final near = _origin ?? _destination ?? _centre;
     _typing?.cancel();
     setState(() {
       if (field == _Field.origin) { _origin = null; } else { _destination = null; }
@@ -770,7 +773,7 @@ class _CityRidePageState extends State<CityRidePage> {
     if (text.trim().length < 3) return;
     _typing = Timer(widget.typingDelay, () => _run(() async {
       final (session, client) = _context();
-      final list = await _gateway.placeSuggestions(session, client, text.trim(), _placeSession);
+      final list = await _gateway.placeSuggestions(session, client, text.trim(), _placeSession, near: near);
       if (mounted && field == _active) setState(() => _suggestions = list);
     }, quiet: true));
   }
