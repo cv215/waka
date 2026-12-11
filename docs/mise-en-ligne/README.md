@@ -11,6 +11,8 @@ Chaque étape dit qui la fait. « Toi » : le fondateur, ou la personne qui repr
 | Achat | Prix indicatif (à vérifier au moment de payer) | Où |
 |---|---|---|
 | Serveur OVH **VPS-1** (2 processeurs, 4 Go, IP fixe), **sans engagement** | ~5,40 € par mois | https://www.ovhcloud.com/fr/vps/ |
+
+Constat du 11 décembre 2026 : le serveur réellement commandé est un **VPS-2** (4 processeurs, 8 Go, 75 Go), pas le VPS-1 décidé le 2 décembre. Ouimoon n'en utilise qu'environ 1,4 Go de mémoire et 4 Go de disque : un VPS-1 suffit. Le fondateur veut revenir à un VPS-1 (disponible en Allemagne) plus tard, par un déménagement : nouveau serveur commandé par lui, copie et essai complet, bascule des adresses avec son accord, puis résiliation de l'ancien.
 | **Nom de domaine** `ouimoon.com` | Déjà acheté | Cloudflare Registrar |
 | Crédit **SMS Cooms** | selon ta formule | console Cooms |
 | Frais **SasPay** | un pourcentage par paiement, à demander à SasPay | compte SasPay |
