@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_admin/src/admin_api.dart' show ApiProblem;
 import 'package:waka_admin/src/assistance_pages.dart';
@@ -572,6 +573,44 @@ void main() {
     await expectLater(s.api.decideIncident(s.client!, s.clientRef, s.admin!, g.id(), dispute, 'no_action', 'SUPERSEDED', null),
         throwsA(isA<ApiProblem>().having((p) => p.status, 'status', 400)));
     expect(server.requests.length, before, reason: 'rien ne part au serveur');
+  });
+
+  testWidgets('course simulée du 11 décembre : un objet oublié se règle avec un motif prêt, compteur en français', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final incident = g.id();
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [incidentJson(incident, 'lost_item', kind: 'ride', paid: 2500, refunded: 0)]));
+    server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
+    server.on('POST /api/v1/admin/incidents/$incident/decisions', (_) => g.json(200, incidentJson(incident, 'lost_item', kind: 'ride', paid: 2500, refunded: 0)));
+    await tester.pumpWidget(MaterialApp(locale: const Locale('fr'), supportedLocales: const [Locale('fr')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates, home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Décider'));
+    await tester.pumpAndSettle();
+    expect(find.text('Le client et le chauffeur la lisent dans le suivi de cette course.'), findsOneWidget);
+    expect(find.textContaining('characters'), findsNothing, reason: 'le compteur de Flutter est en français');
+    expect(find.widgetWithText(FilledButton, 'Enregistrer').evaluate().single.widget, isA<FilledButton>()
+        .having((b) => b.onPressed, 'sans motif', isNull));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Chauffeur prévenu'));
+    await tester.pump();
+    expect(find.widgetWithText(TextField, 'CHAUFFEUR_PREVENU'), findsOneWidget, reason: 'le motif est rempli d’un geste');
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    final body = jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/decisions')).body) as Map;
+    expect((body['decision'], body['reasonCode']), ('no_action', 'CHAUFFEUR_PREVENU'));
+  });
+
+  test('chaque motif prêt respecte la forme exigée par le serveur', () {
+    for (final codes in incidentReasonSuggestions.values) {
+      for (final code in codes.keys) {
+        expect(reasonPattern.hasMatch(code) && !reservedReason(code), isTrue, reason: code);
+      }
+    }
+    expect(incidentReasonSuggestions.keys.toSet().difference(incidentCategoryLabels.keys.toSet()), isEmpty);
   });
 
   testWidgets('revue du 6 décembre : pas de « Remboursement à étudier » hors litige de paiement', (tester) async {

@@ -225,7 +225,10 @@ class _RideChatPageState extends State<RideChatPage> {
               onSubmitted: _busy ? null : _send,
               decoration: InputDecoration(hintText: tr('Écris un message'), counterText: '', isDense: true),
             )),
-            IconButton(tooltip: tr('Envoyer'), onPressed: _busy ? null : () => _send(_text.text), icon: const Icon(Icons.send)),
+            // Part of the field (simulated ride, 11 December 2026): in a phone's browser, a touch outside the field closes the
+            // keyboard first, the page shrinks back, the button moves and the touch is lost. The keyboard stays open instead.
+            TextFieldTapRegion(child: IconButton(key: const Key('envoyer-message'), tooltip: tr('Envoyer'),
+                onPressed: _busy ? null : () => _send(_text.text), icon: const Icon(Icons.send))),
           ]),
         ),
       ])),

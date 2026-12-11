@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'src/admin_api.dart';
 import 'src/admin_theme.dart';
@@ -59,6 +60,10 @@ class _WakaAdminAppState extends State<WakaAdminApp> {
     return MaterialApp(
     title: 'Administration Ouimoon',
     debugShowCheckedModeBanner: false,
+    // French for Flutter's own texts (character counters, back buttons, pickers), like the app.
+    locale: const Locale('fr'),
+    supportedLocales: const [Locale('fr')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: buildAdminTheme(dark: adminDarkMode.value),
     home: session == null
         ? const Scaffold(body: Center(child: Text('Adresse du serveur non configurée ou refusée (http seulement en local, sinon https).')))

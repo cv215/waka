@@ -723,6 +723,34 @@ void main() {
   }));
 
   // Second review of 6 December 2026 (L-5): 20 messages per person and incident, then 422 MESSAGE_LIMIT_REACHED.
+  testWidgets('course simulée du 11 décembre : la réponse de l’assistance arrive sur la page ouverte, sans « Sans suite »',
+      (tester) async {
+    final (login, server) = await _openActivity(tester, (s) =>
+        s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);
+    await _openLine(tester, '370 F · Terminée');
+    await _quickReport(tester, 'Objet oublié', 'J’ai oublié mon parapluie noir sur la banquette arrière.');
+    expect(find.text('Objet oublié · en examen'), findsOneWidget);
+    final first = server.incidents.last;
+    server.incidents[server.incidents.length - 1] = {...first, 'state': 'decided', 'version': 2, 'messages': [
+      ...(first['messages'] as List),
+      _message('decision', 'assistance', 'Nous avons prévenu ton chauffeur : il te rendra ton parapluie.', decision: 'no_action'),
+    ]};
+    await tester.pump(const Duration(seconds: 31));
+    await settle(tester);
+    expect(find.text('Objet oublié · décidé'), findsOneWidget, reason: 'read again while the page stays open');
+    expect(find.text('Assistance Ouimoon : Nous avons prévenu ton chauffeur : il te rendra ton parapluie.'), findsOneWidget);
+    expect(find.textContaining('Sans suite'), findsNothing);
+    await _close(tester, login);
+  });
+
+  test('« Sans suite » reste dit sur un litige de paiement, pas sur un objet oublié', () {
+    final decision = IncidentView.parse(_incident('payment', messages: [
+        _message('decision', 'assistance', 'Prix conforme au trajet.', decision: 'no_action')])).messages.single;
+    expect(incidentLine(decision, category: 'payment'), 'Assistance Ouimoon – décision : Sans suite · Prix conforme au trajet.');
+    expect(incidentLine(decision, category: 'lost_item'), 'Assistance Ouimoon : Prix conforme au trajet.');
+    expect(incidentLine(decision), 'Assistance Ouimoon – décision : Sans suite · Prix conforme au trajet.');
+  });
+
   testWidgets('Activité : au-delà de 20 messages sur un signalement, la limite est dite dans son suivi', (tester) async {
     final (login, server) = await _openActivity(tester, (s) =>
         s.past = [_past('a1111111-2222-4333-8444-555555555555', 370, 'finished', const Duration(hours: 2))]);

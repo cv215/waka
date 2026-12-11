@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../identity/application/login_flow.dart';
@@ -67,10 +69,24 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   String? _message;
   bool _busy = false;
 
+  /// While a report is still followed, its answer appears on the open page without leaving it (simulated ride, 11 December
+  /// 2026: the service client's answer only showed after going back and opening the trip again).
+  Timer? _watch;
+
   @override
   void initState() {
     super.initState();
     _loadFollowUp();
+    _watch = Timer.periodic(const Duration(seconds: 30), (_) {
+      final open = _followUp?.any((i) => !i.decisionFinal) ?? false;
+      if (open && !_busy && mounted) _loadFollowUp();
+    });
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadFollowUp() async {

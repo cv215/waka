@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -115,6 +116,26 @@ void main() {
     await tester.pageBack();
     await settle(tester);
     expect(find.text('Messages'), findsOneWidget, reason: 'the message was seen');
+  });
+
+  testWidgets('course simulée du 11 décembre : toucher « Envoyer » garde le clavier ouvert et envoie le message tapé',
+      (tester) async {
+    // Windows unfocuses a field on any touch outside it, as a phone's browser does: the button must count as the field.
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final (login, server) = await _login(tester);
+    await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: _map, pollEvery: null,
+        readPosition: () async => null, typingDelay: Duration.zero)));
+    await settle(tester);
+    await tester.tap(find.text('Messages · 1 nouveau(x)'));
+    await settle(tester);
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Je suis sous l’abri de bus');
+    await tester.tap(find.byKey(const Key('envoyer-message')));
+    await settle(tester);
+    expect(server.chatCalls, ['text:Je suis sous l’abri de bus']);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue, reason: 'the keyboard stays open');
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('une photo de l’endroit part et s’affiche', (tester) async {

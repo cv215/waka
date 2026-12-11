@@ -572,6 +572,19 @@ const incidentTitles = {
   'cash_request': 'Espèces demandées',
   'other': 'Autre incident',
 };
+/// Ready reasons for each kind of report (simulated ride, 11 December 2026): one touch fills the code, so the service client
+/// does not invent one in capitals. The agent may still type another.
+const incidentReasonSuggestions = {
+  'lost_item': {'CHAUFFEUR_PREVENU': 'Chauffeur prévenu', 'OBJET_RENDU': 'Objet rendu', 'OBJET_NON_RETROUVE': 'Objet non retrouvé'},
+  'payment': {'PRIX_CONFIRME': 'Prix confirmé', 'PAIEMENT_EN_DOUBLE': 'Payé deux fois', 'TRAJET_ECOURTE': 'Trajet écourté'},
+  'cash_request': {'ESPECES_DEMANDEES': 'Espèces demandées', 'AUCUNE_PREUVE': 'Aucune preuve'},
+  'delay': {'RETARD_CONFIRME': 'Retard confirmé', 'RETARD_EXCUSABLE': 'Retard excusable'},
+  'behaviour': {'COMPORTEMENT_CONFIRME': 'Comportement confirmé', 'AUCUN_MANQUEMENT': 'Aucun manquement'},
+  'safety': {'SECURITE_CONFIRMEE': 'Danger confirmé', 'AUCUN_MANQUEMENT': 'Aucun manquement'},
+  'vehicle': {'VEHICULE_NON_CONFORME': 'Véhicule non conforme', 'PANNE_VEHICULE': 'Panne'},
+  'no_show_dispute': {'ABSENCE_CONFIRMEE': 'Absence confirmée', 'ABSENCE_ANNULEE': 'Absence annulée'},
+  'other': {'AUCUN_MANQUEMENT': 'Aucun manquement', 'REPONDU': 'Réponse donnée'},
+};
 const incidentStateLabels = {'open': 'À décider', 'decided': 'Décidé', 'contested': 'Contesté'};
 
 /// Review 8, M-1 (founder, 6 December 2026, « 20e décision définitive »): ASSISTANCE's decisions in one incident, the last

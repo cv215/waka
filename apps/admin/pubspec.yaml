@@ -9,6 +9,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Textes automatiques de Flutter en français (compteur de caractères, « Retour », dates) : sans eux, l'administration
+  # affichait « 1000 characters remaining » (simulation de course du 11 décembre 2026). Fourni avec Flutter.
+  flutter_localizations:
+    sdk: flutter
   # Navigateur : dart:io n'existe pas sur le web. Meme version que dans l'application mobile.
   http: 1.6.0
   # Connexion avec Google (fondateur, 3 decembre 2026) : le bouton officiel de Google. Memes versions que l'application.

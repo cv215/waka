@@ -587,8 +587,16 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         if (_refund) ..._refundFields(theme),
         TextField(controller: _reason, onChanged: (_) => setState(() {}),
             decoration: _reserved ? reason.copyWith(errorText: reservedReasonMessage) : reason),
+        // One touch fills a usual reason for this kind of report (simulated ride, 11 December 2026).
+        if (incidentReasonSuggestions[widget.incident.category] case final suggestions?)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final e in suggestions.entries)
+              ChoiceChip(label: Text(e.value), selected: _reason.text.trim() == e.key,
+                  onSelected: (_) => setState(() => _reason.text = e.key)),
+          ])),
         TextField(controller: _text, maxLength: 1000, maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)')),
+            decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)',
+                helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 3)),
         CheckboxListTile(
           key: const Key('decision-definitive'), contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
           value: _last || _definitive, onChanged: _last ? null : (value) => setState(() => _definitive = value ?? false),
@@ -620,7 +628,7 @@ InputDecoration reasonDecoration(String label, String text, String example) {
   return InputDecoration(
     labelText: label,
     helperText: 'En majuscules, sans espace ni accent, par exemple $example.',
-    helperMaxLines: 2,
+    helperMaxLines: 3,
     errorText: value.isEmpty || reasonPattern.hasMatch(value)
         ? null
         : 'Majuscules, chiffres et _ seulement, 3 caractères au moins (par exemple $example).',

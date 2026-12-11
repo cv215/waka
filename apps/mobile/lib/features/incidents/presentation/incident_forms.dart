@@ -394,7 +394,10 @@ class _PaymentDisputePageState extends State<PaymentDisputePage> {
 
 /// One line of an incident's follow-up: who wrote it (a role, never a name) and what. Messages of the server (a refund
 /// granted or refused, an amount taken from the earnings) are shown as they come.
-String incidentLine(IncidentMessage m) {
+///
+/// Outside a payment dispute, « Sans suite » with an explanation is simply the service client's answer (simulated ride, 11
+/// December 2026: « décision : Sans suite » read as a refusal under « Nous avons prévenu votre chauffeur »).
+String incidentLine(IncidentMessage m, {String? category}) {
   final who = switch (m.authorRole) {
     'client' => tr('Client'),
     'driver' => tr('Chauffeur'),
@@ -402,6 +405,9 @@ String incidentLine(IncidentMessage m) {
     _ => 'Ouimoon',
   };
   final decision = incidentDecisions[m.decision];
+  if (m.kind == 'decision' && m.decision == 'no_action' && category != null && category != 'payment' && m.text != null) {
+    return tr('{who} : {text}', {'who': who, 'text': m.text!});
+  }
   if (m.kind == 'decision' && decision != null) {
     final line = tr('{who} – décision : {decision}', {'who': who, 'decision': decision});
     return m.text == null ? line : '$line · ${m.text}';
@@ -444,7 +450,7 @@ class IncidentCard extends StatelessWidget {
       if (answer != null)
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(answer, key: const Key('reponse-contestation'),
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
-      for (final m in i.messages) Padding(padding: const EdgeInsets.only(top: 6), child: Text(incidentLine(m))),
+      for (final m in i.messages) Padding(padding: const EdgeInsets.only(top: 6), child: Text(incidentLine(m, category: i.category))),
       if (i.decisionFinal)
         Padding(padding: const EdgeInsets.only(top: 8), child: Text(incidentFinalText(i), key: const Key('decision-definitive'),
             style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)))
