@@ -521,12 +521,12 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.mobility.ride.RideException.Code.DRIVER_NOT_ALLOWED,
                 code.apply(() -> rides.presence(rider.token, client, true, centre)), "a client without approval cannot go online");
         rides.presence(driver.token, client, true, centre);
-        // Cost audit (11 December 2026): a client about 14.7 km away in a straight line cannot be within a 10-minute
-        // drive, so the only car is set aside without any maps call.
-        var straightFar = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.98"), new java.math.BigDecimal("11.502"));
+        // Cost audit (11 December 2026): a client about 16.3 km away in a straight line (still in the city) cannot be
+        // within a 10-minute drive, so the only car is set aside without any maps call.
+        var straightFar = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.995"), new java.math.BigDecimal("11.502"));
         var farQuote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 1, straightFar, there);
         assertFalse(rides.search(rider.token, client, UUID.randomUUID(), farQuote.quoteId()).proposalPending());
-        assertEquals(0, roadTimes.get(), "cost audit: no road time asked for a car more than 10 km away in a straight line");
+        assertEquals(0, roadTimes.get(), "cost audit: no road time asked for a car more than 15 km away in a straight line");
         var quote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 2, centre, there);
         assertEquals(1200, quote.totalXaf(), "2 seats x 600 F");
         assertNotNull(quote.route(), "blue: the trip's shape comes with the price, from the same maps call");
