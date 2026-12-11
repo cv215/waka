@@ -887,6 +887,10 @@ const statisticsPeriods = [7, 30, 90];
 const statisticsTotals = ['newAccounts', 'newDriverApplications', 'approvedDrivers', 'ridesFinished', 'voyageSeatsBoarded',
   'activeClients', 'referralLinks', 'offersUsed'];
 
+/// Cost audit (11 December 2026, founder: « Réduire les appels »): the paid Google calls of the period, by kind, and
+/// the calls refused because a day's allowance was spent.
+const statisticsMaps = ['placeSuggest', 'placeDetails', 'placeRefused', 'routeQuote', 'routeTime', 'routePath', 'routeRefused'];
+
 /// The daily counts of the series.
 const statisticsDaily = ['newAccounts', 'ridesFinished', 'voyageSeatsBoarded', 'activeClients'];
 
@@ -900,15 +904,18 @@ class StatisticsDay {
 /// E6, STATISTICS: aggregate counts only, never a name, an id, a place, an amount of money or a phone number. Any other
 /// field is refused, so nothing personal can slip in unnoticed.
 class StatisticsView {
-  const StatisticsView(this.days, this.from, this.to, this.totals, this.series);
+  const StatisticsView(this.days, this.from, this.to, this.totals, this.series, [this.maps = const {}]);
   final int days;
   final DateTime from, to;
   final Map<String, int> totals;
   final List<StatisticsDay> series;
+  /// Empty when the server does not count them yet (an older server).
+  final Map<String, int> maps;
 
   /// [days]: the period asked; an answer for another period is refused.
   factory StatisticsView.parse(Object? value, {required int days}) {
-    final m = exact(value, {'days', 'from', 'to', 'totals', 'series'});
+    final withMaps = value is Map && value.containsKey('maps');
+    final m = exact(value, {'days', 'from', 'to', 'totals', 'series', if (withMaps) 'maps'});
     final from = day(m['from']), to = day(m['to']), series = m['series'];
     if (m['days'] != days || !statisticsPeriods.contains(days) || from == null || to == null ||
         to.difference(from).inDays != days - 1 || series is! List || series.length != days) {
@@ -928,7 +935,8 @@ class StatisticsView {
       if (date != from.add(Duration(days: i))) throw const ResponseShapeError();
       parsed.add(StatisticsDay(date!, daily));
     }
-    return StatisticsView(days, from, to, counts(m['totals'], statisticsTotals), List.unmodifiable(parsed));
+    return StatisticsView(days, from, to, counts(m['totals'], statisticsTotals), List.unmodifiable(parsed),
+        withMaps ? counts(m['maps'], statisticsMaps) : const {});
   }
 }
 

@@ -509,8 +509,10 @@ class AdmissionReviewMySqlVerificationTest {
         var quotes = new com.waka.mobility.quote.PersistentQuoteService(sessions, jdbc, quoteCrypto, fares, "launch-v1",
                 road, com.waka.geo.CircleServiceArea.LAUNCH, clock);
         java.util.concurrent.atomic.AtomicInteger pickup = new java.util.concurrent.atomic.AtomicInteger(420);
+        java.util.concurrent.atomic.AtomicInteger roadTimes = new java.util.concurrent.atomic.AtomicInteger();
         var rides = new com.waka.mobility.ride.PersistentRideService(sessions, jdbc, current.applications, quotes, fares,
-                (from, to) -> pickup.get(), new com.waka.identity.profile.ProfileCrypto(e2, m2, "test-key", random), clock);
+                (from, to) -> { roadTimes.incrementAndGet(); return pickup.get(); },
+                new com.waka.identity.profile.ProfileCrypto(e2, m2, "test-key", random), clock);
         java.util.function.Function<Runnable, com.waka.mobility.ride.RideException.Code> code =
                 action -> assertThrows(com.waka.mobility.ride.RideException.class, action::run).code();
         var centre = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.502"));
@@ -519,14 +521,29 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.mobility.ride.RideException.Code.DRIVER_NOT_ALLOWED,
                 code.apply(() -> rides.presence(rider.token, client, true, centre)), "a client without approval cannot go online");
         rides.presence(driver.token, client, true, centre);
+        // Cost audit (11 December 2026): a client about 14.7 km away in a straight line cannot be within a 10-minute
+        // drive, so the only car is set aside without any maps call.
+        var straightFar = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.98"), new java.math.BigDecimal("11.502"));
+        var farQuote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 1, straightFar, there);
+        assertFalse(rides.search(rider.token, client, UUID.randomUUID(), farQuote.quoteId()).proposalPending());
+        assertEquals(0, roadTimes.get(), "cost audit: no road time asked for a car more than 10 km away in a straight line");
         var quote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 2, centre, there);
         assertEquals(1200, quote.totalXaf(), "2 seats x 600 F");
         assertNotNull(quote.route(), "blue: the trip's shape comes with the price, from the same maps call");
         pickup.set(900);
         var tooFar = rides.search(rider.token, client, UUID.randomUUID(), quote.quoteId());
         assertFalse(tooFar.proposalPending(), "15 minutes away: above the 10-minute pickup target");
+        assertEquals(1, roadTimes.get(), "one road time for the only car");
+        rides.readSearch(rider.token, client, tooFar.searchId());
+        clock.advance(30);
+        rides.readSearch(rider.token, client, tooFar.searchId());
+        assertEquals(1, roadTimes.get(), "cost audit: the client's screen reads again within the minute, the car has not moved: no new maps call");
+        // After the minute, the car still there (it renews its position), its road time is asked again.
         pickup.set(420);
+        clock.advance(31);
+        rides.presence(driver.token, client, true, centre);
         var search = rides.readSearch(rider.token, client, tooFar.searchId());
+        assertEquals(2, roadTimes.get());
         assertTrue(search.proposalPending());
         var proposal = rides.proposals(driver.token, client).getFirst();
         assertEquals(1080, proposal.driverXaf(), "R03: commission 120 F on 2 x 600 F");
@@ -853,6 +870,8 @@ class AdmissionReviewMySqlVerificationTest {
         UUID third = newSearch.get();
         assertTrue(rides.proposals(driver.token, client).isEmpty());
         pickup.set(420);
+        // About 500 m nearer: a car that moved is timed again at once (cost audit: an unchanged one waits a minute).
+        rides.presence(driver.token, client, true, new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.8525"), new java.math.BigDecimal("11.502")));
         var advanced = rides.currentSearch(rider.token, client);
         assertEquals(third, advanced.searchId());
         assertTrue(advanced.proposalPending(), "the read sent the proposal");

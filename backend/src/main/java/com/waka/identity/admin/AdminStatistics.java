@@ -26,6 +26,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   approvedDrivers: distinct people whose driver file was approved; referralLinks: referral links made; offersUsed:
  *   launch offers and promo codes used on a finished ride.</li>
  * </ul>
+ * <p>maps (cost audit of 11 December 2026, founder: « Réduire les appels »): the paid Google calls of the period by kind
+ * ({@link MapsCalls}), and the calls refused because a day's allowance was spent; with ridesFinished, the cost of a ride.
  * The rights are checked in the administrative transaction; the counts are read after it, outside the gate lock, so
  * a 90-day period never holds the other requests. The answer of each period is then kept 60 seconds in memory, the same
  * for every holder of STATISTICS since it holds only counts: the rights are still checked on every call, before it is
@@ -37,7 +39,14 @@ public final class AdminStatistics {
     public record Totals(long newAccounts, long newDriverApplications, long approvedDrivers, long ridesFinished,
             long voyageSeatsBoarded, long activeClients, long referralLinks, long offersUsed) { }
     public record Day(String day, long newAccounts, long ridesFinished, long voyageSeatsBoarded, long activeClients) { }
-    public record StatisticsView(int days, String from, String to, Totals totals, List<Day> series) { }
+    /** Paid Google calls of the period, by kind, and those refused for a day's allowance (no call left). */
+    public record MapsTotals(long placeSuggest, long placeDetails, long placeRefused, long routeQuote, long routeTime, long routePath,
+            long routeRefused) {
+        public static final MapsTotals NONE = new MapsTotals(0, 0, 0, 0, 0, 0, 0);
+    }
+    public record StatisticsView(int days, String from, String to, Totals totals, List<Day> series, MapsTotals maps) {
+        public StatisticsView(int days, String from, String to, Totals totals, List<Day> series) { this(days, from, to, totals, series, MapsTotals.NONE); }
+    }
     static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
     private record Outcome<T>(T value, AdminException.Code refusal) { }
     private record Kept(Instant at, StatisticsView view) { }
@@ -111,6 +120,10 @@ public final class AdminStatistics {
         long offers = count("SELECT COUNT(*) FROM promotion_use WHERE gate_hash=? AND state='used' AND updated_at>=? AND updated_at<?",
                 gate, start, end);
 
+        Map<String, Long> maps = new HashMap<>();
+        jdbc.query("SELECT kind,SUM(calls) FROM maps_usage WHERE gate_hash=? AND day>=? AND day<=? GROUP BY kind",
+                rs -> { maps.put(rs.getString(1), rs.getLong(2)); }, gate, from, to);
+
         List<Day> series = new ArrayList<>(days);
         long accountsTotal = 0, ridesTotal = 0, seatsTotal = 0;
         for (int i = 0; i < days; i++) {
@@ -123,7 +136,9 @@ public final class AdminStatistics {
             seatsTotal += entry.voyageSeatsBoarded();
         }
         return new StatisticsView(days, from.toString(), to.toString(), new Totals(accountsTotal, applications, approved, ridesTotal,
-                seatsTotal, activeInPeriod, referrals, offers), List.copyOf(series));
+                seatsTotal, activeInPeriod, referrals, offers), List.copyOf(series), new MapsTotals(maps.getOrDefault("place_suggest", 0L),
+                maps.getOrDefault("place_details", 0L), maps.getOrDefault("place_refused", 0L), maps.getOrDefault("route_quote", 0L),
+                maps.getOrDefault("route_time", 0L), maps.getOrDefault("route_path", 0L), maps.getOrDefault("route_refused", 0L)));
     }
 
     private Map<LocalDate, Long> perDay(String query, Object... arguments) {

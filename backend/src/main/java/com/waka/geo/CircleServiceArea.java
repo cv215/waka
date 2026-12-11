@@ -37,7 +37,8 @@ public final class CircleServiceArea implements ServiceArea {
         return null;
     }
 
-    static double metres(GeoPoint a, GeoPoint b) {
+    /** Straight-line (great-circle) distance in metres; no maps call. */
+    public static double metres(GeoPoint a, GeoPoint b) {
         double lat1 = Math.toRadians(a.latitude().doubleValue()), lat2 = Math.toRadians(b.latitude().doubleValue());
         double dLat = lat2 - lat1, dLon = Math.toRadians(b.longitude().doubleValue() - a.longitude().doubleValue());
         double h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);

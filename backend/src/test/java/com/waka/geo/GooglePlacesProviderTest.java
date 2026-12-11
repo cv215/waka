@@ -105,10 +105,19 @@ class GooglePlacesProviderTest {
 
     @Test void dailyAllowanceStopsCallsAndTheKeyIsNeverPrinted() throws Exception {
         var limited = new GooglePlacesProvider(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), KEY, YAOUNDE, 20_000,
-                Clock.systemUTC(), 1);
+                Clock.systemUTC(), 2);
+        java.util.List<MapsUsage.Kind> counted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        limited.countInto(counted::add);
         limited.suggestions("Mokolo", session);
+        answer = "{\"location\":{\"latitude\":3.87,\"longitude\":11.51}}";
+        limited.location("ChIJplace0000", session);
         assertThrows(GooglePlacesProvider.PlacesUnavailableException.class, () -> limited.suggestions("Mokolo", session));
-        assertEquals(1, seen.size());
+        assertEquals(2, seen.size());
+        // Cost audit (11 December 2026): each call counted by kind, and the refusal too; a failing counter never stops a call.
+        assertEquals(java.util.List.of(MapsUsage.Kind.PLACE_SUGGEST, MapsUsage.Kind.PLACE_DETAILS, MapsUsage.Kind.PLACE_REFUSED), counted);
+        provider.countInto(kind -> { throw new IllegalStateException("counter down"); });
+        answer = "{\"suggestions\":[]}";
+        assertTrue(provider.suggestions("Mokolo", session).isEmpty());
         assertFalse(limited.toString().contains(KEY));
         assertThrows(IllegalArgumentException.class, () -> new GooglePlacesProvider(URI.create("https://evil.example"), KEY, YAOUNDE, 20_000,
                 Clock.systemUTC(), 300));

@@ -65,6 +65,41 @@ void main() {
     expect(periodLabel(DateTime.utc(2026, 12, 1), DateTime.utc(2026, 12, 5)), 'Du 1er décembre au 5 décembre 2026');
   });
 
+  test('statistiques : les appels Google sont lus strictement, et un serveur plus ancien sans eux reste lisible', () {
+    final m = statistics(30);
+    m['maps'] = <String, Object?>{'placeSuggest': 40, 'placeDetails': 12, 'placeRefused': 0, 'routeQuote': 15, 'routeTime': 30,
+      'routePath': 9, 'routeRefused': 2};
+    final view = StatisticsView.parse(m, days: 30);
+    expect(view.maps['routeTime'], 30);
+    expect(StatisticsView.parse(statistics(30), days: 30).maps, isEmpty, reason: 'avant la mise à jour du serveur');
+    (m['maps'] as Map)['query'] = 'Mokolo';
+    expect(() => StatisticsView.parse(m, days: 30), throwsA(isA<ResponseShapeError>()), reason: 'jamais une recherche, des comptes seulement');
+    (m['maps'] as Map).remove('query');
+    (m['maps'] as Map)['routeTime'] = -1;
+    expect(() => StatisticsView.parse(m, days: 30), throwsA(isA<ResponseShapeError>()));
+  });
+
+  testWidgets('statistiques : le coût Google par course terminée, sur un Android de 360 px', (tester) async {
+    tester.view.physicalSize = const Size(360, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['STATISTICS'])))!;
+    final answer = statistics(30);
+    final rides = (answer['totals'] as Map)['ridesFinished'] as int;
+    answer['maps'] = <String, Object?>{'placeSuggest': 40, 'placeDetails': 12, 'placeRefused': 1, 'routeQuote': 15,
+      'routeTime': rides * 2, 'routePath': rides, 'routeRefused': 2};
+    server.on('GET /api/v1/admin/statistics', (_) => g.json(200, answer));
+    await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: StatisticsPage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(find.text('Appels Google (cartes)'), findsOneWidget);
+    expect(find.text(grouped(15 + rides * 3)), findsOneWidget, reason: 'tous les itinéraires');
+    expect(find.text((((15 + rides * 3) / rides)).toStringAsFixed(1).replaceAll('.', ',')), findsOneWidget, reason: 'par course terminée');
+    expect(find.text('52'), findsOneWidget, reason: 'adresses : recherches et choix');
+    expect(find.text('3'), findsOneWidget, reason: 'refusés : plafond du jour');
+    expect(tester.takeException(), isNull, reason: 'rien ne déborde');
+  });
+
   testWidgets('statistiques : une autre période n’est jamais demandée au serveur', (tester) async {
     final (server, s, _) = (await tester.runAsync(() => g.ready(['STATISTICS'])))!;
     await tester.runAsync(() => expectLater(s.api.statistics(s.client!, s.clientRef, s.admin!, 14),

@@ -356,15 +356,21 @@ public class LocalAppAssembly {
     // ---- Mobility ----
 
     @Bean JdbcFareScheduleRepository fares(JdbcTemplate jdbc) { return new JdbcFareScheduleRepository(jdbc); }
-    @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock) {
-        GoogleRoutesProvider google = routes();
+    /** Cost audit (11 December 2026): every paid Google call counted per Douala day, read by STATISTICS. */
+    @Bean com.waka.identity.admin.MapsCalls mapsCalls(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
+        return new com.waka.identity.admin.MapsCalls(jdbc, sessions.identityGateHash(), clock);
+    }
+    @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
+            com.waka.identity.admin.MapsCalls mapsCalls) {
+        GoogleRoutesProvider google = routes(mapsCalls);
         return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v2",
                 google != null ? google : LocalAppAssembly::straightLineMetres, CountryServiceArea.CAMEROON, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
-            PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock) {
+            PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,
+            com.waka.identity.admin.MapsCalls mapsCalls) {
         // Google road time when its key is given; otherwise about 25 km/h in town, from the straight-line estimate.
-        GoogleRoutesProvider google = routes();
+        GoogleRoutesProvider google = routes(mapsCalls);
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
         PickupTimeProvider pickup = google != null ? new com.waka.geo.CachedPickupTimes(google, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
@@ -373,10 +379,12 @@ public class LocalAppAssembly {
     }
 
     /** Address search (K35) around the launch city when the Google server key is given; otherwise none (503). */
-    @Bean GooglePlacesProvider places() {
+    @Bean GooglePlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
-        return key == null ? null : new GooglePlacesProvider(key,
-                new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502")), 20_000);
+        if (key == null) return null;
+        GooglePlacesProvider places = new GooglePlacesProvider(key, new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502")), 20_000);
+        places.countInto(mapsCalls);
+        return places;
     }
 
     /**
@@ -384,9 +392,12 @@ public class LocalAppAssembly {
      * One instance for quotes and pickups, so the daily allowance is shared.
      */
     private GoogleRoutesProvider routes;
-    private synchronized GoogleRoutesProvider routes() {
+    private synchronized GoogleRoutesProvider routes(com.waka.geo.MapsUsage usage) {
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
-        if (routes == null && key != null && !key.isBlank()) routes = new GoogleRoutesProvider(key.strip());
+        if (routes == null && key != null && !key.isBlank()) {
+            routes = new GoogleRoutesProvider(key.strip());
+            routes.countInto(usage);
+        }
         // Real prices need real road distances: never straight lines in production.
         if (routes == null && production) throw new IllegalStateException("PRODUCTION_MAPS_REQUIRED");
         return routes;

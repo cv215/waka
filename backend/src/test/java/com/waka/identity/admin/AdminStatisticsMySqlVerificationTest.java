@@ -74,7 +74,7 @@ class AdminStatisticsMySqlVerificationTest {
             Duration.ofMinutes(2), Duration.ofMinutes(5));
     private static final String ROUTE = "/api/v1/admin/statistics", ADMIN_HEADER = "X-Waka-Admin-Session";
     private static final Instant LONG_AGO = Instant.parse("2026-08-01T10:00:00Z");
-    private static final Set<String> TOP = Set.of("days", "from", "to", "totals", "series");
+    private static final Set<String> TOP = Set.of("days", "from", "to", "totals", "series", "maps");
     private static final Set<String> TOTALS = Set.of("newAccounts", "newDriverApplications", "approvedDrivers", "ridesFinished",
             "voyageSeatsBoarded", "activeClients", "referralLinks", "offersUsed");
     private static final Set<String> DAY = Set.of("day", "newAccounts", "ridesFinished", "voyageSeatsBoarded", "activeClients");
@@ -197,9 +197,20 @@ class AdminStatisticsMySqlVerificationTest {
         offer(UUID.randomUUID(), promotion, a5, "reserved", "2026-12-03T10:00:00Z");
         offer(r5, promotion, a1, "used", "2026-11-20T10:00:00Z");
 
+        // Cost audit (11 December 2026): paid Google calls counted on their Douala day, by kind; refusals apart.
+        var mapsCalls = new MapsCalls(jdbc, gate, clock);
+        for (var kind : List.of(com.waka.geo.MapsUsage.Kind.ROUTE_TIME, com.waka.geo.MapsUsage.Kind.ROUTE_TIME, com.waka.geo.MapsUsage.Kind.ROUTE_TIME,
+                com.waka.geo.MapsUsage.Kind.ROUTE_QUOTE, com.waka.geo.MapsUsage.Kind.PLACE_SUGGEST, com.waka.geo.MapsUsage.Kind.PLACE_SUGGEST,
+                com.waka.geo.MapsUsage.Kind.ROUTE_REFUSED)) mapsCalls.counted(kind);
+        jdbc.update("INSERT INTO maps_usage (gate_hash,day,kind,calls) VALUES (?,'2026-11-01','route_time',5)", gate);
+        assertEquals(3, jdbc.queryForObject("SELECT calls FROM maps_usage WHERE gate_hash=? AND day='2026-12-04' AND kind='route_time'",
+                Integer.class, gate), "one row per day and kind, counted up");
+
         // Seven days: 28 November to 4 December in Douala, once the empty answer kept 60 seconds has expired.
         clock.advance(61);
         JsonNode week = statistics(mvc, bruno, 7);
+        assertEquals(Map.of("placeSuggest", 2L, "placeDetails", 0L, "placeRefused", 0L, "routeQuote", 1L, "routeTime", 3L, "routePath", 0L,
+                "routeRefused", 1L), JSON.convertValue(week.get("maps"), new tools.jackson.core.type.TypeReference<Map<String, Long>>() { }));
         assertEquals(Map.of("newAccounts", 3L, "newDriverApplications", 3L, "approvedDrivers", 1L, "ridesFinished", 3L,
                 "voyageSeatsBoarded", 4L, "activeClients", 3L, "referralLinks", 1L, "offersUsed", 1L), totals(week));
         assertSeries(week, "2026-11-28", 7, Map.of(
@@ -226,6 +237,8 @@ class AdminStatisticsMySqlVerificationTest {
         JsonNode quarter = statistics(mvc, founder, 90);
         assertEquals(monthTotals, totals(quarter));
         assertEquals("2026-09-06", quarter.get("from").asString());
+        assertEquals(8, quarter.get("maps").get("routeTime").asLong(), "the older day counts in 90 days");
+        assertEquals(3, month.get("maps").get("routeTime").asLong(), "but not in 30");
         assertEquals(90, quarter.get("series").size());
 
         // Nothing but counts and dates: no identifier, address, amount or place, whatever the period.

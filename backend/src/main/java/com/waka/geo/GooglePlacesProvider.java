@@ -48,6 +48,7 @@ public final class GooglePlacesProvider {
     private final int dailyLimit;
     private LocalDate day;
     private int used;
+    private volatile MapsUsage usage = MapsUsage.NONE;
 
     public GooglePlacesProvider(String key, GeoPoint centre, int radiusMetres) {
         this(GOOGLE, key, centre, radiusMetres, Clock.systemUTC(), DAILY_LIMIT);
@@ -68,6 +69,9 @@ public final class GooglePlacesProvider {
         this.dailyLimit = dailyLimit;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
+
+    /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
+    public void countInto(MapsUsage usage) { this.usage = usage == null ? MapsUsage.NONE : usage; }
 
     /** At most five places for what was typed (2 to 100 characters), the closest to the launch city first. */
     public List<Suggestion> suggestions(String query, String sessionToken) throws PlacesUnavailableException {
@@ -91,7 +95,7 @@ public final class GooglePlacesProvider {
                 "locationBias", Map.of("circle", Map.of(
                         "center", Map.of("latitude", around.latitude(), "longitude", around.longitude()),
                         "radius", radiusMetres)));
-        JsonNode json = send(HttpRequest.newBuilder(base.resolve("/v1/places:autocomplete"))
+        JsonNode json = send(MapsUsage.Kind.PLACE_SUGGEST, HttpRequest.newBuilder(base.resolve("/v1/places:autocomplete"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body))));
         JsonNode list = json.get("suggestions");
@@ -119,7 +123,7 @@ public final class GooglePlacesProvider {
             throw new IllegalArgumentException("INVALID_PLACE");
         }
         String query = "?languageCode=fr&sessionToken=" + URLEncoder.encode(sessionToken, StandardCharsets.UTF_8);
-        JsonNode json = send(HttpRequest.newBuilder(base.resolve("/v1/places/" + placeId + query))
+        JsonNode json = send(MapsUsage.Kind.PLACE_DETAILS, HttpRequest.newBuilder(base.resolve("/v1/places/" + placeId + query))
                 .header("X-Goog-FieldMask", "location").GET());
         JsonNode location = json.get("location");
         if (location == null) return null;
@@ -132,18 +136,23 @@ public final class GooglePlacesProvider {
         }
     }
 
-    private synchronized void spend() throws PlacesUnavailableException {
-        LocalDate today = LocalDate.now(clock);
-        if (!today.equals(day)) {
-            day = today;
-            used = 0;
+    private void spend(MapsUsage.Kind kind) throws PlacesUnavailableException {
+        boolean allowed;
+        synchronized (this) {
+            LocalDate today = LocalDate.now(clock);
+            if (!today.equals(day)) {
+                day = today;
+                used = 0;
+            }
+            allowed = used < dailyLimit;
+            if (allowed) used++;
         }
-        if (used >= dailyLimit) throw new PlacesUnavailableException();
-        used++;
+        try { usage.counted(allowed ? kind : MapsUsage.Kind.PLACE_REFUSED); } catch (RuntimeException ignored) { /* never stops the call */ }
+        if (!allowed) throw new PlacesUnavailableException();
     }
 
-    private JsonNode send(HttpRequest.Builder request) throws PlacesUnavailableException {
-        spend();
+    private JsonNode send(MapsUsage.Kind kind, HttpRequest.Builder request) throws PlacesUnavailableException {
+        spend(kind);
         try {
             HttpResponse<java.io.InputStream> response = http.send(request.timeout(Duration.ofSeconds(10))
                     .header("Accept", "application/json").header("X-Goog-Api-Key", key).build(), HttpResponse.BodyHandlers.ofInputStream());

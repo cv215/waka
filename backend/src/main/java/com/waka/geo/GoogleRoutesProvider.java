@@ -41,6 +41,7 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
     private final int dailyLimit;
     private LocalDate day;
     private int used;
+    private volatile MapsUsage usage = MapsUsage.NONE;
 
     public GoogleRoutesProvider(String key) { this(GOOGLE, key, Clock.systemUTC(), DAILY_LIMIT); }
 
@@ -62,34 +63,46 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
 
     private record Route(long metres, long seconds, String path) {}
 
+    /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
+    public void countInto(MapsUsage usage) { this.usage = usage == null ? MapsUsage.NONE : usage; }
+
     @Override
     public BigDecimal roadDistanceMetres(GeoPoint origin, GeoPoint destination) throws RouteUnavailableException {
-        Route route = route(origin, destination, false);
+        Route route = route(origin, destination, false, MapsUsage.Kind.ROUTE_QUOTE);
         return route == null ? null : BigDecimal.valueOf(route.metres());
     }
 
     /** One call: the distance and the overview shape of the same route. */
     @Override
     public RoadRoute roadRoute(GeoPoint origin, GeoPoint destination) throws RouteUnavailableException {
-        Route route = route(origin, destination, true);
+        Route route = route(origin, destination, true, MapsUsage.Kind.ROUTE_QUOTE);
         return route == null ? null : new RoadRoute(BigDecimal.valueOf(route.metres()), route.path());
     }
 
     @Override
     public Integer pickupSeconds(GeoPoint driver, GeoPoint pickup) throws RouteUnavailableException {
-        Route route = route(driver, pickup, false);
+        Route route = route(driver, pickup, false, MapsUsage.Kind.ROUTE_TIME);
         return route == null ? null : Math.toIntExact(route.seconds());
     }
 
     /** Counts the call against today's allowance; no call leaves once it is spent. */
-    private synchronized void spend() throws RouteUnavailableException {
-        LocalDate today = LocalDate.now(clock);
-        if (!today.equals(day)) {
-            day = today;
-            used = 0;
+    private void spend(MapsUsage.Kind kind) throws RouteUnavailableException {
+        boolean allowed;
+        synchronized (this) {
+            LocalDate today = LocalDate.now(clock);
+            if (!today.equals(day)) {
+                day = today;
+                used = 0;
+            }
+            allowed = used < dailyLimit;
+            if (allowed) used++;
         }
-        if (used >= dailyLimit) throw new RouteUnavailableException();
-        used++;
+        count(allowed ? kind : MapsUsage.Kind.ROUTE_REFUSED);
+        if (!allowed) throw new RouteUnavailableException();
+    }
+
+    private void count(MapsUsage.Kind kind) {
+        try { usage.counted(kind); } catch (RuntimeException ignored) { /* a lost count never stops the call */ }
     }
 
     /**
@@ -110,14 +123,14 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
         body.put("routingPreference", "TRAFFIC_UNAWARE");
         body.put("polylineQuality", "OVERVIEW");
         body.put("polylineEncoding", "ENCODED_POLYLINE");
-        JsonNode first = firstRoute(body, "routes.polyline.encodedPolyline");
+        JsonNode first = firstRoute(body, "routes.polyline.encodedPolyline", MapsUsage.Kind.ROUTE_PATH);
         if (first == null) return null;
         JsonNode line = first.path("polyline").get("encodedPolyline");
         if (line == null || !line.isString() || !Polylines.valid(line.asString())) throw new RouteUnavailableException();
         return line.asString();
     }
 
-    private Route route(GeoPoint from, GeoPoint to, boolean withPath) throws RouteUnavailableException {
+    private Route route(GeoPoint from, GeoPoint to, boolean withPath, MapsUsage.Kind kind) throws RouteUnavailableException {
         if (from == null || to == null) throw new IllegalArgumentException("INVALID_POINT");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("origin", waypoint(from));
@@ -130,7 +143,7 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
             body.put("polylineEncoding", "ENCODED_POLYLINE");
         }
         JsonNode first = firstRoute(body, withPath ? "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline"
-                : "routes.distanceMeters,routes.duration");
+                : "routes.distanceMeters,routes.duration", kind);
         if (first == null) return null;
         JsonNode metres = first.get("distanceMeters"), duration = first.get("duration");
         // Google leaves out a zero distance (same point); the duration is always present.
@@ -147,8 +160,8 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
     }
 
     /** One call: the first route of the answer, or null when Google finds none ({} or an empty list). */
-    private JsonNode firstRoute(Map<String, Object> body, String fieldMask) throws RouteUnavailableException {
-        spend();
+    private JsonNode firstRoute(Map<String, Object> body, String fieldMask, MapsUsage.Kind kind) throws RouteUnavailableException {
+        spend(kind);
         JsonNode json;
         try {
             HttpRequest request = HttpRequest.newBuilder(base.resolve("/directions/v2:computeRoutes")).timeout(Duration.ofSeconds(10))

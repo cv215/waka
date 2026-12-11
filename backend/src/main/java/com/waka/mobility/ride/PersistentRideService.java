@@ -50,6 +50,22 @@ public final class PersistentRideService {
      * farther from his direction than the client's pickup does; the detour itself is shown, not capped.
      */
     public static final int MAX_AWAY_SECONDS = 120;
+    /**
+     * Cost audit of 11 December 2026 (founder: « Réduire les appels »): a driver farther than this in a straight line
+     * cannot be within the 10-minute pickup by road (it would take 90 km/h on average, in a straight line), so he is set aside
+     * without a maps call. Since the same day, drivers are online all over Cameroon.
+     */
+    static final double MAX_PICKUP_STRAIGHT_METRES = 15_000;
+    /** At most this many drivers get a new road time per round, the nearest in a straight line first. */
+    static final int NEW_TIMINGS_PER_ROUND = 5;
+    /**
+     * A driver's road time for a search is reused for this long while he stays within {@link #TIMING_MOVE_METRES} of
+     * where it was measured: the client's screen reads the search every few seconds, each read weighing the same drivers.
+     */
+    static final Duration TIMING_KEEP = Duration.ofSeconds(60);
+    static final double TIMING_MOVE_METRES = 250;
+    /** A drawn route past its five minutes is asked again only if the driver moved at least this far since. */
+    static final double ROUTE_MOVE_METRES = 300;
     /** Stored detours are bounded (database check); longer ones are recorded at this value. */
     private static final int DETOUR_RECORD_LIMIT = 7200;
     /** Wrong boarding codes accepted per ride before boarding locks (as for voyages). */
@@ -127,8 +143,13 @@ public final class PersistentRideService {
     public record StopView(String kind, UUID reservationId, GeoPoint point) {
         @Override public String toString() { return "StopView[REDACTED]"; }
     }
-    private record OwnRoute(GeoPoint destination, Instant at, String path) { }
-    private record Plan(String signature, Instant at, String path) { }
+    private record OwnRoute(GeoPoint destination, GeoPoint from, Instant at, String path) { }
+    private record Plan(String signature, GeoPoint from, Instant at, String path) { }
+    /** A road time measured for one search and one driver: {@code seconds} null when he was not proposable. */
+    private record Timing(GeoPoint position, GeoPoint destination, Integer seconds, int detour, Instant at) { }
+    private final Map<String, Timing> timings = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Timing> eldest) { return size() > 5000; }
+    });
     private final Map<String, Plan> plans = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Duration OWN_ROUTE_REFRESH = Duration.ofMinutes(5);
     private final Map<String, OwnRoute> ownRoutes = new java.util.concurrent.ConcurrentHashMap<>();
@@ -293,14 +314,14 @@ public final class PersistentRideService {
         StringBuilder signature = new StringBuilder(direction == null ? "-" : direction.canonical());
         for (StopView stop : tour) signature.append('|').append(stop.kind()).append(stop.reservationId());
         Plan known = plans.get(driver);
-        if (known != null && known.signature().contentEquals(signature) && now.isBefore(known.at().plus(OWN_ROUTE_REFRESH))) return known.path();
+        if (known != null && known.signature().contentEquals(signature) && fresh(known.at(), known.from(), position, now)) return known.path();
         List<GeoPoint> points = new ArrayList<>();
         points.add(position);
         for (StopView stop : tour) points.add(stop.point());
         if (direction != null) points.add(direction);
         try {
             String path = paths.encodedPath(points.size() > 12 ? points.subList(0, 12) : points);
-            plans.put(driver, new Plan(signature.toString(), now, path));
+            plans.put(driver, new Plan(signature.toString(), position, now, path));
             return path;
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
             return known != null && known.signature().contentEquals(signature) ? known.path() : null;
@@ -310,14 +331,23 @@ public final class PersistentRideService {
     /** The driver's own route to his direction: one maps call per direction and per five minutes, whatever the refreshes. */
     private String ownRoute(String driver, GeoPoint position, GeoPoint direction, Instant now) {
         OwnRoute known = ownRoutes.get(driver);
-        if (known != null && known.destination().equals(direction) && now.isBefore(known.at().plus(OWN_ROUTE_REFRESH))) return known.path();
+        if (known != null && known.destination().equals(direction) && fresh(known.at(), known.from(), position, now)) return known.path();
         try {
             String path = paths.encodedPath(List.of(position, direction));
-            ownRoutes.put(driver, new OwnRoute(direction, now, path));
+            ownRoutes.put(driver, new OwnRoute(direction, position, now, path));
             return path;
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
             return known != null && known.destination().equals(direction) ? known.path() : null;
         }
+    }
+
+    /**
+     * A drawn route is kept for five minutes; after that, only while the driver stays within {@link #ROUTE_MOVE_METRES}
+     * of where it started (a car waiting at a pickup does not need a new maps call: its route has not changed).
+     */
+    static boolean fresh(Instant at, GeoPoint from, GeoPoint position, Instant now) {
+        if (now.isBefore(at.plus(OWN_ROUTE_REFRESH))) return true;
+        return from != null && position != null && com.waka.geo.CircleServiceArea.metres(from, position) < ROUTE_MOVE_METRES;
     }
 
     // ---- Client search (A09-A11) ----
@@ -433,10 +463,43 @@ public final class PersistentRideService {
         if (pending.candidates().isEmpty()) { callAround(searchId, pending.client(), pending.pickup(), pending.now()); return; }
         record Timed(String driver, int seconds, int detour) { }
         List<Timed> timed = new ArrayList<>();
+        // Cost audit (11 December 2026): nobody farther than a 10-minute drive could be is timed by road, the nearest
+        // are timed first, a time measured less than a minute ago for this search is reused, and at most
+        // NEW_TIMINGS_PER_ROUND new times are asked per round (the others wait for the next read, a few seconds later).
+        record Near(Candidate candidate, double metres) { }
+        List<Near> near = new ArrayList<>();
         for (Candidate c : pending.candidates()) {
+            if (c.position == null) continue;
+            double metres = com.waka.geo.CircleServiceArea.metres(c.position, pending.pickup());
+            if (metres <= MAX_PICKUP_STRAIGHT_METRES) near.add(new Near(c, metres));
+        }
+        near.sort(Comparator.comparingDouble(Near::metres).thenComparing(n -> n.candidate().driver));
+        if (near.isEmpty()) { callAround(searchId, pending.client(), pending.pickup(), pending.now()); return; }
+        int asked = 0;
+        // The nearest driver (straight line) still waiting for his first road time, if any.
+        double waitingMetres = Double.MAX_VALUE;
+        Map<String, Double> metresOf = new java.util.HashMap<>();
+        for (Near n : near) {
+            metresOf.put(n.candidate().driver, n.metres());
+            Candidate c = n.candidate();
+            String timingKey = searchId + "|" + c.driver;
+            Timing known = timings.get(timingKey);
+            if (known != null && pending.now().isBefore(known.at().plus(TIMING_KEEP)) && Objects.equals(known.destination(), c.destination)
+                    && com.waka.geo.CircleServiceArea.metres(known.position(), c.position) < TIMING_MOVE_METRES) {
+                if (known.seconds() != null) timed.add(new Timed(c.driver, known.seconds(), known.detour()));
+                continue;
+            }
+            if (asked >= NEW_TIMINGS_PER_ROUND) { waitingMetres = Math.min(waitingMetres, n.metres()); continue; }
+            asked++;
+            // Review: a failure or a missing route is kept as « not proposable » for the minute too, so that an
+            // unavailable Google (day's allowance spent) neither asks again on every read nor holds the call around.
+            Timing refused = new Timing(c.position, c.destination, null, 0, pending.now());
             try {
                 Integer seconds = pickupTimes.pickupSeconds(c.position, pending.pickup());
-                if (seconds == null || seconds < 0 || seconds > MAX_PICKUP_SECONDS) continue;
+                if (seconds == null || seconds < 0 || seconds > MAX_PICKUP_SECONDS) {
+                    timings.put(timingKey, refused);
+                    continue;
+                }
                 int detour = 0;
                 if (c.destination != null) {
                     // R15: the client's trip must lead towards the driver's direction (the drop-off leaves him no more
@@ -446,17 +509,25 @@ public final class PersistentRideService {
                     Integer fromPickup = pickupTimes.pickupSeconds(pending.pickup(), c.destination);
                     Integer onward = pickupTimes.pickupSeconds(pending.dropoff(), c.destination);
                     Integer direct = pickupTimes.pickupSeconds(c.position, c.destination);
-                    if (ride == null || fromPickup == null || onward == null || direct == null) continue;
-                    if (onward > fromPickup + MAX_AWAY_SECONDS) continue;
+                    if (ride == null || fromPickup == null || onward == null || direct == null || onward > fromPickup + MAX_AWAY_SECONDS) {
+                        timings.put(timingKey, refused);
+                        continue;
+                    }
                     detour = Math.min(DETOUR_RECORD_LIMIT, Math.max(0, seconds + ride + onward - direct));
                 }
+                timings.put(timingKey, new Timing(c.position, c.destination, seconds, detour, pending.now()));
                 timed.add(new Timed(c.driver, seconds, detour));
             } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException hidden) {
-                // A driver without a reliable road time is simply not proposed this time.
+                // A driver without a reliable road time is simply not proposed for the minute.
+                timings.put(timingKey, refused);
             }
         }
         timed.sort(Comparator.comparingInt(Timed::seconds).thenComparing(Timed::driver));
-        if (timed.isEmpty()) { callAround(searchId, pending.client(), pending.pickup(), pending.now()); return; }
+        boolean waiting = waitingMetres < Double.MAX_VALUE;
+        // Drivers still waiting for their first road time are weighed at the next read: nobody is called around before,
+        // and no proposal leaves while one of them is nearer in a straight line than the best driver already timed.
+        if (timed.isEmpty()) { if (!waiting) callAround(searchId, pending.client(), pending.pickup(), pending.now()); return; }
+        if (waiting && waitingMetres < metresOf.getOrDefault(timed.getFirst().driver(), Double.MAX_VALUE)) return;
         record Sent(UUID driver, int seconds, long driverXaf, int answerSeconds) { }
         Sent sent = sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());

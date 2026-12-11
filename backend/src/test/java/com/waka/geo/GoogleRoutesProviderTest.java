@@ -106,10 +106,14 @@ class GoogleRoutesProviderTest {
             @Override public java.time.Instant instant() { return now.get(); }
         };
         var limited = new GoogleRoutesProvider(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), KEY, clock, 2);
+        List<MapsUsage.Kind> counted = new CopyOnWriteArrayList<>();
+        limited.countInto(counted::add);
         limited.roadDistanceMetres(AKWA, BONAPRISO);
         limited.pickupSeconds(AKWA, BONAPRISO);
         assertThrows(RouteDistanceProvider.RouteUnavailableException.class, () -> limited.roadDistanceMetres(AKWA, BONAPRISO));
         assertEquals(2, seen.size(), "the third call never left");
+        // Cost audit (11 December 2026): each call counted by kind, and the refusal too.
+        assertEquals(List.of(MapsUsage.Kind.ROUTE_QUOTE, MapsUsage.Kind.ROUTE_TIME, MapsUsage.Kind.ROUTE_REFUSED), counted);
         now.set(java.time.Instant.parse("2026-10-31T00:00:01Z"));
         assertEquals(new BigDecimal(12), limited.roadDistanceMetres(AKWA, BONAPRISO));
     }
@@ -117,7 +121,10 @@ class GoogleRoutesProviderTest {
     @Test void routeShapeAsksOnlyTheOverviewPolylineThroughTheStopsInOrder() throws Exception {
         var mvan = new GeoPoint(new BigDecimal("3.827"), new BigDecimal("11.515"));
         answer = "{\"routes\":[{\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"}}]}";
+        List<MapsUsage.Kind> counted = new CopyOnWriteArrayList<>();
+        provider.countInto(counted::add);
         assertEquals("_p~iF~ps|U_ulLnnqC", provider.encodedPath(List.of(AKWA, BONAPRISO, mvan)));
+        assertEquals(List.of(MapsUsage.Kind.ROUTE_PATH), counted, "a drawn route is counted as such");
         String call = seen.getFirst();
         assertTrue(call.contains("mask=routes.polyline.encodedPolyline ") && call.contains("\"polylineQuality\":\"OVERVIEW\"")
                 && call.indexOf("\"intermediates\"") < call.indexOf("\"latitude\":4.035") && call.contains("\"longitude\":9.693")

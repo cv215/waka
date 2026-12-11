@@ -161,6 +161,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
                 label: Text(_table ? 'Masquer les chiffres jour par jour' : 'Voir les chiffres jour par jour'),
               )),
               if (_table) _DailyTable(view: view),
+              if (view.maps.isNotEmpty) ...[const SizedBox(height: 28), MapsCallsSection(view: view)],
             ],
           ]),
         ),
@@ -210,6 +211,52 @@ class CitiesSection extends StatelessWidget {
           DataRow(cells: [for (final c in cells(view.total)) DataCell(Text(c, style: const TextStyle(fontWeight: FontWeight.w700)))]),
         ],
       )),
+    ]);
+  }
+}
+
+/// Cost audit (11 December 2026, founder: « Réduire les appels »): what the period cost in Google calls, and per finished
+/// ride, so the real cost of a ride can be measured. Counts only.
+class MapsCallsSection extends StatelessWidget {
+  const MapsCallsSection({super.key, required this.view});
+  final StatisticsView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final m = view.maps;
+    final routes = m['routeQuote']! + m['routeTime']! + m['routePath']!;
+    final places = m['placeSuggest']! + m['placeDetails']!;
+    final rides = view.totals['ridesFinished']!;
+    final perRide = rides == 0 ? '–' : (routes / rides).toStringAsFixed(1).replaceAll('.', ',');
+    final tiles = [
+      _Figure(label: 'Itinéraires', foot: 'appels Google Routes', value: grouped(routes)),
+      _Figure(label: 'Par course terminée', foot: 'itinéraires pour une course', value: perRide),
+      _Figure(label: 'Adresses', foot: 'recherches et choix', value: grouped(places)),
+      _Figure(label: 'Refusés', foot: 'plafond du jour atteint', value: grouped(m['placeRefused']! + m['routeRefused']!)),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(header: true, child: Text('Appels Google (cartes)', style: text.titleLarge)),
+      const SizedBox(height: 6),
+      Text('Chaque appel payant envoyé à Google, compté par jour. Itinéraires : ${grouped(m['routeQuote']!)} pour des prix, '
+          '${grouped(m['routeTime']!)} pour des temps d’approche, ${grouped(m['routePath']!)} pour des trajets dessinés. '
+          'Un appel refusé n’est pas payé, mais le client n’a pas eu de réponse.',
+          style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+      const SizedBox(height: 12),
+      LayoutBuilder(builder: (context, box) {
+        final columns = box.maxWidth >= 640 ? 4 : 2;
+        return Column(children: [
+          for (var row = 0; row < tiles.length; row += columns) Padding(
+            padding: EdgeInsets.only(top: row == 0 ? 0 : 12),
+            child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var i = row; i < row + columns; i++) ...[
+                if (i > row) const SizedBox(width: 12),
+                Expanded(child: tiles[i]),
+              ],
+            ])),
+          ),
+        ]);
+      }),
     ]);
   }
 }
