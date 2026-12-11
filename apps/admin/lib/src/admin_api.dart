@@ -501,6 +501,22 @@ class AdminApi {
     }
   }
 
+  /// « Places des voyages »: the approved cars able to carry more than five passengers (ADMISSION).
+  Future<List<VoyageSeatsItem>> voyageSeats(ClientSession session, String clientRef, AdminSession admin) async =>
+      VoyageSeatsItem.parseList(await _json('GET', '/api/v1/admin/voyage-seats', 200, session: session,
+          clientRef: clientRef, admin: admin, maxBytes: 262144));
+
+  /// Sets the voyage seats of an approved car ([seats] 6 to 30), or removes them ([seats] null: back to the file's seats).
+  /// Setting the same number again changes nothing on the server.
+  Future<VoyageSeatsItem> setVoyageSeats(ClientSession session, String clientRef, AdminSession admin, String applicationId,
+      int? seats) async {
+    if (seats != null && (seats < VoyageSeatsItem.minSet || seats > VoyageSeatsItem.maxSeats)) throw const ApiProblem(400, null);
+    final item = VoyageSeatsItem.parse(await _json('POST', '/api/v1/admin/voyage-seats/${uuid(applicationId)}', 200,
+        session: session, clientRef: clientRef, admin: admin, body: {'seats': seats == null ? '' : '$seats'}));
+    if (item.applicationId != applicationId || item.voyageSeats != seats) throw const ApiProblem(0, null);
+    return item;
+  }
+
   /// E6: the media library, newest first, 500 files at most.
   Future<List<MediaItem>> media(ClientSession session, String clientRef, AdminSession admin) async =>
       MediaItem.parseList(await _json('GET', '/api/v1/admin/media', 200, session: session, clientRef: clientRef, admin: admin,

@@ -1982,8 +1982,9 @@ const english = <String, String>{
       'cancelled by the driver',
   'absent au départ':
       'absent at departure',
-  '{v1} · départ {v2} · arrivée vers {v3}':
-      '{v1} · departure {v2} · arrival around {v3}',
+  '{v1} · départ {v2} · arrivée vers {v3} · trajet {v4}':
+      '{v1} · departure {v2} · arrival around {v3} · trip {v4}',
+  'Temps de trajet : {v1}': 'Trip time: {v1}',
   'Arrêts : {v1}':
       'Stops: {v1}',
   'Je monte à':
@@ -2293,8 +2294,8 @@ const english = <String, String>{
       ' · refunded {refundXaf} F (fee {feePercent}%)',
   'Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.':
       'Boarding code: {code} – to give to the driver at departure, to nobody else.',
-  'Départ {when} · {state} · {free} place(s) libre(s) sur {seats}':
-      'Departure {when} · {state} · {free} seat(s) free out of {seats}',
+  'Départ {when} · trajet {trip} · {state} · {free} place(s) libre(s) sur {seats}':
+      'Departure {when} · trip {trip} · {state} · {free} seat(s) free out of {seats}',
   'publié':
       'published',
   'annulé':

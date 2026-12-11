@@ -1357,3 +1357,48 @@ class ConnectionZonesView {
     return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), elsewhere, unknown, total);
   }
 }
+
+/// « Places des voyages » (founder, 11 December 2026: « permet aux services d'ajouter le nombre de place d'un véhicule
+/// mais c'est éligible que pour les transport transville »). One approved car able to carry more than five passengers:
+/// [cityPassengers] are the seats of the approved file (city rides, and voyages while nothing is set), [voyageSeats] those
+/// an examiner set for voyages (6 to [maxVoyageSeats], at most 30), or null. No plate, no account.
+class VoyageSeatsItem {
+  const VoyageSeatsItem(this.applicationId, this.firstName, this.brand, this.model, this.year, this.color,
+      this.authorizedTotalCapacity, this.cityPassengers, this.voyageSeats, this.maxVoyageSeats, this.setAt);
+  final String applicationId;
+  final String? firstName, brand, model, color;
+  final int? year, cityPassengers, voyageSeats;
+  final int authorizedTotalCapacity, maxVoyageSeats;
+  final DateTime? setAt;
+
+  String get car => [brand, model, color, if (year != null) '$year'].whereType<String>().join(' · ');
+
+  static const maxSeats = 30, minSet = 6;
+
+  static VoyageSeatsItem parse(Object? item) {
+    final m = exact(item, {'applicationId', 'firstName', 'brand', 'model', 'year', 'color', 'authorizedTotalCapacity',
+        'cityPassengers', 'voyageSeats', 'maxVoyageSeats', 'setAt'});
+    String? text(Object? v) => v == null ? null : v is String && v.length <= 120 ? v : throw const ResponseShapeError();
+    int number(Object? v, int min, int max) => v is int && v >= min && v <= max ? v : throw const ResponseShapeError();
+    final year = m['year'];
+    if (year != null && (year is! int || year < 1900 || year > 2100)) throw const ResponseShapeError();
+    final total = number(m['authorizedTotalCapacity'], 7, 99), max = number(m['maxVoyageSeats'], minSet, maxSeats);
+    if (max != (total - 1 < maxSeats ? total - 1 : maxSeats)) throw const ResponseShapeError();
+    final city = m['cityPassengers'] == null ? null : number(m['cityPassengers'], 1, 5);
+    final voyage = m['voyageSeats'] == null ? null : number(m['voyageSeats'], minSet, max);
+    final setAt = m['setAt'] == null ? null : instant(m['setAt']);
+    if ((voyage == null) != (setAt == null)) throw const ResponseShapeError();
+    return VoyageSeatsItem(uuid(m['applicationId']), text(m['firstName']), text(m['brand']), text(m['model']), year as int?,
+        text(m['color']), total, city, voyage, max, setAt);
+  }
+
+  static List<VoyageSeatsItem> parseList(Object? value) {
+    if (value is! List || value.length > 500) throw const ResponseShapeError();
+    final seen = <String>{};
+    return List.unmodifiable(value.map((v) {
+      final item = parse(v);
+      if (!seen.add(item.applicationId)) throw const ResponseShapeError();
+      return item;
+    }));
+  }
+}

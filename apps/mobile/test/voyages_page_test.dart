@@ -47,6 +47,8 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   final voyageId = randomLoginId();
   final reserved = <String>[];
   final published = <(List<VoyageStop>, int, Map<String, int>)>[];
+  /// The seats an examiner set for the driver's minibus (founder, 11 December 2026), or the file's.
+  int voyageSeats = 4;
   final reservations = <Map<String, Object?>>[];
   final boardings = <String>[];
   final absents = <String>[];
@@ -133,6 +135,8 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
     published.add((stops, seats, prices));
     return VoyageView.parse(voyageJson(randomLoginId()));
   }
+  @override
+  Future<int> driverVoyageSeats(LoginSession s, String c) async => voyageSeats;
   @override
   Future<VoyageView> cancelVoyage(LoginSession s, String c, String id, String reason) async => VoyageView.parse(voyageJson(id));
   @override
@@ -257,6 +261,35 @@ void main() {
     expect(seats, 1);
     expect(prices, {'0-1': 6000});
     expect(find.text('Voyage publié.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('publier avec un minibus : les places fixées par l’examinateur (15) sont proposées', (tester) async {
+    var calls = 0;
+    final (login, gateway) = await show(tester, pick: (_) async => DateTime(2026, 11, 15, 6 + 4 * calls++));
+    gateway.voyageSeats = 15;
+    await tester.tap(find.text('Mes voyages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Publier un voyage'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
+    await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
+    await tester.tap(find.text('Choisir – départ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choisir – arrêt 2'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), '6000');
+    await tester.pump();
+    expect(find.text('Temps de trajet : 4 h'), findsOneWidget, reason: 'departure 6:00, arrival 10:00');
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    expect(find.text('16'), findsNothing, reason: 'never above the seats set');
+    await tester.tap(find.text('15').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
+    await settle(tester);
+    expect(gateway.published.single.$2, 15);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -468,5 +501,13 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Répondre'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
+  });
+
+  test('temps de trajet : minutes, heures, heures et minutes', () {
+    final start = DateTime.utc(2026, 12, 12, 6);
+    expect(tripTime(start, start.add(const Duration(minutes: 45))), '45 min');
+    expect(tripTime(start, start.add(const Duration(hours: 4))), '4 h');
+    expect(tripTime(start, start.add(const Duration(hours: 4, minutes: 5))), '4 h 05');
+    expect(tripTime(start, start.add(const Duration(hours: 26, minutes: 30))), '26 h 30');
   });
 }

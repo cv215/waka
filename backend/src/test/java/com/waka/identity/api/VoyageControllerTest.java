@@ -39,7 +39,10 @@ class VoyageControllerTest {
         var service = mock(PersistentVoyageService.class);
         MockMvc mvc = mvc(service);
         for (String body : new String[] {
-                BODY.replace("\"seats\":3", "\"seats\":6"),
+                // Founder, 11 December 2026: a voyage offers up to 30 seats (the service checks the car's own number).
+                BODY.replace("\"seats\":3", "\"seats\":31"),
+                BODY.replace("\"seats\":3", "\"seats\":0"),
+                BODY.replace("\"seats\":3", "\"seats\":030"),
                 BODY.replace("\"0-1\":6000", "\"0-1\":100000"),
                 BODY.replace("\"0-1\":6000", "\"0-1\":10001"),
                 BODY.replace("\"0-1\":6000", "\"0-1\":\"6000\""),

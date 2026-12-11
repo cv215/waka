@@ -224,7 +224,7 @@ public final class VoyageController {
                             stops = stops(parser);
                         }
                         case "seats" -> {
-                            if (seats != null || value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[1-5]")) throw LoginRequestReader.invalid();
+                            if (seats != null || value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[1-9]|[12][0-9]|30")) throw LoginRequestReader.invalid();
                             seats = Integer.parseInt(parser.getText());
                         }
                         case "prices" -> {

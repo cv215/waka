@@ -11,6 +11,7 @@ import 'qr_square.dart';
 import 'shell.dart';
 import 'tasks.dart';
 import 'vehicle_conditions_page.dart';
+import 'voyage_seats_page.dart';
 
 export 'shell.dart' show Workspace, Wordmark;
 
@@ -328,6 +329,14 @@ class _QueuePageState extends State<QueuePage> {
         subtitle: const Text('Chaque chauffeur classe sa voiture (Correct, Bon, Excellent) : valider d’après les photos, ou refuser avec un motif.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VehicleConditionsPage(session: s))),
+      )),
+      // Founder, 11 December 2026: the passenger seats of a minibus or a coach, for voyages only (up to 30).
+      Card(child: ListTile(
+        leading: const Icon(Icons.airport_shuttle_outlined),
+        title: const Text('Places des voyages'),
+        subtitle: const Text('Minibus et cars : fixer le nombre de places proposées en voyage, d’après la carte grise (30 au plus).'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VoyageSeatsPage(session: s))),
       )),
       const SizedBox(height: 12),
       if (_error != null) Text(_error!),

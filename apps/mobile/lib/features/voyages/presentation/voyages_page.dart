@@ -29,6 +29,14 @@ Future<DateTime?> pickWithDialogs(BuildContext context) async {
 
 String _when(DateTime value) => value.toLocal().toString().substring(0, 16);
 String _hour(DateTime value) => value.toLocal().toString().substring(11, 16);
+/// The trip time between two stops, from the times the driver planned (founder, 11 December 2026: « le temps de
+/// trajet »): « 45 min », « 4 h », « 4 h 30 ».
+String tripTime(DateTime from, DateTime to) {
+  final minutes = to.difference(from).inMinutes;
+  if (minutes < 60) return '${minutes < 1 ? 1 : minutes} min';
+  final h = minutes ~/ 60, m = minutes % 60;
+  return m == 0 ? '$h h' : '$h h ${m.toString().padLeft(2, '0')}';
+}
 List<String> get _weekdays => [tr('lun.'), tr('mar.'), tr('mer.'), tr('jeu.'), tr('ven.'), tr('sam.'), tr('dim.')];
 /// « Aujourd'hui », « Demain », or the day and its date (« sam. 15 »).
 String _dayLabel(DateTime day) {
@@ -339,7 +347,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
             Text(_route(v), style: theme.textTheme.bodySmall),
             const SizedBox(height: 4),
             Row(children: [
-              Expanded(child: Text('${_dayLabel(v.stops[a].plannedAt.toLocal())} · ${_hour(v.stops[a].plannedAt)} – ${_hour(v.stops[b].plannedAt)}',
+              Expanded(child: Text('${_dayLabel(v.stops[a].plannedAt.toLocal())} · ${_hour(v.stops[a].plannedAt)} – ${_hour(v.stops[b].plannedAt)} · ${tripTime(v.stops[a].plannedAt, v.stops[b].plannedAt)}',
                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
               Text('${v.prices['$a-$b']} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             ]),
@@ -484,7 +492,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish))),
+            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, loadMaxSeats: () {
+              final (session, client) = _context();
+              return _gateway.driverVoyageSeats(session, client);
+            }))),
         icon: const Icon(Icons.add),
         label: Text(tr('Publier un voyage')),
       ),
@@ -496,8 +507,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
       for (final v in mine ?? const <VoyageView>[])
         Card(child: ListTile(
           title: Text(_route(v)),
-          subtitle: Text(tr('Départ {when} · {state} · {free} place(s) libre(s) sur {seats}', {
+          subtitle: Text(tr('Départ {when} · trajet {trip} · {state} · {free} place(s) libre(s) sur {seats}', {
             'when': _when(v.stops.first.plannedAt),
+            'trip': tripTime(v.stops.first.plannedAt, v.stops.last.plannedAt),
             'state': v.state == 'published' ? tr('publié') : tr('annulé'),
             'free': v.availableSeats['0-${v.stops.length - 1}'],
             'seats': v.seats,
@@ -546,7 +558,7 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
     return Scaffold(
       appBar: AppBar(title: Text('${v.stops[_from].place} – ${v.stops[_to].place}')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-        Text(tr('{v1} · départ {v2} · arrivée vers {v3}', {'v1': _dayLabel(v.stops[_from].plannedAt.toLocal()), 'v2': _hour(v.stops[_from].plannedAt), 'v3': _hour(v.stops[_to].plannedAt)}),
+        Text(tr('{v1} · départ {v2} · arrivée vers {v3} · trajet {v4}', {'v1': _dayLabel(v.stops[_from].plannedAt.toLocal()), 'v2': _hour(v.stops[_from].plannedAt), 'v3': _hour(v.stops[_to].plannedAt), 'v4': tripTime(v.stops[_from].plannedAt, v.stops[_to].plannedAt)}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -572,7 +584,7 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
           Expanded(child: Text(tr('Places'), style: theme.textTheme.bodyLarge)),
           IconButton(tooltip: tr('Moins'), onPressed: _seats <= 1 ? null : () => setState(() => _seats--), icon: const Icon(Icons.remove_circle_outline)),
           Text('$_seats', style: theme.textTheme.titleMedium),
-          IconButton(tooltip: tr('Plus'), onPressed: _seats >= free ? null : () => setState(() => _seats++), icon: const Icon(Icons.add_circle_outline)),
+          IconButton(tooltip: tr('Plus'), onPressed: _seats >= free || _seats >= maxRequestSeats ? null : () => setState(() => _seats++), icon: const Icon(Icons.add_circle_outline)),
         ]),
         Text(free == 0 ? tr('Plus de place sur ce trajet.') : tr('Total : {v1} F ({price} F la place).', {'v1': price! * _seats, 'price': price})),
         const SizedBox(height: 4),
@@ -666,8 +678,11 @@ class _VoyageRequestPageState extends State<VoyageRequestPage> {
 
 /// The driver's listing: stops (departure, stopovers, arrival), seats and a price for every pair of stops.
 class PublishVoyagePage extends StatefulWidget {
-  const PublishVoyagePage({super.key, required this.pickDateTime, required this.onPublish});
+  const PublishVoyagePage({super.key, required this.pickDateTime, required this.onPublish, this.loadMaxSeats});
   final PickDateTime pickDateTime;
+  /// The most seats this driver may offer (founder, 11 December 2026: up to 30 for a minibus or a coach set by the
+  /// examiners). Unknown or failed: five, the server deciding in the end.
+  final Future<int> Function()? loadMaxSeats;
   /// True once the server accepted the listing; on failure the form stays filled in.
   final Future<bool> Function(List<VoyageStop> stops, int seats, Map<String, int> prices) onPublish;
   @override
@@ -678,7 +693,15 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
   final List<TextEditingController> _places = [TextEditingController(), TextEditingController()];
   final List<DateTime?> _times = [null, null];
   final Map<String, TextEditingController> _prices = {};
-  int _seats = 1;
+  int _seats = 1, _maxSeats = 5;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.loadMaxSeats?.call().then((max) {
+      if (mounted && max >= 1 && max <= maxVoyageSeats) setState(() => _maxSeats = max);
+    }, onError: (Object _) {});
+  }
 
   @override
   void dispose() {
@@ -734,9 +757,12 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
             _times.insert(_times.length - 1, null);
             _prices.clear();
           }), icon: const Icon(Icons.add_location_alt_outlined), label: Text(tr('Ajouter une escale'))),
+        if (_times.first != null && _times.last != null && _times.last!.isAfter(_times.first!))
+          Padding(padding: const EdgeInsets.only(bottom: 8),
+              child: Text(tr('Temps de trajet : {v1}', {'v1': tripTime(_times.first!, _times.last!)}))),
         DropdownButtonFormField<int>(
           initialValue: _seats, decoration: InputDecoration(labelText: tr('Places proposées')),
-          items: [for (var n = 1; n <= 5; n++) DropdownMenuItem(value: n, child: Text('$n'))],
+          items: [for (var n = 1; n <= (_maxSeats > _seats ? _maxSeats : _seats); n++) DropdownMenuItem(value: n, child: Text('$n'))],
           onChanged: (value) => setState(() => _seats = value!),
         ),
         const SizedBox(height: 12),

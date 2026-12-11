@@ -685,6 +685,11 @@ public class LocalAppAssembly {
             PersistentDriverApplicationService applications, PersistentAdminService admin, PersistentProfileService profiles) {
         return new com.waka.drivers.VehicleConditionService(sessions, jdbc, applications, admin, profiles);
     }
+    /** Voyage seats of a car (founder, 11 December 2026): set by the examiners (ADMISSION), up to 30, voyages only. */
+    @Bean com.waka.drivers.VoyageSeatsService voyageSeats(PersistentSessionService sessions, JdbcTemplate jdbc,
+            PersistentDriverApplicationService applications, PersistentAdminService admin, PersistentProfileService profiles) {
+        return new com.waka.drivers.VoyageSeatsService(sessions, jdbc, applications, admin, profiles);
+    }
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService roadReportSweep(com.waka.mobility.road.PersistentRoadReportService roadReports,
             Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

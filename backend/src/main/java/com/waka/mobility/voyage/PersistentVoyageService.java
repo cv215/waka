@@ -101,7 +101,7 @@ public final class PersistentVoyageService {
 
     /** Same key and same listing: the same voyage; same key with another listing: refused. */
     public VoyageView publish(char[] token, String client, UUID key, List<Stop> stopsInput, int seats, Map<String, Integer> prices) {
-        if (key == null || stopsInput == null || seats < 1 || seats > VoyageRules.MAX_SEATS) throw invalid();
+        if (key == null || stopsInput == null || seats < 1 || seats > VoyageRules.MAX_VEHICLE_SEATS) throw invalid();
         List<Stop> stops = new ArrayList<>();
         for (Stop stop : stopsInput) {
             if (stop == null || stop.plannedAt == null) throw invalid();
@@ -137,7 +137,12 @@ public final class PersistentVoyageService {
             var access = DriverAccessService.evaluate(basis, now);
             // R11: voyages need no subscription, so an ended trial does not block them (documents still do).
             if (!Set.of("active", "provisional", "subscription_required").contains(access.access())) return new Out<VoyageView>(null, VoyageException.Code.DRIVER_NOT_ALLOWED);
-            if (basis.offeredSeats() == null || seats > basis.offeredSeats()) return new Out<VoyageView>(null, VoyageException.Code.TOO_MANY_SEATS);
+            // Founder, 11 December 2026: the seats an examiner set for this very car (up to 30), otherwise those of the file.
+            UUID driverId = session.accountId();
+            var car = applications.vehicleLocked(driverId, now);
+            Integer allowed = com.waka.drivers.VoyageSeatsService.voyageSeats(jdbc, gate, driverId,
+                    applications.vehicleKeyOf(driverId, car), car, basis.offeredSeats());
+            if (allowed == null || seats > allowed) return new Out<VoyageView>(null, VoyageException.Code.TOO_MANY_SEATS);
             UUID id = UUID.randomUUID();
             jdbc.update("INSERT INTO voyage (gate_hash,id,driver_account_id,application_id,category,seats,state,departure_at,request_mac,payload_mac,created_at) VALUES (?,?,?,?,?,?,'published',?,?,?,?)",
                     gate, id.toString(), actor, basis.applicationId().toString(), basis.category(), seats, sql(departure), request, payload, sql(now));

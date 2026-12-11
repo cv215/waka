@@ -1,6 +1,10 @@
 import 'vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 
+/// Seats a voyage may offer (founder, 11 December 2026): up to 30 when an examiner set them for a minibus or a coach;
+/// a client still books five at most at once.
+const maxVoyageSeats = 30;
+
 /// R11 (K25): intercity voyages. Every amount and seat count comes from the server; the phone only shows them.
 const maxSeatPriceXaf = 10000;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
@@ -64,7 +68,7 @@ class VoyageView {
         'idempotentReplay', 'driverFirstName', 'vehicle'});
       final stops = m['stops'];
       if (!{'taxi', 'private'}.contains(m['category']) || m['seats'] is! int || (m['seats'] as int) < 1 ||
-          (m['seats'] as int) > 5 || !{'published', 'cancelled'}.contains(m['state']) || stops is! List ||
+          (m['seats'] as int) > maxVoyageSeats || !{'published', 'cancelled'}.contains(m['state']) || stops is! List ||
           stops.length < 2 || stops.length > 6 || m['idempotentReplay'] is! bool) {
         throw const FormatException();
       }

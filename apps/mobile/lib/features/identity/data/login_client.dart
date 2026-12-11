@@ -125,6 +125,9 @@ abstract interface class VoyageGateway implements IncidentGateway {
   Future<List<VoyageView>> myVoyages(LoginSession session, String client);
   Future<VoyageView> publishVoyage(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
       Map<String, int> prices);
+  /// The most seats the approved driver's next voyage may offer: the number an examiner set for his car (up to 30),
+  /// otherwise the seats of his approved file.
+  Future<int> driverVoyageSeats(LoginSession session, String client);
   Future<VoyageView> cancelVoyage(LoginSession session, String client, String voyageId, String reasonCode);
   Future<ReservationView> reserveVoyage(LoginSession session, String client, String key, String voyageId, int from, int to,
       int seats);
@@ -870,6 +873,15 @@ class LoginClient
     return VoyageView.parse(await _photoSend(session, client, 'POST', '/api/v1/voyages', 201, alsoExpected: 200, key: key,
         contentType: 'application/json', maxBytes: 16384,
         bytes: utf8.encode(jsonEncode({'stops': [for (final s in stops) s.toJson()], 'seats': seats, 'prices': prices}))));
+  }
+
+  @override
+  Future<int> driverVoyageSeats(LoginSession session, String client) async {
+    final body = await _photoSend(session, client, 'GET', '/api/v1/driver/voyage-seats', 200, maxBytes: 1024);
+    if (body is! Map || body.length != 2 || body['setByExaminer'] is! bool) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    final max = body['maxSeats'];
+    if (max is! int || max < 1 || max > maxVoyageSeats) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    return max;
   }
 
   @override

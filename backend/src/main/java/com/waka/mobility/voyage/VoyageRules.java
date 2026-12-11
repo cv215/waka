@@ -13,7 +13,9 @@ import java.util.Objects;
  */
 public final class VoyageRules {
     public static final int MAX_SEAT_PRICE_XAF = 10_000;
-    public static final int MIN_STOPS = 2, MAX_STOPS = 6, MAX_SEATS = 5;
+    /** {@code MAX_SEATS}: seats of one booking (and of a client's request); {@code MAX_VEHICLE_SEATS}: seats a voyage may
+     *  offer, when an examiner set them for the car (founder, 11 December 2026), otherwise the five of the approved file. */
+    public static final int MIN_STOPS = 2, MAX_STOPS = 6, MAX_SEATS = 5, MAX_VEHICLE_SEATS = 30;
     public static final Duration FREE_CANCELLATION = Duration.ofHours(12), REDUCED_FEE = Duration.ofHours(3);
 
     /** Who receives what. {@code feePercent} is 0, 15 or 30 for a client cancellation, 0 otherwise. */
