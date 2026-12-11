@@ -32,6 +32,8 @@ import '../../voyages/presentation/voyages_page.dart';
 import '../data/connection_zone.dart';
 import 'activity_detail_page.dart';
 import 'location_gate.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../rides/presentation/car_pictures.dart';
 
 /// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
@@ -563,6 +565,10 @@ class _AccountTabState extends State<AccountTab> {
         _row(Icons.translate, tr('Langue'), () => _language(context), detail: appLanguage.value.label),
         if (gateway is PrivacyGateway)
           _row(Icons.privacy_tip_outlined, tr('Mes données'), () => _open(context, MyDataPage(login: login))),
+        // The authors of the 3D car models (their CC BY licence asks to name them).
+        if (carPicturesBase() != null)
+          _row(Icons.directions_car_outlined, tr('Crédits des images'), () => launchUrl(carPicturesBase()!.resolve('/voitures-credits.html'),
+              mode: LaunchMode.externalApplication)),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.logout, color: theme.colorScheme.error),

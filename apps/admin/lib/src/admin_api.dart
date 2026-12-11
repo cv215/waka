@@ -481,6 +481,26 @@ class AdminApi {
 
   static const maxIdentityVideoBytes = 10485760;
 
+  /// ADMISSION (founder, 11 December 2026): the car conditions declared by drivers and waiting, oldest first. The photos
+  /// are read with [image] (photo: true), each read written to the audit journal by the server.
+  Future<List<VehicleConditionItem>> vehicleConditions(ClientSession session, String clientRef, AdminSession admin) async =>
+      VehicleConditionItem.parseList(await _json('GET', '/api/v1/admin/vehicle-conditions', 200, session: session,
+          clientRef: clientRef, admin: admin, maxBytes: 131072));
+
+  /// [action]: 'validate', or 'refuse' with one of [vehicleConditionReasons]. [key] stays the same when the agent retries.
+  Future<void> decideVehicleCondition(ClientSession session, String clientRef, AdminSession admin, String key, String declarationId,
+      String action, String? reasonCode) async {
+    if (!uuidPattern.hasMatch(key) || !{'validate', 'refuse'}.contains(action) ||
+        (action == 'validate') != (reasonCode == null) || (reasonCode != null && !vehicleConditionReasons.containsKey(reasonCode))) {
+      throw const ApiProblem(400, null);
+    }
+    final value = await _json('POST', '/api/v1/admin/vehicle-conditions/${uuid(declarationId)}/decisions', 200, session: session,
+        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? ''});
+    if (value is! Map || value['declarationId'] != declarationId || value['state'] != (action == 'validate' ? 'validated' : 'refused')) {
+      throw const ApiProblem(0, null);
+    }
+  }
+
   /// E6: the media library, newest first, 500 files at most.
   Future<List<MediaItem>> media(ClientSession session, String clientRef, AdminSession admin) async =>
       MediaItem.parseList(await _json('GET', '/api/v1/admin/media', 200, session: session, clientRef: clientRef, admin: admin,

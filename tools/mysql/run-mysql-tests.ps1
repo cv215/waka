@@ -47,6 +47,8 @@ try {
         Write-Host 'Base de test a jour (tables creees ou deja presentes).'
     } finally {
         if (-not $wakaServer.HasExited) { Stop-Process -Id $wakaServer.Id -Force -Confirm:$false }
+        # Stop-Process returns before Windows ends the process: the next build would see it still running.
+        $null = $wakaServer.WaitForExit(30000)
     }
     & (Join-Path $PSScriptRoot '..\build-backend.ps1') -JavaHome $JavaHome -MavenHome $MavenHome
 } finally {

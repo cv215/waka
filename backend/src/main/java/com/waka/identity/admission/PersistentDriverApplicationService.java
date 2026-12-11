@@ -452,6 +452,39 @@ public final class PersistentDriverApplicationService {
         return fields.registration() == null ? null
                 : crypto.mac("admission-vehicle-key-v1", candidate.toString(), fields.registration());
     }
+    /**
+     * Founder, 11 December 2026: the opaque key of a declared car (null without a registration), so that the validated
+     * condition of a car follows that car only, and disappears when the driver changes car. Never shown to anyone.
+     */
+    public String vehicleKeyOf(UUID candidate, VehicleFields fields) {
+        return candidate == null || fields == null ? null : vehicleKey(candidate, fields);
+    }
+
+    /** An approved driver's file and declared car, read without locking anything; null unless the file the driver works with is approved. */
+    public record ApprovedCar(UUID applicationId, VehicleFields fields) {
+        @Override public String toString() { return "ApprovedCar[REDACTED]"; }
+    }
+
+    /**
+     * For a read-only administrative list (the queue of vehicle conditions): the same file as {@link #accessBasisLocked}
+     * but without FOR UPDATE, so that reading a queue never blocks the drivers it shows. Never use it to decide anything.
+     */
+    public ApprovedCar approvedCarForReading(UUID candidate, Instant now) {
+        requireTransaction();
+        String sql = "SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND account_id=? AND ";
+        Row row = single(jdbc.query(sql + "serving_marker=1", (rs, n) -> row(rs), gate, candidate.toString()));
+        if (row == null) row = single(jdbc.query(sql + "open_marker=1", (rs, n) -> row(rs), gate, candidate.toString()));
+        if (row == null || !"approved".equals(row.state)) return null;
+        return new ApprovedCar(row.id, current(candidate, row, now).vehicleFields());
+    }
+
+    /** Founder, 11 December 2026: true when the file the driver works with is a taxi one (his car shows a TAXI sign to the client). */
+    public boolean taxiLocked(UUID candidate) {
+        requireTransaction();
+        Row row = profileRow(candidate);
+        return row != null && "taxi".equals(row.category);
+    }
+
     /** The declared vehicle of the driver's open file, inside the caller's transaction, or null without one. */
     public VehicleFields vehicleLocked(UUID candidate, Instant now) {
         requireTransaction();

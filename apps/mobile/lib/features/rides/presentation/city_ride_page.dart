@@ -18,6 +18,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/ride_models.dart';
+import '../../identity/data/vehicle_condition_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
@@ -27,6 +28,7 @@ import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../../../core/presentation/language_choice.dart';
+import 'car_pictures.dart';
 
 /// Launch city (R11): Yaoundé. The server alone decides whether a point is inside the area.
 const yaoundeCentre = RidePoint(3.848, 11.502);
@@ -1824,11 +1826,16 @@ class _CityRidePageState extends State<CityRidePage> {
         // passenger checks at the kerb), the model and colour, the first name.
         Row(children: [
           SizedBox(width: 116, height: 70, child: Stack(clipBehavior: Clip.none, children: [
-            Positioned(left: 0, right: 0, top: 0, bottom: 10, child: DecoratedBox(
-              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
-              child: Padding(padding: const EdgeInsets.fromLTRB(30, 10, 6, 4), child: CustomPaint(painter: CarSilhouette(
-                  body: carPaint(card.color), window: const Color(0xFF1B2028)))),
+            // Founder, 11 December 2026: the real car in 3D and in its colour (TAXI sign for a taxi) when Ouimoon has
+            // its picture; otherwise, and while it loads, the drawing.
+            Positioned(left: 0, right: 0, top: 0, bottom: 10, child: CarPicture(
+              vehicle: card.vehicle, colour: card.color, taxi: card.taxi,
+              fallback: DecoratedBox(
+                decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+                child: Padding(padding: const EdgeInsets.fromLTRB(30, 10, 6, 4), child: CustomPaint(painter: CarSilhouette(
+                    body: carPaint(card.color), window: const Color(0xFF1B2028)))),
+              ),
             )),
             Positioned(left: -4, bottom: 0, child: Container(
               decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: theme.colorScheme.surface, width: 3)),
@@ -1853,6 +1860,9 @@ class _CityRidePageState extends State<CityRidePage> {
                   style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
             ],
             if (card.firstName != null) Text(card.firstName!, textAlign: TextAlign.end, style: muted),
+            // Founder, 11 December 2026: the condition of the car, only once Ouimoon validated it; discreet.
+            if (card.vehicleCondition != null)
+              Text(tr('État : {level}', {'level': vehicleConditionName(card.vehicleCondition!)}), textAlign: TextAlign.end, style: muted),
           ])),
         ]),
       ],

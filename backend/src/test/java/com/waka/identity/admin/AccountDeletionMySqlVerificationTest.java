@@ -108,7 +108,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
+                for (String table : List.of("vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
@@ -187,9 +187,18 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals("CLOSING", status(paul.account));
 
         clock.advance(120);
+        // Founder, 11 December 2026: the condition Paul declared for his car (and its decision) goes with his account.
+        var declaredAt = java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC);
+        jdbc.update("INSERT INTO vehicle_condition (gate_hash,id,account_id,level,state,pending_marker,declared_at) VALUES (?,?,?,2,'pending',1,?)",
+                gate, UUID.randomUUID().toString(), account, declaredAt);
+        jdbc.update("INSERT INTO vehicle_condition (gate_hash,id,account_id,level,state,declared_at,decided_at,decided_by,decision_key,vehicle_key) "
+                + "VALUES (?,?,?,3,'validated',?,?,?,?,?)", gate, UUID.randomUUID().toString(), account, declaredAt, declaredAt,
+                amina.account.toString(), UUID.randomUUID().toString(), "a".repeat(64));
         long revenue = Ledger.balance(jdbc, gate, Ledger.REVENUE);
         assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
         assertEquals("DELETED", status(paul.account));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM vehicle_condition WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "no condition of his car remains");
         assertEquals(1, audits("ACCOUNT_ERASED", account));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND (email_lookup_mac IS NOT NULL "
                 + "OR email_cipher IS NOT NULL OR password_hash IS NOT NULL OR phone_lookup_mac IS NOT NULL OR google_lookup_mac IS NOT NULL)",

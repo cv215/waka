@@ -17,6 +17,7 @@ import 'privacy_models.dart';
 import 'profile_models.dart';
 import 'referral_models.dart';
 import 'ride_models.dart';
+import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
@@ -292,11 +293,20 @@ abstract interface class DriverDocumentGateway {
   void dispose();
 }
 
+/// Founder, 11 December 2026: the approved driver classes the condition of his car on three levels; an examiner checks it
+/// on the car's photos. Whose car it is comes from the session alone.
+abstract interface class VehicleConditionGateway {
+  /// The driver's own state: the validated level, the one waiting, the latest refusal.
+  Future<VehicleConditionView> vehicleCondition(LoginSession session, String client);
+  /// Declares [level] (1 Correct, 2 Bon, 3 Excellent); the answer is the state afterwards.
+  Future<VehicleConditionView> declareVehicleCondition(LoginSession session, String client, int level);
+}
+
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway {
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -617,6 +627,25 @@ class LoginClient
     if (!isLoginUuid(reportId)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'POST', '/api/v1/driver/road-reports/$reportId/gone', 204,
         contentType: 'application/json', bytes: _json(const {}));
+  }
+
+  @override
+  Future<VehicleConditionView> vehicleCondition(LoginSession session, String client) async =>
+      _vehicleCondition(await _photoSend(session, client, 'GET', '/api/v1/driver/vehicle-condition', 200, maxBytes: 4096));
+
+  @override
+  Future<VehicleConditionView> declareVehicleCondition(LoginSession session, String client, int level) async {
+    if (!vehicleConditionLevels.contains(level)) throw const PhotoProblem(PhotoFailure.invalid);
+    return _vehicleCondition(await _photoSend(session, client, 'POST', '/api/v1/driver/vehicle-condition', 200,
+        contentType: 'application/json', bytes: _json({'level': level}), maxBytes: 4096));
+  }
+
+  static VehicleConditionView _vehicleCondition(Object? body) {
+    try {
+      return VehicleConditionView.parse(body);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
   }
 
   @override

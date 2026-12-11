@@ -154,17 +154,29 @@ class RideQuoteView {
 }
 
 /// Who the paying client looks for: the driver's first name, the car, its colour and plate (each may be missing).
+/// [vehicleCondition] (founder, 11 December 2026): the condition of the car validated by Ouimoon, 1 Correct, 2 Bon or
+/// 3 Excellent; null without one (never a level still waiting). [taxi] (same day): the driver works as a taxi, so his
+/// car wears the TAXI sign. Both optional, so an older server is still understood.
 class DriverCardView {
-  const DriverCardView(this.firstName, this.vehicle, this.color, this.plate);
+  const DriverCardView(this.firstName, this.vehicle, this.color, this.plate, [this.vehicleCondition, this.taxi = false]);
   final String? firstName, vehicle, color, plate;
+  final int? vehicleCondition;
+  final bool taxi;
   static DriverCardView parse(Object? value) {
-    final m = _exact(value, {'firstName', 'vehicle', 'color', 'plate'});
+    final m = _exact(value, {
+      'firstName', 'vehicle', 'color', 'plate',
+      if (value is Map && value.containsKey('vehicleCondition')) 'vehicleCondition',
+      if (value is Map && value.containsKey('taxi')) 'taxi',
+    });
     String? text(Object? v) {
       if (v == null) return null;
       if (v is! String || v.length > 80) throw const FormatException();
       return v.trim().isEmpty ? null : v.trim();
     }
-    return DriverCardView(text(m['firstName']), text(m['vehicle']), text(m['color']), text(m['plate']));
+    final condition = m['vehicleCondition'], taxi = m['taxi'];
+    if (taxi != null && taxi is! bool) throw const FormatException();
+    return DriverCardView(text(m['firstName']), text(m['vehicle']), text(m['color']), text(m['plate']),
+        condition == null ? null : _amount(condition, min: 1, max: 3), taxi == true);
   }
 }
 

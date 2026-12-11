@@ -10,6 +10,7 @@ import '../../rides/presentation/driver_ride_page.dart';
 import 'driver_access_page.dart';
 import 'driver_application_page.dart';
 import 'driver_guide_page.dart';
+import 'vehicle_condition_page.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// Step 4 of the redesign, « Devenir chauffeur »: one driver profile at a time (R16). Without a file, two cards · Taxi
@@ -172,6 +173,12 @@ class _DriverHubPageState extends State<DriverHubPage> {
                 label: Text(tr('Mode chauffeur'))),
           const SizedBox(height: 8),
           OutlinedButton(onPressed: () => _open(DriverAccessPage(login: _login)), child: Text(tr('Mon accès chauffeur'))),
+          // Founder, 11 December 2026: the driver classes his car on three levels; Ouimoon checks it on the photos.
+          if (_login.gateway is VehicleConditionGateway) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: () => _open(VehicleConditionPage(login: _login)), icon: const Icon(Icons.star_outline_rounded),
+                label: Text(tr('État de ma voiture'))),
+          ],
           if (_nearby != null) ...[
             const SizedBox(height: 8),
             SwitchListTile(

@@ -128,6 +128,21 @@ try {
         & cmd /c "`"$Flutter`" --no-version-check --suppress-analytics build web --release $defines$mapDefine 2>&1"
         if ($LASTEXITCODE -ne 0) { throw 'Construction de la version web en echec.' }
         Copy-Item 'build\web' (Join-Path $output 'web') -Recurse
+        # Founder, 11 December 2026: the 3D pictures of the most common cars in Cameroon (CC BY models, authors named on
+        # voitures-credits.html), rendered on this computer and kept out of Git (about 17 MB). Without them, the app
+        # draws the car as before. Only folder and file names the app can ask for are copied.
+        $carPictures = Join-Path $PrivateRoot 'voitures-3d\rendus'
+        if (Test-Path -LiteralPath $carPictures) {
+            $carCount = 0
+            Get-ChildItem -LiteralPath $carPictures -Directory | Where-Object { $_.Name -cmatch '^[a-z0-9]+(-[a-z0-9]+)*$' } | ForEach-Object {
+                $carDir = New-Item -ItemType Directory -Force -Path (Join-Path $output ('web\voitures\' + $_.Name))
+                Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.webp' | Where-Object { $_.Name -cmatch '^[a-z]+(-taxi)?\.webp$' } | ForEach-Object {
+                    Copy-Item -LiteralPath $_.FullName -Destination $carDir.FullName
+                    $carCount++
+                }
+            }
+            Write-Host ('Images des voitures : ' + $carCount + ' fichiers.')
+        } else { Write-Host 'Information : images des voitures absentes de ce poste ; l application dessinera la voiture.' }
         # Browser map key (public by design, limited to the domain in the Google console), as the local relay serves it.
         # A key of its own for the web when saved (tools/save-google-web-map-key.ps1): Google allows one restriction kind per key.
         $webMapKey = Join-Path $secrets 'WAKA_GOOGLE_WEB_MAP_KEY.dpapi'

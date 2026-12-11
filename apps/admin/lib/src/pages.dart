@@ -10,6 +10,7 @@ import 'models.dart';
 import 'qr_square.dart';
 import 'shell.dart';
 import 'tasks.dart';
+import 'vehicle_conditions_page.dart';
 
 export 'shell.dart' show Workspace, Wordmark;
 
@@ -319,6 +320,14 @@ class _QueuePageState extends State<QueuePage> {
         subtitle: const Text('Chaque personne se filme avec sa carte d’identité : accepter, ou refuser avec un motif.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => IdentityVideosPage(session: s))),
+      )),
+      // Founder, 11 December 2026: each approved driver classes his car on three levels; examiners check it on the photos.
+      Card(child: ListTile(
+        leading: const Icon(Icons.directions_car_outlined),
+        title: const Text('États des voitures'),
+        subtitle: const Text('Chaque chauffeur classe sa voiture (Correct, Bon, Excellent) : valider d’après les photos, ou refuser avec un motif.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VehicleConditionsPage(session: s))),
       )),
       const SizedBox(height: 12),
       if (_error != null) Text(_error!),

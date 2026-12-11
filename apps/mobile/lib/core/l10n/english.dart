@@ -71,6 +71,7 @@ const english = <String, String>{
 
   // Account > Language.
   'Langue': 'Language',
+  'Crédits des images': 'Image credits',
   // Every other screen of both apps.
   'Ça prend un peu de temps : Ouimoon attend la réponse du serveur. Garde l’app ouverte, rien ne sera fait en double.':
       'This is taking a moment: Ouimoon is waiting for the server. Keep the app open, nothing will be done twice.',
@@ -2547,4 +2548,34 @@ const english = <String, String>{
   'Merci : c’est noté.': 'Thank you: noted.',
   'Tu dois être en ligne et à moins d’un kilomètre de l’endroit pour le signaler ou le confirmer.':
       'You must be online and less than a kilometre from the place to report or confirm it.',
+  // Founder, 11 December 2026: the condition of the car, classed by the driver, checked by Ouimoon.
+  'Correct': 'Fair',
+  'Bon': 'Good',
+  'Excellent': 'Excellent',
+  'Propre, roule bien, quelques traces d’usure': 'Clean, runs well, a few signs of wear',
+  'Carrosserie et intérieur soignés, pneus en bon état': 'Well-kept body and interior, tyres in good condition',
+  'Comme neuve, aucune trace, climatisation qui marche': 'Like new, no marks, working air conditioning',
+  'Le niveau choisi est plus haut que ce que montrent les photos.': 'The level you chose is higher than what the photos show.',
+  'Les photos de ta voiture ne permettent pas de juger son état.': 'Your car’s photos do not show its condition well enough.',
+  'Les photos ne correspondent pas à la voiture de ton dossier.': 'The photos do not match the car in your file.',
+  'État de ma voiture': 'My car’s condition',
+  'Envoyé. Un agent de Ouimoon va vérifier ton choix.': 'Sent. A Ouimoon agent will check your choice.',
+  'C’est déjà le niveau validé de ta voiture.': 'This is already your car’s approved level.',
+  'Seul un chauffeur approuvé peut classer sa voiture.': 'Only an approved driver can rate their car.',
+  'Tu as déjà changé 5 fois en 24 h. Réessaie plus tard.': 'You have already changed it 5 times in 24 hours. Try again later.',
+  'En vérification : {level}': 'Being checked: {level}',
+  'Tes clients voient « {level} » jusqu’à la décision.': 'Your riders see “{level}” until the decision.',
+  'Un agent la vérifie sur les photos de ta voiture.': 'An agent checks it on your car’s photos.',
+  'Non validé : {level}': 'Not approved: {level}',
+  'Validé : {level}': 'Approved: {level}',
+  'C’est ce que voient tes clients pendant la course.': 'This is what your riders see during the ride.',
+  'Pas encore classée': 'Not rated yet',
+  'Choisis le niveau qui décrit vraiment ta voiture.': 'Choose the level that truly describes your car.',
+  'Comment est ta voiture ?': 'What condition is your car in?',
+  'Carrosserie, propreté, pneus et intérieur.': 'Bodywork, cleanliness, tyres and interior.',
+  'Envoyer pour vérification': 'Send for checking',
+  'Un agent de Ouimoon vérifie ton choix sur les photos de ta voiture. Seul le niveau validé est montré à tes clients.':
+      'A Ouimoon agent checks your choice on your car’s photos. Only the approved level is shown to your riders.',
+  'Cela ne change rien à ce que tu gagnes.': 'It changes nothing in what you earn.',
+  'État : {level}': 'Condition: {level}',
 };

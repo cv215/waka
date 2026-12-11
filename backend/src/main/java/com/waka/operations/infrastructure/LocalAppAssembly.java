@@ -666,6 +666,14 @@ public class LocalAppAssembly {
             PersistentDriverApplicationService applications, PersistentRideService rides) {
         return new com.waka.mobility.road.PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
     }
+    /**
+     * The condition of the driver's car (founder, 11 December 2026): declared by the driver, validated or refused by the
+     * examiners (ADMISSION), the validated level shown to the client of a ride only.
+     */
+    @Bean com.waka.drivers.VehicleConditionService vehicleConditions(PersistentSessionService sessions, JdbcTemplate jdbc,
+            PersistentDriverApplicationService applications, PersistentAdminService admin, PersistentProfileService profiles) {
+        return new com.waka.drivers.VehicleConditionService(sessions, jdbc, applications, admin, profiles);
+    }
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService roadReportSweep(com.waka.mobility.road.PersistentRoadReportService roadReports,
             Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

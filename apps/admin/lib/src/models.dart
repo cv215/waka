@@ -1173,6 +1173,66 @@ class IdentityVideoItem {
   }
 }
 
+/// Founder, 11 December 2026: the driver classes the condition of his car (1 Correct, 2 Bon, 3 Excellent); examiners
+/// (ADMISSION) validate it or refuse it with one of these reasons. Only the validated level is shown, to the client of a
+/// ride; it changes nothing in prices, commissions or assignment.
+const vehicleConditionNames = {1: 'Correct', 2: 'Bon', 3: 'Excellent'};
+const vehicleConditionCriteria = {
+  1: 'Propre, roule bien, quelques traces d’usure',
+  2: 'Carrosserie et intérieur soignés, pneus en bon état',
+  3: 'Comme neuve, aucune trace, climatisation qui marche',
+};
+const vehicleConditionReasons = {
+  'LEVEL_TOO_HIGH': 'Niveau plus haut que ce que montrent les photos',
+  'PHOTOS_UNCLEAR': 'Photos insuffisantes pour juger',
+  'VEHICLE_MISMATCH': 'Les photos ne montrent pas cette voiture',
+};
+
+/// A declaration waiting for an examiner: the car of the approved file and its photos, never an account nor a plate.
+class VehicleConditionItem {
+  const VehicleConditionItem(this.declarationId, this.level, this.declaredAt, this.firstName, this.brand, this.model, this.color,
+      this.year, this.validatedLevel, this.applicationId, this.photos);
+  final String declarationId, applicationId;
+  final int level;
+  final int? year, validatedLevel;
+  final DateTime declaredAt;
+  final String? firstName, brand, model, color;
+  /// (view, fileId), in the order of [photoViews].
+  final List<(String, String)> photos;
+
+  String get car => [brand, model, color, if (year != null) '$year'].whereType<String>().join(' · ');
+
+  static List<VehicleConditionItem> parseList(Object? value) {
+    if (value is! List || value.length > 50) throw const ResponseShapeError();
+    final seen = <String>{};
+    return List.unmodifiable(value.map((item) {
+      final m = exact(item, {'declarationId', 'level', 'declaredAt', 'firstName', 'brand', 'model', 'color', 'year', 'validatedLevel',
+          'applicationId', 'photos'});
+      int? level(Object? v, {bool optional = false}) =>
+          v == null && optional ? null : v is int && vehicleConditionNames.containsKey(v) ? v : throw const ResponseShapeError();
+      String? text(Object? v) => v == null ? null : v is String && v.length <= 120 ? v : throw const ResponseShapeError();
+      final year = m['year'];
+      if (year != null && (year is! int || year < 1900 || year > 2100)) throw const ResponseShapeError();
+      final photos = m['photos'];
+      if (photos is! List || photos.length > photoViews.length) throw const ResponseShapeError();
+      final views = <String>{};
+      final pairs = [
+        for (final p in photos)
+          () {
+            final pm = exact(p, {'view', 'fileId'});
+            if (!photoViews.contains(pm['view']) || !views.add(pm['view'] as String)) throw const ResponseShapeError();
+            return (pm['view'] as String, uuid(pm['fileId']));
+          }(),
+      ];
+      final id = uuid(m['declarationId']);
+      if (!seen.add(id)) throw const ResponseShapeError();
+      return VehicleConditionItem(id, level(m['level'])!, instant(m['declaredAt']), text(m['firstName']), text(m['brand']),
+          text(m['model']), text(m['color']), year as int?, level(m['validatedLevel'], optional: true), uuid(m['applicationId']),
+          List.unmodifiable(pairs));
+    }));
+  }
+}
+
 /// One city of « Clients actifs par ville » (founder, 6 December 2026).
 class CityActivity {
   const CityActivity(this.city, this.label, this.active7, this.active30, this.active90, this.connected, this.connectedDrivers,

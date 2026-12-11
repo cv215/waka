@@ -143,7 +143,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -680,6 +680,25 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals("Bleu", card.color());
         assertNotNull(card.plate());
         assertNull(card.firstName(), "no profile service assembled in this test: no name rather than a guess");
+        // Founder, 11 December 2026: a taxi driver's car wears the TAXI sign; a private driver's car does not.
+        assertTrue(card.taxi(), "a taxi file");
+        jdbc.update("UPDATE driver_application SET requested_category='private' WHERE gate_hash=? AND account_id=?", gate, driver.account.toString());
+        assertFalse(rides.ride(rider.token, client, ride.reservationId()).driver().taxi(), "a private file: no sign");
+        jdbc.update("UPDATE driver_application SET requested_category='taxi' WHERE gate_hash=? AND account_id=?", gate, driver.account.toString());
+        // Founder, 11 December 2026: the condition of the car, only once an examiner validated it, only for this car.
+        assertNull(card.vehicleCondition(), "nothing declared: no condition");
+        String carKey = current.applications.vehicleKeyOf(driver.account, car("holder", card.plate()));
+        jdbc.update("INSERT INTO vehicle_condition (gate_hash,id,account_id,level,state,pending_marker,declared_at) VALUES (?,?,?,3,'pending',1,?)",
+                gate, UUID.randomUUID().toString(), driver.account.toString(), java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        assertNull(rides.ride(rider.token, client, ride.reservationId()).driver().vehicleCondition(), "a level waiting is never shown");
+        jdbc.update("INSERT INTO vehicle_condition (gate_hash,id,account_id,level,state,declared_at,decided_at,decided_by,decision_key,vehicle_key) "
+                + "VALUES (?,?,?,2,'validated',?,?,?,?,?)", gate, UUID.randomUUID().toString(), driver.account.toString(),
+                java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+                agent.account.toString(), UUID.randomUUID().toString(), "f".repeat(64));
+        assertNull(rides.ride(rider.token, client, ride.reservationId()).driver().vehicleCondition(), "validated for another car: not shown");
+        jdbc.update("UPDATE vehicle_condition SET vehicle_key=? WHERE gate_hash=? AND state='validated'", carKey, gate);
+        assertEquals(2, rides.ride(rider.token, client, ride.reservationId()).driver().vehicleCondition(), "the validated level of this car");
+        assertEquals(1080, rides.ride(driver.token, client, ride.reservationId()).driverXaf(), "it changes nothing in the driver's share");
         assertNull(rides.ride(driver.token, client, ride.reservationId()).driver());
         assertNull(rides.ride(rider.token, client, ride.reservationId()).clientFirstName(), "the client never gets his own name back");
         rides.driverAction(driver.token, client, ride.reservationId(), "arrive", null);

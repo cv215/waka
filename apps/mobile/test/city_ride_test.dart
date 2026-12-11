@@ -27,6 +27,9 @@ class RideFixture extends PayFixture implements RideGateway {
   String rideState = 'awaiting_payment';
   String searchState = 'searching';
   bool outside = false, inProgress = false, offline = false;
+  /// Founder, 11 December 2026: the server sends the validated condition of the car (null without one).
+  bool sendsCondition = false;
+  int? vehicleCondition;
   /// The trip is longer than a city ride allows (the server's DISTANCE_OUT_OF_RANGE).
   bool farAway = false;
   /// A search of this client still runs on the server (found again after a reload).
@@ -42,7 +45,8 @@ class RideFixture extends PayFixture implements RideGateway {
     'driverPosition': rideState == 'confirmed' ? {'latitude': 3.87, 'longitude': 11.52} : null,
     'driverPositionAt': rideState == 'confirmed' ? iso(departure) : null, 'route': _shape,
     'driver': {'confirmed', 'driver_arrived', 'boarded'}.contains(rideState)
-        ? {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB'} : null,
+        ? {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB',
+            if (sendsCondition) 'vehicleCondition': vehicleCondition} : null,
     'clientFirstName': null, 'discountXaf': 0,
   };
 
@@ -489,6 +493,37 @@ void main() {
         reason: 'the driver card shows the car');
     expect(find.text('048213'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsNothing);
+    expect(find.textContaining('État :'), findsNothing, reason: 'no validated condition: nothing about it');
+  });
+
+  testWidgets('l’état de la voiture validé par Ouimoon s’affiche discrètement sur la carte du chauffeur', (tester) async {
+    await _open(tester, before: (server) {
+      server.inProgress = true; server.rideState = 'confirmed'; server.sendsCondition = true; server.vehicleCondition = 3;
+    });
+    expect(find.text('État : Excellent'), findsOneWidget);
+    expect(find.text('LT 123 AB'), findsOneWidget);
+  });
+
+  testWidgets('sans état validé (null), la carte du chauffeur n’en parle pas', (tester) async {
+    await _open(tester, before: (server) {
+      server.inProgress = true; server.rideState = 'confirmed'; server.sendsCondition = true; server.vehicleCondition = null;
+    });
+    expect(find.text('Toyota Yaris · Grise'), findsOneWidget);
+    expect(find.textContaining('État :'), findsNothing);
+  });
+
+  test('carte du chauffeur : l’état est facultatif, 1 à 3 seulement', () {
+    final card = {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB'};
+    expect(DriverCardView.parse(card).vehicleCondition, isNull, reason: 'an older server sends four fields');
+    expect(DriverCardView.parse({...card, 'vehicleCondition': null}).vehicleCondition, isNull);
+    for (final level in [1, 2, 3]) {
+      expect(DriverCardView.parse({...card, 'vehicleCondition': level}).vehicleCondition, level);
+    }
+    for (final wrong in <Object>[0, 4, -1, '3', 2.0, true, const [3]]) {
+      expect(() => DriverCardView.parse({...card, 'vehicleCondition': wrong}), throwsFormatException, reason: '$wrong');
+    }
+    expect(() => DriverCardView.parse({...card, 'vehicleCondition': 2, 'pendingLevel': 3}), throwsFormatException,
+        reason: 'never a level still waiting, nor any other field');
   });
 
   testWidgets('une course payée peut être annulée avec remboursement, puis une nouvelle commence', (tester) async {

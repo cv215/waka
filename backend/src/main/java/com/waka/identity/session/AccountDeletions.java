@@ -320,6 +320,8 @@ public final class AccountDeletions {
         jdbc.update("DELETE FROM identity_profile_command WHERE gate_hash=? AND account_id=?", gate, account);
         // Road reports (10 December 2026): a vote ties an account to a place and a time; the report itself stays anonymous.
         jdbc.update("DELETE FROM road_report_vote WHERE gate_hash=? AND account_id=?", gate, account);
+        // The condition of the driver's car (11 December 2026): declarations and decisions go with the account.
+        jdbc.update("DELETE FROM vehicle_condition WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_profile WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_email_code WHERE gate_hash=? AND account_id=?", gate, account);
         if (emailMac != null) {

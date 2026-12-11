@@ -87,8 +87,11 @@ public final class PersistentRideService {
     /**
      * What the paying client needs to find his car, and nothing more (no phone, no full name): the driver's first name,
      * the vehicle (make and model), its colour and plate as declared in the approved file. Each may be null.
+     * {@code vehicleCondition} (founder, 11 December 2026): the condition of this car as validated by an examiner, 1
+     * Correct, 2 Bon or 3 Excellent; null without one. Never a level still waiting, never for another car.
+     * {@code taxi} (founder, 11 December 2026): the driver works as a taxi, so the app draws the TAXI sign on his car.
      */
-    public record DriverCard(String firstName, String vehicle, String color, String plate) {
+    public record DriverCard(String firstName, String vehicle, String color, String plate, Integer vehicleCondition, boolean taxi) {
         @Override public String toString() { return "DriverCard[REDACTED]"; }
     }
     public record SearchView(UUID searchId, String state, Instant expiresAt, boolean proposalPending, RideView ride,
@@ -1181,8 +1184,11 @@ public final class PersistentRideService {
         String first = firstName(driver);
         String model = vehicle == null ? null : String.join(" ", java.util.stream.Stream.of(vehicle.brand(), vehicle.model())
                 .filter(v -> v != null && !v.isBlank()).toList());
+        // Founder, 11 December 2026: shown to the client only, it changes nothing in prices, commissions or assignment.
+        Integer condition = vehicle == null ? null
+                : com.waka.drivers.VehicleConditionService.validatedLevel(jdbc, gate, driver, applications.vehicleKeyOf(driver, vehicle));
         return new DriverCard(first, model == null || model.isEmpty() ? null : model, vehicle == null ? null : vehicle.color(),
-                vehicle == null ? null : vehicle.registration());
+                vehicle == null ? null : vehicle.registration(), condition, applications.taxiLocked(driver));
     }
     private String codeMac(String rideId, String code) { return crypto.requestMac(rideId, "ride-boarding-code-v1", code); }
     private byte[] meetingAad(String rideId, String keyId, String use) { return ProfileCrypto.aad("waka-ride-meeting-point-v1", gate, rideId, keyId, use); }
