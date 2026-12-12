@@ -34,6 +34,17 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://maps.googleapis.com">
+  <!-- The fonts the first screen needs, fetched while the app downloads instead of after it. "fetch" and crossorigin
+       make them the very requests the Flutter engine sends later (Roboto: its fallback font of this Flutter version;
+       after an upgrade of Flutter that changes it, this line only costs one useless download). The start script
+       first, then the fonts at low priority: the app itself still comes before them. -->
+  <link rel="preload" href="flutter_bootstrap.js" as="script">
+  <link rel="preload" href="assets/assets/fonts/Manrope-400.ttf" as="fetch" crossorigin fetchpriority="low">
+  <link rel="preload" href="assets/assets/fonts/Manrope-500.ttf" as="fetch" crossorigin fetchpriority="low">
+  <link rel="preload" href="assets/assets/fonts/Manrope-600.ttf" as="fetch" crossorigin fetchpriority="low">
+  <link rel="preload" href="assets/assets/fonts/Manrope-700.ttf" as="fetch" crossorigin fetchpriority="low">
+  <link rel="preload" href="assets/fonts/MaterialIcons-Regular.otf" as="fetch" crossorigin fetchpriority="low">
+  <link rel="preload" href="https://fonts.gstatic.com/s/roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2" as="fetch" crossorigin fetchpriority="low">
   <style>
     html, body { margin: 0; height: 100%; background: #000; }
     #demarrage { position: fixed; inset: 0; z-index: 10; background: #fff; color: #000;

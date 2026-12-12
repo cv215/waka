@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_variant.dart';
+import 'core/l10n/framework_localizations.dart';
 import 'core/presentation/language_choice.dart';
 import 'core/presentation/theme_choice.dart';
 import 'core/presentation/waka_theme.dart';
@@ -24,7 +24,7 @@ class WakaApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         locale: language.locale,
         supportedLocales: [for (final l in AppLanguage.values) l.locale],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        localizationsDelegates: frameworkLocalizations,
         theme: buildWakaTheme(choice),
         home: WelcomePage(flow: flow, animateLaunch: true),
       ),

@@ -15,6 +15,9 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  # The framework's date formats in French and English (lib/core/l10n/framework_localizations.dart); the version
+  # flutter_localizations already uses.
+  intl: ^0.20.3
   image_picker: 1.2.4
   google_maps_flutter: 2.19.0
   geolocator: 14.1.1

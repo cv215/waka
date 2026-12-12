@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../../core/platform/maps_script.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -168,8 +169,32 @@ typedef RideMapBuilder = Widget Function(BuildContext context, RidePoint? origin
 Widget googleRideMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint point) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
         String? carColour, List<RidePoint>? prospects, void Function(RidePoint centre)? onCentre}) =>
-    _GoogleRideMap(origin: origin, destination: destination, driver: driver, paths: paths ?? const [], clients: clients ?? const [],
-        prospects: prospects ?? const [], follow: follow, heading: heading, carColour: carColour, onTap: onTap, onCentre: onCentre);
+    _AfterMapsScript(child: _GoogleRideMap(origin: origin, destination: destination, driver: driver, paths: paths ?? const [],
+        clients: clients ?? const [], prospects: prospects ?? const [], follow: follow, heading: heading, carColour: carColour,
+        onTap: onTap, onCentre: onCentre));
+
+/// In a browser the Google Maps script comes after the opening animation (lighter opening), or as soon as a map asks for
+/// it: until it is there, the ground colour of the map stands in its place. On a phone the map is shown at once.
+class _AfterMapsScript extends StatefulWidget {
+  const _AfterMapsScript({required this.child});
+  final Widget child;
+  @override
+  State<_AfterMapsScript> createState() => _AfterMapsScriptState();
+}
+
+class _AfterMapsScriptState extends State<_AfterMapsScript> {
+  bool _ready = mapsScriptLoaded;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_ready) mapsScriptReady().then((_) { if (mounted) setState(() => _ready = true); });
+  }
+
+  @override
+  Widget build(BuildContext context) => _ready ? widget.child
+      : ColoredBox(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF2B2D33) : const Color(0xFFEEEEEE));
+}
 
 /// The map in greys only, like Uber's (founder, 5 December 2026: « une carte en noir ou blanc, pas verte », « que
 /// l'affichage de la carte leur soit identique »): no green for parks or forests, no colour for places, only the road
