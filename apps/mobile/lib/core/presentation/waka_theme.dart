@@ -42,9 +42,6 @@ const ouimoonEdge = 16.0;
 /// Positive amounts: green on light themes, a lighter green on the dark one.
 Color successColor(ColorScheme scheme) => scheme.brightness == Brightness.dark ? const Color(0xFF3CCB7F) : ouimoonSuccess;
 
-/// The accent of the current theme (the national green replaces it on the Cameroon theme).
-Color accentColor(ColorScheme scheme) => scheme.brightness == Brightness.dark ? const Color(0xFF7AA7FF) : ouimoonAccent;
-
 ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
   final dark = choice == WakaThemeChoice.dark;
   final scheme = switch (choice) {
