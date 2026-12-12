@@ -202,12 +202,22 @@ class NicknameView {
   }
 }
 
-/// The server's rule (ProfileNickname): 1 to 30 characters, at most three words, letters with spaces, hyphens,
-/// apostrophes and dots between them; no digit, so no phone number reaches the driver.
+/// The quick part of the server's rule (ProfileNickname), founder, 12 December 2026: free choice, 1 to 30 characters,
+/// emojis welcome; no phone number, e-mail address or link. Swear words are refused by the server only.
 const nicknameMaxLength = 30;
 String? normalizeNickname(String input) {
-  final text = input.trim().replaceAll(RegExp(r'\s+'), ' ');
-  if (text.isEmpty || text.runes.length > nicknameMaxLength || text.split(' ').length > 3) return null;
-  if (!RegExp(r"^[\p{L}\p{M} .'’-]+$", unicode: true).hasMatch(text) || !RegExp(r'\p{L}', unicode: true).hasMatch(text)) return null;
+  final text = input.replaceAll(RegExp(r'[\p{Z}\s]+', unicode: true), ' ').trim();
+  if (text.isEmpty || text.runes.length > nicknameMaxLength) return null;
+  // Invisible characters that reorder or hide text, or that show nothing; the joiner of emoji sequences (U+200D) stays.
+  if (RegExp(r'[\p{Cc}\p{Co}\p{Cn}\u115F\u1160\u17B4\u17B5\u2800\u3164\uFFA0]|(?!\u200D)\p{Cf}', unicode: true).hasMatch(text)) return null;
+  if (!RegExp(r'[^\s\p{M}\u200D]', unicode: true).hasMatch(text) || RegExp(r'\p{M}{4}', unicode: true).hasMatch(text)) return null;
+  // The joiner only glues emojis: it never hides an address.
+  final bare = text.replaceAll('\u200D', '');
+  // No phone number (six digits or more, of any kind), e-mail address or link: decision of 9 December 2026, kept on 12 December.
+  if (RegExp(r'\p{N}', unicode: true).allMatches(bare).length > 5 || RegExp(r'[@\uFF20]').hasMatch(bare)) return null;
+  if (RegExp(r'(https?|www\s*\.|://|[\p{L}\p{N}]\.\p{L}{2,}|[\p{L}\p{N}]\s*\.\s*(com|net|org|cm|fr|info|biz|me|io|app|co|ly|link|site|online|xyz|gg|tv|dev|shop|ru|ai|tk)\b)',
+      unicode: true, caseSensitive: false).hasMatch(bare)) {
+    return null;
+  }
   return text;
 }

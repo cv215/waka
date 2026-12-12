@@ -672,14 +672,14 @@ class _AccountTabState extends State<AccountTab> {
         TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annuler'))),
         FilledButton(onPressed: () async {
           final value = normalizeNickname(field.text);
-          if (value == null) { update(() => problem = tr('Lettres seulement, sans chiffres, trois mots au plus.')); return; }
+          if (value == null) { update(() => problem = tr('Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.')); return; }
           try {
             final view = await (gateway as NicknameGateway).setNickname(session, client, value);
             if (context.mounted) Navigator.pop(context, view);
           } on PhotoProblem catch (error) {
             update(() => problem = error.failure == PhotoFailure.tooManyAttempts
                 ? tr('Trop de changements aujourd’hui. Réessaie demain.')
-                : error.failure == PhotoFailure.invalid ? tr('Lettres seulement, sans chiffres, trois mots au plus.')
+                : error.failure == PhotoFailure.invalid ? tr('Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.')
                 : tr('Pas de réponse. Réessaie.'));
           }
         }, child: Text(tr('Enregistrer'))),

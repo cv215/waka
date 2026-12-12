@@ -1213,7 +1213,7 @@ const english = <String, String>{
   'Ton prénom ou un surnom. Le chauffeur ne voit que ce nom, jamais ton nom complet.':
       'Your first name or a nickname. The driver only sees this name, never your full name.',
   'Prénom ou surnom': 'First name or nickname',
-  'Lettres seulement, sans chiffres, trois mots au plus.': 'Letters only, no digits, three words at most.',
+  'Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.': 'This nickname is not accepted: no swear words, phone number, e-mail or link.',
   'Trop de changements aujourd’hui. Réessaie demain.': 'Too many changes today. Try again tomorrow.',
   'L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.':
       'Ouimoon support reads every report. The other person never sees your name.',

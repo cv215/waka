@@ -27,9 +27,12 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
             "X-Waka-Client-Instance", "X-Waka-Admin-Session", "X-Waka-Valid-Until", "X-Waka-Consent");
     /** Response headers a page of another origin may read: the request reference and the wait after a refusal. */
     static final List<String> EXPOSED = List.of("X-Request-Id", "Retry-After");
-    /** The app's routes that take PUT (9 December 2026); every other route of the app keeps GET, POST and PATCH. */
+    /**
+     * The app's routes that take PUT (9 December 2026); every other route of the app keeps GET, POST and PATCH. A new PUT
+     * route of the app must be listed here, or the browser refuses it (12 December 2026: the nickname was refused).
+     */
     static final List<String> APP_PUT = List.of("/api/v1/driver/presence", "/api/v1/driver/alert-settings",
-            "/api/v1/me/connection-zone");
+            "/api/v1/me/connection-zone", "/api/v1/me/nickname");
     private final List<String> origins, administration;
 
     public AdminWebCorsConfiguration(@Value("${waka.admin-web.allowed-origins:}") String configured,

@@ -1,0 +1,100 @@
+# Words refused in the name a driver calls the client by (founder, 12 December 2026: « rends le choix vraiment libre
+# ne restreint pas sauf aux gros mots dans la langue francaise et le jargon camerounais francophone comme anglophone »).
+#
+# One entry per line. Case, accents, repeated letters and look-alike digits do not matter (« C0NNNARD » = connard).
+#   word      refused as a whole word (« con » does not refuse « Constance »);
+#   word*     refused as the start of a word (« fuck* » also refuses « fucking »);
+#   an entry of 6 letters or more is also refused glued inside a longer text (« grosconnard »).
+# Add a word here, then rebuild: the server reads this list when it starts. Never add a first name: a name that is
+# also a swear word elsewhere (Dick, Nazi, Shittu, Niquet) stays free, so such words are listed as whole words only.
+
+# French
+con
+conne
+connes
+connard*
+connasse*
+conasse*
+salope*
+salaud*
+salopard*
+pute
+putes
+putain*
+petasse*
+pouffiasse*
+poufiasse*
+grognasse*
+garce
+garces
+catin
+encule*
+enculer
+batard*
+merde*
+merdeux
+merdeuse
+chier
+bite
+bites
+zob
+teub
+chibre
+couille*
+couillon*
+nique
+niques
+niquer
+ntm
+nntm
+fdp
+pd
+pede
+pedes
+tapette
+tapettes
+gouine*
+tarlouze*
+fiotte*
+branleur*
+branleuse*
+branlette*
+trouduc*
+cul
+foutre
+chatte
+nichon*
+nibard*
+suceur*
+suceuse*
+negre
+negres
+negresse*
+bougnoule*
+youpin*
+bamboula*
+# Cameroonian French (camfranglais)
+wolowoss*
+wolowoz*
+# Cameroonian Pidgin and English
+ashawo*
+nyash*
+fuck*
+motherfucker*
+shit
+shits
+shitty
+bitch*
+bastard*
+asshole*
+arsehole*
+dickhead*
+pussy*
+cunt*
+whore*
+slut*
+nigga*
+nigger*
+# Hatred
+hitler*
+nazis

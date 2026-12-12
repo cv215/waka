@@ -139,7 +139,8 @@ class AdminWebCorsConfigurationTest {
                 driver = "https://chauffeur.ouimoon.example.org";
         String headers = "authorization,content-type,idempotency-key,x-waka-client-instance";
         MockMvc installed = mvc(admin + "," + app + "," + driver);
-        for (String path : new String[] { "/api/v1/driver/presence", "/api/v1/driver/alert-settings", "/api/v1/me/connection-zone" }) {
+        for (String path : new String[] { "/api/v1/driver/presence", "/api/v1/driver/alert-settings", "/api/v1/me/connection-zone",
+                "/api/v1/me/nickname" }) {
             for (String origin : new String[] { driver, app }) {
                 installed.perform(options(path).header("Origin", origin).header("Access-Control-Request-Method", "PUT")
                                 .header("Access-Control-Request-Headers", headers))
@@ -161,6 +162,25 @@ class AdminWebCorsConfigurationTest {
         installed.perform(options("/api/v1/admin/settings/payment-dispute-window").header("Origin", driver)
                         .header("Access-Control-Request-Method", "PUT"))
                 .andExpect(status().isForbidden());
+    }
+
+    /**
+     * 12 December 2026: « Comment le chauffeur t'appelle » answered « Pas de réponse » on ouimoon.com, because its PUT
+     * route was missing from the list. Every PUT route of the app found in the code must be in it.
+     */
+    @Test void everyPutRouteOfTheAppIsAllowed() throws Exception {
+        java.util.regex.Pattern put = java.util.regex.Pattern.compile("@PutMapping\\(path = \"(/api/v1/[^\"]+)\"");
+        java.util.List<String> found = new java.util.ArrayList<>();
+        try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("src/main/java"))) {
+            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                var matcher = put.matcher(java.nio.file.Files.readString(file));
+                while (matcher.find()) if (!matcher.group(1).startsWith("/api/v1/admin")) found.add(matcher.group(1));
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(found.contains("/api/v1/me/nickname"), "the scan reads the controllers");
+        for (String path : found) {
+            org.junit.jupiter.api.Assertions.assertTrue(AdminWebCorsConfiguration.APP_PUT.contains(path), path + " is missing from APP_PUT");
+        }
     }
 
     /**
