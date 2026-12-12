@@ -6,7 +6,6 @@ import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -22,6 +21,10 @@ import 'road_reports.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
+
+// The maps-app links live in their own file; exported so the screens that import this page still see them.
+export 'navigation_links.dart';
+import 'navigation_links.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
@@ -53,21 +56,6 @@ String driverStateLabel(String state) => switch (state) {
 };
 
 enum _Spot { here, there }
-
-/// Opens a navigation link in the phone's maps app (Google Maps or Waze); tests replace it.
-typedef OpenLink = Future<bool> Function(Uri link);
-
-Future<bool> openExternally(Uri link) => launchUrl(link, mode: LaunchMode.externalApplication);
-
-/// Turn-by-turn guidance by the maps app the driver already has, free: the destination is filled in.
-Uri googleMapsNavigation(RidePoint to) => Uri.https('www.google.com', '/maps/dir/', {
-  'api': '1', 'destination': '${to.latitude},${to.longitude}', 'travelmode': 'driving', 'dir_action': 'navigate'});
-/// The whole tour in Google Maps: every stop in order (waypoints), the last one as the destination.
-Uri googleMapsTour(List<RidePoint> stops) => Uri.https('www.google.com', '/maps/dir/', {
-  'api': '1', 'destination': '${stops.last.latitude},${stops.last.longitude}',
-  if (stops.length > 1) 'waypoints': [for (final p in stops.take(stops.length - 1)) '${p.latitude},${p.longitude}'].join('|'),
-  'travelmode': 'driving', 'dir_action': 'navigate'});
-Uri wazeNavigation(RidePoint to) => Uri.https('waze.com', '/ul', {'ll': '${to.latitude},${to.longitude}', 'navigate': 'yes'});
 
 /// « Mode chauffeur » (R13, R15): be online with a fresh position; with a direction, take several shared clients on the
 /// way; answer proposals within 30 seconds, then take each ride through its steps. The server alone decides who
