@@ -236,9 +236,9 @@ class _AccountTabState extends State<AccountTab> {
   Future<void> _editNickname(BuildContext context) async {
     final gateway = login.gateway, session = login.session, client = login.clientInstance;
     if (gateway is! NicknameGateway || session == null || client == null) return;
-    final field = TextEditingController(text: _nickname?.shown ?? '');
     String? problem;
-    final saved = await showDialog<NicknameView>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+    final saved = await showDialog<NicknameView>(context: context, builder: (context) => _WithField(text: _nickname?.shown ?? '',
+        builder: (context, field) => StatefulBuilder(builder: (context, update) => AlertDialog(
       title: Text(tr('Comment le chauffeur t’appelle')),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(tr('Ton prénom ou un surnom. Le chauffeur ne voit que ce nom, jamais ton nom complet.'),
@@ -263,14 +263,13 @@ class _AccountTabState extends State<AccountTab> {
           }
         }, child: Text(tr('Enregistrer'))),
       ],
-    )));
-    field.dispose();
+    ))));
     if (saved != null && mounted) setState(() => _nickname = saved);
   }
 
   Future<void> _rename(BuildContext context) async {
-    final field = TextEditingController(text: login.profile?.displayName ?? '');
-    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+    final name = await showDialog<String>(context: context, builder: (context) => _WithField(text: login.profile?.displayName ?? '',
+        builder: (context, field) => AlertDialog(
       title: Text(tr('Ton nom complet')),
       content: TextField(controller: field, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words),
       actions: [
@@ -278,10 +277,33 @@ class _AccountTabState extends State<AccountTab> {
         FilledButton(onPressed: () => Navigator.pop(context, field.text.trim().replaceAll(RegExp(r'\s+'), ' ')),
             child: Text(tr('Enregistrer'))),
       ],
-    ));
-    field.dispose();
+    )));
     if (name != null && name.split(' ').length >= 2 && name != login.profile?.displayName) await login.saveDisplayName(name);
   }
+}
+
+/// The text field of a dialog, kept until the dialog has finished closing (review of 12 December 2026: freeing it as
+/// soon as the dialog answered broke its closing animation, which still draws the field).
+class _WithField extends StatefulWidget {
+  const _WithField({required this.text, required this.builder});
+  final String text;
+  final Widget Function(BuildContext context, TextEditingController field) builder;
+
+  @override
+  State<_WithField> createState() => _WithFieldState();
+}
+
+class _WithFieldState extends State<_WithField> {
+  late final field = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, field);
 }
 
 /// From the client app: driving happens in « Ouimoon Chauffeur », opened with this same account.

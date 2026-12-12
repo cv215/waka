@@ -154,6 +154,38 @@ class ProfileControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.nickname").isEmpty());
     }
 
+    /**
+     * Founder, 12 December 2026, screenshot « Pas de réponse. Réessaie. » when saving « Franck »: the browser sends the
+     * page's Origin with the PUT and the request went through the CORS filter as in production, which refused it.
+     */
+    @Test void theSiteSavesANicknameThroughTheProductionOriginRules() throws Exception {
+        var service = mock(PersistentProfileService.class);
+        when(service.setNickname(any(), eq(client), eq("Franck \uD83D\uDE0E"))).thenReturn(new PersistentProfileService.NicknameView("Franck \uD83D\uDE0E", "Franck \uD83D\uDE0E"));
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("profile", service);
+        var registry = new org.springframework.web.servlet.config.annotation.CorsRegistry();
+        new com.waka.operations.api.AdminWebCorsConfiguration("https://admin.ouimoon.com,https://ouimoon.com,https://chauffeur.ouimoon.com",
+                "https://admin.ouimoon.com").addCorsMappings(registry);
+        var source = new org.springframework.web.cors.UrlBasedCorsConfigurationSource();
+        try {
+            var method = org.springframework.web.servlet.config.annotation.CorsRegistry.class.getDeclaredMethod("getCorsConfigurations");
+            method.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            var configurations = (java.util.Map<String, org.springframework.web.cors.CorsConfiguration>) method.invoke(registry);
+            configurations.forEach(source::registerCorsConfiguration);
+        } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ProfileController(beans.getBeanProvider(PersistentProfileService.class)))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .addFilters(new RequestDiagnosticsFilter(), new org.springframework.web.filter.CorsFilter(source)).build();
+        for (String site : new String[] { "https://ouimoon.com", "https://chauffeur.ouimoon.com" }) {
+            mvc.perform(nickname("{\"nickname\":\"Franck \uD83D\uDE0E\"}").header("Origin", site)).andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", site))
+                    .andExpect(jsonPath("$.shown").value("Franck \uD83D\uDE0E"));
+        }
+        mvc.perform(nickname("{\"nickname\":\"Franck\"}").header("Origin", "https://exemple-etranger.com")).andExpect(status().isForbidden());
+        verify(service, never()).setNickname(any(), eq(client), eq("Franck"));
+    }
+
     private MockHttpServletRequestBuilder nickname(String body) {
         return put("/api/v1/me/nickname").header("Authorization", "Bearer " + token).header("X-Waka-Client-Instance", client)
                 .contentType(MediaType.APPLICATION_JSON).characterEncoding("UTF-8").content(body);
