@@ -132,28 +132,31 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _load() async {
     final (session, client) = _context();
-    final upcoming = await _gateway.upcomingVoyages(session, client);
-    final reservations = await _gateway.myVoyageReservations(session, client);
-    var driver = false;
-    final access = widget.login.gateway;
-    if (access is DriverAccessGateway) {
+    final gateway = widget.login.gateway;
+    Future<bool> publisher() async {
+      if (gateway is! DriverAccessGateway) return false;
       try {
-        driver = _publishing.contains((await (access as DriverAccessGateway).driverAccess(session, client)).access);
+        return _publishing.contains((await (gateway as DriverAccessGateway).driverAccess(session, client)).access);
       } on PhotoProblem {
-        driver = false; // unknown access: nothing to publish rather than a refused form
+        return false; // unknown access: nothing to publish rather than a refused form
       }
     }
+    Future<List<VoyageRequestView>?> asked() async {
+      if (gateway is! VoyageRequestGateway) return null;
+      try {
+        return await (gateway as VoyageRequestGateway).myVoyageRequests(session, client);
+      } on PhotoProblem {
+        return null; // the voyages still show; the requests are read again at the next refresh
+      }
+    }
+    // All the reads at once: on a slow network one wait instead of five in a row. Only the driver's own trips wait
+    // for the answer that says whether this account publishes.
+    final upcomingRead = _gateway.upcomingVoyages(session, client), reservationsRead = _gateway.myVoyageReservations(session, client),
+        driverRead = publisher(), incidentsRead = _gateway.myIncidents(session, client), requestsRead = asked();
+    await Future.wait<Object?>([upcomingRead, reservationsRead, driverRead, incidentsRead, requestsRead]);
+    final upcoming = await upcomingRead, reservations = await reservationsRead, driver = await driverRead,
+        incidents = await incidentsRead, requests = await requestsRead;
     final mine = driver ? await _gateway.myVoyages(session, client) : const <VoyageView>[];
-    final incidents = await _gateway.myIncidents(session, client);
-    List<VoyageRequestView>? requests;
-    final asking = widget.login.gateway;
-    if (asking is VoyageRequestGateway) {
-      try {
-        requests = await (asking as VoyageRequestGateway).myVoyageRequests(session, client);
-      } on PhotoProblem {
-        requests = null; // the voyages still show; the requests are read again at the next refresh
-      }
-    }
     if (mounted) {
       setState(() {
         _upcoming = upcoming; _reservations = reservations; _mine = mine; _incidents = incidents; _driver = driver;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_application_page.dart' show PhotoPicker, pickWithDevice;
@@ -59,6 +60,8 @@ class _RideChatPageState extends State<RideChatPage> {
   String? _message;
   bool _busy = false;
   Timer? _poll;
+  /// One background refresh at a time on a slow network (a send still reads the list again at once).
+  final _pollFlight = SingleFlight();
 
   bool get _client => widget.ride.viewerRole == 'client';
 
@@ -66,12 +69,13 @@ class _RideChatPageState extends State<RideChatPage> {
   void initState() {
     super.initState();
     _refresh();
-    if (widget.pollEvery case final every?) _poll = Timer.periodic(every, (_) => _refresh());
+    if (widget.pollEvery case final every?) _poll = Timer.periodic(every, (_) => _pollFlight.run(_refresh));
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _pollFlight.cancel();
     _text.dispose();
     _scroll.dispose();
     super.dispose();

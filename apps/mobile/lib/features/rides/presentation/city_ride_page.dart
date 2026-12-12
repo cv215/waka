@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../../core/net/single_flight.dart';
 import '../../../core/platform/maps_script.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
@@ -722,6 +723,8 @@ class _CityRidePageState extends State<CityRidePage> {
     loadSavedPlaces().then((saved) { if (mounted) setState(() => _saved = saved); });
     _run(() async {
       final (session, client) = _context();
+      // Both questions at once (one wait on a slow network): a search still running is only used when no ride is.
+      final searchRead = _searchInProgress(session, client);
       // A ride still in progress (the screen or the phone was closed) is found again.
       final ride = await _gateway.activeRide(session, client);
       if (mounted && ride != null && ride.viewerRole == 'client') {
@@ -731,7 +734,7 @@ class _CityRidePageState extends State<CityRidePage> {
       }
       // A driver search still running (simulation of 5 December 2026: the page reloaded or the phone closed) comes back
       // with « Annuler la recherche », and is followed as before.
-      final search = await _searchInProgress(session, client);
+      final search = await searchRead;
       if (mounted && search != null) {
         setState(() { _search = search; _ride = search.ride; });
         _follow();
@@ -747,6 +750,7 @@ class _CityRidePageState extends State<CityRidePage> {
   void dispose() {
     _typing?.cancel();
     _poll?.cancel();
+    _pollFlight.cancel();
     _originText.dispose();
     _destinationText.dispose();
     _originFocus.dispose();
@@ -925,13 +929,19 @@ class _CityRidePageState extends State<CityRidePage> {
     _poll?.cancel();
     final every = widget.pollEvery;
     if (every == null) return;
-    _poll = Timer.periodic(every, (_) {
-      if (!mounted) return;
-      final ride = _ride;
-      if (ride != null && !ride.active) { _poll?.cancel(); return; }
-      if (ride == null && _search != null && _search!.state != 'searching') { _poll?.cancel(); return; }
-      _run(_refreshNow, quiet: true);
-    });
+    _poll = Timer.periodic(every, (_) => _pollFlight.run(_pollOnce));
+  }
+
+  /// One refresh at a time on a slow network: a tick that comes while the previous answer is still on its way waits for
+  /// it, then the refresh runs once at once.
+  final _pollFlight = SingleFlight();
+
+  Future<void> _pollOnce() async {
+    if (!mounted) return;
+    final ride = _ride;
+    if (ride != null && !ride.active) { _poll?.cancel(); return; }
+    if (ride == null && _search != null && _search!.state != 'searching') { _poll?.cancel(); return; }
+    await _run(_refreshNow, quiet: true);
   }
 
   Future<void> _refreshNow() async {
@@ -971,6 +981,7 @@ class _CityRidePageState extends State<CityRidePage> {
   /// Back to « Où vas-tu ? », keeping the pickup.
   void _restart() {
     _poll?.cancel();
+    _pollFlight.cancel();
     setState(() {
       _search = null;
       _ride = null;

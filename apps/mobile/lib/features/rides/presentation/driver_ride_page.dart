@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -149,6 +150,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _roadTimer?.cancel();
     _presence?.cancel();
     _gps?.cancel();
+    for (final flight in [_gpsFlight, _pollFlight, _presenceFlight, _roadFlight]) {
+      flight.cancel();
+    }
     _typing?.cancel();
     _where.dispose();
     _whereTo.dispose();
@@ -358,24 +362,37 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final every = widget.pollEvery, presence = _following ? widget.followEvery : widget.presenceEvery;
     // In navigation the car moves on the map every 2 seconds (the server still gets the position every 5).
     if (_following && widget.followEvery != null) {
-      _gps = Timer.periodic(const Duration(seconds: 2), (_) async {
+      _gps = Timer.periodic(const Duration(seconds: 2), (_) => _gpsFlight.run(() async {
+        if (!mounted) return;
         final gps = await widget.readPosition();
         if (mounted && gps != null) setState(() => _moveTo(gps));
-      });
+      }));
     }
-    if (every != null) _poll = Timer.periodic(every, (_) { if (mounted) _run(_refreshNow, quiet: true); });
+    if (every != null) {
+      _poll = Timer.periodic(every, (_) => _pollFlight.run(() async { if (mounted) await _run(_refreshNow, quiet: true); }));
+    }
     // The server forgets a position older than 60 seconds.
     if (presence != null) {
-      _presence = Timer.periodic(presence, (_) { if (mounted && _online) _run(() => _sendPresence(true), quiet: true); });
+      _presence = Timer.periodic(presence, (_) => _presenceFlight.run(() async {
+        if (mounted && _online) await _run(() => _sendPresence(true), quiet: true);
+      }));
       // The road reports around: every 30 seconds while online, and once now.
       if (_roads != null) {
-        _roadTimer = Timer.periodic(const Duration(seconds: 30), (_) { if (mounted && _online) _run(_refreshRoads, quiet: true); });
+        _roadTimer = Timer.periodic(const Duration(seconds: 30), (_) => _roadFlight.run(() async {
+          if (mounted && _online) await _run(_refreshRoads, quiet: true);
+        }));
         Future<void>.delayed(const Duration(seconds: 1), () { if (mounted && _online) _run(_refreshRoads, quiet: true); });
       }
     }
   }
 
+  /// Each background refresh waits for its previous answer on a slow network (one request at a time per kind).
+  final _gpsFlight = SingleFlight(), _pollFlight = SingleFlight(), _presenceFlight = SingleFlight(), _roadFlight = SingleFlight();
+
   void _stopTimers() {
+    for (final flight in [_gpsFlight, _pollFlight, _presenceFlight, _roadFlight]) {
+      flight.cancel();
+    }
     _poll?.cancel();
     _roadTimer?.cancel();
     _presence?.cancel();

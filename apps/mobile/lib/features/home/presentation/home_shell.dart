@@ -361,16 +361,16 @@ class _ActivityTabState extends State<ActivityTab> {
     setState(() { _loading = true; _problem = null; });
     try {
       if (session == null || client == null || !widget.login.confirmedNow) throw const PhotoProblem(PhotoFailure.invalid);
-      CityRideView? current;
-      var rides = const <PastRideView>[];
-      var trips = const <ReservationView>[];
-      if (gateway is RideGateway) {
-        final ridesGateway = gateway as RideGateway;
-        current = await ridesGateway.activeRide(session, client);
-        if (current?.viewerRole != 'client') current = null;
-        rides = await ridesGateway.pastRides(session, client);
-      }
-      if (gateway is VoyageGateway) trips = await (gateway as VoyageGateway).myVoyageReservations(session, client);
+      // The three lists at once: one wait on a slow network instead of three in a row.
+      final ridesGateway = gateway is RideGateway ? gateway as RideGateway : null;
+      final currentRead = ridesGateway?.activeRide(session, client) ?? Future<CityRideView?>.value(),
+          ridesRead = ridesGateway?.pastRides(session, client) ?? Future.value(const <PastRideView>[]),
+          tripsRead = gateway is VoyageGateway ? (gateway as VoyageGateway).myVoyageReservations(session, client)
+              : Future.value(const <ReservationView>[]);
+      await Future.wait<Object?>([currentRead, ridesRead, tripsRead]);
+      var current = await currentRead;
+      if (current?.viewerRole != 'client') current = null;
+      final rides = await ridesRead, trips = await tripsRead;
       if (mounted) setState(() { _current = current; _rides = rides; _trips = trips; _read = true; });
     } on PhotoProblem {
       if (mounted) setState(() => _problem = tr('L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.'));
@@ -482,7 +482,8 @@ class _AccountTabState extends State<AccountTab> {
   Future<void> _load() async {
     final gateway = login.gateway, session = login.session, client = login.clientInstance;
     if (session == null || client == null) return;
-    if (gateway is DriverAccessGateway) {
+    Future<void> access() async {
+      if (gateway is! DriverAccessGateway) return;
       try {
         final access = await (gateway as DriverAccessGateway).driverAccess(session, client);
         if (mounted) setState(() => _access = access);
@@ -490,7 +491,8 @@ class _AccountTabState extends State<AccountTab> {
         // Unknown access: « Devenir chauffeur » stays.
       }
     }
-    if (gateway is NicknameGateway && appVariant.rides) {
+    Future<void> nickname() async {
+      if (gateway is! NicknameGateway || !appVariant.rides) return;
       try {
         final nickname = await (gateway as NicknameGateway).nickname(session, client);
         if (mounted) setState(() => _nickname = nickname);
@@ -498,7 +500,8 @@ class _AccountTabState extends State<AccountTab> {
         // The row stays, without the name.
       }
     }
-    if (gateway is PaymentGateway) {
+    Future<void> balance() async {
+      if (gateway is! PaymentGateway) return;
       try {
         final wallet = await (gateway as PaymentGateway).wallet(session, client);
         if (mounted) setState(() => _balance = wallet.creditXaf + wallet.earningsXaf);
@@ -506,6 +509,8 @@ class _AccountTabState extends State<AccountTab> {
         // No balance shown.
       }
     }
+    // The three at once (one wait on a slow network); each row is decorated as soon as its own answer comes.
+    await Future.wait([access(), nickname(), balance()]);
   }
 
   /// « Chauffeur taxi · actif » for an approved driver, null otherwise.
