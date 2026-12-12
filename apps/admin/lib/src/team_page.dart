@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'account_id.dart';
 import 'admin_api.dart';
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment;
-import 'governance_pages.dart' show functionDetails, functionLabels, shortDate;
+import 'governance_pages.dart' show functionDetails, functionLabels, grantableFunctions, shortDate;
 import 'models.dart';
 import 'statistics_page.dart' show grouped;
 
@@ -43,6 +45,9 @@ class _TeamPageState extends State<TeamPage> {
   final _email = TextEditingController();
   AssignablePost? _post;
   TeamView? _team;
+  /// The super administrator's view of every access (null for anyone else, or when it could not be read): the person's
+  /// card shows which accesses come with the post and which were given in addition.
+  List<GrantView>? _grants;
   String? _message;
   bool _busy = false;
   AgentSession get s => widget.session;
@@ -74,9 +79,19 @@ class _TeamPageState extends State<TeamPage> {
 
   Future<void> _refresh() async {
     final team = await s.api.team(s.client!, s.clientRef, s.admin!);
+    List<GrantView>? grants;
+    if (s.canManageGrants) {
+      try {
+        grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
+      } on Object catch (problem) {
+        // The team still shows; only the « accès en plus » switches wait for the next refresh.
+        s.handleSessionLoss(problem);
+      }
+    }
     if (mounted) {
       setState(() {
         _team = team;
+        _grants = grants;
         if (_post != null && !team.assignable.contains(_post)) _post = null;
       });
     }
@@ -255,22 +270,90 @@ class _TeamPageState extends State<TeamPage> {
         ],
       ));
 
+  /// Founder, 12 December 2026: an access given in addition to the post, from the person's card (super administrator only).
+  Future<void> _giveExtra(TeamMember member, String function) async {
+    if (function == _budget) return _giveBudget(member);
+    final ok = await _confirm(title: 'Donner « ${functionLabels[function]} » ?',
+        lines: ['${_who(member)} · ${postLabel(member.post, member.level)}', functionDetails[function]!,
+          'En plus de son poste. Motif : nouvelle mission. Tu pourras le retirer à tout moment. C’est inscrit au journal.'],
+        action: 'Donner l’accès');
+    if (ok != true) return;
+    await _run(() async {
+      await s.api.grant(s.client!, s.clientRef, s.admin!, member.accountId, function, 'NOUVELLE_MISSION');
+      await _refresh();
+      if (mounted) setState(() => _message = 'Accès « ${functionLabels[function]} » donné à ${_who(member)}.');
+    });
+  }
+
+  Future<void> _withdrawExtra(TeamMember member, String function, String grantId) async {
+    if (function == _budget) return _withdrawBudget(member, grantId);
+    final ok = await _confirm(title: 'Retirer « ${functionLabels[function]} » ?',
+        lines: ['${_who(member)} · ${postLabel(member.post, member.level)}',
+          'La personne le perd tout de suite ; son poste ne change pas. Motif : fin de mission. C’est inscrit au journal.'],
+        action: 'Retirer l’accès', destructive: true);
+    if (ok != true) return;
+    await _run(() async {
+      await s.api.revoke(s.client!, s.clientRef, s.admin!, grantId, 'FIN_DE_MISSION');
+      await _refresh();
+      if (mounted) setState(() => _message = 'Accès « ${functionLabels[function]} » retiré à ${_who(member)}.');
+    });
+  }
+
+  /// What the card offers as « accès en plus »: null when the reader may not give them (or they could not be read).
+  List<ExtraAccess>? _extras(TeamMember member) {
+    final grants = _grants;
+    if (!s.canManageGrants || member.superAdmin || member.you) return null;
+    // Review 5, L7: « Budget d'e-mails » is read from the team list, never from the 200 newest grants; the other
+    // accesses wait for the grants list.
+    if (grants == null) return [ExtraAccess(_budget, byPost: false, directGrantId: member.emailBudgetGrantId)];
+    return [
+      for (final function in grantableFunctions)
+        () {
+          final active = grants.where((g) => g.active && g.accountId == member.accountId && g.function == function);
+          final byPost = active.any((g) => g.reasonCode.startsWith('POST_'));
+          final direct = function == _budget ? member.emailBudgetGrantId
+              : active.where((g) => !g.reasonCode.startsWith('POST_')).map((g) => g.grantId).firstOrNull;
+          return ExtraAccess(function, byPost: byPost, directGrantId: direct);
+        }(),
+    ];
+  }
+
+  Future<void> _open(TeamMember member) async {
+    final act = await showDialog<_Act>(context: context, builder: (_) => MemberCard(
+        member: member, who: _who(member), extras: _extras(member), canChange: member.manageable && _canChangeSomething(member)));
+    if (act == null || !mounted) return;
+    switch (act.kind) {
+      case _ActKind.change: await _change(member);
+      case _ActKind.remove: await _remove(member);
+      case _ActKind.give: await _giveExtra(member, act.function!);
+      case _ActKind.withdraw: await _withdrawExtra(member, act.function!, act.grantId!);
+    }
+  }
+
+  bool _canChangeSomething(TeamMember member) =>
+      _team?.assignable.any((p) => !(p.post == member.post && p.level == member.level)) ?? false;
+
   @override
   Widget build(BuildContext context) {
     final team = _team;
     final text = Theme.of(context).textTheme;
     final assignable = team?.assignable ?? const <AssignablePost>[];
+    final mine = s.client!.accountId;
     return ListView(padding: const EdgeInsets.all(24), children: [
       Row(children: [
         Expanded(child: Text('Équipe', style: text.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
       const Text('Chaque personne a un poste, et chaque poste ouvre seulement les parties utiles à son travail. '
-          'Tout le monde active un code à 6 chiffres avant d’entrer. Chaque invitation, changement et retrait est inscrit au journal.'),
-      const SizedBox(height: 16),
+          'Touche une personne pour voir son identifiant, changer son poste ou lui retirer un accès.'),
+      const SizedBox(height: 12),
+      AccountIdLine(mine, label: 'Ton identifiant'),
+      const SizedBox(height: 20),
       if (assignable.isNotEmpty)
         Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Inviter une personne', style: text.titleMedium),
+          Text('Ajouter une personne', style: text.titleMedium),
+          const SizedBox(height: 4),
+          Text('Pas besoin de son identifiant : invite son adresse e-mail.', style: text.bodySmall),
           const SizedBox(height: 12),
           TextField(controller: _email, keyboardType: TextInputType.emailAddress, autocorrect: false,
               decoration: const InputDecoration(labelText: 'Son adresse e-mail', hintText: 'paul.etoa@gmail.com')),
@@ -285,59 +368,198 @@ class _TeamPageState extends State<TeamPage> {
           if (_post != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(postDetail(_post!), style: text.bodySmall)),
           const SizedBox(height: 12),
           FilledButton(onPressed: _busy ? null : _invite, child: const Text('Envoyer l’invitation')),
+          const SizedBox(height: 12),
+          const _Steps(),
         ]))),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       if (team != null && team.invitations.isNotEmpty) ...[
         const SizedBox(height: 16),
         Text('Invitations en attente', style: text.titleMedium),
-        for (final invitation in team.invitations)
-          Card(child: ListTile(
+        const SizedBox(height: 4),
+        for (final invitation in team.invitations) ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.mail_outline),
             title: Text(invitation.email ?? 'Adresse illisible'),
-            subtitle: Text('${postLabel(invitation.post, invitation.level)} · expire le ${shortDate(invitation.expiresAt)}'),
+            subtitle: Text('${postLabel(invitation.post, invitation.level)} · pas encore entrée · expire le '
+                '${shortDate(invitation.expiresAt)}'),
             trailing: invitation.cancellable
                 ? TextButton(onPressed: _busy ? null : () => _cancel(invitation), child: const Text('Annuler'))
                 : null,
-          )),
+          ),
+          const Divider(height: 1),
+        ],
       ],
-      const SizedBox(height: 16),
-      Text('Membres', style: text.titleMedium),
+      const SizedBox(height: 20),
+      Text('Membres${team == null ? '' : ' (${team.members.length})'}', style: text.titleMedium),
+      const SizedBox(height: 4),
       if (team != null && team.members.isEmpty) const Text('Personne pour l’instant.'),
-      for (final member in team?.members ?? const <TeamMember>[])
-        Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ListTile(
-              title: Text(member.you ? 'Toi${member.email == null ? '' : ' · ${member.email}'}'
-                  : member.email ?? (member.superAdmin ? 'Fondateur' : 'Compte ${member.accountId.substring(0, 8)}…')),
-              subtitle: Text([
-                postLabel(member.post, member.level),
-                member.secondFactorActive ? 'code à 6 chiffres activé' : 'code à 6 chiffres pas encore activé',
-                if (member.lastAdminSessionAt != null) 'dernière connexion le ${shortDate(member.lastAdminSessionAt!)}',
-              ].join(' · ')),
-            ),
-            if (member.manageable)
-              Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 4), child: Wrap(spacing: 8, children: [
-                TextButton(onPressed: _busy ? null : () => _change(member), child: const Text('Changer de poste')),
-                TextButton(onPressed: _busy ? null : () => _remove(member), child: const Text('Retirer de l’équipe')),
-              ])),
-            // Only the super administrator sees it: chiefs and the deputy can neither give nor withdraw this access.
-            if (s.canManageGrants && !member.superAdmin && !member.you) _budgetSwitch(member),
-          ],
-        ))),
+      for (final member in team?.members ?? const <TeamMember>[]) ...[
+        MemberRow(member: member, who: _who(member), onOpen: _busy ? null : () => _open(member)),
+        const Divider(height: 1),
+      ],
+    ]);
+  }
+
+}
+
+/// How someone joins, in three short steps, under the invitation form.
+class _Steps extends StatelessWidget {
+  const _Steps();
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final (n, line) in const [
+        (1, 'Elle reçoit un e-mail et crée son compte Ouimoon avec cette adresse (ouimoon.com ou l’application).'),
+        (2, 'Elle se connecte sur admin.ouimoon.com et confirme son adresse si on le lui demande.'),
+        (3, 'Elle active son code à 6 chiffres : elle apparaît alors dans Membres, avec son identifiant.'),
+      ])
+        Padding(padding: const EdgeInsets.only(bottom: 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 20, child: Text('$n.', style: style?.copyWith(fontWeight: FontWeight.w700))),
+          Expanded(child: Text(line, style: style)),
+        ])),
     ]);
   }
 }
 
-extension on _TeamPageState {
-  Widget _budgetSwitch(TeamMember member) {
-    final grantId = member.emailBudgetGrantId;
-    return SwitchListTile(
-      key: ValueKey('email-budget-${member.accountId}'),
-      title: Text(functionLabels[_TeamPageState._budget]!),
-      subtitle: Text(grantId == null ? 'Peut voir et monter la limite des e-mails d’Ouimoon. Toi seul le donnes.'
-          : 'Accès donné. Tu es prévenu à chaque hausse.'),
-      value: grantId != null,
-      onChanged: _busy ? null : (on) => on ? _giveBudget(member) : _withdrawBudget(member, grantId!),
+/// One person of the team: who, which post, whether the 6-digit code is active, and the whole identifier with « Copier ».
+class MemberRow extends StatelessWidget {
+  const MemberRow({super.key, required this.member, required this.who, required this.onOpen});
+  final TeamMember member;
+  final String who;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final title = member.you ? 'Toi' : who;
+    return InkWell(
+      key: ValueKey('member-${member.accountId}'),
+      onTap: onOpen,
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CircleAvatar(radius: 18, backgroundColor: AdminColors.chip,
+            child: Text(_initial(member, who), style: TextStyle(color: AdminColors.ink, fontWeight: FontWeight.w700))),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text(postLabel(member.post, member.level), style: text.bodyMedium),
+          const SizedBox(height: 2),
+          _FactorStatus(member: member),
+          const SizedBox(height: 6),
+          AccountIdLine(member.accountId),
+        ])),
+        Padding(padding: const EdgeInsets.only(top: 6), child: Icon(Icons.chevron_right, color: AdminColors.mute)),
+      ])),
+    );
+  }
+
+  static String _initial(TeamMember member, String who) {
+    if (member.superAdmin) return 'F';
+    final first = who.trim().isEmpty ? '?' : who.trim()[0];
+    return first.toUpperCase();
+  }
+}
+
+class _FactorStatus extends StatelessWidget {
+  const _FactorStatus({required this.member});
+  final TeamMember member;
+  @override
+  Widget build(BuildContext context) {
+    final on = member.secondFactorActive;
+    final style = Theme.of(context).textTheme.bodySmall;
+    return Row(children: [
+      Icon(on ? Icons.verified_user_outlined : Icons.hourglass_empty, size: 16, color: on ? AdminColors.green : AdminColors.amber),
+      const SizedBox(width: 4),
+      Flexible(child: Text([
+        on ? 'Code à 6 chiffres activé' : 'Doit encore activer son code à 6 chiffres',
+        if (member.lastAdminSessionAt != null) 'dernière connexion le ${shortDate(member.lastAdminSessionAt!)}',
+      ].join(' · '), style: style)),
+    ]);
+  }
+}
+
+/// An access the super administrator may add on a person's card: with the post already, given in addition, or not held.
+class ExtraAccess {
+  const ExtraAccess(this.function, {required this.byPost, required this.directGrantId});
+  final String function;
+  final bool byPost;
+  final String? directGrantId;
+  bool get held => byPost || directGrantId != null;
+}
+
+enum _ActKind { change, remove, give, withdraw }
+
+class _Act {
+  const _Act(this.kind, {this.function, this.grantId});
+  final _ActKind kind;
+  final String? function, grantId;
+}
+
+/// A person's card: identity and identifier, post, accesses in addition (super administrator), removal. Every action
+/// closes the card and asks for confirmation on the page; the server decides in the end.
+class MemberCard extends StatelessWidget {
+  const MemberCard({super.key, required this.member, required this.who, required this.extras, required this.canChange});
+  final TeamMember member;
+  final String who;
+  final List<ExtraAccess>? extras;
+  final bool canChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final extras = this.extras;
+    void act(_Act value) => Navigator.pop(context, value);
+    return AlertDialog(
+      title: Text(member.you ? 'Toi' : who),
+      content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AccountIdLine(member.accountId),
+          const SizedBox(height: 4),
+          Text('À envoyer ou à coller quand on te demande l’identifiant de cette personne.', style: text.bodySmall),
+          const SizedBox(height: 16),
+          Text('Poste', style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+          Text(postLabel(member.post, member.level), style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          if (member.superAdmin)
+            Text('Toutes les parties de l’administration. Ce rôle ne se donne ni ne se retire ici.', style: text.bodySmall)
+          else if (staffPosts.containsKey(member.post))
+            Text(postDetail(AssignablePost(member.post, member.level ?? 'MEMBRE')), style: text.bodySmall),
+          const SizedBox(height: 4),
+          _FactorStatus(member: member),
+          if (canChange) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(onPressed: () => act(const _Act(_ActKind.change)),
+                icon: const Icon(Icons.swap_horiz), label: const Text('Changer de poste')),
+          ],
+          if (extras != null) ...[
+            const SizedBox(height: 16),
+            Text('Accès en plus de son poste', style: text.labelMedium?.copyWith(color: AdminColors.mute)),
+            Text(extras.length == 1
+                ? 'La liste des accès n’a pas pu être lue : seul le budget d’e-mails se règle ici pour l’instant. Touche « Actualiser » '
+                    'sur la page, ou passe par « Accès des agents ».'
+                : 'Toi seul les donnes. Chaque changement est confirmé puis inscrit au journal.', style: text.bodySmall),
+            for (final extra in extras)
+              SwitchListTile(
+                key: ValueKey('extra-${extra.function}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(functionLabels[extra.function]!),
+                subtitle: Text(extra.byPost ? 'Inclus dans son poste' : functionDetails[extra.function]!),
+                value: extra.held,
+                onChanged: extra.byPost ? null : (on) => act(on
+                    ? _Act(_ActKind.give, function: extra.function)
+                    : _Act(_ActKind.withdraw, function: extra.function, grantId: extra.directGrantId)),
+              ),
+          ],
+        ],
+      ))),
+      actions: [
+        if (member.manageable)
+          TextButton(style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => act(const _Act(_ActKind.remove)), child: const Text('Retirer de l’équipe')),
+        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
+      ],
     );
   }
 }

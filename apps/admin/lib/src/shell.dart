@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'account_id.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
@@ -291,6 +292,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
           ListTile(leading: Icon(_infos[section]!.icon), title: Text(_infos[section]!.label), selected: section == _section,
               selectedColor: AdminColors.ink, selectedTileColor: AdminColors.wash, onTap: () => Navigator.of(context).pop(section)),
         const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Divider()),
+        ListTile(leading: const Icon(Icons.badge_outlined), title: const Text('Mon identifiant'),
+            onTap: () { Navigator.of(context).pop(); showMyIdentity(this.context, s); }),
         if (s.api.remembersDevices)
           ListTile(leading: const Icon(Icons.devices_outlined), title: const Text('Mes appareils de confiance'),
               onTap: () { Navigator.of(context).pop(); _devices(); }),
@@ -331,12 +334,15 @@ class _TopBar extends StatelessWidget {
         tooltip: 'Mon compte',
         position: PopupMenuPosition.under,
         onSelected: (value) => switch (value) {
+          'identity' => showMyIdentity(context, session),
           'devices' => onDevices?.call(),
           'theme' => toggleAdminTheme(),
           _ => session.logout(),
         },
         itemBuilder: (_) => [
           PopupMenuItem(enabled: false, child: Text(_who(session), style: Theme.of(context).textTheme.bodySmall)),
+          const PopupMenuItem(value: 'identity', child: ListTile(contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.badge_outlined), title: Text('Mon identifiant'))),
           if (onDevices != null)
             const PopupMenuItem(value: 'devices', child: ListTile(contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.devices_outlined), title: Text('Mes appareils de confiance'))),
@@ -401,6 +407,7 @@ class _Sidebar extends StatelessWidget {
         ])),
         const Divider(),
         Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          item(Icons.badge_outlined, 'Mon identifiant', onTap: () => showMyIdentity(context, session)),
           if (onDevices != null) item(Icons.devices_outlined, 'Mes appareils de confiance', onTap: onDevices),
           item(adminDarkMode.value ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
               adminDarkMode.value ? 'Passer en thème clair' : 'Passer en thème sombre', onTap: toggleAdminTheme),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import 'account_id.dart';
 import 'agent_session.dart';
 import 'models.dart';
 
@@ -76,9 +76,19 @@ class _GrantsPageState extends State<GrantsPage> {
   final _chosen = <String>{};
   String _reason = 'NOUVEL_AGENT';
   List<GrantView>? _grants;
+  /// Founder, 12 December 2026: the team, to pick a person by name instead of pasting an identifier (null when the
+  /// reader may not see the team, or it could not be read: pasting still works).
+  List<TeamMember>? _members;
   String? _message;
   bool _busy = false, _showRevoked = false;
   AgentSession get s => widget.session;
+
+  String _name(String account) {
+    if (account == s.client!.accountId) return 'Toi · super administrateur';
+    final member = _members?.where((m) => m.accountId == account).firstOrNull;
+    if (member?.email != null) return member!.email!;
+    return 'Compte ${shortAccount(account)}…';
+  }
 
   @override
   void initState() {
@@ -107,12 +117,21 @@ class _GrantsPageState extends State<GrantsPage> {
 
   Future<void> _load() => _run(() async {
     final grants = await s.api.grants(s.client!, s.clientRef, s.admin!);
-    if (mounted) setState(() => _grants = grants);
+    List<TeamMember>? members;
+    if (s.canManageTeam) {
+      try {
+        members = (await s.api.team(s.client!, s.clientRef, s.admin!)).members;
+      } on Object catch (problem) {
+        s.handleSessionLoss(problem);
+      }
+    }
+    if (mounted) setState(() { _grants = grants; _members = members; });
   });
 
   /// Checked before anything is sent, then confirmed in a dialog that names every access: nothing is given by one tap.
   Future<void> _grant() async {
-    final account = _account.text.trim().toLowerCase();
+    // An identifier selected by hand on a phone may carry the invisible line-break marks shown after each dash.
+    final account = _account.text.replaceAll(RegExp(r'[\s\u200B]'), '').toLowerCase();
     if (!uuidPattern.hasMatch(account)) {
       setState(() => _message = 'Colle l’identifiant complet du compte de l’agent (36 caractères avec des tirets).');
       return;
@@ -125,7 +144,7 @@ class _GrantsPageState extends State<GrantsPage> {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Donner ces accès ?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Au compte :'),
+        Text('À : ${_name(account)}'),
         SelectableText(account, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         const Text('Vérifie l’identifiant en entier avant de confirmer.'),
@@ -200,6 +219,7 @@ class _GrantsPageState extends State<GrantsPage> {
       people.putIfAbsent(g.accountId, () => []).add(g);
     }
     final order = people.keys.toList()..sort((a, b) => a == own ? -1 : b == own ? 1 : 0);
+    final pickable = [for (final m in _members ?? const <TeamMember>[]) if (!m.you && !m.superAdmin) m];
     return ListView(padding: const EdgeInsets.all(24), children: [
       Row(children: [
         Expanded(child: Text('Accès des agents', style: Theme.of(context).textTheme.headlineSmall)),
@@ -207,20 +227,29 @@ class _GrantsPageState extends State<GrantsPage> {
       ]),
       const Text('Tu es le super administrateur : toi seul donnes et retires les accès. Un agent ne voit que les parties '
           'que tu lui ouvres. Chaque accès donné ou retiré est daté, motivé et inscrit au journal.'),
-      const SizedBox(height: 8),
-      Row(children: [
-        Flexible(child: SelectableText('Ton identifiant de compte : $own')),
-        IconButton(tooltip: 'Copier mon identifiant', icon: const Icon(Icons.copy, size: 18),
-            onPressed: () => Clipboard.setData(ClipboardData(text: own))),
-      ]),
+      const SizedBox(height: 12),
+      AccountIdLine(own, label: 'Ton identifiant'),
       const SizedBox(height: 16),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Donner des accès à un agent', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
-        const Text('1. L’agent se connecte une fois à l’application Ouimoon (numéro ou Google), ouvre Compte, puis '
-            'Mes données, et t’envoie « Identifiant de ton compte ».'),
+        const Text('1. Choisis la personne dans ton équipe, ou colle son identifiant. Elle le trouve dans l’administration '
+            '(menu de son compte, « Mon identifiant ») ou dans l’application Ouimoon (Compte, puis Mes données).'),
         const SizedBox(height: 12),
-        TextField(controller: _account, decoration: const InputDecoration(
+        if (pickable.isNotEmpty) ...[
+          DropdownButtonFormField<String>(
+            key: ValueKey('grant-person-${_account.text}'),
+            isExpanded: true,
+            initialValue: pickable.any((m) => m.accountId == _account.text.trim()) ? _account.text.trim() : null,
+            decoration: const InputDecoration(labelText: 'Personne de l’équipe'),
+            items: [for (final m in pickable) DropdownMenuItem(value: m.accountId,
+                child: Text('${m.email ?? 'Compte ${shortAccount(m.accountId)}…'} · ${staffPosts[m.post] ?? m.post}',
+                    overflow: TextOverflow.ellipsis))],
+            onChanged: _busy ? null : (value) => setState(() => _account.text = value ?? ''),
+          ),
+          const SizedBox(height: 8),
+        ],
+        TextField(controller: _account, onChanged: (_) => setState(() {}), decoration: const InputDecoration(
             labelText: 'Identifiant du compte de l’agent')),
         const SizedBox(height: 12),
         const Text('2. Coche seulement ce dont il a besoin :'),
@@ -254,10 +283,12 @@ class _GrantsPageState extends State<GrantsPage> {
       for (final person in order)
         Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ListTile(
-              title: Text(person == own ? 'Toi · super administrateur' : 'Agent ${shortAccount(person)}…'),
-              subtitle: SelectableText('Compte $person'),
-            ),
+            Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 4), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(_name(person), style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              AccountIdLine(person),
+            ])),
             for (final grant in people[person]!)
               ListTile(
                 dense: true,
@@ -341,7 +372,7 @@ class _AuditPageState extends State<AuditPage> {
     if (_busy) return;
     setState(() { _busy = true; _message = null; });
     try {
-      final id = _objectId.text.trim();
+      final id = _objectId.text.replaceAll(RegExp(r'[\s\u200B]'), '');
       final page = await s.api.audit(s.client!, s.clientRef, s.admin!,
           objectType: _objectType.isEmpty ? null : _objectType, objectId: id.isEmpty ? null : id,
           cursor: reset || _entries.isEmpty ? null : _entries.last.id, limit: pageSize);

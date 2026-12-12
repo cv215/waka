@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'account_id.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
@@ -154,8 +155,9 @@ class _LoginPanelState extends State<LoginPanel> {
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       if (s.client != null) ...[
         const SizedBox(height: 16),
-        const Text('Ton identifiant de compte (à envoyer au super administrateur pour recevoir des accès) :'),
-        SelectableText(s.client!.accountId, style: const TextStyle(fontFamily: 'monospace')),
+        AccountIdLine(s.client!.accountId, label: 'Ton identifiant de compte'),
+        const SizedBox(height: 4),
+        const Text('Si le fondateur te le demande pour te donner un accès, copie-le et envoie-le-lui. Ce n’est pas un mot de passe.'),
       ],
       const SizedBox(height: 24),
       Text(s.api.remembersDevices

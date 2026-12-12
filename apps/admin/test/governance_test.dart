@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:waka_admin/src/account_id.dart' show displayAccountId;
 import 'package:waka_admin/src/admin_api.dart';
 import 'package:waka_admin/src/agent_session.dart';
 import 'package:waka_admin/src/governance_pages.dart';
@@ -104,13 +106,15 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: GrantsPage(session: s))));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ton identifiant de compte : $own'), findsOneWidget);
+      expect(find.text('Ton identifiant'), findsOneWidget);
+      expect(find.text(displayAccountId(own)), findsWidgets, reason: 'son identifiant en entier, jamais coupé');
       expect(find.text('Retirer'), findsOneWidget, reason: 'seule l’habilitation d’un autre compte peut être retirée');
       expect(find.text('Toi · super administrateur'), findsOneWidget);
       expect(find.text('Super administrateur'), findsOneWidget, reason: 'son propre accès, sans bouton Retirer');
       expect(find.widgetWithText(CheckboxListTile, 'Super administrateur'), findsNothing,
           reason: 'le rôle de super administrateur ne se coche pas');
-      await tester.enterText(find.widgetWithText(TextField, 'Identifiant du compte de l’agent'), own);
+      // Copied by hand from a phone: the invisible break marks and spaces are removed before sending.
+      await tester.enterText(find.widgetWithText(TextField, 'Identifiant du compte de l’agent'), ' ${displayAccountId(own)} ');
       await tester.tap(find.text('Donner ces accès'));
       await tester.pumpAndSettle();
       expect(find.text('Coche au moins un accès à donner.'), findsOneWidget);
@@ -126,6 +130,77 @@ void main() {
       expect(find.textContaining('Tu ne peux ni te donner ni te retirer'), findsOneWidget);
       final post = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants');
       expect(jsonDecode(post.body), {'accountId': own, 'function': 'ADMISSION', 'reasonCode': 'NOUVEL_AGENT'});
+    });
+
+    testWidgets('fondateur, 12 décembre : la personne se choisit par son adresse, chaque identifiant est entier et se copie',
+        (tester) async {
+      large(tester);
+      final (server, s, own) = (await tester.runAsync(() => ready(['HABILITATIONS', 'TEAM'])))!;
+      final carine = id(), amina = id();
+      server.on('GET /api/v1/admin/grants', (_) => json(200, [grantJson(own, 'HABILITATIONS'), grantJson(amina, 'ASSISTANCE')]));
+      Map<String, Object?> person(String account, String? email, String post, {bool you = false}) => {
+        'accountId': account, 'email': email, 'post': post, 'level': post == 'SUPER_ADMIN' ? null : 'MEMBRE',
+        'since': null, 'secondFactorActive': true, 'lastAdminSessionAt': null, 'you': you, 'manageable': !you,
+        'emailBudgetGrantId': null,
+      };
+      server.on('GET /api/v1/admin/team', (_) => json(200, {'members': [
+        person(own, null, 'SUPER_ADMIN', you: true),
+        person(carine, 'carine.fouda@gmail.com', 'EXAMINATEUR'),
+        person(amina, 'amina.nkoulou@yahoo.fr', 'SERVICE_CLIENT'),
+      ], 'invitations': [], 'assignable': []}));
+      server.on('POST /api/v1/admin/grants', (_) => json(201, grantJson(carine, 'FINANCE')));
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text'] as String);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: GrantsPage(session: s))));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('amina.nkoulou@yahoo.fr'), findsOneWidget, reason: 'le bloc d’accès porte l’adresse, plus « Agent 1a2b… »');
+      expect(find.text(displayAccountId(amina)), findsOneWidget, reason: 'et l’identifiant entier');
+      await tester.tap(find.widgetWithText(TextButton, 'Copier').last);
+      await tester.pumpAndSettle();
+      expect(copied, [amina], reason: 'l’identifiant exact, sans les marques de coupure de l’affichage');
+      expect(find.text('Copié'), findsOneWidget);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async =>
+          call.method == 'Clipboard.setData' ? throw PlatformException(code: 'NotAllowedError') : null);
+      await tester.tap(find.widgetWithText(TextButton, 'Copier').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ce navigateur ne permet pas de copier ici'), findsOneWidget,
+          reason: 'un navigateur qui refuse la copie : une consigne, pas une erreur muette');
+      expect(tester.takeException(), isNull);
+
+      final picker = find.widgetWithText(DropdownButtonFormField<String>, 'Personne de l’équipe');
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Toi'), findsOneWidget, reason: 'ni soi-même ni le fondateur dans la liste à choisir');
+      await tester.tap(find.text('carine.fouda@gmail.com · Examinateur').last);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Identifiant du compte de l’agent')).controller!.text, carine,
+          reason: 'choisir la personne remplit son identifiant : plus rien à coller');
+      await tester.enterText(find.widgetWithText(TextField, 'Identifiant du compte de l’agent'), amina);
+      await tester.pump();
+      expect(find.text('carine.fouda@gmail.com · Examinateur'), findsNothing,
+          reason: 'relecture : la liste suit le champ, elle ne montre jamais une autre personne que la cible');
+      expect(find.text('amina.nkoulou@yahoo.fr · Service client'), findsOneWidget);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('carine.fouda@gmail.com · Examinateur').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Finances'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Donner ces accès'));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('À : carine.fouda@gmail.com')), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Donner ces accès').last);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      final post = server.requests.lastWhere((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants');
+      expect(jsonDecode(post.body), {'accountId': carine, 'function': 'FINANCE', 'reasonCode': 'NOUVEL_AGENT'},
+          reason: 'le serveur reçoit le même identifiant qu’avant : rien ne change pour les droits');
     });
 
     testWidgets('attribution partielle : ce qui a été donné est dit et la liste est rechargée', (tester) async {

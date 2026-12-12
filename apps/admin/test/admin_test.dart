@@ -783,7 +783,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Équipe'), findsWidgets);
       expect(find.textContaining('amina.nkoulou@yahoo.fr'), findsOneWidget);
-      expect(find.text('Changer de poste'), findsOneWidget, reason: 'seulement pour la personne qu’il peut gérer');
+      expect(find.text('Changer de poste'), findsNothing, reason: 'les actions sont dans la fiche de la personne');
+      await tester.tap(find.text('amina.nkoulou@yahoo.fr'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retirer de l’équipe'), findsOneWidget, reason: 'seulement pour la personne qu’il peut gérer');
+      expect(find.text('Changer de poste'), findsNothing, reason: 'aucun autre poste à donner depuis le sien : pas de bouton inutile');
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('Identifiant')), findsOneWidget, reason: 'l’identifiant entier, avec « Copier », dans la fiche');
+      expect(find.byType(SwitchListTile), findsNothing, reason: 'un responsable ne donne pas d’accès en plus');
+      await tester.tap(find.text('Fermer'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Son adresse e-mail'), 'Carine.Fouda@gmail.com');
       await tester.tap(find.byType(DropdownButtonFormField<AssignablePost>));
       await tester.pumpAndSettle();

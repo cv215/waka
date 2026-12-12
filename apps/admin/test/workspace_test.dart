@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_admin/src/account_id.dart' show displayAccountId;
 import 'package:waka_admin/main.dart' show WakaAdminApp;
 import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/agent_session.dart';
@@ -167,6 +168,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Journal'), findsOneWidget);
     expect(find.text('Se déconnecter'), findsOneWidget);
+    await tester.tap(find.text('Mon identifiant'));
+    await tester.pumpAndSettle();
+    expect(find.text('Identifiant de ton compte'), findsOneWidget, reason: 'fondateur, 12 décembre : chacun voit son identifiant');
+    expect(find.text(displayAccountId(s.client!.accountId)), findsOneWidget, reason: 'entier, pour l’envoyer sans erreur');
+    expect(find.widgetWithText(TextButton, 'Copier'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'la fenêtre tient sur 360 px');
+  });
+
+  testWidgets('fondateur, 12 décembre : un agent sans équipe trouve aussi « Mon identifiant » dans le menu de son compte',
+      (tester) async {
+    final s = await session(tester, ['ASSISTANCE'], (server) {
+      server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
+    });
+    await show(tester, s, const Size(360, 740));
+    await tester.tap(find.byTooltip('Mon compte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mon identifiant'));
+    await tester.pumpAndSettle();
+    expect(find.text(displayAccountId(s.client!.accountId)), findsOneWidget);
+    expect(find.textContaining('Ce n’est pas un mot de passe'), findsOneWidget, reason: 'l’agent sait qu’il peut l’envoyer sans risque');
   });
 
   testWidgets('tableau de bord du fondateur : l’activité du jour, comparée à hier et à la semaine, et le thème sombre à changer', (tester) async {

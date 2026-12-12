@@ -45,6 +45,18 @@ Future<void> phone(WidgetTester tester, Widget page, {double height = 2400}) asy
   await settle(tester);
 }
 
+/// Founder, 12 December 2026: the accesses in addition to the post are on the person's card, opened from the team list.
+Future<void> openCard(WidgetTester tester, String account) async {
+  await tester.tap(find.byKey(ValueKey('member-$account')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapBudget(WidgetTester tester, String account) async {
+  await openCard(tester, account);
+  await tester.tap(find.byKey(const ValueKey('extra-EMAIL_BUDGET')));
+  await tester.pumpAndSettle();
+}
+
 Iterable<http.Request> _raises(g.Server server) => server.requests.where((r) => r.method == 'POST' && r.url.path == '$_path/raises');
 
 Map<String, Object?> member(String post, String? level, {String? accountId, String? email, bool you = false, bool manageable = false,
@@ -382,13 +394,22 @@ void main() {
           (_) => g.json(200, g.grantJson(christian, 'EMAIL_BUDGET', grantId: grantId, revoked: true)));
       await phone(tester, TeamPage(session: s));
 
-      final switches = find.byType(SwitchListTile);
-      expect(switches, findsNWidgets(2), reason: 'un interrupteur par membre, aucun pour le fondateur lui-même');
-      bool on(String account) => tester.widget<SwitchListTile>(find.byKey(ValueKey('email-budget-$account'))).value;
-      expect((on(christian), on(aicha)), (true, false));
-
-      await tester.tap(find.byKey(ValueKey('email-budget-$aicha')));
+      expect(find.byType(SwitchListTile), findsNothing, reason: 'les accès en plus sont dans la fiche de chaque personne');
+      await openCard(tester, own);
+      expect(find.byType(SwitchListTile), findsNothing, reason: 'aucun interrupteur pour le fondateur lui-même');
+      await tester.tap(find.text('Fermer'));
       await tester.pumpAndSettle();
+      Future<bool> on(String account) async {
+        await openCard(tester, account);
+        final value = tester.widget<SwitchListTile>(find.byKey(const ValueKey('extra-EMAIL_BUDGET'))).value;
+        await tester.tap(find.text('Fermer'));
+        await tester.pumpAndSettle();
+        return value;
+      }
+      expect((await on(christian), await on(aicha)), (true, false),
+          reason: 'relecture 5, L7 : l’état vient de la liste de l’équipe, même sans la liste des accès');
+
+      await tapBudget(tester, aicha);
       expect(find.text('Donner « Budget d’e-mails » ?'), findsOneWidget);
       expect(server.requests.where((r) => r.method == 'POST' && r.url.path == '/api/v1/admin/grants'), isEmpty,
           reason: 'rien ne part sans confirmation');
@@ -398,8 +419,7 @@ void main() {
       expect(jsonDecode(given.body), {'accountId': aicha, 'function': 'EMAIL_BUDGET', 'reasonCode': 'NOUVELLE_MISSION'});
       expect(find.text('Accès « Budget d’e-mails » donné à aicha.bello@gmail.com.'), findsOneWidget);
 
-      await tester.tap(find.byKey(ValueKey('email-budget-$christian')));
-      await tester.pumpAndSettle();
+      await tapBudget(tester, christian);
       expect(find.text('Retirer l’accès et revenir à la normale'), findsNothing, reason: 'aucune hausse en cours');
       expect(find.textContaining('Une hausse est en cours'), findsNothing);
       await tester.tap(find.widgetWithText(FilledButton, 'Retirer l’accès'));
@@ -407,8 +427,6 @@ void main() {
       expect(jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/revocations')).body), {'reasonCode': 'FIN_DE_MISSION'});
       expect(find.text('Accès « Budget d’e-mails » retiré à christian.ndzana@gmail.com.'), findsOneWidget);
       expect(server.requests.where((r) => r.method == 'DELETE'), isEmpty);
-      expect(server.requests.where((r) => r.url.path == '/api/v1/admin/grants' && r.method == 'GET'), isEmpty,
-          reason: 'relecture 5, L7 : l’interrupteur lit la liste de l’équipe, plus la liste des accès');
       expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');
     });
 
@@ -425,8 +443,7 @@ void main() {
       server.on('POST /api/v1/admin/grants/$grantId/revocations',
           (_) => g.json(200, g.grantJson(christian, 'EMAIL_BUDGET', grantId: grantId, revoked: true)));
       await phone(tester, TeamPage(session: s));
-      await tester.tap(find.byKey(ValueKey('email-budget-$christian')));
-      await tester.pumpAndSettle();
+      await tapBudget(tester, christian);
       expect(find.text('Une hausse est en cours : 5${nb}000 e-mails par jour. Retirer l’accès ne l’arrête pas : elle reste '
           'jusqu’au dimanche 13 décembre à 09:00, heure de Douala.'), findsOneWidget, reason: 'relecture 5, L2');
       expect(find.widgetWithText(FilledButton, 'Retirer l’accès'), findsOneWidget);
@@ -437,13 +454,12 @@ void main() {
 
     testWidgets('relecture 5, L2 : une hausse en cours se dit au retrait ; « Retour » n’envoie rien, « Retirer l’accès » la '
         'laisse jusqu’à son terme', (tester) async {
-      final (server, _, _) = await withRaise(tester);
+      final (server, christian, _) = await withRaise(tester);
       await tester.tap(find.text('Retour'));
       await tester.pumpAndSettle();
       expect(server.requests.where((r) => r.method != 'GET'), hasLength(2), reason: 'rien ne part sans confirmation '
           '(seules la connexion et la session d’administration)');
-      await tester.tap(find.byType(SwitchListTile));
-      await tester.pumpAndSettle();
+      await tapBudget(tester, christian);
       await tester.tap(find.widgetWithText(FilledButton, 'Retirer l’accès'));
       await settle(tester);
       expect(server.requests.where((r) => r.url.path.endsWith('/revocations')), hasLength(1));
