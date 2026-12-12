@@ -14,6 +14,7 @@ import '../../identity/presentation/identity_camera.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../application/driver_document_flow.dart';
 import '../application/vehicle_photo_flow.dart';
+import 'decision_reasons.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// Returns the chosen photo's bytes, or null when the person cancels.
@@ -454,8 +455,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   String? _lastDecision() {
     final decisions = _documents?.decisions ?? const <DecisionView>[];
     if (decisions.isEmpty) return null;
-    final last = decisions.last;
-    return last.details ?? last.reasonCode;
+    return correctionSummary(decisions.last);
   }
 
   static Map<String, String> get _fieldLabels => {'brand': tr('Marque'), 'model': tr('Modèle'), 'year': tr('Année'), 'color': tr('Couleur'),
@@ -564,13 +564,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       }),
       if (decisions.isNotEmpty) ...[
         const SizedBox(height: 16),
-        Text(tr('Dernière décision'), style: theme.textTheme.titleSmall),
-        Text(tr('{decision} – motif : {reason}', {'decision': switch (decisions.last.action) {
-          'approve' => tr('Approuvé'),
-          'refuse' => tr('Refusé'),
-          _ => tr('Correction demandée'),
-        }, 'reason': decisions.last.reasonCode})),
-        if (decisions.last.details != null) Text(decisions.last.details!),
+        LastDecision(decisions.last),
       ],
     ];
   }
