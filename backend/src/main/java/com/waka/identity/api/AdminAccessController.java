@@ -137,7 +137,7 @@ public final class AdminAccessController {
         } catch (AdminException error) {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
-                case NOT_AUTHORIZED -> HttpStatus.FORBIDDEN;
+                case NOT_AUTHORIZED, EMAIL_NOT_VERIFIED -> HttpStatus.FORBIDDEN;
                 case ENROLLMENT_REQUIRED, ALREADY_ENROLLED -> HttpStatus.CONFLICT;
                 case INVALID_SECOND_FACTOR, INVALID_ADMIN_SESSION -> HttpStatus.UNAUTHORIZED;
                 case LOCKED -> HttpStatus.TOO_MANY_REQUESTS;

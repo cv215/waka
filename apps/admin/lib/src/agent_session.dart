@@ -38,7 +38,16 @@ String messageFor(Object error) {
     'SERVICE_UNAVAILABLE' => 'Service momentanément indisponible.',
     'GOOGLE_REFUSED' => 'Google n’a pas confirmé la connexion. Réessaie, ou utilise ton adresse e-mail.',
     'GOOGLE_UNAVAILABLE' => 'Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.',
-    'EMAIL_REFUSED' => 'Adresse ou mot de passe incorrect.',
+    'EMAIL_REFUSED' => 'Adresse ou mot de passe incorrect. Pas encore de compte Ouimoon ? Crée-le d’abord sur ouimoon.com '
+        'avec l’adresse qui a reçu l’invitation.',
+    // Founder, 12 December 2026: an account opened in the app with an address and a password is not confirmed yet, and
+    // an invitation only reaches a confirmed address.
+    'EMAIL_NOT_VERIFIED' => 'Ton adresse e-mail n’est pas encore confirmée. Touche « Confirmer mon adresse » : un code à '
+        '6 chiffres va t’y être envoyé.',
+    'EMAIL_NOT_VERIFIED_GOOGLE' => 'Ton adresse e-mail n’est pas encore confirmée. Touche « Se déconnecter », puis '
+        '« Mot de passe oublié ? » avec ton adresse : le code reçu la confirme.',
+    'NO_ADMIN_ACCESS' => 'Ce compte n’a pas encore d’accès à l’administration. Si tu as reçu une invitation, connecte-toi '
+        'avec l’adresse exacte qui l’a reçue (elle est valable 7 jours) ; sinon, demande à ton responsable de t’inviter.',
     'CODE_REFUSED' => 'Code incorrect ou expiré.',
     'CODE_FORMAT' => 'Saisis les 6 chiffres affichés par l’application, par exemple 123456.',
     'ALREADY_ENROLLED' => 'Ton application d’authentification est déjà configurée : saisis le code qu’elle affiche.',
@@ -83,6 +92,13 @@ class AgentSession extends ChangeNotifier {
   bool busy = false;
   String? error;
   String? _resetEmail, _resetId;
+  /// The address typed at the sign-in, kept for « Confirmer mon adresse » only (null after Google or a reload).
+  String? _signedInEmail;
+  bool _addressToConfirm = false, _confirmingAddress = false;
+  /// The server said the address is not confirmed yet and the page knows it: « Confirmer mon adresse » is offered.
+  bool get canConfirmAddress => _addressToConfirm && _signedInEmail != null && step == AgentStep.secondFactor;
+  /// The reset step is used to confirm the address (the same password may be typed again).
+  bool get confirmingAddress => _confirmingAddress;
   ClientSession? _client;
   AdminSession? _admin;
   Enrollment? enrollment;
@@ -129,7 +145,31 @@ class AgentSession extends ChangeNotifier {
     if (!isEmail(address)) throw const ApiProblem(400, 'EMAIL_INVALID');
     if (password.isEmpty || password.length > 128) throw const ApiProblem(400, null);
     _client = await _email(() => api.emailSession(address, password, clientRef), denied: 'EMAIL_REFUSED');
+    _signedInEmail = address;
+    _addressToConfirm = false;
     step = AgentStep.secondFactor;
+  });
+
+  /// « Confirmer mon adresse »: the code of « Mot de passe oublié » is sent to the address typed at the sign-in; once
+  /// typed (with the same password or a new one), the address is confirmed and the invitation can give its post.
+  Future<void> confirmAddress() => _run(() async {
+    final address = _signedInEmail;
+    if (!canConfirmAddress || address == null) throw const ApiProblem(400, null);
+    final id = await _email(() => api.passwordReset(address, clientRef), denied: 'CODE_REFUSED');
+    final previous = _client;
+    _client = null;
+    _addressToConfirm = false;
+    _confirmingAddress = true;
+    _resetEmail = address;
+    _resetId = id;
+    step = AgentStep.reset;
+    if (previous != null) {
+      try {
+        await api.closeClient(previous, clientRef, randomKey());
+      } on ApiProblem {
+        // The server ends it at its own expiry anyway; nothing is kept here.
+      }
+    }
   });
 
   /// « Mot de passe oublié ? »: the address is asked first.
@@ -156,14 +196,20 @@ class AgentSession extends ChangeNotifier {
     }
     if (!isAcceptablePassword(password, _resetEmail)) throw const ApiProblem(422, 'PASSWORD_REFUSED');
     _client = await _email(() => api.confirmPasswordReset(_resetId!, code, password, clientRef), denied: 'CODE_REFUSED');
+    _signedInEmail = _resetEmail;
     _resetEmail = _resetId = null;
     step = AgentStep.secondFactor;
+    if (_confirmingAddress) {
+      _confirmingAddress = false;
+      _infoAfterRun = 'Adresse confirmée. Touche maintenant « Première connexion : afficher le QR code ».';
+    }
   });
 
   /// Back to the sign-in; a code waiting is abandoned.
   void backToSignIn() {
     if (busy || (step != AgentStep.reset)) return;
     _resetEmail = _resetId = null;
+    _confirmingAddress = false;
     error = null;
     step = AgentStep.signIn;
     notifyListeners();
@@ -192,6 +238,8 @@ class AgentSession extends ChangeNotifier {
     }
     try {
       _client = await api.googleSession(idToken, clientRef);
+      _signedInEmail = null;
+      _addressToConfirm = false;
     } on ApiProblem catch (problem) {
       if (problem.status == 401) throw const ApiProblem(401, 'GOOGLE_REFUSED');
       if (problem.status == 503) throw const ApiProblem(503, 'GOOGLE_UNAVAILABLE');
@@ -209,9 +257,19 @@ class AgentSession extends ChangeNotifier {
       step = AgentStep.enrollment;
     } on ApiProblem catch (problem) {
       if (problem.code == 'ALREADY_ENROLLED') throw const ApiProblem(409, 'ALREADY_ENROLLED');
-      rethrow;
+      throw _noAccess(problem);
     }
   });
+
+  /// Without any right yet: an address to confirm (the button is offered), or plainly no access yet.
+  ApiProblem _noAccess(ApiProblem problem) {
+    if (problem.code == 'EMAIL_NOT_VERIFIED') {
+      _addressToConfirm = true;
+      return ApiProblem(problem.status, _signedInEmail == null ? 'EMAIL_NOT_VERIFIED_GOOGLE' : 'EMAIL_NOT_VERIFIED');
+    }
+    if (problem.code == 'ACTION_NOT_ALLOWED') return ApiProblem(problem.status, 'NO_ADMIN_ACCESS');
+    return problem;
+  }
 
   /// Back from the QR code to the code step, for instance when the authenticator was already configured elsewhere.
   void backToSecondFactor() {
@@ -278,8 +336,12 @@ class AgentSession extends ChangeNotifier {
         }
       }
     } on ApiProblem catch (problem) {
-      if (problem.code != 'ENROLLMENT_REQUIRED') rethrow;
-      enrollment = await api.enroll(_client!, clientRef);
+      if (problem.code != 'ENROLLMENT_REQUIRED') throw _noAccess(problem);
+      try {
+        enrollment = await api.enroll(_client!, clientRef);
+      } on ApiProblem catch (refused) {
+        throw _noAccess(refused);
+      }
       step = AgentStep.enrollment;
     }
   });
@@ -370,6 +432,9 @@ class AgentSession extends ChangeNotifier {
   void _forget() {
     _resetEmail = null;
     _resetId = null;
+    _signedInEmail = null;
+    _addressToConfirm = false;
+    _confirmingAddress = false;
     _client = null;
     _admin = null;
     enrollment = null;
@@ -379,13 +444,18 @@ class AgentSession extends ChangeNotifier {
     step = AgentStep.signIn;
   }
 
+  /// A sentence shown once the action succeeded (in the same place as a refusal).
+  String? _infoAfterRun;
+
   Future<void> _run(Future<void> Function() action) async {
     if (busy) return;
     busy = true;
     error = null;
+    _infoAfterRun = null;
     notifyListeners();
     try {
       await action();
+      if (_infoAfterRun != null) error = _infoAfterRun;
     } on Object catch (problem) {
       error = messageFor(problem);
       if (problem is ApiProblem && problem.code == 'AUTHENTICATION_REQUIRED') _forget();

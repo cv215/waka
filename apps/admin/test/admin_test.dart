@@ -219,7 +219,8 @@ void main() {
       server.on('POST /api/v1/auth/email-sessions', (_) => problem(429, 'RATE_LIMITED'));
       final session = AgentSession(server.api());
       await session.signIn(email, 'pas-le-bon-2026');
-      expect(session.error, 'Adresse ou mot de passe incorrect.');
+      expect(session.error, startsWith('Adresse ou mot de passe incorrect.'));
+      expect(session.error, contains('ouimoon.com'), reason: 'someone invited without an account yet knows what to do');
       expect(session.step, AgentStep.signIn);
       await session.signIn(email, 'pas-le-bon-2026');
       expect(session.error, 'Trop d’essais. Réessaie dans 15 minutes.');
@@ -255,6 +256,82 @@ void main() {
       expect(session.step, AgentStep.secondFactor);
       expect(session.resetEmail, isNull);
       expect(session.admin, isNull);
+    });
+
+    // Founder, 12 December 2026: « je viens de donner un role à quelqu'un mais il a des difficulté à se connecter ».
+    test('invité avec une adresse pas encore confirmée : « Confirmer mon adresse », puis le QR code', () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => sessionAnswer());
+      server.on('POST /api/v1/admin/sessions', (_) => problem(403, 'EMAIL_NOT_VERIFIED'));
+      server.on('POST /api/v1/admin/sessions', (_) => problem(409, 'ENROLLMENT_REQUIRED'));
+      server.on('POST /api/v1/admin/second-factor/enrollments', (_) => json(201,
+          {'secret': 'JBSWY3DPEHPK3PXPJBSWY3DP', 'otpauthUri': 'otpauth://totp/Ouimoon%3Aadministration?secret=JBSWY3DPEHPK3PXPJBSWY3DP'}));
+      server.on('POST /api/v1/auth/password-resets', (_) => json(202, {'resetId': resetId}));
+      server.on('POST /api/v1/auth/password-resets/$resetId/verifications', (_) => sessionAnswer());
+      final session = AgentSession(server.api());
+      await session.signIn(email, password);
+      expect(session.canConfirmAddress, isFalse, reason: 'nothing is offered before the server says so');
+      await session.openWithAuthenticator('123456');
+      expect(session.error, contains('pas encore confirmée'));
+      expect(session.canConfirmAddress, isTrue);
+      final signedIn = session.client!.sessionId;
+      server.on('POST /api/v1/auth/sessions/$signedIn/revocations', (_) => http.Response('', 204, headers: {'cache-control': 'no-store'}));
+      await session.confirmAddress();
+      expect(session.step, AgentStep.reset);
+      expect(session.confirmingAddress, isTrue);
+      expect(session.resetEmail, email);
+      expect(jsonDecode(server.requests.firstWhere((r) => r.url.path == '/api/v1/auth/password-resets').body),
+          {'email': email, 'clientInstanceRef': session.clientRef}, reason: 'the code goes to the address typed at the sign-in');
+      expect(server.requests.where((r) => r.url.path == '/api/v1/auth/sessions/$signedIn/revocations'), hasLength(1),
+          reason: 'the previous sign-in is closed');
+      await session.confirmReset('246801', password);
+      expect(session.step, AgentStep.secondFactor);
+      expect(session.confirmingAddress, isFalse);
+      expect(session.error, contains('Adresse confirmée'));
+      expect(session.canConfirmAddress, isFalse);
+      await session.openWithAuthenticator('123456');
+      expect(session.step, AgentStep.enrollment, reason: 'with the address confirmed, the post is given and the QR code comes');
+    });
+
+    test('compte sans accès : message qui dit quoi faire, sans bouton ; la page QR aussi', () async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => sessionAnswer());
+      server.on('POST /api/v1/admin/sessions', (_) => problem(403, 'ACTION_NOT_ALLOWED'));
+      server.on('POST /api/v1/admin/second-factor/enrollments', (_) => problem(403, 'EMAIL_NOT_VERIFIED'));
+      final session = AgentSession(server.api());
+      await session.signIn(email, password);
+      await session.openWithAuthenticator('123456');
+      expect(session.error, contains('adresse exacte qui l’a reçue'));
+      expect(session.canConfirmAddress, isFalse);
+      await session.startEnrollment();
+      expect(session.step, AgentStep.secondFactor);
+      expect(session.canConfirmAddress, isTrue, reason: 'the QR code button leads to the same confirmation');
+    });
+
+    testWidgets('le bouton « Confirmer mon adresse » apparaît puis ouvre la saisie du code', (tester) async {
+      final server = Server();
+      server.on('POST /api/v1/auth/email-sessions', (_) => sessionAnswer());
+      server.on('POST /api/v1/admin/sessions', (_) => problem(403, 'EMAIL_NOT_VERIFIED'));
+      server.on('POST /api/v1/auth/password-resets', (_) => json(202, {'resetId': resetId}));
+      final session = AgentSession(server.api());
+      tester.view.physicalSize = const Size(900, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        await session.signIn(email, password);
+        await session.openWithAuthenticator('123456');
+        final signedIn = session.client!.sessionId;
+        server.on('POST /api/v1/auth/sessions/$signedIn/revocations', (_) => http.Response('', 204, headers: {'cache-control': 'no-store'}));
+      });
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListenableBuilder(listenable: session,
+          builder: (_, _) => LoginPanel(session: session)))));
+      expect(find.text('Confirmer mon adresse'), findsOneWidget);
+      await tester.tap(find.text('Confirmer mon adresse'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(find.text('Confirmer ton adresse'), findsOneWidget);
+      expect(find.textContaining('le même'), findsOneWidget);
+      expect(find.byKey(const ValueKey('code')), findsOneWidget);
     });
 
     test('un service d’e-mail fermé est dit clairement ; le retour abandonne le code', () async {

@@ -421,8 +421,11 @@ public final class AdminTeam {
         return "Bonjour,\n\nTu es invité(e) à rejoindre l'équipe Ouimoon : " + role + ".\n\n"
                 + "Pour accepter, dans les 7 jours :\n"
                 + "1. Si tu n'as pas encore de compte Ouimoon, crée-le avec cette adresse e-mail, dans l'application Ouimoon ou sur ouimoon.com.\n"
-                + "2. Ouvre admin.ouimoon.com et connecte-toi avec cette adresse e-mail et ton mot de passe.\n"
-                + "3. Touche « Première connexion : afficher le QR code », scanne-le avec une application d'authentification "
+                + "2. Ouvre admin.ouimoon.com et connecte-toi avec cette adresse e-mail et ton mot de passe (ou avec Google, "
+                + "si ton compte utilise Google avec cette même adresse).\n"
+                + "3. Si ton adresse n'est pas encore confirmée, touche « Confirmer mon adresse » : un code à 6 chiffres t'est "
+                + "envoyé par e-mail. Saisis-le avec ton mot de passe (le même ou un nouveau).\n"
+                + "4. Touche « Première connexion : afficher le QR code », scanne-le avec une application d'authentification "
                 + "(Google Authenticator par exemple), puis saisis les codes demandés.\n\n"
                 + "Ouimoon ne te demandera jamais ton mot de passe ni tes codes, ni par téléphone ni par message.\n\n"
                 + "Si tu ne t'attendais pas à cette invitation, ignore simplement cet e-mail.";

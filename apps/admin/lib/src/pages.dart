@@ -130,6 +130,14 @@ class _LoginPanelState extends State<LoginPanel> {
         ),
       const SizedBox(height: 12),
       FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
+      if (s.canConfirmAddress) ...[
+        const SizedBox(height: 8),
+        FilledButton.tonalIcon(
+          onPressed: s.busy ? null : () { _input.clear(); s.confirmAddress(); },
+          icon: const Icon(Icons.mark_email_read_outlined),
+          label: const Text('Confirmer mon adresse'),
+        ),
+      ],
       if (s.step == AgentStep.secondFactor) ...[
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -204,6 +212,9 @@ class _LoginPanelState extends State<LoginPanel> {
         ? ('Connexion agent', 'Saisis l’adresse e-mail et le mot de passe de ton compte Ouimoon.', 'Se connecter')
         : !codeSent
         ? ('Mot de passe oublié', 'Saisis l’adresse de ton compte : un code à 6 chiffres va t’y être envoyé.', 'Recevoir un code')
+        : s.confirmingAddress
+        ? ('Confirmer ton adresse', 'Saisis le code à 6 chiffres envoyé à ${s.resetEmail}, puis ton mot de passe : le même '
+            'qu’avant ou un nouveau.', 'Confirmer mon adresse')
         : ('Nouveau mot de passe', 'Saisis le code envoyé à ${s.resetEmail}, puis ton nouveau mot de passe.', 'Changer le mot de passe');
     return AutofillGroup(child: ListView(padding: const EdgeInsets.all(24), shrinkWrap: true, children: [
       Text(title, style: Theme.of(context).textTheme.headlineSmall),
@@ -237,7 +248,8 @@ class _LoginPanelState extends State<LoginPanel> {
         const SizedBox(height: 12),
       ],
       if (!reset) _passwordField(label: 'Mot de passe', newPassword: false, onSubmitted: submit),
-      if (reset && codeSent) _passwordField(label: 'Nouveau mot de passe', newPassword: true, onSubmitted: submit),
+      if (reset && codeSent)
+        _passwordField(label: s.confirmingAddress ? 'Mot de passe' : 'Nouveau mot de passe', newPassword: true, onSubmitted: submit),
       const SizedBox(height: 12),
       FilledButton(onPressed: s.busy ? null : submit, child: _busyLabel(action)),
       if (!reset)
@@ -256,7 +268,8 @@ class _LoginPanelState extends State<LoginPanel> {
       ],
       if (s.error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(s.error!))),
       const SizedBox(height: 24),
-      Text('Un compte d’administration s’ouvre d’abord dans l’application Ouimoon, puis il est habilité ici.',
+      Text('Invité(e) dans l’équipe ? Crée d’abord ton compte Ouimoon (sur ouimoon.com ou dans l’application) avec l’adresse '
+          'qui a reçu l’invitation, puis connecte-toi ici.',
           style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 6),
       Text(s.api.remembersDevices

@@ -173,6 +173,18 @@ public final class PersistentAdminService {
         auditEvent(now, "ADMIN_INVITATION_ACCEPTED", actor, "TEAM", "admin_invitation", invitation.id, reason, null);
     }
 
+    /**
+     * Founder, 12 December 2026 (« il a des difficultés à se connecter »): an invitation is accepted only for a verified
+     * address, and an account opened in the app with an address and a password is not verified yet. Its owner, already
+     * signed in, is told to confirm the address (a code sent to it) instead of « no right »; nothing else is said, so
+     * the answer reveals no invitation. Any other account without a function keeps NOT_AUTHORIZED.
+     */
+    private AdminException.Code noAccess(String account) {
+        Integer unverified = jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' AND email_lookup_mac IS NOT NULL AND email_verified_at IS NULL",
+                Integer.class, gate, account);
+        return unverified != null && unverified > 0 ? AdminException.Code.EMAIL_NOT_VERIFIED : AdminException.Code.NOT_AUTHORIZED;
+    }
+
     /** The super administrator, or a TEAM holder whose current post may give this post (K42). */
     private boolean inviterMayGive(String inviter, StaffPost post, StaffPost.Level level) {
         if (inviter == null) return false;
@@ -442,7 +454,7 @@ public final class PersistentAdminService {
             String actor = session.accountId().toString();
             if (activeFunctions(actor).isEmpty()) bootstrapByFounderEmail(session.accountId(), session.serverTime());
             if (activeFunctions(actor).isEmpty()) acceptInvitation(session.accountId(), session.serverTime());
-            if (activeFunctions(actor).isEmpty()) return new Outcome<Enrollment>(null, AdminException.Code.NOT_AUTHORIZED);
+            if (activeFunctions(actor).isEmpty()) return new Outcome<Enrollment>(null, noAccess(actor));
             TotpRow row = totp(actor);
             if (row != null && "active".equals(row.state)) return new Outcome<Enrollment>(null, AdminException.Code.ALREADY_ENROLLED);
             Instant now = session.serverTime();
@@ -492,7 +504,7 @@ public final class PersistentAdminService {
                 acceptInvitation(session.accountId(), session.serverTime());
                 functions = activeFunctions(actor);
             }
-            if (functions.isEmpty()) return new Outcome<AdminGrant>(null, AdminException.Code.NOT_AUTHORIZED);
+            if (functions.isEmpty()) return new Outcome<AdminGrant>(null, noAccess(actor));
             TotpRow row = totp(actor);
             if (row == null || !"active".equals(row.state)) return new Outcome<AdminGrant>(null, AdminException.Code.ENROLLMENT_REQUIRED);
             Instant now = session.serverTime();

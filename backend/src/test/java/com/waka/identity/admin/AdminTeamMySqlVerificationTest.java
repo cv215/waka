@@ -229,6 +229,54 @@ class AdminTeamMySqlVerificationTest {
         }
     }
 
+    /**
+     * Founder, 12 December 2026 (« je viens de donner un role à quelqu'un mais il a des difficulté à se connecter »): the
+     * app opens an account at once, without a code, so its address is not verified yet. The invitation is still not
+     * given to an unverified address (anyone may type someone else's address), but its owner is now told to confirm it
+     * instead of « no right »; the code of « Mot de passe oublié » confirms it, and the post follows.
+     */
+    @Test void anInviteeWhoOpenedTheAccountWithoutACodeConfirmsTheAddressThenReceivesThePost() {
+        Staff founder = staff(signUp(FOUNDER));
+        var invitation = team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.SERVICE_CLIENT, MEMBRE);
+
+        // As the app does: address and password, no code.
+        Person paul;
+        try (SessionGrant grant = emails.register(PAUL, PASSWORD, client)) { paul = new Person(grant.token().clone(), grant.accountId()); }
+        assertAdmin(AdminException.Code.EMAIL_NOT_VERIFIED, () -> admin.open(paul.token, client, "123456"),
+                "the administration asks to confirm the address, not « no right »");
+        assertAdmin(AdminException.Code.EMAIL_NOT_VERIFIED, () -> admin.enroll(paul.token, client), "the QR code too");
+        assertEquals(Map.of(), grants(paul.account), "nothing is given to an unverified address");
+        assertEquals("pending", jdbc.queryForObject("SELECT state FROM admin_invitation WHERE gate_hash=? AND id=?", String.class, gate,
+                invitation.invitationId().toString()), "the invitation waits for the confirmation");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_totp WHERE gate_hash=? AND account_id=?", Integer.class, gate,
+                paul.account.toString()), "no authenticator before the right");
+
+        // An account with a verified address and no invitation keeps the plain refusal (no hint of any invitation).
+        Person amina = signUp(AMINA);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.open(amina.token, client, "123456"));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(amina.token, client));
+        // An unverified address without invitation is told to confirm it too, then gets the plain refusal: the answer
+        // never says whether an invitation exists.
+        Person bruno;
+        try (SessionGrant grant = emails.register(BRUNO, PASSWORD, client)) { bruno = new Person(grant.token().clone(), grant.accountId()); }
+        assertAdmin(AdminException.Code.EMAIL_NOT_VERIFIED, () -> admin.open(bruno.token, client, "123456"));
+
+        // « Confirmer mon adresse » in the administration: the code of « Mot de passe oublié », the same password kept.
+        UUID reset = emails.startReset(PAUL, client);
+        Person confirmed;
+        try (SessionGrant grant = emails.confirmReset(reset, mailbox.code(), PASSWORD, client)) {
+            confirmed = new Person(grant.token().clone(), grant.accountId());
+        }
+        assertEquals(paul.account, confirmed.account);
+        assertAdmin(AdminException.Code.ENROLLMENT_REQUIRED, () -> admin.open(confirmed.token, client, "123456"),
+                "the post is given once the address is confirmed; the second factor stays mandatory");
+        assertEquals(Map.of("ASSISTANCE", "POST_SERVICE_CLIENT"), grants(paul.account));
+        assertEquals("accepted", jdbc.queryForObject("SELECT state FROM admin_invitation WHERE gate_hash=? AND id=?", String.class, gate,
+                invitation.invitationId().toString()));
+        Staff member = staff(confirmed);
+        assertEquals(Set.of(AdminFunction.ASSISTANCE), Set.copyOf(admin.authenticate(member.person.token, client, member.adminToken).functions()));
+    }
+
     /** Founder, 5 December 2026 (« Vous, puis le chef examinateur »): examiners read identity papers and licences. */
     @Test void examinersAreAppointedByTheSuperAdministratorThenByTheChiefExaminerOnly() {
         Staff founder = staff(signUp(FOUNDER));

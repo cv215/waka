@@ -149,7 +149,10 @@ class EmailAccountsMySqlVerificationTest {
         // An unverified address never opens the administration.
         var policy = new AdminPolicy(Duration.ofSeconds(60), Duration.ofSeconds(300), 3, Duration.ofSeconds(120), Duration.ofSeconds(300));
         var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(adminEnc, adminMac, "cle-locale", random), policy, clock, PAUL);
-        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(first, client), "an unproven address is not the founder's");
+        // Founder, 12 December 2026: its owner is told to confirm it (instead of « no right »); nothing is given before.
+        assertAdmin(AdminException.Code.EMAIL_NOT_VERIFIED, () -> admin.enroll(first, client), "an unproven address is not the founder's");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate),
+                "no grant for an unproven address");
 
         // The forgotten-password code reaches the address: it is verified from then on.
         UUID reset = emails.startReset(PAUL, client);
