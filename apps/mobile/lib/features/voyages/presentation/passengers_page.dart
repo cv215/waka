@@ -1,0 +1,124 @@
+// The driver's passengers of one trip, opened from [VoyagesPage]. Part of voyages_page.dart: it shares that file's imports and helpers.
+part of 'voyages_page.dart';
+
+/// The driver's passengers (K27): sections and seats only; boarding with the code the passenger gives.
+class PassengersPage extends StatefulWidget {
+  const PassengersPage({super.key, required this.login, required this.voyage});
+  final LoginFlow login;
+  final VoyageView voyage;
+  @override
+  State<PassengersPage> createState() => _PassengersPageState();
+}
+
+class _PassengersPageState extends State<PassengersPage> {
+  VoyageGateway get _gateway => widget.login.gateway as VoyageGateway;
+  final _code = TextEditingController();
+  List<PassengerView>? _passengers;
+  String? _message;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _run(_load);
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
+    final list = await _gateway.voyagePassengers(session, client, widget.voyage.voyageId);
+    if (mounted) setState(() => _passengers = list);
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() { _busy = true; _message = null; });
+    try {
+      await action();
+    } on PhotoProblem catch (problem) {
+      if (mounted) setState(() => _message = voyageMessage(problem.failure));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _board() => _run(() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    final code = _code.text.trim();
+    if (session == null || client == null || !RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+      throw const PhotoProblem(PhotoFailure.invalid);
+    }
+    final passenger = await _gateway.boardPassenger(session, client, widget.voyage.voyageId, code);
+    _code.clear();
+    _message = tr('Passager embarqué : {seats} place(s). Tu recevras {driverXaf} F.', {'seats': passenger.seats, 'driverXaf': passenger.driverXaf});
+    await _load();
+  });
+
+  Future<void> _scan() async {
+    final scan = await scanBoardingQr(context);
+    if (scan == null || !mounted) return;
+    final passengers = _passengers;
+    if (passengers != null && !passengers.any((p) => p.reservationId.toLowerCase() == scan.reservationId)) {
+      setState(() => _message = tr('Ce QR code n’est pas celui d’un passager de ce voyage.'));
+      return;
+    }
+    _code.text = scan.code;
+    await _board();
+  }
+
+  Future<void> _noShow(PassengerView p) => _run(() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
+    final result = await _gateway.markNoShow(session, client, widget.voyage.voyageId, p.reservationId);
+    _message = tr('Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.', {'driverXaf': result.driverXaf});
+    await _load();
+  });
+
+  String _section(PassengerView p) => '${widget.voyage.stops[p.fromIndex].place} – ${widget.voyage.stops[p.toIndex].place}';
+
+  @override
+  Widget build(BuildContext context) {
+    final passengers = _passengers;
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Passagers'))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Text(_route(widget.voyage), style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),
+        const SizedBox(height: 8),
+        // Founder, 12 December 2026: scanning the passenger's QR code is the quick way; the code stays for the others.
+        FilledButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: Text(tr('Scanner le QR code'))),
+        const SizedBox(height: 8),
+        TextField(controller: _code, keyboardType: TextInputType.number, maxLength: 6,
+            decoration: InputDecoration(labelText: tr('Code du passager'))),
+        OutlinedButton(onPressed: _busy ? null : _board, child: Text(tr('Embarquer'))),
+        BusyNotice(busy: _busy),
+        if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Semantics(liveRegion: true, child: Text(_message!))),
+        const Divider(height: 32),
+        if (passengers == null) const WakaLoading(),
+        if (passengers != null && passengers.isEmpty) Text(tr('Aucun passager pour l’instant.')),
+        for (final p in passengers ?? const <PassengerView>[])
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('{v1} · {seats} place(s)', {'v1': _section(p), 'seats': p.seats})),
+            subtitle: Text(switch (p.state) {
+              'awaiting_payment' => tr('En attente de paiement'),
+              'confirmed' => tr('Payé, à embarquer'),
+              'no_show' => tr('Absent · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
+              _ => tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
+            }),
+            trailing: p.state == 'confirmed'
+                ? TextButton(onPressed: _busy ? null : () => _noShow(p), child: Text(tr('Absent')))
+                : null,
+          ),
+      ]),
+    );
+  }
+}
