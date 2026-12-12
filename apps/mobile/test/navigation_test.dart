@@ -57,23 +57,26 @@ void main() {
     addTearDown(flow.dispose);
 
     await tester.pumpWidget(WakaApp(flow: flow));
-    // The « i » is written without its dot: the dot is drawn over it, and leaves as the car (6 December 2026).
-    expect(find.text('ouım'), findsOneWidget);
-    expect(find.text('n'), findsOneWidget);
+    // The word as on the web splash, drawn with its outlines; the dot of the « i » leaves as the car (6 December 2026).
+    expect(find.bySemanticsLabel('Ouimoon'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    final loop = find.byType(WakaInfinityMark);
-    final initial = tester.getRect(loop);
+    final painter = tester
+        .widget<CustomPaint>(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is OuimoonLaunchPainter))
+        .painter! as OuimoonLaunchPainter;
+    const screen = Size(320, 640);
+    final initial = ouimoonLaunchCamera(painter.moment, screen);
 
-    // The car first leaves the dot and drives to the loop (1 200 ms), then the zoom of 4 December ends 1 180 ms later.
-    // Frame by frame: the opening's clock never takes a long step at once (12 December 2026).
-    for (var t = 0; t < 10 + 1200 + 1180; t += 10) {
+    // The car first leaves the dot and drives to the loop (1 600 ms), then the camera ends its move onto the loop
+    // 900 ms later. Frame by frame: the opening's clock never takes a long step at once (12 December 2026).
+    for (var t = 0; t < 10 + 1600 + 900; t += 10) {
       await tester.pump(const Duration(milliseconds: 10));
     }
-    final zoomed = tester.getRect(loop);
+    final zoomed = ouimoonLaunchCamera(painter.moment, screen);
     expect(flow.ready, isTrue);
-    expect(zoomed.width, greaterThan(initial.width * 1.5));
-    expect(zoomed.center.dx, closeTo(160, 1));
-    expect(zoomed.center.dy, closeTo(320, 1));
+    expect(painter.moment, closeTo(2500, 1));
+    expect(zoomed.scale, greaterThan(initial.scale * 1.5));
+    expect(zoomed.centre.dx, closeTo(197.07, 0.5), reason: 'the middle of the loop, in the middle of the screen');
+    expect(zoomed.centre.dy, closeTo(5, 0.5));
 
     await tester.pumpAndSettle();
     expect(find.byType(OuimoonLaunch), findsNothing);
