@@ -27,10 +27,10 @@
     : Promise.resolve();
 
   window.addEventListener('flutter-first-frame', function () {
+    // Flutter's first frame is the same still logo at the same place, and the opening only starts after it: the
+    // splash goes at once, with no fade that would show the moving dot of the « i » twice.
     var splash = document.getElementById('demarrage');
-    if (!splash) return;
-    splash.classList.add('fini');
-    setTimeout(function () { splash.remove(); }, 300);
+    if (splash) splash.remove();
   });
 
   _flutter.loader.load({

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'waka_logo.dart';
 
@@ -20,8 +21,9 @@ class OuimoonLaunch extends StatefulWidget {
 
 /// The moments of the opening, in milliseconds.
 abstract final class _Moments {
-  /// The word as in the logo, then the dot becomes the car, then the car drives to the loop.
-  static const still = 100, morph = 170, drive = 450;
+  /// The word as in the logo, then the dot becomes the car, then the car drives to the loop. Founder, 12 December 2026:
+  /// the car must be seen leaving the « i » and joining the road, so the still word and the drive last a little longer.
+  static const still = 350, morph = 200, drive = 650;
   static const prelude = still + morph + drive;
 
   /// The opening of 4 December, unchanged: zoom from 337 to 1175 ms, letters gone by 972 ms, one figure eight.
@@ -34,36 +36,50 @@ abstract final class _Moments {
 /// and the dot drawn on top, so it can leave.
 const _dotLeft = 160.0, _dotRight = 401.0, _dotBottom = 1244.0, _dotTop = 1465.0, _em = 2000.0;
 
-class _OuimoonLaunchState extends State<OuimoonLaunch> with SingleTickerProviderStateMixin {
-  late final AnimationController _timeline;
+/// The longest step of the opening's clock between two frames. Founder, 12 December 2026: the opening started with the
+/// car already on the loop, because the first frames of a phone or a slow browser can take half a second each and a
+/// clock on the wall jumps over them. This one never moves more than this per frame: a slow phone sees the car slow
+/// down for a moment, never jump.
+const _longestStep = Duration(milliseconds: 50);
+
+class _OuimoonLaunchState extends State<OuimoonLaunch> with TickerProviderStateMixin {
+  /// From 0 to 1 over the opening; moved by [_clock] only.
+  late final AnimationController _timeline = AnimationController(vsync: this);
+  late final Ticker _clock = createTicker(_tick);
+  Duration _last = Duration.zero, _shown = Duration.zero;
 
   @override
   void initState() {
     super.initState();
-    _timeline = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: _Moments.total),
-    )..forward();
-    _timeline.addStatusListener(_onStatus);
+    // The clock starts once the first frame (the still word, the same as the web page's splash) is on screen.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_finished) _clock.start();
+    });
+  }
+
+  void _tick(Duration elapsed) {
+    final step = elapsed - _last;
+    _last = elapsed;
+    _shown += step > _longestStep ? _longestStep : step;
+    final value = _shown.inMicroseconds / (_Moments.total * 1000);
+    _timeline.value = value.clamp(0.0, 1.0);
+    if (value >= 1) _finish();
   }
 
   bool _finished = false;
-
-  void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) _finish();
-  }
 
   /// At the end, or at once when the screen is touched (founder, 6 December 2026: the app loads meanwhile, so nobody
   /// has to wait for the car). Only once.
   void _finish() {
     if (_finished) return;
     _finished = true;
-    _timeline.stop();
+    _clock.stop();
     widget.onFinished();
   }
 
   @override
   void dispose() {
+    _clock.dispose();
     _timeline.dispose();
     super.dispose();
   }

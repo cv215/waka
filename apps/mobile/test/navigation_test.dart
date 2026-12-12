@@ -64,8 +64,11 @@ void main() {
     final loop = find.byType(WakaInfinityMark);
     final initial = tester.getRect(loop);
 
-    // The car first drives from the dot to the loop (720 ms), then the zoom of 4 December ends 1 180 ms later.
-    await tester.pump(const Duration(milliseconds: 720 + 1180));
+    // The car first leaves the dot and drives to the loop (1 200 ms), then the zoom of 4 December ends 1 180 ms later.
+    // Frame by frame: the opening's clock never takes a long step at once (12 December 2026).
+    for (var t = 0; t < 10 + 1200 + 1180; t += 10) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
     final zoomed = tester.getRect(loop);
     expect(flow.ready, isTrue);
     expect(zoomed.width, greaterThan(initial.width * 1.5));
