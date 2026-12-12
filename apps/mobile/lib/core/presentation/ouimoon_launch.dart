@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../platform/maps_script.dart';
+
 import 'waka_logo.dart';
 
 /// The opening (founder, 4, 6 and 12 December 2026), in relief: the word « ouim∞n » as on the web splash; the dot of
@@ -71,6 +73,9 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with TickerProviderStateM
     if (_finished) return;
     _finished = true;
     _clock.stop();
+    // The map script waits for the end of the opening, however long it took on a slow phone (review of 12 December
+    // 2026: a fixed 4 s timer started it during the opening on exactly those phones).
+    startMapsScript();
     widget.onFinished();
   }
 
@@ -122,8 +127,8 @@ const _perspective = 820.0;
 /// How far the camera tilts and turns when the car drives (the app's map is tilted much the same).
 const _tilt = 50 * math.pi / 180, _spin = -14 * math.pi / 180;
 
-/// The thickness of the letters and of the road, in layers 0.55 apart; the bridge stands this high above the road.
-const _layers = 10, _layerStep = 0.55, _bridgeHeight = 3.4, _carHeight = 2.2;
+/// The thickness of the letters and of the road (5.5 units) in six layers, fewer drawings per frame for low-end phones; the bridge stands this high above the road.
+const _layers = 6, _layerStep = 5.5 / _layers, _bridgeHeight = 3.4, _carHeight = 2.2;
 
 /// « ouım » (the « i » without its dot) and « n », as on the web splash.
 final Path _letters = () {

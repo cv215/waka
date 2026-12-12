@@ -35,8 +35,9 @@
   window.ouimoonStartMaps = function () { if (startMaps) startMaps(); };
 
   window.addEventListener('flutter-first-frame', function () {
-    // The opening animation lasts 3.5 s from this first frame (lib/core/presentation/ouimoon_launch.dart).
-    setTimeout(window.ouimoonStartMaps, 4000);
+    // The end of the opening starts the map script (lib/core/presentation/ouimoon_launch.dart); this timer is only a
+    // fallback, well after the opening even on a slow phone.
+    setTimeout(window.ouimoonStartMaps, 9000);
     // Flutter's first frame is the same still logo at the same place, and the opening only starts after it: the
     // splash goes at once, with no fade that would show the moving dot of the « i » twice.
     var splash = document.getElementById('demarrage');
@@ -48,7 +49,7 @@
       var appRunner = await engineInitializer.initializeEngine();
       await appRunner.runApp();
       // Should the first-frame signal never come, the map script still starts a little later.
-      setTimeout(window.ouimoonStartMaps, 7000);
+      setTimeout(window.ouimoonStartMaps, 12000);
     },
   });
 })();
