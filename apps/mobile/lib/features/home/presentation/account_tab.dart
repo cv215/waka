@@ -1,0 +1,310 @@
+/// The Compte tab of [HomeShell], and the sheet that sends a client to the driver app.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../../core/app_variant.dart';
+import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/language_step.dart';
+import '../../../core/presentation/theme_choice.dart';
+import '../../../core/presentation/waka_theme.dart';
+import '../../drivers/presentation/driver_guide_page.dart';
+import '../../drivers/presentation/driver_hub_page.dart';
+import '../../identity/data/driver_access_models.dart';
+import '../../identity/application/login_flow.dart';
+import '../../identity/data/login_client.dart';
+import '../../identity/data/profile_models.dart';
+import '../../identity/presentation/identity_video_page.dart';
+import '../../identity/presentation/sign_in_methods_page.dart';
+import '../../identity/data/vehicle_photo_models.dart';
+import '../../payments/presentation/wallet_page.dart';
+import '../../privacy/presentation/my_data_page.dart';
+import '../../referrals/presentation/referral_page.dart';
+import '../../notifications/presentation/notifications_page.dart';
+import '../../offers/presentation/offers_page.dart';
+import '../../rides/presentation/driver_ride_page.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../rides/presentation/car_pictures.dart';
+
+/// Compte: who you are, then each part of the account in one list; signing out returns to the first screen. Step 7: a
+/// driver sees his profile in service under his name and « Mon profil chauffeur »; the balance stands beside « Mon argent ».
+class AccountTab extends StatefulWidget {
+  const AccountTab({super.key, required this.login, this.visit = 0});
+  final LoginFlow login;
+  /// A new value reads the driver state and the balance again; the rows stay as they are meanwhile.
+  final int visit;
+  @override
+  State<AccountTab> createState() => _AccountTabState();
+}
+
+class _AccountTabState extends State<AccountTab> {
+  LoginFlow get login => widget.login;
+  DriverAccessView? _access;
+  int? _balance;
+  NicknameView? _nickname;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(AccountTab old) {
+    super.didUpdateWidget(old);
+    if (old.visit != widget.visit) _load();
+  }
+
+  /// Both only decorate the list: without them, the rows stay as they are.
+  Future<void> _load() async {
+    final gateway = login.gateway, session = login.session, client = login.clientInstance;
+    if (session == null || client == null) return;
+    Future<void> access() async {
+      if (gateway is! DriverAccessGateway) return;
+      try {
+        final access = await (gateway as DriverAccessGateway).driverAccess(session, client);
+        if (mounted) setState(() => _access = access);
+      } on PhotoProblem {
+        // Unknown access: « Devenir chauffeur » stays.
+      }
+    }
+    Future<void> nickname() async {
+      if (gateway is! NicknameGateway || !appVariant.rides) return;
+      try {
+        final nickname = await (gateway as NicknameGateway).nickname(session, client);
+        if (mounted) setState(() => _nickname = nickname);
+      } on PhotoProblem {
+        // The row stays, without the name.
+      }
+    }
+    Future<void> balance() async {
+      if (gateway is! PaymentGateway) return;
+      try {
+        final wallet = await (gateway as PaymentGateway).wallet(session, client);
+        if (mounted) setState(() => _balance = wallet.creditXaf + wallet.earningsXaf);
+      } on PhotoProblem {
+        // No balance shown.
+      }
+    }
+    // The three at once (one wait on a slow network); each row is decorated as soon as its own answer comes.
+    await Future.wait([access(), nickname(), balance()]);
+  }
+
+  /// « Chauffeur taxi · actif » for an approved driver, null otherwise.
+  String? get _driverLine {
+    final access = _access;
+    if (access == null || access.category == null || access.access == 'none') return null;
+    final state = switch (access.access) {
+      'active' => tr('actif'),
+      'provisional' => tr('accès provisoire'),
+      'subscription_required' => tr('abonnement nécessaire'),
+      _ => tr('réservations bloquées'),
+    };
+    return access.category == 'taxi' ? tr('Chauffeur taxi · {state}', {'state': state})
+        : tr('Chauffeur particulier · {state}', {'state': state});
+  }
+
+  void _open(BuildContext context, Widget page) =>
+      Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => page)).then((_) { if (mounted) _load(); });
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(animation: login, builder: (context, _) {
+    final theme = Theme.of(context);
+    final name = login.profile?.displayName ?? '';
+    final initials = name.split(' ').where((w) => w.isNotEmpty).take(2).map((w) => w[0].toUpperCase()).join();
+    final gateway = login.gateway;
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Compte'))),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+        Row(children: [
+          CircleAvatar(radius: 28, backgroundColor: theme.colorScheme.primary, foregroundColor: theme.colorScheme.onPrimary,
+              child: Text(initials, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, style: theme.textTheme.titleLarge),
+            if (_driverLine != null)
+              Text(_driverLine!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          ])),
+          IconButton(tooltip: tr('Changer mon nom'), onPressed: login.busy ? null : () => _rename(context), icon: const Icon(Icons.edit_outlined)),
+        ]),
+        const SizedBox(height: 16),
+        // Founder, 12 December 2026: the driver sees this first name or nickname, never the full name.
+        if (gateway is NicknameGateway && appVariant.rides)
+          _row(Icons.badge_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
+        if (gateway is PaymentGateway)
+          _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
+              detail: _balance == null ? null : '$_balance F'),
+        // The client app sends drivers to their own app, with the same account (Uber's « Conduire avec Uber »).
+        // On ouimoon.com the client side says nothing of drivers (founder, 7 December 2026: « Plus rien côté client »).
+        if (appVariant == AppVariant.client && !inviteDrivers)
+          const SizedBox.shrink()
+        else if (appVariant == AppVariant.client)
+          _row(Icons.directions_car_outlined, tr('Conduire avec Ouimoon'), () => showDriverAppSheet(context))
+        else
+          _row(Icons.directions_car_outlined, _driverLine == null ? tr('Devenir chauffeur') : tr('Mon profil chauffeur'),
+              () => _open(context, DriverHubPage(login: login))),
+        // The driver's guide, offline, from sign-up to the first ride (founder, 7 December 2026).
+        if (appVariant.drives)
+          _row(Icons.menu_book_outlined, tr('Guide du chauffeur'), () => _open(context, DriverGuidePage(login: login))),
+        if (gateway is IdentityVideoGateway)
+          _row(Icons.verified_user_outlined, tr('Vérifier mon identité'), () => _open(context, IdentityVideoPage(login: login))),
+        if (gateway is OfferGateway && appVariant.rides)
+          _row(Icons.local_offer_outlined, tr('Offres et codes promo'), () => _open(context, OffersPage(login: login))),
+        if (gateway is ReferralGateway)
+          _row(Icons.card_giftcard_outlined, tr('Parrainage'), () => _open(context, ReferralPage(login: login))),
+        if (gateway is GoogleSignInGateway)
+          _row(Icons.key_outlined, tr('Moyens de connexion'), () => _open(context, SignInMethodsPage(login: login))),
+        if (gateway is NotificationGateway)
+          _row(Icons.notifications_none_outlined, tr('Notifications'), () => _open(context, NotificationsPage(login: login))),
+        _row(Icons.palette_outlined, tr('Apparence'), () => _appearance(context)),
+        _row(Icons.translate, tr('Langue'), () => _language(context), detail: appLanguage.value.label),
+        if (gateway is PrivacyGateway)
+          _row(Icons.privacy_tip_outlined, tr('Mes données'), () => _open(context, MyDataPage(login: login))),
+        // The authors of the 3D car models (their CC BY licence asks to name them).
+        if (carPicturesBase() != null)
+          _row(Icons.directions_car_outlined, tr('Crédits des images'), () => launchUrl(carPicturesBase()!.resolve('/voitures-credits.html'),
+              mode: LaunchMode.externalApplication)),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.logout, color: theme.colorScheme.error),
+          title: Text(tr('Se déconnecter'), style: TextStyle(color: theme.colorScheme.error)),
+          onTap: login.busy ? null : () async {
+            await forgetThisPhone(login);
+            await login.revoke();
+          },
+        ),
+      ]),
+    );
+  });
+
+  Widget _row(IconData icon, String label, VoidCallback onTap, {String? detail}) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: Icon(icon),
+    title: Text(label),
+    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+      if (detail != null) Text(detail, style: Theme.of(context).textTheme.bodyMedium),
+      const Icon(Icons.chevron_right),
+    ]),
+    onTap: onTap,
+  );
+
+  void _appearance(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => ValueListenableBuilder<WakaThemeChoice>(
+      valueListenable: wakaThemeChoice,
+      builder: (context, choice, _) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final c in WakaThemeChoice.values)
+          ListTile(
+            leading: Icon(choice == c ? Icons.radio_button_checked : Icons.radio_button_off),
+            title: Text(switch (c) {
+              WakaThemeChoice.light => tr('Clair (noir et blanc)'),
+              WakaThemeChoice.dark => tr('Sombre'),
+              WakaThemeChoice.cameroon => tr('Cameroun (vert, rouge, jaune)'),
+            }),
+            onTap: () => chooseTheme(c),
+          ),
+        const SizedBox(height: 12),
+      ])),
+    ),
+  );
+
+  /// French or English, the choice of the first screen, changed here at any time.
+  void _language(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    // Scrolls on a phone held sideways, where two large tiles do not fit under the handle.
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr('Langue'), style: Theme.of(sheet).textTheme.titleLarge),
+        const SizedBox(height: 16),
+        for (final language in AppLanguage.values) ...[
+          LanguageTile(language: language, selected: language == appLanguage.value, onTap: () {
+            Navigator.of(sheet).pop();
+            chooseLanguage(language);
+          }),
+          const SizedBox(height: 12),
+        ],
+      ]),
+    )),
+  );
+
+  Future<void> _editNickname(BuildContext context) async {
+    final gateway = login.gateway, session = login.session, client = login.clientInstance;
+    if (gateway is! NicknameGateway || session == null || client == null) return;
+    final field = TextEditingController(text: _nickname?.shown ?? '');
+    String? problem;
+    final saved = await showDialog<NicknameView>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+      title: Text(tr('Comment le chauffeur t’appelle')),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('Ton prénom ou un surnom. Le chauffeur ne voit que ce nom, jamais ton nom complet.'),
+            style: Theme.of(context).textTheme.bodyMedium),
+        const SizedBox(height: 12),
+        TextField(controller: field, autofocus: true, maxLength: nicknameMaxLength, textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(hintText: tr('Prénom ou surnom'), errorText: problem)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annuler'))),
+        FilledButton(onPressed: () async {
+          final value = normalizeNickname(field.text);
+          if (value == null) { update(() => problem = tr('Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.')); return; }
+          try {
+            final view = await (gateway as NicknameGateway).setNickname(session, client, value);
+            if (context.mounted) Navigator.pop(context, view);
+          } on PhotoProblem catch (error) {
+            update(() => problem = error.failure == PhotoFailure.tooManyAttempts
+                ? tr('Trop de changements aujourd’hui. Réessaie demain.')
+                : error.failure == PhotoFailure.invalid ? tr('Ce surnom n’est pas accepté : pas de gros mots, de numéro, d’e-mail ni de lien.')
+                : tr('Pas de réponse. Réessaie.'));
+          }
+        }, child: Text(tr('Enregistrer'))),
+      ],
+    )));
+    field.dispose();
+    if (saved != null && mounted) setState(() => _nickname = saved);
+  }
+
+  Future<void> _rename(BuildContext context) async {
+    final field = TextEditingController(text: login.profile?.displayName ?? '');
+    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: Text(tr('Ton nom complet')),
+      content: TextField(controller: field, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annuler'))),
+        FilledButton(onPressed: () => Navigator.pop(context, field.text.trim().replaceAll(RegExp(r'\s+'), ' ')),
+            child: Text(tr('Enregistrer'))),
+      ],
+    ));
+    field.dispose();
+    if (name != null && name.split(' ').length >= 2 && name != login.profile?.displayName) await login.saveDisplayName(name);
+  }
+}
+
+/// From the client app: driving happens in « Ouimoon Chauffeur », opened with this same account.
+Future<void> showDriverAppSheet(BuildContext context, {Future<bool> Function(Uri link) open = openExternally}) =>
+    showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, builder: (context) {
+  final theme = Theme.of(context);
+  // Scrolls on a low or landscape screen, or with larger system text: nothing is ever cut.
+  return SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 0, 24, 20), child: Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(header: true, child: Text(tr('Conduire avec Ouimoon'), style: theme.textTheme.titleLarge)),
+      const SizedBox(height: 8),
+      Text(tr('Les courses et les voyages se conduisent dans l’application Ouimoon Chauffeur. Installe-la, puis connecte-toi avec ce même compte : ton dossier, tes gains et ton identité t’y attendent.'), style: theme.textTheme.bodyLarge),
+      const SizedBox(height: 20),
+      FilledButton.icon(
+        onPressed: () async {
+          Navigator.of(context).pop();
+          await open(Uri.parse(driverAppStoreLink));
+        },
+        icon: const Icon(Icons.open_in_new),
+        label: Text(tr('Installer Ouimoon Chauffeur')),
+      ),
+    ],
+  )));
+});

@@ -1,0 +1,185 @@
+/// The Activité tab of [HomeShell]: the ride in progress, then past rides and trips.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/waka_theme.dart';
+import '../../identity/application/login_flow.dart';
+import '../../identity/data/login_client.dart';
+import '../../identity/data/ride_models.dart';
+import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/data/voyage_models.dart';
+import '../../rides/data/recent_places.dart';
+import '../../rides/presentation/city_ride_page.dart';
+import 'activity_detail_page.dart';
+
+String _day(DateTime at) {
+  final local = at.toLocal();
+  return '${local.day} ${monthName(local.month, short: true)}';
+}
+
+String _outcome(String state, int? refund) => switch (state) {
+  'finished' || 'boarded' => tr('Terminée'),
+  'cancelled_by_client' => tr('Annulée'),
+  'cancelled_by_driver' => tr('Annulée par le chauffeur'),
+  'client_absent' || 'no_show' => tr('Absent au départ'),
+  'expired' => tr('Non payée'),
+  _ => state,
+} + (refund != null && refund > 0 ? tr(' · remboursé {refund} F', {'refund': refund}) : '');
+
+/// Activité: the ride in progress at the top (a touch opens it on the map), then the past rides and trips.
+class ActivityTab extends StatefulWidget {
+  const ActivityTab({super.key, required this.login, required this.openRide, this.visit = 0});
+  final LoginFlow login;
+  final VoidCallback openRide;
+  /// A new value reads the server again, keeping what is shown until the answer arrives.
+  final int visit;
+  @override
+  State<ActivityTab> createState() => _ActivityTabState();
+}
+
+class _ActivityTabState extends State<ActivityTab> {
+  CityRideView? _current;
+  List<PastRideView> _rides = const [];
+  List<ReservationView> _trips = const [];
+  List<RecentPlace> _places = const [];
+  bool _loading = true;
+  String? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    // The names of recent places only decorate the list: never wait for them.
+    loadRecentPlaces().then((places) { if (mounted) setState(() => _places = places); });
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(ActivityTab old) {
+    super.didUpdateWidget(old);
+    if (old.visit != widget.visit) _load();
+  }
+
+  bool _read = false;
+
+  Future<void> _load() async {
+    final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
+    setState(() { _loading = true; _problem = null; });
+    try {
+      if (session == null || client == null || !widget.login.confirmedNow) throw const PhotoProblem(PhotoFailure.invalid);
+      // The three lists at once: one wait on a slow network instead of three in a row.
+      final ridesGateway = gateway is RideGateway ? gateway as RideGateway : null;
+      final currentRead = ridesGateway?.activeRide(session, client) ?? Future<CityRideView?>.value(),
+          ridesRead = ridesGateway?.pastRides(session, client) ?? Future.value(const <PastRideView>[]),
+          tripsRead = gateway is VoyageGateway ? (gateway as VoyageGateway).myVoyageReservations(session, client)
+              : Future.value(const <ReservationView>[]);
+      await Future.wait<Object?>([currentRead, ridesRead, tripsRead]);
+      var current = await currentRead;
+      if (current?.viewerRole != 'client') current = null;
+      final rides = await ridesRead, trips = await tripsRead;
+      if (mounted) setState(() { _current = current; _rides = rides; _trips = trips; _read = true; });
+    } on PhotoProblem {
+      if (mounted) setState(() => _problem = tr('L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.'));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _detail(ActivityItem item) =>
+      Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => ActivityDetailPage(login: widget.login, item: item)));
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final current = _current;
+    // Rides and trips together, newest first; a touch opens the detail (report a problem, contest the payment).
+    final past = <(DateTime, Widget)>[
+      for (final r in _rides)
+        (r.createdAt, () {
+          final title = nameNear(_places, r.dropoff) ?? tr('Course en ville'), outcome = _outcome(r.state, r.refundXaf);
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.local_taxi_outlined),
+            title: Text(title),
+            subtitle: Text(tr('{v1} · {priceXaf} F · {outcome}', {'v1': _day(r.createdAt), 'priceXaf': r.priceXaf, 'outcome': outcome})),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _detail(ActivityItem.ride(r, title, outcome)),
+          );
+        }()),
+      for (final t in _trips)
+        (t.boardingAt, () {
+          final outcome = switch (t.state) {
+            'awaiting_payment' => tr('À payer'),
+            'confirmed' => tr('Payé'),
+            _ => _outcome(t.state, t.refundXaf),
+          };
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.route_outlined),
+            title: Text(tr('Voyage entre villes')),
+            subtitle: Text(tr('{v1} · {totalXaf} F · {outcome}', {'v1': _day(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome})),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _detail(ActivityItem.voyage(t, outcome)),
+          );
+        }()),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Activité')), bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
+          child: _loading && _read ? const LinearProgressIndicator(minHeight: 2) : const SizedBox(height: 2))),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+          if (current != null)
+            Card(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.primary, width: 2)),
+              child: ListTile(
+                title: Text(tr('En cours'), style: theme.textTheme.bodySmall),
+                subtitle: Text('${nameNear(_places, current.dropoff) ?? tr('Course en ville')} · ${rideStateLabel(current.state)}',
+                    style: theme.textTheme.titleMedium),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.openRide,
+              ),
+            ),
+          if (past.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Avant'), style: theme.textTheme.titleSmall)),
+            for (final (_, tile) in past) tile,
+          ],
+          if (!_loading && current == null && past.isEmpty && _problem == null)
+            Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(tr('Tes courses et tes voyages apparaîtront ici.')))),
+          // The first reading shows the shape of the list; a later one keeps the list and only a thin line moves.
+          if (_loading && !_read) const LoadingRows(),
+          if (_problem != null) Padding(padding: const EdgeInsets.only(top: 24), child: Text(_problem!)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Three grey rows the size of the real ones, shown while a list is read for the first time, instead of an empty
+/// screen or a spinning wheel.
+class LoadingRows extends StatelessWidget {
+  const LoadingRows({super.key, this.count = 3});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final shade = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.07);
+    Widget bar(double width, double height) =>
+        Container(width: width, height: height, decoration: BoxDecoration(color: shade, borderRadius: BorderRadius.circular(6)));
+    return Semantics(label: tr('Chargement'), child: ExcludeSemantics(child: Column(children: [
+      for (var i = 0; i < count; i++)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [
+          bar(24, 24),
+          const SizedBox(width: 16),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FractionallySizedBox(widthFactor: i.isEven ? 0.55 : 0.4, child: bar(double.infinity, 14)),
+            const SizedBox(height: 8),
+            FractionallySizedBox(widthFactor: 0.75, child: bar(double.infinity, 12)),
+          ])),
+        ])),
+    ])));
+  }
+}
