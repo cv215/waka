@@ -15,6 +15,7 @@ import '../../identity/data/voyage_request_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/boarding_qr.dart';
 
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context);
 
@@ -410,6 +411,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
               (r.boardingCode == null ? ''
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
           trailing: Wrap(spacing: 4, children: [
+            // Founder, 12 December 2026: the driver scans it at the departure.
+            if (r.boardingCode != null && r.state == 'confirmed')
+              IconButton(tooltip: tr('Montrer mon QR code'), icon: const Icon(Icons.qr_code_2),
+                  onPressed: () => showBoardingQr(context, reservationId: r.reservationId, code: r.boardingCode!)),
             if (r.state == 'awaiting_payment' && widget.login.gateway is PaymentGateway)
               FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
             TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
@@ -848,6 +853,18 @@ class _PassengersPageState extends State<PassengersPage> {
     await _load();
   });
 
+  Future<void> _scan() async {
+    final scan = await scanBoardingQr(context);
+    if (scan == null || !mounted) return;
+    final passengers = _passengers;
+    if (passengers != null && !passengers.any((p) => p.reservationId.toLowerCase() == scan.reservationId)) {
+      setState(() => _message = tr('Ce QR code n’est pas celui d’un passager de ce voyage.'));
+      return;
+    }
+    _code.text = scan.code;
+    await _board();
+  }
+
   Future<void> _noShow(PassengerView p) => _run(() async {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
@@ -868,9 +885,12 @@ class _PassengersPageState extends State<PassengersPage> {
         const SizedBox(height: 8),
         Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),
         const SizedBox(height: 8),
+        // Founder, 12 December 2026: scanning the passenger's QR code is the quick way; the code stays for the others.
+        FilledButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: Text(tr('Scanner le QR code'))),
+        const SizedBox(height: 8),
         TextField(controller: _code, keyboardType: TextInputType.number, maxLength: 6,
             decoration: InputDecoration(labelText: tr('Code du passager'))),
-        FilledButton(onPressed: _busy ? null : _board, child: Text(tr('Embarquer'))),
+        OutlinedButton(onPressed: _busy ? null : _board, child: Text(tr('Embarquer'))),
         BusyNotice(busy: _busy),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),

@@ -51,6 +51,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class PersistentIncidentService {
     public static final Set<String> CATEGORIES = Set.of("no_show_dispute", "safety", "behaviour", "payment", "vehicle", "lost_item",
             "delay", "cash_request", "other");
+    /**
+     * Founder, 12 December 2026 (« Assistance seule »): a report of these categories is read by its reporter and the
+     * assistance only; the other party of the reservation never sees it, its messages or its decision.
+     */
+    public static final Set<String> CONFIDENTIAL = Set.of("cash_request", "safety");
+    /** SQL: the incident is the caller's own, or of a category the other party may see. Binds the caller once. */
+    private static final String VISIBLE = " AND (reporter_account_id=? OR category NOT IN ('cash_request','safety'))";
     public static final Set<String> DECISIONS = Set.of("no_action", "refund_review", "driver_warning", "account_review");
     public static final Set<String> RESERVATION_KINDS = Set.of("voyage", "ride");
     public static final Set<String> FAULTS = Set.of("driver", "none");
@@ -244,8 +251,8 @@ public final class PersistentIncidentService {
     public List<IncidentView> mine(char[] token, String client) {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
-            return new Out<>(jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) ORDER BY updated_at DESC,id LIMIT 50",
-                    (rs, n) -> rs.getString(1), gate, actor, actor).stream().map(id -> partyView(row(id), actor, false, false)).toList(), null);
+            return new Out<>(jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?)" + VISIBLE
+                    + " ORDER BY updated_at DESC,id LIMIT 50", (rs, n) -> rs.getString(1), gate, actor, actor, actor).stream().map(id -> partyView(row(id), actor, false, false)).toList(), null);
         }));
     }
 
@@ -268,10 +275,12 @@ public final class PersistentIncidentService {
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, request);
             if (!previous.isEmpty()) {
                 if (!same(previous.getFirst()[1], payload)) return new Out<IncidentView>(null, IncidentException.Code.IDEMPOTENCY_KEY_REUSED);
-                return new Out<>(partyView(row(previous.getFirst()[0]), actor, true, false), null);
+                Row replayed = row(previous.getFirst()[0]);
+                if (hidden(replayed, actor)) return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
+                return new Out<>(partyView(replayed, actor, true, false), null);
             }
             Row incident = lockedRow(incidentId);
-            if (incident == null || !(actor.equals(incident.client) || actor.equals(incident.driver))) {
+            if (incident == null || !(actor.equals(incident.client) || actor.equals(incident.driver)) || hidden(incident, actor)) {
                 return new Out<IncidentView>(null, IncidentException.Code.NOT_FOUND);
             }
             if (incident.decisionFinal) return new Out<IncidentView>(null, IncidentException.Code.DECISION_FINAL);
@@ -728,6 +737,10 @@ public final class PersistentIncidentService {
     private Row lockedRow(UUID id) {
         var ids = jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
         return ids.isEmpty() ? null : row(ids.getFirst());
+    }
+    /** True when the caller is the other party of a confidential report (founder, 12 December 2026). */
+    private static boolean hidden(Row r, String actor) {
+        return CONFIDENTIAL.contains(r.category) && !actor.equals(r.reporter);
     }
     /** A party sees roles only (client, driver, assistance, finance), never account identifiers, and the messages meant for them. */
     private IncidentView partyView(Row r, String viewer, boolean replay, boolean existing) {

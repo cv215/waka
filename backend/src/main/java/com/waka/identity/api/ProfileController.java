@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -48,6 +49,31 @@ public final class ProfileController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /** Founder, 12 December 2026: the first name or nickname a driver calls the client by. */
+    @GetMapping(path = "/api/v1/me/nickname", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentProfileService.NicknameView> nickname(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var view = invoke(() -> service().readNickname(token, client));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(view);
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
+    /** Exactly {"nickname": string or null}; setting a value twice is harmless. */
+    @PutMapping(path = "/api/v1/me/nickname", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentProfileService.NicknameView> setNickname(HttpServletRequest request) throws IOException {
+        String nickname = ProfileRequestReader.nickname(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var view = invoke(() -> service().setNickname(token, client, nickname));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(view);
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     private PersistentProfileService service() {
         var service = services.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
@@ -63,6 +89,7 @@ public final class ProfileController {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case VERSION_CONFLICT, IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
                 case REPLAY_EXPIRED -> HttpStatus.GONE;
+                case TOO_MANY_CHANGES -> HttpStatus.TOO_MANY_REQUESTS;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ProfileHttpException(status, error.code().name());

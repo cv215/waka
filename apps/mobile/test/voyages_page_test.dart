@@ -309,11 +309,11 @@ void main() {
     expect(find.text('Yaoundé – Douala · 2 place(s)'), findsOneWidget);
     expect(find.text('Payé, à embarquer'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '111111');
-    await tester.tap(find.widgetWithText(FilledButton, 'Embarquer'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
     expect(find.text('Ce code ne correspond à aucun passager de ce voyage.'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
-    await tester.tap(find.widgetWithText(FilledButton, 'Embarquer'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
     expect(find.text('Passager embarqué : 2 place(s). Tu recevras 10800 F.'), findsOneWidget);
     expect(find.text('Embarqué · 10800 F pour toi'), findsOneWidget);

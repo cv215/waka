@@ -602,7 +602,7 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Sur place, touche « Je suis arrivé au départ ».'),
       ]),
       GuideStep(GuideStepId.board, Icons.pin_outlined, tr('Fais monter le client'), [
-        tr('Saisis le code à 6 chiffres affiché sur son téléphone : sans le bon code, la course ne commence pas.'),
+        tr('Scanne le QR code affiché sur son téléphone, ou saisis son code à 6 chiffres : sans le bon code, la course ne commence pas.'),
         tr('Après 5 minutes d’attente au point de départ, tu peux déclarer « Client absent ». Le client est remboursé.'),
       ]),
       GuideStep(GuideStepId.finish, Icons.flag_outlined, tr('Termine la course'), [
@@ -616,7 +616,7 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Un prix par place pour chaque trajet entre tes arrêts, de 1 à 10 000 F. Sans abonnement : Ouimoon garde 10 % du prix.'),
       ]),
       GuideStep(GuideStepId.boardVoyage, Icons.how_to_reg_outlined, tr('Embarque tes passagers'), [
-        tr('Demande à chaque passager son code à 6 chiffres : tu es payé à son embarquement.'),
+        tr('Scanne le QR code de chaque passager, ou saisis son code à 6 chiffres : tu es payé à son embarquement.'),
         tr('Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.'),
         tr('Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi. Si tu annules, chacun est remboursé en entier.'),
       ]),

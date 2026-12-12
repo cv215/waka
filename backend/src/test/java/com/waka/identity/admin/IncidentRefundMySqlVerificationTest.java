@@ -826,6 +826,43 @@ class IncidentRefundMySqlVerificationTest {
      * Second review L-5 (6 December 2026): a party could write without end in an incident. Each party writes at most
      * twenty messages in it, the report included; ASSISTANCE is not limited, and a repeated request finds its message.
      */
+    // Founder, 12 December 2026 (« Assistance seule »): cash and safety reports are read by the reporter and the assistance only.
+    @Test void aCashOrSafetyReportIsNeverShownToTheOtherParty() {
+        Login jean = driver(phone(11), "CE 612-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 20_000);
+        UUID ride = paidNotBoarded(aminata, jean);
+        IncidentView cash = report(aminata, "ride", ride, "cash_request", "Le chauffeur m'a demandé 1 000 F en espèces.", null);
+        assertEquals("client", cash.viewerRole());
+        assertEquals(1, incidents.mine(aminata.token, aminata.client).size(), "the reporter reads her own report");
+        assertTrue(incidents.mine(jean.token, jean.client).isEmpty(), "the driver never sees it");
+        assertEquals(IncidentException.Code.NOT_FOUND, refusal(() -> incidents.message(jean.token, jean.client, UUID.randomUUID(),
+                cash.incidentId(), "reply", "Je n'ai rien demandé.")), "nor answers it: it does not exist for him");
+
+        // A behaviour report by the driver is his own: he reads it, and she reads it too (not confidential).
+        IncidentView his = report(jean, "ride", ride, "behaviour", "La cliente a claqué la portière.", null);
+        assertEquals(List.of(his.incidentId()), incidents.mine(jean.token, jean.client).stream().map(IncidentView::incidentId).toList());
+        assertEquals(2, incidents.mine(aminata.token, aminata.client).size());
+
+        // The assistance reads and decides it; the decision stays out of the driver's sight too.
+        var decided = noAction(cash);
+        assertEquals("decided", decided.state());
+        assertEquals(List.of(his.incidentId()), incidents.mine(jean.token, jean.client).stream().map(IncidentView::incidentId).toList());
+        assertEquals("decided", incidents.mine(aminata.token, aminata.client).stream()
+                .filter(v -> v.incidentId().equals(cash.incidentId())).findFirst().orElseThrow().state());
+
+        // A safety report the driver files about the client is hidden from her in the same way.
+        Login paul = login(phone(31));
+        Login marc = driver(phone(12), "CE 613-AB");
+        fund(paul, 20_000);
+        UUID other = paidNotBoarded(paul, marc);
+        IncidentView safety = report(marc, "ride", other, "safety", "Le client a menacé de me frapper.", null);
+        assertTrue(incidents.mine(paul.token, paul.client).isEmpty(), "the client never sees the driver's safety report");
+        assertEquals(IncidentException.Code.NOT_FOUND, refusal(() -> incidents.message(paul.token, paul.client, UUID.randomUUID(),
+                safety.incidentId(), "reply", "Ce n'est pas vrai.")));
+        assertTrue(incidents.mine(marc.token, marc.client).stream().anyMatch(v -> v.incidentId().equals(safety.incidentId())));
+    }
+
     @Test void aPartyWritesAtMostTwentyMessagesInAnIncidentAndAssistanceStillAnswers() {
         Login jean = driver(phone(10), "CE 633-AB");
         Login aminata = login(phone(20));

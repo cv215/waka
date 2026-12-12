@@ -180,3 +180,34 @@ class ProfileCommand {
   @override
   String toString() => 'ProfileCommand[REDACTED]';
 }
+
+/// Founder, 12 December 2026: what a driver calls the client by. [nickname]: the one the client chose, or null;
+/// [shown]: what a driver of his paid ride sees (the nickname, else the first word of his name), or null.
+class NicknameView {
+  const NicknameView({required this.nickname, required this.shown});
+  final String? nickname;
+  final String? shown;
+
+  /// Exactly {nickname, shown}, each null or a short text; anything else is refused.
+  static NicknameView parse(Object? body) {
+    if (body is! Map || body.length != 2 || !body.containsKey('nickname') || !body.containsKey('shown')) {
+      throw const FormatException('nickname');
+    }
+    String? text(Object? value, int max) {
+      if (value == null) return null;
+      if (value is! String || value.isEmpty || value.runes.length > max) throw const FormatException('nickname');
+      return value;
+    }
+    return NicknameView(nickname: text(body['nickname'], nicknameMaxLength), shown: text(body['shown'], 80));
+  }
+}
+
+/// The server's rule (ProfileNickname): 1 to 30 characters, at most three words, letters with spaces, hyphens,
+/// apostrophes and dots between them; no digit, so no phone number reaches the driver.
+const nicknameMaxLength = 30;
+String? normalizeNickname(String input) {
+  final text = input.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (text.isEmpty || text.runes.length > nicknameMaxLength || text.split(' ').length > 3) return null;
+  if (!RegExp(r"^[\p{L}\p{M} .'’-]+$", unicode: true).hasMatch(text) || !RegExp(r'\p{L}', unicode: true).hasMatch(text)) return null;
+  return text;
+}

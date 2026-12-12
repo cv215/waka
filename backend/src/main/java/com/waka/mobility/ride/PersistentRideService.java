@@ -79,7 +79,8 @@ public final class PersistentRideService {
      * boarding), and only when the driver's position is less than a minute old; otherwise null. {@code route}: the
      * trip's road shape kept from the quote (encoded polyline, display only), or null; it never costs a maps call.
      * {@code driver}: for the client only, once the ride is paid and until the drop-off, who to look for; otherwise null.
-     * {@code clientFirstName}: for the driver only, at the same moments, the client's first name (nothing else); or null.
+     * {@code clientFirstName}: for the driver only, at the same moments, the first name or nickname the client chose (else the
+     * first word of his name), nothing else; or null.
      */
     public record RideView(UUID reservationId, String mode, int seats, long priceXaf, long driverXaf, String state,
             Instant holdExpiresAt, Instant arrivedAt, String viewerRole, String boardingCode, Long refundXaf,
@@ -1154,7 +1155,8 @@ public final class PersistentRideService {
             LocalDateTime arrived = rs.getObject("arrived_at", LocalDateTime.class);
             Seen driver = isClient && COMING.contains(state) ? driverPosition(rs.getString("driver_account_id")) : null;
             DriverCard card = isClient && PAID.contains(state) ? card(UUID.fromString(rs.getString("driver_account_id"))) : null;
-            String clientName = !isClient && PAID.contains(state) ? firstName(UUID.fromString(clientId)) : null;
+            // Founder, 12 December 2026: the first name or nickname the client chose, never his full name.
+            String clientName = !isClient && PAID.contains(state) && profiles != null ? profiles.callNameLocked(UUID.fromString(clientId)) : null;
             byte[] meeting = rs.getBytes("meeting_cipher"), proposed = rs.getBytes("proposal_cipher");
             String rideKey = rs.getString("key_id");
             boolean keyOk = crypto.keyId().equals(rideKey);

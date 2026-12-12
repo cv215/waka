@@ -20,6 +20,7 @@ import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../../core/presentation/boarding_qr.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
@@ -502,6 +503,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   TextEditingController _code(String rideId) => _codes.putIfAbsent(rideId, TextEditingController.new);
 
+  Future<void> _scan(CityRideView ride) async {
+    final scan = await scanBoardingQr(context);
+    if (scan == null || !mounted) return;
+    if (scan.reservationId != ride.reservationId.toLowerCase()) {
+      setState(() => _message = tr('Ce QR code est celui d’une autre course.'));
+      return;
+    }
+    _code(ride.reservationId).text = scan.code;
+    await _act(ride, 'board');
+  }
+
   Future<void> _act(CityRideView ride, String action) => _run(() async {
     final (session, client) = _context();
     final code = action == 'board' ? _code(ride.reservationId).text.trim() : null;
@@ -642,9 +654,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
               icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
         if (ride.state == 'driver_arrived') ...[
+          // Founder, 12 December 2026: scanning the client's QR code boards him at once; the code stays for the others.
+          FilledButton.icon(onPressed: _busy ? null : () => _scan(ride), icon: const Icon(Icons.qr_code_scanner),
+              label: Text(tr('Scanner le QR code du client'))),
+          const SizedBox(height: 8),
           TextField(controller: _code(ride.reservationId), keyboardType: TextInputType.number, maxLength: 6,
               decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
-          FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
+          OutlinedButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
               label: Text(tr('Faire monter le client'))),
           TextButton(onPressed: _busy ? null : () => _act(ride, 'client_absent'), child: Text(tr('Client absent (après 5 min)'))),
         ],

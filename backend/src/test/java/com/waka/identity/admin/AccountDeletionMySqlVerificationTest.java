@@ -108,7 +108,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
+                for (String table : List.of("identity_nickname", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
@@ -196,8 +196,13 @@ class AccountDeletionMySqlVerificationTest {
                 amina.account.toString(), UUID.randomUUID().toString(), "a".repeat(64));
         jdbc.update("INSERT INTO voyage_vehicle_seats (gate_hash,account_id,vehicle_key,seats,set_by,set_at) VALUES (?,?,?,15,?,?)",
                 gate, account, "b".repeat(64), amina.account.toString(), declaredAt);
+        // Founder, 12 December 2026: the nickname a driver called him by goes with his account too.
+        jdbc.update("INSERT INTO identity_nickname (gate_hash,account_id,key_id,nickname_cipher,updated_at,window_start,changes) VALUES (?,?,?,?,?,?,1)",
+                gate, account, "test-key", new byte[] { 1, 2, 3 }, declaredAt, declaredAt);
         long revenue = Ledger.balance(jdbc, gate, Ledger.REVENUE);
         assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_nickname WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "no nickname remains");
         assertEquals("DELETED", status(paul.account));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM vehicle_condition WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
                 "no condition of his car remains");

@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** HTTP boundary of A05; persistence, sessions and replay are covered by the opt-in MySQL test. */
@@ -124,6 +125,38 @@ class ProfileControllerTest {
         mvc.perform(write(clear)).andExpect(status().isServiceUnavailable())
                 .andExpect(header().string("Cache-Control", "no-store"));
         verify(service, times(7)).patch(any(), eq(client), any(UUID.class), eq(3L), isNull());
+    }
+
+    // Founder, 12 December 2026: the nickname a driver calls the client by.
+    @Test void theNicknameTakesExactlyOneFieldAndSaysWhenItChangedTooOften() throws Exception {
+        var service = mock(PersistentProfileService.class);
+        MockMvc mvc = mvc(service);
+        for (String body : new String[] { "", "[]", "{}", "{\"nickname\":1}", "{\"nickname\":[\"A\"]}",
+                "{\"nickname\":\"A\",\"nickname\":\"B\"}", "{\"nickname\":\"A\",\"accountId\":\"" + account + "\"}",
+                "{\"nickname\":\"A\"} {}", "{\"nickname\":\"" + "A".repeat(600) + "\"}" }) {
+            mvc.perform(nickname(body)).andExpect(result -> {
+                int code = result.getResponse().getStatus();
+                if (code != 400 && code != 413) throw new AssertionError(body + " gave " + code);
+            });
+        }
+        verifyNoInteractions(service);
+        when(service.setNickname(any(), eq(client), eq("Popol"))).thenReturn(new PersistentProfileService.NicknameView("Popol", "Popol"));
+        mvc.perform(nickname("{\"nickname\":\"Popol\"}")).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$.shown").value("Popol"));
+        when(service.setNickname(any(), eq(client), eq("Paulo"))).thenThrow(new ProfileException(ProfileException.Code.TOO_MANY_CHANGES));
+        mvc.perform(nickname("{\"nickname\":\"Paulo\"}")).andExpect(status().isTooManyRequests());
+        when(service.setNickname(any(), eq(client), isNull())).thenReturn(new PersistentProfileService.NicknameView(null, "Etoa"));
+        mvc.perform(nickname("{\"nickname\":null}")).andExpect(status().isOk()).andExpect(jsonPath("$.shown").value("Etoa"));
+        when(service.readNickname(any(), eq(client))).thenReturn(new PersistentProfileService.NicknameView(null, "Etoa"));
+        mvc.perform(get("/api/v1/me/nickname").header("Authorization", "Bearer " + token).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nickname").isEmpty());
+    }
+
+    private MockHttpServletRequestBuilder nickname(String body) {
+        return put("/api/v1/me/nickname").header("Authorization", "Bearer " + token).header("X-Waka-Client-Instance", client)
+                .contentType(MediaType.APPLICATION_JSON).characterEncoding("UTF-8").content(body);
     }
 
     private MockHttpServletRequestBuilder read() {

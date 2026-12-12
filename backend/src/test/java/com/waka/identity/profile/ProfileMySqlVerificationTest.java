@@ -86,6 +86,7 @@ class ProfileMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM identity_profile_command WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_profile WHERE gate_hash=?", gate);
+                jdbc.update("DELETE FROM identity_nickname WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_session WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_account WHERE gate_hash=?", gate);
                 jdbc.update("DELETE FROM identity_session_gate WHERE gate_hash=?", gate);
@@ -131,6 +132,60 @@ class ProfileMySqlVerificationTest {
         var current = profiles.read(token, client);
         assertEquals(3, current.version()); assertNull(current.displayName());
         assertEquals(2, count("identity_profile_command"));
+    }
+
+    // Founder, 12 December 2026: a driver sees the first name or nickname the client chose, never his full name.
+    @Test void aDriverSeesTheChosenNicknameElseTheFirstWordAndNeverTheFullName() {
+        char[] token = token(contact);
+        profiles.patch(token, client, UUID.randomUUID(), 1, "Etoa Paul");
+        assertEquals("Etoa", callName(), "nothing chosen: the first word, as before");
+        var none = profiles.readNickname(token, client);
+        assertNull(none.nickname()); assertEquals("Etoa", none.shown());
+
+        clock.advance(1);
+        var set = profiles.setNickname(token, client, "  Popol ");
+        assertEquals("Popol", set.nickname()); assertEquals("Popol", set.shown());
+        assertEquals("Popol", callName());
+        byte[] stored = jdbc.queryForObject("SELECT nickname_cipher FROM identity_nickname WHERE gate_hash=?", byte[].class, gate);
+        assertFalse(HexFormat.of().formatHex(stored).contains(HexFormat.of().formatHex("Popol".getBytes(StandardCharsets.UTF_8))),
+                "stored encrypted");
+
+        clock.advance(1);
+        var cleared = profiles.setNickname(token, client, null);
+        assertNull(cleared.nickname()); assertEquals("Etoa", cleared.shown());
+        assertEquals("Etoa", callName());
+        assertProfileFailure(ProfileException.Code.INVALID_REQUEST, () -> profiles.setNickname(token, client, "Paul 699000000"));
+
+        // Review of 12 December 2026: a number typed as the name never reaches the driver, even without a nickname.
+        clock.advance(1);
+        profiles.patch(token, client, UUID.randomUUID(), 2, "0699123456 Paul");
+        assertNull(callName(), "the driver sees « Client », never the number");
+        assertNull(profiles.readNickname(token, client).shown());
+
+        // Another account never reads it.
+        char[] other = token(otherContact);
+        assertNull(profiles.readNickname(other, client).nickname());
+        assertNull(profiles.readNickname(other, client).shown());
+    }
+
+    @Test void theNicknameChangesTwentyTimesADayAndTheSameValueCountsNothing() {
+        char[] token = token(contact);
+        for (int i = 0; i < PersistentProfileService.MAX_NICKNAME_CHANGES_PER_DAY; i++) {
+            clock.advance(1);
+            profiles.setNickname(token, client, i % 2 == 0 ? "Popol" : "Paulo");
+        }
+        clock.advance(1);
+        assertEquals("Paulo", profiles.setNickname(token, client, "Paulo").nickname(), "the same value: nothing to change");
+        assertProfileFailure(ProfileException.Code.TOO_MANY_CHANGES, () -> profiles.setNickname(token, client, "Popol"));
+        assertEquals("Paulo", profiles.readNickname(token, client).nickname());
+        clock.advance(86_400);
+        // A day later the session has expired: he signs in again.
+        assertEquals("Popol", profiles.setNickname(token(contact), client, "Popol").nickname(), "a new day, a new count");
+    }
+
+    private String callName() {
+        UUID account = UUID.fromString(jdbc.queryForObject("SELECT account_id FROM identity_profile WHERE gate_hash=?", String.class, gate));
+        return new org.springframework.transaction.support.TransactionTemplate(manager).execute(status -> profiles.callNameLocked(account));
     }
 
     @Test void conflictsAreDistinctAndChangeNothing() {

@@ -102,6 +102,13 @@ abstract interface class ConnectionZoneGateway {
   Future<void> reportConnectionCity(LoginSession session, String client, String city);
 }
 
+/// Founder, 12 December 2026: the first name or nickname a driver calls the client by, never his full name.
+abstract interface class NicknameGateway {
+  Future<NicknameView> nickname(LoginSession session, String client);
+  /// [nickname] null clears it: the driver then sees the first word of the name again.
+  Future<NicknameView> setNickname(LoginSession session, String client, String? nickname);
+}
+
 /// The driver's own effective access (K23), read only.
 abstract interface class DriverAccessGateway {
   Future<DriverAccessView> driverAccess(LoginSession session, String client);
@@ -311,7 +318,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway {
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -362,6 +369,22 @@ class LoginClient
     if (city != otherCity && !connectionCities.any((c) => c.$1 == city)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'PUT', '/api/v1/me/connection-zone', 204, contentType: 'application/json',
         bytes: _json({'city': city}));
+  }
+
+  @override
+  Future<NicknameView> nickname(LoginSession session, String client) async =>
+      _nicknameView(await _photoSend(session, client, 'GET', '/api/v1/me/nickname', 200));
+
+  @override
+  Future<NicknameView> setNickname(LoginSession session, String client, String? nickname) async {
+    final value = nickname == null ? null : normalizeNickname(nickname);
+    if (nickname != null && value == null) throw const PhotoProblem(PhotoFailure.invalid);
+    return _nicknameView(await _photoSend(session, client, 'PUT', '/api/v1/me/nickname', 200, contentType: 'application/json',
+        bytes: _json({'nickname': value})));
+  }
+
+  static NicknameView _nicknameView(Object? body) {
+    try { return NicknameView.parse(body); } on FormatException { throw const PhotoProblem(PhotoFailure.invalidResponse); }
   }
 
   @override

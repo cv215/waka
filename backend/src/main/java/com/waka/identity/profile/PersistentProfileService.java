@@ -153,6 +153,101 @@ public final class PersistentProfileService {
         return row == null ? null : decryptName(account, row);
     }
 
+    /**
+     * Founder, 12 December 2026: what a driver calls the client by. {@code nickname}: the one the client chose, or null;
+     * {@code shown}: what a driver of his paid ride sees (the nickname, else the first word of his name), or null.
+     */
+    public record NicknameView(String nickname, String shown) {
+        @Override public String toString() { return "NicknameView[REDACTED]"; }
+    }
+    /** At most this many changes of the nickname per day and account (review of the 14 points, item 7). */
+    public static final int MAX_NICKNAME_CHANGES_PER_DAY = 20;
+
+    public NicknameView readNickname(char[] token, String client) {
+        return sessions.withAuthenticatedSession(token, client, session -> nicknameView(session.accountId()));
+    }
+
+    /** Sets the caller's nickname, or clears it with null. Setting the same value again changes nothing and counts nothing. */
+    public NicknameView setNickname(char[] token, String client, String nickname) {
+        String value = ProfileNickname.normalize(nickname);
+        Outcome outcome = sessions.withAuthenticatedSession(token, client, session -> {
+            UUID account = session.accountId();
+            String actor = account.toString();
+            // As stored (DATETIME(6)), so that the time sealed in the cipher is the one read back.
+            Instant now = session.serverTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+            // The account's row serializes its changes: two first nicknames sent at once never collide.
+            jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, actor);
+            var rows = jdbc.query("SELECT key_id,nickname_cipher,updated_at,window_start,changes FROM identity_nickname WHERE gate_hash=? AND account_id=? FOR UPDATE",
+                    (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2), instant(rs.getObject(3, LocalDateTime.class)),
+                            instant(rs.getObject(4, LocalDateTime.class)), rs.getInt(5) }, gate, actor);
+            Object[] row = rows.isEmpty() ? null : rows.getFirst();
+            String current = row == null ? null : decryptNickname(actor, (String) row[0], (byte[]) row[1], (Instant) row[2]);
+            if (java.util.Objects.equals(current, value)) return new Outcome(null, null);
+            boolean fresh = row == null || !now.isBefore(((Instant) row[3]).plus(Duration.ofDays(1)));
+            int changes = fresh ? 1 : (Integer) row[4] + 1;
+            if (changes > MAX_NICKNAME_CHANGES_PER_DAY) return new Outcome(null, ProfileException.Code.TOO_MANY_CHANGES);
+            Instant window = fresh ? now : (Instant) row[3];
+            // A cleared nickname keeps its row (the empty value), and with it the day's count.
+            byte[] plain = encodeName(value);
+            byte[] cipher;
+            try { cipher = crypto.encrypt(plain, nicknameAad(actor, now, crypto.keyId())); }
+            finally { Arrays.fill(plain, (byte) 0); }
+            try {
+                if (row == null) {
+                    jdbc.update("INSERT INTO identity_nickname (gate_hash,account_id,key_id,nickname_cipher,updated_at,window_start,changes) VALUES (?,?,?,?,?,?,?)",
+                            gate, actor, crypto.keyId(), cipher, sql(now), sql(window), changes);
+                } else {
+                    jdbc.update("UPDATE identity_nickname SET key_id=?,nickname_cipher=?,updated_at=?,window_start=?,changes=? WHERE gate_hash=? AND account_id=?",
+                            crypto.keyId(), cipher, sql(now), sql(window), changes, gate, actor);
+                }
+            } finally { Arrays.fill(cipher, (byte) 0); }
+            return new Outcome(null, null);
+        });
+        if (outcome.refusal != null) throw new ProfileException(outcome.refusal);
+        return readNickname(token, client);
+    }
+
+    /**
+     * Inside the caller's transaction: what a driver of the account's paid ride calls him (the nickname he chose, else the
+     * first word of his name), or null. Never logged.
+     */
+    public String callNameLocked(UUID account) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) throw unavailable();
+        // A name that cannot be read never blocks the driver's ride: he then sees « Client ».
+        try { return nicknameView(account).shown; }
+        catch (ProfileException unreadable) { return null; }
+    }
+
+    private NicknameView nicknameView(UUID account) {
+        String actor = account.toString();
+        var rows = jdbc.query("SELECT key_id,nickname_cipher,updated_at FROM identity_nickname WHERE gate_hash=? AND account_id=?",
+                (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2), instant(rs.getObject(3, LocalDateTime.class)) }, gate, actor);
+        String nickname = rows.isEmpty() ? null : decryptNickname(actor, (String) rows.getFirst()[0], (byte[]) rows.getFirst()[1], (Instant) rows.getFirst()[2]);
+        if (nickname != null) return new NicknameView(nickname, nickname);
+        // A plain read: a driver following his ride never holds the client's profile row.
+        var found = jdbc.query("SELECT version,key_id,display_cipher,updated_at FROM identity_profile WHERE gate_hash=? AND account_id=?",
+                (rs, n) -> new ProfileRow(rs.getLong("version"), rs.getString("key_id"),
+                        rs.getBytes("display_cipher"), instant(rs.getObject("updated_at", LocalDateTime.class))), gate, actor);
+        ProfileRow row = found.isEmpty() ? null : found.getFirst();
+        return new NicknameView(null, row == null ? null : ProfileNickname.firstWord(decryptName(account, row)));
+    }
+    private String decryptNickname(String actor, String keyId, byte[] cipher, Instant updated) {
+        if (!crypto.keyId().equals(keyId)) throw unavailable();
+        byte[] plain = crypto.decrypt(cipher, nicknameAad(actor, updated, keyId));
+        try {
+            if (plain.length == 1 && plain[0] == 0) return null;
+            if (plain.length < 2 || plain[0] != 1) throw unavailable();
+            String name = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(plain, 1, plain.length - 1)).toString();
+            if (!name.equals(ProfileNickname.normalize(name))) throw unavailable();
+            return name;
+        } catch (java.nio.charset.CharacterCodingException | ProfileException hidden) { throw unavailable(); }
+        finally { Arrays.fill(plain, (byte) 0); }
+    }
+    private byte[] nicknameAad(String actor, Instant updated, String keyId) {
+        return ProfileCrypto.aad("waka-profile-nickname-v1", gate, actor, updated.toString(), keyId);
+    }
+
     private ProfileRow profile(UUID account) {
         var rows = jdbc.query("SELECT version,key_id,display_cipher,updated_at FROM identity_profile WHERE gate_hash=? AND account_id=? FOR UPDATE",
                 (rs, n) -> new ProfileRow(rs.getLong("version"), rs.getString("key_id"),

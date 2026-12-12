@@ -252,7 +252,10 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Text(tr('Signaler un problème'), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          Text(tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
+          // Founder, 12 December 2026 (« Assistance seule »): cash and safety reports never reach the other person.
+          Text(_category == 'cash_request' || _category == 'safety'
+              ? tr('Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.')
+              : tr('L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.'), style: muted),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)

@@ -29,6 +29,7 @@ import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'car_pictures.dart';
+import '../../../core/presentation/boarding_qr.dart';
 
 /// Where the map opens without a position: Yaoundé. Rides are served in all of Cameroon (founder, 11 December 2026);
 /// the server alone decides whether a point is inside the country.
@@ -1822,6 +1823,10 @@ class _CityRidePageState extends State<CityRidePage> {
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),
           ]),
         ),
+        // Founder, 12 December 2026: the driver scans it instead of typing the code.
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: () => showBoardingQr(context, reservationId: ride.reservationId, code: ride.boardingCode!),
+            icon: const Icon(Icons.qr_code_2), label: Text(tr('Montrer mon QR code'))),
       ],
       if (card != null) ...[
         const SizedBox(height: 14),

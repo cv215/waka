@@ -1192,6 +1192,29 @@ const english = <String, String>{
       'Report sent to Ouimoon support.',
   'Contestation envoyée au service client. Sa réponse s’affichera dans le suivi ci-dessous.':
       'Dispute sent to customer service. Its answer will appear in the follow-up below.',
+  'Seule l’assistance Ouimoon lit ce signalement : l’autre personne ne le verra pas.':
+      'Only Ouimoon support reads this report: the other person will not see it.',
+  'QR code d’embarquement': 'Boarding QR code',
+  'Montre ce QR code au chauffeur': 'Show this QR code to the driver',
+  'Ou donne-lui ce code : {code}': 'Or give them this code: {code}',
+  'À montrer au chauffeur seulement, à personne d’autre.': 'Show it to the driver only, to nobody else.',
+  'Scanner le QR code': 'Scan the QR code',
+  'Scanner le QR code du client': 'Scan the client’s QR code',
+  'Montrer mon QR code': 'Show my QR code',
+  'Ce n’est pas un QR code d’embarquement Ouimoon.': 'This is not an Ouimoon boarding QR code.',
+  'La caméra est refusée. Autorise-la dans les réglages, ou saisis le code à 6 chiffres.':
+      'The camera is blocked. Allow it in the settings, or type the 6-digit code.',
+  'La caméra n’est pas disponible ici. Saisis le code à 6 chiffres.': 'The camera is not available here. Type the 6-digit code.',
+  'Saisir le code': 'Type the code',
+  'Vise le QR code sur le téléphone du passager.': 'Aim at the QR code on the passenger’s phone.',
+  'Ce QR code est celui d’une autre course.': 'This QR code belongs to another ride.',
+  'Ce QR code n’est pas celui d’un passager de ce voyage.': 'This QR code is not a passenger’s of this voyage.',
+  'Comment le chauffeur t’appelle': 'What the driver calls you',
+  'Ton prénom ou un surnom. Le chauffeur ne voit que ce nom, jamais ton nom complet.':
+      'Your first name or a nickname. The driver only sees this name, never your full name.',
+  'Prénom ou surnom': 'First name or nickname',
+  'Lettres seulement, sans chiffres, trois mots au plus.': 'Letters only, no digits, three words at most.',
+  'Trop de changements aujourd’hui. Réessaie demain.': 'Too many changes today. Try again tomorrow.',
   'L’assistance Ouimoon lit chaque signalement. L’autre personne ne voit jamais ton nom.':
       'Ouimoon support reads every report. The other person never sees your name.',
   'En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).':
@@ -2428,16 +2451,16 @@ const english = <String, String>{
       '“Google Maps” or “Waze” opens the directions. You see the customer’s first name, nothing else.',
   'Sur place, touche « Je suis arrivé au départ ».':
       'Once there, tap “I have arrived at the pick-up”.',
-  'Saisis le code à 6 chiffres affiché sur son téléphone : sans le bon code, la course ne commence pas.':
-      'Enter the 6-digit code shown on their phone: without the right code, the ride does not start.',
+  'Scanne le QR code affiché sur son téléphone, ou saisis son code à 6 chiffres : sans le bon code, la course ne commence pas.':
+      'Scan the QR code shown on their phone, or type their 6-digit code: without the right code, the ride does not start.',
   'À l’arrivée, touche « Terminer la course » : ta part arrive tout de suite dans « Mon argent ».':
       'At the destination, tap “Finish the ride”: your share arrives at once in “My money”.',
   'Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, avec la date et l’heure de chaque arrêt.':
       'In Trips, tap “Publish a trip”: departure, stopovers if any, arrival, with the date and time of each stop.',
   'Un prix par place pour chaque trajet entre tes arrêts, de 1 à 10 000 F. Sans abonnement : Ouimoon garde 10 % du prix.':
       'One price per seat for each leg between your stops, from 1 to 10,000 F. No subscription: Ouimoon keeps 10% of the price.',
-  'Demande à chaque passager son code à 6 chiffres : tu es payé à son embarquement.':
-      'Ask each passenger for their 6-digit code: you are paid when they board.',
+  'Scanne le QR code de chaque passager, ou saisis son code à 6 chiffres : tu es payé à son embarquement.':
+      'Scan each passenger’s QR code, or type their 6-digit code: you are paid when they board.',
   'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi. Si tu annules, chacun est remboursé en entier.':
       'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you. If you cancel, everyone is refunded in full.',
   'Ton argent':

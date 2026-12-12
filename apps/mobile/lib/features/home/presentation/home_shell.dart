@@ -14,6 +14,7 @@ import '../../drivers/presentation/driver_hub_page.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
+import '../../identity/data/profile_models.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../identity/data/ride_models.dart';
@@ -463,6 +464,7 @@ class _AccountTabState extends State<AccountTab> {
   LoginFlow get login => widget.login;
   DriverAccessView? _access;
   int? _balance;
+  NicknameView? _nickname;
 
   @override
   void initState() {
@@ -486,6 +488,14 @@ class _AccountTabState extends State<AccountTab> {
         if (mounted) setState(() => _access = access);
       } on PhotoProblem {
         // Unknown access: « Devenir chauffeur » stays.
+      }
+    }
+    if (gateway is NicknameGateway && appVariant.rides) {
+      try {
+        final nickname = await (gateway as NicknameGateway).nickname(session, client);
+        if (mounted) setState(() => _nickname = nickname);
+      } on PhotoProblem {
+        // The row stays, without the name.
       }
     }
     if (gateway is PaymentGateway) {
@@ -536,6 +546,9 @@ class _AccountTabState extends State<AccountTab> {
           IconButton(tooltip: tr('Changer mon nom'), onPressed: login.busy ? null : () => _rename(context), icon: const Icon(Icons.edit_outlined)),
         ]),
         const SizedBox(height: 16),
+        // Founder, 12 December 2026: the driver sees this first name or nickname, never the full name.
+        if (gateway is NicknameGateway && appVariant.rides)
+          _row(Icons.badge_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
         if (gateway is PaymentGateway)
           _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
               detail: _balance == null ? null : '$_balance F'),
@@ -635,6 +648,41 @@ class _AccountTabState extends State<AccountTab> {
       ]),
     )),
   );
+
+  Future<void> _editNickname(BuildContext context) async {
+    final gateway = login.gateway, session = login.session, client = login.clientInstance;
+    if (gateway is! NicknameGateway || session == null || client == null) return;
+    final field = TextEditingController(text: _nickname?.shown ?? '');
+    String? problem;
+    final saved = await showDialog<NicknameView>(context: context, builder: (context) => StatefulBuilder(builder: (context, update) => AlertDialog(
+      title: Text(tr('Comment le chauffeur t’appelle')),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('Ton prénom ou un surnom. Le chauffeur ne voit que ce nom, jamais ton nom complet.'),
+            style: Theme.of(context).textTheme.bodyMedium),
+        const SizedBox(height: 12),
+        TextField(controller: field, autofocus: true, maxLength: nicknameMaxLength, textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(hintText: tr('Prénom ou surnom'), errorText: problem)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annuler'))),
+        FilledButton(onPressed: () async {
+          final value = normalizeNickname(field.text);
+          if (value == null) { update(() => problem = tr('Lettres seulement, sans chiffres, trois mots au plus.')); return; }
+          try {
+            final view = await (gateway as NicknameGateway).setNickname(session, client, value);
+            if (context.mounted) Navigator.pop(context, view);
+          } on PhotoProblem catch (error) {
+            update(() => problem = error.failure == PhotoFailure.tooManyAttempts
+                ? tr('Trop de changements aujourd’hui. Réessaie demain.')
+                : error.failure == PhotoFailure.invalid ? tr('Lettres seulement, sans chiffres, trois mots au plus.')
+                : tr('Pas de réponse. Réessaie.'));
+          }
+        }, child: Text(tr('Enregistrer'))),
+      ],
+    )));
+    field.dispose();
+    if (saved != null && mounted) setState(() => _nickname = saved);
+  }
 
   Future<void> _rename(BuildContext context) async {
     final field = TextEditingController(text: login.profile?.displayName ?? '');
