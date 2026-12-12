@@ -195,8 +195,7 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Envoyée, à examiner dans « Vidéos d’identité »'), findsOneWidget);
     await tester.tap(find.text('Approuver'));
-    await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'ALL_CONDITIONS_MET');
-    await tester.pump();
+    await tester.pumpAndSettle(); // le motif APPLICATION_COMPLETE est prérempli
     expect(find.textContaining('la vidéo d’identité du candidat doit d’abord être acceptée'), findsOneWidget);
   });
 

@@ -315,25 +315,57 @@ void main() {
       return (server, session);
     }
 
-    testWidgets('exigence à confirmer : avertissement et approbation impossible', (tester) async {
-      tester.view.physicalSize = const Size(1200, 4000);
+    Finder reasonList(String label, [int index = 0]) => find.descendant(
+        of: find.byWidgetPredicate((w) => w is InputDecorator && w.decoration.labelText == label).at(index),
+        matching: find.byType(DropdownButton<String>));
+    String? reasonOf(WidgetTester tester, String label, [int index = 0]) =>
+        tester.widget<DropdownButton<String>>(reasonList(label, index)).value;
+    String action(WidgetTester tester) => tester.widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>)).selected.single;
+    TextEditingController explanation(WidgetTester tester) =>
+        tester.widget<TextField>(find.widgetWithText(TextField, 'Explication pour le candidat (facultative)')).controller!;
+    Future<void> pick(WidgetTester tester, Finder list, String item) async {
+      await tester.tap(list);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+    Map<String, Object?> complete(String app) {
+      final detail = detailJson(app, toConfirm: false);
+      detail['identityVideo'] = {'videoId': id(), 'state': 'accepted', 'reasonCode': null, 'contentAvailable': true};
+      return detail;
+    }
+    Future<Map<String, dynamic>> send(WidgetTester tester, Server server, String app) async {
+      server.on('POST /api/v1/admin/driver-applications/$app/decisions', (_) => json(201, {'applicationId': app}));
+      final button = find.widgetWithText(FilledButton, 'Enregistrer la décision');
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      await tester.tap(button);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      return jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/decisions')).body) as Map<String, dynamic>;
+    }
+    void tall(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1200, 6000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+    }
+
+    testWidgets('exigence à confirmer : avertissement et approbation impossible', (tester) async {
+      tall(tester);
       final app = id();
       await ready(tester, detailJson(app), app);
       expect(find.textContaining('encore à confirmer par Ouimoon'), findsWidgets);
+      expect(reasonOf(tester, 'Motif'), isNull, reason: 'rien de jugé : rien de prérempli');
+      expect(explanation(tester).text, isEmpty);
       await tester.tap(find.text('Approuver'));
-      await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'ALL_CONDITIONS_MET');
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'APPLICATION_COMPLETE');
       final button = find.widgetWithText(FilledButton, 'Enregistrer la décision');
       expect(tester.widget<FilledButton>(button).onPressed, isNull);
       expect(find.text('Approbation impossible : une exigence de ce dossier est encore à confirmer par Ouimoon.'), findsOneWidget);
     });
 
-    testWidgets('correction ciblée : une seule pièce, même clé si la réponse se perd', (tester) async {
-      tester.view.physicalSize = const Size(1200, 4000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+    testWidgets('correction ciblée : une seule pièce, motifs saisis à la main, même clé si la réponse se perd', (tester) async {
+      tall(tester);
       final app = id();
       final detail = detailJson(app);
       final (server, _) = await ready(tester, detail, app);
@@ -344,10 +376,17 @@ void main() {
         return json(201, {'applicationId': app});
       });
       await tester.tap(find.text('À corriger').last);
-      await tester.pump();
-      await tester.enterText(find.widgetWithText(TextField, 'Motif de correction (code)'), 'COVER_NOT_SHOWN');
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif de correction'), 'DOCUMENT_UNREADABLE', reason: 'motif de la pièce proposé d’office');
+      expect(reasonOf(tester, 'Motif'), 'DOCUMENT_UNREADABLE');
+      expect(explanation(tester).text, contains('• Attestation d’assurance : photo illisible ou floue.'));
+      // « Autre code… » : l'examinateur garde la main sur les deux motifs.
+      await pick(tester, reasonList('Motif de correction'), 'Autre code…');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Motif de correction (code)'), 'COVER_NOT_SHOWN');
+      await pick(tester, reasonList('Motif'), 'Autre code…');
       await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'DOCUMENT_TO_REPLACE');
       await tester.pump();
+      expect(explanation(tester).text, contains('• Attestation d’assurance : à reprendre.'));
       final button = find.widgetWithText(FilledButton, 'Enregistrer la décision');
       await tester.tap(button);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -361,6 +400,7 @@ void main() {
       expect(posts.map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(1));
       final body = jsonDecode(posts.last.body) as Map<String, dynamic>;
       expect(body['action'], 'request_correction');
+      expect(body['reasonCode'], 'DOCUMENT_TO_REPLACE');
       expect(body['expectedVersion'], 3);
       expect(body['photoDecisions'], isEmpty, reason: 'aucune photo jugée : rien d’envoyé pour elles');
       expect(body['documentDecisions'], [
@@ -370,11 +410,9 @@ void main() {
     });
 
     testWidgets('v2 : approbation avec dérogation motivée, jamais pour l’identité', (tester) async {
-      tester.view.physicalSize = const Size(1200, 6000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+      tall(tester);
       final app = id(), identity = id();
-      final detail = detailJson(app, toConfirm: false);
+      final detail = complete(app);
       final requirements = detail['requirements'] as List;
       (requirements.first as Map)['requiredForSubmission'] = false;
       requirements.insert(0, {'code': 'IDENTITY', 'document': 'Pièce d’identité', 'explanation': 'Une phrase.',
@@ -383,17 +421,16 @@ void main() {
       requirements.add({'code': 'PUBLIC_TRANSPORT_CARD', 'document': 'Carte bleue du taxi', 'explanation': 'Une phrase.',
         'status': 'established', 'requiredForSubmission': false, 'documentId': null, 'reviewState': null,
         'validUntil': null, 'expired': false, 'satisfied': false});
-      // Founder, 6 December 2026: the approval waits for an accepted identity video.
-      detail['identityVideo'] = {'videoId': id(), 'state': 'accepted', 'reasonCode': null, 'contentAvailable': true};
       final (server, _) = await ready(tester, detail, app);
-      server.on('POST /api/v1/admin/driver-applications/$app/decisions', (_) => json(201, {'applicationId': app}));
+      expect(reasonOf(tester, 'Motif'), 'MISSING_ITEMS', reason: 'la carte bleue manque : correction proposée dès l’ouverture');
+      expect(explanation(tester).text, contains('• Carte bleue (transport public) : manquant, à envoyer.'));
       await tester.tap(find.text('Approuver'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       for (var i = 0; i < 6; i++) {
         await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').at(i));
       }
-      await tester.enterText(find.widgetWithText(TextField, 'Motif (code)'), 'ALL_CONDITIONS_MET');
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'APPLICATION_COMPLETE');
       expect(find.textContaining('juge chaque pièce fournie « acceptable », ou déroge'), findsOneWidget);
       expect(find.textContaining('Approuver sans : Pièce d’identité'), findsNothing, reason: 'identité jamais dérogeable');
       await tester.tap(find.textContaining('Approuver sans : Carte bleue du taxi'));
@@ -401,18 +438,209 @@ void main() {
       await tester.pump();
       await tester.enterText(find.widgetWithText(TextField, 'Motif de dérogation · PUBLIC_TRANSPORT_CARD'), 'TO_PROVIDE_LATER');
       await tester.enterText(find.widgetWithText(TextField, 'Motif de dérogation · INSURANCE'), 'TO_PROVIDE_LATER');
-      await tester.pump();
-      final button = find.widgetWithText(FilledButton, 'Enregistrer la décision');
-      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
-      await tester.tap(button);
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
-      final body = jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/decisions')).body) as Map<String, dynamic>;
+      expect(reasonOf(tester, 'Motif'), 'APPROVED_WITH_WAIVER');
+      final body = await send(tester, server, app);
       expect(body['action'], 'approve');
+      expect(body['reasonCode'], 'APPROVED_WITH_WAIVER');
+      expect(body['details'], allOf(contains('ton dossier est approuvé'), contains('• Carte bleue (transport public).'),
+          contains('• Attestation d’assurance.')));
       expect((body['waivers'] as List).map((w) => (w as Map)['code']).toSet(), {'PUBLIC_TRANSPORT_CARD', 'INSURANCE'});
       expect(body['documentDecisions'], isEmpty, reason: 'la pièce dérogée n’est pas jugée en plus');
       expect(body['photoDecisions'], hasLength(6));
-    });  });
+    });
+
+    testWidgets('préremplissage : plusieurs éléments, puis décochés, sans écraser le texte de l’examinateur', (tester) async {
+      tall(tester);
+      final app = id();
+      final detail = complete(app);
+      final (server, _) = await ready(tester, detail, app);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').at(1)); // PH02
+      await tester.pumpAndSettle();
+      expect(action(tester), 'request_correction');
+      expect(reasonOf(tester, 'Motif de correction'), 'PLATE_UNREADABLE');
+      expect(reasonOf(tester, 'Motif'), 'PLATE_UNREADABLE');
+      expect(explanation(tester).text, contains('Photo « Arrière avec plaque lisible » : plaque d’immatriculation illisible.'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').last); // assurance
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'SEVERAL_ITEMS_TO_CORRECT');
+      expect(explanation(tester).text, allOf(contains('2 éléments sont à reprendre'), contains('Attestation d’assurance')));
+      // L'examinateur réécrit l'explication : elle n'est plus jamais remplacée sans lui.
+      await tester.enterText(find.widgetWithText(TextField, 'Explication pour le candidat (facultative)'), 'Mon texte à moi.');
+      await tester.pump();
+      await tester.tap(find.text('Ne pas juger').first); // PH02 n'est plus à corriger
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'DOCUMENT_UNREADABLE', reason: 'le motif prérempli suit l’examen');
+      expect(explanation(tester).text, 'Mon texte à moi.');
+      await tester.tap(find.text('Reprendre l’explication proposée'));
+      await tester.pumpAndSettle();
+      expect(explanation(tester).text, allOf(contains('Un élément est à reprendre'), isNot(contains('plaque'))));
+      // Un motif choisi par l'examinateur reste le sien ; « Reprendre le motif proposé » le ramène.
+      await pick(tester, reasonList('Motif'), 'Pièces du véhicule à refaire · VEHICLE_DOCUMENTS_TO_CORRECT');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').at(4)); // PH05
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'VEHICLE_DOCUMENTS_TO_CORRECT');
+      expect(find.textContaining('Reprendre le motif proposé : Plusieurs éléments à reprendre'), findsOneWidget);
+      await tester.tap(find.text('Ne pas juger').first);
+      await tester.pumpAndSettle();
+      final body = await send(tester, server, app);
+      expect(body['action'], 'request_correction');
+      expect(body['reasonCode'], 'VEHICLE_DOCUMENTS_TO_CORRECT');
+      expect(body['details'], contains('• Attestation d’assurance : photo illisible ou floue.'));
+      expect(body['photoDecisions'], isEmpty);
+      expect(body['documentDecisions'], [
+        {'documentId': ((detail['requirements'] as List).first as Map)['documentId'], 'result': 'to_correct', 'reasonCode': 'DOCUMENT_UNREADABLE'},
+      ]);
+    });
+
+    testWidgets('véhicule non éligible : refus proposé d’office, motif et explication suivent le choix de l’examinateur', (tester) async {
+      tall(tester);
+      final app = id();
+      final (server, _) = await ready(tester, complete(app), app);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').at(0)); // PH01
+      await tester.pumpAndSettle();
+      expect(action(tester), 'request_correction');
+      await pick(tester, reasonList('Motif de correction'), 'Véhicule non éligible (refus) · VEHICLE_NOT_ELIGIBLE');
+      expect(action(tester), 'refuse');
+      expect(reasonOf(tester, 'Motif'), 'VEHICLE_NOT_ELIGIBLE');
+      expect(explanation(tester).text, contains('nouvelle demande avec un autre véhicule'));
+      await pick(tester, reasonList('Motif'), 'Dossier en double · DUPLICATE_APPLICATION');
+      expect(explanation(tester).text, contains('un autre dossier existe déjà'));
+      final body = await send(tester, server, app);
+      expect(body['action'], 'refuse');
+      expect(body['reasonCode'], 'DUPLICATE_APPLICATION');
+      expect((body['photoDecisions'] as List).single, allOf(containsPair('view', 'PH01'), containsPair('result', 'to_correct'),
+          containsPair('reasonCode', 'VEHICLE_NOT_ELIGIBLE')));
+    });
+
+    testWidgets('tout acceptable : approbation proposée et prête à enregistrer', (tester) async {
+      tall(tester);
+      final app = id();
+      final (server, _) = await ready(tester, complete(app), app);
+      for (var i = 0; i < 7; i++) {
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').at(i));
+        await tester.pump();
+        if (i < 6) expect(action(tester), 'request_correction', reason: 'tant qu’il reste à juger, rien n’est approuvé');
+      }
+      await tester.pumpAndSettle();
+      expect(action(tester), 'approve');
+      expect(reasonOf(tester, 'Motif'), 'APPLICATION_COMPLETE');
+      final body = await send(tester, server, app);
+      expect(body['action'], 'approve');
+      expect(body['reasonCode'], 'APPLICATION_COMPLETE');
+      expect(body['details'], contains('Bienvenue chez Ouimoon'));
+    });
+
+    testWidgets('relecture : décision jamais figée, refus signalé, motif choisi gardé, code saisi toujours visible', (tester) async {
+      tall(tester);
+      final app = id();
+      await ready(tester, complete(app), app);
+      for (var i = 0; i < 7; i++) {
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').at(i));
+      }
+      await tester.pumpAndSettle();
+      expect(action(tester), 'approve');
+      // Une photo redevient « à juger » : plus d'approbation ni de mot de bienvenue affichés.
+      await tester.tap(find.text('Ne pas juger').first);
+      await tester.pumpAndSettle();
+      expect(action(tester), 'request_correction');
+      expect(reasonOf(tester, 'Motif'), isNull);
+      expect(explanation(tester).text, isEmpty);
+      // Un motif définitif sur un élément : le refus est annoncé, et la décision écrite au-dessus du bouton.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').first);
+      await tester.pumpAndSettle();
+      await pick(tester, reasonList('Motif de correction'), 'Véhicule non éligible (refus) · VEHICLE_NOT_ELIGIBLE');
+      expect(find.textContaining('Refus proposé : un élément porte un motif définitif'), findsOneWidget);
+      expect(find.text('Décision qui sera enregistrée : « Refuser ».'), findsOneWidget);
+      // Remis « à juger » : on revient à la correction, pas à un refus périmé.
+      await tester.tap(find.text('Ne pas juger').first);
+      await tester.pumpAndSettle();
+      expect(action(tester), 'request_correction');
+      expect(find.textContaining('Refus proposé'), findsNothing);
+      // Choisir dans la liste le motif déjà proposé compte comme un choix : il n'est plus remplacé.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').last); // assurance
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'DOCUMENT_UNREADABLE');
+      await pick(tester, reasonList('Motif'), 'Illisible ou floue · DOCUMENT_UNREADABLE');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').at(2)); // PH03
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), 'DOCUMENT_UNREADABLE');
+      // Un code saisi à la main reste visible quand l'élément est rejugé.
+      await pick(tester, reasonList('Motif de correction', 1), 'Autre code…');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Motif de correction (code)'), 'COVER_NOT_SHOWN');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').last);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, 'COVER_NOT_SHOWN'), findsOneWidget);
+    });
+
+    testWidgets('décision choisie à la main : gardée, la proposition s’affiche avec « Appliquer »', (tester) async {
+      tall(tester);
+      final app = id();
+      await ready(tester, complete(app), app);
+      await tester.tap(find.text('Refuser'));
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif'), isNull, reason: 'rien de marqué : l’examinateur choisit le motif du refus');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').at(2)); // PH03
+      await tester.pumpAndSettle();
+      expect(action(tester), 'refuse');
+      expect(reasonOf(tester, 'Motif'), 'VEHICLE_NOT_ELIGIBLE');
+      expect(find.text('D’après ton examen : « Demander une correction ».'), findsOneWidget);
+      await tester.tap(find.text('Appliquer'));
+      await tester.pumpAndSettle();
+      expect(action(tester), 'request_correction');
+      expect(reasonOf(tester, 'Motif'), 'PHOTO_UNUSABLE');
+      expect(explanation(tester).text, contains('Photo « Côté gauche » : photo floue, trop sombre ou inutilisable.'));
+    });
+
+    for (final size in const [Size(280, 653), Size(320, 568), Size(800, 360)]) {
+      testWidgets('${size.width.toInt()}×${size.height.toInt()} : listes de motifs et explication sans débordement', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final app = id();
+        await ready(tester, complete(app), app);
+        // The page is built lazily: scroll until each part is there.
+        final page = find.byType(Scrollable).first;
+        Finder labelled(String label) => find.byWidgetPredicate((w) => w is InputDecorator && w.decoration.labelText == label);
+        final chips = find.widgetWithText(ChoiceChip, 'À corriger');
+        await tester.scrollUntilVisible(chips, 150, scrollable: page);
+        await tester.pumpAndSettle();
+        await tester.tap(chips.first); // PH01
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.scrollUntilVisible(labelled('Motif de correction'), 150, scrollable: page);
+        await tester.pumpAndSettle();
+        await pick(tester, reasonList('Motif de correction'), 'Véhicule non éligible (refus) · VEHICLE_NOT_ELIGIBLE');
+        expect(tester.takeException(), isNull);
+        await tester.scrollUntilVisible(labelled('Motif'), 150, scrollable: page);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(reasonOf(tester, 'Motif'), 'VEHICLE_NOT_ELIGIBLE');
+        await tester.scrollUntilVisible(find.text('Enregistrer la décision'), 150, scrollable: page);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('pièce expirée : « expirée » proposé ; élément manquant : correction proposée dès l’ouverture', (tester) async {
+      tall(tester);
+      final app = id();
+      final detail = complete(app);
+      ((detail['requirements'] as List).first as Map)['expired'] = true;
+      (detail['photos'] as List).removeWhere((p) => (p as Map)['view'] == 'PH03');
+      await ready(tester, detail, app);
+      expect(action(tester), 'request_correction');
+      expect(reasonOf(tester, 'Motif'), 'MISSING_ITEMS');
+      expect(explanation(tester).text, contains('• Photo « Côté gauche » : manquant, à envoyer.'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'À corriger').last);
+      await tester.pumpAndSettle();
+      expect(reasonOf(tester, 'Motif de correction'), 'DOCUMENT_EXPIRED');
+      expect(reasonOf(tester, 'Motif'), 'SEVERAL_ITEMS_TO_CORRECT');
+      expect(explanation(tester).text, contains('• Attestation d’assurance : date de validité dépassée.'));
+    });
+  });
 
   group('Équipe (K42)', () {
     Map<String, Object?> member(String post, String? level, {String? email, bool you = false, bool manageable = false}) => {

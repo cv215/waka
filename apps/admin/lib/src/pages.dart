@@ -8,6 +8,7 @@ import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
 import 'models.dart';
 import 'qr_square.dart';
+import 'review_reasons.dart';
 import 'shell.dart';
 import 'tasks.dart';
 import 'vehicle_conditions_page.dart';
@@ -381,6 +382,13 @@ class _ReviewPageState extends State<ReviewPage> {
   final Map<String, String> _waivers = {};
   String? _error, _decisionKey, _decisionBody;
   bool _busy = false;
+  /// Préremplissage (fondateur, 12 décembre 2026) : la décision suit l'examen tant que l'examinateur ne l'a pas
+  /// choisie lui-même ; le motif et l'explication ne sont remplacés que s'ils sont encore ceux qu'on a écrits.
+  bool _actionChosen = false, _customReason = false;
+  String? _proposedAction;
+  /// Null once the examiner chose a reason in the list: from then on it is theirs, never replaced.
+  String? _writtenReason = '';
+  String _writtenDetails = '', _proposedReason = '', _proposedDetails = '';
   AgentSession get s => widget.session;
 
   @override
@@ -412,6 +420,14 @@ class _ReviewPageState extends State<ReviewPage> {
         _images.clear();
         _waivers.clear();
         _decisionKey = null;
+        _action = 'request_correction';
+        _actionChosen = false;
+        _customReason = false;
+        _reason.clear();
+        _details.clear();
+        _writtenReason = '';
+        _writtenDetails = '';
+        _propose();
       });
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
@@ -431,6 +447,80 @@ class _ReviewPageState extends State<ReviewPage> {
       if (mounted) setState(() => _error = messageFor(problem));
     }
   }
+
+  Requirement? _requirementOf(Review review) =>
+      review.isPhoto ? null : _detail!.requirements.where((r) => r.documentId == review.id).firstOrNull;
+
+  ItemKind _kind(Review review) {
+    final requirement = _requirementOf(review);
+    if (requirement == null) return ItemKind.photo;
+    return const {'IDENTITY', 'DRIVING_LICENCE'}.contains(requirement.code) ||
+            (!documentNames.containsKey(requirement.code) && requirement.requiredForSubmission)
+        ? ItemKind.personDocument
+        : ItemKind.vehicleDocument;
+  }
+
+  String _key(Review review) => review.isPhoto ? review.view! : _requirementOf(review)?.code ?? review.id;
+
+  static String _photoName(String view) => 'Photo « ${photoLabels[view]} »';
+  static String _documentName(Requirement r) => documentNames[r.code] ?? r.document;
+
+  List<JudgedItem> _judged() => [
+    for (final r in _reviews)
+      JudgedItem(
+        key: _key(r),
+        kind: _kind(r),
+        name: r.isPhoto ? _photoName(r.view!) : _documentName(_requirementOf(r)!),
+        result: r.result,
+        reason: r.reason,
+        expired: _requirementOf(r)?.expired ?? false,
+        acceptedBefore: _requirementOf(r)?.reviewState == 'accepted',
+      ),
+  ];
+
+  /// What the candidate still has to send: photos, established pieces (unless waived at approval), vehicle details.
+  List<MissingItem> _missing() {
+    final detail = _detail!;
+    return [
+      for (final view in photoViews.where((v) => detail.photos[v] == null)) MissingItem(_photoName(view)),
+      for (final r in detail.requirements)
+        if (r.documentId == null && r.established && !(_action == 'approve' && _waivers.containsKey(r.code)))
+          MissingItem(_documentName(r)),
+      for (final field in detail.missingVehicleFields) MissingItem('Véhicule : ${_vehicleLabel(field)}', information: true),
+    ];
+  }
+
+  /// Recomputes the proposals, then writes them where the examiner has not written anything of their own.
+  void _propose() {
+    if (_detail == null) return;
+    final items = _judged(), missing = _missing();
+    _proposedAction = proposeAction(items, missing);
+    // Nothing to propose yet (something left to judge): back to the default rather than a stale approval or refusal.
+    if (!_actionChosen) _action = _proposedAction ?? 'request_correction';
+    _proposedReason = proposeReason(_action, items, missing, waivers: _waivers.isNotEmpty);
+    if (!_customReason && _writtenReason != null && _reason.text.trim() == _writtenReason) {
+      _reason.text = _proposedReason;
+      _writtenReason = _proposedReason;
+    }
+    _proposedDetails = proposeDetails(_action, _reason.text.trim(), items, missing,
+        waived: [for (final r in _detail!.requirements) if (_action == 'approve' && _waivers.containsKey(r.code)) _documentName(r)]);
+    if (_details.text == _writtenDetails) {
+      _details.text = _proposedDetails;
+      _writtenDetails = _proposedDetails;
+    }
+  }
+
+  void _judge(Review review, String? result) => setState(() {
+    review.result = result;
+    if (result == 'to_correct' && review.reason.isEmpty) {
+      review.reason = defaultItemReason(_kind(review), _key(review), expired: _requirementOf(review)?.expired ?? false);
+      review.customReason = false;
+    }
+    _propose();
+  });
+
+  static String _actionName(String action) =>
+      switch (action) { 'refuse' => 'Refuser', 'approve' => 'Approuver', _ => 'Demander une correction' };
 
   Map<String, Object?> _body() => {
     'expectedVersion': _detail!.version,
@@ -558,7 +648,10 @@ class _ReviewPageState extends State<ReviewPage> {
                   Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: Text('Approuver sans : ${r.document}'),
                         value: _waivers.containsKey(r.code),
-                        onChanged: (on) => setState(() => on ? _waivers[r.code] = '' : _waivers.remove(r.code))),
+                        onChanged: (on) => setState(() {
+                          on ? _waivers[r.code] = '' : _waivers.remove(r.code);
+                          _propose();
+                        })),
                     if (_waivers.containsKey(r.code))
                       TextField(onChanged: (value) => setState(() => _waivers[r.code] = value.trim()),
                           decoration: InputDecoration(labelText: 'Motif de dérogation · ${r.code}')),
@@ -573,15 +666,34 @@ class _ReviewPageState extends State<ReviewPage> {
                   ButtonSegment(value: 'approve', label: Text('Approuver')),
                 ],
                 selected: {_action},
-                onSelectionChanged: (value) => setState(() => _action = value.first),
+                onSelectionChanged: (value) => setState(() {
+                  _action = value.first;
+                  _actionChosen = true;
+                  _propose();
+                }),
               ),
+              if (_actionChosen && _proposedAction != null && _proposedAction != _action)
+                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text('D’après ton examen : « ${_actionName(_proposedAction!)} ».'),
+                  TextButton(onPressed: () => setState(() { _action = _proposedAction!; _propose(); }), child: const Text('Appliquer')),
+                ]),
               const SizedBox(height: 12),
-              TextField(controller: _reason, onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Motif (code)', helperText: 'Ex. DOCUMENT_UNREADABLE, PLATE_UNREADABLE, VEHICLE_NOT_ELIGIBLE')),
+              ..._decisionReason(),
               const SizedBox(height: 12),
-              TextField(controller: _details, maxLength: 500, maxLines: 3, onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)')),
+              TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)',
+                      helperText: 'Préremplie d’après ton examen : relis-la, tu peux la modifier.')),
+              if (_proposedDetails.isNotEmpty && _details.text != _proposedDetails)
+                Align(alignment: Alignment.centerLeft, child: TextButton(
+                    onPressed: () => setState(() { _details.text = _proposedDetails; _writtenDetails = _proposedDetails; }),
+                    child: const Text('Reprendre l’explication proposée'))),
               if (_formProblem != null) Text(_formProblem!),
+              if (!_actionChosen && _action == 'refuse')
+                Card(color: Theme.of(context).colorScheme.errorContainer, child: const Padding(padding: EdgeInsets.all(12),
+                    child: Text('Refus proposé : un élément porte un motif définitif « (refus) ». Pour une simple correction, '
+                        'change le motif de cet élément ou choisis « Demander une correction ».'))),
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Décision qui sera enregistrée : « ${_actionName(_action)} ».',
+                  style: Theme.of(context).textTheme.titleSmall)),
               FilledButton(onPressed: _busy || _formProblem != null ? null : _decide, child: const Text('Enregistrer la décision')),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
             ]),
@@ -607,16 +719,85 @@ class _ReviewPageState extends State<ReviewPage> {
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: Image.memory(image, fit: BoxFit.contain)),
       Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         ChoiceChip(label: const Text('Acceptable'), selected: review.result == 'acceptable',
-            onSelected: (_) => setState(() => review.result = 'acceptable')),
+            onSelected: (_) => _judge(review, 'acceptable')),
         ChoiceChip(label: const Text('À corriger'), selected: review.result == 'to_correct',
-            onSelected: (_) => setState(() => review.result = 'to_correct')),
+            onSelected: (_) => _judge(review, 'to_correct')),
         if (review.result != null)
-          TextButton(onPressed: () => setState(() => review.result = null), child: const Text('Ne pas juger')),
+          TextButton(onPressed: () => _judge(review, null), child: const Text('Ne pas juger')),
       ]),
-      if (review.result == 'to_correct')
-        TextField(onChanged: (value) => setState(() => review.reason = value.trim()),
-            decoration: const InputDecoration(labelText: 'Motif de correction (code)')),
+      if (review.result == 'to_correct') ...[
+        const SizedBox(height: 8),
+        _reasonList(
+          label: 'Motif de correction',
+          options: itemOptions(_kind(review), _key(review), category: detail.category),
+          value: review.customReason ? otherReason : review.reason,
+          onChanged: (code) => setState(() {
+            review.customReason = code == otherReason;
+            review.reason = code == otherReason ? '' : code;
+            _propose();
+          }),
+        ),
+        if (review.customReason)
+          TextFormField(key: ValueKey('reason-${review.id}'), initialValue: review.reason,
+              onChanged: (value) => setState(() { review.reason = value.trim(); _propose(); }),
+              decoration: const InputDecoration(labelText: 'Motif de correction (code)', helperText: 'En majuscules, par exemple COVER_NOT_SHOWN.')),
+      ],
     ])));
+  }
+
+  /// A list of reasons, the proposal first, ending with « Autre code… » for a code of one's own.
+  Widget _reasonList({required String label, required List<ReasonOption> options, required String value,
+      required ValueChanged<String> onChanged}) {
+    final selected = value == otherReason || options.any((o) => o.code == value) ? value : (value.isEmpty ? null : otherReason);
+    return InputDecorator(
+      decoration: InputDecoration(labelText: label, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+      child: DropdownButtonHideUnderline(child: DropdownButton<String>(
+        isExpanded: true,
+        value: selected,
+        hint: const Text('Choisir un motif'),
+        items: [
+          for (final o in options)
+            DropdownMenuItem(value: o.code, child: Text('${o.label} · ${o.code}', overflow: TextOverflow.ellipsis)),
+          const DropdownMenuItem(value: otherReason, child: Text('Autre code…')),
+        ],
+        onChanged: (code) { if (code != null) onChanged(code); },
+      )),
+    );
+  }
+
+  List<Widget> _decisionReason() {
+    final items = _judged(), missing = _missing();
+    final current = _reason.text.trim();
+    return [
+      _reasonList(
+        label: 'Motif',
+        options: decisionOptions(_action, items, missing, proposed: _proposedReason, waivers: _waivers.isNotEmpty),
+        value: _customReason ? otherReason : current,
+        onChanged: (code) => setState(() {
+          _customReason = code == otherReason;
+          _writtenReason = null;
+          if (code == otherReason) {
+            _reason.clear();
+          } else {
+            _reason.text = code;
+          }
+          _propose();
+        }),
+      ),
+      if (_customReason || (current.isNotEmpty && !decisionOptions(_action, items, missing, proposed: _proposedReason,
+          waivers: _waivers.isNotEmpty).any((o) => o.code == current)))
+        TextField(controller: _reason, onChanged: (_) => setState(_propose),
+            decoration: const InputDecoration(labelText: 'Motif (code)', helperText: 'En majuscules, par exemple DOCUMENT_UNREADABLE.')),
+      if (_proposedReason.isNotEmpty && current != _proposedReason)
+        Align(alignment: Alignment.centerLeft, child: TextButton(
+            onPressed: () => setState(() {
+              _reason.text = _proposedReason;
+              _writtenReason = _proposedReason;
+              _customReason = false;
+              _propose();
+            }),
+            child: Text('Reprendre le motif proposé : ${reasonCatalog[_proposedReason]?.label ?? _proposedReason}'))),
+    ];
   }
 
   /// The approval waits for an accepted identity video (the server refuses it otherwise).

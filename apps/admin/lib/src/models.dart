@@ -361,6 +361,8 @@ class Review {
   final String? view;
   String? result;
   String reason = '';
+  /// The examiner typed this reason themself (« Autre code… ») instead of choosing it in the list.
+  bool customReason = false;
 
   bool get valid => result == 'acceptable' || (result == 'to_correct' && reasonPattern.hasMatch(reason));
   Map<String, Object?> toJson() => isPhoto
