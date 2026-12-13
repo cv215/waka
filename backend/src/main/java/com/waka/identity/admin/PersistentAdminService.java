@@ -641,9 +641,28 @@ public final class PersistentAdminService {
             jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
                     sql(now), context.accountId().toString(), reasonCode, gate, grantId.toString());
             audit(now, "ADMIN_REVOKE", context, grantId, reasonCode);
+            if (grant.function() == AdminFunction.SUPPORT_MAIL) {
+                revokeSupportMailGivenBy(grant.accountId().toString(), context.accountId().toString(), "GRANTOR_LOST_ACCESS", now,
+                        context.adminSessionId().toString());
+            }
             return new Outcome<>(new GrantView(grant.grantId(), grant.accountId(), grant.function(), grant.grantedAt(),
                     grant.grantedBy(), grant.reasonCode(), now, context.accountId().toString(), reasonCode, false), null);
         }, code -> new Outcome<GrantView>(null, code)));
+    }
+
+    /**
+     * Founder, 13 December 2026: the assistance mailbox a chief of the customer service gave ends when he no longer holds it
+     * himself, leaves that post or the team. What the super administrator gave stays. Inside the caller's transaction.
+     */
+    int revokeSupportMailGivenBy(String grantor, String actor, String reason, Instant now, String correlation) {
+        var ids = jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND admin_function='SUPPORT_MAIL' AND granted_by=? AND reason_code=? "
+                + "AND revoked_at IS NULL FOR UPDATE", (rs, n) -> rs.getString(1), gate, grantor, SupportMailbox.CHIEF_REASON);
+        for (String id : ids) {
+            jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
+                    sql(now), actor, reason, gate, id);
+            auditEvent(now, "SUPPORT_MAIL_ACCESS_WITHDRAWN", actor, "CASCADE", "admin_grant", id, reason, correlation);
+        }
+        return ids.size();
     }
 
     /**

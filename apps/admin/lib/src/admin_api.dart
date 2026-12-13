@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
 import 'models.dart';
+import 'support_mail.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
 class ApiProblem implements Exception {
@@ -163,6 +164,73 @@ class AdminApi {
     }
     return withdrawal;
   }
+
+  /// Founder, 13 December 2026, SUPPORT_MAIL: the conversations of assistance@ouimoon.com, the latest first, 50 at a time.
+  Future<MailInbox> supportThreads(ClientSession session, String clientRef, AdminSession admin, {String? before}) async {
+    if (before != null && !mailCursor.hasMatch(before)) throw const ApiProblem(400, null);
+    return MailInbox.parse(await _json('GET', '/api/v1/admin/support-mail/threads${before == null ? '' : '?before=$before'}', 200,
+        session: session, clientRef: clientRef, admin: admin, maxBytes: 262144));
+  }
+
+  /// One conversation; the server writes the reading to the journal. The texts are plain text, never HTML.
+  Future<MailConversation> supportConversation(ClientSession session, String clientRef, AdminSession admin, String threadId) async {
+    final conversation = MailConversation.parse(await _json('GET', '/api/v1/admin/support-mail/threads/${uuid(threadId)}', 200,
+        session: session, clientRef: clientRef, admin: admin, maxBytes: 16 * 1024 * 1024));
+    if (conversation.thread.id != threadId) throw const ResponseShapeError();
+    return conversation;
+  }
+
+  /// Answers the conversation, always to the address it came from. The same [key] makes a second click harmless.
+  Future<MailSent> supportReply(ClientSession session, String clientRef, AdminSession admin, String threadId, String key,
+      String text) async {
+    uuid(threadId); uuid(key);
+    if (!mailTextAccepted(text)) throw const ApiProblem(400, null);
+    final response = await _send('POST', '/api/v1/admin/support-mail/threads/$threadId/replies', session: session,
+        clientRef: clientRef, admin: admin, body: {'key': key, 'text': text});
+    final sent = MailSent.parse(_accepted(response, {200}));
+    if (sent.threadId != threadId) throw const ResponseShapeError();
+    return sent;
+  }
+
+  /// Writes first to an address; the server opens a new conversation for it.
+  Future<MailSent> supportCompose(ClientSession session, String clientRef, AdminSession admin, String key, String to,
+      String subject, String text) async {
+    uuid(key);
+    if (!mailAddressAccepted(to) || !mailSubjectAccepted(subject) || !mailTextAccepted(text)) throw const ApiProblem(400, null);
+    final response = await _send('POST', '/api/v1/admin/support-mail/messages', session: session, clientRef: clientRef,
+        admin: admin, body: {'key': key, 'to': to.trim(), 'subject': subject.trim(), 'text': text});
+    return MailSent.parse(_accepted(response, {200}));
+  }
+
+  /// An attachment, read only on request (written to the journal): an image or a PDF whose first bytes match its type.
+  Future<Uint8List> supportAttachment(ClientSession session, String clientRef, AdminSession admin, MailAttachment attachment) async {
+    final response = await _send('GET', '/api/v1/admin/support-mail/attachments/${uuid(attachment.id)}', session: session,
+        clientRef: clientRef, admin: admin, accept: '${attachment.type}, application/problem+json', timeout: const Duration(minutes: 1));
+    if (response.statusCode != 200) throw _problem(response);
+    final bytes = response.bodyBytes;
+    if (response.headers['content-type'] != attachment.type || bytes.length != attachment.size || !mailBytesMatch(attachment.type, bytes)) {
+      throw const ApiProblem(0, null);
+    }
+    return bytes;
+  }
+
+  /// Who reads the mailbox, as this person may change it (the founder: the whole team; the chief: his service).
+  Future<MailAccess> supportAccess(ClientSession session, String clientRef, AdminSession admin) async =>
+      MailAccess.parse(await _json('GET', '/api/v1/admin/support-mail/access', 200, session: session, clientRef: clientRef,
+          admin: admin, maxBytes: 262144));
+
+  Future<MailAccessMember> supportGrant(ClientSession session, String clientRef, AdminSession admin, String accountId) async {
+    uuid(accountId);
+    final response = await _send('POST', '/api/v1/admin/support-mail/access', session: session, clientRef: clientRef, admin: admin,
+        body: {'accountId': accountId});
+    final member = MailAccessMember.parse(_accepted(response, {200}));
+    if (member.accountId != accountId || member.grantId == null) throw const ResponseShapeError();
+    return member;
+  }
+
+  Future<void> supportRevoke(ClientSession session, String clientRef, AdminSession admin, String grantId) async => _empty(
+      await _send('POST', '/api/v1/admin/support-mail/access/${uuid(grantId)}/revocations', session: session, clientRef: clientRef,
+          admin: admin, body: <String, Object?>{}), 204);
 
   Future<Detail> detail(ClientSession session, String clientRef, AdminSession admin, String applicationId) async =>
       Detail.parse(await _json('GET', '/api/v1/admin/driver-applications/${uuid(applicationId)}', 200,

@@ -42,6 +42,8 @@ public enum StaffPost {
         all.remove(AdminFunction.CONNECTION_ZONES);
         // Founder, 13 December 2026: the reset of the statistics is entrusted by him only, member by member.
         all.remove(AdminFunction.STATISTICS_RESET);
+        // Founder, 13 December 2026: the assistance mailbox is given person by person (SupportMailbox), never by a post.
+        all.remove(AdminFunction.SUPPORT_MAIL);
         return all;
     }
 

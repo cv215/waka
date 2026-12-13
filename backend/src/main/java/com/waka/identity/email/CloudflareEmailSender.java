@@ -58,14 +58,20 @@ public final class CloudflareEmailSender implements EmailSender {
     }
 
     @Override
-    public void send(Message message) throws Exception {
-        int status = post(message, from);
-        if (status == 400 && !from.equals(bareFrom)) status = post(message, bareFrom);
+    public void send(Message message) throws Exception { sendForId(message); }
+
+    /** As {@link #send}, and the Message-ID Cloudflare gives back in {@code result.message_id} (null when absent or odd). */
+    @Override
+    public String sendForId(Message message) throws Exception {
+        String[] id = new String[1];
+        int status = post(message, from, id);
+        if (status == 400 && !from.equals(bareFrom)) status = post(message, bareFrom, id);
         if (status != 200) throw new IllegalStateException("EMAIL_NOT_SENT");
+        return id[0] != null && id[0].matches(Message.MESSAGE_ID) ? id[0] : null;
     }
 
-    /** The HTTP status, or 200 only when the answer says "success": true. */
-    private int post(Message message, String sender) throws Exception {
+    /** The HTTP status, or 200 only when the answer says "success": true; {@code id[0]} receives the Message-ID. */
+    private int post(Message message, String sender, String[] id) throws Exception {
         byte[] body = body(message, sender);
         try {
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(deadline)
@@ -76,7 +82,7 @@ public final class CloudflareEmailSender implements EmailSender {
             byte[] answer = response.body();
             try {
                 if (response.statusCode() != 200) return response.statusCode();
-                return successful(answer) ? 200 : 502;
+                return successful(answer, id) ? 200 : 502;
             } finally { if (answer != null) Arrays.fill(answer, (byte) 0); }
         } finally { Arrays.fill(body, (byte) 0); }
     }
@@ -118,16 +124,25 @@ public final class CloudflareEmailSender implements EmailSender {
         return html.append("</div>").toString();
     }
 
-    private static boolean successful(byte[] answer) throws Exception {
+    static boolean successful(byte[] answer, String[] id) throws Exception {
+        boolean success = false;
         try (JsonParser parser = JSON.createParser(answer)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) return false;
             while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
                 String name = parser.getString();
                 JsonToken value = parser.nextToken();
-                if ("success".equals(name)) return value == JsonToken.VALUE_TRUE;
-                parser.skipChildren();
+                if ("success".equals(name)) success = value == JsonToken.VALUE_TRUE;
+                else if ("result".equals(name) && value == JsonToken.START_OBJECT) {
+                    while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                        String field = parser.getString();
+                        JsonToken inner = parser.nextToken();
+                        if ("message_id".equals(field) && inner == JsonToken.VALUE_STRING && parser.getString().length() <= 260) {
+                            id[0] = parser.getString();
+                        } else parser.skipChildren();
+                    }
+                } else parser.skipChildren();
             }
-            return false;
+            return success;
         }
     }
 

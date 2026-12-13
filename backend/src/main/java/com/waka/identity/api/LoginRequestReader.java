@@ -38,6 +38,11 @@ final class LoginRequestReader {
         return body(request, expected, 4096, 1000);
     }
 
+    /** Founder, 13 December 2026: an e-mail of the assistance mailbox, 10 000 characters of up to 4 bytes each. */
+    static Map<String, String> mailBody(HttpServletRequest request, Set<String> expected) throws IOException {
+        return body(request, expected, 65536, 20000);
+    }
+
     /** K41: an address may have 254 characters and a password 128 characters of up to 4 bytes each. */
     static Map<String, String> emailBody(HttpServletRequest request, Set<String> expected) throws IOException {
         return body(request, expected, 2048, 520);

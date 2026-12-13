@@ -230,11 +230,13 @@ public class LocalAppAssembly {
         return executor;
     }
 
-    private EmailSender emailSender() {
+    private EmailSender emailSender() { return emailSender(System.getenv("WAKA_EMAIL_FROM")); }
+
+    private EmailSender emailSender(String from) {
         String token = System.getenv("WAKA_CLOUDFLARE_EMAIL_TOKEN"), account = System.getenv("WAKA_CLOUDFLARE_ACCOUNT_ID");
         if (token != null && !token.isBlank() && account != null && !account.isBlank()) {
             char[] chars = token.strip().toCharArray();
-            try { return new CloudflareEmailSender(account.strip(), chars, System.getenv("WAKA_EMAIL_FROM")); }
+            try { return new CloudflareEmailSender(account.strip(), chars, from); }
             finally { java.util.Arrays.fill(chars, '\0'); }
         }
         if (production) return null;
@@ -270,6 +272,21 @@ public class LocalAppAssembly {
 
     /** K42: the team page; invitations leave through the same e-mail service as the sign-up codes. */
     @Bean AdminTeam adminTeam(PersistentAdminService admin) { return new AdminTeam(admin, emailSender()); }
+    /**
+     * Founder, 13 December 2026: the assistance mailbox. Its answers leave from assistance@ouimoon.com with the same
+     * Cloudflare key as the codes; its attachments have their own private folder and keys; the Worker's deliveries need the
+     * shared secret WAKA_SUPPORT_MAIL_SECRET (without it they are refused, the rest works).
+     */
+    @Bean com.waka.identity.admin.SupportMailbox supportMailbox(PersistentAdminService admin, AdminTeam team, DataSourceTransactionManager tx,
+            Clock clock) throws IOException {
+        var files = new com.waka.identity.files.SupportMailFiles(new PrivateFileStore(Files.createDirectories(dir.resolve("fichiers-prives")
+                .resolve("assistance")), key("support-mail-files:enc"), key("support-mail-files:mac"), "local-1", random));
+        String secret = System.getenv("WAKA_SUPPORT_MAIL_SECRET");
+        byte[] inbound = secret != null && secret.strip().matches("[A-Za-z0-9_-]{43,128}") ? secret.strip().getBytes(StandardCharsets.US_ASCII) : null;
+        return new com.waka.identity.admin.SupportMailbox(admin, team, new org.springframework.transaction.support.TransactionTemplate(tx),
+                profileCrypto("support-mail"), files, emailSender("Ouimoon Assistance <" + com.waka.identity.admin.SupportMailbox.MAILBOX + ">"),
+                inbound, clock, random);
+    }
 
     /**
      * Local maintenance (dev profile only): the first agent of this computer's database, named by its account id in

@@ -84,9 +84,10 @@ class Enrollment {
 /// PROMOTIONS (launch offers). The founder's decision of 6 December 2026 adds EMAIL_BUDGET (« Budget d'e-mails »), which
 /// only the super administrator holds and gives. The founder's decision of 7 December 2026 adds CONNECTION_ZONES
 /// (« Connexions par ville »), given the same way. The founder's decision of 13 December 2026 adds STATISTICS_RESET
-/// (« Remise à zéro des statistiques »), given the same way.
+/// (« Remise à zéro des statistiques »), given the same way, and SUPPORT_MAIL (« Boîte assistance »), given by him or by the
+/// chief of the customer service to the members of his service.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET'};
+    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {

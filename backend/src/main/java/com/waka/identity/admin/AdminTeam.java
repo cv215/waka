@@ -262,6 +262,18 @@ public final class AdminTeam {
             for (AdminFunction function : wanted) {
                 admin.insertGrantIfMissing(target, function, actor.id, PersistentAdminService.POST_REASON + post.name(), now);
             }
+            // Founder, 13 December 2026: the assistance mailbox given by a chief of the customer service belongs to the members
+            // of that service; leaving it (or becoming a chief) ends it. What the super administrator gave stays.
+            if (post != StaffPost.SERVICE_CLIENT || level != StaffPost.Level.MEMBRE) {
+                for (String grant : jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function='SUPPORT_MAIL' "
+                        + "AND revoked_at IS NULL AND reason_code=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, target, SupportMailbox.CHIEF_REASON)) {
+                    revokeGrant(grant, actor.id, "TEAM_POST_CHANGE", now);
+                }
+            }
+            // A chief who leaves that post no longer stands behind those he gave the mailbox to.
+            if (post != StaffPost.SERVICE_CLIENT || level != StaffPost.Level.CHEF) {
+                admin.revokeSupportMailGivenBy(target, actor.id, "TEAM_POST_CHANGE", now, context.adminSessionId().toString());
+            }
             jdbc.update("UPDATE admin_staff_post SET post=?,post_level=?,assigned_at=?,assigned_by=? WHERE gate_hash=? AND account_id=?",
                     post.name(), level.name(), sql(now), actor.id, gate, target);
             cancelInvitationsBy(target, actor.id, now);
@@ -290,6 +302,7 @@ public final class AdminTeam {
             if (!actor.mayManage(current.post, current.level)) return new Outcome<MemberView>(null, AdminException.Code.POST_NOT_ALLOWED);
             Instant now = session.serverTime();
             for (var grant : postGrants(target)) revokeGrant(grant.id, actor.id, "TEAM_REMOVAL", now);
+            admin.revokeSupportMailGivenBy(target, actor.id, "TEAM_REMOVAL", now, context.adminSessionId().toString());
             for (var grant : directGrants(target)) {
                 revokeGrant(grant.id, actor.id, "TEAM_REMOVAL", now);
                 admin.auditEvent(now, "ADMIN_REVOKE", actor.id, "TEAM", "admin_grant", grant.id, "TEAM_REMOVAL", context.adminSessionId().toString());
@@ -332,6 +345,12 @@ public final class AdminTeam {
                         instant(rs.getObject(4, LocalDateTime.class))), gate, account);
         if (rows.isEmpty() || rows.getFirst().post == null || rows.getFirst().level == null) return null;
         return rows.getFirst();
+    }
+
+    /** The address a team member was invited with, or null (not in the team, or unreadable); inside a transaction. */
+    String memberEmail(String account) {
+        PostRow row = postRow(account);
+        return row == null ? null : email(row.invitationId);
     }
 
     private record Grant(String id, AdminFunction function) { }

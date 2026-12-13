@@ -18,6 +18,7 @@ const functionLabels = {
   'EMAIL_BUDGET': 'Budget d’e-mails',
   'CONNECTION_ZONES': 'Connexions par ville',
   'STATISTICS_RESET': 'Remise à zéro des statistiques',
+  'SUPPORT_MAIL': 'Boîte assistance',
 };
 
 /// What each access opens, in the words shown when choosing it.
@@ -38,13 +39,16 @@ const functionDetails = {
       'sans aucun nom. Chaque consultation est inscrite au journal.',
   'STATISTICS_RESET': 'Remettre à zéro une catégorie de statistiques (et la carte des connexions s’il la voit), puis revenir '
       'aux chiffres complets. Rien n’est effacé ; chaque remise à zéro est inscrite au journal.',
+  'SUPPORT_MAIL': 'Lire les e-mails reçus sur assistance@ouimoon.com et y répondre depuis l’administration. Chaque envoi est '
+      'inscrit au journal avec le nom de la personne.',
 };
 
 /// The accesses a super administrator can give: every one except his own. EMAIL_BUDGET (founder, 6 December 2026) is
 /// given only here, by him: no post carries it and no chief can give it; so are CONNECTION_ZONES (7 December 2026) and
-/// STATISTICS_RESET (13 December 2026).
+/// STATISTICS_RESET (13 December 2026). SUPPORT_MAIL (13 December 2026) is given here too, or by the chief of the customer
+/// service to the members of his service from « Boîte assistance ».
 const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT', 'EMAIL_BUDGET', 'CONNECTION_ZONES',
-  'STATISTICS_RESET'];
+  'STATISTICS_RESET', 'SUPPORT_MAIL'];
 
 /// Reasons kept in the journal, as server codes with their words.
 const grantReasons = {'NOUVEL_AGENT': 'Nouvel agent', 'NOUVELLE_MISSION': 'Nouvelle mission', 'REMPLACEMENT': 'Remplacement temporaire'};

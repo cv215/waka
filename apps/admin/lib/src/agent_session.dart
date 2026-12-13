@@ -135,6 +135,9 @@ class AgentSession extends ChangeNotifier {
   /// Founder, 13 December 2026: « Remise à zéro des statistiques », the super administrator and whoever he gave it to.
   /// The server checks it again on every reset.
   bool get canResetStatistics => _admin?.functions.contains('STATISTICS_RESET') ?? false;
+  /// Founder, 13 December 2026: « Boîte assistance » (assistance@ouimoon.com), given by him or by the chief of the customer
+  /// service. The server checks it again on every reading and every e-mail sent.
+  bool get canUseSupportMail => _admin?.functions.contains('SUPPORT_MAIL') ?? false;
   /// E6: anyone's file may be deleted by a chief of a media post, the deputy (both hold MEDIA with TEAM) and the super
   /// administrator; others only their own. The server decides in the end (POST_NOT_ALLOWED).
   bool get canDeleteAnyMedia => canManageMedia && (canManageTeam || canManageGrants);

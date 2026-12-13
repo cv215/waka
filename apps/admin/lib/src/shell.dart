@@ -13,6 +13,7 @@ import 'pages.dart';
 import 'promotions_page.dart';
 import 'settings_page.dart';
 import 'statistics_page.dart';
+import 'support_mail.dart';
 import 'tasks.dart';
 import 'team_page.dart';
 import 'zones_page.dart';
@@ -31,6 +32,7 @@ const _infos = {
   AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
   AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
+  AdminSection.supportMail: _Info('Boîte assistance', 'Boîte', Icons.mail_outline, Icons.mail),
   AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
@@ -48,7 +50,7 @@ const _infos = {
 
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
-  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
+  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.supportMail, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
   ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
   ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.notes,
     AdminSection.audit,
@@ -63,12 +65,13 @@ const _groups = [
 List<AdminSection> sectionsFor(AgentSession s) {
   final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
   final tools = [s.canExamine, s.canAssist, s.canFinance, s.canManagePromotions, s.canHandlePrivacy, s.canSeeStatistics,
-    s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones].where((held) => held).length;
+    s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones, s.canUseSupportMail].where((held) => held).length;
   final held = {
     if (s.canManageGrants) AdminSection.today,
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
     if (s.canExamine) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
+    if (s.canUseSupportMail) AdminSection.supportMail,
     if (s.canFinance) AdminSection.finance,
     if (s.canManagePromotions) AdminSection.promotions,
     if (s.canHandlePrivacy) AdminSection.privacy,
@@ -153,6 +156,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.tasks => TasksPage(board: _board, onOpen: _open, selected: _selected?.key),
     AdminSection.applications => QueuePage(session: s),
     AdminSection.assistance => AssistancePage(session: s),
+    AdminSection.supportMail => SupportMailPage(session: s),
     AdminSection.finance => FinancePage(session: s),
     AdminSection.promotions => PromotionsPage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
