@@ -387,6 +387,19 @@ public final class PersistentDriverApplicationService {
         @Override public String toString() { return "AccessBasis[REDACTED]"; }
     }
 
+    /** The driver's latest accepted withdrawal: its reason code (from the closed list), his type and when. */
+    public record Withdrawn(String reasonCode, String category, Instant withdrawnAt) { }
+
+    /** For the access service, inside its authenticated transaction: the latest accepted withdrawal of this account. */
+    public Withdrawn withdrawnLocked(UUID account) {
+        requireTransaction();
+        var rows = jdbc.query("SELECT w.reason_code,a.requested_category,w.decided_at FROM driver_withdrawal w JOIN driver_application a "
+                + "ON a.gate_hash=w.gate_hash AND a.id=w.application_id WHERE w.gate_hash=? AND w.driver_account_id=? AND w.state='accepted' "
+                + "ORDER BY w.decided_at DESC,w.id DESC LIMIT 1", (rs, n) -> new Withdrawn(rs.getString(1), rs.getString(2),
+                        rs.getObject(3, LocalDateTime.class).toInstant(ZoneOffset.UTC)), gate, account.toString());
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
     /** For the access service, inside its authenticated transaction: the open file and its requirement statuses. */
     public AccessBasis accessBasisLocked(UUID candidate, Instant now) {
         requireTransaction();

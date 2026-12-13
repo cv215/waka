@@ -137,12 +137,23 @@ public final class DriverWithdrawals {
     public Withdrawal decide(char[] token, String client, char[] adminToken, UUID withdrawalId, boolean accept,
             String refusalReason) {
         if (withdrawalId == null || (accept ? refusalReason != null : refusalReason == null || !REFUSALS.contains(refusalReason))) throw invalid();
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
-            if (!decider(context)) return new Out<Withdrawal>(null, AdmissionException.Code.NOT_AUTHORIZED);
+        // ADMISSION is checked here rather than by withAdmin, so that a staff member without it is journaled too.
+        return unwrap(admin.withAdmin(token, client, adminToken, null, (session, context) -> {
+            // Security review, 13 December 2026: an attempt by someone who may not decide stays in the journal (the
+            // transaction commits the refusal; only the identifier asked for, never a text).
+            if (!context.allows(AdminFunction.ADMISSION)) {
+                denied(session.serverTime(), context, withdrawalId.toString(), "NO_ADMISSION");
+                return new Out<Withdrawal>(null, AdmissionException.Code.NOT_AUTHORIZED);
+            }
+            if (!decider(context)) {
+                denied(session.serverTime(), context, withdrawalId.toString(), "NOT_A_DECIDER");
+                return new Out<Withdrawal>(null, AdmissionException.Code.NOT_AUTHORIZED);
+            }
             String agent = context.accountId().toString();
             Request request = lockedRequest(withdrawalId.toString());
             if (request == null) return new Out<Withdrawal>(null, AdmissionException.Code.NOT_FOUND);
             if (agent.equals(request.requester) || agent.equals(request.driver)) {
+                denied(session.serverTime(), context, request.id, "CONFLICT_OF_INTEREST");
                 return new Out<Withdrawal>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
             }
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
@@ -267,6 +278,22 @@ public final class DriverWithdrawals {
         jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                 sql(now), event, context.accountId().toString(),
                 context.allows(AdminFunction.HABILITATIONS) ? "HABILITATIONS" : "ADMISSION", "driver_withdrawal", id, reason, "APPLIED",
+                context.adminSessionId().toString());
+    }
+
+    /**
+     * At most one line per person and reason each minute (security review, 13 December 2026): repeated clicks or a
+     * loop by a signed-in staff member cannot fill the journal, and the first attempt is always kept.
+     */
+    private void denied(Instant at, PersistentAdminService.AdminContext context, String id, String reason) {
+        Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='DRIVER_WITHDRAWAL_DECISION_DENIED' "
+                + "AND actor_ref=? AND reason_code=? AND occurred_at>?", Integer.class, context.accountId().toString(), reason,
+                sql(at.minusSeconds(60).truncatedTo(ChronoUnit.MICROS)));
+        if (recent != null && recent > 0) return;
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(at.truncatedTo(ChronoUnit.MICROS)), "DRIVER_WITHDRAWAL_DECISION_DENIED", context.accountId().toString(),
+                context.allows(AdminFunction.HABILITATIONS) ? "HABILITATIONS" : context.allows(AdminFunction.ADMISSION) ? "ADMISSION" : "STAFF",
+                "driver_withdrawal", id, reason, "DENIED",
                 context.adminSessionId().toString());
     }
 

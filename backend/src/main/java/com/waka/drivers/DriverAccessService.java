@@ -18,7 +18,17 @@ import java.util.UUID;
 public final class DriverAccessService {
     public enum Access { NONE, PROVISIONAL, ACTIVE, NEW_RESERVATIONS_BLOCKED, SUBSCRIPTION_REQUIRED }
     public record AccessView(String access, String basis, UUID applicationId, String category, String admissionState,
-            List<String> reasons, List<String> documentsToRenew, String trial, Instant serverTime) { }
+            List<String> reasons, List<String> documentsToRenew, String trial, Instant serverTime, Withdrawal withdrawal) {
+        public AccessView(String access, String basis, UUID applicationId, String category, String admissionState,
+                List<String> reasons, List<String> documentsToRenew, String trial, Instant serverTime) {
+            this(access, basis, applicationId, category, admissionState, reasons, documentsToRenew, trial, serverTime, null);
+        }
+    }
+    /**
+     * Founder, 13 December 2026: the driver whose authorization was withdrawn reads it, with the reason chosen in the
+     * list and the type of driver he was; never the examiner's text, kept for the team.
+     */
+    public record Withdrawal(String reasonCode, String category, Instant withdrawnAt) { }
 
     private final PersistentSessionService sessions;
     private final PersistentDriverApplicationService applications;
@@ -29,8 +39,18 @@ public final class DriverAccessService {
     }
 
     public AccessView access(char[] token, String client) {
-        return sessions.withAuthenticatedSession(token, client, session -> evaluate(
-                applications.accessBasisLocked(session.accountId(), session.serverTime()), session.serverTime()));
+        return sessions.withAuthenticatedSession(token, client, session -> {
+            var basis = applications.accessBasisLocked(session.accountId(), session.serverTime());
+            AccessView view = evaluate(basis, session.serverTime());
+            if (basis != null && "approved".equals(basis.state())) return view;
+            // Only the session's own account is read: no identifier comes from the request.
+            var withdrawn = applications.withdrawnLocked(session.accountId());
+            if (withdrawn == null) return view;
+            Withdrawal withdrawal = new Withdrawal(withdrawn.reasonCode(), withdrawn.category(), withdrawn.withdrawnAt());
+            List<String> reasons = basis == null ? List.of("AUTHORIZATION_WITHDRAWN") : view.reasons();
+            return new AccessView(view.access(), view.basis(), view.applicationId(), view.category(), view.admissionState(), reasons,
+                    view.documentsToRenew(), view.trial(), view.serverTime(), withdrawal);
+        });
     }
 
     public static AccessView evaluate(PersistentDriverApplicationService.AccessBasis basis, Instant now) {

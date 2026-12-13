@@ -42,7 +42,7 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   Future<DriverAccessView> driverAccess(LoginSession s, String client) async => DriverAccessView.parse({
     'access': access, 'basis': access == 'active' ? 'paid_period' : null, 'applicationId': access == 'none' ? null : randomLoginId(),
     'category': access == 'none' ? null : 'private', 'admissionState': access == 'none' ? null : 'approved', 'reasons': <String>[],
-    'documentsToRenew': <String>[], 'trial': null, 'serverTime': iso(departure),
+    'documentsToRenew': <String>[], 'trial': null, 'serverTime': iso(departure), 'withdrawal': null,
   });
   final voyageId = randomLoginId();
   final reserved = <String>[];

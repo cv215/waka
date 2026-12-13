@@ -2628,4 +2628,30 @@ const english = <String, String>{
   'Un autre dossier existe déjà': 'Another application already exists',
   'Dossier complet et conforme': 'Application complete and compliant',
   'Approuvé, une pièce reste à envoyer': 'Approved, a document is still to be sent',
+  // Authorization withdrawn (founder, 13 December 2026).
+  'Pièces fausses ou fraude au dossier': 'False documents or application fraud',
+  'Conduite dangereuse': 'Dangerous driving',
+  'Plaintes répétées de clients': 'Repeated complaints from riders',
+  'Comportement inacceptable': 'Unacceptable behaviour',
+  'Véhicule non conforme': 'Vehicle not compliant',
+  'Paiements demandés hors de l’application': 'Payments asked outside the app',
+  'À ta demande': 'At your request',
+  'Autre motif': 'Other reason',
+  'Autorisation retirée': 'Authorization withdrawn',
+  'Motif : {reason}': 'Reason: {reason}',
+  'Décidé le {day} par l’équipe Ouimoon.': 'Decided on {day} by the Ouimoon team.',
+  'Tu ne reçois plus de courses ni de réservations de voyages.': 'You no longer receive rides or trip bookings.',
+  'Ton dossier, tes pièces et ton historique sont gardés : rien n’est effacé.':
+      'Your application, your documents and your history are kept: nothing is deleted.',
+  'Tu peux déposer un nouveau dossier : un agent l’examinera avant toute nouvelle course.':
+      'You can send a new application: an agent will review it before any new ride.',
+  'Ton nouveau dossier est enregistré : un agent l’examinera avant toute nouvelle course.':
+      'Your new application is saved: an agent will review it before any new ride.',
+  'Déposer un nouveau dossier': 'Send a new application',
+  'Une question sur cette décision ? Écris à l’assistance Ouimoon :': 'A question about this decision? Write to Ouimoon support:',
+  'Écrire': 'Write',
+  'Copier': 'Copy',
+  'Adresse copiée.': 'Address copied.',
+  'Ou choisis un autre type de chauffeur pour ton nouveau dossier.': 'Or choose another type of driver for your new application.',
+  'Ton autorisation de conduire avec Ouimoon a été retirée.': 'Your authorization to drive with Ouimoon has been withdrawn.',
 };

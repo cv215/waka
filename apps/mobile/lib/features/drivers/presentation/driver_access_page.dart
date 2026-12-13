@@ -10,6 +10,7 @@ import '../../identity/data/payment_models.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
+import 'authorization_withdrawn.dart';
 
 Map<String, String> get _reasonTexts => {
   'NO_APPLICATION': tr('Aucun dossier chauffeur pour ce compte.'),
@@ -18,6 +19,7 @@ Map<String, String> get _reasonTexts => {
   'DOCUMENT_NOT_VALID': tr('Une pièce essentielle n’est plus valable : remplace-la.'),
   'REQUIREMENTS_NOT_QUALIFIED': tr('Une exigence de ton dossier est en cours de confirmation par Ouimoon.'),
   'SUBSCRIPTION_REQUIRED': tr('Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.'),
+  'AUTHORIZATION_WITHDRAWN': tr('Ton autorisation de conduire avec Ouimoon a été retirée.'),
 };
 
 /// « Mon accès chauffeur » : what the server allows now, and why. Nothing is decided on the phone.
@@ -82,6 +84,14 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     await _load();
   }
 
+  /// A new file of the type the driver had; the file page opens on his candidacy once it is created.
+  Future<void> _newFile() async {
+    final category = _view?.withdrawal?.category;
+    if (category == null || _busy) return;
+    await widget.login.startApplication(category);
+    if (mounted && widget.login.application != null) Navigator.of(context).pop();
+  }
+
   (String, String) _summary(DriverAccessView view) => switch (view.access) {
     'active' => (tr('Accès actif'), switch (view.basis) {
       'trial' => tr('Tu es dans ton essai de 7 jours.'),
@@ -125,7 +135,13 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
             PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Actualise.'),
             _ => tr('La réponse n’a pas pu être vérifiée. Actualise.'),
           }),
-        if (view != null) ...[
+        if (view != null && view.withdrawal != null) ...[
+          // Founder, 13 December 2026: the withdrawal told in words, instead of « no file ».
+          AuthorizationWithdrawn(view.withdrawal!, onNewFile: view.reasons.contains('AUTHORIZATION_WITHDRAWN') &&
+              widget.login.canStartApplication ? _newFile : null),
+          if (view.reasons.contains('NOT_APPROVED'))
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(_reasonTexts['NOT_APPROVED']!)),
+        ] else if (view != null) ...[
           // Step 7 of the redesign: the state in one block, then where a private driver stands.
           Container(
             padding: const EdgeInsets.all(18),

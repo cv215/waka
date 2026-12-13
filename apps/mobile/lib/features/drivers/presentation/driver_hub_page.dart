@@ -8,6 +8,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import 'driver_access_page.dart';
+import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart';
 import 'driver_guide_page.dart';
 import 'vehicle_condition_page.dart';
@@ -157,10 +158,19 @@ class _DriverHubPageState extends State<DriverHubPage> {
           const SizedBox(height: 12),
           if (_login.confirmedNow) FilledButton(onPressed: _load, child: Text(tr('Réessayer'))),
         ],
+        // Founder, 13 December 2026: a driver whose authorization was withdrawn reads why, before any new choice.
+        if (access?.withdrawal != null && file == null && _login.pendingApplication == null) ...[
+          AuthorizationWithdrawn(access!.withdrawal!, onNewFile: _login.canStartApplication && !_login.busy
+              ? () => _start(access.withdrawal!.category) : null),
+          const SizedBox(height: 20),
+        ],
         if (_login.noApplication && _login.pendingApplication == null) ...[
-          OuimoonPhoto('chauffeur.webp', height: 190, alignment: Alignment(0, -0.2), caption: tr('Conduis avec Ouimoon')),
-          const SizedBox(height: 16),
-          Text(tr('Choisis ton type de chauffeur. Un seul profil à la fois.'), style: theme.textTheme.bodyLarge),
+          if (access?.withdrawal == null) ...[
+            OuimoonPhoto('chauffeur.webp', height: 190, alignment: Alignment(0, -0.2), caption: tr('Conduis avec Ouimoon')),
+            const SizedBox(height: 16),
+          ],
+          Text(access?.withdrawal != null ? tr('Ou choisis un autre type de chauffeur pour ton nouveau dossier.')
+              : tr('Choisis ton type de chauffeur. Un seul profil à la fois.'), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 16),
           _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _start('taxi')),
           _choice(Icons.directions_car_outlined, tr('Particulier'), tr('Essai, puis 3 000 F pour 30 jours'), () => _start('private')),

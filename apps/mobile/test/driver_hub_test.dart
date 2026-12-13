@@ -19,6 +19,8 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
   String? fileCategory, fileState;
   String access = 'none';
   String? accessCategory;
+  /// The withdrawal the server tells this account (founder, 13 December 2026).
+  Map<String, Object?>? withdrawal;
   final created = <String>[];
   final switched = <String>[];
 
@@ -57,7 +59,7 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
     'access': access, 'basis': access == 'active' ? 'taxi_no_subscription' : null,
     'applicationId': accessCategory == null ? null : randomLoginId(), 'category': accessCategory,
     'admissionState': accessCategory == null ? null : 'approved', 'reasons': <String>[], 'documentsToRenew': <String>[],
-    'trial': null, 'serverTime': fixture.now(),
+    'trial': null, 'serverTime': fixture.now(), 'withdrawal': withdrawal,
   });
 }
 
@@ -93,6 +95,20 @@ void main() {
     await settle(tester);
     expect(server.created, ['taxi']);
     expect(opened, ['taxi']);
+  });
+
+  testWidgets('autorisation retirée : le motif en mots au lieu de « aucun dossier », et un nouveau dossier du même type', (tester) async {
+    final (_, server, opened) = await _open(tester, (s) => s.withdrawal = {'reasonCode': 'PLAINTES_REPETEES', 'category': 'private',
+        'withdrawnAt': '2026-12-13T09:30:00Z'});
+    expect(find.text('Autorisation retirée'), findsOneWidget);
+    expect(find.text('Motif : Plaintes répétées de clients'), findsOneWidget);
+    expect(find.text('Ou choisis un autre type de chauffeur pour ton nouveau dossier.'), findsOneWidget);
+    expect(find.text('Taxi'), findsOneWidget, reason: 'the other type stays possible');
+    await tester.tap(find.text('Déposer un nouveau dossier'));
+    await settle(tester);
+    expect(server.created, ['private']);
+    expect(opened, ['private']);
+    expect(find.text('Autorisation retirée'), findsNothing, reason: 'the new file now leads the page');
   });
 
   testWidgets('dossier taxi à compléter : la carte Particulier reste visible et change le type du même dossier', (tester) async {

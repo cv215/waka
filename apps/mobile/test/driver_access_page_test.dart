@@ -22,7 +22,7 @@ class AccessFixture extends fixture.Gateway implements DriverAccessGateway {
 Map<String, Object?> json(String access, {String? basis, List<String> reasons = const [], List<String> renew = const [],
     String? trial}) => {
   'access': access, 'basis': basis, 'applicationId': randomLoginId(), 'category': 'private', 'admissionState': 'approved',
-  'reasons': reasons, 'documentsToRenew': renew, 'trial': trial, 'serverTime': now(),
+  'reasons': reasons, 'documentsToRenew': renew, 'trial': trial, 'serverTime': now(), 'withdrawal': null,
 };
 
 Future<LoginFlow> show(WidgetTester tester, Map<String, Object?> answer) async {

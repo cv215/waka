@@ -92,6 +92,8 @@ class DriverWithdrawalMySqlVerificationTest {
     private DriverWithdrawals withdrawals;
     private AdmissionReviewService reviews;
     private PersistentVoyageService voyages;
+    private com.waka.drivers.DriverAccessService access;
+    private PersistentDriverApplicationService driverFiles;
     private byte[][] keys;
     private String gate;
 
@@ -120,6 +122,8 @@ class DriverWithdrawalMySqlVerificationTest {
         withdrawals = new DriverWithdrawals(admin, jdbc, crypto, gate);
         reviews = new AdmissionReviewService(sessions, admin, applications, jdbc, crypto);
         voyages = new PersistentVoyageService(sessions, jdbc, applications, new ProfileCrypto(keys[9], keys[10], "profil-local", random), clock);
+        access = new com.waka.drivers.DriverAccessService(sessions, applications);
+        driverFiles = applications;
     }
 
     @AfterEach void cleanOnlyOurRandomNamespace() {
@@ -131,7 +135,7 @@ class DriverWithdrawalMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM driver_withdrawal WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
                 for (String table : List.of("driver_withdrawal", "admission_decision", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
-                        "driver_application", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
+                        "driver_application_command", "driver_application", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -234,8 +238,52 @@ class DriverWithdrawalMySqlVerificationTest {
         // The journal: who asked, who accepted, with the reason codes only.
         assertEquals(List.of("DRIVER_WITHDRAWAL_REQUESTED:" + amina.person.account + ":CONDUITE_DANGEREUSE",
                         "DRIVER_WITHDRAWAL_ACCEPTED:" + paul.person.account + ":CONDUITE_DANGEREUSE"),
-                jdbc.query("SELECT event_type,actor_ref,reason_code FROM audit_event WHERE object_ref=? ORDER BY id",
+                jdbc.query("SELECT event_type,actor_ref,reason_code FROM audit_event WHERE object_ref=? AND outcome='APPLIED' ORDER BY id",
                         (rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3), id));
+        // The attempts refused (security review): Christian and Amina tried to accept without being deciders, Bruno
+        // without even the admission access.
+        assertEquals(List.of("DRIVER_WITHDRAWAL_DECISION_DENIED:" + christian.person.account + ":NOT_A_DECIDER",
+                        "DRIVER_WITHDRAWAL_DECISION_DENIED:" + amina.person.account + ":NOT_A_DECIDER",
+                        "DRIVER_WITHDRAWAL_DECISION_DENIED:" + bruno.person.account + ":NO_ADMISSION"),
+                jdbc.query("SELECT event_type,actor_ref,reason_code FROM audit_event WHERE object_ref=? AND outcome='DENIED' ORDER BY id",
+                        (rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3), id));
+
+        // Founder, 13 December 2026: the driver reads in his app that his authorization is withdrawn, with the reason
+        // chosen in the list; never the examiner's text. Only his own account is read: another one sees nothing of it.
+        MockMvc driverMvc = driverMvc();
+        Person herve = signIn("herve.manga@gmail.com");
+        MvcResult own = expect(driverMvc, get("/api/v1/driver/access").header("Authorization", "Bearer " + new String(herve.token))
+                .header("X-Waka-Client-Instance", client), 200, null);
+        JsonNode mine = json(own);
+        assertEquals("none", mine.get("access").asString());
+        assertEquals("AUTHORIZATION_WITHDRAWN", mine.get("reasons").get(0).asString());
+        assertEquals(1, mine.get("reasons").size());
+        assertEquals("CONDUITE_DANGEREUSE", mine.get("withdrawal").get("reasonCode").asString());
+        assertEquals("taxi", mine.get("withdrawal").get("category").asString());
+        assertEquals(3, mine.get("withdrawal").size(), "the reason, the type and the moment, nothing else");
+        String raw = body(own);
+        assertFalse(raw.contains("Signal") || raw.contains("excès") || raw.contains(amina.person.account.toString())
+                || raw.contains(paul.person.account.toString()), "no internal text nor who asked or decided");
+        Person aline = signIn("aline.mballa@gmail.com");
+        JsonNode stranger = json(expect(driverMvc, get("/api/v1/driver/access").header("Authorization", "Bearer " + new String(aline.token))
+                .header("X-Waka-Client-Instance", client), 200, null));
+        assertTrue(stranger.get("withdrawal").isNull());
+        assertEquals("NO_APPLICATION", stranger.get("reasons").get(0).asString());
+        expect(driverMvc, get("/api/v1/driver/access?accountId=" + driver).header("Authorization", "Bearer " + new String(aline.token))
+                .header("X-Waka-Client-Instance", client), 400, null, "no account chosen by the request");
+        expect(driverMvc, get("/api/v1/driver/access"), 401, null, "no session");
+        // He sends a new file: the withdrawal stays told while it is examined; once approved again, it is gone.
+        // A real file (the hand-made rows of this test carry no readable vehicle).
+        UUID refiled = driverFiles.create(herve.token, client, UUID.randomUUID(), "taxi").applicationId();
+        JsonNode drafting = json(expect(driverMvc, get("/api/v1/driver/access").header("Authorization", "Bearer " + new String(herve.token))
+                .header("X-Waka-Client-Instance", client), 200, null));
+        assertEquals("NOT_APPROVED", drafting.get("reasons").get(0).asString());
+        assertEquals("CONDUITE_DANGEREUSE", drafting.get("withdrawal").get("reasonCode").asString());
+        jdbc.update("UPDATE driver_application SET state='approved',submitted_at=? WHERE gate_hash=? AND id=?",
+                sql(Instant.parse("2026-12-10T08:00:00Z")), gate, refiled.toString());
+        JsonNode back = json(expect(driverMvc, get("/api/v1/driver/access").header("Authorization", "Bearer " + new String(herve.token))
+                .header("X-Waka-Client-Instance", client), 200, null));
+        assertTrue(back.get("withdrawal").isNull());
     }
 
     @Test void nobodyDecidesHisOwnRequestTheDeputyRefusesAndAChangeOfSituationClosesWithTheDriver() {
@@ -252,6 +300,11 @@ class DriverWithdrawalMySqlVerificationTest {
         assertFalse(asked.mayDecide());
         var own = assertThrows(AdmissionException.class, () -> withdrawals.decide(paul.person.token, client, paul.adminToken, asked.withdrawalId(), true, null));
         assertEquals(AdmissionException.Code.CONFLICT_OF_INTEREST, own.code());
+        // The attempt stays in the journal; a second click in the same minute adds no line.
+        assertThrows(AdmissionException.class, () -> withdrawals.decide(paul.person.token, client, paul.adminToken, asked.withdrawalId(), true, null));
+        assertEquals(List.of(paul.person.account + ":CONFLICT_OF_INTEREST:DENIED"), jdbc.query(
+                "SELECT actor_ref,reason_code,outcome FROM audit_event WHERE event_type='DRIVER_WITHDRAWAL_DECISION_DENIED' AND object_ref=?",
+                (rs, n) -> rs.getString(1) + ":" + rs.getString(2) + ":" + rs.getString(3), asked.withdrawalId().toString()));
         var refusedOne = withdrawals.decide(sandrine.person.token, client, sandrine.adminToken, asked.withdrawalId(), false, "AVERTISSEMENT_SUFFIT");
         assertEquals("refused", refusedOne.state());
         assertEquals("AVERTISSEMENT_SUFFIT", refusedOne.decisionReason());
@@ -367,6 +420,12 @@ class DriverWithdrawalMySqlVerificationTest {
         beans.registerSingleton("reviews", reviews);
         return MockMvcBuilders.standaloneSetup(new DriverWithdrawalController(beans.getBeanProvider(DriverWithdrawals.class)),
                         new AdmissionReviewController(beans.getBeanProvider(AdmissionReviewService.class)))
+                .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
+    }
+    private MockMvc driverMvc() {
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("access", access);
+        return MockMvcBuilders.standaloneSetup(new com.waka.identity.api.DriverAccessController(beans.getBeanProvider(com.waka.drivers.DriverAccessService.class)))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
     }
     private int count(String table) {
