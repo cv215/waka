@@ -7,7 +7,7 @@ import '../../identity/data/driver_access_models.dart';
 import '../../rides/presentation/navigation_links.dart';
 
 /// The address the public pages already give for any question (confidentialite.html, supprimer-mon-compte.html).
-const supportAddress = 'lowngufra@gmail.com';
+const supportAddress = 'assistance@ouimoon.com';
 
 /// The reason of a withdrawal, as the driver reads it. The codes are those of the administration's closed list
 /// (apps/admin/lib/src/driver_withdrawals.dart, DriverWithdrawals.REASONS on the server); a test fails when the list

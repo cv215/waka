@@ -93,4 +93,13 @@ void main() {
     expect(find.text('Reason: Dangerous driving'), findsOneWidget);
     expect(find.text('Send a new application'), findsOneWidget);
   });
+
+  test("une seule adresse d'assistance, au nom de Ouimoon, dans l'application et sur les pages publiques", () {
+    expect(supportAddress, 'assistance@ouimoon.com');
+    for (final page in ['web/confidentialite.html', 'web/supprimer-mon-compte.html']) {
+      final html = File(page).readAsStringSync();
+      expect(html, contains('mailto:$supportAddress'), reason: page);
+      expect(html.contains('@gmail.com'), isFalse, reason: '$page ne montre plus aucune adresse personnelle');
+    }
+  });
 }
