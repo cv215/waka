@@ -49,6 +49,9 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with TickerProviderStateM
   Duration _last = Duration.zero, _shown = Duration.zero;
   bool _finished = false;
 
+  /// The still shapes of the opening, drawn once as pictures for the frames in relief.
+  final _textures = OuimoonLaunchTextures();
+
   @override
   void initState() {
     super.initState();
@@ -83,6 +86,7 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with TickerProviderStateM
   void dispose() {
     _clock.dispose();
     _timeline.dispose();
+    _textures.dispose();
     super.dispose();
   }
 
@@ -100,7 +104,13 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with TickerProviderStateM
             // The whole screen, as the web splash: no safe area, so the first frame is that splash to the pixel.
             child: CustomPaint(
               size: Size.infinite,
-              painter: OuimoonLaunchPainter(_timeline, ink: colors.onSurface, background: colors.surface),
+              painter: OuimoonLaunchPainter(
+                _timeline,
+                ink: colors.onSurface,
+                background: colors.surface,
+                textures: _textures,
+                pixelRatio: MediaQuery.devicePixelRatioOf(context),
+              ),
             ),
           ),
         ),
@@ -211,10 +221,27 @@ double? ouimoonLaunchCarShare(double ms) =>
 
 /// Paints the opening at the moment [timeline] gives (0 to 1 over the whole opening).
 class OuimoonLaunchPainter extends CustomPainter {
-  OuimoonLaunchPainter(this.timeline, {required this.ink, required this.background}) : super(repaint: timeline);
+  OuimoonLaunchPainter(
+    this.timeline, {
+    required this.ink,
+    required this.background,
+    OuimoonLaunchTextures? textures,
+    this.pixelRatio = 1,
+  })  : textures = textures ?? OuimoonLaunchTextures(),
+        super(repaint: timeline);
 
   final Animation<double> timeline;
   final Color ink, background;
+
+  /// The letters, the road and the bridge drawn once as pictures. Founder, 12 December 2026: « fluidifie la video
+  /// d'ouverture […] ca bugg un peu ». Seen in perspective, every outline was drawn again on the processor at each
+  /// frame, some fifty of them for the thickness of the letters and of the road: 160 ms a frame on a mid-range phone,
+  /// so the opening crawled and jerked. The pictures, made once while the word is still, are tilted by the graphics
+  /// chip instead. The flat frames (the first, as the web splash, and the last) keep the exact outlines.
+  final OuimoonLaunchTextures textures;
+
+  /// Screen pixels per logical pixel, for pictures as sharp as the outlines.
+  final double pixelRatio;
 
   /// The moment shown, in milliseconds from the start of the opening.
   double get moment => timeline.value * _Moments.total;
@@ -246,16 +273,33 @@ class OuimoonLaunchPainter extends CustomPainter {
     final letters = 1 - _out(_between(_between(ms, _Moments.loopStart, _Moments.total), 0.21, 0.42));
     // The thickness grows as the camera tilts and goes as it lies flat: the first and last frames are the flat logo.
     final thickness = camera.tilt;
+    // Made on the second frame, while the word is still on screen: the first one shows as soon as possible.
+    final baked = ms > 0 ? textures._prepare(this, size) : null;
+    final relief = baked != null && thickness > 0;
     if (thickness > 0) {
       for (var k = _layers; k >= 1; k--) {
-        at(-k * _layerStep * thickness, () => _silhouette(canvas, _side(k), letters));
+        at(-k * _layerStep * thickness, () {
+          if (relief) {
+            if (letters > 0) baked.letters.draw(canvas, _side(k).withValues(alpha: _side(k).a * letters));
+            baked.roadSide.draw(canvas, _side(k));
+          } else {
+            _silhouette(canvas, _side(k), letters);
+          }
+        });
       }
     }
-    at(0, () => _face(canvas, letters));
+    at(0, () {
+      if (relief) {
+        if (letters > 0) baked.letters.draw(canvas, ink.withValues(alpha: ink.a * letters));
+        baked.roadFace.draw(canvas, null);
+      } else {
+        _face(canvas, letters);
+      }
+    });
 
     final car = _car(ms);
     final overBridge = car.height > _bridgeHeight / 2;
-    if (car.height < 0.5) at(0, () => _shadow(canvas, car));
+    if (car.height < 0.5) at(0, () => _shadow(canvas, car, baked?.shadow));
     void drawCar() {
       final lift = _carHeight * car.lift;
       for (var i = 0; i < 4; i++) {
@@ -266,10 +310,10 @@ class OuimoonLaunchPainter extends CustomPainter {
     void drawBridge() {
       if (thickness > 0) {
         for (var k = 1; k <= 5; k++) {
-          at(k / 5 * _bridgeHeight * thickness, () => _bridgeSide(canvas));
+          at(k / 5 * _bridgeHeight * thickness, () => relief ? baked.bridgeSide.draw(canvas, _side(4)) : _bridgeSide(canvas));
         }
       }
-      at(_bridgeHeight * thickness + 0.05, () => _bridgeFace(canvas));
+      at(_bridgeHeight * thickness + 0.05, () => relief ? baked.bridgeFace.draw(canvas, null) : _bridgeFace(canvas));
     }
 
     if (overBridge) {
@@ -283,6 +327,10 @@ class OuimoonLaunchPainter extends CustomPainter {
 
   void _silhouette(Canvas canvas, Color color, double letters) {
     if (letters > 0) _paintLetters(canvas, color.withValues(alpha: color.a * letters));
+    _roadSilhouette(canvas, color);
+  }
+
+  void _roadSilhouette(Canvas canvas, Color color) {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -295,6 +343,10 @@ class OuimoonLaunchPainter extends CustomPainter {
 
   void _face(Canvas canvas, double letters) {
     if (letters > 0) _paintLetters(canvas, ink.withValues(alpha: ink.a * letters));
+    _roadFace(canvas);
+  }
+
+  void _roadFace(Canvas canvas) {
     canvas.drawPath(
       _road,
       Paint()
@@ -322,10 +374,10 @@ class OuimoonLaunchPainter extends CustomPainter {
     ..style = PaintingStyle.stroke
     ..strokeWidth = 3.2 * _loopScale;
 
-  void _bridgeSide(Canvas canvas) => canvas.drawPath(
+  void _bridgeSide(Canvas canvas, [Color? color]) => canvas.drawPath(
         _bridge,
         Paint()
-          ..color = _side(4)
+          ..color = color ?? _side(4)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 18 * _loopScale,
       );
@@ -382,20 +434,28 @@ class OuimoonLaunchPainter extends CustomPainter {
     return _Car(tangent.position, -tangent.angle, morph, lift, height);
   }
 
-  void _shadow(Canvas canvas, _Car car) {
+  /// The car's soft shadow; from its [picture] once made (a blur seen in perspective was the costliest drawing left).
+  void _shadow(Canvas canvas, _Car car, [_Texture? picture]) {
     if (car.lift == 0) return;
+    final color = const Color(0xFF000000).withValues(alpha: (_dark ? 0.55 : 0.28) * car.lift);
     canvas.save();
     canvas.translate(car.at.dx + 0.6, car.at.dy + 0.8);
     canvas.rotate(car.heading);
     canvas.scale(_loopScale);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 25, height: 15), const Radius.circular(6)),
-      Paint()
-        ..color = const Color(0xFF000000).withValues(alpha: (_dark ? 0.55 : 0.28) * car.lift)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2),
-    );
+    if (picture != null) {
+      picture.draw(canvas, color);
+    } else {
+      _shadowShape(canvas, color);
+    }
     canvas.restore();
   }
+
+  static void _shadowShape(Canvas canvas, Color color) => canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 25, height: 15), const Radius.circular(6)),
+        Paint()
+          ..color = color
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2),
+      );
 
   /// One layer of the car, seen from above and heading right, in the units of the 200 x 120 loop: 22 long and 13 wide.
   /// The lower layers are its sides; the [top] one has the body, roof, windows and lights. While [_Car.morph] goes from
@@ -479,7 +539,134 @@ class OuimoonLaunchPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(OuimoonLaunchPainter old) => old.timeline != timeline || old.ink != ink || old.background != background;
+  bool shouldRepaint(OuimoonLaunchPainter old) =>
+      old.timeline != timeline || old.ink != ink || old.background != background || old.pixelRatio != pixelRatio;
+}
+
+/// The still shapes of the opening as pictures, made once with the painter's own drawing code: the letters and the
+/// sides of the road and of the bridge in white, tinted when drawn, and the top of the road and of the bridge in their
+/// colours. Sharp enough for the closest the camera comes (a quarter more than the pixels the loop takes at the end).
+class OuimoonLaunchTextures {
+  _Baked? _baked;
+  Object? _key;
+
+  /// Whether the pictures are made; for tests.
+  @visibleForTesting
+  bool get ready => _baked != null;
+
+  _Baked? _prepare(OuimoonLaunchPainter painter, Size size) {
+    if (size.isEmpty) return null;
+    final key = (painter.ink, painter.background, painter.pixelRatio, size);
+    if (_key == key) return _baked;
+    dispose();
+    final pixels = ouimoonLaunchCamera(_Moments.total.toDouble(), size).scale * painter.pixelRatio * 1.25;
+    const white = Color(0xFFFFFFFF);
+    final road = _road.getBounds().inflate(10 * _loopScale).expandToInclude(
+          Rect.fromCircle(center: _loopPoint(155, 28), radius: 15.5 * _loopScale),
+        );
+    final bridge = _bridge.getBounds().inflate(13 * _loopScale);
+    _baked = _Baked(
+      letters: _Texture.bake(_letters.getBounds().inflate(2), pixels, (c) => painter._paintLetters(c, white)),
+      roadSide: _Texture.bake(road, pixels, (c) => painter._roadSilhouette(c, white)),
+      roadFace: _Texture.bake(road, pixels, painter._roadFace),
+      bridgeSide: _Texture.bake(bridge, pixels, (c) => painter._bridgeSide(c, white)),
+      bridgeFace: _Texture.bake(bridge, pixels, painter._bridgeFace),
+      shadow: _Texture.bake(
+        Rect.fromCenter(center: Offset.zero, width: 25 + 16, height: 15 + 16),
+        pixels * _loopScale,
+        (c) => OuimoonLaunchPainter._shadowShape(c, const Color(0xFF000000)),
+      ),
+    );
+    _key = key;
+    _warmUp(painter, _baked!);
+    return _baked;
+  }
+
+  /// Draws once, out of sight, everything the frames in relief draw (tinted pictures in perspective, the car with its
+  /// gradients, its blurred shadow), so the graphics chip prepares its programs now, while the word is still, and not
+  /// on the first frames of the movement, where it showed as jolts.
+  static void _warmUp(OuimoonLaunchPainter painter, _Baked baked) {
+    const side = 64.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..translate(side / 2, side / 2)
+      ..transform((Matrix4.identity()
+            ..setEntry(3, 2, -1 / _perspective)
+            ..rotateX(_tilt / 2))
+          .storage);
+    const box = Rect.fromLTWH(-side / 2, -side / 2, side, side);
+    for (final texture in [baked.letters, baked.roadSide, baked.roadFace, baked.bridgeSide, baked.bridgeFace]) {
+      final paint = Paint()..filterQuality = FilterQuality.medium;
+      final source = Offset.zero & Size(texture.image.width.toDouble(), texture.image.height.toDouble());
+      canvas.drawImageRect(texture.image, source, box, paint);
+      canvas.drawImageRect(texture.image, source, box, paint..colorFilter = ColorFilter.mode(painter.ink, BlendMode.srcIn));
+    }
+    final car = _Car(Offset.zero, 0.3, 1, 1, 0);
+    canvas.scale(2);
+    painter._shadow(canvas, car, baked.shadow);
+    painter._body(canvas, car, top: false);
+    painter._body(canvas, car, top: true);
+    final picture = recorder.endRecording();
+    picture.toImageSync(side.toInt(), side.toInt()).dispose();
+    picture.dispose();
+  }
+
+  void dispose() {
+    _baked?.dispose();
+    _baked = null;
+    _key = null;
+  }
+}
+
+class _Baked {
+  _Baked({
+    required this.letters,
+    required this.roadSide,
+    required this.roadFace,
+    required this.bridgeSide,
+    required this.bridgeFace,
+    required this.shadow,
+  });
+
+  final _Texture letters, roadSide, roadFace, bridgeSide, bridgeFace, shadow;
+
+  void dispose() {
+    for (final texture in [letters, roadSide, roadFace, bridgeSide, bridgeFace, shadow]) {
+      texture.image.dispose();
+    }
+  }
+}
+
+/// A shape drawn once into a picture covering [rect] of the logo's units.
+class _Texture {
+  _Texture(this.image, this.rect);
+
+  /// The largest side of a picture, for the phones with the smallest limit.
+  static const _largest = 4096;
+
+  factory _Texture.bake(Rect rect, double pixelsPerUnit, void Function(Canvas canvas) draw) {
+    final scale = math.min(pixelsPerUnit, _largest / math.max(rect.width, rect.height));
+    final width = (rect.width * scale).ceil(), height = (rect.height * scale).ceil();
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..scale(width / rect.width, height / rect.height)
+      ..translate(-rect.left, -rect.top);
+    draw(canvas);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(width, height);
+    picture.dispose();
+    return _Texture(image, rect);
+  }
+
+  final ui.Image image;
+  final Rect rect;
+
+  /// Draws it where the shape is, tinted with [tint] when it is one of the white ones.
+  void draw(Canvas canvas, Color? tint) {
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    if (tint != null) paint.colorFilter = ColorFilter.mode(tint, BlendMode.srcIn);
+    canvas.drawImageRect(image, Offset.zero & Size(image.width.toDouble(), image.height.toDouble()), rect, paint);
+  }
 }
 
 Offset _loopPoint(double x, double y) => _loopAt + Offset(x, y) * _loopScale;

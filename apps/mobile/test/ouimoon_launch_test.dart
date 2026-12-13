@@ -73,6 +73,21 @@ void main() {
     expect(ouimoonLaunchCarShare(_moment(tester)), isNotNull, reason: 'then it reaches the loop, from the i');
   });
 
+  testWidgets('les formes en relief sont dessinées une fois en images, puis libérées', (tester) async {
+    // Founder, 12 December 2026: « fluidifie la video d'ouverture […] ca bugg un peu ».
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: OuimoonLaunch(onFinished: () {})));
+    final painter = _painter(tester);
+    expect(painter.textures.ready, isFalse, reason: 'the first frame, the web splash, shows at once with its outlines');
+    expect(painter.pixelRatio, 3);
+    await _play(tester, 1500);
+    expect(painter.textures.ready, isTrue, reason: 'made while the word is still, used while the camera tilts');
+    await tester.pumpWidget(const SizedBox());
+    expect(painter.textures.ready, isFalse, reason: 'the pictures leave with the opening');
+  });
+
   testWidgets('un toucher passe l’ouverture tout de suite, une seule fois', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -89,10 +104,11 @@ void main() {
 }
 
 /// The moment the opening shows, in milliseconds.
-double _moment(WidgetTester tester) => (tester
-        .widget<CustomPaint>(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is OuimoonLaunchPainter))
-        .painter! as OuimoonLaunchPainter)
-    .moment;
+double _moment(WidgetTester tester) => _painter(tester).moment;
+
+OuimoonLaunchPainter _painter(WidgetTester tester) => tester
+    .widget<CustomPaint>(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is OuimoonLaunchPainter))
+    .painter! as OuimoonLaunchPainter;
 
 /// Plays the opening frame by frame, 10 ms apart, as a phone does: its clock never takes a long step at once.
 Future<void> _play(WidgetTester tester, int milliseconds) async {
