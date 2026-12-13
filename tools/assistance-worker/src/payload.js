@@ -66,6 +66,11 @@ export function cloudflareAuthenticated(raw) {
   return parts.slice(1).some((part) => /^dmarc\s*=\s*pass(\s|$)/.test(part));
 }
 
+/** A secret as put: without the spaces, line breaks and byte-order mark a Windows pipe may add around it. */
+export function clean(value) {
+  return typeof value === "string" ? value.replace(/^[\s\uFEFF]+|[\s\uFEFF]+$/g, "") : "";
+}
+
 /** Hex HMAC-SHA256 of "{timestamp}.{body}" with the shared secret: what the server checks. */
 export async function sign(secret, timestamp, body) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
-import { buildPayload, cloudflareAuthenticated, sign, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from "../src/payload.js";
+import { buildPayload, clean, cloudflareAuthenticated, sign, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from "../src/payload.js";
 
 const parsed = (extra = {}) => ({
-  from: { address: "herve.manga@gmail.com", name: "Hervé Manga" },
-  replyTo: [{ address: "herve.manga@gmail.com" }],
+  from: { address: "herve.manga@example.org", name: "Hervé Manga" },
+  replyTo: [{ address: "herve.manga@example.org" }],
   subject: "Remboursement de ma course",
   messageId: "<CAF1234@mail.gmail.com>",
   inReplyTo: "<cf-1@ouimoon.com>",
@@ -24,7 +24,7 @@ test("the fields the server reads, the HTML only without text", () => {
   assert.equal(payload.authenticated, false);
   assert.equal(buildPayload("bounce@mail.gmail.com", parsed(), true).authenticated, true);
   assert.equal(payload.from, "bounce@mail.gmail.com");
-  assert.equal(payload.headerFrom, "herve.manga@gmail.com");
+  assert.equal(payload.headerFrom, "herve.manga@example.org");
   assert.equal(payload.references, "<cf-0@ouimoon.com> <cf-1@ouimoon.com>");
   assert.equal(payload.html, null);
   assert.equal(buildPayload("a@b.cm", parsed({ text: "  " })).html, "<p>Bonjour</p>");
@@ -60,7 +60,7 @@ test("the signature is HMAC-SHA256 of timestamp.body, as the server computes it"
 test("only Cloudflare's own first Authentication-Results field, with DMARC pass, makes the address authentic", () => {
   const mail = (head) => new TextEncoder().encode(head.join("\r\n") + "\r\n\r\nBonjour");
   const cloudflare = "Authentication-Results: mx.cloudflare.net;\r\n dkim=pass header.d=gmail.com;\r\n spf=pass; dmarc=pass header.from=gmail.com";
-  assert.equal(cloudflareAuthenticated(mail([cloudflare, "From: Hervé Manga <herve.manga@gmail.com>", "Subject: Remboursement"])), true);
+  assert.equal(cloudflareAuthenticated(mail([cloudflare, "From: Hervé Manga <herve.manga@example.org>", "Subject: Remboursement"])), true);
   // DMARC failed or absent.
   assert.equal(cloudflareAuthenticated(mail(["Authentication-Results: mx.cloudflare.net; spf=pass; dmarc=fail", "From: a@exemple.cm"])), false);
   assert.equal(cloudflareAuthenticated(mail(["Authentication-Results: mx.cloudflare.net; spf=pass; dmarc=none", "From: a@exemple.cm"])), false);
@@ -70,8 +70,14 @@ test("only Cloudflare's own first Authentication-Results field, with DMARC pass,
   assert.equal(cloudflareAuthenticated(mail(["Authentication-Results: mx.exemple.cm; dmarc=pass", "From: a@exemple.cm"])), false);
   assert.equal(cloudflareAuthenticated(mail(["Authentication-Results: mx.cloudflare.net (dmarc=pass); dmarc=fail", "From: a@exemple.cm"])), false);
   // Two From fields: which one DMARC checked is unknown.
-  assert.equal(cloudflareAuthenticated(mail([cloudflare, "From: herve.manga@gmail.com", "From: victime@exemple.cm"])), false);
+  assert.equal(cloudflareAuthenticated(mail([cloudflare, "From: herve.manga@example.org", "From: victime@exemple.cm"])), false);
   // In the body only, or no header at all.
   assert.equal(cloudflareAuthenticated(new TextEncoder().encode("From: a@exemple.cm\r\n\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass")), false);
   assert.equal(cloudflareAuthenticated(new Uint8Array(0)), false);
+});
+
+test("a secret put from Windows loses its line break and byte-order mark, nothing else", () => {
+  assert.equal(clean("\uFEFFherve.manga@example.org\r\n"), "herve.manga@example.org");
+  assert.equal(clean("  Ab_9-x \n"), "Ab_9-x");
+  assert.equal(clean(undefined), "");
 });

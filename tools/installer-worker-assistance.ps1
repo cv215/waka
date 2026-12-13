@@ -30,6 +30,11 @@ function Read-Protected([string]$File) {
 }
 $worker = Join-Path $PSScriptRoot 'assistance-worker'
 Push-Location $worker
+# Windows PowerShell 5.1 turns each line a program writes on its error output (wrangler's notices) into an error that
+# stops the script: only the exit codes decide here.
+$ErrorActionPreference = 'Continue'
+# What is piped to wrangler: UTF-8 without byte-order mark (the Worker also removes a line break or a mark around it).
+$OutputEncoding = New-Object Text.UTF8Encoding $false
 try {
     $null = & npm.cmd install --no-audit --no-fund --silent 2>&1
     if ($LASTEXITCODE -ne 0) { throw 'Installation des dependances du Worker impossible.' }
