@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
+import 'statistics_reset.dart';
 import 'tasks.dart' show LoadingBar;
 
 /// 12 345 with a narrow no-break space between thousands, as French writes it.
@@ -38,7 +39,21 @@ const _figures = [
   ('activeClients', 'Clients actifs', 'avec une course ou un voyage'),
   ('referralLinks', 'Parrainages', 'comptes liés à un parrain'),
   ('offersUsed', 'Offres utilisées', 'offres de lancement et codes promo'),
+  // Founder, 13 December 2026: the rides that failed, beside those that succeeded.
+  ('ridesCancelled', 'Courses annulées', 'par le client ou le chauffeur'),
+  ('ridesClientAbsent', 'Client absent', 'course payée, client pas venu'),
 ];
+
+/// The share of the city rides that did not happen (cancelled or client absent), from the server's exact counts;
+/// « – » when there was no ride at all. One decimal, rounded once at the end.
+String cancellationShare(Map<String, int> totals) {
+  final failed = totals['ridesCancelled']! + totals['ridesClientAbsent']!;
+  final all = failed + totals['ridesFinished']!;
+  if (all == 0) return '–';
+  final tenths = (failed * 1000 / all).round();
+  final whole = '${tenths ~/ 10}', decimal = tenths % 10;
+  return '${decimal == 0 ? whole : '$whole,$decimal'}\u202f%';
+}
 
 /// One chart per measure (small multiples, one scale each): (field, title, singular, plural, nothing at all).
 const _charts = [
@@ -64,7 +79,21 @@ class _StatisticsPageState extends State<StatisticsPage> {
   int _generation = 0;
   ActiveByCity? _cities;
   String? _citiesMessage;
+  String? _resetMessage;
   AgentSession get s => widget.session;
+
+  /// Founder, 13 December 2026: choose a category, confirm, then the figures are read again at once.
+  Future<void> _reset() async {
+    final code = await chooseCategory(context, _view?.baselines ?? const {});
+    if (code == null || !mounted) return;
+    await _change(code, reset: true);
+  }
+
+  Future<void> _change(String code, {required bool reset}) async {
+    final done = await confirmAndChange(context, s, code, reset: reset,
+        onMessage: (message) { if (mounted) setState(() => _resetMessage = message); });
+    if (done != null && mounted) await _load();
+  }
 
   @override
   void initState() {
@@ -119,6 +148,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
       children: [
         Row(children: [
           Expanded(child: Text('Statistiques', style: text.headlineSmall)),
+          // Only for the founder and the members he chose; the server checks it again.
+          if (s.canResetStatistics) narrow
+              ? IconButton(key: const Key('reset-statistics'), tooltip: 'Remettre à zéro', onPressed: _reset,
+                  icon: const Icon(Icons.exposure_zero))
+              : TextButton.icon(key: const Key('reset-statistics'), onPressed: _reset, icon: const Icon(Icons.exposure_zero),
+                  label: const Text('Remettre à zéro')),
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _refresh, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
@@ -140,6 +175,10 @@ class _StatisticsPageState extends State<StatisticsPage> {
           Expanded(child: Semantics(liveRegion: true, child: Text(_message!))),
           TextButton(onPressed: _loading ? null : _load, child: const Text('Réessayer')),
         ])),
+        if (_resetMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Semantics(liveRegion: true, child: Text(_resetMessage!))),
+        if (view != null && view.baselines.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: ResetNotice(
+            baselines: view.baselines, canRestore: s.canResetStatistics, onRestore: (code) => _change(code, reset: false))),
         const SizedBox(height: 12),
         // A new period keeps the previous figures, dimmed, until its own arrive: nothing jumps.
         AnimatedOpacity(
@@ -270,7 +309,10 @@ class _Figures extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
     final columns = box.maxWidth >= 640 ? 4 : 2;
     final tiles = [
-      for (final f in _figures) _Figure(label: f.$2, foot: f.$3, value: view == null ? null : grouped(view!.totals[f.$1]!)),
+      for (final f in _figures) _Figure(label: f.$2, value: view == null ? null : grouped(view!.totals[f.$1]!),
+          foot: f.$1 == 'ridesCancelled' && view != null
+              ? '${f.$3} · ${cancellationShare(view!.totals)} des courses'
+              : f.$3),
     ];
     return Column(children: [
       for (var row = 0; row < tiles.length; row += columns) Padding(

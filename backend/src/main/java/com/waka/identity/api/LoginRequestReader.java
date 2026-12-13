@@ -33,6 +33,11 @@ final class LoginRequestReader {
         return body(request, expected, 8192, 4096);
     }
 
+    /** A text of up to 500 characters (a withdrawal's reason, founder 13 December 2026), the same strict reading. */
+    static Map<String, String> textBody(HttpServletRequest request, Set<String> expected) throws IOException {
+        return body(request, expected, 4096, 1000);
+    }
+
     /** K41: an address may have 254 characters and a password 128 characters of up to 4 bytes each. */
     static Map<String, String> emailBody(HttpServletRequest request, Set<String> expected) throws IOException {
         return body(request, expected, 2048, 520);

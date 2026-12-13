@@ -88,7 +88,7 @@ class ConnectionZonesMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE actor_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_reservation", "voyage", "ride_message", "ride_reservation", "ride_search", "quote",
+                for (String table : List.of("admin_statistics_baseline", "voyage_reservation", "voyage", "ride_message", "ride_reservation", "ride_search", "quote",
                         "connection_city", "connection_city_day", "driver_application", "admin_session", "admin_totp", "admin_grant", "identity_session",
                         "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -239,6 +239,50 @@ class ConnectionZonesMySqlVerificationTest {
         }
         assertEquals(AdminException.Code.INVALID_ADMIN_SESSION, assertThrows(AdminException.class,
                 () -> zones.view(marie.token, client, founderAdmin)).code(), "another person's administrative session");
+    }
+
+    /**
+     * Founder, 13 December 2026: the map reset (CONNECTIONS) counts only the people whose town was sent since the reset,
+     * active by their trips since it; no row is deleted, and the restore gives the full counts back at once.
+     */
+    @Test void theMapResetCountsOnlyThePeopleSeenSinceAndTheRestoreGivesEverythingBack() {
+        Login founder = login(), aline = login(), joseph = login();
+        zones.report(aline.token, client, "YAOUNDE");
+        zones.report(joseph.token, client, "DOUALA");
+        ride(aline, joseph, clock.instant().minus(Duration.ofDays(2)));
+        char[] founderAdmin = adminSession(founder, Set.of(AdminFunction.HABILITATIONS));
+        var baselines = new StatisticsBaselines(admin);
+        var full = zones.view(founder.token, client, founderAdmin);
+        assertNull(full.countFrom());
+        assertEquals(new ConnectionZones.Count(0, 1, 2), full.total());
+
+        clock.advance(5);
+        var reset = baselines.reset(founder.token, client, founderAdmin, "CONNECTIONS");
+        assertEquals(clock.instant().toString(), reset.countFrom());
+        clock.advance(5);
+        var cleared = zones.view(founder.token, client, founderAdmin);
+        assertEquals(reset.countFrom(), cleared.countFrom(), "at once, without the 60 seconds kept");
+        assertEquals(new ConnectionZones.Count(0, 0, 0), cleared.total());
+        assertTrue(cleared.cities().isEmpty());
+        assertEquals(2, rows(), "no town deleted");
+
+        // Aline opens the app again and travels: she counts, as a passenger.
+        clock.advance(Duration.ofMinutes(11).toSeconds());
+        zones.report(aline.token, client, "YAOUNDE");
+        ride(aline, joseph, clock.instant().minusSeconds(30));
+        clock.advance(61);
+        var since = zones.view(founder.token, client, founderAdmin);
+        assertEquals(List.of(new ConnectionZones.CityCount("YAOUNDE", "Yaoundé", 3.848, 11.502, 0, 1, 0)), since.cities());
+
+        clock.advance(5);
+        assertNull(baselines.restore(founder.token, client, founderAdmin, "CONNECTIONS").countFrom());
+        var back = zones.view(founder.token, client, founderAdmin);
+        assertNull(back.countFrom());
+        assertEquals(new ConnectionZones.Count(0, 1, 2), back.total());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='STATISTICS_RESET' AND actor_ref=? AND object_ref='CONNECTIONS'",
+                Integer.class, founder.account.toString()));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='STATISTICS_RESTORE' AND actor_ref=? AND object_ref='CONNECTIONS'",
+                Integer.class, founder.account.toString()));
     }
 
     @Test void aTownHasNoTimeLimitItChangesWhenThePersonMoves() {

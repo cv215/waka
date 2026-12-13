@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
+import 'driver_withdrawals.dart';
 import 'models.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
@@ -108,9 +109,60 @@ class AdminApi {
     if (response.headers['cache-control'] != 'no-store') throw const ApiProblem(0, null);
   }
 
+  /// The first page of the queue, oldest first.
   Future<List<WorkItem>> workItems(ClientSession session, String clientRef, AdminSession admin) async =>
-      WorkItem.parseList(await _json('GET', '/api/v1/admin/work-items?category=admission', 200,
-          session: session, clientRef: clientRef, admin: admin));
+      (await workItemsPage(session, clientRef, admin)).$1;
+
+  /// A page of the queue; [after] is the cursor the previous page gave.
+  Future<(List<WorkItem>, String?)> workItemsPage(ClientSession session, String clientRef, AdminSession admin,
+      {String? after}) async {
+    if (after != null) pageCursor(after);
+    return WorkItem.parsePage(await _json('GET',
+        '/api/v1/admin/work-items?category=admission${after == null ? '' : '&after=$after'}', 200,
+        session: session, clientRef: clientRef, admin: admin));
+  }
+
+  /// Founder, 13 December 2026: the approved drivers, a page at a time, or one driver by his account identifier.
+  Future<ApprovedDriversPage> approvedDrivers(ClientSession session, String clientRef, AdminSession admin,
+      {String? after, String? account}) async {
+    if (after != null) pageCursor(after);
+    if (account != null) uuid(account);
+    final query = [if (after != null) 'after=$after', if (account != null) 'account=$account'].join('&');
+    return ApprovedDriversPage.parse(await _json('GET', '/api/v1/admin/approved-drivers${query.isEmpty ? '' : '?$query'}', 200,
+        session: session, clientRef: clientRef, admin: admin));
+  }
+
+  /// The withdrawal requests waiting, then the latest decided.
+  Future<List<Withdrawal>> withdrawals(ClientSession session, String clientRef, AdminSession admin) async =>
+      Withdrawal.parseList(await _json('GET', '/api/v1/admin/driver-withdrawals', 200,
+          session: session, clientRef: clientRef, admin: admin, maxBytes: 262144));
+
+  /// Asks to withdraw an approved driver; the same [key] makes a second click harmless.
+  Future<Withdrawal> requestWithdrawal(ClientSession session, String clientRef, AdminSession admin, String applicationId,
+      String key, String reasonCode, String details) async {
+    uuid(applicationId); uuid(key);
+    final text = details.trim();
+    if (!withdrawalReasons.containsKey(reasonCode) || text.isEmpty || text.runes.length > 500) throw const ApiProblem(400, null);
+    final response = await _send('POST', '/api/v1/admin/driver-withdrawals', session: session, clientRef: clientRef, admin: admin,
+        body: {'applicationId': applicationId, 'key': key, 'reasonCode': reasonCode, 'details': text});
+    final withdrawal = Withdrawal.parse(_accepted(response, {200}));
+    if (withdrawal.applicationId != applicationId) throw const ResponseShapeError();
+    return withdrawal;
+  }
+
+  /// Accepts ([refusal] null) or refuses a withdrawal with its reason.
+  Future<Withdrawal> decideWithdrawal(ClientSession session, String clientRef, AdminSession admin, String withdrawalId,
+      {String? refusal}) async {
+    uuid(withdrawalId);
+    if (refusal != null && !withdrawalRefusals.containsKey(refusal)) throw const ApiProblem(400, null);
+    final response = await _send('POST', '/api/v1/admin/driver-withdrawals/$withdrawalId/${refusal == null ? 'accept' : 'refuse'}',
+        session: session, clientRef: clientRef, admin: admin, body: refusal == null ? <String, Object?>{} : {'reason': refusal});
+    final withdrawal = Withdrawal.parse(_accepted(response, {200}));
+    if (withdrawal.withdrawalId != withdrawalId || withdrawal.state != (refusal == null ? 'accepted' : 'refused')) {
+      throw const ResponseShapeError();
+    }
+    return withdrawal;
+  }
 
   Future<Detail> detail(ClientSession session, String clientRef, AdminSession admin, String applicationId) async =>
       Detail.parse(await _json('GET', '/api/v1/admin/driver-applications/${uuid(applicationId)}', 200,
@@ -430,6 +482,18 @@ class AdminApi {
     if (!statisticsPeriods.contains(days)) throw const ApiProblem(400, null);
     return StatisticsView.parse(await _json('GET', '/api/v1/admin/statistics?days=$days', 200, session: session, clientRef: clientRef,
         admin: admin, maxBytes: 65536), days: days);
+  }
+
+  /// Founder, 13 December 2026, STATISTICS_RESET: counts [category] again from now ([reset] true) or gives its full
+  /// figures back. Nothing is deleted; the server writes both to the journal.
+  Future<StatisticsBaseline> changeStatisticsBaseline(ClientSession session, String clientRef, AdminSession admin, String category,
+      {required bool reset}) async {
+    if (!statisticsCategories.contains(category)) throw const ApiProblem(400, null);
+    final response = await _send('POST', '/api/v1/admin/statistics/baselines', session: session, clientRef: clientRef, admin: admin,
+        body: {'category': category, 'action': reset ? 'reset' : 'restore'});
+    final baseline = StatisticsBaseline.parse(_accepted(response, {200}));
+    if (baseline.category != category || (baseline.countFrom == null) == reset) throw const ResponseShapeError();
+    return baseline;
   }
 
   /// Founder, 6 December 2026: active clients and connected users by city of departure (7, 30 and 90 days).

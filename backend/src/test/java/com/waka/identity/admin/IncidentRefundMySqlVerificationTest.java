@@ -1449,6 +1449,28 @@ class IncidentRefundMySqlVerificationTest {
         assertEquals(0, earnings(jean));
     }
 
+    /** Founder, 13 December 2026: a seat held before the driver's withdrawal is no longer paid; the credit stays. */
+    @Test void aSeatHeldWithAWithdrawnDriverIsNotPaidAndTheCreditStays() {
+        Login herve = driver(phone(10), "CE 655-AB");
+        Login quentin = login(phone(20));
+        fund(quentin, 20_000);
+        Instant start = clock.instant().plus(Duration.ofDays(2));
+        var voyage = voyages.publish(herve.token, herve.client, UUID.randomUUID(), List.of(
+                new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start), new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))),
+                3, Map.of("0-1", 6000));
+        var seat = voyages.reserve(quentin.token, quentin.client, UUID.randomUUID(), voyage.voyageId(), 0, 1, 1);
+        long before = credit(quentin);
+        // The withdrawal accepted by the chief examiner closes the driver's file, as DriverWithdrawals does.
+        jdbc.update("UPDATE driver_application SET state='withdrawn',open_marker=NULL,serving_marker=NULL WHERE gate_hash=? AND account_id=?",
+                gate, herve.account.toString());
+        var refused = assertThrows(com.waka.finance.PaymentException.class, () -> pay.pay(quentin.token, quentin.client, UUID.randomUUID(),
+                "voyage", seat.reservationId(), "credit", null, null));
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_PAYABLE, refused.code());
+        assertEquals(before, credit(quentin));
+        assertEquals("awaiting_payment", jdbc.queryForObject("SELECT state FROM voyage_reservation WHERE gate_hash=? AND id=?",
+                String.class, gate, seat.reservationId().toString()));
+    }
+
     @Test void aVoyageRefundComesFromOuimoonOrFromTheDriverAndAPartyNeverCreditsHimself() {
         Login herve = driver(phone(10), "CE 655-AB");
         Login quentin = login(phone(20));

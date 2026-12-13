@@ -63,13 +63,27 @@ public final class AdmissionReviewService {
         this.gate = sessions.identityGateHash();
     }
 
-    /** A37 limited to admission: submitted files waiting for a decision, never the agent's own. */
+    /** A37 limited to admission: submitted files waiting for a decision, never the agent's own; the first page. */
     public List<WorkItem> workItems(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> new Out<>(
-                jdbc.query("SELECT id,requested_category,version,submitted_at FROM driver_application WHERE gate_hash=? AND state='submitted' AND account_id<>? ORDER BY submitted_at,id LIMIT 50",
-                        (rs, n) -> new WorkItem(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3),
-                                instant(rs.getObject(4, LocalDateTime.class))), gate, context.accountId().toString()), null),
-                AdmissionReviewService::refusedByAdmin));
+        return workItems(token, client, adminToken, null).items();
+    }
+
+    /**
+     * The same, a page at a time (founder, 13 December 2026: more than a million files): oldest first, read along the
+     * queue index from {@code cursor}, the one the previous page gave, or from the start when null.
+     */
+    public DriverWithdrawals.Page<WorkItem> workItems(char[] token, String client, char[] adminToken, String cursor) {
+        Object[] after = DriverWithdrawals.cursor(cursor);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
+            List<Object> args = new ArrayList<>(List.of(gate, context.accountId().toString()));
+            String from = "";
+            if (after != null) { from = " AND (submitted_at>? OR (submitted_at=? AND id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
+            var rows = jdbc.query("SELECT id,requested_category,version,submitted_at FROM driver_application WHERE gate_hash=? AND state='submitted' AND account_id<>?"
+                    + from + " ORDER BY submitted_at,id LIMIT " + (DriverWithdrawals.PAGE + 1),
+                    (rs, n) -> new WorkItem(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3),
+                            instant(rs.getObject(4, LocalDateTime.class))), args.toArray());
+            return new Out<>(DriverWithdrawals.page(rows, WorkItem::submittedAt, WorkItem::applicationId), null);
+        }, AdmissionReviewService::refusedByAdmin));
     }
 
     /** The exact submitted version with its current photos and decision history. */

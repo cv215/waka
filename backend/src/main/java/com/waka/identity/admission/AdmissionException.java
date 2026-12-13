@@ -10,7 +10,15 @@ public final class AdmissionException extends RuntimeException {
         /** A vehicle without its registration would erase the declared plate (security review, 6 December 2026). */
         REGISTRATION_CLEARED,
         /** Founder, 6 December 2026: no driver is approved before their identity video is accepted. */
-        IDENTITY_VIDEO_REQUIRED }
+        IDENTITY_VIDEO_REQUIRED,
+        /** Founder, 13 December 2026: a withdrawal concerns an approved driver only. */
+        NOT_APPROVED,
+        /** A withdrawal already waits for this driver. */
+        WITHDRAWAL_PENDING,
+        /** The withdrawal was already decided, by someone else or otherwise. */
+        ALREADY_DECIDED,
+        /** Security review, 13 December 2026: twenty requests waiting per examiner, so the shared list stays readable. */
+        TOO_MANY_PENDING }
     private final Code code;
     public AdmissionException(Code code) { super(code.name(), null, false, false); this.code = code; }
     public Code code() { return code; }

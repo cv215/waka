@@ -83,9 +83,10 @@ class Enrollment {
 /// founder holds them all, so a session listing one this page does not know would be refused at sign-in. K43 adds
 /// PROMOTIONS (launch offers). The founder's decision of 6 December 2026 adds EMAIL_BUDGET (« Budget d'e-mails »), which
 /// only the super administrator holds and gives. The founder's decision of 7 December 2026 adds CONNECTION_ZONES
-/// (« Connexions par ville »), given the same way.
+/// (« Connexions par ville »), given the same way. The founder's decision of 13 December 2026 adds STATISTICS_RESET
+/// (« Remise à zéro des statistiques »), given the same way.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES'};
+    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -238,6 +239,12 @@ class WorkItem {
   final String applicationId, category;
   final int version;
   final DateTime submittedAt;
+  /// A page of the queue (founder, 13 December 2026: more than a million files): its files and the cursor of the next.
+  static (List<WorkItem>, String?) parsePage(Object? value) {
+    final m = exact(value, {'items', 'next'});
+    return (parseList(m['items']), pageCursor(m['next']));
+  }
+
   static List<WorkItem> parseList(Object? value) {
     if (value is! List || value.length > 50) throw const ResponseShapeError();
     return List.unmodifiable(value.map((item) {
@@ -371,6 +378,15 @@ class Review {
 }
 
 DateTime? optionalInstant(Object? value) => value == null ? null : instant(value);
+
+/// The cursor a page gives for the next one, exactly as the server writes it, or null at the end.
+String? pageCursor(Object? value) {
+  if (value == null) return null;
+  if (value is! String || !RegExp(r'^[0-9]{1,17}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(value)) {
+    throw const ResponseShapeError();
+  }
+  return value;
+}
 
 String? optionalReason(Object? value) {
   if (value == null) return null;
@@ -887,7 +903,24 @@ const statisticsPeriods = [7, 30, 90];
 
 /// The period totals, in the order the page shows them.
 const statisticsTotals = ['newAccounts', 'newDriverApplications', 'approvedDrivers', 'ridesFinished', 'voyageSeatsBoarded',
-  'activeClients', 'referralLinks', 'offersUsed'];
+  'activeClients', 'referralLinks', 'offersUsed', 'ridesCancelled', 'ridesClientAbsent'];
+
+/// Founder, 13 December 2026: the categories a reset applies to, as the server names them; CONNECTIONS is the map's.
+const statisticsCategories = ['ACCOUNTS', 'DRIVERS', 'RIDES', 'VOYAGES', 'REFERRALS', 'OFFERS', 'MAPS', 'CONNECTIONS'];
+
+/// A category counted from [countFrom] (a reset), or with its full figures ([countFrom] null).
+class StatisticsBaseline {
+  const StatisticsBaseline(this.category, this.countFrom);
+  final String category;
+  final DateTime? countFrom;
+
+  factory StatisticsBaseline.parse(Object? value) {
+    final m = exact(value, {'category', 'countFrom'});
+    final category = m['category'];
+    if (category is! String || !statisticsCategories.contains(category)) throw const ResponseShapeError();
+    return StatisticsBaseline(category, m['countFrom'] == null ? null : instant(m['countFrom']));
+  }
+}
 
 /// Cost audit (11 December 2026, founder: « Réduire les appels »): the paid Google calls of the period, by kind, and
 /// the calls refused because a day's allowance was spent.
@@ -906,18 +939,28 @@ class StatisticsDay {
 /// E6, STATISTICS: aggregate counts only, never a name, an id, a place, an amount of money or a phone number. Any other
 /// field is refused, so nothing personal can slip in unnoticed.
 class StatisticsView {
-  const StatisticsView(this.days, this.from, this.to, this.totals, this.series, [this.maps = const {}]);
+  const StatisticsView(this.days, this.from, this.to, this.totals, this.series, [this.maps = const {}, this.baselines = const {}]);
   final int days;
   final DateTime from, to;
   final Map<String, int> totals;
   final List<StatisticsDay> series;
   /// Empty when the server does not count them yet (an older server).
   final Map<String, int> maps;
+  /// The categories reset (13 December 2026), with the moment they count from; empty for the full figures.
+  final Map<String, DateTime> baselines;
 
   /// [days]: the period asked; an answer for another period is refused.
   factory StatisticsView.parse(Object? value, {required int days}) {
     final withMaps = value is Map && value.containsKey('maps');
-    final m = exact(value, {'days', 'from', 'to', 'totals', 'series', if (withMaps) 'maps'});
+    final m = exact(value, {'days', 'from', 'to', 'totals', 'series', if (withMaps) 'maps', 'baselines'});
+    final rawBaselines = m['baselines'];
+    if (rawBaselines is! List || rawBaselines.length > statisticsCategories.length) throw const ResponseShapeError();
+    final baselines = <String, DateTime>{};
+    for (final item in rawBaselines) {
+      final b = StatisticsBaseline.parse(item);
+      if (b.countFrom == null || b.category == 'CONNECTIONS' || baselines.containsKey(b.category)) throw const ResponseShapeError();
+      baselines[b.category] = b.countFrom!;
+    }
     final from = day(m['from']), to = day(m['to']), series = m['series'];
     if (m['days'] != days || !statisticsPeriods.contains(days) || from == null || to == null ||
         to.difference(from).inDays != days - 1 || series is! List || series.length != days) {
@@ -938,7 +981,7 @@ class StatisticsView {
       parsed.add(StatisticsDay(date!, daily));
     }
     return StatisticsView(days, from, to, counts(m['totals'], statisticsTotals), List.unmodifiable(parsed),
-        withMaps ? counts(m['maps'], statisticsMaps) : const {});
+        withMaps ? counts(m['maps'], statisticsMaps) : const {}, Map.unmodifiable(baselines));
   }
 }
 
@@ -1321,8 +1364,10 @@ class CityConnections {
 }
 
 class ConnectionZonesView {
-  const ConnectionZonesView(this.generatedAt, this.cities, this.elsewhere, this.unknown, this.total);
+  const ConnectionZonesView(this.generatedAt, this.cities, this.elsewhere, this.unknown, this.total, [this.countFrom]);
   final DateTime generatedAt;
+  /// Founder, 13 December 2026: null, or the moment the map was reset (then only the people seen since are counted).
+  final DateTime? countFrom;
   final List<CityConnections> cities;
   /// [elsewhere]: in Cameroon, in none of the towns. [unknown]: no town ever sent.
   final ConnectionCount elsewhere, unknown, total;
@@ -1332,7 +1377,8 @@ class ConnectionZonesView {
   static final _code = RegExp(r'^[A-Z]{2,16}$');
 
   factory ConnectionZonesView.parse(Object? value) {
-    final m = exact(value, {'generatedAt', 'days', 'cities', 'elsewhere', 'unknown', 'total'});
+    final reset = value is Map && value.containsKey('countFrom');
+    final m = exact(value, {'generatedAt', 'days', 'cities', 'elsewhere', 'unknown', 'total', if (reset) 'countFrom'});
     final cities = m['cities'];
     if (m['days'] != 30 || cities is! List || cities.length > maxCities) throw const ResponseShapeError();
     final seen = <String>{};
@@ -1356,7 +1402,8 @@ class ConnectionZonesView {
     final passengers = rows.fold(0, (n, r) => n + r.count.passengers) + elsewhere.passengers + unknown.passengers;
     final inactive = rows.fold(0, (n, r) => n + r.count.inactive) + elsewhere.inactive + unknown.inactive;
     if (total.drivers != drivers || total.passengers != passengers || total.inactive != inactive) throw const ResponseShapeError();
-    return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), elsewhere, unknown, total);
+    return ConnectionZonesView(instant(m['generatedAt']), List.unmodifiable(rows), elsewhere, unknown, total,
+        reset ? instant(m['countFrom']) : null);
   }
 }
 

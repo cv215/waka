@@ -55,6 +55,7 @@ import static com.waka.identity.admin.StaffPost.Level.CHEF;
 import static com.waka.identity.admin.StaffPost.Level.MEMBRE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * E6 on real MySQL (opt-in), through the HTTP route: the statistics of the marketing and advertising posts. Counts per
@@ -74,9 +75,10 @@ class AdminStatisticsMySqlVerificationTest {
             Duration.ofMinutes(2), Duration.ofMinutes(5));
     private static final String ROUTE = "/api/v1/admin/statistics", ADMIN_HEADER = "X-Waka-Admin-Session";
     private static final Instant LONG_AGO = Instant.parse("2026-08-01T10:00:00Z");
-    private static final Set<String> TOP = Set.of("days", "from", "to", "totals", "series", "maps");
+    private static final Set<String> TOP = Set.of("days", "from", "to", "totals", "series", "maps", "baselines");
     private static final Set<String> TOTALS = Set.of("newAccounts", "newDriverApplications", "approvedDrivers", "ridesFinished",
-            "voyageSeatsBoarded", "activeClients", "referralLinks", "offersUsed");
+            "voyageSeatsBoarded", "activeClients", "referralLinks", "offersUsed", "ridesCancelled", "ridesClientAbsent");
+    private static final String RESET = "/api/v1/admin/statistics/baselines";
     private static final Set<String> DAY = Set.of("day", "newAccounts", "ridesFinished", "voyageSeatsBoarded", "activeClients");
     private static final JsonMapper JSON = new JsonMapper();
     private final String client = UUID.randomUUID().toString();
@@ -126,7 +128,7 @@ class AdminStatisticsMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_invitation WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("promotion_use", "promotion", "referral_link", "admission_decision", "voyage_reservation", "voyage_stop", "voyage",
+                for (String table : List.of("admin_statistics_baseline", "promotion_use", "promotion", "referral_link", "admission_decision", "voyage_reservation", "voyage_stop", "voyage",
                         "ride_message", "ride_reservation", "ride_search", "quote", "driver_application", "admin_staff_post", "admin_invitation", "admin_session",
                         "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure", "identity_session_recovery",
                         "identity_session", "connection_city", "connection_city_day", "identity_account", "identity_google_token_use", "identity_session_gate")) {
@@ -212,7 +214,8 @@ class AdminStatisticsMySqlVerificationTest {
         assertEquals(Map.of("placeSuggest", 2L, "placeDetails", 0L, "placeRefused", 0L, "routeQuote", 1L, "routeTime", 3L, "routePath", 0L,
                 "routeRefused", 1L), JSON.convertValue(week.get("maps"), new tools.jackson.core.type.TypeReference<Map<String, Long>>() { }));
         assertEquals(Map.of("newAccounts", 3L, "newDriverApplications", 3L, "approvedDrivers", 1L, "ridesFinished", 3L,
-                "voyageSeatsBoarded", 4L, "activeClients", 3L, "referralLinks", 1L, "offersUsed", 1L), totals(week));
+                "voyageSeatsBoarded", 4L, "activeClients", 3L, "referralLinks", 1L, "offersUsed", 1L, "ridesCancelled", 1L,
+                "ridesClientAbsent", 0L), totals(week));
         assertSeries(week, "2026-11-28", 7, Map.of(
                 "2026-11-28", List.of(1L, 0L, 0L, 0L),
                 "2026-11-29", List.of(0L, 1L, 0L, 1L),
@@ -222,7 +225,8 @@ class AdminStatisticsMySqlVerificationTest {
         // Thirty days: 5 November to 4 December.
         JsonNode month = statistics(mvc, bruno, 30);
         Map<String, Long> monthTotals = Map.of("newAccounts", 5L, "newDriverApplications", 4L, "approvedDrivers", 2L, "ridesFinished", 5L,
-                "voyageSeatsBoarded", 6L, "activeClients", 5L, "referralLinks", 2L, "offersUsed", 2L);
+                "voyageSeatsBoarded", 6L, "activeClients", 5L, "referralLinks", 2L, "offersUsed", 2L, "ridesCancelled", 1L,
+                "ridesClientAbsent", 0L);
         assertEquals(monthTotals, totals(month));
         assertSeries(month, "2026-11-05", 30, Map.of(
                 "2026-11-10", List.of(0L, 0L, 2L, 1L),
@@ -380,6 +384,122 @@ class AdminStatisticsMySqlVerificationTest {
         expect(mvc, get(ROUTE + "/cities").header("Authorization", "Bearer " + new String(founder.person.token))
                 .header("X-Waka-Client-Instance", client).header(ADMIN_HEADER, "z".repeat(43)), 401, null);
         expect(mvc, as(founder, get(ROUTE + "/cities")).queryParam("account", c1.toString()), 400, null);
+    }
+
+    /**
+     * Founder, 13 December 2026: a reset counts a category again from now, without deleting anything, and the full
+     * figures come back on restore. Only STATISTICS_RESET holders may do it, checked by the server; the founder gives it
+     * member by member and a holder cannot hand it on (protocol point 8). Every change is in the journal.
+     */
+    @Test void aResetCountsFromNowWithoutDeletingAndOnlyTheChosenMembersMayDoIt() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, BRUNO, StaffPost.MARKETING, MEMBRE);
+        team.invite(founder.person.token, client, founder.adminToken, PAUL, StaffPost.RH, CHEF);
+        team.invite(founder.person.token, client, founder.adminToken, AMINA, StaffPost.MARKETING, CHEF);
+        Staff bruno = staff(signUp(BRUNO)), paul = staff(signUp(PAUL)), amina = staff(signUp(AMINA));
+        jdbc.update("UPDATE identity_account SET created_at=? WHERE gate_hash=?", sql(LONG_AGO), gate);
+        UUID rider = person("aline.mballa@gmail.com", LONG_AGO.toString()), driver = person("herve.manga@gmail.com", LONG_AGO.toString());
+        ride(rider, driver, "finished", "2026-12-03T10:00:00Z");
+        ride(rider, driver, "cancelled_by_driver", "2026-12-03T11:00:00Z");
+        ride(rider, driver, "client_absent", "2026-12-03T12:00:00Z");
+        MockMvc mvc = statisticsAndResets();
+        JsonNode before = statistics(mvc, bruno, 7);
+        assertEquals(1, before.get("totals").get("ridesFinished").asLong());
+        assertEquals(1, before.get("totals").get("ridesCancelled").asLong());
+        assertEquals(1, before.get("totals").get("ridesClientAbsent").asLong());
+        assertEquals(0, before.get("baselines").size());
+
+        // Without the access: refused by the server, even to a chief of a statistics post or of the team (403), and
+        // without the administrative session (401). Nothing is recorded.
+        for (Staff refused : List.of(bruno, amina, paul)) expect(mvc, reset(refused, "RIDES", "reset"), 403, "ACTION_NOT_ALLOWED");
+        expect(mvc, post(RESET).header("Authorization", "Bearer " + new String(bruno.person.token)).header("X-Waka-Client-Instance", client)
+                .contentType("application/json").content("{\"category\":\"RIDES\",\"action\":\"reset\"}"), 401, null, "no administrative session");
+        expect(mvc, post(RESET).contentType("application/json").content("{\"category\":\"RIDES\",\"action\":\"reset\"}"), 401, null, "no session");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admin_statistics_baseline WHERE gate_hash=?", Integer.class, gate));
+
+        // No post carries it, and only the super administrator gives it: a team chief cannot.
+        var refusal = assertThrows(AdminException.class, () -> admin.grant(paul.person.token, client, paul.adminToken, bruno.person.account,
+                AdminFunction.STATISTICS_RESET, "NOUVELLE_MISSION"));
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, refusal.code());
+        var grant = admin.grant(founder.person.token, client, founder.adminToken, bruno.person.account, AdminFunction.STATISTICS_RESET, "NOUVELLE_MISSION");
+
+        // Bruno now holds it, but cannot pass it on (escalation), nor give it back to himself.
+        refusal = assertThrows(AdminException.class, () -> admin.grant(bruno.person.token, client, bruno.adminToken, amina.person.account,
+                AdminFunction.STATISTICS_RESET, "NOUVELLE_MISSION"));
+        assertEquals(AdminException.Code.NOT_AUTHORIZED, refusal.code());
+        // Nor reset the connection map, which he may not read.
+        expect(mvc, reset(bruno, "CONNECTIONS", "reset"), 403, "ACTION_NOT_ALLOWED");
+        // Strict input.
+        for (String body : List.of("{\"category\":\"RIDE\",\"action\":\"reset\"}", "{\"category\":\"rides\",\"action\":\"reset\"}",
+                "{\"category\":\"RIDES\",\"action\":\"delete\"}", "{\"category\":\"RIDES\"}",
+                "{\"category\":\"RIDES\",\"action\":\"reset\",\"countFrom\":\"2020-01-01T00:00:00Z\"}",
+                "{\"category\":\"RIDES' OR 1=1 --\",\"action\":\"reset\"}")) {
+            expect(mvc, as(bruno, post(RESET).contentType("application/json").content(body)), 400, "INVALID_REQUEST", body);
+        }
+
+        clock.advance(5);
+        JsonNode answer = JSON.readTree(body(expect(mvc, reset(bruno, "RIDES", "reset"), 200, null)));
+        assertEquals("RIDES", answer.get("category").asString());
+        assertEquals(clock.instant().toString(), answer.get("countFrom").asString());
+        // A double click within 10 seconds changes nothing and is written once.
+        clock.advance(3);
+        assertEquals(answer, JSON.readTree(body(expect(mvc, reset(bruno, "RIDES", "reset"), 200, null))));
+
+        // At once, without waiting for the 60 seconds kept: rides count from the reset; the rides are all still there.
+        JsonNode after = statistics(mvc, founder, 7);
+        assertEquals(0, after.get("totals").get("ridesFinished").asLong());
+        assertEquals(0, after.get("totals").get("ridesCancelled").asLong());
+        assertEquals(0, after.get("totals").get("ridesClientAbsent").asLong());
+        assertEquals(0, after.get("totals").get("activeClients").asLong());
+        assertEquals(before.get("totals").get("newAccounts"), after.get("totals").get("newAccounts"), "the other categories are untouched");
+        assertEquals(1, after.get("baselines").size());
+        assertEquals("RIDES", after.get("baselines").get(0).get("category").asString());
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=?", Integer.class, gate), "nothing deleted");
+        clock.advance(20);
+        ride(rider, driver, "finished", clock.instant().minusSeconds(5).toString());
+        clock.advance(61);
+        assertEquals(1, statistics(mvc, bruno, 7).get("totals").get("ridesFinished").asLong(), "a ride after the reset counts");
+
+        // Restore: the full figures come back.
+        JsonNode restored = JSON.readTree(body(expect(mvc, reset(bruno, "RIDES", "restore"), 200, null)));
+        assertTrue(restored.get("countFrom").isNull());
+        JsonNode full = statistics(mvc, bruno, 7);
+        assertEquals(2, full.get("totals").get("ridesFinished").asLong());
+        assertEquals(1, full.get("totals").get("ridesCancelled").asLong());
+        assertEquals(0, full.get("baselines").size());
+        expect(mvc, reset(bruno, "RIDES", "restore"), 200, null);
+
+        // The journal: who, what, when; one reset (the double click is not written) and one restore.
+        List<Map<String, Object>> events = jdbc.queryForList("SELECT event_type,actor_ref,object_ref,reason_code FROM audit_event "
+                + "WHERE actor_ref=? AND event_type IN ('STATISTICS_RESET','STATISTICS_RESTORE') ORDER BY id", bruno.person.account.toString());
+        assertEquals(List.of("STATISTICS_RESET", "STATISTICS_RESTORE"), events.stream().map(e -> e.get("event_type")).toList());
+        for (var event : events) assertEquals("RIDES", event.get("object_ref"));
+
+        // Withdrawn by the founder: refused at once.
+        admin.revoke(founder.person.token, client, founder.adminToken, grant.grantId(), "FIN_DE_MISSION");
+        expect(mvc, reset(bruno, "RIDES", "reset"), 403, "ACTION_NOT_ALLOWED");
+        // The founder holds it himself, every category, the map included.
+        for (String category : List.of("ACCOUNTS", "DRIVERS", "RIDES", "VOYAGES", "REFERRALS", "OFFERS", "MAPS", "CONNECTIONS")) {
+            expect(mvc, reset(founder, category, "reset"), 200, null, category);
+        }
+        JsonNode cleared = statistics(mvc, founder, 7);
+        for (String total : TOTALS) assertEquals(0, cleared.get("totals").get(total).asLong(), total);
+        // The map's reset belongs to « Connexions par ville »: the dashboard lists its own seven, so its readers never see
+        // (nor stumble on) the map's.
+        assertEquals(7, cleared.get("baselines").size());
+        for (JsonNode baseline : cleared.get("baselines")) assertNotEquals("CONNECTIONS", baseline.get("category").asString());
+    }
+
+    private RequestBuilder reset(Staff who, String category, String action) {
+        return as(who, post(RESET).contentType("application/json").content("{\"category\":\"" + category + "\",\"action\":\"" + action + "\"}"));
+    }
+    private MockMvc statisticsAndResets() {
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("statistics", new AdminStatistics(admin));
+        beans.registerSingleton("baselines", new StatisticsBaselines(admin));
+        return MockMvcBuilders.standaloneSetup(new AdminStatisticsController(beans.getBeanProvider(AdminStatistics.class)),
+                        new com.waka.identity.api.StatisticsResetController(beans.getBeanProvider(StatisticsBaselines.class)))
+                .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
     }
 
     private void assertCity(JsonNode view, String code, String label, long active7, long active30, long active90, long connected,

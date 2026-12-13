@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'account_id.dart';
+import 'driver_withdrawals.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
@@ -291,7 +292,8 @@ class QueuePage extends StatefulWidget {
 
 class _QueuePageState extends State<QueuePage> {
   List<WorkItem>? _items;
-  String? _error;
+  /// The cursor of the next page (founder, 13 December 2026: more than a million files), or null at the end.
+  String? _error, _next;
   bool _loading = false;
   AgentSession get s => widget.session;
 
@@ -301,12 +303,12 @@ class _QueuePageState extends State<QueuePage> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool more = false}) async {
     if (!s.canExamine) return;
     setState(() { _loading = true; _error = null; });
     try {
-      final items = await s.api.workItems(s.client!, s.clientRef, s.admin!);
-      if (mounted) setState(() => _items = items);
+      final (items, next) = await s.api.workItemsPage(s.client!, s.clientRef, s.admin!, after: more ? _next : null);
+      if (mounted) setState(() { _items = more ? [...?_items, ...items] : items; _next = next; });
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
       if (mounted) setState(() => _error = messageFor(problem));
@@ -328,7 +330,7 @@ class _QueuePageState extends State<QueuePage> {
         Expanded(child: Text('Candidatures à examiner', style: text.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('La plus ancienne en tête. Ton propre dossier n’apparaît jamais ici.', style: text.bodySmall),
+      Text('La plus ancienne en tête, 50 par page. Ton propre dossier n’apparaît jamais ici.', style: text.bodySmall),
       const SizedBox(height: 12),
       // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
       Card(child: ListTile(
@@ -354,6 +356,23 @@ class _QueuePageState extends State<QueuePage> {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VoyageSeatsPage(session: s))),
       )),
+      // Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin.
+      Card(child: ListTile(
+        key: const Key('open-approved-drivers'),
+        leading: const Icon(Icons.verified_user_outlined),
+        title: const Text('Chauffeurs approuvés'),
+        subtitle: const Text('Retrouver un chauffeur, voir son dossier, demander son retrait avec un motif.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ApprovedDriversList(session: s))),
+      )),
+      Card(child: ListTile(
+        key: const Key('open-withdrawals'),
+        leading: const Icon(Icons.person_off_outlined),
+        title: const Text('Demandes de retrait'),
+        subtitle: const Text('Le chef examinateur ou un administrateur accepte ou refuse ; personne ne décide de sa propre demande.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WithdrawalsList(session: s))),
+      )),
       const SizedBox(height: 12),
       if (_error != null) Text(_error!),
       if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
@@ -373,6 +392,9 @@ class _QueuePageState extends State<QueuePage> {
           },
         ),
       ],
+      if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
+          key: const Key('queue-next'), onPressed: _loading ? null : () => _load(more: true),
+          child: const Text('Voir les 50 dossiers suivants'))),
     ]);
   }
 }
@@ -673,6 +695,27 @@ class _ReviewPageState extends State<ReviewPage> {
                   ]))),
               ],
               const Divider(height: 32),
+              // Founder, 13 December 2026: an approved file is read, never decided again; its withdrawal is asked.
+              if (detail.state != 'submitted') ...[
+                Text(switch (detail.state) {
+                  'approved' => 'Ce chauffeur est approuvé. Pour le retirer, fais une demande avec un motif : le chef '
+                      'examinateur ou un administrateur décide.',
+                  'withdrawn' => 'Ce chauffeur a été retiré. Son dossier est gardé ; il peut en déposer un nouveau.',
+                  _ => 'Ce dossier n’attend pas de décision.',
+                }),
+                if (detail.state == 'approved') Padding(padding: const EdgeInsets.only(top: 12), child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(key: const Key('review-ask-withdrawal'),
+                      onPressed: () async {
+                        final asked = await askWithdrawal(context, s, widget.applicationId);
+                        if (asked != null && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Demande envoyée au chef examinateur et aux administrateurs.')));
+                        }
+                      },
+                      icon: const Icon(Icons.person_off_outlined), label: const Text('Demander le retrait')),
+                )),
+              ] else ...[
               Text('Décision', style: Theme.of(context).textTheme.titleMedium),
               SegmentedButton<String>(
                 segments: const [
@@ -710,6 +753,7 @@ class _ReviewPageState extends State<ReviewPage> {
               Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Décision qui sera enregistrée : « ${_actionName(_action)} ».',
                   style: Theme.of(context).textTheme.titleSmall)),
               FilledButton(onPressed: _busy || _formProblem != null ? null : _decide, child: const Text('Enregistrer la décision')),
+              ],
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
             ]),
     );

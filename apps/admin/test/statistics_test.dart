@@ -29,8 +29,9 @@ Map<String, Object?> statistics(int days) {
     'days': days, 'from': _date(from), 'to': _date(to),
     'totals': <String, Object?>{'newAccounts': sum('newAccounts'), 'newDriverApplications': 12, 'approvedDrivers': 5,
       'ridesFinished': sum('ridesFinished'), 'voyageSeatsBoarded': sum('voyageSeatsBoarded'), 'activeClients': 1250,
-      'referralLinks': 9, 'offersUsed': 31},
+      'referralLinks': 9, 'offersUsed': 31, 'ridesCancelled': 4, 'ridesClientAbsent': 1},
     'series': series,
+    'baselines': <Object?>[],
   };
 }
 

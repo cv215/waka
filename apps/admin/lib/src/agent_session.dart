@@ -69,6 +69,11 @@ String messageFor(Object error) {
     'WRONG_CODE' => 'Code incorrect ou plus valable (3 jours, 5 essais). Vérifie les 6 chiffres envoyés par la personne, '
         'ou envoie-lui un nouveau code.',
     'TOO_MANY_REQUESTS' => 'Trop de codes envoyés aujourd’hui (3 par adresse, 20 par agent). Réessaie demain.',
+    'NOT_APPROVED' => 'Ce dossier n’est plus celui d’un chauffeur approuvé (déjà retiré, ou remplacé par un nouveau dossier). '
+        'Actualise la liste ; une demande restée en attente se refuse avec « Autre raison ».',
+    'TOO_MANY_PENDING' => 'Tu as déjà 20 demandes de retrait en attente. Attends qu’une décision soit prise avant d’en faire une autre.',
+    'WITHDRAWAL_PENDING' => 'Une demande de retrait attend déjà pour ce chauffeur. Elle est dans « Demandes de retrait ».',
+    'ALREADY_DECIDED' => 'Cette demande a déjà été décidée par quelqu’un d’autre. Actualise la liste.',
     'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
   };
@@ -127,6 +132,9 @@ class AgentSession extends ChangeNotifier {
   bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;
   /// Founder, 7 December 2026: « Connexions par ville », the super administrator and whoever was given it.
   bool get canSeeConnectionZones => _admin?.functions.contains('CONNECTION_ZONES') ?? false;
+  /// Founder, 13 December 2026: « Remise à zéro des statistiques », the super administrator and whoever he gave it to.
+  /// The server checks it again on every reset.
+  bool get canResetStatistics => _admin?.functions.contains('STATISTICS_RESET') ?? false;
   /// E6: anyone's file may be deleted by a chief of a media post, the deputy (both hold MEDIA with TEAM) and the super
   /// administrator; others only their own. The server decides in the end (POST_NOT_ALLOWED).
   bool get canDeleteAnyMedia => canManageMedia && (canManageTeam || canManageGrants);

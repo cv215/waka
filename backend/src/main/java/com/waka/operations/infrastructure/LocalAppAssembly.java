@@ -331,6 +331,11 @@ public class LocalAppAssembly {
             JdbcTemplate jdbc, AdmissionCrypto crypto) {
         return new AdmissionReviewService(sessions, admin, applications, jdbc, crypto);
     }
+    /** Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin. */
+    @Bean com.waka.identity.admission.DriverWithdrawals driverWithdrawals(PersistentSessionService sessions, PersistentAdminService admin,
+            JdbcTemplate jdbc, AdmissionCrypto crypto) {
+        return new com.waka.identity.admission.DriverWithdrawals(admin, jdbc, crypto, sessions.identityGateHash());
+    }
     @Bean DriverAccessService driverAccess(PersistentSessionService sessions, PersistentDriverApplicationService applications) {
         return new DriverAccessService(sessions, applications);
     }
@@ -478,6 +483,10 @@ public class LocalAppAssembly {
     }
     /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }
+    /** Founder, 13 December 2026: the reset of a category of statistics (STATISTICS_RESET); nothing is deleted. */
+    @Bean com.waka.identity.admin.StatisticsBaselines statisticsBaselines(PersistentAdminService admin) {
+        return new com.waka.identity.admin.StatisticsBaselines(admin);
+    }
     @Bean com.waka.identity.admin.AdminActiveByCity adminActiveByCity(PersistentAdminService admin) {
         return new com.waka.identity.admin.AdminActiveByCity(admin);
     }

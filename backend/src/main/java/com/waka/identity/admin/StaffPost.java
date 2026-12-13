@@ -40,6 +40,8 @@ public enum StaffPost {
         all.remove(AdminFunction.EMAIL_BUDGET);
         // Founder, 7 December 2026: where people connect, even counted by zone, is given by the super administrator only.
         all.remove(AdminFunction.CONNECTION_ZONES);
+        // Founder, 13 December 2026: the reset of the statistics is entrusted by him only, member by member.
+        all.remove(AdminFunction.STATISTICS_RESET);
         return all;
     }
 

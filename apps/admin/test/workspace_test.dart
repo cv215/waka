@@ -90,8 +90,8 @@ void main() {
 
   testWidgets('« À traiter » : la sécurité et l’ancien d’abord, avec des mots, pas seulement des couleurs', (tester) async {
     final s = await session(tester, ['ADMISSION', 'ASSISTANCE'], (server) {
-      server.on('GET /api/v1/admin/work-items', (_) => g.json(200,
-          [application('private', const Duration(hours: 3)), application('taxi', const Duration(days: 3))]));
+      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {'items':
+          [application('private', const Duration(hours: 3)), application('taxi', const Duration(days: 3))], 'next': null}));
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, [
         incident('safety', 'open', const Duration(minutes: 20)),
         incident('payment', 'decided', const Duration(days: 9)),
@@ -111,7 +111,7 @@ void main() {
 
   testWidgets('une source en panne n’efface pas les autres et le dit', (tester) async {
     final s = await session(tester, ['ADMISSION', 'FINANCE'], (server) {
-      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, [application('taxi', const Duration(hours: 30))]));
+      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {'items': [application('taxi', const Duration(hours: 30))], 'next': null}));
       server.on('GET /api/v1/admin/finance/cases', (_) => g.problem(503, 'UNAVAILABLE'));
       server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
     });
@@ -151,7 +151,7 @@ void main() {
 
   testWidgets('téléphone : le fondateur arrive sur « Aujourd’hui », quatre onglets, le reste sous « Plus »', (tester) async {
     final s = await session(tester, ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM'], (server) {
-      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, [application('taxi', const Duration(days: 2))]));
+      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {'items': [application('taxi', const Duration(days: 2))], 'next': null}));
       server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/locked-voyages', (_) => g.json(200, []));
       server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));

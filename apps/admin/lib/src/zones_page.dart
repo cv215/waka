@@ -4,6 +4,7 @@ import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
 import 'statistics_page.dart' show grouped;
+import 'statistics_reset.dart';
 import 'zones_map.dart';
 
 export 'zones_map.dart' show driverBlue, passengerGreen, inactivePink, MapLevel, Measure;
@@ -25,7 +26,23 @@ class _ZonesPageState extends State<ZonesPage> {
   bool _loading = false;
   MapLevel _level = MapLevel.towns;
   Measure _measure = Measure.all;
+  String? _resetMessage;
+  DateTime? _readAt;
   AgentSession get s => widget.session;
+
+  /// Founder, 13 December 2026: the map's own reset (or the return to the full counts), then read again. The server
+  /// accepts one reading every 5 seconds per session: the new reading waits for that, instead of being refused.
+  Future<void> _change({required bool reset}) async {
+    final done = await confirmAndChange(context, s, 'CONNECTIONS', reset: reset,
+        onMessage: (message) { if (mounted) setState(() => _resetMessage = message); });
+    if (done == null || !mounted) return;
+    final readAt = _readAt;
+    if (readAt != null) {
+      final wait = const Duration(milliseconds: 5200) - DateTime.now().difference(readAt);
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+    }
+    if (mounted) await _load();
+  }
 
   @override
   void initState() {
@@ -37,6 +54,7 @@ class _ZonesPageState extends State<ZonesPage> {
     if (_loading) return;
     setState(() { _loading = true; _message = null; });
     try {
+      _readAt = DateTime.now();
       final view = await s.api.connectionZones(s.client!, s.clientRef, s.admin!);
       if (mounted) setState(() => _view = view);
     } on Object catch (problem) {
@@ -60,6 +78,12 @@ class _ZonesPageState extends State<ZonesPage> {
       children: [
         Row(children: [
           Expanded(child: Semantics(header: true, child: Text('Connexions par ville', style: text.headlineSmall))),
+          // Only for the founder and the members he chose; the server checks it again.
+          if (s.canResetStatistics && view != null && view.countFrom == null) narrow
+              ? IconButton(key: const Key('reset-map'), tooltip: 'Remettre la carte à zéro', onPressed: _loading ? null : () => _change(reset: true),
+                  icon: const Icon(Icons.exposure_zero))
+              : TextButton.icon(key: const Key('reset-map'), onPressed: _loading ? null : () => _change(reset: true),
+                  icon: const Icon(Icons.exposure_zero), label: const Text('Remettre à zéro')),
           IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ]),
         const SizedBox(height: 2),
@@ -72,7 +96,12 @@ class _ZonesPageState extends State<ZonesPage> {
           Expanded(child: Semantics(liveRegion: true, child: Text(_message!))),
           TextButton(onPressed: _loading ? null : _load, child: const Text('Réessayer')),
         ])),
+        if (_resetMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
+            child: Semantics(liveRegion: true, child: Text(_resetMessage!))),
         if (view != null) ...[
+          if (view.countFrom != null) Padding(padding: const EdgeInsets.only(top: 12), child: ResetNotice(
+              baselines: {'CONNECTIONS': view.countFrom!}, canRestore: s.canResetStatistics,
+              onRestore: (_) => _change(reset: false))),
           const SizedBox(height: 14),
           _Totals(view: view),
           const SizedBox(height: 24),

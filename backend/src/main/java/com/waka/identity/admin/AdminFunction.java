@@ -10,6 +10,8 @@ package com.waka.identity.admin;
  * time. Only the super administrator holds it or grants it to a member directly: no post carries it (see StaffPost).
  * Founder, 7 December 2026: CONNECTION_ZONES, « Connexions par ville », reads, in each town, the active drivers, the
  * active passengers and the inactive people (counts only, see ConnectionZones). Given like EMAIL_BUDGET: by the super administrator only, never by a post.
+ * Founder, 13 December 2026: STATISTICS_RESET, « Remise à zéro des statistiques », counts a category of statistics again
+ * from now, or gives its full figures back (StatisticsBaselines); nothing is deleted. By the super administrator only.
  */
 public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS,
-    EMAIL_BUDGET, CONNECTION_ZONES }
+    EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET }

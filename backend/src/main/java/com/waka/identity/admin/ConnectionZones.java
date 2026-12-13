@@ -53,10 +53,20 @@ public final class ConnectionZones {
     /** A town on the map: its centre (degrees), its active drivers, active passengers and inactive people; never empty. */
     public record CityCount(String code, String label, double lat, double lng, long drivers, long passengers, long inactive) { }
     public record Count(long drivers, long passengers, long inactive) { }
-    /** {@code elsewhere}: in Cameroon, in none of the towns. {@code unknown}: no town ever sent. */
-    public record View(String generatedAt, int days, List<CityCount> cities, Count elsewhere, Count unknown, Count total) { }
-    private record Allowed(Instant now, AdminException.Code refusal, long retryAfter) { }
-    private record Kept(Instant at, View view) { }
+    /**
+     * {@code elsewhere}: in Cameroon, in none of the towns. {@code unknown}: no town ever sent. {@code countFrom}: null, or
+     * the moment the map was reset (13 December 2026, {@link StatisticsBaselines}): then only the people whose town was
+     * sent since that moment are counted, and only the trips since it make them active; nothing is deleted. Absent
+     * when there is no reset, so the answer is then the same as before.
+     */
+    public record View(String generatedAt, int days, List<CityCount> cities, Count elsewhere, Count unknown, Count total,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String countFrom) {
+        public View(String generatedAt, int days, List<CityCount> cities, Count elsewhere, Count unknown, Count total) {
+            this(generatedAt, days, cities, elsewhere, unknown, total, null);
+        }
+    }
+    private record Allowed(Instant now, AdminException.Code refusal, long retryAfter, Instant countFrom) { }
+    private record Kept(Instant at, Instant countFrom, View view) { }
 
     private final PersistentSessionService sessions;
     private final PersistentAdminService admin;
@@ -137,29 +147,32 @@ public final class ConnectionZones {
             Instant last = lastReading.get(adminSession);
             if (last != null && now.isBefore(last.plus(READING_SPACING))) {
                 long wait = Math.max(1, Duration.between(now, last.plus(READING_SPACING)).toMillis() / 1000 + 1);
-                return new Allowed(null, AdminException.Code.RATE_LIMITED, wait);
+                return new Allowed(null, AdminException.Code.RATE_LIMITED, wait, null);
             }
             lastReading.put(adminSession, now);
             if (lastReading.size() > 1_000) lastReading.values().removeIf(at -> at.isBefore(now.minus(Duration.ofHours(1))));
             admin.auditEvent(now, "CONNECTION_ZONES_READ", context.accountId().toString(), AdminFunction.CONNECTION_ZONES.name(),
                     "connection_city", "ALL", "COUNTS_ONLY", adminSession);
-            return new Allowed(now, null, 0);
-        }, code -> new Allowed(null, code, 0));
+            Instant countFrom = StatisticsBaselines.read(jdbc, gate).get(StatisticsBaselines.Category.CONNECTIONS);
+            return new Allowed(now, null, 0, countFrom);
+        }, code -> new Allowed(null, code, 0, null));
         if (allowed.refusal() != null) throw new AdminException(allowed.refusal(), allowed.retryAfter());
-        Instant now = allowed.now();
+        Instant now = allowed.now(), countFrom = allowed.countFrom();
         Kept entry = kept;
-        if (fresh(entry, now)) return entry.view();
+        if (fresh(entry, now, countFrom)) return entry.view();
         synchronized (computing) {
             entry = kept;
-            if (fresh(entry, now)) return entry.view();
-            View view = compute(now);
-            kept = new Kept(now, view);
+            if (fresh(entry, now, countFrom)) return entry.view();
+            View view = compute(now, countFrom);
+            kept = new Kept(now, countFrom, view);
             return view;
         }
     }
 
-    private static boolean fresh(Kept entry, Instant now) {
-        return entry != null && !now.isBefore(entry.at()) && now.isBefore(entry.at().plus(ANSWER_KEPT));
+    /** A kept answer serves 60 seconds, and only while the reset is unchanged: a reset or a restore shows at once. */
+    private static boolean fresh(Kept entry, Instant now, Instant countFrom) {
+        return entry != null && !now.isBefore(entry.at()) && now.isBefore(entry.at().plus(ANSWER_KEPT))
+                && Objects.equals(entry.countFrom(), countFrom);
     }
 
     /** The people who drove a trip in the window: a finished city ride, or a voyage with a boarded passenger. */
@@ -172,18 +185,27 @@ public final class ConnectionZones {
             + "AND boarded_at>=? AND boarded_at<=?";
 
     /** One row per town (and one for the people without a town), counted by the database. */
-    View compute(Instant now) {
-        LocalDateTime since = sql(now.minus(Duration.ofDays(DAYS))), until = sql(now);
+    View compute(Instant now) { return compute(now, null); }
+
+    /** {@code countFrom} null: everyone; else the people whose town was sent since then, active by their trips since then. */
+    View compute(Instant now, Instant countFrom) {
+        Instant window = now.minus(Duration.ofDays(DAYS));
+        LocalDateTime since = sql(countFrom != null && countFrom.isAfter(window) ? countFrom : window), until = sql(now);
+        String seen = countFrom == null ? "" : " AND c.seen_at>=?";
         List<Row> rows = new ArrayList<>();
         jdbc.query("SELECT c.city_code,SUM(CASE WHEN drv.id IS NOT NULL AND drove.id IS NOT NULL THEN 1 ELSE 0 END),"
                 + "SUM(CASE WHEN travelled.id IS NOT NULL AND NOT (drv.id IS NOT NULL AND drove.id IS NOT NULL) THEN 1 ELSE 0 END),COUNT(*) "
                 + "FROM identity_account a LEFT JOIN connection_city c ON c.gate_hash=a.gate_hash AND c.account_id=a.id "
                 + "LEFT JOIN (SELECT DISTINCT account_id AS id FROM driver_application WHERE gate_hash=? AND state='approved') drv ON drv.id=a.id "
                 + "LEFT JOIN (" + DROVE + ") drove ON drove.id=a.id LEFT JOIN (" + TRAVELLED + ") travelled ON travelled.id=a.id "
-                + "WHERE a.gate_hash=? AND a.status='ACTIVE' GROUP BY c.city_code",
+                + "WHERE a.gate_hash=? AND a.status='ACTIVE'" + seen + " GROUP BY c.city_code",
                 rs -> { rows.add(new Row(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4) - rs.getLong(2) - rs.getLong(3))); },
-                gate, gate, since, until, gate, since, until, gate, since, until, gate, since, until, gate);
-        return assemble(now, rows);
+                countFrom == null
+                        ? new Object[] { gate, gate, since, until, gate, since, until, gate, since, until, gate, since, until, gate }
+                        : new Object[] { gate, gate, since, until, gate, since, until, gate, since, until, gate, since, until, gate, sql(countFrom) });
+        View view = assemble(now, rows);
+        return countFrom == null ? view : new View(view.generatedAt(), view.days(), view.cities(), view.elsewhere(), view.unknown(), view.total(),
+                countFrom.toString());
     }
 
     /** A town's counts as the database gives them; no town ({@code city} null) for the people without one. */

@@ -13,6 +13,8 @@ class StaffPostTest {
         for (StaffPost post : values()) {
             for (Level level : Level.values()) {
                 assertFalse(post.functions(level).contains(AdminFunction.HABILITATIONS), post + " " + level);
+                // Founder, 13 December 2026: the reset of the statistics is entrusted by him only, member by member.
+                assertFalse(post.functions(level).contains(AdminFunction.STATISTICS_RESET), post + " " + level);
             }
         }
         assertFalse(SUPPLEANT.functions(Level.CHEF).contains(AdminFunction.FINANCE), "founder, 4 December 2026: no money by default");

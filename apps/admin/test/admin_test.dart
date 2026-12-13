@@ -99,14 +99,14 @@ void main() {
       final server = Server();
       final session = ClientSession(id(), id(), token);
       final admin = AdminSession(adminToken, const ['ADMISSION']);
-      server.on('GET /api/v1/admin/work-items', (_) => json(200, []));
+      server.on('GET /api/v1/admin/work-items', (_) => json(200, {'items': [], 'next': null}));
       expect(await server.api().workItems(session, 'c' * 32, admin), isEmpty);
       final request = server.requests.single;
       expect(request.url.query, 'category=admission');
       expect(request.headers['Authorization'], 'Bearer $token');
       expect(request.headers['X-Waka-Admin-Session'], adminToken);
       expect(request.headers['X-Waka-Client-Instance'], 'c' * 32);
-      server.routes['GET /api/v1/admin/work-items'] = [(_) => http.Response('[]', 200, headers: {'content-type': 'application/json'})];
+      server.routes['GET /api/v1/admin/work-items'] = [(_) => http.Response('{"items":[],"next":null}', 200, headers: {'content-type': 'application/json'})];
       await expectLater(server.api().workItems(session, 'c' * 32, admin), throwsA(isA<ApiProblem>()), reason: 'sans no-store');
       final photo = id();
       server.on('GET /api/v1/admin/private-files/$photo/content', (_) => http.Response('not an image', 200,
@@ -741,7 +741,7 @@ void main() {
         await session.openWithAuthenticator('123456');
       });
       server.on('GET /api/v1/admin/team', (_) => json(200, team));
-      server.on('GET /api/v1/admin/work-items', (_) => json(200, []));
+      server.on('GET /api/v1/admin/work-items', (_) => json(200, {'items': [], 'next': null}));
       server.on('GET /api/v1/admin/grants', (_) => json(200, []));
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: Workspace(session: session))));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

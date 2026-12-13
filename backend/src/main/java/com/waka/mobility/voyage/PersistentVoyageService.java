@@ -71,6 +71,13 @@ public final class PersistentVoyageService {
     private final PersistentDriverApplicationService applications;
     private final ProfileCrypto crypto;
     private final String gate;
+    /**
+     * Founder, 13 December 2026: the voyages of a driver whose approval was withdrawn leave the search and take no new
+     * booking; those already booked stay for the assistance. A driver still approved has an approved file, open or still
+     * serving during a change of situation.
+     */
+    private static final String DRIVER_STILL_APPROVED = "EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=v.gate_hash "
+            + "AND a.account_id=v.driver_account_id AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1))";
     private final SecureRandom random = new SecureRandom();
 
     /** The driver's name for the trip cards; null when not assembled. */
@@ -169,7 +176,8 @@ public final class PersistentVoyageService {
     /** Upcoming published voyages, earliest first; the driver's identity is never shown. */
     public List<VoyageView> upcoming(char[] token, String client) {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> new Out<>(
-                jdbc.query("SELECT id FROM voyage WHERE gate_hash=? AND state='published' AND departure_at>? ORDER BY departure_at,id LIMIT 50",
+                jdbc.query("SELECT v.id FROM voyage v WHERE v.gate_hash=? AND v.state='published' AND v.departure_at>? AND " + DRIVER_STILL_APPROVED
+                        + " ORDER BY v.departure_at,v.id LIMIT 50",
                         (rs, n) -> UUID.fromString(rs.getString(1)), gate, sql(session.serverTime()))
                         .stream().map(id -> view(id, false, session.serverTime())).toList(), null)));
     }
@@ -230,6 +238,12 @@ public final class PersistentVoyageService {
             var voyage = jdbc.query("SELECT driver_account_id,seats,state FROM voyage WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getInt(2), rs.getString(3) }, gate, voyageId.toString());
             if (voyage.isEmpty() || !"published".equals(voyage.getFirst()[2])) return new Out<ReservationView>(null, VoyageException.Code.NOT_FOUND);
+            // A withdrawn driver's voyage takes no new booking; it is no longer listed either.
+            // A locking read: never the snapshot from before a withdrawal committed just now (security review, 13 December).
+            if (jdbc.queryForObject("SELECT COUNT(*) FROM driver_application a WHERE a.gate_hash=? AND a.account_id=? AND a.state='approved' "
+                    + "AND (a.open_marker=1 OR a.serving_marker=1) FOR SHARE", Integer.class, gate, voyage.getFirst()[0]) == 0) {
+                return new Out<ReservationView>(null, VoyageException.Code.NOT_FOUND);
+            }
             if (actor.equals(voyage.getFirst()[0])) return new Out<ReservationView>(null, VoyageException.Code.OWN_VOYAGE);
             var price = jdbc.query("SELECT p.seat_price_xaf,s.planned_at FROM voyage_price p JOIN voyage_stop s ON s.gate_hash=p.gate_hash "
                     + "AND s.voyage_id=p.voyage_id AND s.stop_index=p.from_index WHERE p.gate_hash=? AND p.voyage_id=? AND p.from_index=? AND p.to_index=?",

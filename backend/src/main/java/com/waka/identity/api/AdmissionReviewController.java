@@ -45,16 +45,20 @@ public final class AdmissionReviewController {
     public AdmissionReviewController(ObjectProvider<AdmissionReviewService> services) { this.services = services; }
 
     @GetMapping(path = "/api/v1/admin/work-items", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<List<AdmissionReviewService.WorkItem>> workItems(HttpServletRequest request) throws IOException {
-        // Only category=admission exists in this point; the scope is never chosen freely by the screen.
-        if (!"category=admission".equals(request.getQueryString())) throw LoginRequestReader.invalid();
+    public ResponseEntity<com.waka.identity.admission.DriverWithdrawals.Page<AdmissionReviewService.WorkItem>> workItems(
+            HttpServletRequest request) throws IOException {
+        // Only category=admission exists in this point; the scope is never chosen freely by the screen. A page after the
+        // first gives back the cursor of the previous one (founder, 13 December 2026: more than a million files).
+        String query = request.getQueryString();
+        if (query == null || !query.matches("category=admission(&after=[0-9]{1,17}_[0-9a-f-]{36})?")) throw LoginRequestReader.invalid();
+        String cursor = query.contains("&after=") ? query.substring(query.indexOf("&after=") + 7) : null;
         LoginRequestReader.singleHeader(request, "Authorization");
         if (request.getInputStream().read() != -1) throw LoginRequestReader.invalid();
         char[] token = MeRequestReader.bearer(request);
         char[] adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
-            return ok(invoke(() -> service().workItems(token, client, adminToken)));
+            return ok(invoke(() -> service().workItems(token, client, adminToken, cursor)));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
