@@ -61,6 +61,39 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (mounted) setState(() => _preferences = preferences);
   });
 
+  /// Founder, 14 December 2026 (« fais un test réel pour que je puisse vérifier »): one real notification, now, here.
+  Future<void> _trial() => _run(() async {
+    final (session, client) = _context();
+    final token = await widget.phone.currentToken();
+    if (token == null) {
+      _phoneReady = false;
+      _message = kIsWeb
+          ? tr('Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.')
+          : tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
+      return;
+    }
+    try {
+      await _gateway.sendTrialNotification(session, client, token);
+      _message = kIsWeb
+          ? tr('Envoyée : elle arrive dans quelques secondes sur ce navigateur.')
+          : tr('Envoyée : elle arrive dans quelques secondes sur ce téléphone.');
+    } on PhotoProblem catch (problem) {
+      switch (problem.failure) {
+        case PhotoFailure.notFound:
+          _phoneReady = false;
+          _message = kIsWeb
+              ? tr('Ce navigateur n’est plus inscrit. Réactive « Activité et bons plans », puis réessaie.')
+              : tr('Ce téléphone n’est plus inscrit. Réactive « Activité et bons plans », puis réessaie.');
+        case PhotoFailure.tooManyAttempts:
+          _message = tr('Trois essais par heure au plus. Réessaie un peu plus tard.');
+        case PhotoFailure.unavailable:
+          _message = tr('L’envoi n’a pas abouti. Réessaie dans un instant.');
+        default:
+          rethrow;
+      }
+    }
+  });
+
   Future<void> _email(bool on) => _run(() async {
     final (session, client) = _context();
     final preferences = await _gateway.changeNotifications(session, client, email: on);
@@ -113,6 +146,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
               value: preferences.pushReminders && _phoneReady,
               onChanged: _busy ? null : _phone,
             ),
+          if (widget.phone.available && preferences.pushReminders && _phoneReady)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _busy ? null : _trial,
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: Text(tr('M’envoyer une notification maintenant')),
+              ),
+            ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(tr('Rappels par e-mail')),
@@ -136,12 +178,26 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 }
 
-/// Asked once on this phone or browser, after a first useful action (founder, 13 December 2026): a short sheet,
-/// « Activer » or « Plus tard ». Nothing is asked when it cannot receive notifications or the question was answered.
-/// A phone already allowed (Android 12 and older never ask) is tied again to the account for the ride alerts, and still
-/// sees the sheet once: the activity notifications leave only after « Activer » (security review of 13 December 2026).
+bool _offering = false;
+
+/// A short sheet, « Activer » or « Plus tard » (founder, 14 December 2026: « Dès l'ouverture »): a few seconds after the
+/// app opens ([atOpening]), and once more at the first useful action after a « Plus tard » ([NotificationsOffer]).
+/// Nothing is asked when it cannot receive notifications (an iPhone only from its home screen) or the question was
+/// answered. A phone already allowed (Android 12 and older never ask) is tied again to the account for the ride
+/// alerts, and still sees the sheet: the activity notifications leave only after « Activer » (security review of
+/// 13 December 2026). Never two sheets at once.
 Future<void> offerPhoneNotifications(BuildContext context, LoginFlow login,
-    {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
+    {PhoneNotifications phone = const DevicePhoneNotifications(), bool atOpening = false}) async {
+  if (_offering) return;
+  _offering = true;
+  try {
+    await _offerPhoneNotifications(context, login, phone, atOpening);
+  } finally {
+    _offering = false;
+  }
+}
+
+Future<void> _offerPhoneNotifications(BuildContext context, LoginFlow login, PhoneNotifications phone, bool atOpening) async {
   final session = login.session, client = login.clientInstance, found = login.gateway;
   await prepareWebPush(login);
   if (!phone.available || found is! NotificationGateway || session == null || client == null) return;
@@ -151,7 +207,9 @@ Future<void> offerPhoneNotifications(BuildContext context, LoginFlow login,
     // Already allowed: this phone is (again) tied to the account now signed in, for the ride alerts.
     try { await gateway.registerPushDevice(session, client, existing); } on PhotoProblem catch (_) {}
   }
-  if (await notificationsAsked() || !context.mounted) return;
+  final offer = await notificationsOffer();
+  // After « Plus tard », the opening asks nothing more: the next price does, once.
+  if (offer == NotificationsOffer.done || (atOpening && offer == NotificationsOffer.later) || !context.mounted) return;
   try {
     // Already said yes (in Compte, or on another phone): nothing to ask.
     if ((await gateway.notificationPreferences(session, client)).pushReminders) {
@@ -162,7 +220,8 @@ Future<void> offerPhoneNotifications(BuildContext context, LoginFlow login,
     return; // asked another time, when Ouimoon answers
   }
   if (!context.mounted) return;
-  await rememberNotificationsAsked();
+  // Remembered before the sheet shows: closing it any other way counts as « Plus tard ».
+  await (offer == NotificationsOffer.open ? rememberNotificationsLater() : rememberNotificationsAsked());
   if (!context.mounted) return;
   final yes = await showModalBottomSheet<bool>(
     context: context,
@@ -183,6 +242,7 @@ Future<void> offerPhoneNotifications(BuildContext context, LoginFlow login,
     ))),
   );
   if (yes != true) return;
+  await rememberNotificationsAsked();
   final token = existing ?? await phone.enable();
   if (token == null) return;
   try {

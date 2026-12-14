@@ -16,10 +16,22 @@ final _id = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 bool get webPushSupported {
   try {
     return web.window.isSecureContext && web.window.navigator.has('serviceWorker') && globalContext.has('PushManager')
-        && globalContext.has('Notification');
+        && globalContext.has('Notification') && !_appleTab;
   } catch (_) {
     return false;
   }
+}
+
+/// Founder, 14 December 2026: on an iPhone or an iPad, never in a Safari tab, only in Ouimoon opened from the home
+/// screen (an iPad may present itself as a Mac with a touch screen).
+bool get _appleTab {
+  final navigator = web.window.navigator;
+  final agent = navigator.userAgent;
+  final apple = RegExp(r'iPhone|iPad|iPod').hasMatch(agent) || (agent.contains('Macintosh') && navigator.maxTouchPoints > 1);
+  if (!apple) return false;
+  final homeScreen = web.window.matchMedia('(display-mode: standalone)').matches
+      || (navigator as JSObject)['standalone'].dartify() == true;
+  return !homeScreen;
 }
 
 bool get webPushAllowed {

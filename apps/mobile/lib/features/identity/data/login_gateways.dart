@@ -249,6 +249,10 @@ abstract interface class NotificationGateway {
   Future<NotificationPreferences> changeNotifications(LoginSession session, String client, {bool? push, bool? email});
   Future<void> registerPushDevice(LoginSession session, String client, String token);
   Future<void> forgetPushDevice(LoginSession session, String client, String token);
+  /// Founder, 14 December 2026 (« fais un test réel pour que je puisse vérifier »): « M’envoyer une notification
+  /// maintenant », one real notification to this phone or browser only, right away. PhotoFailure.notFound when it is no
+  /// longer signed up, tooManyAttempts after three in an hour, unavailable when the push service failed.
+  Future<void> sendTrialNotification(LoginSession session, String client, String token);
 }
 
 /// Founder, 13 December 2026 (notifications that make clients open Ouimoon): what the app tells the server for them.

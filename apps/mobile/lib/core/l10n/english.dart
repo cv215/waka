@@ -1279,6 +1279,20 @@ const english = <String, String>{
       'On this phone, like a message.',
   'Sur ce navigateur, comme un message.':
       'In this browser, like a message.',
+  'M’envoyer une notification maintenant':
+      'Send me a notification now',
+  'Envoyée : elle arrive dans quelques secondes sur ce navigateur.':
+      'Sent: it arrives in this browser in a few seconds.',
+  'Envoyée : elle arrive dans quelques secondes sur ce téléphone.':
+      'Sent: it arrives on this phone in a few seconds.',
+  'Ce navigateur n’est plus inscrit. Réactive « Activité et bons plans », puis réessaie.':
+      'This browser is no longer signed up. Turn on “Activity and offers” again, then try again.',
+  'Ce téléphone n’est plus inscrit. Réactive « Activité et bons plans », puis réessaie.':
+      'This phone is no longer signed up. Turn on “Activity and offers” again, then try again.',
+  'Trois essais par heure au plus. Réessaie un peu plus tard.':
+      'Three tries an hour at most. Try again a little later.',
+  'L’envoi n’a pas abouti. Réessaie dans un instant.':
+      'Sending did not go through. Try again in a moment.',
   'Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.':
       'Notifications are blocked for this site. Allow them in the browser settings, then try again.',
   'Rappels par e-mail':

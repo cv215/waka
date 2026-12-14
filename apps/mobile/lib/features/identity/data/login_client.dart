@@ -185,6 +185,13 @@ class LoginClient
   }
 
   @override
+  Future<void> sendTrialNotification(LoginSession session, String client, String token) async {
+    if (!pushTokenPattern.hasMatch(token)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/me/activity-notifications/trial', 204, contentType: 'application/json',
+        bytes: _json({'token': token}));
+  }
+
+  @override
   Future<void> forgetPushDevice(LoginSession session, String client, String token) async {
     if (!pushTokenPattern.hasMatch(token)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'POST', '/api/v1/me/push-devices/forget', 204, contentType: 'application/json',

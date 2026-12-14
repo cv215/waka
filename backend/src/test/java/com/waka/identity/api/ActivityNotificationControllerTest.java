@@ -96,6 +96,35 @@ class ActivityNotificationControllerTest {
         without.perform(get("/api/v1/public/web-push-key")).andExpect(status().isServiceUnavailable());
     }
 
+    /**
+     * Founder, 14 December 2026: « M'envoyer une notification maintenant ». A session first (401, nothing done), exactly
+     * {token}, then one answer per outcome: 204, 404, 429, 502; 503 without a push service.
+     */
+    @Test void theTrialNeedsASessionAndATokenOnlyAndAnswersByOutcome() throws Exception {
+        String trial = "/api/v1/me/activity-notifications/trial", body = "{\"token\":\"eJ2kP9xQ_RtY:APA91bH-telephone-de-paul-0001\"}";
+        var notifications = mock(NotificationService.class);
+        when(notifications.pushConfigured()).thenReturn(true);
+        var activities = mock(ActivityNotifications.class);
+        MockMvc mvc = mvc(notifications, activities, null, 100);
+        mvc.perform(post(trial).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+        for (String wrong : new String[] { "{}", "{\"token\":\"eJ2kP9xQ_RtY\",\"account\":\"" + ID + "\"}", "[\"x\"]", "{\"token\":1}" }) {
+            mvc.perform(signed(post(trial)).content(wrong)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(activities);
+
+        when(activities.trial(any(), eq(CLIENT), anyString())).thenReturn(ActivityNotifications.Trial.SENT, ActivityNotifications.Trial.NOT_REGISTERED,
+                ActivityNotifications.Trial.TOO_MANY, ActivityNotifications.Trial.FAILED);
+        mvc.perform(signed(post(trial)).content(body)).andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(signed(post(trial)).content(body)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_REGISTERED"));
+        mvc.perform(signed(post(trial)).content(body)).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_TRIALS"));
+        mvc.perform(signed(post(trial)).content(body)).andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("PUSH_FAILED"));
+        verify(activities, times(4)).trial(any(), eq(CLIENT), eq("eJ2kP9xQ_RtY:APA91bH-telephone-de-paul-0001"));
+
+        when(notifications.pushConfigured()).thenReturn(false);
+        mvc.perform(signed(post(trial)).content(body)).andExpect(status().isServiceUnavailable());
+        verify(activities, times(4)).trial(any(), anyString(), anyString());
+    }
+
     private static MockHttpServletRequestBuilder signed(MockHttpServletRequestBuilder builder) {
         return builder.header("Authorization", "Bearer " + TOKEN).header("X-Waka-Client-Instance", CLIENT).contentType(MediaType.APPLICATION_JSON);
     }

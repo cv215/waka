@@ -628,6 +628,74 @@ class ActivityNotificationsMySqlVerificationTest {
         assertEquals(before + 2000, sent.size());
     }
 
+    /**
+     * Founder, 14 December 2026 (« fais un test réel pour que je puisse vérifier »): « M'envoyer une notification
+     * maintenant ». Right away and at any hour since the person asks, to the caller's own phone only once « Activité et
+     * bons plans » is on; three an hour; never one of the day's five and without an id; a passing error forgets nothing,
+     * a phone that no longer takes them is forgotten.
+     */
+    @Test void aTrialGoesRightAwayToTheCallersOwnPhoneOnlyThreeAnHourAndIsNotOneOfTheDay() {
+        char[] paul = open(PAUL), amina = open(AMINA);
+        notifications.registerDevice(paul, client, PHONE_PAUL, "android");
+        notifications.registerDevice(amina, client, PHONE_AMINA, "android");
+        var activity = activity(sources());
+        clock.atDouala(LocalDate.of(2026, 12, 8), 22, 45); // at night: the person asks for it now
+        assertEquals(ActivityNotifications.Trial.NOT_REGISTERED, activity.trial(paul, client, PHONE_PAUL), "nothing before the person's yes");
+        assertTrue(sent.isEmpty());
+
+        notifications.change(paul, client, true, null);
+        assertEquals(ActivityNotifications.Trial.SENT, activity.trial(paul, client, PHONE_PAUL));
+        assertEquals(1, to(PHONE_PAUL).size());
+        PushSender.Message first = to(PHONE_PAUL).getFirst().message();
+        assertEquals("ride_wish", first.kind(), "the message the rounds would choose now");
+        assertTrue(java.util.Arrays.stream(ActivityNotifications.WISHES_FR).anyMatch(w -> w[0].equals(first.title()) && w[1].equals(first.body())));
+        assertEquals(ActivityNotifications.CHANNEL, first.channel());
+        assertTrue(first.data().isEmpty(), "no id: its opening is not counted");
+        assertEquals(600, first.ttlSeconds(), "kept ten minutes at most by the push service");
+        assertEquals(0, rows("SELECT COUNT(*) FROM activity_notification_sent WHERE gate_hash=?"), "not one of the day's five");
+
+        // Point 2: Amina, her own switch on, cannot send to Paul's phone; an unknown phone gets nothing.
+        notifications.change(amina, client, true, null);
+        assertEquals(ActivityNotifications.Trial.NOT_REGISTERED, activity.trial(amina, client, PHONE_PAUL));
+        assertEquals(ActivityNotifications.Trial.NOT_REGISTERED, activity.trial(amina, client, PHONE_BRUNO));
+        assertEquals(1, sent.size(), "only Paul's own trial left");
+        // Point 5: a token that is not one, no session.
+        assertThrows(NotificationService.NotificationException.class, () -> activity.trial(paul, client, "' OR 1=1 --"));
+        assertThrows(NotificationService.NotificationException.class, () -> activity.trial(paul, client, null));
+        assertThrows(RuntimeException.class, () -> activity.trial("a".repeat(43).toCharArray(), client, PHONE_PAUL));
+
+        // Point 7: three tries an hour per account (Amina's two took none of Paul's).
+        clock.advance(60);
+        assertEquals(ActivityNotifications.Trial.SENT, activity.trial(paul, client, PHONE_PAUL));
+        clock.advance(60);
+        assertEquals(ActivityNotifications.Trial.SENT, activity.trial(paul, client, PHONE_PAUL));
+        clock.advance(60);
+        assertEquals(ActivityNotifications.Trial.TOO_MANY, activity.trial(paul, client, PHONE_PAUL));
+        assertEquals(3, to(PHONE_PAUL).size());
+        clock.advance(3600);
+        assertEquals(ActivityNotifications.Trial.NOT_REGISTERED, activity.trial(paul, client, PHONE_AMINA), "nor Paul to Amina's phone");
+        assertEquals(ActivityNotifications.Trial.SENT, activity.trial(paul, client, PHONE_PAUL), "an hour later, again");
+        assertEquals(0, to(PHONE_AMINA).size());
+
+        // A passing error forgets nothing; a phone that no longer takes them is forgotten at once.
+        String paulsPhones = "SELECT COUNT(*) FROM push_device WHERE gate_hash=? AND account_id='" + account(PAUL) + "'";
+        failing.add(PHONE_PAUL);
+        clock.advance(3600);
+        assertEquals(ActivityNotifications.Trial.FAILED, activity.trial(paul, client, PHONE_PAUL));
+        assertEquals(1, rows(paulsPhones));
+        failing.clear();
+        // A refusal of this one phone is a failure, never « no longer signed up »: the phone is kept (security review).
+        refused.add(PHONE_PAUL);
+        assertEquals(ActivityNotifications.Trial.FAILED, activity.trial(paul, client, PHONE_PAUL));
+        assertEquals(1, rows(paulsPhones));
+        refused.clear();
+        gone.add(PHONE_PAUL);
+        assertEquals(ActivityNotifications.Trial.NOT_REGISTERED, activity.trial(paul, client, PHONE_PAUL));
+        assertEquals(0, rows(paulsPhones));
+        assertEquals(4, to(PHONE_PAUL).size());
+        assertEquals(0, rows("SELECT COUNT(*) FROM activity_notification_sent WHERE gate_hash=?"));
+    }
+
     // ---- Helpers ----
 
     private PushSender push() {

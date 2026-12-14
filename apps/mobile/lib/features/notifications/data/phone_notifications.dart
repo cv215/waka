@@ -138,11 +138,28 @@ Future<void> listenNotificationOpenings(void Function(String id) opened) async {
 final ValueNotifier<int> usefulActions = ValueNotifier(0);
 void markUsefulAction() => usefulActions.value++;
 
-/// A new key since 13 December 2026: the question is now « Recevoir les bons plans de Ouimoon ? », several a day, so the
-/// phones that answered the old one (« Un rappel de temps en temps ? ») are asked once more.
-const _askedKey = 'waka_activity_notifications_asked';
+/// Founder, 14 December 2026 (« Dès l'ouverture (Recommandé) »): « Recevoir les bons plans de Ouimoon ? » comes a few
+/// seconds after the app opens, signed in; after « Plus tard » it comes back once, at the first useful action (a price, a
+/// route looked for), then never again on this phone or browser. A new key: the browsers that answered the question of
+/// 13 December (shown only after a price, which many never saw) are asked once more with this rule.
+const _offerKey = 'waka_activity_notifications_offer';
 
-/// The question « Recevoir les bons plans de Ouimoon ? » is asked once on this phone, never again after an answer.
-Future<bool> notificationsAsked() async => await readPreference(_askedKey) == '1';
-Future<void> rememberNotificationsAsked() => writePreference(_askedKey, '1');
-Future<void> forgetNotificationsAsked() => writePreference(_askedKey, '');
+/// Where the question stands on this phone or browser.
+enum NotificationsOffer {
+  /// Never shown: at the next opening.
+  open,
+  /// « Plus tard » once: at the first useful action only.
+  later,
+  /// Answered for good (« Activer », a second « Plus tard », or already on).
+  done,
+}
+
+Future<NotificationsOffer> notificationsOffer() async => switch (await readPreference(_offerKey)) {
+  'later' => NotificationsOffer.later,
+  'done' => NotificationsOffer.done,
+  _ => NotificationsOffer.open,
+};
+Future<bool> notificationsAsked() async => await notificationsOffer() == NotificationsOffer.done;
+Future<void> rememberNotificationsAsked() => writePreference(_offerKey, 'done');
+Future<void> rememberNotificationsLater() => writePreference(_offerKey, 'later');
+Future<void> forgetNotificationsAsked() => writePreference(_offerKey, '');

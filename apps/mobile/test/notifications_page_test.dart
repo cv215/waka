@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,7 +25,9 @@ class NotificationFixture extends fixture.Gateway implements NotificationGateway
   bool push = false, email = true;
   /// The server cannot be reached for the change (a lost network).
   bool unreachable = false;
-  final registered = <String>[], forgotten = <String>[];
+  final registered = <String>[], forgotten = <String>[], trials = <String>[];
+  /// What the server answers to « M’envoyer une notification maintenant » (null: sent).
+  PhotoFailure? trialFailure;
 
   @override
   Future<NotificationPreferences> notificationPreferences(LoginSession s, String client) async =>
@@ -42,6 +46,13 @@ class NotificationFixture extends fixture.Gateway implements NotificationGateway
 
   @override
   Future<void> forgetPushDevice(LoginSession s, String client, String token) async => forgotten.add(token);
+
+  @override
+  Future<void> sendTrialNotification(LoginSession s, String client, String token) async {
+    final failure = trialFailure;
+    if (failure != null) throw PhotoProblem(failure);
+    trials.add(token);
+  }
 }
 
 /// A phone: allowed or not, and what the permission question answers.
@@ -120,6 +131,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('« M’envoyer une notification maintenant » : seulement une fois activé, vers ce téléphone, et chaque refus '
+      'expliqué (fondateur, 14 décembre 2026)', (tester) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (login, gateway) = await signedIn(tester);
+    final phone = PhoneFixture(answer: phoneToken);
+    await tester.pumpWidget(MaterialApp(home: NotificationsPage(login: login, phone: phone)));
+    await settle(tester);
+    final trial = find.text('M’envoyer une notification maintenant');
+    expect(trial, findsNothing, reason: 'nothing to try before the yes');
+
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Activité et bons plans'));
+    await settle(tester);
+    expect(trial, findsOneWidget);
+    await tester.tap(trial);
+    await settle(tester);
+    expect(gateway.trials, [phoneToken], reason: 'this phone only');
+    expect(find.text('Envoyée : elle arrive dans quelques secondes sur ce téléphone.'), findsOneWidget);
+
+    gateway.trialFailure = PhotoFailure.tooManyAttempts;
+    await tester.tap(trial);
+    await settle(tester);
+    expect(find.text('Trois essais par heure au plus. Réessaie un peu plus tard.'), findsOneWidget);
+
+    gateway.trialFailure = PhotoFailure.unavailable;
+    await tester.tap(trial);
+    await settle(tester);
+    expect(find.text('L’envoi n’a pas abouti. Réessaie dans un instant.'), findsOneWidget);
+
+    gateway.trialFailure = PhotoFailure.notFound;
+    await tester.tap(trial);
+    await settle(tester);
+    expect(find.text('Ce téléphone n’est plus inscrit. Réactive « Activité et bons plans », puis réessaie.'), findsOneWidget);
+    expect(trial, findsNothing, reason: 'turned on again first');
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Activité et bons plans')).value, isFalse);
+    expect(gateway.trials, [phoneToken]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('permission refusée : on explique où l’autoriser ; adresse non vérifiée : on le dit', (tester) async {
     tester.view.physicalSize = const Size(390, 1200);
     tester.view.devicePixelRatio = 1.0;
@@ -171,7 +222,7 @@ void main() {
   testWidgets('téléphone déjà autorisé (Android 12) : relié pour les alertes des courses, mais les bons plans attendent « Activer » '
       '(relecture de sécurité du 13 décembre 2026)', (tester) async {
     Future<(NotificationFixture, PhoneFixture)> offer(String answer) async {
-      await tester.runAsync(() => writePreference('waka_activity_notifications_asked', ''));
+      await tester.runAsync(() => writePreference('waka_activity_notifications_offer', ''));
       final (login, gateway) = await signedIn(tester);
       final phone = PhoneFixture(allowed: true);
       late BuildContext host;
@@ -199,11 +250,12 @@ void main() {
     expect(yes.registered, [phoneToken], reason: 'registered once');
   });
 
-  testWidgets('la feuille ne revient pas après une réponse, ni après un oui déjà donné ; un oui perdu en route est redemandé '
-      '(seconde relecture du 13 décembre 2026)', (tester) async {
+  testWidgets('dès l’ouverture ; après « Plus tard », une seule fois encore au premier prix, puis plus jamais ; rien après un '
+      'oui déjà donné ; un oui perdu en route est redemandé (fondateur, 14 décembre 2026)', (tester) async {
     FlutterSecureStorage.setMockInitialValues({}); // the phone's own store, played here, so that an answer is remembered
-    Future<(NotificationFixture, bool)> offer({bool push = false, bool unreachable = false, String? answer, bool reset = true}) async {
-      if (reset) await tester.runAsync(() => writePreference('waka_activity_notifications_asked', ''));
+    Future<(NotificationFixture, bool)> offer({bool push = false, bool unreachable = false, String? answer, bool reset = true,
+        bool atOpening = false}) async {
+      if (reset) await tester.runAsync(() => writePreference('waka_activity_notifications_offer', ''));
       final (login, gateway) = await signedIn(tester);
       gateway.push = push;
       gateway.unreachable = unreachable;
@@ -211,10 +263,13 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) { host = context; return const Scaffold(); })));
       late Future<void> asking;
       await tester.runAsync(() async {
-        asking = offerPhoneNotifications(host, login, phone: PhoneFixture(allowed: true));
+        asking = offerPhoneNotifications(host, login, phone: PhoneFixture(allowed: true), atOpening: atOpening);
+        // The same moment twice (the opening and a price): one sheet only.
+        unawaited(offerPhoneNotifications(host, login, phone: PhoneFixture(allowed: true), atOpening: atOpening));
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await tester.pumpAndSettle();
+      expect(find.text('Recevoir les bons plans de Ouimoon ?').evaluate().length, lessThan(2), reason: 'never two sheets');
       final shown = find.text('Recevoir les bons plans de Ouimoon ?').evaluate().isNotEmpty;
       if (shown) {
         await tester.tap(find.text(answer ?? 'Plus tard')); // never left open: the expectations below say what went wrong
@@ -223,8 +278,11 @@ void main() {
       await tester.runAsync(() => asking);
       return (gateway, shown);
     }
-    expect((await offer(answer: 'Plus tard')).$2, isTrue);
-    expect((await offer(reset: false)).$2, isFalse, reason: 'answered once: never again on this phone');
+    expect((await offer(answer: 'Plus tard', atOpening: true)).$2, isTrue, reason: 'at the opening, before anything else');
+    expect((await offer(reset: false, atOpening: true)).$2, isFalse, reason: 'after « Plus tard », the opening asks nothing more');
+    expect((await offer(reset: false, answer: 'Plus tard')).$2, isTrue, reason: 'once more at the first price');
+    expect((await offer(reset: false)).$2, isFalse, reason: 'twice « Plus tard »: never again on this phone');
+    expect((await offer(reset: false, atOpening: true)).$2, isFalse);
     final (already, shownAgain) = await offer(push: true);
     expect(shownAgain, isFalse, reason: 'already said yes (Compte, another phone): nothing to ask');
     expect(already.push, isTrue);

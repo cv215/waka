@@ -60,6 +60,9 @@ public final class ActivityNotifications {
             // Security review of 13 December 2026: nothing is sent this close to the end of the sending hours.
             LAST_CALL = Duration.ofMinutes(5);
     static final int STOP_AFTER_FAILURES = 20, WISH_VARIANTS = 8;
+    /** « M'envoyer une notification maintenant » (founder, 14 December 2026): three an hour per account, kept ten minutes. */
+    static final int TRIALS_PER_HOUR = 3, TRIAL_TTL_SECONDS = 600, TRIALS_REMEMBERED = 50_000;
+    static final Duration TRIAL_WINDOW = Duration.ofHours(1);
 
     /** The founder's setting. No row: 5 a day, 8:00 to 20:00 in Douala, a city's week told from 100 rides. */
     public record Settings(int perDay, int startHour, int endHour, int weeklyRidesMin) {
@@ -89,6 +92,8 @@ public final class ActivityNotifications {
 
     /** What a round did. */
     public record Round(int sent, int failed, int none, int skipped, boolean stopped) { }
+    /** How a trial ended: taken by this phone's push service, failed there, not a phone of this account with the switch on, too many. */
+    public enum Trial { SENT, FAILED, NOT_REGISTERED, TOO_MANY }
 
     /** What is about to be sent: its kind, its variant, what it was about, and its texts. */
     record Choice(String kind, String variant, String ref, String title, String body, int ttlSeconds) { }
@@ -105,6 +110,9 @@ public final class ActivityNotifications {
     private Map<String, Integer> cityRides;
     private Instant cityRidesAt;
     private Instant sweptAt;
+    /** The trials of the last hour by account, in memory only (forgotten within the hour); guarded by itself, not by the rounds. */
+    private final Map<String, List<Instant>> trials = new HashMap<>();
+    private Instant trialsSweptAt;
 
     public ActivityNotifications(PersistentSessionService sessions, JdbcTemplate jdbc, NotificationService notifications, Sources sources) {
         this.sessions = Objects.requireNonNull(sessions);
@@ -134,6 +142,62 @@ public final class ActivityNotifications {
         sessions.withAuthenticatedSession(token, client, session -> jdbc.update("UPDATE activity_notification_sent SET opened_at=? "
                 + "WHERE gate_hash=? AND id=? AND account_id=? AND state='sent' AND opened_at IS NULL",
                 sql(micros(session.serverTime())), gate, id.toString(), session.accountId().toString()));
+    }
+
+    /**
+     * Founder, 14 December 2026 (« fais un test réel pour que je puisse vérifier »): « M'envoyer une notification
+     * maintenant » in Compte, Notifications. One real notification, the one the rounds would choose for the person now,
+     * to this phone or browser only and right away, at any hour since the person asks for it. Only a phone of the
+     * caller's own account, with « Activité et bons plans » on; three an hour per account. It is not one of the day's
+     * notifications (nothing is written), carries no id (its opening is not counted), and its push service keeps it ten
+     * minutes at most. Never call it inside a transaction: it waits for the push service.
+     */
+    public Trial trial(char[] token, String client, String deviceToken) {
+        if (deviceToken == null || !NotificationService.DEVICE_TOKEN.matcher(deviceToken).matches()) {
+            throw new NotificationService.NotificationException(NotificationService.NotificationException.Code.INVALID_REQUEST);
+        }
+        record Caller(String id, Instant now) { }
+        Caller caller = sessions.withAuthenticatedSession(token, client,
+                session -> new Caller(session.accountId().toString(), micros(session.serverTime())));
+        Instant now = caller.now();
+        LocalDate today = now.atZone(DOUALA).toLocalDate();
+        List<Person> found = jdbc.query("SELECT a.id, COALESCE(p.language,'fr') AS language, a.created_at,"
+                + " (SELECT COUNT(*) FROM activity_notification_sent s WHERE s.gate_hash=a.gate_hash AND s.account_id=a.id AND s.slot_day=?) AS today"
+                + " FROM identity_account a JOIN notification_preference p ON p.gate_hash=a.gate_hash AND p.account_id=a.id AND p.push_reminders=1"
+                + " WHERE a.gate_hash=? AND a.id=? AND a.status='ACTIVE'",
+                (rs, n) -> new Person(rs.getString("id"), rs.getString("language"), rs.getInt("today"), null,
+                        instant(rs.getObject("created_at", LocalDateTime.class))), today, gate, caller.id());
+        if (found.isEmpty()) return Trial.NOT_REGISTERED;
+        int earlier = trialAllowed(caller.id(), now);
+        if (earlier < 0) return Trial.TOO_MANY;
+        Person person = found.getFirst();
+        // Another always-true message for each trial of the hour, as the day's next slots would give.
+        Choice choice = choose(new Person(person.id, person.language, person.countToday + earlier, null, person.createdAt), today, now, settings());
+        PushSender.Message message = new PushSender.Message(choice.title, choice.body, choice.kind, Map.of(), CHANNEL, TRIAL_TTL_SECONDS, false);
+        return switch (notifications.deliverTo(UUID.fromString(caller.id()), deviceToken, message, now)) {
+            case SENT -> Trial.SENT;
+            case FAILED -> Trial.FAILED;
+            case NONE -> Trial.NOT_REGISTERED;
+        };
+    }
+
+    /** The account's trials in the last hour before this one, this one counted; -1 when three were already sent. */
+    private int trialAllowed(String account, Instant now) {
+        synchronized (trials) {
+            Instant since = now.minus(TRIAL_WINDOW);
+            // Swept once a minute (security review of 14 December 2026): nothing of an account stays past the hour, even
+            // in memory, and a full map is never walked at every request.
+            if (trialsSweptAt == null || !now.isBefore(trialsSweptAt.plusSeconds(60)) || now.isBefore(trialsSweptAt)) {
+                trials.values().removeIf(times -> times.isEmpty() || !times.getLast().isAfter(since));
+                trialsSweptAt = now;
+            }
+            if (trials.size() >= TRIALS_REMEMBERED && !trials.containsKey(account)) return -1;
+            List<Instant> times = trials.computeIfAbsent(account, key -> new ArrayList<>());
+            times.removeIf(at -> !at.isAfter(since));
+            if (times.size() >= TRIALS_PER_HOUR) return -1;
+            times.add(now);
+            return times.size() - 1;
+        }
     }
 
     /**

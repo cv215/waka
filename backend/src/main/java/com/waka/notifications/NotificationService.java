@@ -144,7 +144,18 @@ public final class NotificationService {
      */
     public Delivery deliver(UUID account, PushSender.Message message, Instant now) {
         if (push == null || account == null || message == null || now == null) return Delivery.NONE;
-        return pushTo(account.toString(), null, message, micros(now));
+        return pushTo(account.toString(), null, message, micros(now), null);
+    }
+
+    /**
+     * Founder, 14 December 2026 (« M'envoyer une notification maintenant »): one notification to one phone or browser of
+     * the account, as {@link #deliver} does for all of them; NONE when it is not one of this account's (or no longer is).
+     */
+    public Delivery deliverTo(UUID account, String deviceToken, PushSender.Message message, Instant now) {
+        if (push == null || account == null || deviceToken == null || !DEVICE_TOKEN.matcher(deviceToken).matches() || message == null || now == null) {
+            return Delivery.NONE;
+        }
+        return pushTo(account.toString(), null, message, micros(now), mac("waka-push-token-v1", deviceToken));
     }
 
     /** The language of the texts on the account's phones, as the app says it: « fr » or « en ». */
@@ -333,22 +344,26 @@ public final class NotificationService {
         return pushTo(account.toString(), alert) == Delivery.SENT;
     }
 
-    private Delivery pushTo(String account, Instant now) { return pushTo(account, null, null, now); }
+    private Delivery pushTo(String account, Instant now) { return pushTo(account, null, null, now, null); }
 
-    private Delivery pushTo(String account, PushSender.Alert alert) { return pushTo(account, alert, null, micros(Instant.now())); }
+    private Delivery pushTo(String account, PushSender.Alert alert) { return pushTo(account, alert, null, micros(Instant.now()), null); }
 
-    /** SENT when one phone received it; FAILED when the push service failed on a phone; NONE (no phone, all gone). */
-    private Delivery pushTo(String account, PushSender.Alert alert, PushSender.Message message, Instant now) {
+    /**
+     * SENT when one phone received it; FAILED when the push service failed on a phone; NONE (no phone, all gone).
+     * {@code onlyMac}: that one phone of the account only (its token's keyed hash), or null for the three most recent.
+     */
+    private Delivery pushTo(String account, PushSender.Alert alert, PushSender.Message message, Instant now, String onlyMac) {
         record Device(String id, String mac, byte[] cipher, Instant refusedSince, int refusals, Instant lastRefusedAt) { }
+        Object[] keys = onlyMac == null ? new Object[] { gate, account } : new Object[] { gate, account, onlyMac };
         List<Device> devices = jdbc.query("SELECT id,token_mac,token_cipher,refused_since,refusals,last_refused_at FROM push_device WHERE gate_hash=? "
-                + "AND account_id=? ORDER BY last_seen_at DESC LIMIT 3", (rs, n) -> {
+                + "AND account_id=?" + (onlyMac == null ? "" : " AND token_mac=?") + " ORDER BY last_seen_at DESC LIMIT 3", (rs, n) -> {
                     // Written by sql(now) as Timestamps too: the same zone both ways.
                     Timestamp refused = rs.getTimestamp(4), lastRefused = rs.getTimestamp(6);
                     return new Device(rs.getString(1), rs.getString(2), rs.getBytes(3), refused == null ? null : refused.toInstant(), rs.getInt(5),
                             lastRefused == null ? null : lastRefused.toInstant());
-                }, gate, account);
+                }, keys);
         String kind = message != null ? message.kind() : alert != null ? alert.kind() : "reminder";
-        boolean sent = false, failure = false;
+        boolean sent = false, failure = false, refusal = false;
         for (Device d : devices) {
             byte[] plain;
             try { plain = vault.decrypt(d.cipher, ProfileCrypto.aad("waka-push-v1", gate, d.mac)); }
@@ -370,6 +385,7 @@ public final class NotificationService {
                 // An outage, a quota, too slow (5xx, 429, a deadline): tried again at the next notification, nothing forgotten.
                 case FAILED -> failure = true;
                 case REFUSED -> {
+                    refusal = true;
                     // This one subscription only: neither sent nor an outage. Forgotten once refused at three moments over a
                     // day while the same push service took the same kind of notification for others in between (founder,
                     // 14 December 2026); a fault of ours, which would have every subscription refused, never wipes them.
@@ -388,7 +404,9 @@ public final class NotificationService {
                 }
             }
         }
-        return sent ? Delivery.SENT : failure ? Delivery.FAILED : Delivery.NONE;
+        // One phone asked for by name (the trial, security review of 14 December 2026): a refusal is a failure there, never
+        // « no longer signed up », since that phone is kept. The rounds keep NONE for it, as before.
+        return sent ? Delivery.SENT : failure || (refusal && onlyMac != null) ? Delivery.FAILED : Delivery.NONE;
     }
 
     /** A device that can no longer be reached is forgotten and counted, without a name, among the turn-offs of the founder's counts. */

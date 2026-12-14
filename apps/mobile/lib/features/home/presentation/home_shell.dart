@@ -66,13 +66,14 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     WidgetsBinding.instance.addObserver(this);
     _readAccess();
     _reportZone();
-    // Founder, 13 December 2026: a phone or browser already allowed is tied to the account at once, without asking; the
-    // question itself comes after a first useful action (a price, a route looked for), never when the app opens.
+    // Founder, 13 December 2026: a phone or browser already allowed is tied to the account at once, without asking.
+    // Founder, 14 December 2026 (« Dès l'ouverture »): the question a few seconds after opening, in the client app; after
+    // « Plus tard », once more at the first useful action (a price, a route looked for).
     _notificationsReady();
     usefulActions.addListener(_usefulAction);
     appLanguage.addListener(_languageChanged);
   }
-  Timer? _notificationsOffer;
+  Timer? _notificationsOffer, _openingOffer;
 
   Future<void> _notificationsReady() async {
     unawaited(reportNotificationLanguage(widget.login));
@@ -86,6 +87,10 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       final token = await phone.currentToken();
       if (token != null) await (gateway as NotificationGateway).registerPushDevice(session, client, token);
     } catch (_) {}
+    if (!mounted || !appVariant.rides) return;
+    _openingOffer = Timer(const Duration(seconds: 4), () {
+      if (mounted) offerPhoneNotifications(context, widget.login, atOpening: true);
+    });
   }
 
   /// The first useful action of this run: the question, two seconds later (the price stays in view meanwhile).
@@ -104,6 +109,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     usefulActions.removeListener(_usefulAction);
     appLanguage.removeListener(_languageChanged);
     _notificationsOffer?.cancel();
+    _openingOffer?.cancel();
     _fade.dispose();
     super.dispose();
   }

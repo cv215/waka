@@ -132,6 +132,30 @@ public final class NotificationController {
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
+    /**
+     * Body {token}: founder, 14 December 2026 (« fais un test réel pour que je puisse vérifier »), « M'envoyer une
+     * notification maintenant ». 204 when this phone's push service took it; 404 NOT_REGISTERED when it is not a phone of
+     * this account with « Activité et bons plans » on; 429 TOO_MANY_TRIALS after three in an hour; 502 PUSH_FAILED when
+     * the push service failed; 503 without a push service.
+     */
+    @PostMapping(path = "/api/v1/me/activity-notifications/trial", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> trial(HttpServletRequest request) throws IOException {
+        limit(request);
+        Map<String, String> body = LoginRequestReader.googleBody(request, Set.of("token"));
+        ActivityNotifications activity = activities();
+        ActivityNotifications.Trial result = signedIn(request, (token, client) -> {
+            if (!service().pushConfigured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            return activity.trial(token, client, body.get("token"));
+        }).getBody();
+        if (result == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        return switch (result) {
+            case SENT -> ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+            case NOT_REGISTERED -> throw new ProfileHttpException(HttpStatus.NOT_FOUND, "NOT_REGISTERED");
+            case TOO_MANY -> throw new ProfileHttpException(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_TRIALS");
+            case FAILED -> throw new ProfileHttpException(HttpStatus.BAD_GATEWAY, "PUSH_FAILED");
+        };
+    }
+
     /** The website's public Web Push key (VAPID, RFC 8292): public by design, the private half never leaves the server. */
     @GetMapping(path = "/api/v1/public/web-push-key", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> webPushKey(HttpServletRequest request) throws IOException {
