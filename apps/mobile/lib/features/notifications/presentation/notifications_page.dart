@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../../core/presentation/waka_page.dart';
@@ -7,11 +8,13 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../data/notification_models.dart';
 import '../data/phone_notifications.dart';
+import '../data/web_push.dart' show webPushUnsubscribe;
 import '../../../core/presentation/language_choice.dart';
 
-/// « Notifications » in the account (K45): a reminder on this phone, a reminder by e-mail, each with its own switch.
+/// « Notifications » in the account (K45): « Activité et bons plans » on this phone or browser (founder, 13 December
+/// 2026), a reminder by e-mail, each with its own switch. The alerts of the person's rides are not behind either.
 class NotificationsPage extends StatefulWidget {
-  const NotificationsPage({super.key, required this.login, this.phone = const FirebasePhoneNotifications()});
+  const NotificationsPage({super.key, required this.login, this.phone = const DevicePhoneNotifications()});
   final LoginFlow login;
   final PhoneNotifications phone;
   @override
@@ -33,6 +36,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Future<void> _load() async {
     final (session, client) = _context();
+    await prepareWebPush(widget.login);
     final preferences = await _gateway.notificationPreferences(session, client);
     final token = await widget.phone.currentToken();
     if (token != null) await _gateway.registerPushDevice(session, client, token);
@@ -44,7 +48,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (on) {
       final token = await widget.phone.enable();
       if (token == null) {
-        _message = tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
+        _message = kIsWeb
+            ? tr('Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.')
+            : tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
         return;
       }
       await _gateway.registerPushDevice(session, client, token);
@@ -95,15 +101,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
       busy: _busy,
       title: tr('Notifications'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(tr('Un petit rappel de temps en temps quand tu n’as pas ouvert Ouimoon depuis une semaine. Jamais la nuit, au plus un tous les dix jours, et plus rien après trois rappels sans retour.'), style: muted),
+        Text(tr('Ouimoon te fait signe quand c’est utile : des chauffeurs près de toi, des places libres sur un trajet que tu as cherché, la pluie qui arrive. Quelques notifications par jour, jamais la nuit.'), style: muted),
         const SizedBox(height: 12),
         if (preferences == null && _error == null) const LinearProgressIndicator(),
         if (preferences != null) ...[
           if (widget.phone.available)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(tr('Rappels sur ce téléphone')),
-              subtitle: Text(tr('Une notification, comme un message.')),
+              title: Text(tr('Activité et bons plans')),
+              subtitle: Text(kIsWeb ? tr('Sur ce navigateur, comme un message.') : tr('Sur ce téléphone, comme un message.')),
               value: preferences.pushReminders && _phoneReady,
               onChanged: _busy ? null : _phone,
             ),
@@ -111,13 +117,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
             contentPadding: EdgeInsets.zero,
             title: Text(tr('Rappels par e-mail')),
             subtitle: Text(preferences.emailVerified
-                ? tr('Chaque e-mail a un lien pour ne plus en recevoir, en un clic.')
+                ? tr('Un rappel quand tu n’as pas ouvert Ouimoon depuis une semaine, au plus un tous les dix jours. Chaque e-mail a un lien pour ne plus en recevoir, en un clic.')
                 : tr('Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.')),
             value: preferences.emailReminders,
             onChanged: _busy ? null : _email,
           ),
           const SizedBox(height: 8),
-          Text(tr('Les e-mails importants (codes, sécurité du compte) arrivent toujours, quel que soit ce choix.'), style: muted),
+          Text(tr('Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.'), style: muted),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 16),
             child: Semantics(liveRegion: true, child: Text(_message!))),
@@ -130,54 +136,115 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 }
 
-/// Asked once on this phone, after the account opens: a short sheet, « Activer » or « Plus tard ». Nothing is asked
-/// when the phone cannot receive notifications or the question was already answered.
+/// Asked once on this phone or browser, after a first useful action (founder, 13 December 2026): a short sheet,
+/// « Activer » or « Plus tard ». Nothing is asked when it cannot receive notifications or the question was answered.
+/// A phone already allowed (Android 12 and older never ask) is tied again to the account for the ride alerts, and still
+/// sees the sheet once: the activity notifications leave only after « Activer » (security review of 13 December 2026).
 Future<void> offerPhoneNotifications(BuildContext context, LoginFlow login,
-    {PhoneNotifications phone = const FirebasePhoneNotifications()}) async {
+    {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
   final session = login.session, client = login.clientInstance, found = login.gateway;
+  await prepareWebPush(login);
   if (!phone.available || found is! NotificationGateway || session == null || client == null) return;
   final NotificationGateway gateway = found as NotificationGateway;
   final existing = await phone.currentToken();
   if (existing != null) {
-    // Already allowed: this phone is (again) tied to the account now signed in.
+    // Already allowed: this phone is (again) tied to the account now signed in, for the ride alerts.
     try { await gateway.registerPushDevice(session, client, existing); } on PhotoProblem catch (_) {}
-    return;
   }
   if (await notificationsAsked() || !context.mounted) return;
+  try {
+    // Already said yes (in Compte, or on another phone): nothing to ask.
+    if ((await gateway.notificationPreferences(session, client)).pushReminders) {
+      await rememberNotificationsAsked();
+      return;
+    }
+  } on PhotoProblem catch (_) {
+    return; // asked another time, when Ouimoon answers
+  }
+  if (!context.mounted) return;
   await rememberNotificationsAsked();
   if (!context.mounted) return;
   final yes = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
-    builder: (context) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: Column(
+    // Scrolls on a small phone held sideways: the sheet never cuts the buttons.
+    builder: (context) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(tr('Un rappel de temps en temps ?'), style: Theme.of(context).textTheme.titleLarge),
+        Text(tr('Recevoir les bons plans de Ouimoon ?'), style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
-        Text(tr('Ouimoon te fait signe quand tu ne l’as pas ouvert depuis une semaine. Jamais la nuit, et tu peux l’arrêter à tout moment dans Compte, Notifications.')),
+        Text(tr('Des chauffeurs près de toi, des places libres sur tes trajets, la pluie qui arrive : Ouimoon te fait signe, quelques fois par jour et jamais la nuit. Tu peux l’arrêter à tout moment dans Compte, Notifications.')),
         const SizedBox(height: 20),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Activer les rappels'))),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Activer les notifications'))),
         const SizedBox(height: 8),
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Plus tard'))),
       ],
     ))),
   );
   if (yes != true) return;
-  final token = await phone.enable();
+  final token = existing ?? await phone.enable();
   if (token == null) return;
   try {
-    await gateway.registerPushDevice(session, client, token);
-  } on PhotoProblem catch (_) {}
+    if (existing == null) await gateway.registerPushDevice(session, client, token);
+    // The person's yes: only now do the activity notifications start.
+    await gateway.changeNotifications(session, client, push: true);
+  } on PhotoProblem catch (_) {
+    await forgetNotificationsAsked(); // the yes did not reach Ouimoon: asked again another time, never lost
+  }
 }
 
 /// Signing out: this phone stops receiving this account's reminders (best effort, never blocks the sign-out).
-Future<void> forgetThisPhone(LoginFlow login, {PhoneNotifications phone = const FirebasePhoneNotifications()}) async {
+Future<void> forgetThisPhone(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
   final session = login.session, client = login.clientInstance, found = login.gateway;
-  if (!phone.available || found is! NotificationGateway || session == null || client == null) return;
-  final NotificationGateway gateway = found as NotificationGateway;
   try {
-    final token = await phone.currentToken().timeout(const Duration(seconds: 3));
-    if (token != null) await gateway.forgetPushDevice(session, client, token).timeout(const Duration(seconds: 5));
+    if (phone.available && found is NotificationGateway && session != null && client != null) {
+      final token = await phone.currentToken().timeout(const Duration(seconds: 3));
+      if (token != null) await (found as NotificationGateway).forgetPushDevice(session, client, token).timeout(const Duration(seconds: 5));
+    }
   } catch (_) {}
+  // Second security review of 13 December 2026: on a shared computer the browser's subscription ends even when the
+  // server's key could not be read at start or the server cannot be told.
+  if (kIsWeb) await webPushUnsubscribe().timeout(const Duration(seconds: 3), onTimeout: () {});
+}
+
+/// The website: the server's public Web Push key, read once (best effort; without it the website asks nothing).
+Future<void> prepareWebPush(LoginFlow login) async {
+  if (!kIsWeb || WebPhoneNotifications.publicKey != null) return;
+  final session = login.session, client = login.clientInstance, found = login.gateway;
+  if (found is! ActivityGateway || session == null || client == null) return;
+  try {
+    WebPhoneNotifications.publicKey = await (found as ActivityGateway).webPushKey(session, client).timeout(const Duration(seconds: 8));
+  } catch (_) {}
+}
+
+String? _languageTold;
+
+/// The language of the notification texts follows the app's (best effort, once per language and per run).
+Future<void> reportNotificationLanguage(LoginFlow login) async {
+  final session = login.session, client = login.clientInstance, found = login.gateway;
+  final language = appLanguage.value.name;
+  if (found is! ActivityGateway || session == null || client == null || _languageTold == language) return;
+  try {
+    await (found as ActivityGateway).notificationLanguage(session, client, language);
+    _languageTold = language;
+  } catch (_) {}
+}
+
+/// An activity notification was opened: the founder's counts by kind (best effort).
+Future<void> reportNotificationOpened(LoginFlow login, String id) async {
+  final session = login.session, client = login.clientInstance, found = login.gateway;
+  if (found is! ActivityGateway || session == null || client == null) return;
+  try { await (found as ActivityGateway).notificationOpened(session, client, id); } catch (_) {}
+}
+
+final Set<String> _routesTold = {};
+
+/// An intercity route looked for, as two town codes (best effort, once per route and per run).
+Future<void> rememberVoyageRoute(LoginFlow login, String fromCity, String toCity) async {
+  final session = login.session, client = login.clientInstance, found = login.gateway;
+  final route = '$fromCity>$toCity';
+  if (found is! ActivityGateway || session == null || client == null || fromCity == toCity || _routesTold.contains(route)) return;
+  _routesTold.add(route);
+  try { await (found as ActivityGateway).voyageInterest(session, client, fromCity, toCity); } catch (_) { _routesTold.remove(route); }
 }

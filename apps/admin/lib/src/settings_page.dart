@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'activity_notifications_page.dart';
 import 'admin_api.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
@@ -156,6 +157,9 @@ class _SettingsPageState extends State<SettingsPage> {
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         if (view != null) ...[const SizedBox(height: 16), _window(context, view)],
+        // Founder, 13 December 2026: the notifications that make clients open Ouimoon, with their own loading.
+        const SizedBox(height: 16),
+        ActivitySettingsCard(session: s),
       ],
     ));
   }

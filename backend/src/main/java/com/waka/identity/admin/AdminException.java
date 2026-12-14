@@ -20,6 +20,8 @@ public final class AdminException extends RuntimeException {
         RATE_LIMITED,
         /** K49: a payment-dispute window outside 1 to 4 hours, or not a whole number. */
         WINDOW_OUT_OF_RANGE,
+        /** Founder, 13 December 2026: an activity-notification setting out of its range, or not a whole number. */
+        SETTING_OUT_OF_RANGE,
         /**
          * Founder, 12 December 2026: an account without any function whose address is not verified yet (opened in the app
          * with an address and a password). An invitation only reaches a verified address, so the person confirms it first.

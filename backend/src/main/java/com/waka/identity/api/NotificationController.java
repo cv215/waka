@@ -1,7 +1,9 @@
 package com.waka.identity.api;
 
 import com.waka.identity.session.SessionException;
+import com.waka.notifications.ActivityNotifications;
 import com.waka.notifications.NotificationService;
+import com.waka.notifications.WebPushSender;
 import com.waka.notifications.NotificationService.NotificationException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -11,6 +13,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -28,24 +32,41 @@ import org.springframework.web.server.ResponseStatusException;
  * K45: the account's reminder switches, the phones that accepted notifications, and the one-click unsubscribe link of
  * the reminder e-mails (RFC 8058: a mail program POSTs it; a person opening the link sees one button, so that a link
  * checker following it does nothing).
+ *
+ * <p>Founder, 13 December 2026 (notifications that make clients open Ouimoon): the language of the texts, the intercity
+ * routes looked for (two towns of Ouimoon's list), the notifications opened, and the website's public Web Push key.
  */
 @RestController
 public final class NotificationController {
     private static final String PAGE_SECURITY = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
     private final ObjectProvider<NotificationService> services;
+    private final ObjectProvider<ActivityNotifications> activities;
+    private final ObjectProvider<WebPushSender> webPush;
     private final AddressLimiter unsubscribing;
+    private final AddressLimiter reporting;
     private final Clock clock;
 
     @Autowired
-    public NotificationController(ObjectProvider<NotificationService> services) {
+    public NotificationController(ObjectProvider<NotificationService> services, ObjectProvider<ActivityNotifications> activities,
+            ObjectProvider<WebPushSender> webPush) {
         // Generous: the one-click requests come from the mail services' shared servers (Gmail, Yahoo), and the link's
         // secret (256 bits) cannot be guessed anyway. The limit only keeps a flood away.
-        this(services, new AddressLimiter(600, Duration.ofMinutes(15), 20_000, Duration.ofDays(1), Clock.systemUTC()), Clock.systemUTC());
+        this(services, activities, webPush, new AddressLimiter(600, Duration.ofMinutes(15), 20_000, Duration.ofDays(1), Clock.systemUTC()),
+                // What the app reports (language, routes, opened): a few a day per person; shared mobile addresses keep room.
+                new AddressLimiter(300, Duration.ofMinutes(15), 5_000, Duration.ofDays(1), Clock.systemUTC()), Clock.systemUTC());
     }
 
     NotificationController(ObjectProvider<NotificationService> services, AddressLimiter unsubscribing, Clock clock) {
+        this(services, null, null, unsubscribing, new AddressLimiter(300, Duration.ofMinutes(15), 5_000, Duration.ofDays(1), clock), clock);
+    }
+
+    NotificationController(ObjectProvider<NotificationService> services, ObjectProvider<ActivityNotifications> activities,
+            ObjectProvider<WebPushSender> webPush, AddressLimiter unsubscribing, AddressLimiter reporting, Clock clock) {
         this.services = services;
+        this.activities = activities;
+        this.webPush = webPush;
         this.unsubscribing = unsubscribing;
+        this.reporting = reporting;
         this.clock = clock;
     }
 
@@ -59,6 +80,9 @@ public final class NotificationController {
     @PostMapping(path = "/api/v1/me/notification-preferences", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<NotificationService.Preferences> change(HttpServletRequest request) throws IOException {
+        // Never held back by the shared limit of the reports (second security review, 13 December 2026): behind a shared
+        // address (a mobile network), others' reports must not stop anyone from turning the notifications off. Switching
+        // again and again counts once a day in the founder's counts (activity_notification_optout.day_mac).
         Map<String, String> body = LoginRequestReader.body(request, Set.of("pushReminders", "emailReminders"));
         Boolean push = choice(body.get("pushReminders")), email = choice(body.get("emailReminders"));
         return signedIn(request, (token, client) -> service().change(token, client, push, email));
@@ -78,6 +102,45 @@ public final class NotificationController {
         Map<String, String> body = LoginRequestReader.googleBody(request, Set.of("token"));
         signedIn(request, (token, client) -> { service().forgetDevice(token, client, body.get("token")); return null; });
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** Body {language: fr|en}: the language of the texts on this account's phones. 204. */
+    @PutMapping(path = "/api/v1/me/notification-language", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> language(HttpServletRequest request) throws IOException {
+        limit(request);
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("language"));
+        signedIn(request, (token, client) -> { service().changeLanguage(token, client, body.get("language")); return null; });
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** Body {from, to}: two town codes of Ouimoon's list, an intercity route looked for in the app. 204. */
+    @PostMapping(path = "/api/v1/me/voyage-interests", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> route(HttpServletRequest request) throws IOException {
+        limit(request);
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("from", "to"));
+        signedIn(request, (token, client) -> { activities().rememberRoute(token, client, body.get("from"), body.get("to")); return null; });
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** Body {id}: an activity notification of this account was opened. 204, whoever it belonged to. */
+    @PostMapping(path = "/api/v1/me/activity-notifications/opened", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> opened(HttpServletRequest request) throws IOException {
+        limit(request);
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("id"));
+        UUID id = uuid(body.get("id"));
+        signedIn(request, (token, client) -> { activities().opened(token, client, id); return null; });
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** The website's public Web Push key (VAPID, RFC 8292): public by design, the private half never leaves the server. */
+    @GetMapping(path = "/api/v1/public/web-push-key", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> webPushKey(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        var sender = webPush == null ? null : webPush.getIfAvailable();
+        if (sender == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        // no-store like every answer of this server: the app refuses any other (browser check of 13 December 2026, where
+        // « no-cache » kept the website from ever offering the notifications).
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("publicKey", sender.publicKey()));
     }
 
     /** The page behind the e-mail link: one button, nothing changes until it is pressed. */
@@ -103,6 +166,21 @@ public final class NotificationController {
     }
 
     // ---- Helpers ----
+
+    private void limit(HttpServletRequest request) {
+        if (!reporting.allow(request)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    private static UUID uuid(String value) {
+        if (value == null || !value.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) throw LoginRequestReader.invalid();
+        return UUID.fromString(value);
+    }
+
+    private ActivityNotifications activities() {
+        var service = activities == null ? null : activities.getIfAvailable();
+        if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        return service;
+    }
 
     private static Boolean choice(String value) {
         return switch (value) {

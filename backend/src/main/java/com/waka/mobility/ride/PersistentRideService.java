@@ -1042,6 +1042,27 @@ public final class PersistentRideService {
                 gate, driver.toString(), sql(now.minus(freshness)))
                 .stream().filter(Objects::nonNull).map(Candidate::position).filter(Objects::nonNull).findFirst().orElse(null);
     }
+    /** How many drivers are online in one cell of about 1.1 km (0.01 degree, as for the driver alerts). */
+    public record DriverCell(int lat, int lng, int drivers) { }
+    /**
+     * Founder, 13 December 2026 (« Chauffeurs près de toi », only when at least three drivers are online around the
+     * client's last departure): the drivers online with a fresh position, counted per cell of about 1.1 km. Only the
+     * cells and their counts leave this method, never a driver nor his position.
+     */
+    public List<DriverCell> onlineDriverCells(Instant now) {
+        Map<Long, Integer> counts = new java.util.HashMap<>();
+        for (Candidate c : online(now)) {
+            if (c.position() == null) continue;
+            int lat = cell(c.position().latitude()), lng = cell(c.position().longitude());
+            counts.merge(((long) lat << 32) | (lng & 0xffffffffL), 1, Integer::sum);
+        }
+        List<DriverCell> cells = new ArrayList<>();
+        counts.forEach((key, n) -> cells.add(new DriverCell((int) (key >> 32), (int) (long) key, n)));
+        return List.copyOf(cells);
+    }
+    private static int cell(BigDecimal degrees) {
+        return degrees.movePointRight(2).setScale(0, java.math.RoundingMode.FLOOR).intValueExact();
+    }
     private List<Candidate> online(Instant now) {
         return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND online=1 AND position_at>=?",
                 (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),

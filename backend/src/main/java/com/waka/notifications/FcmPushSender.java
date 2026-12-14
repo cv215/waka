@@ -92,6 +92,14 @@ public final class FcmPushSender implements PushSender {
         return post(() -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds()));
     }
 
+    /** Founder, 13 December 2026: an activity notification, normal priority, in its own Android channel. */
+    @Override
+    public Result deliver(String deviceToken, Message message) {
+        if (deviceToken == null || message == null) return Result.FAILED;
+        return post(() -> message(deviceToken, message.title(), message.body(), message.kind(), message.urgent() ? "HIGH" : "NORMAL",
+                message.ttlSeconds(), message.data(), message.channel()));
+    }
+
     private interface Body { byte[] bytes() throws Exception; }
 
     /** Several sends at once (an urgent ride alert never waits behind a reminder); only the access token is shared. */
@@ -173,6 +181,11 @@ public final class FcmPushSender implements PushSender {
     }
 
     static byte[] message(String deviceToken, String title, String body, String kind, String priority, int ttlSeconds) throws Exception {
+        return message(deviceToken, title, body, kind, priority, ttlSeconds, Map.of(), null);
+    }
+
+    static byte[] message(String deviceToken, String title, String body, String kind, String priority, int ttlSeconds,
+            Map<String, String> data, String channel) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (var json = JSON.createGenerator(out)) {
             json.writeStartObject();
@@ -187,11 +200,18 @@ public final class FcmPushSender implements PushSender {
             json.writeName("data");
             json.writeStartObject();
             json.writeStringProperty("kind", kind);
+            for (var entry : data.entrySet()) json.writeStringProperty(entry.getKey(), entry.getValue());
             json.writeEndObject();
             json.writeName("android");
             json.writeStartObject();
             json.writeStringProperty("priority", priority);
             json.writeStringProperty("ttl", ttlSeconds + "s");
+            if (channel != null) {
+                json.writeName("notification");
+                json.writeStartObject();
+                json.writeStringProperty("channel_id", channel);
+                json.writeEndObject();
+            }
             json.writeEndObject();
             json.writeEndObject();
             json.writeEndObject();

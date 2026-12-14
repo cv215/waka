@@ -91,6 +91,7 @@ import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -527,20 +528,84 @@ public class LocalAppAssembly {
      * in Base64 sent by toolsenvoyer-cles-serveur.ps1, or WAKA_FCM_SERVICE_ACCOUNT_FILE; never in Git); e-mail reminders only when WAKA_REMINDER_EMAILS is "on" (the founder's
      * decision), 50 a day unless WAKA_REMINDER_EMAILS_PER_DAY says otherwise.
      */
-    @Bean NotificationService notifications(PersistentSessionService sessions, JdbcTemplate jdbc, EmailAccounts emailAccounts) {
-        PushSender push = null;
+    @Bean NotificationService notifications(PersistentSessionService sessions, JdbcTemplate jdbc, EmailAccounts emailAccounts,
+            ObjectProvider<com.waka.notifications.WebPushSender> webPushes) {
+        com.waka.notifications.WebPushSender webPush = webPushes.getIfAvailable(); // null: the website's notifications are off
+        PushSender firebase = null;
         String inline = System.getenv("WAKA_FCM_SERVICE_ACCOUNT"), file = System.getenv("WAKA_FCM_SERVICE_ACCOUNT_FILE");
         try {
-            if (inline != null && !inline.isBlank()) push = FcmPushSender.fromServiceAccountJson(Base64.getDecoder().decode(inline.strip()));
-            else if (file != null && !file.isBlank()) push = FcmPushSender.fromServiceAccountFile(Path.of(file.strip()));
+            if (inline != null && !inline.isBlank()) firebase = FcmPushSender.fromServiceAccountJson(Base64.getDecoder().decode(inline.strip()));
+            else if (file != null && !file.isBlank()) firebase = FcmPushSender.fromServiceAccountFile(Path.of(file.strip()));
         } catch (Exception unreadable) {
             throw new IllegalStateException("INVALID_PUSH_CONFIGURATION");
         }
+        // Founder, 13 December 2026: the Android app through Firebase, the website through standard Web Push.
+        // Neither (no Firebase and the website's key unavailable): no notifications at all, and the server starts all the same.
+        PushSender push = firebase == null && webPush == null ? null : new com.waka.notifications.PushRouter(firebase, webPush);
         int emailsPerDay = 50;
         String perDay = System.getenv("WAKA_REMINDER_EMAILS_PER_DAY");
         if (perDay != null && perDay.strip().matches("[0-9]{1,4}")) emailsPerDay = Integer.parseInt(perDay.strip());
-        var settings = new NotificationService.Settings("on".equals(System.getenv("WAKA_REMINDER_EMAILS")), emailsPerDay, 5000, "https://ouimoon.com");
+        // The weekly reminder on phones gives way to the activity notifications (they would stack); the e-mails stay.
+        var settings = NotificationService.Settings.withoutWeeklyPush("on".equals(System.getenv("WAKA_REMINDER_EMAILS")), emailsPerDay,
+                "https://ouimoon.com");
         return new NotificationService(sessions, jdbc, profileCrypto("push"), key("notifications:mac"), push, emailAccounts, settings);
+    }
+    /**
+     * Founder, 13 December 2026: standard Web Push for the website (Android Chrome, iPhone once added to the home screen).
+     * The server makes its own key pair the first time; the private half stays encrypted in the database and never
+     * leaves the server. No Firebase set-up for the website.
+     */
+    @Bean com.waka.notifications.WebPushSender webPush(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
+        return webPush(() -> com.waka.notifications.WebPushKeys.loadOrCreate(jdbc, sessions.identityGateHash(), profileCrypto("web-push"),
+                random, clock.instant()), clock, random);
+    }
+
+    /**
+     * Founder, 13 December 2026 (« l'app ne crash pas »): should the key not be prepared (the database refusing it), the
+     * server starts all the same; only the website's notifications are off until the next start (no bean: the route of
+     * the key answers 503, the app asks nothing, the Android phones and every other function go on).
+     */
+    static com.waka.notifications.WebPushSender webPush(java.util.function.Supplier<java.security.KeyPair> keys, Clock clock, SecureRandom random) {
+        try {
+            return new com.waka.notifications.WebPushSender(keys.get(), "https://ouimoon.com", clock, random);
+        } catch (RuntimeException unavailable) {
+            OperationalEvents.webPushOff(unavailable.getClass().getSimpleName());
+            return null;
+        }
+    }
+    /**
+     * Founder, 13 December 2026 (« 5 notifications minimum par jour et des notifications qui donnent envie de faire une
+     * course »): the activity notifications, on real data only. Rain from MET Norway (free, open to commercial use with
+     * the credit in the legal page); WAKA_RAIN_FORECAST=off leaves the rain out.
+     */
+    @Bean com.waka.notifications.ActivityNotifications activityNotifications(PersistentSessionService sessions, JdbcTemplate jdbc,
+            NotificationService notifications, PersistentRideService rides, PersistentQuoteService quotes, PersistentVoyageService voyages) {
+        com.waka.notifications.RainForecast rain = "off".equals(System.getenv("WAKA_RAIN_FORECAST")) ? com.waka.notifications.RainForecast.NONE
+                : new com.waka.notifications.MetNorwayRain("Ouimoon/1.0 https://ouimoon.com");
+        return new com.waka.notifications.ActivityNotifications(sessions, jdbc, notifications,
+                com.waka.notifications.ActivityNotifications.Sources.of(rides, quotes, voyages, rain));
+    }
+    /** One activity round every five minutes (the service keeps to the founder's hours, never at night). */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService activityRounds(com.waka.notifications.ActivityNotifications activity, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-activity");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = activity.run(clock.instant(), 2000);
+                // « none » too: a round where nothing reached anyone (subscriptions refused, no push service) shows up.
+                if (round.failed() > 0 || round.stopped() || round.none() > round.sent())
+                    OperationalEvents.activityRound(round.sent(), round.failed(), round.none(), round.stopped());
+            } catch (RuntimeException failure) {
+                OperationalEvents.activityRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 3, 5, TimeUnit.MINUTES);
+        return executor;
+    }
+    @Bean com.waka.identity.admin.ActivityNotificationsAdmin activityNotificationsAdmin(PersistentAdminService admin, AdminTeam team) {
+        return new com.waka.identity.admin.ActivityNotificationsAdmin(admin, team);
     }
     /**
      * Founder, 4 and 5 December 2026: phone alerts to the driver chosen for a ride, to the drivers around when nobody

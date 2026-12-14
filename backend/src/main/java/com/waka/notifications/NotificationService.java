@@ -34,6 +34,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   <li>A phone's token is encrypted, found again by a keyed hash, moved to the account now using that phone, and
  *   forgotten when the push service says it is gone; five phones at most per account.</li>
  * </ul>
+ * Founder, 13 December 2026: the weekly push reminder gives way to the activity notifications ({@link ActivityNotifications},
+ * « 5 notifications minimum par jour »), so that the two never stack: in production {@code weeklyPush} is off and this
+ * round only sends the e-mail reminders (still behind the founder's switch). The phone switch of the account is now
+ * « Activité et bons plans »: off, neither kind reaches the phones. The ride alerts have nothing to do with it.
  */
 public final class NotificationService {
     public static final Pattern DEVICE_TOKEN = Pattern.compile("[A-Za-z0-9_:.-]{20,4096}");
@@ -52,16 +56,26 @@ public final class NotificationService {
      * @param site the public address, for example https://ouimoon.com (links in e-mails)
      */
     public record Settings(boolean emailReminders, int emailsPerDay, int pushesPerDay, String site,
-                           int stopAfterFailures, Duration roundBudget) {
+                           int stopAfterFailures, Duration roundBudget, boolean weeklyPush) {
         public Settings {
             if (emailsPerDay < 0 || emailsPerDay > 5000 || pushesPerDay < 0 || pushesPerDay > 100_000
                     || site == null || !site.matches("https://[a-z0-9.-]{3,60}")
                     || stopAfterFailures < 1 || roundBudget == null || roundBudget.isNegative()) throw new IllegalArgumentException("NOTIFICATION_SETTINGS");
         }
 
+        /** The weekly push reminder of K45 as it was (kept for its own checks). */
+        public Settings(boolean emailReminders, int emailsPerDay, int pushesPerDay, String site, int stopAfterFailures, Duration roundBudget) {
+            this(emailReminders, emailsPerDay, pushesPerDay, site, stopAfterFailures, roundBudget, true);
+        }
+
         /** A round stops after 20 failures in a row (the push or e-mail service is down) or after 15 minutes. */
         public Settings(boolean emailReminders, int emailsPerDay, int pushesPerDay, String site) {
-            this(emailReminders, emailsPerDay, pushesPerDay, site, 20, Duration.ofMinutes(15));
+            this(emailReminders, emailsPerDay, pushesPerDay, site, 20, Duration.ofMinutes(15), true);
+        }
+
+        /** Production since 13 December 2026: e-mail reminders only, the phones get the activity notifications. */
+        public static Settings withoutWeeklyPush(boolean emailReminders, int emailsPerDay, String site) {
+            return new Settings(emailReminders, emailsPerDay, 0, site, 20, Duration.ofMinutes(15), false);
         }
     }
 
@@ -106,6 +120,36 @@ public final class NotificationService {
 
     public boolean pushConfigured() { return push != null; }
 
+    /**
+     * The ride alerts (drivers around an order, a client's ride) need Android phones to be reachable, as before the website
+     * had notifications (security review of 13 December 2026): without Firebase they are not counted nor spent at all.
+     */
+    public boolean alertsConfigured() { return push != null && push.servesPhones(); }
+
+    /** The ways a notification can end for one account. */
+    public enum Delivery { SENT, FAILED, NONE }
+
+    /**
+     * Founder, 13 December 2026: an activity notification to the account's phones and browsers (three at most, the most
+     * recent first). Never call it inside a transaction: it waits for the push services.
+     */
+    public Delivery deliver(UUID account, PushSender.Message message, Instant now) {
+        if (push == null || account == null || message == null || now == null) return Delivery.NONE;
+        return pushTo(account.toString(), null, message, micros(now));
+    }
+
+    /** The language of the texts on the account's phones, as the app says it: « fr » or « en ». */
+    public void changeLanguage(char[] token, String client, String language) {
+        if (!"fr".equals(language) && !"en".equals(language)) throw invalid();
+        sessions.withAuthenticatedSession(token, client, session -> {
+            String actor = session.accountId().toString();
+            Instant now = micros(session.serverTime());
+            ensure(actor, now);
+            jdbc.update("UPDATE notification_preference SET language=?,updated_at=? WHERE gate_hash=? AND account_id=?", language, sql(now), gate, actor);
+            return null;
+        });
+    }
+
     // ---- The account ----
 
     public Preferences preferences(char[] token, String client) {
@@ -123,8 +167,13 @@ public final class NotificationService {
             String actor = session.accountId().toString();
             Instant now = micros(session.serverTime());
             ensure(actor, now);
-            if (pushReminders != null) jdbc.update("UPDATE notification_preference SET push_reminders=?,updated_at=? WHERE gate_hash=? AND account_id=?",
-                    pushReminders ? 1 : 0, sql(now), gate, actor);
+            // Turned off just now (not off already): counted for the founder, under the last activity notification received.
+            if (Boolean.FALSE.equals(pushReminders) && jdbc.update("UPDATE notification_preference SET push_reminders=0,updated_at=? WHERE gate_hash=? "
+                    + "AND account_id=? AND push_reminders=1", sql(now), gate, actor) == 1) {
+                ActivityLog.optedOut(jdbc, gate, actor, "switch", now, optOutMac(actor, now));
+            }
+            if (Boolean.TRUE.equals(pushReminders)) jdbc.update("UPDATE notification_preference SET push_reminders=1,updated_at=? WHERE gate_hash=? AND account_id=?",
+                    sql(now), gate, actor);
             if (emailReminders != null) jdbc.update("UPDATE notification_preference SET email_reminders=?,updated_at=? WHERE gate_hash=? AND account_id=?",
                     emailReminders ? 1 : 0, sql(now), gate, actor);
             return read(actor);
@@ -134,6 +183,9 @@ public final class NotificationService {
     /** This phone accepted notifications. A token already known moves to this account (the phone changed hands). */
     public void registerDevice(char[] token, String client, String deviceToken, String platform) {
         if (deviceToken == null || !DEVICE_TOKEN.matcher(deviceToken).matches() || !("android".equals(platform) || "web".equals(platform))) throw invalid();
+        // A website gives a standard Web Push subscription (a known push service, a real key); a phone never does.
+        boolean subscription = deviceToken.startsWith(WebPushSender.PREFIX);
+        if ("web".equals(platform) != subscription || (subscription && WebPushSender.parse(deviceToken) == null)) throw invalid();
         String mac = mac("waka-push-token-v1", deviceToken);
         byte[] plain = deviceToken.getBytes(StandardCharsets.US_ASCII);
         byte[] cipher;
@@ -182,6 +234,7 @@ public final class NotificationService {
         LocalDate today = now.atZone(DOUALA).toLocalDate();
         if (!today.equals(countedDay)) { countedDay = today; pushedToday = 0; emailedToday = 0; }
         boolean emailOn = settings.emailReminders() && emails != null && emails.sending();
+        PushSender push = settings.weeklyPush() ? this.push : null; // since 13 December 2026: the activity notifications instead
         if (push == null && !emailOn) return new Round(0, 0, 0);
         Instant moment = micros(now);
         List<Candidate> candidates = new ArrayList<>();
@@ -223,7 +276,7 @@ public final class NotificationService {
                 boolean mailed = false;
                 if (c.inRow < MAX_IN_ROW) {
                     if (wantsPush && pushRoom) {
-                        phone = pushTo(c.account);
+                        phone = pushTo(c.account, moment);
                         if (phone == Delivery.SENT) { pushedToday++; pushed++; }
                     }
                     if (wantsEmail && emailRoom
@@ -259,8 +312,6 @@ public final class NotificationService {
                 sql(moment.plus(RETRY_HOURS, ChronoUnit.HOURS)), sql(moment), gate, account);
     }
 
-    private enum Delivery { SENT, FAILED, NONE }
-
     /**
      * An urgent alert to the account's phones (founder, 4 December 2026: drivers around a client who orders, clients
      * waiting for a voyage). True when one phone received it. Never call it inside a transaction: it waits for Firebase.
@@ -270,10 +321,12 @@ public final class NotificationService {
         return pushTo(account.toString(), alert) == Delivery.SENT;
     }
 
-    private Delivery pushTo(String account) { return pushTo(account, null); }
+    private Delivery pushTo(String account, Instant now) { return pushTo(account, null, null, now); }
+
+    private Delivery pushTo(String account, PushSender.Alert alert) { return pushTo(account, alert, null, micros(Instant.now())); }
 
     /** SENT when one phone received it; FAILED when the push service failed on a phone; NONE (no phone, all gone). */
-    private Delivery pushTo(String account, PushSender.Alert alert) {
+    private Delivery pushTo(String account, PushSender.Alert alert, PushSender.Message message, Instant now) {
         record Device(String id, String mac, byte[] cipher) { }
         List<Device> devices = jdbc.query("SELECT id,token_mac,token_cipher FROM push_device WHERE gate_hash=? AND account_id=? ORDER BY last_seen_at DESC LIMIT 3",
                 (rs, n) -> new Device(rs.getString(1), rs.getString(2), rs.getBytes(3)), gate, account);
@@ -284,10 +337,19 @@ public final class NotificationService {
             catch (RuntimeException unreadable) { continue; }
             String deviceToken = new String(plain, StandardCharsets.US_ASCII);
             Arrays.fill(plain, (byte) 0);
-            switch (alert == null ? push.send(deviceToken, PUSH_TITLE, PUSH_BODY) : push.alert(deviceToken, alert)) {
+            if (!push.serves(deviceToken)) continue; // its kind of device cannot be reached here (no Firebase): left aside
+            var result = message != null ? push.deliver(deviceToken, message)
+                    : alert == null ? push.send(deviceToken, PUSH_TITLE, PUSH_BODY) : push.alert(deviceToken, alert);
+            switch (result) {
                 case SENT -> sent = true;
-                case GONE -> jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, d.id);
+                case GONE -> {
+                    // The phone or browser no longer takes them (removed, permission withdrawn): counted for the founder.
+                    if (jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, d.id) == 1) {
+                        ActivityLog.optedOut(jdbc, gate, account, "device", now, optOutMac(account, now));
+                    }
+                }
                 case FAILED -> failure = true;
+                case REFUSED -> { } // this one subscription only: neither sent nor an outage
             }
         }
         return sent ? Delivery.SENT : failure ? Delivery.FAILED : Delivery.NONE;
@@ -313,9 +375,18 @@ public final class NotificationService {
 
     // ---- Helpers ----
 
+    /**
+     * One turn-off per person and per day at most in the founder's counts (security review of 13 December 2026: switching
+     * on and off again and again must not inflate them), kept under a keyed hash that names nobody.
+     */
+    private String optOutMac(String account, Instant now) {
+        return mac("waka-activity-optout-v1", account + "|" + LocalDate.ofInstant(now, ZoneId.of("Africa/Douala")));
+    }
+
+    /** « Activité et bons plans » starts off (founder, 13 December 2026: only after the person's yes); e-mails start on. */
     private void ensure(String account, Instant now) {
         jdbc.update("INSERT IGNORE INTO notification_preference (gate_hash,account_id,push_reminders,email_reminders,unsubscribe_mac,reminders_in_row,last_reminder_at,updated_at)"
-                + " VALUES (?,?,1,1,?,0,NULL,?)", gate, account, mac("waka-unsubscribe-mac-v1", unsubscribeSecret(account)), sql(micros(now)));
+                + " VALUES (?,?,0,1,?,0,NULL,?)", gate, account, mac("waka-unsubscribe-mac-v1", unsubscribeSecret(account)), sql(micros(now)));
     }
 
     private Preferences read(String account) {

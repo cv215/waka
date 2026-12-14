@@ -158,7 +158,7 @@ public final class DriverAlerts {
      * search; returns how many drivers were called (0 when already done, over a ceiling, or nobody around).
      */
     public int noDriverAvailable(UUID search, UUID client, GeoPoint pickup, Instant at) {
-        if (search == null || client == null || pickup == null || at == null || !notifications.pushConfigured()) return 0;
+        if (search == null || client == null || pickup == null || at == null || !notifications.alertsConfigured()) return 0;
         Instant now = micros(at);
         List<UUID> called = tx.execute(status -> {
             String clientId = client.toString();
@@ -335,7 +335,7 @@ public final class DriverAlerts {
     // ---- Helpers ----
 
     private int alertDriversFor(RequestView request, UUID client) {
-        if (!notifications.pushConfigured()) return 0;
+        if (!notifications.alertsConfigured()) return 0;
         Instant now = micros(request.createdAt());
         String fromKey = townKey(request.fromPlace()), toKey = townKey(request.toPlace());
         record Called(UUID driver, String trip) { }
@@ -419,7 +419,7 @@ public final class DriverAlerts {
     }
 
     private void send(UUID account, PushSender.Alert alert) {
-        if (!notifications.pushConfigured()) return;
+        if (!notifications.alertsConfigured()) return;
         long queued = System.nanoTime();
         try {
             (alert.kind().equals("ride_proposal") ? urgent : sender).execute(() -> {

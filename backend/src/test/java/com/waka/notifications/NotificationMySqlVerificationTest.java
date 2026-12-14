@@ -86,7 +86,9 @@ class NotificationMySqlVerificationTest {
 
     @AfterEach void cleanOnlyOurRandomNamespace() {
         if (jdbc != null && gate != null) {
-            for (String table : List.of("push_device", "notification_preference", "identity_email_code", "identity_password_failure",
+            // A phone that stops taking notifications is counted (anonymously) in activity_notification_optout since 13 December 2026.
+            for (String table : List.of("activity_notification_optout", "activity_notification_sent", "push_device", "notification_preference",
+                    "identity_email_code", "identity_password_failure",
                     "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
                 jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
             }
@@ -98,7 +100,8 @@ class NotificationMySqlVerificationTest {
         var service = service(true, 50);
         char[] paul = open(PAUL), amina = open(AMINA);
         UUID paulId = account(PAUL);
-        assertEquals(new NotificationService.Preferences(true, true, false), service.preferences(paul, client), "on by default; address not verified yet");
+        assertEquals(new NotificationService.Preferences(false, true, false), service.preferences(paul, client),
+                "« Activité et bons plans » only after a yes (13 December 2026), e-mails on; address not verified yet");
         assertEquals(new NotificationService.Preferences(false, true, false), service.change(paul, client, false, null));
         assertThrows(NotificationException.class, () -> service.change(paul, client, null, null));
 
@@ -141,6 +144,9 @@ class NotificationMySqlVerificationTest {
         jdbc.update("UPDATE identity_account SET email_verified_at=? WHERE gate_hash=? AND id=?", Timestamp.from(clock.instant()), gate, paulId.toString());
         service.registerDevice(paul, client, PHONE_A, "android");
         service.registerDevice(amina, client, PHONE_GONE, "android");
+        // Notifications only after the person's yes since 13 December 2026 (V74), even for this weekly reminder.
+        service.change(paul, client, true, null);
+        service.change(amina, client, true, null);
 
         assertEquals(new NotificationService.Round(0, 0, 0), service.remind(clock.instant(), 100), "new accounts are left alone");
         clock.advance(8 * 86_400);
@@ -188,6 +194,7 @@ class NotificationMySqlVerificationTest {
             jdbc.update("UPDATE identity_account SET email_verified_at=? WHERE gate_hash=? AND id=?", Timestamp.from(clock.instant()), gate, account(address).toString());
         }
         off.registerDevice(paul, client, PHONE_A, "android");
+        off.change(paul, client, true, null);
         clock.advance(8 * 86_400);
         clock.at(10);
         assertEquals(new NotificationService.Round(1, 1, 0), off.remind(clock.instant(), 100), "switch off: no e-mail at all");
@@ -219,6 +226,7 @@ class NotificationMySqlVerificationTest {
         service.registerDevice(paul, client, PHONE_A, "android");
         service.registerDevice(amina, client, phoneAmina, "android");
         service.registerDevice(joelToken, client, phoneJoel, "android");
+        for (char[] person : List.of(paul, amina, joelToken)) service.change(person, client, true, null);
         clock.advance(8 * 86_400);
         clock.at(10);
 

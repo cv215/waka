@@ -15,5 +15,8 @@ class NotificationPreferences {
   }
 }
 
-/// A Firebase token as the server accepts it.
+/// A Firebase token, or a browser's Web Push subscription, as the server accepts it.
 final pushTokenPattern = RegExp(r'^[A-Za-z0-9_:.\-]{20,4096}$');
+
+/// How a browser's Web Push subscription starts (founder, 13 December 2026); the server checks the rest.
+const webPushTokenPrefix = 'wp1.';

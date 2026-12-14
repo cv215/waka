@@ -224,6 +224,31 @@ public final class PersistentQuoteService {
         }, gate, quoteId.toString(), client.toString());
         return rows.isEmpty() ? null : rows.getFirst();
     }
+    /**
+     * Founder, 13 December 2026 (« Chauffeurs près de toi »): the cell of about 1.1 km (0.01 degree) of the client's last
+     * departure since {@code since}: his last ride with a boarding, else his last search. Null when there is none or its
+     * key was rotated. Only the cell leaves this method, never the point.
+     */
+    public int[] lastDepartureCell(UUID client, Instant since) {
+        java.util.List<String> quotes = jdbc.queryForList("SELECT s.quote_id FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash "
+                + "AND s.id=r.search_id WHERE r.gate_hash=? AND r.client_account_id=? AND r.created_at>? AND r.boarded_at IS NOT NULL "
+                + "ORDER BY r.created_at DESC LIMIT 1", String.class, gate, client.toString(), sql(since));
+        if (quotes.isEmpty()) {
+            quotes = jdbc.queryForList("SELECT quote_id FROM ride_search WHERE gate_hash=? AND client_account_id=? AND created_at>? "
+                    + "ORDER BY created_at DESC LIMIT 1", String.class, gate, client.toString(), sql(since));
+        }
+        if (quotes.isEmpty()) return null;
+        String quote = quotes.getFirst();
+        var rows = jdbc.query("SELECT key_id,points_cipher FROM quote WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> {
+            if (!crypto.keyId().equals(rs.getString(1))) return null;
+            String origin = new String(crypto.decrypt(rs.getBytes(2), pointsAad(client.toString(), UUID.fromString(quote),
+                    rs.getString(1))), StandardCharsets.US_ASCII).split(";")[0];
+            GeoPoint point = point(origin);
+            return new int[] { point.latitude().movePointRight(2).setScale(0, java.math.RoundingMode.FLOOR).intValueExact(),
+                    point.longitude().movePointRight(2).setScale(0, java.math.RoundingMode.FLOOR).intValueExact() };
+        }, gate, quote, client.toString());
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
     private static GeoPoint point(String canonical) {
         String[] parts = canonical.split(",");
         return new GeoPoint(new BigDecimal(parts[0]), new BigDecimal(parts[1]));

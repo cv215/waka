@@ -40,6 +40,24 @@ const connectionCities = <(String, double, double, int)>[
 /// Elsewhere in Cameroon, in none of the towns.
 const otherCity = 'AUTRE';
 
+/// The known town a text names (« Yaoundé, Mvan », « gare de Douala », « yde »), or null: the same reading as the
+/// server's (CameroonCities.code). Founder, 13 December 2026: only these codes leave the phone, never the typed text.
+String? townCode(String text) {
+  const accents = {'à': 'a', 'â': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i', 'ï': 'i', 'ô': 'o', 'ö': 'o',
+    'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c'};
+  final plain = text.toLowerCase().split('').map((c) => accents[c] ?? c).join().replaceAll(RegExp('[^a-z]+'), ' ').trim();
+  if (plain.isEmpty) return null;
+  const aliases = {'yde': 'YAOUNDE', 'dla': 'DOUALA'};
+  for (final word in plain.split(' ')) {
+    final alias = aliases[word];
+    if (alias != null) return alias;
+    for (final (code, _, _, _) in connectionCities) {
+      if (code.toLowerCase() == word) return code;
+    }
+  }
+  return null;
+}
+
 /// The town a point is in: the nearest centre within its radius, else [otherCity]; null outside Cameroon (nothing is
 /// sent). The same computation as the server's (CameroonCities.nearest).
 String? connectionCity(double lat, double lng) {

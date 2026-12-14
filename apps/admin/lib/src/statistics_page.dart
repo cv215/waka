@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'activity_notifications_page.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'models.dart';
@@ -114,7 +115,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
     }
   }
 
-  Future<void> _refresh() => Future.wait([_load(), _loadCities()]);
+  final _activity = GlobalKey<ActivityMetricsSectionState>();
+  Future<void> _refresh() => Future.wait([_load(), _loadCities(), if (_activity.currentState != null) _activity.currentState!.load()]);
 
   /// Only the last period asked is shown, whatever order the answers come back in.
   Future<void> _load() async {
@@ -206,6 +208,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
         ),
         const SizedBox(height: 28),
         CitiesSection(view: _cities, message: _citiesMessage, retry: _loadCities),
+        const SizedBox(height: 28),
+        ActivityMetricsSection(key: _activity, session: s),
       ],
     ));
   }

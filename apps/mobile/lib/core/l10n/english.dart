@@ -1271,24 +1271,28 @@ const english = <String, String>{
       'This choice could not be saved. Try again.',
   'Notifications':
       'Notifications',
-  'Un petit rappel de temps en temps quand tu n’as pas ouvert Ouimoon depuis une semaine. Jamais la nuit, au plus un tous les dix jours, et plus rien après trois rappels sans retour.':
-      'A small reminder now and then when you have not opened Ouimoon for a week. Never at night, at most one every ten days, and nothing more after three reminders without an answer.',
-  'Rappels sur ce téléphone':
-      'Reminders on this phone',
-  'Une notification, comme un message.':
-      'A notification, like a message.',
+  'Ouimoon te fait signe quand c’est utile : des chauffeurs près de toi, des places libres sur un trajet que tu as cherché, la pluie qui arrive. Quelques notifications par jour, jamais la nuit.':
+      'Ouimoon lets you know when it helps: drivers near you, free seats on a route you looked for, rain on the way. A few notifications a day, never at night.',
+  'Activité et bons plans':
+      'Activity and offers',
+  'Sur ce téléphone, comme un message.':
+      'On this phone, like a message.',
+  'Sur ce navigateur, comme un message.':
+      'In this browser, like a message.',
+  'Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.':
+      'Notifications are blocked for this site. Allow them in the browser settings, then try again.',
   'Rappels par e-mail':
       'Reminders by e-mail',
-  'Chaque e-mail a un lien pour ne plus en recevoir, en un clic.':
-      'Each e-mail has a link to stop receiving them, in one click.',
+  'Un rappel quand tu n’as pas ouvert Ouimoon depuis une semaine, au plus un tous les dix jours. Chaque e-mail a un lien pour ne plus en recevoir, en un clic.':
+      'A reminder when you have not opened Ouimoon for a week, at most one every ten days. Each e-mail has a link to stop receiving them, in one click.',
   'Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.':
       'Your address is not verified yet: reminders will be sent once it is.',
-  'Les e-mails importants (codes, sécurité du compte) arrivent toujours, quel que soit ce choix.':
-      'Important e-mails (codes, account security) always arrive, whatever this choice.',
-  'Un rappel de temps en temps ?':
-      'A reminder now and then?',
-  'Activer les rappels':
-      'Turn on reminders',
+  'Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.':
+      'The alerts about your rides and trips always arrive, like important e-mails (codes, account security), whatever these choices.',
+  'Recevoir les bons plans de Ouimoon ?':
+      'Get Ouimoon’s offers?',
+  'Activer les notifications':
+      'Turn on notifications',
   'Plus tard':
       'Later',
   'Code ajouté : {label}. La réduction s’appliquera toute seule à ta prochaine course.':
@@ -2203,8 +2207,8 @@ const english = <String, String>{
       'decided',
   'contesté':
       'disputed',
-  'Ouimoon te fait signe quand tu ne l’as pas ouvert depuis une semaine. Jamais la nuit, et tu peux l’arrêter à tout moment dans Compte, Notifications.':
-      'Ouimoon gives you a nudge when you have not opened it for a week. Never at night, and you can stop it at any time in Account, Notifications.',
+  'Des chauffeurs près de toi, des places libres sur tes trajets, la pluie qui arrive : Ouimoon te fait signe, quelques fois par jour et jamais la nuit. Tu peux l’arrêter à tout moment dans Compte, Notifications.':
+      'Drivers near you, free seats on your routes, rain on the way: Ouimoon lets you know, a few times a day and never at night. You can stop it at any time in Account, Notifications.',
   'Les offres de lancement Ouimoon':
       'Ouimoon launch offers',
   'Tes offres n’ont pas pu être chargées. Vérifie ta connexion puis réessaie.':

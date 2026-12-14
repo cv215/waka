@@ -27,6 +27,20 @@ public final class OperationalEvents {
         LOG.info("REMINDER_ROUND_FAILED failure={}", failureClass);
     }
 
+    /** Founder, 13 December 2026: a round of the activity notifications that met failures or stopped early. Counts only. */
+    public static void activityRound(int sent, int failed, int none, boolean stopped) {
+        LOG.info("ACTIVITY_ROUND sent={} failed={} none={} stopped={}", sent, failed, none, stopped);
+    }
+
+    public static void activityRoundFailed(String failureClass) {
+        LOG.info("ACTIVITY_ROUND_FAILED failure={}", failureClass);
+    }
+
+    /** The website's notifications are off for this run (their key could not be prepared); the server works on. */
+    public static void webPushOff(String failureClass) {
+        LOG.warn("WEB_PUSH_OFF failure={}", failureClass);
+    }
+
     /** Accounts erased after their 30 days; postponed ones wait for an agent (something under way or money left). */
     public static void accountErasureRound(int erased, int postponed, int failed) {
         LOG.info("ACCOUNT_ERASURE_ROUND erased={} postponed={} failed={}", erased, postponed, failed);

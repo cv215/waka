@@ -764,6 +764,40 @@ class AdminApi {
 
   /// Set by this client when the window's answer is readable but does not carry the hours asked.
   static const windowChanged = 'WINDOW_CHANGED';
+
+  /// Founder, 13 December 2026: the activity notifications' setting (HABILITATIONS).
+  Future<ActivitySettings> activitySettings(ClientSession session, String clientRef, AdminSession admin) async =>
+      ActivitySettings.parse(await _json('GET', _activitySettings, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// Changes it; [key] stays the same when the agent retries after a lost answer. An answer that does not carry the
+  /// values asked is [settingChanged]; one that cannot be read leaves the outcome unknown.
+  Future<ActivitySettings> setActivitySettings(ClientSession session, String clientRef, AdminSession admin, String key, int perDay,
+      int startHour, int endHour, int weeklyRidesMin) async {
+    if (!uuidPattern.hasMatch(key)) throw const ApiProblem(400, null);
+    if (!ActivitySettings.valid(perDay, startHour, endHour, weeklyRidesMin)) throw const ApiProblem(422, 'SETTING_OUT_OF_RANGE');
+    final response = await _send('PUT', _activitySettings, session: session, clientRef: clientRef, admin: admin, key: key,
+        body: {'perDay': perDay, 'startHour': startHour, 'endHour': endHour, 'weeklyRidesMin': weeklyRidesMin});
+    final value = _accepted(response, {200});
+    final ActivitySettings settings;
+    try {
+      settings = ActivitySettings.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (settings.perDay != perDay || settings.startHour != startHour || settings.endHour != endHour ||
+        settings.weeklyRidesMin != weeklyRidesMin) {
+      throw ApiProblem(response.statusCode, settingChanged);
+    }
+    return settings;
+  }
+
+  /// Sent, opened and turned off, by kind (STATISTICS).
+  Future<ActivityMetrics> activityMetrics(ClientSession session, String clientRef, AdminSession admin) async =>
+      ActivityMetrics.parse(await _json('GET', '/api/v1/admin/statistics/activity-notifications', 200, session: session,
+          clientRef: clientRef, admin: admin));
+
+  static const settingChanged = 'SETTING_CHANGED';
+  static const _activitySettings = '/api/v1/admin/settings/activity-notifications';
   static const _disputeWindow = '/api/v1/admin/settings/payment-dispute-window';
 
   Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,

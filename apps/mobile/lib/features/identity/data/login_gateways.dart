@@ -251,6 +251,18 @@ abstract interface class NotificationGateway {
   Future<void> forgetPushDevice(LoginSession session, String client, String token);
 }
 
+/// Founder, 13 December 2026 (notifications that make clients open Ouimoon): what the app tells the server for them.
+abstract interface class ActivityGateway {
+  /// The website's public Web Push key (public by design).
+  Future<String> webPushKey(LoginSession session, String client);
+  /// The language of the notification texts: « fr » or « en ».
+  Future<void> notificationLanguage(LoginSession session, String client, String language);
+  /// An intercity route looked for, as two town codes of Ouimoon's list (never the typed text).
+  Future<void> voyageInterest(LoginSession session, String client, String fromCity, String toCity);
+  /// An activity notification was opened (its id, as the notification carried it).
+  Future<void> notificationOpened(LoginSession session, String client, String id);
+}
+
 /// Founder, 4 and 5 December 2026: the driver's switch for the rides around him (on unless he turns it off). Off, the
 /// place where he went offline is not kept and nothing calls him while he is offline.
 abstract interface class DriverAlertGateway {

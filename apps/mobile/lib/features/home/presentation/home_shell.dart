@@ -66,18 +66,43 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     WidgetsBinding.instance.addObserver(this);
     _readAccess();
     _reportZone();
-    // K45: once on this phone, a few seconds after the account opens (not on top of the opening animation).
-    if (const FirebasePhoneNotifications().available) {
-      _notificationsOffer = Timer(const Duration(seconds: 3), () {
-        if (mounted) offerPhoneNotifications(context, widget.login);
-      });
-    }
+    // Founder, 13 December 2026: a phone or browser already allowed is tied to the account at once, without asking; the
+    // question itself comes after a first useful action (a price, a route looked for), never when the app opens.
+    _notificationsReady();
+    usefulActions.addListener(_usefulAction);
+    appLanguage.addListener(_languageChanged);
   }
   Timer? _notificationsOffer;
+
+  Future<void> _notificationsReady() async {
+    unawaited(reportNotificationLanguage(widget.login));
+    unawaited(listenNotificationOpenings((id) => reportNotificationOpened(widget.login, id)));
+    await prepareWebPush(widget.login);
+    const phone = DevicePhoneNotifications();
+    if (!phone.available) return;
+    final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
+    if (gateway is! NotificationGateway || session == null || client == null) return;
+    try {
+      final token = await phone.currentToken();
+      if (token != null) await (gateway as NotificationGateway).registerPushDevice(session, client, token);
+    } catch (_) {}
+  }
+
+  /// The first useful action of this run: the question, two seconds later (the price stays in view meanwhile).
+  void _usefulAction() {
+    if (_notificationsOffer != null) return;
+    _notificationsOffer = Timer(const Duration(seconds: 2), () {
+      if (mounted) offerPhoneNotifications(context, widget.login);
+    });
+  }
+
+  void _languageChanged() => reportNotificationLanguage(widget.login);
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    usefulActions.removeListener(_usefulAction);
+    appLanguage.removeListener(_languageChanged);
     _notificationsOffer?.cancel();
     _fade.dispose();
     super.dispose();

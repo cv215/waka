@@ -8,7 +8,13 @@ public interface PushSender {
         /** The token is no longer valid (app removed, data cleared): the phone is forgotten. */
         GONE,
         /** Not sent this time (service down, quota, configuration): tried again at a later reminder. */
-        FAILED
+        FAILED,
+        /**
+         * Refused for this phone or browser only (security review of 13 December 2026: its push service turned down this
+         * one subscription): neither a service outage, which would hold back everyone else's notifications, nor a reason to
+         * forget the device, since a fault of ours would then wipe every subscription at once.
+         */
+        REFUSED
     }
 
     Result send(String deviceToken, String title, String body);
@@ -30,4 +36,35 @@ public interface PushSender {
     default Result alert(String deviceToken, Alert alert) {
         return alert == null ? Result.FAILED : send(deviceToken, alert.title(), alert.body());
     }
+
+    /**
+     * Founder, 13 December 2026: a notification that makes a client open Ouimoon. {@code data}: short codes and the
+     * notification's own random id only (never a name, a place typed by someone, a position); {@code channel}: the
+     * Android channel it belongs to, so that the person can silence these without silencing the ride alerts.
+     */
+    record Message(String title, String body, String kind, java.util.Map<String, String> data, String channel, int ttlSeconds, boolean urgent) {
+        public Message {
+            if (title == null || body == null || title.length() > 80 || body.length() > 240 || kind == null || !kind.matches("[a-z_]{3,24}")
+                    || data == null || data.size() > 6 || (channel != null && !channel.matches("[a-z_]{3,32}")) || ttlSeconds < 0 || ttlSeconds > 86_400) {
+                throw new IllegalArgumentException("INVALID_MESSAGE");
+            }
+            for (var entry : data.entrySet()) {
+                if (!entry.getKey().matches("[a-z_]{1,16}") || entry.getKey().equals("kind") || entry.getKey().equals("title")
+                        || entry.getKey().equals("body") || !entry.getValue().matches("[A-Za-z0-9_-]{1,40}")) throw new IllegalArgumentException("INVALID_MESSAGE");
+            }
+            data = java.util.Map.copyOf(data);
+        }
+        @Override public String toString() { return "Message[" + kind + "]"; }
+    }
+
+    /** Senders that know no more send it as an ordinary notification. */
+    default Result deliver(String deviceToken, Message message) {
+        return message == null ? Result.FAILED : send(deviceToken, message.title(), message.body());
+    }
+
+    /** Whether this sender can reach that device at all (a router without Firebase cannot reach an Android phone). */
+    default boolean serves(String deviceToken) { return true; }
+
+    /** Whether Android phones can be reached: the ride alerts wait for it, as before the website had notifications. */
+    default boolean servesPhones() { return true; }
 }

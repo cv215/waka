@@ -146,7 +146,7 @@ public final class AdminAccessController {
                 case LAST_HABILITATIONS_HOLDER, ALREADY_IN_TEAM, ALREADY_INVITED, CODE_TAKEN, ACCOUNT_BUSY -> HttpStatus.CONFLICT;
                 case POST_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case TOO_MANY_INVITATIONS, TOO_MANY_REQUESTS, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
-                case WRONG_CODE, BUDGET_OUT_OF_RANGE, WINDOW_OUT_OF_RANGE -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case WRONG_CODE, BUDGET_OUT_OF_RANGE, WINDOW_OUT_OF_RANGE, SETTING_OUT_OF_RANGE -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
             };

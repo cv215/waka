@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/app_variant.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
@@ -14,6 +16,9 @@ import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../payments/presentation/pay_dialog.dart';
+import '../../home/data/connection_zone.dart' show townCode;
+import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
+import '../../notifications/presentation/notifications_page.dart' show rememberVoyageRoute;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
 
@@ -103,9 +108,25 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   @override
   void dispose() {
+    _routeTimer?.cancel();
     _fromText.dispose();
     _toText.dispose();
     super.dispose();
+  }
+
+  Timer? _routeTimer;
+
+  /// Founder, 13 December 2026: a route between two known towns, once the typing stops, is remembered (only the two
+  /// town codes) so that a trip with free seats on it can be told; it is also a useful moment for the notifications.
+  void _searchChanged() {
+    setState(() {});
+    _routeTimer?.cancel();
+    _routeTimer = Timer(const Duration(seconds: 2), () {
+      final from = townCode(_fromText.text), to = townCode(_toText.text);
+      if (!mounted || from == null || to == null || from == to) return;
+      rememberVoyageRoute(widget.login, from, to);
+      markUsefulAction();
+    });
   }
   static const _publishing = {'active', 'provisional', 'subscription_required'};
 
@@ -331,9 +352,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
       OuimoonPhoto('route-yaounde.webp', height: 132, alignment: Alignment(0, 0.2),
           caption: tr('Voyage d’une ville à l’autre, place par place')),
       const SizedBox(height: 14),
-      TextField(controller: _fromText, onChanged: (_) => setState(() {}), decoration: field(tr('Départ'), Icons.trip_origin)),
+      TextField(controller: _fromText, onChanged: (_) => _searchChanged(), decoration: field(tr('Départ'), Icons.trip_origin)),
       const SizedBox(height: 8),
-      TextField(controller: _toText, onChanged: (_) => setState(() {}), decoration: field(tr('Arrivée'), Icons.place_outlined)),
+      TextField(controller: _toText, onChanged: (_) => _searchChanged(), decoration: field(tr('Arrivée'), Icons.place_outlined)),
       const SizedBox(height: 10),
       if (days.length > 1)
         Wrap(spacing: 8, children: [

@@ -1178,6 +1178,76 @@ class DisputeWindow {
 /// The contract's bounds (6 December 2026): nothing outside them is sent or accepted.
 const disputeWindowLowest = 1, disputeWindowHighest = 4;
 
+/// Founder, 13 December 2026 (« 5 notifications minimum par jour »): how many activity notifications a person may receive
+/// a day (0 stops them), between which hours of Douala, and from how many trips in a week a city's figure is told.
+class ActivitySettings {
+  const ActivitySettings(this.perDay, this.startHour, this.endHour, this.weeklyRidesMin, this.maxPerDay, this.earliestHour,
+      this.latestHour, this.updatedAt, this.updatedBy);
+  final int perDay, startHour, endHour, weeklyRidesMin, maxPerDay, earliestHour, latestHour;
+  final DateTime? updatedAt;
+  final String? updatedBy;
+
+  /// The server's own rule: the window is at least two hours, inside its bounds.
+  static bool valid(int perDay, int startHour, int endHour, int weeklyRidesMin) =>
+      perDay >= 0 && perDay <= activityMaxPerDay && startHour >= activityEarliestHour && startHour <= activityLatestHour - 2 &&
+      endHour >= activityEarliestHour + 2 && endHour <= activityLatestHour && endHour - startHour >= 2 &&
+      weeklyRidesMin >= 1 && weeklyRidesMin <= 1000000;
+
+  factory ActivitySettings.parse(Object? value) {
+    final m = exact(value, {'perDay', 'startHour', 'endHour', 'weeklyRidesMin', 'maxPerDay', 'earliestHour', 'latestHour',
+      'updatedAt', 'updatedBy'});
+    final at = optionalInstant(m['updatedAt']), by = m['updatedBy'];
+    final numbers = [m['perDay'], m['startHour'], m['endHour'], m['weeklyRidesMin'], m['maxPerDay'], m['earliestHour'], m['latestHour']];
+    if (numbers.any((n) => n is! int) || m['maxPerDay'] != activityMaxPerDay || m['earliestHour'] != activityEarliestHour ||
+        m['latestHour'] != activityLatestHour ||
+        !valid(m['perDay'] as int, m['startHour'] as int, m['endHour'] as int, m['weeklyRidesMin'] as int) ||
+        (at == null) != (by == null) || (by != null && !_postLabel(by))) {
+      throw const ResponseShapeError();
+    }
+    return ActivitySettings(m['perDay'] as int, m['startHour'] as int, m['endHour'] as int, m['weeklyRidesMin'] as int,
+        activityMaxPerDay, activityEarliestHour, activityLatestHour, at, by as String?);
+  }
+}
+
+/// The contract's bounds (13 December 2026): nothing outside them is sent or accepted.
+const activityMaxPerDay = 10, activityEarliestHour = 7, activityLatestHour = 21;
+
+/// The kinds, in the order the page shows them; « none »: notifications turned off without a kind (the switch).
+const activityKinds = ['first_ride', 'voyage_seats', 'drivers_nearby', 'city_moment', 'weekly_rides', 'ride_wish', 'none'];
+
+class ActivityKindCount {
+  const ActivityKindCount(this.kind, this.sent, this.opened, this.turnedOff);
+  final String kind;
+  final int sent, opened, turnedOff;
+}
+
+/// Sent, opened and turned off, by kind, over the last 7 and 30 days: counts only, never a person.
+class ActivityMetrics {
+  const ActivityMetrics(this.lastSevenDays, this.lastThirtyDays, this.countedAt);
+  final List<ActivityKindCount> lastSevenDays, lastThirtyDays;
+  final DateTime countedAt;
+
+  factory ActivityMetrics.parse(Object? value) {
+    final m = exact(value, {'lastSevenDays', 'lastThirtyDays', 'countedAt'});
+    return ActivityMetrics(_kinds(m['lastSevenDays']), _kinds(m['lastThirtyDays']), instant(m['countedAt']));
+  }
+
+  static List<ActivityKindCount> _kinds(Object? value) {
+    if (value is! List || value.length != activityKinds.length) throw const ResponseShapeError();
+    final out = <ActivityKindCount>[];
+    for (var i = 0; i < value.length; i++) {
+      final m = exact(value[i], {'kind', 'sent', 'opened', 'turnedOff'});
+      final sent = m['sent'], opened = m['opened'], off = m['turnedOff'];
+      if (m['kind'] != activityKinds[i] || sent is! int || opened is! int || off is! int || sent < 0 || opened < 0 || off < 0 ||
+          sent > 100000000 || opened > 100000000 || off > 100000000) {
+        throw const ResponseShapeError();
+      }
+      out.add(ActivityKindCount(activityKinds[i], sent, opened, off));
+    }
+    return List.unmodifiable(out);
+  }
+}
+
 
 /// The states of an identity video: sent and waiting, accepted, refused (with a reason), replaced by a newer one.
 const identityVideoStates = {'received', 'accepted', 'refused'};

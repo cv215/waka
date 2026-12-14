@@ -30,7 +30,8 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway {
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway,
+        ActivityGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -145,12 +146,42 @@ class LoginClient
     }
   }
 
-  /// Android only for now: the web receives e-mail reminders.
+  /// The Android app's Firebase token, or this browser's Web Push subscription (founder, 13 December 2026).
   @override
   Future<void> registerPushDevice(LoginSession session, String client, String token) async {
     if (!pushTokenPattern.hasMatch(token)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'POST', '/api/v1/me/push-devices', 204, contentType: 'application/json',
-        bytes: _json({'token': token, 'platform': 'android'}));
+        bytes: _json({'token': token, 'platform': token.startsWith(webPushTokenPrefix) ? 'web' : 'android'}));
+  }
+
+  @override
+  Future<String> webPushKey(LoginSession session, String client) async {
+    final body = await _photoSend(session, client, 'GET', '/api/v1/public/web-push-key', 200, maxBytes: 1024);
+    final key = body is Map && body.length == 1 ? body['publicKey'] : null;
+    if (key is! String || !RegExp(r'^[A-Za-z0-9_-]{87}$').hasMatch(key)) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    return key;
+  }
+
+  @override
+  Future<void> notificationLanguage(LoginSession session, String client, String language) async {
+    if (language != 'fr' && language != 'en') throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'PUT', '/api/v1/me/notification-language', 204, contentType: 'application/json',
+        bytes: _json({'language': language}));
+  }
+
+  @override
+  Future<void> voyageInterest(LoginSession session, String client, String fromCity, String toCity) async {
+    bool known(String code) => connectionCities.any((c) => c.$1 == code);
+    if (!known(fromCity) || !known(toCity) || fromCity == toCity) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/me/voyage-interests', 204, contentType: 'application/json',
+        bytes: _json({'from': fromCity, 'to': toCity}));
+  }
+
+  @override
+  Future<void> notificationOpened(LoginSession session, String client, String id) async {
+    if (!isLoginUuid(id)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'POST', '/api/v1/me/activity-notifications/opened', 204, contentType: 'application/json',
+        bytes: _json({'id': id}));
   }
 
   @override

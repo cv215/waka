@@ -32,7 +32,9 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
      * route of the app must be listed here, or the browser refuses it (12 December 2026: the nickname was refused).
      */
     static final List<String> APP_PUT = List.of("/api/v1/driver/presence", "/api/v1/driver/alert-settings",
-            "/api/v1/me/connection-zone", "/api/v1/me/nickname");
+            "/api/v1/me/connection-zone", "/api/v1/me/nickname",
+            // 13 December 2026: the language of the activity notifications, sent by the site of the drivers too.
+            "/api/v1/me/notification-language");
     private final List<String> origins, administration;
 
     public AdminWebCorsConfiguration(@Value("${waka.admin-web.allowed-origins:}") String configured,

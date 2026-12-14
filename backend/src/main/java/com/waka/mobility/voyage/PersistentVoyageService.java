@@ -182,6 +182,47 @@ public final class PersistentVoyageService {
                         .stream().map(id -> view(id, false, session.serverTime())).toList(), null)));
     }
 
+    /** A section of an upcoming voyage between two towns of Ouimoon's list, with its real seat price and free seats. */
+    public record OpenSection(UUID voyageId, UUID driver, String fromCity, String toCity, Instant departureAt, int seatPriceXaf,
+            int freeSeats) {
+        @Override public String toString() { return "OpenSection[REDACTED]"; }
+    }
+    /**
+     * Founder, 13 December 2026 (« des voyages avec des places libres sur un trajet que la personne a déjà cherché »): the
+     * sections with free seats of the published voyages of drivers still approved, leaving between {@code from} and
+     * {@code to}, whose two stops name a town of Ouimoon's list. Only town codes leave this method, never the place a
+     * driver typed: a stranger's text never reaches a lock screen (security review of 5 December 2026).
+     */
+    public List<OpenSection> openSections(Instant now, Instant from, Instant to) {
+        List<OpenSection> out = new ArrayList<>();
+        record Head(UUID id, UUID driver, int seats) { }
+        List<Head> voyages = jdbc.query("SELECT v.id,v.driver_account_id,v.seats FROM voyage v WHERE v.gate_hash=? AND v.state='published' "
+                + "AND v.departure_at<? AND EXISTS (SELECT 1 FROM voyage_stop s WHERE s.gate_hash=v.gate_hash AND s.voyage_id=v.id "
+                + "AND s.planned_at BETWEEN ? AND ?) AND " + DRIVER_STILL_APPROVED + " ORDER BY v.departure_at,v.id LIMIT 200",
+                (rs, n) -> new Head(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)), rs.getInt(3)),
+                gate, sql(to), sql(from), sql(to));
+        for (Head voyage : voyages) {
+            record Point(String city, Instant at) { }
+            List<Point> stops = jdbc.query("SELECT place,planned_at FROM voyage_stop WHERE gate_hash=? AND voyage_id=? ORDER BY stop_index",
+                    (rs, n) -> new Point(com.waka.identity.admin.CameroonCities.city(com.waka.identity.admin.CameroonCities.code(rs.getString(1))) == null
+                            ? null : com.waka.identity.admin.CameroonCities.code(rs.getString(1)), instant(rs.getObject(2, LocalDateTime.class))),
+                    gate, voyage.id.toString());
+            int[] used = legUse(voyage.id, now);
+            jdbc.query("SELECT from_index,to_index,seat_price_xaf FROM voyage_price WHERE gate_hash=? AND voyage_id=? ORDER BY from_index,to_index", rs -> {
+                int a = rs.getInt(1), b = rs.getInt(2);
+                if (a < 0 || b >= stops.size() || a >= b) return;
+                Point start = stops.get(a), end = stops.get(b);
+                if (start.city == null || end.city == null || start.city.equals(end.city)
+                        || start.at.isBefore(from) || start.at.isAfter(to)) return;
+                int max = 0;
+                for (int leg = a; leg < b; leg++) max = Math.max(max, used[leg]);
+                int free = voyage.seats - max;
+                if (free > 0) out.add(new OpenSection(voyage.id, voyage.driver, start.city, end.city, start.at, rs.getInt(3), free));
+            }, gate, voyage.id.toString());
+        }
+        return List.copyOf(out);
+    }
+
     /** The caller's own voyages, newest departure first. */
     public List<VoyageView> mine(char[] token, String client) {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> new Out<>(

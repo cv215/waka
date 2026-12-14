@@ -24,6 +24,7 @@ import '../../identity/data/vehicle_condition_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
+import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
 import '../../payments/presentation/pay_dialog.dart';
 import '../data/recent_places.dart';
 import 'meeting_point.dart';
@@ -363,6 +364,8 @@ class _CityRidePageState extends State<CityRidePage> {
       _keys.remove(request);
       if (mounted) setState(() => _quotes = Map.unmodifiable({..._quotes, ...found}));
     }
+    // A price shown: a useful moment for the question about notifications (founder, 13 December 2026).
+    markUsefulAction();
   }
 
   void _changePeople(int people) {
