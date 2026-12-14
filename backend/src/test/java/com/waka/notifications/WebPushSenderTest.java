@@ -135,6 +135,58 @@ class WebPushSenderTest {
         assertTrue(Thread.interrupted(), "the stop is passed on");
     }
 
+    /**
+     * Founder, 14 December 2026 (« Oui, corrige-les »): expired or unknown (404, 410) is forgotten at once; a passing
+     * error (429, 5xx, too slow, unreachable) forgets nothing; and only a notification the push service accepted proves
+     * that it works, which a subscription it keeps refusing needs before being forgotten.
+     */
+    @Test void onlyAnAcceptedNotificationProvesThatThePushServiceWorks() throws Exception {
+        var random = new SecureRandom();
+        KeyPair browserKeys = WebPushSender.generate(random);
+        byte[] auth = new byte[16];
+        random.nextBytes(auth);
+        String token = WebPushSender.token("https://updates.push.services.mozilla.com/wpush/v2/gAAAAABexemple",
+                WebPushSender.raw((ECPublicKey) browserKeys.getPublic()), auth);
+        var message = new PushSender.Message("Ouimoon", "Une course ?", "ride_wish", Map.of(), "ouimoon_activite", 600, false);
+        var now = new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-12-14T09:00:00Z"));
+        Clock clock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
+        var answer = new java.util.concurrent.atomic.AtomicReference<>(Answer.status(503));
+        var sender = new WebPushSender(WebPushSender.generate(random), "https://ouimoon.com", clock, random, new FakeHttp(answer::get),
+                java.time.Duration.ofSeconds(10));
+        Instant since = now.get();
+        for (Answer passing : new Answer[] { Answer.status(503), Answer.status(500), Answer.status(429),
+                Answer.failing(new java.net.http.HttpTimeoutException("slow")), Answer.failing(new java.net.ConnectException("refused")) }) {
+            answer.set(passing);
+            assertEquals(PushSender.Result.FAILED, sender.deliver(token, message), "a passing error forgets nothing");
+        }
+        answer.set(Answer.status(403));
+        assertEquals(PushSender.Result.REFUSED, sender.deliver(token, message), "refused for this subscription only");
+        answer.set(Answer.status(410));
+        assertEquals(PushSender.Result.GONE, sender.deliver(token, message), "expired: forgotten at once");
+        assertFalse(sender.deliveredSince(token, "ride_wish", since), "nothing accepted: no proof that the push service works");
+        now.set(now.get().plusSeconds(60));
+        answer.set(Answer.status(201));
+        assertEquals(PushSender.Result.SENT, sender.deliver(token, message));
+        assertTrue(sender.deliveredSince(token, "ride_wish", since));
+        assertFalse(sender.deliveredSince(token, "ride_offer", since), "a ride alert refused is never excused by an activity notification");
+        assertFalse(sender.deliveredSince(token, null, since));
+        assertFalse(sender.deliveredSince(token, "ride_wish", now.get().plusSeconds(1)), "nothing accepted after that");
+        assertFalse(sender.deliveredSince(token, "ride_wish", null));
+        String apple = WebPushSender.token("https://web.push.apple.com/QGuQyavXutnMH_exemple", WebPushSender.raw((ECPublicKey) browserKeys.getPublic()), auth);
+        assertFalse(sender.deliveredSince(apple, "ride_wish", since), "Mozilla accepting its own proves nothing about Apple");
+        assertFalse(sender.deliveredSince("wp1.abimé", "ride_wish", since), "an unreadable token proves nothing");
+        String appleElsewhere = WebPushSender.token("https://api.push.apple.com/3/autre", WebPushSender.raw((ECPublicKey) browserKeys.getPublic()), auth);
+        assertEquals(PushSender.Result.SENT, sender.deliver(apple, message));
+        assertTrue(sender.deliveredSince(appleElsewhere, "ride_wish", since), "Apple's hosts are one service");
+        var router = new PushRouter(null, sender);
+        assertTrue(router.deliveredSince(token, "ride_wish", since), "the router asks the website's sender");
+        assertFalse(router.deliveredSince("eJ2kP9xQ_RtY:APA91bH-telephone-de-paul-etoa-0123456789", "ride_wish", since), "no Firebase: no proof");
+    }
+
     private record Answer(int status, Exception failure) {
         static Answer status(int status) { return new Answer(status, null); }
         static Answer failing(Exception failure) { return new Answer(0, failure); }
@@ -142,8 +194,9 @@ class WebPushSenderTest {
 
     /** A push service played here: an answer, or a failure as the real client would throw it. */
     private static final class FakeHttp extends java.net.http.HttpClient {
-        private final Answer answer;
-        FakeHttp(Answer answer) { this.answer = answer; }
+        private final java.util.function.Supplier<Answer> answers;
+        FakeHttp(Answer answer) { this(() -> answer); }
+        FakeHttp(java.util.function.Supplier<Answer> answers) { this.answers = answers; }
         @Override public java.util.Optional<java.net.CookieHandler> cookieHandler() { return java.util.Optional.empty(); }
         @Override public java.util.Optional<java.time.Duration> connectTimeout() { return java.util.Optional.empty(); }
         @Override public Redirect followRedirects() { return Redirect.NEVER; }
@@ -156,6 +209,7 @@ class WebPushSenderTest {
         @Override @SuppressWarnings("unchecked")
         public <T> java.net.http.HttpResponse<T> send(java.net.http.HttpRequest request, java.net.http.HttpResponse.BodyHandler<T> handler)
                 throws java.io.IOException, InterruptedException {
+            Answer answer = answers.get();
             if (answer.failure() instanceof java.io.IOException io) throw io;
             if (answer.failure() instanceof InterruptedException stop) throw stop;
             if (answer.failure() instanceof RuntimeException broken) throw broken;

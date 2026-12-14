@@ -129,7 +129,7 @@ class ActivityNotificationsAdminMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
                 jdbc.update("DELETE FROM audit_event WHERE id>? AND event_type='ACTIVITY_NOTIFICATIONS_CHANGED'", auditStart);
-                for (String table : List.of("activity_notification_sent", "activity_notification_optout", "activity_notification_setting_change",
+                for (String table : List.of("activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting_change",
                         "activity_notification_setting", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account",
                         "identity_google_token_use", "identity_session_gate")) {

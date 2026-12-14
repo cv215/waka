@@ -23,6 +23,7 @@ import java.security.spec.ECPrivateKeySpec;
 import java.security.spec.ECPublicKeySpec;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
@@ -86,6 +87,12 @@ public final class WebPushSender implements PushSender {
     private final Clock clock;
     private final SecureRandom random;
     private final Duration deadline;
+    /**
+     * The last time each push service (Google, Mozilla, Apple, Microsoft...) accepted one of this server's notifications
+     * of each kind (founder, 14 December 2026): a refusal by Apple is never excused by Chrome receiving its own, nor a
+     * refused ride alert by a reminder going through. At most one entry per known service and kind written in the code.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Instant> lastDelivered = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * @param vapid the server's key pair (P-256), made once and kept encrypted ({@link WebPushKeys})
@@ -136,11 +143,27 @@ public final class WebPushSender implements PushSender {
                     .header("Urgency", message.urgent() ? "high" : "normal")
                     .header("Authorization", "vapid t=" + jwt(subscription.endpoint()) + ", k=" + publicKey())
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-            return outcome(http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+            Result result = outcome(http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+            if (result == Result.SENT) lastDelivered.put(service(subscription.endpoint()) + "|" + message.kind(), clock.instant());
+            return result;
         } catch (Exception unavailable) {
             if (unavailable instanceof InterruptedException) Thread.currentThread().interrupt();
             return Result.FAILED;
         }
+    }
+
+    @Override
+    public boolean deliveredSince(String deviceToken, String kind, Instant since) {
+        Subscription subscription = since == null || kind == null ? null : parse(deviceToken);
+        Instant last = subscription == null ? null : lastDelivered.get(service(subscription.endpoint()) + "|" + kind);
+        return last != null && !last.isBefore(since);
+    }
+
+    /** The push service of a subscription: its host, or the shared domain of the services spread over many hosts. */
+    static String service(URI endpoint) {
+        String host = endpoint.getHost().toLowerCase(Locale.ROOT);
+        for (String domain : DOMAINS) if (host.endsWith(domain)) return domain;
+        return host;
     }
 
     /**

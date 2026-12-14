@@ -56,7 +56,8 @@ class ActivityNotificationsMySqlVerificationTest {
             PHONE_BRUNO = "gL4mR1zS_TvA:APA91bH-telephone-de-bruno-0003";
     private final String client = UUID.randomUUID().toString();
     private final List<Sent> sent = new CopyOnWriteArrayList<>();
-    private final Set<String> gone = new HashSet<>(), refused = new HashSet<>();
+    private final Set<String> gone = new HashSet<>(), refused = new HashSet<>(), failing = new HashSet<>();
+    private final java.util.Map<String, Instant> lastDelivered = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, UUID> accounts = new java.util.HashMap<>();
     private JdbcTemplate jdbc;
     private MutableClock clock;
@@ -114,7 +115,7 @@ class ActivityNotificationsMySqlVerificationTest {
 
     @AfterEach void cleanOnlyOurRandomNamespace() {
         if (jdbc != null && gate != null) {
-            for (String table : List.of("web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_notification_setting",
+            for (String table : List.of("web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting",
                     "voyage_route_interest", "connection_city", "driver_application", "push_device", "notification_preference", "identity_email_code",
                     "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
                 jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -320,8 +321,14 @@ class ActivityNotificationsMySqlVerificationTest {
         }
         assertEquals(1, rows("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=?"),
                 "switching again and again counts once a day (security review, 13 December 2026)");
-        assertFalse(jdbc.queryForObject("SELECT day_mac FROM activity_notification_optout WHERE gate_hash=?", String.class, gate)
-                .contains(account(PAUL).toString()), "a keyed hash, never the person");
+        // Founder, 14 December 2026 (« Oui, corrige-les »): the count keeps a kind, a cause and the day, nothing of the person.
+        assertEquals(List.of("cause", "created_at", "gate_hash", "id", "kind"), jdbc.queryForList("SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='activity_notification_optout' ORDER BY COLUMN_NAME", String.class));
+        LocalDate today = LocalDate.ofInstant(clock.instant(), ActivityNotifications.DOUALA);
+        assertEquals(sql(today.atStartOfDay(ActivityNotifications.DOUALA).toInstant()), jdbc.queryForObject(
+                "SELECT created_at FROM activity_notification_optout WHERE gate_hash=?", LocalDateTime.class, gate), "the day, never the moment");
+        assertEquals(1, rows("SELECT COUNT(*) FROM activity_optout_day WHERE gate_hash=? AND account_id='" + account(PAUL) + "'"),
+                "the once-a-day mark, kept two days at most");
         int before = to(PHONE_PAUL).size();
         gone.add(PHONE_AMINA); // Amina blocked the notifications in her phone's settings.
         clock.atDouala(LocalDate.of(2026, 12, 7), 19, 55);
@@ -336,11 +343,16 @@ class ActivityNotificationsMySqlVerificationTest {
         assertEquals(1, rows("SELECT COUNT(*) FROM activity_notification_sent WHERE gate_hash=? AND state='none'"), "without a phone she is left alone");
 
         // The counts of turn-offs are kept 90 days, then go (a little at each round).
-        jdbc.update("INSERT INTO activity_notification_optout (gate_hash,id,kind,cause,created_at,day_mac) VALUES (?,?,'ride_wish','switch',?,NULL)",
+        jdbc.update("INSERT INTO activity_notification_optout (gate_hash,id,kind,cause,created_at) VALUES (?,?,'ride_wish','switch',?)",
                 gate, UUID.randomUUID().toString(), sql(clock.instant().minus(Duration.ofDays(91))));
         assertEquals(3, rows("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=?"));
+        // The once-a-day marks: yesterday's and today's stay, older ones go.
+        jdbc.update("INSERT INTO activity_optout_day (gate_hash,account_id,slot_day,cause) VALUES (?,?,?,'switch')", gate, account(PAUL).toString(),
+                LocalDate.ofInstant(clock.instant(), ActivityNotifications.DOUALA).minusDays(3));
+        assertEquals(3, rows("SELECT COUNT(*) FROM activity_optout_day WHERE gate_hash=?"));
         activity.run(clock.instant().plusSeconds(3 * 3600), 2000);
         assertEquals(2, rows("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=?"), "the old one is gone, the recent ones stay");
+        assertEquals(2, rows("SELECT COUNT(*) FROM activity_optout_day WHERE gate_hash=?"), "the mark of three days ago is gone");
     }
 
     /**
@@ -463,6 +475,97 @@ class ActivityNotificationsMySqlVerificationTest {
      * well within the five minutes between rounds), keeps to its limit, and a push service that fails or breaks stops the
      * round cleanly after twenty failures in a row instead of throwing or going on for everyone; the next round resumes.
      */
+    /**
+     * Founder, 14 December 2026 (« Oui, corrige-les »): gone or expired is forgotten at the first answer; a passing error
+     * (an outage, a quota, too slow) never forgets anything, however long it lasts; a subscription its push service keeps
+     * refusing is forgotten after three refusals over a day, and only if that service delivered to someone else meanwhile
+     * (otherwise the fault may be ours and nobody is forgotten). Each phone forgotten counts once among the turn-offs.
+     */
+    @Test void goneIsForgottenAtOnceAPassingErrorNeverAndARefusalOnlyWhenOthersReceiveTheirs() {
+        char[] paul = open(PAUL), amina = open(AMINA), bruno = open(BRUNO);
+        notifications.registerDevice(paul, client, PHONE_PAUL, "android");
+        notifications.registerDevice(amina, client, PHONE_AMINA, "android");
+        notifications.registerDevice(bruno, client, PHONE_BRUNO, "android");
+        var message = new PushSender.Message("Ouimoon", "Une course ?", "ride_wish", Map.of(), ActivityNotifications.CHANNEL, 600, false);
+        String devicesOf = "SELECT COUNT(*) FROM push_device WHERE gate_hash=? AND account_id='%s'";
+        String refusalsOf = "SELECT refusals FROM push_device WHERE gate_hash=? AND account_id='%s'";
+        String optouts = "SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=? AND cause='device'";
+        clock.atDouala(LocalDate.of(2026, 12, 7), 8, 0);
+
+        failing.add(PHONE_BRUNO);
+        for (int i = 0; i < 10; i++) {
+            assertEquals(NotificationService.Delivery.FAILED, notifications.deliver(account(BRUNO), message, clock.instant()));
+            clock.advance(8 * 3600);
+        }
+        assertEquals(1, rows(devicesOf.formatted(account(BRUNO))), "a passing error for three days: nothing forgotten");
+        assertEquals(0, rows(refusalsOf.formatted(account(BRUNO))), "nor counted as a refusal");
+        assertEquals(0, rows(optouts));
+
+        refused.add(PHONE_PAUL);
+        for (int i = 0; i < 6; i++) {
+            assertEquals(NotificationService.Delivery.NONE, notifications.deliver(account(PAUL), message, clock.instant()));
+            clock.advance(12 * 3600);
+        }
+        assertEquals(1, rows(devicesOf.formatted(account(PAUL))), "refused for three days while nobody received anything: the fault may be ours");
+        assertEquals(6, rows(refusalsOf.formatted(account(PAUL))));
+        assertEquals(0, rows(optouts));
+
+        assertEquals(NotificationService.Delivery.SENT, notifications.deliver(account(AMINA), message, clock.instant()));
+        clock.advance(60);
+        assertEquals(NotificationService.Delivery.NONE, notifications.deliver(account(PAUL), message, clock.instant()));
+        assertEquals(0, rows(devicesOf.formatted(account(PAUL))), "Amina received hers: the refusal is about Paul's subscription alone");
+        assertEquals(1, rows(optouts), "counted once, without a name");
+
+        refused.clear();
+        refused.add(PHONE_AMINA);
+        for (int i = 0; i < 3; i++) {
+            notifications.deliver(account(AMINA), message, clock.instant());
+            clock.advance(60);
+        }
+        assertEquals(1, rows(refusalsOf.formatted(account(AMINA))), "three refusals within the hour are one moment");
+        clock.advance(3600);
+        notifications.deliver(account(AMINA), message, clock.instant());
+        assertEquals(2, rows(refusalsOf.formatted(account(AMINA))));
+        refused.clear();
+        assertEquals(NotificationService.Delivery.SENT, notifications.deliver(account(AMINA), message, clock.instant()));
+        assertEquals(0, rows(refusalsOf.formatted(account(AMINA))), "received again: the count starts over");
+        assertEquals(0, rows("SELECT COUNT(*) FROM push_device WHERE gate_hash=? AND refused_since IS NOT NULL AND account_id='" + account(AMINA) + "'"));
+        refused.add(PHONE_AMINA);
+        clock.advance(2 * 24 * 3600);
+        notifications.deliver(account(AMINA), message, clock.instant());
+        assertEquals(1, rows(devicesOf.formatted(account(AMINA))), "the first refusal of a new series: kept");
+
+        failing.clear();
+        gone.add(PHONE_BRUNO);
+        assertEquals(NotificationService.Delivery.NONE, notifications.deliver(account(BRUNO), message, clock.instant()));
+        assertEquals(0, rows(devicesOf.formatted(account(BRUNO))), "gone: forgotten at the first answer");
+        assertEquals(2, rows(optouts));
+
+        // The counts are about people: Bruno's tablet lost the same day does not count twice; Amina turning the switch off
+        // and losing her phone the same day counts once for each cause.
+        String tablet = "hM5nS2aT_UwB:APA91bH-tablette-de-bruno-0004";
+        notifications.registerDevice(bruno, client, tablet, "android");
+        gone.add(tablet);
+        notifications.deliver(account(BRUNO), message, clock.instant());
+        assertEquals(0, rows(devicesOf.formatted(account(BRUNO))));
+        assertEquals(2, rows(optouts), "the same person, the same day, the same cause: once");
+        notifications.change(amina, client, true, null);
+        notifications.change(amina, client, false, null);
+        refused.clear();
+        gone.add(PHONE_AMINA);
+        notifications.deliver(account(AMINA), message, clock.instant());
+        assertEquals(3, rows(optouts));
+        assertEquals(1, rows("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=? AND cause='switch'"));
+
+        // An account being closed is never counted nor marked (second review of 14 December 2026).
+        jdbc.update("UPDATE identity_account SET status='CLOSING',deletion_due_at=? WHERE gate_hash=? AND id=?",
+                sql(clock.instant().plus(Duration.ofDays(30))), gate, account(PAUL).toString());
+        clock.advance(24 * 3600);
+        ActivityLog.optedOut(jdbc, gate, account(PAUL).toString(), "switch", clock.instant());
+        assertEquals(0, rows("SELECT COUNT(*) FROM activity_optout_day WHERE gate_hash=? AND account_id='" + account(PAUL) + "' AND cause='switch'"));
+        assertEquals(1, rows("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=? AND cause='switch'"));
+    }
+
     @Test void nobodyThenThousandsAndAPushServiceThatFailsOrBreaks() {
         var activity = activity(sources());
         clock.atDouala(LocalDate.of(2026, 12, 7), 10, 30);
@@ -535,8 +638,14 @@ class ActivityNotificationsMySqlVerificationTest {
             @Override public Result deliver(String deviceToken, Message message) {
                 if (gone.contains(deviceToken)) return Result.GONE;
                 if (refused.contains(deviceToken)) return Result.REFUSED;
+                if (failing.contains(deviceToken)) return Result.FAILED; // an outage, a quota, too slow
                 sent.add(new Sent(deviceToken, message, clock.instant()));
+                lastDelivered.put(message.kind(), clock.instant());
                 return Result.SENT;
+            }
+            @Override public boolean deliveredSince(String deviceToken, String kind, Instant since) {
+                Instant last = lastDelivered.get(kind);
+                return last != null && !last.isBefore(since);
             }
         };
     }

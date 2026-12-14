@@ -91,6 +91,42 @@ class FcmPushSenderTest {
         assertEquals(PushSender.Result.FAILED, sender.send(null, "Ouimoon", "x"));
     }
 
+    /**
+     * Founder, 14 December 2026 (« Oui, corrige-les »): a phone is forgotten at once only when Google says its token is
+     * gone or invalid; a token of another Firebase project is refused for that phone only; an outage, a quota or a slow
+     * answer forgets nothing, and only an accepted notification proves that Firebase works.
+     */
+    @Test void onlyGoogleSayingTheTokenIsGoneForgetsAPhoneAndAnOutageForgetsNothing() throws Exception {
+        var sender = sender();
+        var since = clock.instant();
+        sendStatus.set(400); sendAnswer.set("{\"error\":{\"code\":400,\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"fieldViolations\":"
+                + "[{\"field\":\"message.token\",\"description\":\"Invalid value\"}]}]}}");
+        assertEquals(PushSender.Result.GONE, sender.send(PHONE, "Ouimoon", "x"), "INVALID_ARGUMENT about the token");
+        sendStatus.set(400); sendAnswer.set("{\"error\":{\"code\":400,\"status\":\"INVALID_ARGUMENT\",\"message\":\"Invalid value at 'message.android.ttl'\"}}");
+        assertEquals(PushSender.Result.FAILED, sender.send(PHONE, "Ouimoon", "x"), "INVALID_ARGUMENT about our message: the phone stays");
+        int tokens = tokenCalls.get();
+        sendStatus.set(403); sendAnswer.set("{\"error\":{\"code\":403,\"status\":\"PERMISSION_DENIED\",\"details\":[{\"errorCode\":\"SENDER_ID_MISMATCH\"}]}}");
+        assertEquals(PushSender.Result.REFUSED, sender.send(PHONE, "Ouimoon", "x"), "another project's token: refused for this phone only");
+        for (int status : new int[] { 429, 500, 503 }) {
+            sendStatus.set(status); sendAnswer.set("{\"error\":{\"code\":" + status + "}}");
+            assertEquals(PushSender.Result.FAILED, sender.send(PHONE, "Ouimoon", "x"), "a passing error: " + status);
+        }
+        assertEquals(tokens, tokenCalls.get(), "the access token was fine: kept");
+        assertFalse(sender.deliveredSince(PHONE, "reminder", since), "nothing accepted yet: no proof that Firebase works");
+        clock.now = clock.now.plusSeconds(60);
+        sendStatus.set(200); sendAnswer.set("{\"name\":\"projects/ouimoon-app/messages/2\"}");
+        assertEquals(PushSender.Result.SENT, sender.send(PHONE, "Ouimoon", "x"));
+        assertTrue(sender.deliveredSince(PHONE, "reminder", since));
+        assertFalse(sender.deliveredSince(PHONE, "ride_offer", since), "a ride alert refused is never excused by a reminder");
+        assertFalse(sender.deliveredSince(PHONE, "reminder", clock.instant().plusSeconds(1)), "nothing accepted after that");
+        assertFalse(sender.deliveredSince(PHONE, "reminder", null));
+        // Firebase out of reach (no answer at all): a passing error, nothing forgotten.
+        var unreachable = new FcmPushSender(URI.create("http://127.0.0.1:9/token"), URI.create("http://127.0.0.1:9/send"), SERVICE, pem(), clock,
+                Duration.ofSeconds(2));
+        assertEquals(PushSender.Result.FAILED, unreachable.send(PHONE, "Ouimoon", "x"));
+        assertEquals(PushSender.Result.FAILED, unreachable.alert(PHONE, new PushSender.Alert("Ouimoon", "Une course", "ride_offer", 60)));
+    }
+
     @Test void aWrongServiceAccountIsRefusedAtStartWithoutSayingWhy() throws Exception {
         keys = rsa();
         assertThrows(IllegalArgumentException.class, () -> new FcmPushSender(URI.create("http://127.0.0.1:9/t"), URI.create("http://127.0.0.1:9/s"),

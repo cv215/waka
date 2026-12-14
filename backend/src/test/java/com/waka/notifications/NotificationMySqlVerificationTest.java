@@ -87,7 +87,7 @@ class NotificationMySqlVerificationTest {
     @AfterEach void cleanOnlyOurRandomNamespace() {
         if (jdbc != null && gate != null) {
             // A phone that stops taking notifications is counted (anonymously) in activity_notification_optout since 13 December 2026.
-            for (String table : List.of("activity_notification_optout", "activity_notification_sent", "push_device", "notification_preference",
+            for (String table : List.of("activity_notification_optout", "activity_optout_day", "activity_notification_sent", "push_device", "notification_preference",
                     "identity_email_code", "identity_password_failure",
                     "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
                 jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);

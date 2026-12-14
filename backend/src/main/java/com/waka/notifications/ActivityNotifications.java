@@ -273,9 +273,13 @@ public final class ActivityNotifications {
     /** The slot is written before anything leaves: null when another round already took it. */
     private String claim(Person person, LocalDate today, Choice choice, Instant now) {
         String id = UUID.randomUUID().toString();
+        // Only while the account is active (second review of 14 December 2026): a round that started before the person
+        // closed their account adds nothing after the closing erased what the notifications kept. At MySQL's default
+        // isolation the account row is read with a shared lock, so the closing and this slot never cross; in any case the
+        // final erasure removes the account's slots again.
         int inserted = jdbc.update("INSERT IGNORE INTO activity_notification_sent (gate_hash,id,account_id,slot_day,slot_index,kind,variant,ref_key,state,created_at) "
-                + "VALUES (?,?,?,?,?,?,?,?,'claimed',?)", gate, id, person.id, java.sql.Date.valueOf(today), person.countToday, choice.kind,
-                choice.variant, choice.ref, sql(now));
+                + "SELECT ?,?,?,?,?,?,?,?,'claimed',? FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", gate, id, person.id,
+                java.sql.Date.valueOf(today), person.countToday, choice.kind, choice.variant, choice.ref, sql(now), gate, person.id);
         return inserted == 1 ? id : null;
     }
 
@@ -529,7 +533,10 @@ public final class ActivityNotifications {
         return cityRides;
     }
 
-    /** Old slots and turn-offs (90 days) and old routes (60 days) go, a little at each round. */
+    /**
+     * Old slots and turn-offs (90 days) and old routes (60 days) go, a little at each round; the register of who turned
+     * off today (founder, 14 December 2026) keeps two days at most.
+     */
     private void sweep(Instant now) {
         if (sweptAt != null && now.isBefore(sweptAt.plus(Duration.ofHours(1))) && !now.isBefore(sweptAt)) return;
         sweptAt = now;
@@ -537,6 +544,8 @@ public final class ActivityNotifications {
             jdbc.update("DELETE FROM activity_notification_sent WHERE gate_hash=? AND created_at<? LIMIT 5000", gate, sql(now.minus(KEPT)));
             jdbc.update("DELETE FROM voyage_route_interest WHERE gate_hash=? AND searched_at<? LIMIT 5000", gate, sql(now.minus(ROUTE_MEMORY)));
             jdbc.update("DELETE FROM activity_notification_optout WHERE gate_hash=? AND created_at<? LIMIT 5000", gate, sql(now.minus(KEPT)));
+            jdbc.update("DELETE FROM activity_optout_day WHERE gate_hash=? AND slot_day<? LIMIT 5000", gate,
+                    LocalDate.ofInstant(now, NotificationService.DOUALA).minusDays(1));
         } catch (RuntimeException ignored) { /* again in an hour */ }
     }
 

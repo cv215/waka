@@ -179,8 +179,12 @@ public final class AccountDeletions {
         // Founder, 7 December 2026: the person's town of connection goes with the closing (the anonymous counts by day
         // stay: they lead to nobody).
         jdbc.update("DELETE FROM connection_city WHERE gate_hash=? AND account_id=?", gate, account);
-        // Founder, 13 December 2026: the intercity routes the person looked for go with the closing too.
-        jdbc.update("DELETE FROM voyage_route_interest WHERE gate_hash=? AND account_id=?", gate, account);
+        // Founder, 13 December 2026: the intercity routes the person looked for go with the closing too; and since
+        // 14 December 2026 (« Oui, corrige-les ») everything the activity notifications kept of the person: the ones
+        // received and opened, and today's mark that counts a turn-off once (the counts by kind keep no person).
+        for (String table : List.of("voyage_route_interest", "activity_notification_sent", "activity_optout_day")) {
+            jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
+        }
         // Identity video (founder, 6 December 2026; security review of 7 December, point 3): its content goes at the
         // closing, by the next hourly sweep and unseen until then; a video never examined leaves the examiners' list. The
         // decisions stay. A person who comes back films again if their video had not been accepted.
@@ -336,9 +340,10 @@ public final class AccountDeletions {
         }
         jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash "
                 + "SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=?", gate, account);
-        // Founder, 13 December 2026: the activity notifications received (the counts by kind lose them) and the routes looked for.
+        // Founder, 13 December 2026: the activity notifications received (the counts by kind lose them) and the routes looked
+        // for; 14 December 2026: today's turn-off mark too. Nothing of the notifications is left that leads to the person.
         for (String table : List.of("push_device", "notification_preference", "driver_alert_setting", "driver_alert_area", "driver_presence",
-                "connection_city", "activity_notification_sent", "voyage_route_interest")) {
+                "connection_city", "activity_notification_sent", "voyage_route_interest", "activity_optout_day")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
         jdbc.update("DELETE m FROM voyage_request_match m JOIN voyage_request r ON r.gate_hash=m.gate_hash AND r.id=m.request_id "

@@ -41,6 +41,11 @@ public final class FcmPushSender implements PushSender {
     private final String clientEmail;
     private final PrivateKey key;
     private final Clock clock;
+    /**
+     * The last time Firebase accepted one of this server's notifications of each kind (founder, 14 December 2026): a
+     * refused ride alert is never excused by a reminder going through. At most one entry per kind written in the code.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Instant> lastDelivered = new java.util.concurrent.ConcurrentHashMap<>();
     private final Duration deadline;
     private String accessToken;
     private Instant accessUntil = Instant.EPOCH;
@@ -82,28 +87,28 @@ public final class FcmPushSender implements PushSender {
     @Override
     public Result send(String deviceToken, String title, String body) {
         if (deviceToken == null || title == null || body == null) return Result.FAILED;
-        return post(() -> message(deviceToken, title, body));
+        return post("reminder", () -> message(deviceToken, title, body));
     }
 
     /** An urgent alert: high priority (wakes the phone) and dropped when it is no longer worth showing. */
     @Override
     public Result alert(String deviceToken, Alert alert) {
         if (deviceToken == null || alert == null) return Result.FAILED;
-        return post(() -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds()));
+        return post(alert.kind(), () -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds()));
     }
 
     /** Founder, 13 December 2026: an activity notification, normal priority, in its own Android channel. */
     @Override
     public Result deliver(String deviceToken, Message message) {
         if (deviceToken == null || message == null) return Result.FAILED;
-        return post(() -> message(deviceToken, message.title(), message.body(), message.kind(), message.urgent() ? "HIGH" : "NORMAL",
+        return post(message.kind(), () -> message(deviceToken, message.title(), message.body(), message.kind(), message.urgent() ? "HIGH" : "NORMAL",
                 message.ttlSeconds(), message.data(), message.channel()));
     }
 
     private interface Body { byte[] bytes() throws Exception; }
 
     /** Several sends at once (an urgent ride alert never waits behind a reminder); only the access token is shared. */
-    private Result post(Body body) {
+    private Result post(String kind, Body body) {
         try {
             String bearer = access();
             if (bearer == null) return Result.FAILED;
@@ -113,14 +118,18 @@ public final class FcmPushSender implements PushSender {
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body.bytes())).build();
             HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
             int status = response.statusCode();
-            if (status == 200) return Result.SENT;
+            if (status == 200) { lastDelivered.put(kind, clock.instant()); return Result.SENT; }
+            String answer = status == 404 || status == 400 || status == 403 ? new String(response.body(), StandardCharsets.UTF_8) : "";
+            // Founder, 14 December 2026: a phone's token made for another Firebase project is refused for this phone only;
+            // it is forgotten only if refused again and again while other phones receive theirs (PushSender.REFUSED).
+            if (status == 403 && answer.contains("SENDER_ID_MISMATCH")) return Result.REFUSED;
             if (status == 401 || status == 403) { forget(); return Result.FAILED; }
             // Gone only when Google says so about the phone: a 404 for a wrong project or a disabled API must never
             // erase every phone.
-            String answer = status == 404 || status == 400 ? new String(response.body(), StandardCharsets.UTF_8) : "";
             if (status == 404) return answer.contains("UNREGISTERED") ? Result.GONE : Result.FAILED;
             if (status == 400) {
-                return answer.contains("registration token") || answer.contains("UNREGISTERED")
+                // INVALID_ARGUMENT about the token itself (founder, 14 December 2026), never about the rest of the message.
+                return answer.contains("registration token") || answer.contains("UNREGISTERED") || answer.contains("\"message.token\"")
                         ? Result.GONE : Result.FAILED;
             }
             return Result.FAILED;
@@ -128,6 +137,12 @@ public final class FcmPushSender implements PushSender {
             if (unavailable instanceof InterruptedException) Thread.currentThread().interrupt();
             return Result.FAILED;
         }
+    }
+
+    @Override
+    public boolean deliveredSince(String deviceToken, String kind, Instant since) {
+        Instant last = since == null || kind == null ? null : lastDelivered.get(kind);
+        return last != null && !last.isBefore(since);
     }
 
     /** A cached access token, renewed five minutes before it ends. */

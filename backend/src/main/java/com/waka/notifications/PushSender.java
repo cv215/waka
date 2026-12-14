@@ -67,4 +67,12 @@ public interface PushSender {
 
     /** Whether Android phones can be reached: the ride alerts wait for it, as before the website had notifications. */
     default boolean servesPhones() { return true; }
+
+    /**
+     * Founder, 14 December 2026: whether the push service of that device accepted a notification of that kind for anyone
+     * since that moment, as seen by this server since it started. A subscription it keeps refusing is forgotten only then:
+     * when nothing of that kind goes through that service, the fault is ours (a key, a signature, a message it rejects) and
+     * no subscription is wiped. False when unknown.
+     */
+    default boolean deliveredSince(String deviceToken, String kind, java.time.Instant since) { return false; }
 }

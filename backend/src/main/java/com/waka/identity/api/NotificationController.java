@@ -82,7 +82,7 @@ public final class NotificationController {
     public ResponseEntity<NotificationService.Preferences> change(HttpServletRequest request) throws IOException {
         // Never held back by the shared limit of the reports (second security review, 13 December 2026): behind a shared
         // address (a mobile network), others' reports must not stop anyone from turning the notifications off. Switching
-        // again and again counts once a day in the founder's counts (activity_notification_optout.day_mac).
+        // again and again counts once a day in the founder's counts (register activity_optout_day, kept two days).
         Map<String, String> body = LoginRequestReader.body(request, Set.of("pushReminders", "emailReminders"));
         Boolean push = choice(body.get("pushReminders")), email = choice(body.get("emailReminders"));
         return signedIn(request, (token, client) -> service().change(token, client, push, email));

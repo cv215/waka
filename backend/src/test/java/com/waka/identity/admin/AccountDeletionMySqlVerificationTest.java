@@ -108,7 +108,8 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("identity_nickname", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
+                for (String table : List.of("activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
+                        "push_device", "notification_preference", "identity_nickname", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
@@ -782,6 +783,57 @@ class AccountDeletionMySqlVerificationTest {
         var due = jdbc.queryForObject("SELECT erase_after FROM identity_video WHERE gate_hash=? AND id=?", LocalDateTime.class, gate, video.toString());
         assertNotNull(due, "the identity video is due for erasure");
         assertFalse(due.isAfter(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)));
+    }
+
+    /**
+     * Founder, 14 December 2026 (« Oui, corrige-les »): from the closing, nothing the notifications kept of the person is
+     * left (phones and browsers, the ones received and opened, the routes looked for, the once-a-day mark of a turn-off),
+     * and after the erasure no notification table holds a single row of the account: only the counts by kind remain, which
+     * name nobody.
+     */
+    @Test void theNotificationsKeepNothingOfAnErasedAccountOnlyCountsByKind() {
+        Login paul = register(PAUL);
+        String account = paul.account.toString();
+        var now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        jdbc.update("INSERT INTO push_device (gate_hash,id,account_id,token_mac,token_cipher,key_id,platform,created_at,last_seen_at,refused_since,refusals) "
+                + "VALUES (?,?,?,?,?,'fixture','android',?,?,?,1)", gate, UUID.randomUUID().toString(), account, "a".repeat(64), new byte[] { 1, 2, 3 },
+                now, now, now);
+        jdbc.update("INSERT INTO push_device (gate_hash,id,account_id,token_mac,token_cipher,key_id,platform,created_at,last_seen_at) "
+                + "VALUES (?,?,?,?,?,'fixture','web',?,?)", gate, UUID.randomUUID().toString(), account, "b".repeat(64), new byte[] { 4, 5, 6 }, now, now);
+        jdbc.update("INSERT INTO notification_preference (gate_hash,account_id,push_reminders,email_reminders,unsubscribe_mac,updated_at) "
+                + "VALUES (?,?,1,1,?,?)", gate, account, "c".repeat(64), now);
+        jdbc.update("INSERT INTO activity_notification_sent (gate_hash,id,account_id,slot_day,slot_index,kind,variant,state,created_at,opened_at) "
+                + "VALUES (?,?,?,?,0,'ride_wish','v1','sent',?,?)", gate, UUID.randomUUID().toString(), account, now.toLocalDate(), now, now);
+        jdbc.update("INSERT INTO activity_notification_sent (gate_hash,id,account_id,slot_day,slot_index,kind,variant,state,created_at) "
+                + "VALUES (?,?,?,?,1,'city_moment','v2','claimed',?)", gate, UUID.randomUUID().toString(), account, now.toLocalDate(), now);
+        jdbc.update("INSERT INTO activity_optout_day (gate_hash,account_id,slot_day,cause) VALUES (?,?,?,'switch')", gate, account, now.toLocalDate());
+        jdbc.update("INSERT INTO activity_optout_day (gate_hash,account_id,slot_day,cause) VALUES (?,?,?,'device')", gate, account, now.toLocalDate());
+        jdbc.update("INSERT INTO voyage_route_interest (gate_hash,account_id,from_city,to_city,searched_at) VALUES (?,?,'DOUALA','YAOUNDE',?)",
+                gate, account, now);
+        jdbc.update("INSERT INTO activity_notification_optout (gate_hash,id,kind,cause,created_at) VALUES (?,?,'ride_wish','switch',?)",
+                gate, UUID.randomUUID().toString(), now.toLocalDate().atStartOfDay());
+
+        UUID codeId = emails.startDeletion(paul.token, client);
+        emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
+        assertEquals("CLOSING", status(paul.account));
+        for (String table : List.of("push_device", "activity_notification_sent", "activity_optout_day", "voyage_route_interest")) {
+            assertEquals(0, rows(table, "account_id", account), table + " goes with the closing, without waiting");
+        }
+
+        clock.advance(AccountDeletions.DELAY.toSeconds() + 60);
+        assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
+        assertEquals("DELETED", status(paul.account));
+        // Every notification table that names an account, the ones to come included: not one row of Paul's.
+        List<String> tables = jdbc.queryForList("SELECT DISTINCT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
+                + "AND COLUMN_NAME='account_id' AND (TABLE_NAME LIKE 'activity\\_%' OR TABLE_NAME LIKE '%notification%' OR TABLE_NAME LIKE 'push\\_%' "
+                + "OR TABLE_NAME='voyage_route_interest') ORDER BY TABLE_NAME", String.class);
+        assertTrue(tables.containsAll(List.of("activity_notification_sent", "activity_optout_day", "notification_preference", "push_device",
+                "voyage_route_interest")), tables.toString());
+        for (String table : tables) assertEquals(0, rows(table, "account_id", account), table + " keeps nothing of the erased account");
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=?", Integer.class, gate),
+                "the count by kind stays: it leads to nobody");
+        assertEquals(List.of("cause", "created_at", "gate_hash", "id", "kind"), jdbc.queryForList("SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='activity_notification_optout' ORDER BY COLUMN_NAME", String.class));
     }
 
     // ---- Helpers ----

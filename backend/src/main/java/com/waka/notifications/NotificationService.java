@@ -47,6 +47,15 @@ public final class NotificationService {
     public static final int QUIET_DAYS = 7, SPACING_DAYS = 10, NEW_ACCOUNT_DAYS = 3;
     /** An account that could not be reached is tried again after a day (never every hour, never ten days lost). */
     public static final int RETRY_HOURS = 24;
+    /**
+     * Founder, 14 December 2026 (« Oui, corrige-les »): a subscription its push service refuses (neither gone nor an
+     * outage) is forgotten once refused this many times over at least {@link #REFUSED_FOR}, and only when that push
+     * service delivered to someone else meanwhile.
+     */
+    public static final int REFUSALS_TO_FORGET = 3;
+    public static final java.time.Duration REFUSED_FOR = java.time.Duration.ofHours(24);
+    /** Refusals closer than this count once (second review of 14 December 2026): three refusals are three moments. */
+    public static final java.time.Duration REFUSAL_SPACING = java.time.Duration.ofHours(1);
     public static final String PUSH_TITLE = "Ouimoon";
     public static final String PUSH_BODY = "Besoin de te déplacer aujourd’hui ? Ta course est à un toucher, au même prix en taxi ou avec un particulier.";
     public static final String EMAIL_SUBJECT = "Ta prochaine course avec Ouimoon";
@@ -170,7 +179,7 @@ public final class NotificationService {
             // Turned off just now (not off already): counted for the founder, under the last activity notification received.
             if (Boolean.FALSE.equals(pushReminders) && jdbc.update("UPDATE notification_preference SET push_reminders=0,updated_at=? WHERE gate_hash=? "
                     + "AND account_id=? AND push_reminders=1", sql(now), gate, actor) == 1) {
-                ActivityLog.optedOut(jdbc, gate, actor, "switch", now, optOutMac(actor, now));
+                ActivityLog.optedOut(jdbc, gate, actor, "switch", now);
             }
             if (Boolean.TRUE.equals(pushReminders)) jdbc.update("UPDATE notification_preference SET push_reminders=1,updated_at=? WHERE gate_hash=? AND account_id=?",
                     sql(now), gate, actor);
@@ -195,8 +204,11 @@ public final class NotificationService {
             String actor = session.accountId().toString();
             Instant now = micros(session.serverTime());
             ensure(actor, now);
-            int moved = jdbc.update("UPDATE push_device SET account_id=?,token_cipher=?,key_id=?,platform=?,last_seen_at=? WHERE gate_hash=? AND token_mac=?",
-                    actor, cipher, vault.keyId(), platform, sql(now), gate, mac);
+            // A phone or browser passed to another account starts with no refusal (second review of 14 December 2026); the
+            // same account signing it up again keeps its refusals, so that a refused subscription cannot be kept for ever.
+            int moved = jdbc.update("UPDATE push_device SET refused_since=IF(account_id=?,refused_since,NULL),refusals=IF(account_id=?,refusals,0),"
+                    + "last_refused_at=IF(account_id=?,last_refused_at,NULL),account_id=?,token_cipher=?,key_id=?,platform=?,last_seen_at=? "
+                    + "WHERE gate_hash=? AND token_mac=?", actor, actor, actor, actor, cipher, vault.keyId(), platform, sql(now), gate, mac);
             if (moved == 0) {
                 jdbc.update("INSERT INTO push_device (gate_hash,id,account_id,token_mac,token_cipher,key_id,platform,created_at,last_seen_at) VALUES (?,?,?,?,?,?,?,?,?)",
                         gate, UUID.randomUUID().toString(), actor, mac, cipher, vault.keyId(), platform, sql(now), sql(now));
@@ -327,9 +339,15 @@ public final class NotificationService {
 
     /** SENT when one phone received it; FAILED when the push service failed on a phone; NONE (no phone, all gone). */
     private Delivery pushTo(String account, PushSender.Alert alert, PushSender.Message message, Instant now) {
-        record Device(String id, String mac, byte[] cipher) { }
-        List<Device> devices = jdbc.query("SELECT id,token_mac,token_cipher FROM push_device WHERE gate_hash=? AND account_id=? ORDER BY last_seen_at DESC LIMIT 3",
-                (rs, n) -> new Device(rs.getString(1), rs.getString(2), rs.getBytes(3)), gate, account);
+        record Device(String id, String mac, byte[] cipher, Instant refusedSince, int refusals, Instant lastRefusedAt) { }
+        List<Device> devices = jdbc.query("SELECT id,token_mac,token_cipher,refused_since,refusals,last_refused_at FROM push_device WHERE gate_hash=? "
+                + "AND account_id=? ORDER BY last_seen_at DESC LIMIT 3", (rs, n) -> {
+                    // Written by sql(now) as Timestamps too: the same zone both ways.
+                    Timestamp refused = rs.getTimestamp(4), lastRefused = rs.getTimestamp(6);
+                    return new Device(rs.getString(1), rs.getString(2), rs.getBytes(3), refused == null ? null : refused.toInstant(), rs.getInt(5),
+                            lastRefused == null ? null : lastRefused.toInstant());
+                }, gate, account);
+        String kind = message != null ? message.kind() : alert != null ? alert.kind() : "reminder";
         boolean sent = false, failure = false;
         for (Device d : devices) {
             byte[] plain;
@@ -341,18 +359,41 @@ public final class NotificationService {
             var result = message != null ? push.deliver(deviceToken, message)
                     : alert == null ? push.send(deviceToken, PUSH_TITLE, PUSH_BODY) : push.alert(deviceToken, alert);
             switch (result) {
-                case SENT -> sent = true;
-                case GONE -> {
-                    // The phone or browser no longer takes them (removed, permission withdrawn): counted for the founder.
-                    if (jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, d.id) == 1) {
-                        ActivityLog.optedOut(jdbc, gate, account, "device", now, optOutMac(account, now));
+                case SENT -> {
+                    sent = true;
+                    if (d.refusals > 0 || d.refusedSince != null) {
+                        jdbc.update("UPDATE push_device SET refused_since=NULL,refusals=0,last_refused_at=NULL WHERE gate_hash=? AND id=?", gate, d.id);
                     }
                 }
+                // The phone or browser no longer takes them (removed, permission withdrawn, expired): forgotten at once.
+                case GONE -> forget(d.id, account, now);
+                // An outage, a quota, too slow (5xx, 429, a deadline): tried again at the next notification, nothing forgotten.
                 case FAILED -> failure = true;
-                case REFUSED -> { } // this one subscription only: neither sent nor an outage
+                case REFUSED -> {
+                    // This one subscription only: neither sent nor an outage. Forgotten once refused at three moments over a
+                    // day while the same push service took the same kind of notification for others in between (founder,
+                    // 14 December 2026); a fault of ours, which would have every subscription refused, never wipes them.
+                    Instant spaced = now.minus(REFUSAL_SPACING);
+                    int refusals = d.refusals + (d.lastRefusedAt == null || !d.lastRefusedAt.isAfter(spaced) ? 1 : 0);
+                    if (d.refusedSince != null && refusals >= REFUSALS_TO_FORGET && !d.refusedSince.isAfter(now.minus(REFUSED_FOR))
+                            && push.deliveredSince(deviceToken, kind, d.refusedSince)) {
+                        forget(d.id, account, now);
+                    } else {
+                        // Assigned from left to right: the count reads last_refused_at before it changes.
+                        jdbc.update("UPDATE push_device SET refused_since=COALESCE(refused_since,?),"
+                                + "refusals=IF(last_refused_at IS NULL OR last_refused_at<=?,LEAST(refusals+1,1000),refusals),"
+                                + "last_refused_at=IF(last_refused_at IS NULL OR last_refused_at<=?,?,last_refused_at) WHERE gate_hash=? AND id=?",
+                                sql(now), sql(spaced), sql(spaced), sql(now), gate, d.id);
+                    }
+                }
             }
         }
         return sent ? Delivery.SENT : failure ? Delivery.FAILED : Delivery.NONE;
+    }
+
+    /** A device that can no longer be reached is forgotten and counted, without a name, among the turn-offs of the founder's counts. */
+    private void forget(String device, String account, Instant now) {
+        if (jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, device) == 1) ActivityLog.optedOut(jdbc, gate, account, "device", now);
     }
 
     String emailText(String account) {
@@ -374,14 +415,6 @@ public final class NotificationService {
     }
 
     // ---- Helpers ----
-
-    /**
-     * One turn-off per person and per day at most in the founder's counts (security review of 13 December 2026: switching
-     * on and off again and again must not inflate them), kept under a keyed hash that names nobody.
-     */
-    private String optOutMac(String account, Instant now) {
-        return mac("waka-activity-optout-v1", account + "|" + LocalDate.ofInstant(now, ZoneId.of("Africa/Douala")));
-    }
 
     /** « Activité et bons plans » starts off (founder, 13 December 2026: only after the person's yes); e-mails start on. */
     private void ensure(String account, Instant now) {
