@@ -73,6 +73,20 @@ public final class OperationalEvents {
         LOG.info("VOYAGE_POSITION_SWEEP_FAILED failure={}", failureClass);
     }
 
+    /** Rides the server ended by itself, and the drivers reminded (founder, 15 December 2026); counts only. */
+    public static void forgottenRides(int reminded, int finished, int refunded, int busy) {
+        LOG.info("FORGOTTEN_RIDES reminded={} finished={} refunded={} busy={}", reminded, finished, refunded, busy);
+    }
+
+    /** A ride whose money the server cannot settle: its number and a code, once an hour until somebody repairs it. */
+    public static void forgottenRideBlocked(java.util.UUID ride, String reason) {
+        LOG.error("FORGOTTEN_RIDE_BLOCKED ride={} reason={}", ride, reason);
+    }
+
+    public static void forgottenRidesFailed(String failureClass) {
+        LOG.info("FORGOTTEN_RIDES_FAILED failure={}", failureClass);
+    }
+
     public static void mediaSweepFailed(String failureClass) {
         LOG.info("MEDIA_SWEEP_FAILED failure={}", failureClass);
     }

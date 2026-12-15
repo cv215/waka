@@ -579,6 +579,11 @@ public final class PersistentSessionService {
         if (client == null || !client.matches("[A-Za-z0-9_-]{16,128}")) throw failure(SessionException.Code.INVALID_REQUEST);
     }
     private static SessionException failure(SessionException.Code code) { return new SessionException(code); }
+    /** A periodic task of the service itself, nobody's session, in the same queue as everybody's bookings. */
+    public <T> T throughGate(Function<Instant, T> operation) {
+        Objects.requireNonNull(operation);
+        return safe(() -> transaction.execute(status -> { lock(); return operation.apply(now()); }));
+    }
     private static <T> T safe(Supplier<T> operation) {
         try {
             if (TransactionSynchronizationManager.isActualTransactionActive()) {

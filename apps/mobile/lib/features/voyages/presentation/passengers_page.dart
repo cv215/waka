@@ -73,6 +73,15 @@ class _PassengersPageState extends State<PassengersPage> {
     await _board();
   }
 
+  /// Founder, 15 December 2026 (« Oui, corrige »): it takes the passenger's money, so never at the first touch.
+  Future<void> _confirmNoShow(PassengerView p) async {
+    final who = tr('{v1} · {seats} place(s)', {'v1': _section(p), 'seats': p.seats});
+    final ok = await askBefore(context, title: tr('Déclarer ce passager absent ?'),
+        text: '$who\n\n${tr('30 % du prix sont retenus et le reste lui est remboursé. Ensuite, tu ne pourras plus le faire monter.')}',
+        keep: tr('Retour'), act: tr('Déclarer absent'));
+    if (ok && mounted) await _noShow(p);
+  }
+
   Future<void> _noShow(PassengerView p) => _run(() async {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
@@ -120,7 +129,7 @@ class _PassengersPageState extends State<PassengersPage> {
               _ => tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
             }),
             trailing: p.state == 'confirmed'
-                ? TextButton(onPressed: _busy ? null : () => _noShow(p), child: Text(tr('Absent')))
+                ? TextButton(onPressed: _busy ? null : () => _confirmNoShow(p), child: Text(tr('Absent')))
                 : null,
           ),
       ]),

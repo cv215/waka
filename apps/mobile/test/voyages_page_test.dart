@@ -52,6 +52,7 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   final reservations = <Map<String, Object?>>[];
   final boardings = <String>[];
   final absents = <String>[];
+  final cancelledVoyages = <String>[];
   final incidents = <Map<String, Object?>>[];
   final sentMessages = <String>[];
 
@@ -138,7 +139,10 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   @override
   Future<int> driverVoyageSeats(LoginSession s, String c) async => voyageSeats;
   @override
-  Future<VoyageView> cancelVoyage(LoginSession s, String c, String id, String reason) async => VoyageView.parse(voyageJson(id));
+  Future<VoyageView> cancelVoyage(LoginSession s, String c, String id, String reason) async {
+    cancelledVoyages.add(id);
+    return VoyageView.parse(voyageJson(id));
+  }
   @override
   Future<ReservationView> reserveVoyage(LoginSession s, String c, String key, String voyage, int from, int to, int seats) async {
     reserved.add('$key:$from-$to:$seats');
@@ -330,10 +334,50 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
     await settle(tester);
+    // Founder, 15 December 2026: nothing leaves at the first touch, and « Retour » changes nothing.
     await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    expect(find.text('Déclarer ce passager absent\u00a0?'), findsOneWidget);
+    expect(find.textContaining('30 % du prix sont retenus'), findsOneWidget);
+    await tester.tap(find.text('Retour'));
+    await settle(tester);
+    expect(gateway.absents, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
     await settle(tester);
     expect(gateway.absents, hasLength(1));
     expect(find.text('Passager déclaré absent : 30 % retenus, 1800 F pour toi, le reste lui est remboursé.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('annuler un voyage demande confirmation : rien ne part au premier toucher', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway.mineHasVoyage = true;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes voyages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.text('Annuler ce voyage\u00a0?'), findsOneWidget);
+    expect(find.textContaining('Chaque passager pas encore monté est prévenu et remboursé en entier.'), findsOneWidget);
+    await tester.tap(find.text('Garder'));
+    await settle(tester);
+    expect(gateway.cancelledVoyages, isEmpty);
+    // A touch beside the dialog closes it without cancelling.
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(4, 4));
+    await settle(tester);
+    expect(gateway.cancelledVoyages, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Annuler le voyage'));
+    await settle(tester);
+    expect(gateway.cancelledVoyages, [gateway.voyageId]);
+    expect(find.text('Voyage annulé : chaque passager est remboursé en entier.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

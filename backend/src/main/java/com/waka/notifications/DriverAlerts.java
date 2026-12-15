@@ -71,7 +71,7 @@ public final class DriverAlerts implements ClientAlerts {
     /** Drivers examined per call (each one costs a few reads): the nearest ones. */
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
-    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived");
+    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "ride_paid", "ride_cancelled");
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -150,6 +150,55 @@ public final class DriverAlerts implements ClientAlerts {
     /** The client's driver is there. Nothing about the driver, the place or the price in the alert. */
     @Override public void driverArrived(UUID client) {
         send(client, new PushSender.Alert("Ton chauffeur est là", "Il t’attend au point de rendez-vous.", "driver_arrived", 600));
+    }
+
+    @Override public void driverCancelled(UUID client, long refundXaf) {
+        send(client, new PushSender.Alert("Ton chauffeur a annulé", returned(refundXaf) + " Tu peux commander une autre course.",
+                "ride_cancelled", 3600));
+    }
+    @Override public void declaredAbsent(UUID client, long refundXaf) {
+        send(client, new PushSender.Alert("Ton chauffeur ne t’a pas trouvé", "La course est annulée. " + returned(refundXaf), "ride_cancelled", 3600));
+    }
+    @Override public void ridePaid(UUID driver, long driverXaf) {
+        send(driver, new PushSender.Alert("Ton client a payé", "Va le chercher. Tu gagnes " + money(driverXaf) + " à la fin de la course.",
+                "ride_paid", 600));
+    }
+    @Override public void clientCancelled(UUID driver) {
+        send(driver, new PushSender.Alert("Ton client a annulé", "Cette course est terminée. Tu peux en recevoir d’autres.", "ride_cancelled", 3600));
+    }
+    @Override public void codeReminder(UUID driver, long driverXaf) {
+        send(driver, new PushSender.Alert("N’oublie pas le code du client", "Entre-le dès qu’il monte : sans lui, tu ne reçois pas tes "
+                + money(driverXaf) + ".", "ride_reminder", 1800));
+    }
+    @Override public void finishReminder(UUID driver, long driverXaf) {
+        send(driver, new PushSender.Alert("Course terminée ?", "Touche « Terminer la course » pour recevoir tes " + money(driverXaf) + ".",
+                "ride_reminder", 3600));
+    }
+    @Override public void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) {
+        send(client, new PushSender.Alert("Ta course est terminée", "Ton chauffeur ne l’avait pas fermée. Un problème ? Tu as " + disputeHours
+                + " h pour contester le paiement, dans Activité.", "ride_closed", 86_400));
+        send(driver, new PushSender.Alert("Ta course est terminée", "Tu ne l’avais pas fermée, Ouimoon l’a fait. Tes gains : " + money(driverXaf)
+                + ".", "ride_closed", 86_400));
+    }
+    @Override public void rideNeverStarted(UUID client, UUID driver, long refundXaf) {
+        send(client, new PushSender.Alert("Course annulée", "Ta montée n’a pas été confirmée. " + returned(refundXaf), "ride_closed", 86_400));
+        send(driver, new PushSender.Alert("Course annulée", "Le code du client n’a pas été entré : il récupère son argent.", "ride_closed", 86_400));
+    }
+    /** 0: nothing paid that the server knows; a mobile payment still on its way then goes to the credit. */
+    private static String returned(long xaf) {
+        return xaf > 0 ? "Tu récupères " + money(xaf) + " dans ton crédit Ouimoon." : "Si tu viens de payer, l’argent ira dans ton crédit Ouimoon.";
+    }
+
+    // ---- Voyages (called by the voyage service, outside its transactions) ----
+
+    /** A booking of his voyage was just paid. */
+    public void voyagePaid(UUID driver, int seats) {
+        send(driver, new PushSender.Alert(seats == 1 ? "Une place payée sur ton voyage" : seats + " places payées sur ton voyage",
+                "Vois tes passagers dans Voyages.", "voyage_paid", 86_400));
+    }
+    /** The driver cancelled the whole voyage; {@code refundXaf} is back in the passenger's credit, 0 when he had not paid. */
+    public void voyageCancelled(UUID client, long refundXaf) {
+        send(client, new PushSender.Alert("Ton voyage est annulé", "Le chauffeur l’a annulé. " + returned(refundXaf), "voyage_cancelled", 86_400));
     }
 
     /** Going offline: his area to about 1 km is kept 12 hours, unless he turned alerts off. */

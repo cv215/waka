@@ -77,6 +77,15 @@ public final class PersistentRideService {
     static final int NEAR_SECONDS = 120, MAX_ETA_SECONDS = 86_400;
     /** About 25 km/h in town, as the straight-line pickup time used when Google is not configured. */
     static final double TOWN_METRES_PER_SECOND = 6.94;
+    /**
+     * Founder, 15 December 2026 (« Rappel, puis fin à 2 h », « Rembourser à 2 h »): the driver is reminded of a ride still
+     * open {@link #FINISH_REMINDER} after its expected end (boarding plus the trip at {@link #TOWN_METRES_PER_SECOND});
+     * {@link #CLOSED_AFTER} after that end it finishes by itself, the driver paid. A paid ride nobody boarded is cancelled by
+     * itself, its client refunded, {@link #CLOSED_AFTER} after the end of its payment time (three minutes after the payment
+     * at most). Same day (« oui mais apres 5min »): {@link #CODE_REMINDER} after the payment, its driver is reminded once
+     * that without the client's code he is not paid.
+     */
+    static final Duration CODE_REMINDER = Duration.ofMinutes(5), FINISH_REMINDER = Duration.ofMinutes(15), CLOSED_AFTER = Duration.ofHours(2);
 
     /**
      * {@code driverPosition}/{@code driverPositionAt}: for the client only, from acceptance until the drop-off, and only
@@ -944,9 +953,10 @@ public final class PersistentRideService {
     public RideView driverAction(char[] token, String client, UUID rideId, String action, String code) {
         if (rideId == null || !Set.of("arrive", "board", "finish", "client_absent", "cancel").contains(action)) throw invalid();
         if ("board".equals(action) && (code == null || !code.matches("[0-9]{6}"))) throw invalid();
-        UUID[] arrivedFor = new UUID[1];
+        // Who is told once the transaction is over: nobody when the action had already been done.
+        List<java.util.function.Consumer<ClientAlerts>> news = new ArrayList<>();
         RideView done = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            arrivedFor[0] = null;
+            news.clear();
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             if ("finish".equals(action)) {
@@ -971,8 +981,8 @@ public final class PersistentRideService {
                     if (!"confirmed".equals(state)) return new Out<RideView>(null, RideException.Code.NOT_PAID);
                     jdbc.update("UPDATE ride_reservation SET state='driver_arrived',arrived_at=?,near_alert_at=COALESCE(near_alert_at,?) WHERE gate_hash=? AND id=?",
                             sql(now), sql(now), gate, id);
-                    arrivedFor[0] = UUID.fromString(jdbc.queryForObject("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?",
-                            String.class, gate, id));
+                    UUID rider = clientOf(id);
+                    news.add(a -> a.driverArrived(rider));
                 }
                 case "board" -> {
                     if ("boarded".equals(state)) break;
@@ -988,13 +998,7 @@ public final class PersistentRideService {
                 case "finish" -> {
                     if ("finished".equals(state)) break;
                     if (!"boarded".equals(state)) return new Out<RideView>(null, RideException.Code.NOT_BOARDED);
-                    // Founder, 6 December 2026: the ride's own deadline for a payment dispute, frozen now with the window in force.
-                    Instant deadline = com.waka.mobility.incident.DisputeWindow.rideDeadline(jdbc, gate, now);
-                    jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,dispute_until=?,active_marker=NULL WHERE gate_hash=? AND id=?",
-                            sql(now), sql(deadline), gate, id);
-                    settle(id, actor, now, deadline);
-                    com.waka.finance.PromotionService.usedLocked(jdbc, gate, id, now);
-                    com.waka.drivers.SubscriptionService.startTrialIfFirst(jdbc, gate, actor, now, "ride_reservation", id);
+                    finish(id, actor, now);
                 }
                 case "client_absent" -> {
                     if ("client_absent".equals(state)) break;
@@ -1002,41 +1006,192 @@ public final class PersistentRideService {
                     if (!"driver_arrived".equals(state) || arrived == null) return new Out<RideView>(null, RideException.Code.NOT_ARRIVED);
                     if (now.isBefore(instant(arrived).plus(WAIT))) return new Out<RideView>(null, RideException.Code.TOO_EARLY);
                     // R08/R13: no automatic penalty; the client is refunded and a human review stays possible.
-                    end(id, "client_absent", now, (Long) rows.getFirst()[3]);
+                    long refund = end(id, "client_absent", now, (Long) rows.getFirst()[3]);
+                    UUID rider = clientOf(id);
+                    news.add(a -> a.declaredAbsent(rider, refund));
                 }
                 default -> {
                     if ("cancelled_by_driver".equals(state)) break;
                     if (!Set.of("awaiting_payment", "confirmed", "driver_arrived").contains(state)) return new Out<RideView>(null, RideException.Code.ALREADY_BOARDED);
-                    end(id, "cancelled_by_driver", now, "awaiting_payment".equals(state) ? null : (Long) rows.getFirst()[3]);
+                    long refund = end(id, "cancelled_by_driver", now, "awaiting_payment".equals(state) ? null : (Long) rows.getFirst()[3]);
+                    UUID rider = clientOf(id);
+                    news.add(a -> a.driverCancelled(rider, refund));
                 }
             }
             return new Out<>(ride(id, actor), null);
         }));
-        if (arrivedFor[0] != null) tell(a -> a.driverArrived(arrivedFor[0]));
+        news.forEach(this::tell);
         return done;
     }
 
     /** A21: the client cancels before boarding; R08: full refund of what was paid, no penalty. */
     public RideView cancelByClient(char[] token, String client, UUID rideId) {
         if (rideId == null) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        UUID[] driver = new UUID[1];
+        RideView done = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            driver[0] = null;
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             expireHolds(now);
-            var rows = jdbc.query("SELECT state,price_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? FOR UPDATE",
-                    (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2) }, gate, rideId.toString(), actor);
+            var rows = jdbc.query("SELECT state,price_xaf,driver_account_id FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? FOR UPDATE",
+                    (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2), rs.getString(3) }, gate, rideId.toString(), actor);
             if (rows.isEmpty()) return new Out<RideView>(null, RideException.Code.NOT_FOUND);
             String state = (String) rows.getFirst()[0];
             if (Set.of("awaiting_payment", "confirmed", "driver_arrived").contains(state)) {
                 end(rideId.toString(), "cancelled_by_client", now, "awaiting_payment".equals(state) ? null : (Long) rows.getFirst()[1]);
+                driver[0] = UUID.fromString((String) rows.getFirst()[2]);
             } else if (!state.startsWith("cancelled") && !"expired".equals(state)) {
                 return new Out<RideView>(null, RideException.Code.ALREADY_BOARDED);
             }
             return new Out<>(ride(rideId.toString(), actor), null);
         }));
+        if (driver[0] != null) tell(a -> a.clientCancelled(driver[0]));
+        return done;
+    }
+
+    // ---- What the server tells and ends by itself (founder, 15 December 2026) ----
+
+    /** This ride was just paid (called by the payments, outside their transaction): its driver may go. */
+    public void paid(UUID rideId) {
+        if (rideId == null) return;
+        jdbc.query("SELECT driver_account_id,driver_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND state='confirmed'",
+                (rs, n) -> Map.entry(UUID.fromString(rs.getString(1)), rs.getLong(2)), gate, rideId.toString())
+                .forEach(ride -> tell(a -> a.ridePaid(ride.getKey(), ride.getValue())));
+    }
+
+    /**
+     * {@code finished}: drivers paid; {@code refunded}: clients refunded; {@code busy}: in use at that moment, taken at the
+     * next round; {@code blocked}: the server cannot settle them, so somebody must look.
+     */
+    public record Closed(int reminded, int finished, int refunded, int busy, List<Blocked> blocked) { }
+    /** A ride whose money cannot leave its hold, and why: no person, no place, no amount. */
+    public record Blocked(UUID ride, String reason) { }
+    /** The blocked rides and when each is tried again: said once an hour, and never in the way of the others. */
+    private final Map<String, Instant> blockedUntil = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Duration BLOCKED_RETRY = Duration.ofHours(1);
+    private static final int ROUND = 200;
+
+    private static final String OPEN_RIDES = " FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id "
+            + "JOIN quote q ON q.gate_hash=s.gate_hash AND q.id=s.quote_id WHERE r.gate_hash=? AND ";
+    /** Boarded, its expected end before the given time. */
+    private static final String LEFT_OPEN = "r.state='boarded' AND TIMESTAMPADD(SECOND,CEIL(q.distance_metres/" + TOWN_METRES_PER_SECOND
+            + "),r.boarded_at)<=?";
+    /** Paid, nobody boarded, its payment time over before the given time. */
+    private static final String NEVER_BOARDED = "r.state IN ('confirmed','driver_arrived') AND r.hold_expires_at<=?";
+    /** Paid before the given time, its client's code not entered. */
+    private static final String CODE_MISSING = "r.state IN ('confirmed','driver_arrived') AND EXISTS (SELECT 1 FROM payment p "
+            + "WHERE p.gate_hash=r.gate_hash AND p.target_id=r.id AND p.purpose='ride' AND p.applied=1 AND p.settled_at<=?)";
+    /** A report of one of the two that the assistance has not answered yet: nothing moves by itself meanwhile. */
+    private static final String NOT_REPORTED = " AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
+            + "AND i.ride_reservation_id=r.id AND i.state<>'decided')";
+
+    /**
+     * Founder, 15 December 2026: no ride keeps its money for ever. Run every minute. A boarded ride left open finishes
+     * exactly as when its driver touches « Terminer » (same split, same time to dispute, counted from now); a paid ride
+     * nobody boarded is cancelled as when its driver cancels, its client refunded in full. Each ride in its own turn of
+     * the common queue, read again there: whoever of the driver, the client and this round comes first decides, once.
+     */
+    public Closed closeForgotten(Instant at) {
+        Instant now = micros(at);
+        LocalDateTime limit = sql(now.minus(CLOSED_AFTER));
+        int finished = 0, refunded = 0, busy = 0;
+        var blocked = new ArrayList<Blocked>();
+        blockedUntil.values().removeIf(until -> !now.isBefore(until));
+        for (String condition : List.of(LEFT_OPEN, NEVER_BOARDED)) {
+            for (String id : jdbc.queryForList("SELECT r.id" + OPEN_RIDES + condition + NOT_REPORTED + " ORDER BY r.created_at,r.id LIMIT "
+                    + (ROUND + blockedUntil.size()), String.class, gate, limit)) {
+                if (blockedUntil.containsKey(id)) continue;
+                RuntimeException[] cause = new RuntimeException[1];
+                try {
+                    var news = sessions.throughGate(turn -> {
+                        try { return close(id, condition, limit, now); }
+                        catch (RuntimeException failure) { cause[0] = failure; throw failure; }
+                    });
+                    if (news == null) continue;
+                    if (LEFT_OPEN.equals(condition)) finished++; else refunded++;
+                    tell(news);
+                } catch (RuntimeException failure) {
+                    // Its own row or account in use, or the queue itself unavailable: the next minute takes it.
+                    if (cause[0] == null || com.waka.referrals.ReferralPayouts.busy(cause[0])) { busy++; continue; }
+                    blockedUntil.put(id, now.plus(BLOCKED_RETRY));
+                    blocked.add(new Blocked(UUID.fromString(id), reason(cause[0])));
+                }
+            }
+        }
+        int reminded = remind(now, CODE_MISSING, "code_reminder_at", "state IN ('confirmed','driver_arrived')", sql(now.minus(CODE_REMINDER)),
+                (driver, share) -> tell(a -> a.codeReminder(driver, share)))
+                + remind(now, LEFT_OPEN, "finish_reminder_at", "state='boarded'", sql(now.minus(FINISH_REMINDER)),
+                (driver, share) -> tell(a -> a.finishReminder(driver, share)));
+        return new Closed(reminded, finished, refunded, busy, List.copyOf(blocked));
+    }
+
+    /** The service's own codes as they are; of anything else only its class: a message could hold a value. */
+    private static String reason(RuntimeException failure) {
+        String message = failure.getMessage();
+        return message != null && message.matches("[A-Z][A-Z_]{2,59}") ? message : failure.getClass().getSimpleName();
+    }
+
+    /**
+     * One ride, behind the locks of a finish; null when it no longer waits. The whole town waits behind this turn, so a row
+     * already taken is never waited for.
+     */
+    private java.util.function.Consumer<ClientAlerts> close(String id, String condition, LocalDateTime limit, Instant now) {
+        String[] parties = jdbc.queryForObject("SELECT driver_account_id,client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?",
+                (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, id);
+        jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id IN (?,?) ORDER BY id FOR UPDATE NOWAIT", String.class,
+                gate, parties[0], parties[1]);
+        jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND id=? FOR UPDATE NOWAIT", String.class, gate, id);
+        var waiting = jdbc.query("SELECT r.price_xaf,r.driver_xaf" + OPEN_RIDES + condition + NOT_REPORTED + " AND r.id=?",
+                (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2) }, gate, limit, id);
+        if (waiting.isEmpty()) return null;
+        long price = waiting.getFirst()[0], share = waiting.getFirst()[1];
+        UUID driver = UUID.fromString(parties[0]), rider = UUID.fromString(parties[1]);
+        java.util.function.Consumer<ClientAlerts> news;
+        if (LEFT_OPEN.equals(condition)) {
+            finish(id, parties[0], now);
+            int hours = com.waka.mobility.incident.DisputeWindow.hours(jdbc, gate);
+            news = a -> a.rideClosed(rider, driver, share, hours);
+        } else {
+            long refund = end(id, "cancelled_by_driver", now, price);
+            news = a -> a.rideNeverStarted(rider, driver, refund);
+        }
+        jdbc.update("UPDATE ride_reservation SET closed_by_system=1 WHERE gate_hash=? AND id=?", gate, id);
+        return news;
+    }
+
+    /** Reminds, once each ({@code mark} is when), the drivers of the rides {@code waiting} since {@code before}; how many. */
+    private int remind(Instant now, String waiting, String mark, String still, LocalDateTime before, java.util.function.BiConsumer<UUID, Long> alert) {
+        int reminded = 0;
+        for (var ride : jdbc.query("SELECT r.id,r.driver_account_id,r.driver_xaf" + OPEN_RIDES + waiting + " AND r." + mark
+                + " IS NULL ORDER BY r.created_at,r.id LIMIT " + ROUND,
+                (rs, n) -> new Object[] { rs.getString(1), UUID.fromString(rs.getString(2)), rs.getLong(3) }, gate, before)) {
+            try {
+                // One statement marks the ride, only while it still waits: the reminder leaves once.
+                if (jdbc.update("UPDATE ride_reservation SET " + mark + "=? WHERE gate_hash=? AND id=? AND " + mark + " IS NULL AND " + still,
+                        sql(now), gate, ride[0]) != 1) continue;
+            } catch (RuntimeException busy) { continue; /* its row is taken: the next minute reminds him */ }
+            reminded++;
+            alert.accept((UUID) ride[1], (Long) ride[2]);
+        }
+        return reminded;
     }
 
     // ---- Helpers ----
+
+    private UUID clientOf(String rideId) {
+        return UUID.fromString(jdbc.queryForObject("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?", String.class, gate, rideId));
+    }
+
+    /** A boarded ride ends carried out: behind the locks of the driver, of the client and of the ride's row. */
+    private void finish(String id, String driver, Instant now) {
+        // Founder, 6 December 2026: the ride's own deadline for a payment dispute, frozen now with the window in force.
+        Instant deadline = com.waka.mobility.incident.DisputeWindow.rideDeadline(jdbc, gate, now);
+        jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,dispute_until=?,active_marker=NULL WHERE gate_hash=? AND id=?",
+                sql(now), sql(deadline), gate, id);
+        settle(id, driver, now, deadline);
+        com.waka.finance.PromotionService.usedLocked(jdbc, gate, id, now);
+        com.waka.drivers.SubscriptionService.startTrialIfFirst(jdbc, gate, driver, now, "ride_reservation", id);
+    }
 
     /** An unpaid reservation past its payment window frees the car (lazy, inside each transaction). */
     private void expireHolds(Instant now) {
@@ -1086,9 +1241,10 @@ public final class PersistentRideService {
     }
     /**
      * Ends a ride that was not carried out. {@code refund} is its full price when it was paid: the client gets back what
-     * he paid (the price less his launch offer) and the offer's part returns to Ouimoon's promotion account.
+     * he paid (the price less his launch offer) and the offer's part returns to Ouimoon's promotion account. Returns what
+     * the client got back, 0 when he had not paid.
      */
-    private void end(String id, String state, Instant now, Long refund) {
+    private long end(String id, String state, Instant now, Long refund) {
         var row = jdbc.queryForList("SELECT client_account_id,discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=?", gate, id).getFirst();
         String payer = (String) row.get("client_account_id");
         long discount = ((Number) row.get("discount_xaf")).longValue();
@@ -1101,6 +1257,7 @@ public final class PersistentRideService {
                     com.waka.finance.Ledger.parts(com.waka.finance.Ledger.account(payer), paid, com.waka.finance.PromotionService.ACCOUNT, discount));
         }
         com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
+        return paid == null ? 0 : paid;
     }
     /**
      * Road reports (security review of 10 December 2026): this driver's own position, when he is online and sent it less

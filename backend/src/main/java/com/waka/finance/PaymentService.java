@@ -116,7 +116,10 @@ public final class PaymentService {
         for (int attempt = 0; ; attempt++) {
             Object[] first = start(token, client, key, purpose, target, method, number, amountXaf, topup, internal);
             if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
-            if (first[0] instanceof PaymentView done) return done;
+            if (first[0] instanceof PaymentView done) {
+                if (done.applied() && !done.idempotentReplay()) servicePaid(purpose, target);
+                return done;
+            }
             if (first[0] instanceof Waiting waiting) {
                 // Another payment of this service is on its way: it is looked up again, and returned unless the
                 // provider has just refused it, in which case this request makes the new payment (once).
@@ -239,7 +242,10 @@ public final class PaymentService {
             }
             return;
         }
+        // Told once this transaction is over, and only when it is the one that paid for the service.
+        boolean[] paid = new boolean[1];
         settle(() -> {
+            paid[0] = false;
             lockAccount(r.account);
             Row locked = jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND id=? FOR UPDATE", this::map, gate, id).getFirst();
             if (!"pending".equals(locked.state)) return;
@@ -263,7 +269,18 @@ public final class PaymentService {
                 applied = true;
             }
             jdbc.update("UPDATE payment SET state='succeeded',applied=?,settled_at=? WHERE gate_hash=? AND id=?", applied ? 1 : 0, sql(now), gate, id);
+            paid[0] = applied;
         });
+        if (paid[0]) servicePaid(r.purpose, UUID.fromString(r.target));
+    }
+
+    /** Called once a ride, a voyage booking or a subscription is paid (its purpose, its id), outside the transaction. */
+    private volatile java.util.function.BiConsumer<String, UUID> paidListener;
+    public void useServicePaid(java.util.function.BiConsumer<String, UUID> listener) { paidListener = listener; }
+    private void servicePaid(String purpose, UUID target) {
+        var listener = paidListener;
+        if (listener == null || target == null) return;
+        try { listener.accept(purpose, target); } catch (RuntimeException ignored) { /* paid; only the alert is lost */ }
     }
 
     /**

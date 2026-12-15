@@ -89,6 +89,18 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
   _ => tr('Demande refusée : vérifie les informations saisies.'),
 };
 
+/// Asks before an action that cannot be undone; false when the dialog is closed any other way.
+Future<bool> askBefore(BuildContext context, {required String title, required String text, required String keep, required String act}) async =>
+    await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text(title.replaceFirst(' ?', '\u00a0?')), // the « ? » never alone on its line
+      content: Text(text),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep)),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(act)),
+      ],
+    )) ?? false;
+
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
@@ -307,6 +319,14 @@ class _VoyagesPageState extends State<VoyagesPage> {
         : tr('Réservation annulée : {refundXaf} F remboursés (frais {feePercent} %).', {'refundXaf': result.refundXaf, 'feePercent': result.feePercent});
     await _load();
   });
+
+  /// Founder, 15 December 2026 (« Oui, corrige »): it cancels everybody's trip, so never at the first touch.
+  Future<void> _confirmCancelVoyage(VoyageView voyage) async {
+    final ok = await askBefore(context, title: tr('Annuler ce voyage ?'),
+        text: '${_route(voyage)}\n\n${tr('Chaque passager pas encore monté est prévenu et remboursé en entier. Tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Garder'), act: tr('Annuler le voyage'));
+    if (ok && mounted) await _cancelVoyage(voyage);
+  }
 
   Future<void> _cancelVoyage(VoyageView voyage) => _run(() async {
     final (session, client) = _context();
@@ -615,7 +635,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
           actions: [
             if (v.state == 'published') ...[
               if (!_leaving(v)) TextButton(onPressed: _busy ? null : () => _passengers(v), child: Text(tr('Passagers'))),
-              TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: Text(tr('Annuler'))),
+              TextButton(onPressed: _busy ? null : () => _confirmCancelVoyage(v), child: Text(tr('Annuler'))),
             ],
           ],
         ),

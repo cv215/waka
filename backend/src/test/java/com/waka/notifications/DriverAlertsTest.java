@@ -62,7 +62,7 @@ class DriverAlertsTest {
             assertEquals("ouimoon_course", PushSender.channelOf(kind), kind);
         }
         for (String kind : new String[] { "voyage_match", "voyage_request", "reminder", "ride_wish", "city_moment", "weekly_rides", "voyage_seats",
-                "drivers_nearby", "first_ride" }) {
+                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled" }) {
             assertEquals("ouimoon_activite", PushSender.channelOf(kind), kind);
         }
         assertTrue(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"channel_id\":\"ouimoon_activite\""));

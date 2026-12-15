@@ -1811,8 +1811,8 @@ const english = <String, String>{
       'Ride finished: your share is in your earnings.',
   'Le client a annulé la course.':
       'The client cancelled the ride.',
-  'Tu as annulé la course : le client est remboursé.':
-      'You cancelled the ride: the client is refunded.',
+  'Course annulée : le client est remboursé.':
+      'Ride cancelled: the client is refunded.',
   'Client absent : la course est close et le client remboursé.':
       'Client absent: the ride is closed and the client refunded.',
   'Le client n’a pas payé à temps : la course est annulée.':
@@ -2051,6 +2051,12 @@ const english = <String, String>{
       'Keep',
   'Annuler la réservation':
       'Cancel the booking',
+  'Annuler ce voyage ?':
+      'Cancel this trip?',
+  'Chaque passager pas encore monté est prévenu et remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'Each passenger not yet on board is told and refunded in full. You cannot undo this.',
+  'Annuler le voyage':
+      'Cancel the trip',
   'Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.':
       'No subscription is needed for trips. Ouimoon keeps 10% of the price; you are paid at boarding.',
   'Tu n’as publié aucun voyage.':
@@ -2142,6 +2148,12 @@ const english = <String, String>{
       'Passenger boarded: {seats} seat(s). You will receive {driverXaf} F.',
   'Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.':
       'Passenger reported absent: 30% kept, {driverXaf} F for you, the rest is refunded to them.',
+  'Déclarer ce passager absent ?':
+      'Report this passenger absent?',
+  '30 % du prix sont retenus et le reste lui est remboursé. Ensuite, tu ne pourras plus le faire monter.':
+      '30% of the price is kept and the rest is refunded to them. After that, you can no longer let them board.',
+  'Déclarer absent':
+      'Report absent',
   'Code du passager':
       'Passenger’s code',
   'Embarquer':
