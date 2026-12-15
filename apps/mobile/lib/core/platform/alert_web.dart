@@ -4,6 +4,23 @@ import 'package:web/web.dart' as web;
 
 web.AudioContext? _audio;
 
+/// Called on the driver's own touch (« En ligne », « Démarrer le trajet »): Safari on iPhone, and Chrome before any
+/// touch, let a page make sound only once a touch has started its audio. A silent instant is played to open it.
+void prepareNewRideAlert() {
+  try {
+    final audio = _audio ??= web.AudioContext();
+    if (audio.state != 'running') audio.resume();
+    final silent = audio.createGain()..gain.value = 0;
+    final tick = audio.createOscillator();
+    tick.connect(silent);
+    silent.connect(audio.destination);
+    tick.start();
+    tick.stop(audio.currentTime + 0.01);
+  } on Object {
+    // No sound possible here: the vibration and the fixed card remain.
+  }
+}
+
 /// A new ride for the driver (founder, 15 December 2026: « Son, vibration et carte fixe »): two rising notes heard twice,
 /// made by the browser itself (no sound file to load), and a double vibration where the phone allows it (Chrome on
 /// Android; Safari on iPhone does not vibrate). The browser plays sound only after a first touch on the page: the driver

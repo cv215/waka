@@ -458,6 +458,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   void _toggleFollow() {
+    platform_alert.prepareNewRideAlert();
     setState(() => _following = !_following);
     _startTimers();
     if (_following) _run(() => _sendPresence(true), quiet: true);
@@ -853,7 +854,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
                     child: InkWell(
                       key: const Key('en-ligne'),
                       customBorder: const CircleBorder(),
-                      onTap: _busy ? null : _goOnline,
+                      // His touch opens the sound of the next rides (Safari on iPhone needs it).
+                      onTap: _busy ? null : () { platform_alert.prepareNewRideAlert(); _goOnline(); },
                       child: SizedBox(width: 96, height: 96, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                         Icon(Icons.power_settings_new, color: scheme.onPrimary, size: 30),
                         Text(tr('En ligne'), style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
