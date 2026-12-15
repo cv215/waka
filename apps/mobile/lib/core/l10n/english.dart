@@ -2788,5 +2788,6 @@ const english = <String, String>{
   'Ta direction': 'Your direction',
   'Code': 'Code',
   'En attente du paiement du client': 'Waiting for the client’s payment',
+  'La recherche par nom n’est pas encore prête avec cette carte.': 'Search by name is not ready yet with this map.',
   'Ton client propose un autre point de rendez-vous': 'Your client suggests another meeting point',
 };

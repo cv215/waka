@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../../core/app_variant.dart';
 import '../../../core/net/single_flight.dart';
+import '../../../core/platform/mapbox_token.dart';
 import '../../../core/platform/maps_script.dart';
 import '../../../core/platform/ringtone.dart' as ringtone;
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -14,6 +17,7 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;
 
 import '../../../core/presentation/preference_store.dart';
 import '../../identity/application/login_flow.dart';
@@ -40,6 +44,7 @@ import '../../../core/presentation/boarding_qr.dart';
 
 // The map and what is drawn on it live in their own file.
 part 'ride_map.dart';
+part 'mapbox_ride_map.dart';
 
 /// Where the map opens without a position: Yaoundé. Rides are served in all of Cameroon (founder, 11 December 2026);
 /// the server alone decides whether a point is inside the country.
@@ -140,7 +145,7 @@ Future<RidePoint?> devicePosition() async {
 /// moment · where to (the pickup is this phone's position), the two prices side by side and one order button, then
 /// the search, the payment and the driver coming, in the same panel. Nothing about the price is computed on the phone.
 class CityRidePage extends StatefulWidget {
-  const CityRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
+  const CityRidePage({super.key, required this.login, this.mapBuilder = clientRideMap, this.readPosition = devicePosition,
       this.pollEvery = const Duration(seconds: 4), this.typingDelay = const Duration(milliseconds: 400), this.actions,
       this.onImmersive, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0,
       this.playRingtone = ringtone.playRingtone, this.prepareRingtone = ringtone.prepareRingtone});
@@ -327,7 +332,8 @@ class _CityRidePageState extends State<CityRidePage> {
       _quotes = const {};
       if (text.trim().length < 3) _suggestions = const [];
     });
-    if (text.trim().length < 3) return;
+    // Google's address search may not be shown with another map: the point is then chosen on the map.
+    if (text.trim().length < 3 || clientsSeeMapbox) return;
     _typing = Timer(widget.typingDelay, () => _run(() async {
       final (session, client) = _context();
       final list = await _gateway.placeSuggestions(session, client, text.trim(), _placeSession, near: near);
@@ -1108,6 +1114,7 @@ class _CityRidePageState extends State<CityRidePage> {
                 contentPadding: EdgeInsets.zero,
                 leading: _roundIcon(Icons.location_on),
                 title: Text(tr('Choisir sur la carte'), style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: clientsSeeMapbox ? Text(tr('La recherche par nom n’est pas encore prête avec cette carte.')) : null,
                 onTap: _busy ? null : _startPin,
               ),
             ]),

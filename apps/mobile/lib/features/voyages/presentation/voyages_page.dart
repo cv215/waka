@@ -25,7 +25,7 @@ import '../../notifications/presentation/notifications_page.dart' show rememberV
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
 import '../../../core/net/single_flight.dart';
-import '../../rides/presentation/city_ride_page.dart' show ReadPosition, RideMapBuilder, RidePath, devicePosition, googleRideMap;
+import '../../rides/presentation/city_ride_page.dart' show ReadPosition, RideMapBuilder, RidePath, devicePosition, clientRideMap;
 import '../data/voyage_beacon.dart';
 import '../data/voyage_eta.dart';
 import '../data/voyage_route.dart';
@@ -92,7 +92,7 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
-      this.route, this.routeVisit = 0, this.mapBuilder = googleRideMap, this.readPosition = devicePosition});
+      this.route, this.routeVisit = 0, this.mapBuilder = clientRideMap, this.readPosition = devicePosition});
   final LoginFlow login;
   /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
   final VoyageRoute? route;

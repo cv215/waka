@@ -171,6 +171,7 @@ Chaque clé s'enregistre sur **son propre PC** avec le script indiqué. Elle est
 | **Cooms** | SMS des codes de connexion | **Retenu.** Branché, **vrai envoi pas encore essayé** | `tools\save-cooms-key.ps1` | fondateur |
 | SmsPro | SMS | En réserve : exige un NIU | `tools\save-smspro-key.ps1` | fondateur |
 | Google Maps | Carte, adresses, distances par la route | Branché | `tools\save-google-maps-keys.ps1` | fondateur |
+| Mapbox | Carte et itinéraires des clients, en aperçu sur ce poste seulement. Google interdit d’afficher ses itinéraires et sa recherche d’adresse avec une autre carte : la même clé sert donc à la page et au serveur, jamais l’une sans l’autre. Les chauffeurs gardent Google | Essai local, rien en ligne | `tools\save-mapbox-token.ps1` | fondateur |
 | cloudflared | Lien temporaire `https://…trycloudflare.com` pour un essai hors Wi-Fi | Gratuit, sans compte | `tools\start-test-link.ps1` | aucun |
 
 Pour travailler sur ces services, deux possibilités : le fondateur donne accès à ses tableaux de bord, ou la personne qui reprend crée ses propres comptes d'essai. **Jamais d'envoi de clé par message.**

@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * any route means no road exists; anything else unreadable is "unavailable", never a guess from the points.
  * The key comes from the environment, never from Git; points are never logged.
  */
-public final class GoogleRoutesProvider implements RouteDistanceProvider, PickupTimeProvider, RoutePathProvider {
+public final class GoogleRoutesProvider implements RoadProvider {
     public static final URI GOOGLE = URI.create("https://routes.googleapis.com");
     private static final int MAX_RESPONSE = 65536;
     private static final JsonMapper JSON = JsonMapper.builder().build();

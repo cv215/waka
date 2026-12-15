@@ -6,6 +6,7 @@ import com.waka.finance.CamPayProvider;
 import com.waka.finance.FapshiProvider;
 import com.waka.geo.GooglePlacesProvider;
 import com.waka.geo.GoogleRoutesProvider;
+import com.waka.geo.RoadProvider;
 import com.waka.finance.FinanceAdminService;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.PaymentService;
@@ -385,20 +386,20 @@ public class LocalAppAssembly {
     }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
-        GoogleRoutesProvider google = routes(mapsCalls);
+        RoadProvider roads = routes(mapsCalls);
         return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v3",
-                google != null ? google : LocalAppAssembly::straightLineMetres, CountryServiceArea.CAMEROON, clock);
+                roads != null ? roads : LocalAppAssembly::straightLineMetres, CountryServiceArea.CAMEROON, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
         // Google road time when its key is given; otherwise about 25 km/h in town, from the straight-line estimate.
-        GoogleRoutesProvider google = routes(mapsCalls);
+        RoadProvider roads = routes(mapsCalls);
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
-        PickupTimeProvider pickup = google != null ? new com.waka.geo.CachedPickupTimes(google, clock)
+        PickupTimeProvider pickup = roads != null ? new com.waka.geo.CachedPickupTimes(roads, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
         return new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
-                google != null ? google : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
+                roads != null ? roads : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
     }
     /** Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService unpaidRidesSweep(PersistentRideService rides) {
@@ -427,15 +428,22 @@ public class LocalAppAssembly {
     }
 
     /**
+     * Mapbox when its token is given (its roads may then be drawn on the clients' Mapbox map, which Google's may not); else
      * Google Routes when the server key was saved by tools/save-google-maps-keys.ps1; otherwise null (straight lines).
      * One instance for quotes and pickups, so the daily allowance is shared.
      */
-    private GoogleRoutesProvider routes;
-    private synchronized GoogleRoutesProvider routes(com.waka.geo.MapsUsage usage) {
-        String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
+    private RoadProvider routes;
+    private synchronized RoadProvider routes(com.waka.geo.MapsUsage usage) {
+        String key = System.getenv("WAKA_GOOGLE_SERVER_KEY"), mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
+        if (routes == null && mapbox != null && !mapbox.isBlank()) {
+            var roads = new com.waka.geo.MapboxRoutesProvider(mapbox.strip());
+            roads.countInto(usage);
+            routes = roads;
+        }
         if (routes == null && key != null && !key.isBlank()) {
-            routes = new GoogleRoutesProvider(key.strip());
-            routes.countInto(usage);
+            var roads = new GoogleRoutesProvider(key.strip());
+            roads.countInto(usage);
+            routes = roads;
         }
         // Real prices need real road distances: never straight lines in production.
         if (routes == null && production) throw new IllegalStateException("PRODUCTION_MAPS_REQUIRED");
@@ -448,9 +456,9 @@ public class LocalAppAssembly {
     /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */
     @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
-        GoogleRoutesProvider google = routes(mapsCalls);
+        RoadProvider roads = routes(mapsCalls);
         return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
-                new com.waka.mobility.voyage.VoyageRoads(google != null ? google : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
+                new com.waka.mobility.voyage.VoyageRoads(roads != null ? roads : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
     }
     /** Every 10 minutes: the car positions of voyages that are over, or silent for two hours, are erased. */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService voyagePositionSweep(com.waka.mobility.voyage.VoyageLiveService voyageLive) {

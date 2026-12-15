@@ -1,0 +1,43 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap;
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' show MapWidget;
+import 'package:waka_mobile/core/platform/mapbox_token.dart';
+import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
+
+/// The choice between the two maps. Without a Mapbox token (the live app, and these tests) nothing changes: Google's map
+/// stays, for the clients as for the drivers.
+void main() {
+  test('a Mapbox level shows the same view as the Google level above it', () {
+    expect(mapboxZoom(15), 14);
+    expect(mapboxZoom(17), 16);
+  });
+
+  // Mapbox writes the longitude first, the reverse of the app: swapped, everything would be drawn in the sea.
+  test('lines and marks are given longitude first, in their order and colour; a missing point draws nothing', () {
+    const a = RidePoint(3.8667, 11.5167), b = RidePoint(3.9070, 11.5410);
+    final lines = jsonDecode(mapboxLines(const [
+      RidePath('route', [a, b], Color(0xFF0A7B34), 5),
+      RidePath('vide', [a], Color(0xFF000000), 7),
+    ])) as Map<String, dynamic>;
+    final line = (lines['features'] as List).single as Map<String, dynamic>;
+    expect(line['geometry'], {'type': 'LineString', 'coordinates': [[11.5167, 3.8667], [11.541, 3.907]]});
+    expect(line['properties'], {'rang': 0, 'largeur': 5, 'couleur': '#0a7b34', 'opacite': 1.0});
+    final marks = jsonDecode(mapboxMarks({'depart': a, 'arrivee': null}, heading: 90)) as Map<String, dynamic>;
+    final mark = (marks['features'] as List).single as Map<String, dynamic>;
+    expect(mark['geometry'], {'type': 'Point', 'coordinates': [11.5167, 3.8667]});
+    expect(mark['properties'], {'image': 'depart', 'cap': 90});
+  });
+
+  testWidgets('without a Mapbox token the clients keep Google', (tester) async {
+    expect(mapboxToken, isEmpty);
+    expect(clientsSeeMapbox, isFalse);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(
+        builder: (context) => clientRideMap(context, yaoundeCentre, null, (_) {})))));
+    expect(find.byType(MapWidget), findsNothing);
+    expect(find.byType(GoogleMap), findsOneWidget);
+  });
+}

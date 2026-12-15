@@ -140,10 +140,17 @@ const darkMapStyle = '['
 /// The pickup on the map: a black ring with a white heart; the destination: a black square with a white heart (the
 /// two ends of the line in the search box, as on Uber). White at night, so they stand out on the dark map.
 Future<BitmapDescriptor> _endMark({required bool square, required bool night}) async {
+  final recorder = ui.PictureRecorder();
+  paintEndMark(Canvas(recorder), square: square, night: night);
+  final image = await recorder.endRecording().toImage(48, 48);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 24, height: 24);
+}
+
+/// The drawing itself, on a 48 × 48 canvas.
+void paintEndMark(Canvas canvas, {required bool square, required bool night}) {
   const size = 48.0;
   final ink = night ? const Color(0xFFFFFFFF) : const Color(0xFF000000), paper = night ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
   canvas.drawCircle(const Offset(size / 2, size / 2 + 1), 15, Paint()..color = const Color(0x40000000)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
   if (square) {
@@ -154,9 +161,6 @@ Future<BitmapDescriptor> _endMark({required bool square, required bool night}) a
     canvas.drawCircle(const Offset(size / 2, size / 2), 13, Paint()..color = ink);
     canvas.drawCircle(const Offset(size / 2, size / 2), 5, Paint()..color = paper);
   }
-  final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
-  final png = await image.toByteData(format: ui.ImageByteFormat.png);
-  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 24, height: 24);
 }
 
 /// The car seen from above: a dark arrow on a white disc, drawn once and turned by the marker.
@@ -364,6 +368,24 @@ CameraPosition cameraOn(List<RidePoint> points, {required Rect free, required Of
   final y = math.pi * (1 - 2 * target.dy / 256);
   return CameraPosition(zoom: zoom, tilt: _mapTilt, target: LatLng(
       math.atan((math.exp(y) - math.exp(-y)) / 2) * 180 / math.pi, target.dx / 256 * 360 - 180));
+}
+
+/// How much of the bottom of the map [box] is covered by the page at the column [x] (see [_GoogleRideMapState._hidden]).
+double? coveredBottom(BuildContext context, RenderBox box, double x) {
+  final view = View.of(context).viewId;
+  bool reached(double y) {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, box.localToGlobal(Offset(x, y)), view);
+    return result.path.any((entry) => identical(entry.target, box));
+  }
+  final height = box.size.height;
+  if (reached(height - 1)) return 0;
+  var free = 0.0, hidden = height;
+  while (hidden - free > 1) {
+    final middle = (free + hidden) / 2;
+    reached(middle) ? free = middle : hidden = middle;
+  }
+  return free == 0 ? null : height - free;
 }
 
 /// A drawing in each direction, for a browser only: Google's map of a page ignores the rotation of a marker, so the car
@@ -692,22 +714,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
   /// How much of the bottom of the map lies under the page's panel at the column [x]. The page lays the panel over the
   /// map without telling its height, so the map looks for the lowest spot where a touch still reaches it. Null when
   /// none does: another page or a sheet is over the map, which then waits for the car's next position.
-  double? _hidden(RenderBox box, double x) {
-    final view = View.of(context).viewId;
-    bool reached(double y) {
-      final result = HitTestResult();
-      WidgetsBinding.instance.hitTestInView(result, box.localToGlobal(Offset(x, y)), view);
-      return result.path.any((entry) => identical(entry.target, box));
-    }
-    final height = box.size.height;
-    if (reached(height - 1)) return 0;
-    var free = 0.0, hidden = height;
-    while (hidden - free > 1) {
-      final middle = (free + hidden) / 2;
-      reached(middle) ? free = middle : hidden = middle;
-    }
-    return free == 0 ? null : height - free;
-  }
+  double? _hidden(RenderBox box, double x) => coveredBottom(context, box, x);
 
   /// After the page is laid out, so the panel is where the passenger sees it.
   void _afterLayout(VoidCallback action) {

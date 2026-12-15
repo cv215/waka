@@ -30,6 +30,7 @@ dependencies:
   camera: ^0.12.2
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.1
+  mapbox_maps_flutter: 3.37.1
 
 dev_dependencies:
   integration_test:
