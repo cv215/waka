@@ -13,6 +13,7 @@ import 'package:waka_mobile/features/rides/presentation/road_reports.dart';
 import 'city_ride_test.dart' show RideFixture;
 import 'driver_document_test.dart' as fixture;
 import 'voyages_page_test.dart' show iso, departure, settle;
+import 'package:waka_mobile/core/platform/stay_online.dart';
 
 const _rideIds = ['11111111-2222-4333-8444-555555555555', '61111111-2222-4333-8444-555555555555'];
 const _proposalIds = ['41111111-2222-4333-8444-555555555555', '71111111-2222-4333-8444-555555555555'];
@@ -182,12 +183,27 @@ final opened = <Uri>[];
 var alertsPlayed = 0;
 /// What the phone said aloud (founder, 15 December 2026: « Son puis voix »).
 final spoken = <String>[];
+/// What was asked of the phone to stay reachable when locked (founder, 15 December 2026).
+final stayed = <String>[];
+
+class _FakeStay implements StayOnline {
+  const _FakeStay();
+  @override
+  Future<void> start() async => stayed.add('start');
+  @override
+  Future<void> stop() async => stayed.add('stop');
+  @override
+  void newRide(String title, String text, Duration left) => stayed.add('$title · $text');
+  @override
+  void rideGone() => stayed.add('gone');
+}
 
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
     void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false}) async {
   opened.clear();
   alertsPlayed = 0;
   spoken.clear();
+  stayed.clear();
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -205,6 +221,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
       openLink: (link) async { opened.add(link); return true; },
       newRideAlert: () { alertsPlayed++; return true; },
       voice: (sentence) { spoken.add(sentence); return true; },
+      stay: const _FakeStay(),
       pollEvery: pollEvery, presenceEvery: null)));
   await settle(tester);
   return gateway;
@@ -491,6 +508,47 @@ void main() {
     expect(find.text('Déposer Awa'), findsOneWidget, reason: 'the first name of the client, once paid');
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('En attente d’un autre client sur ton chemin…'), findsOneWidget, reason: 'still receiving on the way');
+  });
+
+  // Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »).
+  testWidgets('téléphone verrouillé : maintenu en ligne, sonne pour une course, s’arrête hors ligne, se met à jour au retour', (tester) async {
+    final server = await _open(tester);
+    expect(stayed, isEmpty, reason: 'nothing runs before he is online');
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(stayed, ['start']);
+    stayed.clear();
+    // Locked, then back in front: the position and the rides at once, without waiting for the next tick.
+    server.driverCalls.clear();
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+        AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c.startsWith('presence:true')), hasLength(1));
+    expect(stayed, contains('Nouvelle course à 4 min · Tu gagnes 333 FCFA. Réponds vite.'));
+    expect(stayed, isNot(contains('gone')));
+    // The client gave up: the phone stops ringing, once.
+    server.offers = 0;
+    stayed.clear();
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(stayed, ['gone']);
+    stayed.clear();
+    await tester.tap(find.text('Passer hors ligne'));
+    await settle(tester);
+    expect(stayed, ['stop']);
+    // Offline: coming back in front sends nothing.
+    server.driverCalls.clear();
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    expect(server.driverCalls, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    expect(stayed.last, 'stop', reason: 'leaving the screen ends it');
   });
 
   // Simulation of a real tour, 15 December 2026: with clients on board, a new ride arrived above the list, out of sight,

@@ -19,6 +19,12 @@ const english = <String, String>{
   'Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs, client à {when}.': 'New ride on your way: you earn {driverXaf} francs, client {when} away.',
   '{n} minutes': '{n} minutes',
   '1 minute': '1 minute',
+  'Tu es en ligne': 'You are online',
+  'Arrêter la sonnerie': 'Stop the ringing',
+  'Ouimoon garde ta position pour te proposer des courses, même téléphone verrouillé.':
+      'Ouimoon keeps your position to offer you rides, even with the phone locked.',
+  'Nouvelle course à {n} min': 'New ride {n} min away',
+  'Tu gagnes {driverXaf} FCFA. Réponds vite.': 'You earn {driverXaf} FCFA. Answer quickly.',
   // Welcome and account opening.
   'Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.':
       'Choose a password of at least 10 characters, different from your address and not too common.',

@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Ouimoon Chauffeur only (founder, 15 December 2026): an online driver stays reachable with the phone locked or Waze in
+         front. The service shows a lasting notification, starts only from the app in front and stops when he goes offline:
+         the « all the time » location permission is never asked. The client app does not have it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+</manifest>
