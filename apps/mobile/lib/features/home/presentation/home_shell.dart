@@ -17,6 +17,7 @@ import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
+import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart';
 import '../data/connection_zone.dart';
 import 'location_gate.dart';
@@ -34,10 +35,12 @@ import 'floating_tabs.dart';
 /// between Client and Chauffeur at its top.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver, this.hub,
-      this.readPosition = devicePosition});
+      this.readPosition = devicePosition, this.mapBuilder = googleRideMap});
   final LoginFlow login;
   /// Where the phone is, for its zone when the app opens (tests give a fixed point).
   final ReadPosition readPosition;
+  /// The map of the Course tab (tests draw a plain one).
+  final RideMapBuilder mapBuilder;
   /// The ride, trip and driver screens; tests replace the maps and the polling pages.
   final Widget? course, voyages, driver, hub;
   @override
@@ -144,6 +147,17 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     }
   }
 
+  /// The trip of a ride that is too long, searched in Voyages; counted so that each opening searches again.
+  VoyageRoute? _route;
+  int _routeVisit = 0;
+  /// Voyages was opened from that ride: the phone's back button returns to it instead of leaving the app.
+  bool _backToRide = false;
+
+  void _openVoyages([VoyageRoute? route]) {
+    _select(1);
+    if (route != null) setState(() { _route = route; _routeVisit++; _backToRide = true; });
+  }
+
   void _select(int i) {
     if (i != _tab) {
       HapticFeedback.selectionClick();
@@ -153,6 +167,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       if (i == 2 && _tab != 2) _activityVisit++;
       if (i == 3 && _tab != 3) _accountVisit++;
       _tab = i;
+      _backToRide = false;
     });
     if (i == 0) _readAccess();
   }
@@ -190,7 +205,10 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     final switcher = variant == AppVariant.combined && canDriveCityRides(_access) && login.gateway is DriverRideGateway;
     final driving = driverApp || _driving;
     final full = _tab == 0 && !driving && _immersive;
-    return Scaffold(
+    return PopScope(
+      canPop: !_backToRide,
+      onPopInvokedWithResult: (didPop, _) { if (!didPop && _backToRide) _select(0); },
+      child: Scaffold(
       // On the map the tabs float over it, in glass; the ride panel stays above them.
       // Not while driving: the navigation panel needs all its height, above a bar of its own.
       extendBody: _tab == 0 && !driving,
@@ -200,9 +218,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               ? _driverHome(login)
               : _driving
               ? LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''))
-              : widget.course ?? CityRidePage(login: login,
+              : widget.course ?? CityRidePage(login: login, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition,
                   onImmersive: (on) { if (mounted && on != _immersive) setState(() => _immersive = on); },
-                  onOpenVoyages: login.gateway is VoyageGateway ? () => _select(1) : null,
+                  onOpenVoyages: login.gateway is VoyageGateway ? _openVoyages : null,
                   onOpenOffers: login.gateway is OfferGateway ? () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(builder: (_) => OffersPage(login: login))) : null,
                   topGap: switcher ? 56 : 0)),
@@ -222,11 +240,11 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               ),
             ))),
         ]),
-        widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login) : const SizedBox.shrink()),
+        widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login, route: _route, routeVisit: _routeVisit) : const SizedBox.shrink()),
         ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0)),
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),
-    );
+    ));
   }
 }

@@ -21,12 +21,14 @@ import '../../notifications/data/phone_notifications.dart' show markUsefulAction
 import '../../notifications/presentation/notifications_page.dart' show rememberVoyageRoute;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
+import '../data/voyage_route.dart';
 
 // The pages opened from the trips screen, one file each.
 part 'voyage_detail_page.dart';
 part 'voyage_request_page.dart';
 part 'publish_voyage_page.dart';
 part 'passengers_page.dart';
+part 'voyage_link.dart';
 
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context);
 
@@ -80,8 +82,12 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
-  const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4)});
+  const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
+      this.route, this.routeVisit = 0});
   final LoginFlow login;
+  /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
+  final VoyageRoute? route;
+  final int routeVisit;
   final PickDateTime pickDateTime;
   final Duration? pollEvery;
   @override
@@ -120,6 +126,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
   /// town codes) so that a trip with free seats on it can be told; it is also a useful moment for the notifications.
   void _searchChanged() {
     setState(() {});
+    _rememberSearch();
+  }
+
+  void _rememberSearch() {
     _routeTimer?.cancel();
     _routeTimer = Timer(const Duration(seconds: 2), () {
       final from = townCode(_fromText.text), to = townCode(_toText.text);
@@ -133,7 +143,26 @@ class _VoyagesPageState extends State<VoyagesPage> {
   @override
   void initState() {
     super.initState();
+    _searchRoute();
     _refresh();
+  }
+
+  @override
+  void didUpdateWidget(VoyagesPage old) {
+    super.didUpdateWidget(old);
+    if (old.routeVisit == widget.routeVisit) return;
+    _searchRoute();
+    _refresh();
+  }
+
+  /// Opened from a ride that is too long: its two towns, every day (a town not known is left to write).
+  void _searchRoute() {
+    final route = widget.route;
+    if (route == null) return;
+    _fromText.text = route.from;
+    _toText.text = route.to;
+    _day = null;
+    _rememberSearch();
   }
 
   (LoginSession, String) _context() {
@@ -295,7 +324,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
       ('Incidents', _myIncidents),
     ];
     return DefaultTabController(
-      key: ValueKey((_driver, variant)),
+      // Opened from a ride: back on « Trouver », the first tab.
+      key: ValueKey((_driver, variant, widget.routeVisit)),
       length: tabs.length,
       child: Scaffold(
         appBar: AppBar(
@@ -324,20 +354,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Widget _find() {
     final voyages = _upcoming;
     if (voyages == null) return _busy ? const WakaLoading() : _notLoaded();
-    final from = _fromText.text.trim().toLowerCase(), to = _toText.text.trim().toLowerCase();
-    // The stops a trip serves for this search: the first one matching the departure, a later one matching the arrival.
-    (int, int)? section(VoyageView v) {
-      final a = from.isEmpty ? 0 : v.stops.indexWhere((st) => st.place.toLowerCase().contains(from));
-      if (a < 0 || a == v.stops.length - 1) return null;
-      var b = v.stops.length - 1;
-      if (to.isNotEmpty) {
-        b = -1;
-        for (var i = a + 1; i < v.stops.length; i++) {
-          if (v.stops[i].place.toLowerCase().contains(to)) { b = i; break; }
-        }
-      }
-      return b < 0 ? null : (a, b);
-    }
+    (int, int)? section(VoyageView v) => voyageSection(v, _fromText.text, _toText.text);
     DateTime dayOf(DateTime t) { final l = t.toLocal(); return DateTime(l.year, l.month, l.day); }
     final days = {for (final v in voyages) dayOf(v.stops.first.plannedAt)}.toList()..sort();
     final shown = [

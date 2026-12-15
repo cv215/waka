@@ -58,6 +58,36 @@ String? townCode(String text) {
   return null;
 }
 
+/// The name of a town of the list, as people write it.
+String townLabel(String code) => const {'YAOUNDE': 'Yaoundé', 'NGAOUNDERE': 'Ngaoundéré', 'LIMBE': 'Limbé', 'EDEA': 'Édéa',
+  'SANGMELIMA': 'Sangmélima'}[code] ?? '${code[0]}${code.substring(1).toLowerCase()}';
+
+double _kilometres(double lat, double lng, double cLat, double cLng) {
+  final dy = (lat - cLat) * 110.57, dx = (lng - cLng) * 111.32 * math.cos((lat + cLat) / 2 * math.pi / 180);
+  return math.sqrt(dx * dx + dy * dy);
+}
+
+/// How far, in a straight line, the nearest town may be from a village or a point on a road.
+const nearTownKm = 40;
+
+/// The town of a ride's point: the one it is in ([inside]), else the nearest within [nearTownKm]; null when there is
+/// none that near, or outside Cameroon. Nothing leaves the phone.
+({String code, bool inside})? rideTown(double lat, double lng) {
+  final city = connectionCity(lat, lng);
+  if (city == null) return null;
+  if (city != otherCity) return (code: city, inside: true);
+  String? best;
+  var bestKm = nearTownKm.toDouble();
+  for (final (code, cLat, cLng, _) in connectionCities) {
+    final km = _kilometres(lat, lng, cLat, cLng);
+    if (km <= bestKm) {
+      best = code;
+      bestKm = km;
+    }
+  }
+  return best == null ? null : (code: best, inside: false);
+}
+
 /// The town a point is in: the nearest centre within its radius, else [otherCity]; null outside Cameroon (nothing is
 /// sent). The same computation as the server's (CameroonCities.nearest).
 String? connectionCity(double lat, double lng) {
@@ -65,8 +95,7 @@ String? connectionCity(double lat, double lng) {
   String? best;
   var bestKm = double.infinity;
   for (final (code, cLat, cLng, radius) in connectionCities) {
-    final dy = (lat - cLat) * 110.57, dx = (lng - cLng) * 111.32 * math.cos((lat + cLat) / 2 * math.pi / 180);
-    final km = math.sqrt(dx * dx + dy * dy);
+    final km = _kilometres(lat, lng, cLat, cLng);
     if (km <= radius && km < bestKm) {
       best = code;
       bestKm = km;

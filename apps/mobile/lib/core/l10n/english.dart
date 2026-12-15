@@ -1977,6 +1977,26 @@ const english = <String, String>{
       'All',
   'Aucun voyage à venir pour l’instant.':
       'No upcoming trips for now.',
+  'Voir les voyages':
+      'See trips',
+  'Entre les villes les plus proches':
+      'Between the nearest towns',
+  'Voyage de {from} à {to}':
+      'Trip from {from} to {to}',
+  'Recherche des départs…':
+      'Looking for departures…',
+  'Prochain départ : {day}, {time} · {price} F la place':
+      'Next departure: {day}, {time} · {price} F per seat',
+  'Les départs publiés sont complets. Tu peux publier ta demande.':
+      'The published departures are full. You can publish your request.',
+  'Les départs publiés sont complets.':
+      'The published departures are full.',
+  'Aucun départ publié pour l’instant. Tu peux publier ta demande.':
+      'No departure published yet. You can publish your request.',
+  'Aucun départ publié pour l’instant.':
+      'No departure published yet.',
+  'Les départs sont dans Voyages.':
+      'Departures are in Trips.',
   'Aucun voyage pour cette recherche.':
       'No trips for this search.',
   'Personne ne fait encore ce voyage ?':

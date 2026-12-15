@@ -26,6 +26,8 @@ import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
 import '../../payments/presentation/pay_dialog.dart';
+import '../../voyages/data/voyage_route.dart';
+import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
 import '../data/recent_places.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
@@ -129,7 +131,9 @@ class CityRidePage extends StatefulWidget {
   /// True while the search or the pin on the map fills the screen: the home hides its tabs, as Uber does.
   final ValueChanged<bool>? onImmersive;
   /// The « Pour vous » tiles that lead elsewhere (the Voyages tab, the offers page); hidden when null.
-  final VoidCallback? onOpenVoyages, onOpenOffers;
+  final VoidCallback? onOpenOffers;
+  /// With a route: the trip was too long for a ride, the tab opens on its two towns.
+  final void Function([VoyageRoute? route])? onOpenVoyages;
   /// Room left at the top of the home for what the shell draws there (the Client / Chauffeur switch).
   final double topGap;
   /// Top-right buttons (the account, when this page is the home).
@@ -504,11 +508,12 @@ class _CityRidePageState extends State<CityRidePage> {
     final scheme = Theme.of(context).colorScheme;
     final offline = _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable;
     // The phone's back button closes the search, the pin or the prices before it leaves the app.
-    final backHere = priced || planning || _pinning;
+    // Not while another tab is shown (Voyages opened from a ride that is too long): the trip stays as it was.
+    final backHere = (priced || planning || _pinning) && Visibility.of(context);
     return PopScope(
       canPop: !backHere,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || _busy) return;
+        if (didPop || _busy || !backHere) return;
         if (priced) {
           _restart();
         } else {
@@ -1176,6 +1181,9 @@ class _CityRidePageState extends State<CityRidePage> {
         ])),
       )),
       if (_showMessage) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: _messageText()),
+      if (_failure == PhotoFailure.distanceOutOfRange && widget.onOpenVoyages != null && widget.login.gateway is VoyageGateway)
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: VoyageLink(login: widget.login,
+            route: VoyageRoute.between(_origin!, _destination!), onOpen: (route) => widget.onOpenVoyages!(route))),
       const SizedBox(height: 4),
       _option('shared', tr('Partagé'), shared == null ? null : '${shared.totalXaf} F',
           _people == 1 ? tr('une place') : '$_people places', vip: false),
