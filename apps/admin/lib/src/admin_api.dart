@@ -123,6 +123,10 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin));
   }
 
+  /// The agent's own driver file, without the administrative proof: what any candidate may read of his own.
+  Future<OwnApplication> ownApplication(ClientSession session, String clientRef) async => OwnApplication.parse(
+      await _json('GET', '/api/v1/me/driver-application', 200, session: session, clientRef: clientRef));
+
   /// Founder, 13 December 2026: the approved drivers, a page at a time, or one driver by his account identifier.
   Future<ApprovedDriversPage> approvedDrivers(ClientSession session, String clientRef, AdminSession admin,
       {String? after, String? account}) async {
