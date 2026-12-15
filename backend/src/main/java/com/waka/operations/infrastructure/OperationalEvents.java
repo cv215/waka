@@ -87,6 +87,10 @@ public final class OperationalEvents {
         LOG.info("FORGOTTEN_RIDES_FAILED failure={}", failureClass);
     }
 
+    public static void unpaidRidesSweepFailed(String failureClass) {
+        LOG.info("UNPAID_RIDES_SWEEP_FAILED failure={}", failureClass);
+    }
+
     public static void mediaSweepFailed(String failureClass) {
         LOG.info("MEDIA_SWEEP_FAILED failure={}", failureClass);
     }

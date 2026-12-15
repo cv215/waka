@@ -129,6 +129,17 @@ class GoogleRoutesProviderTest {
         assertTrue(call.contains("mask=routes.polyline.encodedPolyline ") && !call.contains("steps") && !call.contains("navigationInstruction"), call);
     }
 
+    /**
+     * Founder, 15 December 2026: 1 000 routes a day, « au plus environ 100 $ par mois ». Google gives 10 000 a month, then
+     * asks 5 $ for 1 000: raising this figure is an expense, his to decide. The address search keeps its own allowance.
+     */
+    @Test void theDailyAllowanceNeverCostsMoreThanTheFounderAccepted() {
+        assertEquals(1_000, GoogleRoutesProvider.DAILY_LIMIT);
+        double dearestMonth = (31 * GoogleRoutesProvider.DAILY_LIMIT - 10_000) * 5 / 1_000.0;
+        assertTrue(dearestMonth <= 105, "dollars in a month of 31 days: " + dearestMonth);
+        assertEquals(300, GooglePlacesProvider.DAILY_LIMIT);
+    }
+
     @Test void comfortCallsStopBeforeTheDailyAllowanceOfThePrices() throws Exception {
         answer = "{\"routes\":[{\"distanceMeters\":12,\"duration\":\"5s\"}]}";
         var limited = new GoogleRoutesProvider(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), KEY, java.time.Clock.systemUTC(), 5);

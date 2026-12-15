@@ -15,7 +15,7 @@ public final class MeService {
     }
 
     public MeView read(char[] token, String client) {
-        var session = sessions.authenticate(token, client);
+        var session = sessions.withAuthenticatedRead(token, client, read -> read);
         // CLIENT is the base right of an ACTIVE account, not a D02 grant or driver admission.
         return new MeView(session.accountId(), session.sessionId(), session.absoluteExpiresAt(),
                 session.idleExpiresAt(), "ACTIVE", List.of("CLIENT"), session.serverTime());

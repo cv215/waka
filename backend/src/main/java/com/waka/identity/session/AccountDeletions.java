@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -200,9 +199,7 @@ public final class AccountDeletions {
         byte[] cipher = (byte[]) contact.getFirst()[0];
         String mac = (String) contact.getFirst()[1];
         if (mailer != null && cipher != null && TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { mailer.closing(cipher, mac, due); }
-            });
+            sessions.afterTurn(() -> mailer.closing(cipher, mac, due));
         }
         return new Closing(id, due);
     }

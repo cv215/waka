@@ -29,8 +29,11 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
     private static final int MAX_RESPONSE = 65536;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** Calls allowed per UTC day; beyond it the provider answers "unavailable" (Google's free tier is 10 000 a month). */
-    public static final int DAILY_LIMIT = 300;
+    /**
+     * Calls allowed per UTC day; beyond it the provider answers "unavailable". Google's free tier is 10 000 a month, then
+     * 5 $ for 1 000. Founder, 15 December 2026: 1 000 a day, « au plus environ 100 $ par mois » (it was 300, always free).
+     */
+    public static final int DAILY_LIMIT = 1_000;
     /** Start, end and at most 10 intermediates: beyond, Google bills the call in a dearer tier. */
     public static final int MAX_STOPS = 12;
 

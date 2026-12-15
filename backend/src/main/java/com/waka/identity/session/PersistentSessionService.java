@@ -32,7 +32,10 @@ public final class PersistentSessionService {
         @Override public String toString() { return "AuthenticatedSession[REDACTED]"; }
     }
     private final JdbcTemplate jdbc;
-    private final TransactionTemplate transaction;
+    private final TransactionTemplate transaction, reading;
+    /** How long a request waits for its turn, at most; then the person is told to try again. */
+    private static final long TURN_SECONDS = 5;
+    private final java.util.concurrent.locks.ReentrantLock turn = new java.util.concurrent.locks.ReentrantLock(true);
     private final PersistedOtpProofVerifier proofVerifier;
     private final SessionCrypto crypto;
     private final SessionPolicy policy;
@@ -69,6 +72,11 @@ public final class PersistentSessionService {
         transaction = new TransactionTemplate(manager);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // One state of the database for the whole read, and MySQL refuses any write in it.
+        reading = new TransactionTemplate(manager);
+        reading.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        reading.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        reading.setReadOnly(true);
     }
 
     public SessionGrant open(PersistentOtpService.Proof proof, String client, String phoneNumber) {
@@ -78,7 +86,7 @@ public final class PersistentSessionService {
             try {
                 String tokenHash = crypto.tokenHash(token);
                 String contextHash = crypto.contextHash(client);
-                Descriptor descriptor = transaction.execute(status -> {
+                Descriptor descriptor = inTurn(status -> {
                     lock();
                     var verified = proofVerifier.lockAndVerify(proof, client, phoneNumber);
                     Instant now = now();
@@ -98,7 +106,7 @@ public final class PersistentSessionService {
             if (recoveryPolicy == null) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
             char[][] secret = { null };
             try {
-                OpenOutcome outcome = transaction.execute(status -> {
+                OpenOutcome outcome = inTurn(status -> {
                     lock();
                     var verified = proofVerifier.lockAndVerify(proof, client, phoneNumber, verifyKey);
                     Instant current = now();
@@ -165,7 +173,7 @@ public final class PersistentSessionService {
             char[] token = crypto.newToken();
             try {
                 String tokenHash = crypto.tokenHash(token), contextHash = crypto.contextHash(client);
-                Descriptor descriptor = transaction.execute(status -> {
+                Descriptor descriptor = inTurn(status -> {
                     lock();
                     Instant current = now();
                     useGoogleToken(idToken, tokenExpiresAt, current);
@@ -339,7 +347,7 @@ public final class PersistentSessionService {
             // An unknown random token must not contend on the shared session gate.
             // This indexed read grants nothing: an existing candidate is checked again under the gate.
             if (!tokenCandidateExists(tokenHash)) throw failure(SessionException.Code.INVALID_SESSION);
-            AuthenticatedSession result = transaction.execute(status -> {
+            AuthenticatedSession result = inTurn(status -> {
                 lock(); Row row = find(tokenHash); Instant now = now();
                 if (row == null || !SessionCrypto.equal(row.contextHash, contextHash)) return null;
                 if (row.endedAt != null) { eraseRecovery(row.id); return null; }
@@ -370,7 +378,7 @@ public final class PersistentSessionService {
             String tokenHash = crypto.tokenHash(token);
             String contextHash = crypto.contextHash(client);
             if (!tokenCandidateExists(tokenHash)) throw failure(SessionException.Code.INVALID_SESSION);
-            AuthenticatedOutcome<T> result = transaction.execute(status -> {
+            AuthenticatedOutcome<T> result = inTurn(status -> {
                 lock(); Row row = find(tokenHash); Instant current = now();
                 if (row == null || !SessionCrypto.equal(row.contextHash, contextHash)) return null;
                 if (row.endedAt != null) { eraseRecovery(row.id); return null; }
@@ -389,6 +397,132 @@ public final class PersistentSessionService {
             if (result == null) throw failure(SessionException.Code.INVALID_SESSION);
             return result.value;
         });
+    }
+
+    /**
+     * One request at a time goes through the gate. The others of this server wait here, first come first served, without a
+     * database connection in hand: otherwise a few people waiting to book or to sign in would hold them all and stop
+     * everybody who only reads. The gate in MySQL still decides, so another server, or an administrator's action, is kept
+     * apart as before.
+     */
+    <T> T inTurn(org.springframework.transaction.support.TransactionCallback<T> request) {
+        try {
+            if (!turn.tryLock(TURN_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
+        } catch (InterruptedException stopping) {
+            Thread.currentThread().interrupt();
+            throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
+        }
+        java.util.List<Runnable> after = new java.util.ArrayList<>();
+        T result;
+        try {
+            afterTurn.set(after);
+            result = transaction.execute(request);
+        } finally {
+            afterTurn.remove();
+            turn.unlock();
+        }
+        after.forEach(Runnable::run);
+        return result;
+    }
+    private final ThreadLocal<java.util.List<Runnable>> afterTurn = new ThreadLocal<>();
+    /**
+     * Once the current transaction is kept, and after the next person's turn has come: an e-mail, a call to another
+     * service, anything slow that must not make the others wait. Nothing runs when the transaction is undone.
+     * {@code work} never throws.
+     */
+    void afterTurn(Runnable work) {
+        java.util.List<Runnable> after = afterTurn.get();
+        TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override public void afterCommit() { if (after == null) work.run(); else after.add(work); }
+        });
+    }
+    /** A periodic task of the service itself, nobody's session, in the same queue as everybody's bookings. */
+    public <T> T throughGate(Function<Instant, T> operation) {
+        Objects.requireNonNull(operation);
+        return safe(() -> inTurn(status -> { lock(); return operation.apply(now()); }));
+    }
+
+    /** A read renews the session's idle deadline at most this often: refreshing a screen does not write every time. */
+    static final Duration RENEWAL = Duration.ofMinutes(1);
+    private record Seen<T>(T value, Row row, Instant at, Instant idle) { }
+
+    /**
+     * Founder, 15 December 2026 (« ouvre plusieurs caisses du coup, pour gérer plus de monde »): an operation that only
+     * reads does not wait for the other people's requests. The same checks as {@link #withAuthenticatedSession}, in one
+     * read-only transaction: the session and everything {@code operation} reads come from one committed state, and a write
+     * forgotten there is refused by MySQL instead of crossing another request. A session ended, expired or suspended goes
+     * through the gate, which decides and records it. The answer may be a moment old: never decide a write from it
+     * without checking again.
+     */
+    public <T> T withAuthenticatedRead(char[] token, String client, Function<AuthenticatedSession, T> operation) {
+        Objects.requireNonNull(operation);
+        Seen<T> seen = safe(() -> {
+            validateClient(client);
+            String tokenHash = crypto.tokenHash(token);
+            String contextHash = crypto.contextHash(client);
+            return reading.execute(status -> {
+                Row row = find(tokenHash);
+                if (row == null) throw failure(SessionException.Code.INVALID_SESSION);
+                Instant current = now();
+                if (!SessionCrypto.equal(row.contextHash, contextHash) || current.isBefore(row.lastSeenAt) || !usable(row, current)) return null;
+                Instant idle = current.plus(row.idleMicros, ChronoUnit.MICROS);
+                if (idle.isAfter(row.absolute)) idle = row.absolute;
+                // Written a moment ago: the deadline told is the one kept, not a later one.
+                if (!renewable(row, current)) idle = row.idle;
+                return new Seen<>(operation.apply(new AuthenticatedSession(row.accountId, row.id, row.absolute, idle, current)), row, current, idle);
+            });
+        });
+        if (seen == null) return withAuthenticatedSession(token, client, operation);
+        renew(seen.row, seen.at, seen.idle);
+        return seen.value;
+    }
+    private static boolean renewable(Row row, Instant current) {
+        long every = Math.min(RENEWAL.toNanos() / 1000, row.idleMicros / 20);
+        return !current.isBefore(row.lastSeenAt.plus(every, ChronoUnit.MICROS));
+    }
+    /** The idle deadline moves on, never back, and never for a session ended meanwhile. */
+    private void renew(Row row, Instant current, Instant idle) {
+        if (!renewable(row, current)) return;
+        try {
+            jdbc.update("UPDATE identity_session SET last_seen_at=?,idle_expires_at=? WHERE id=? AND gate_hash=? AND ended_at IS NULL AND last_seen_at<?",
+                    sql(current), sql(idle), row.id.toString(), gate, sql(current));
+        } catch (org.springframework.dao.DataAccessException later) { /* the next read renews it */ }
+    }
+
+    /**
+     * A short write on the person's own row, beside the gate, after a {@link #withAuthenticatedRead}: the account is held
+     * and checked again, so nothing is written for an account closed or a session ended meanwhile. Only for a row that no
+     * decision depends on without reading it again: never a booking, a payment or a right.
+     */
+    public void writeOwn(AuthenticatedSession session, Runnable write) {
+        Objects.requireNonNull(write);
+        safe(() -> {
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    transaction.executeWithoutResult(status -> {
+                        var account = jdbc.query("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR SHARE",
+                                (rs, n) -> rs.getString(1), gate, session.accountId().toString());
+                        var open = jdbc.query("SELECT 1 FROM identity_session WHERE gate_hash=? AND id=? AND ended_at IS NULL",
+                                (rs, n) -> rs.getInt(1), gate, session.sessionId().toString());
+                        if (account.isEmpty() || !"ACTIVE".equals(account.getFirst()) || open.isEmpty()) {
+                            throw failure(SessionException.Code.INVALID_SESSION);
+                        }
+                        write.run();
+                    });
+                    return Boolean.TRUE;
+                } catch (org.springframework.dao.PessimisticLockingFailureException lost) {
+                    // MySQL undid it to let another request go first: nothing is written, it starts again.
+                    if (attempt == 3) throw lost;
+                }
+            }
+        });
+    }
+    /**
+     * The row lock of a request that goes through the gate; nothing in a {@link #withAuthenticatedRead}, which sees one
+     * committed state and makes nobody wait.
+     */
+    public static String rowLock() {
+        return TransactionSynchronizationManager.isCurrentTransactionReadOnly() ? "" : " FOR UPDATE";
     }
 
     public boolean usesDataSource(DataSource source) { return source != null && jdbc.getDataSource() == source; }
@@ -438,7 +572,7 @@ public final class PersistentSessionService {
             String tokenHash = crypto.tokenHash(token);
             String contextHash = crypto.contextHash(client);
             if (!tokenCandidateExists(tokenHash)) throw failure(SessionException.Code.INVALID_SESSION);
-            SessionException.Code refusal = transaction.execute(status -> {
+            SessionException.Code refusal = inTurn(status -> {
                 lock(); Row row = find(tokenHash);
                 if (row == null || !SessionCrypto.equal(row.contextHash, contextHash)
                         || (expectedSessionId != null && !expectedSessionId.equals(row.id))) return SessionException.Code.INVALID_SESSION;
@@ -468,7 +602,7 @@ public final class PersistentSessionService {
 
     /** Explicit maintenance hook; the runtime owner must schedule it before activation. Tombstones remain. */
     public int eraseExpiredRecoverySecrets() {
-        return safe(() -> transaction.execute(status -> {
+        return safe(() -> inTurn(status -> {
             lock(); Instant current = now();
             return jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash SET r.token_cipher=NULL WHERE r.gate_hash=? AND r.token_cipher IS NOT NULL AND (r.expires_at<=? OR s.ended_at IS NOT NULL OR s.absolute_expires_at<=? OR s.idle_expires_at<=? OR a.status<>'ACTIVE')",
                     gate, sql(current), sql(current), sql(current));
@@ -549,7 +683,7 @@ public final class PersistentSessionService {
         jdbc.update("UPDATE identity_session_gate SET last_operation_at=? WHERE gate_hash=?", sql(current), gate);
     }
     private Row find(String tokenHash) {
-        List<Row> rows = jdbc.query("SELECT s.*,a.status AS account_status FROM identity_session s JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash WHERE s.gate_hash=? AND s.token_hash=? FOR UPDATE",
+        List<Row> rows = jdbc.query("SELECT s.*,a.status AS account_status FROM identity_session s JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash WHERE s.gate_hash=? AND s.token_hash=?" + rowLock(),
                 rowMapper(), gate, tokenHash);
         return rows.isEmpty() ? null : rows.getFirst();
     }
@@ -579,11 +713,6 @@ public final class PersistentSessionService {
         if (client == null || !client.matches("[A-Za-z0-9_-]{16,128}")) throw failure(SessionException.Code.INVALID_REQUEST);
     }
     private static SessionException failure(SessionException.Code code) { return new SessionException(code); }
-    /** A periodic task of the service itself, nobody's session, in the same queue as everybody's bookings. */
-    public <T> T throughGate(Function<Instant, T> operation) {
-        Objects.requireNonNull(operation);
-        return safe(() -> transaction.execute(status -> { lock(); return operation.apply(now()); }));
-    }
     private static <T> T safe(Supplier<T> operation) {
         try {
             if (TransactionSynchronizationManager.isActualTransactionActive()) {
