@@ -32,12 +32,15 @@ import '../../rides/presentation/car_pictures.dart';
 /// Compte: who you are, then each part of the account in one list; signing out returns to the first screen. Step 7: a
 /// driver sees his profile in service under his name and « Mon profil chauffeur »; the balance stands beside « Mon argent ».
 class AccountTab extends StatefulWidget {
-  const AccountTab({super.key, required this.login, this.visit = 0, this.playRingtone = ringtone.playRingtone});
+  const AccountTab({super.key, required this.login, this.visit = 0, this.playRingtone = ringtone.playRingtone,
+      this.ringtones = ringtone.ringtonesPlay});
   final LoginFlow login;
   /// A new value reads the driver state and the balance again; the rows stay as they are meanwhile.
   final int visit;
   /// Plays a ringtone of the list, given its index: heard when it is chosen.
   final void Function(int index) playRingtone;
+  /// False where the five ringtones cannot play: no row offers a choice that would change nothing.
+  final bool ringtones;
   @override
   State<AccountTab> createState() => _AccountTabState();
 }
@@ -163,7 +166,7 @@ class _AccountTabState extends State<AccountTab> {
         if (gateway is NotificationGateway)
           _row(Icons.notifications_none_outlined, tr('Notifications'), () => _open(context, NotificationsPage(login: login))),
         // Founder, 15 December 2026: the ringtone of the taxi two minutes away, then there, chosen by the passenger.
-        if (appVariant.rides)
+        if (appVariant.rides && widget.ringtones)
           ValueListenableBuilder<int>(valueListenable: ringtone.ringtoneChoice, builder: (context, choice, _) =>
               _row(Icons.music_note_outlined, tr('Sonnerie d’arrivée du taxi'), () => _ringtone(context),
                   detail: ringtone.ringtoneLabel(choice))),

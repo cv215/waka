@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 
+/// The five melodies are made by the browser: in the Android app the sound heard is the notification's.
+const ringtonesPlay = false;
+
 /// Nothing to open outside a browser.
 void prepareRingtone() {}
 

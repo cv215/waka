@@ -2,6 +2,9 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+/// The five melodies play here.
+const ringtonesPlay = true;
+
 web.AudioContext? _audio;
 web.GainNode? _playing;
 

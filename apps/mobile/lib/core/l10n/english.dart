@@ -2711,4 +2711,21 @@ const english = <String, String>{
   'Ton autorisation de conduire avec Ouimoon a été retirée.': 'Your authorization to drive with Ouimoon has been withdrawn.',
   // The passenger's map follows his driver's car (founder, 15 December 2026).
   'Recentrer sur le taxi': 'Re-centre on the taxi',
+  // Turn-by-turn guidance for the driver (founder, 15 December 2026).
+  'tourne à gauche': 'turn left',
+  'tourne à droite': 'turn right',
+  'prends légèrement à gauche': 'bear left',
+  'prends légèrement à droite': 'bear right',
+  'tourne complètement à gauche': 'turn sharp left',
+  'tourne complètement à droite': 'turn sharp right',
+  'fais demi-tour': 'make a U-turn',
+  'traverse le rond-point': 'go through the roundabout',
+  'au rond-point, prends la {n} sortie': 'at the roundabout, take the {n} exit',
+  '{first}, puis {second}': '{first}, then {second}',
+  'Dans {distance}, {action}': 'In {distance}, {action}',
+  'Puis {action}': 'Then {action}',
+  'Continue tout droit': 'Go straight on',
+  'Tu es hors du trajet tracé': 'You are off the drawn route',
+  'Couper la voix du guidage': 'Mute the guidance voice',
+  'Remettre la voix du guidage': 'Turn the guidance voice back on',
 };

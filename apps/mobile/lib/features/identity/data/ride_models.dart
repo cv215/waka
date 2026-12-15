@@ -389,8 +389,19 @@ class RideStop {
 }
 
 /// The driver's presence as the server recorded it; the position time is the server's.
+class RouteStep {
+  const RouteStep(this.at, this.manoeuvre, [this.exit]);
+  final RidePoint at;
+  /// One of [manoeuvres].
+  final String manoeuvre;
+  /// The exit to take at a roundabout, or null.
+  final int? exit;
+  static const manoeuvres = {'left', 'right', 'slight_left', 'slight_right', 'sharp_left', 'sharp_right', 'uturn', 'roundabout'};
+}
+
 class DriverPresenceView {
-  const DriverPresenceView(this.online, this.positionAt, [this.destination, this.route, this.plan, this.stops = const []]);
+  const DriverPresenceView(this.online, this.positionAt, [this.destination, this.route, this.plan, this.stops = const [],
+      this.steps = const []]);
   final bool online;
   final DateTime? positionAt;
   /// R15: the direction the server recorded, or null.
@@ -400,17 +411,28 @@ class DriverPresenceView {
   /// His tour through the clients he carries, then his direction (drawn in yellow), or null.
   final List<RidePoint>? plan;
   final List<RideStop> stops;
+  /// Founder, 15 December 2026 (« Guidage dans Ouimoon »): the turns along [plan], or along [route] without a client.
+  final List<RouteStep> steps;
   static DriverPresenceView parse(Object? value) {
     try {
-      final m = _exact(value, {'online', 'positionAt', 'destination', 'route', 'plan', 'stops'});
-      final stops = m['stops'];
-      if (m['online'] is! bool || stops is! List || stops.length > 10) throw const FormatException();
+      // A server from before the guidance sends no turns; every other field exact.
+      if (value is Map<String, dynamic> && !value.containsKey('steps')) value = {...value, 'steps': const <Object?>[]};
+      final m = _exact(value, {'online', 'positionAt', 'destination', 'route', 'plan', 'stops', 'steps'});
+      final stops = m['stops'], steps = m['steps'];
+      if (m['online'] is! bool || stops is! List || stops.length > 10 || steps is! List || steps.length > 150) throw const FormatException();
       return DriverPresenceView(m['online'] as bool, _instantOrNull(m['positionAt']),
           m['destination'] == null ? null : RidePoint.parse(m['destination']), _tripShape(m['route']), _tripShape(m['plan']),
           List.unmodifiable(stops.map((v) {
             final s = _exact(v, {'kind', 'reservationId', 'point'});
             if (!{'pickup', 'dropoff'}.contains(s['kind'])) throw const FormatException();
             return RideStop(s['kind'] as String, _id(s['reservationId']), RidePoint.parse(s['point']));
+          })),
+          List.unmodifiable(steps.map((v) {
+            final s = _exact(v, {'at', 'manoeuvre', 'exit'}), exit = s['exit'];
+            if (!RouteStep.manoeuvres.contains(s['manoeuvre']) || (exit != null && (exit is! int || exit < 1 || exit > 9))) {
+              throw const FormatException();
+            }
+            return RouteStep(RidePoint.parse(s['at']), s['manoeuvre'] as String, exit as int?);
           })));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);

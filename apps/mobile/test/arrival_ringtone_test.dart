@@ -144,7 +144,7 @@ void main() {
   testWidgets('Compte > Sonnerie d’arrivée du taxi : un toucher fait entendre la sonnerie et la garde', (tester) async {
     final heard = <int>[];
     final (login, _) = await _signedIn(tester);
-    await tester.pumpWidget(MaterialApp(home: AccountTab(login: login, playRingtone: heard.add)));
+    await tester.pumpWidget(MaterialApp(home: AccountTab(login: login, playRingtone: heard.add, ringtones: true)));
     await settle(tester);
     expect(find.text('Sonnerie d’arrivée du taxi'), findsOneWidget);
     expect(find.text('Clochette'), findsOneWidget, reason: 'the ringtone in use, on the row');
@@ -181,6 +181,14 @@ void main() {
     final before = appVariant;
     addTearDown(() => appVariant = before);
     appVariant = AppVariant.driver;
+    final (login, _) = await _signedIn(tester);
+    await tester.pumpWidget(MaterialApp(home: AccountTab(login: login, ringtones: true)));
+    await settle(tester);
+    expect(find.text('Apparence'), findsOneWidget);
+    expect(find.text('Sonnerie d’arrivée du taxi'), findsNothing);
+  });
+
+  testWidgets('hors d’un navigateur, où ces sonneries ne jouent pas, la ligne n’est pas proposée', (tester) async {
     final (login, _) = await _signedIn(tester);
     await tester.pumpWidget(MaterialApp(home: AccountTab(login: login)));
     await settle(tester);

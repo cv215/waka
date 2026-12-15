@@ -3,6 +3,7 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 web.AudioContext? _audio;
+bool _voiceOpened = false;
 
 /// Called on the driver's own touch (« En ligne », « Démarrer le trajet »): Safari on iPhone, and Chrome before any
 /// touch, let a page make sound only once a touch has started its audio. A silent instant is played to open it.
@@ -18,6 +19,14 @@ void prepareNewRideAlert() {
     tick.stop(audio.currentTime + 0.01);
   } on Object {
     // No sound possible here: the vibration and the fixed card remain.
+  }
+  // The voice has its own lock in Safari: one silent sentence on this touch opens it for the guidance.
+  if (_voiceOpened) return;
+  _voiceOpened = true;
+  try {
+    web.window.speechSynthesis.speak(web.SpeechSynthesisUtterance(' ')..volume = 0);
+  } on Object {
+    // No voice here: everything is also written on the screen.
   }
 }
 
