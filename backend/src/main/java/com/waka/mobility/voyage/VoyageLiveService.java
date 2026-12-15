@@ -286,6 +286,12 @@ public final class VoyageLiveService {
         return onRoad(jdbc, gate, voyageId, from, now).stream().anyMatch(r -> r.gone() || r.ended());
     }
 
+    /** The driver has started this voyage, whenever: a locking read too, behind the lock of the voyage row. */
+    static boolean started(JdbcTemplate jdbc, String gate, String voyageId) {
+        return !jdbc.query("SELECT voyage_id FROM voyage_live WHERE gate_hash=? AND voyage_id=? FOR SHARE", (rs, n) -> rs.getString(1),
+                gate, voyageId).isEmpty();
+    }
+
     private record Road(boolean gone, boolean ended) { }
     /** A locking read: behind the lock of the voyage row it sees a departure committed just now, whatever the caller's isolation. */
     private static List<Road> onRoad(JdbcTemplate jdbc, String gate, String voyageId, int from, Instant now) {

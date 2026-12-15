@@ -643,7 +643,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 |---|---|
 | `POST /api/v1/voyages/{id}/reservations` | Exige `Idempotency-Key`. Corps exact `{fromIndex, toIndex, seats}`. **Le prix vient de la liste du chauffeur, jamais du client.** 201 à la création, 200 si la même demande est renvoyée avec la même clé. |
 | `GET /api/v1/me/voyage-reservations` | Les réservations de la personne connectée, les plus récentes d'abord. |
-| `POST /api/v1/voyage-reservations/{id}/cancellations` | Corps vide. Annulation par le client ; la répéter ne change rien. |
+| `POST /api/v1/voyage-reservations/{id}/cancellations` | Corps vide. Annulation par le client ; la répéter ne change rien. Depuis le 15 décembre 2026, une heure après l'heure prévue à son arrêt, si le chauffeur n'a jamais démarré le voyage, tout lui est rendu. |
 
 Règles :
 - **Places par tronçon** : les places sont comptées tronçon par tronçon. Un passager Yaoundé → Edéa et un autre Edéa → Douala peuvent occuper le même siège. La demande est refusée si un tronçon serait dépassé : 409 `NOT_ENOUGH_SEATS`.

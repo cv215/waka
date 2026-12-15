@@ -228,6 +228,36 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals(0, held(aboard));
     }
 
+    /** Founder, 15 December 2026, « Tout lui rendre après 1 h »: counted from each passenger's own stop, only if the driver never started. */
+    @Test void anHourAfterADepartureThatNeverCameEverythingIsGivenBack() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID tooSoon = paidSeat(stranger, voyage, 0, 2), patient = paidSeat(agent, voyage, 0, 2), further = paidSeat(stranger, voyage, 1, 2);
+        long paul0 = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
+        clock.advance(Duration.between(clock.instant(), start.plus(Duration.ofHours(1))).toSeconds() - 1);
+        assertEquals(30, voyages.cancelReservation(stranger.token, client, tooSoon).feePercent(), "59 minutes: the price of before");
+        assertEquals(paul0 + 900, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        clock.advance(1);
+        var back = voyages.cancelReservation(agent.token, client, patient);
+        assertEquals("cancelled_by_client", back.state());
+        assertEquals(0, back.feePercent());
+        assertEquals(6000, back.refundXaf());
+        assertEquals(6000, voyages.cancelReservation(agent.token, client, patient).refundXaf(), "once");
+        assertEquals(0, held(patient));
+        assertEquals(paul0 + 900, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())), "nothing for a car that never left");
+        // His own stop comes three hours later: his hour has not begun.
+        assertEquals(30, voyages.cancelReservation(stranger.token, client, further).feePercent());
+    }
+
+    /** A driver late by two hours who did leave: the passenger of the first stop no longer cancels at all. */
+    @Test void aLateDepartureIsADepartureAllTheSame() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID seat = paidSeat(stranger, voyage, 0, 2);
+        clock.advance(Duration.between(clock.instant(), start.plus(Duration.ofHours(2))).toSeconds());
+        live.depart(paul.token, client, voyage);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, seat));
+        assertEquals(6000, held(seat));
+    }
+
     @Test void aPassengerFurtherOnCancelsUntilTheCarEntersHisTown() {
         UUID voyage = trip(0, 0).voyageId();
         UUID early = paidSeat(stranger, voyage, 1, 2), late = paidSeat(agent, voyage, 1, 2);

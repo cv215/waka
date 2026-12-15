@@ -2047,8 +2047,8 @@ const english = <String, String>{
       'No incidents.',
   'Annuler cette réservation ?':
       'Cancel this booking?',
-  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler.':
-      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel.',
+  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler. Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.':
+      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel. If the driver has not started 1 h after the planned time, you get everything back.',
   'Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
       'The trip has started: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
   'Garder':

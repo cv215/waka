@@ -355,6 +355,7 @@ public final class PersistentVoyageService {
      * time of the client's boarding stop); an unpaid one simply ends. Repeating it changes nothing.
      * Founder, 15 December 2026: once the car has left his stop, a paid seat is no longer cancelled (he could travel,
      * then take 70 % back); the driver boards him or declares him absent, and he may report a problem.
+     * The same day: an hour after his planned time, if the driver never started the voyage, everything comes back to him.
      */
     public ReservationView cancelReservation(char[] token, String client, UUID reservationId) {
         if (reservationId == null) throw invalid();
@@ -370,7 +371,8 @@ public final class PersistentVoyageService {
                 if ("confirmed".equals(r.state) && VoyageLiveService.gone(jdbc, gate, r.voyage, r.from, now)) {
                     return new Out<ReservationView>(null, VoyageException.Code.DEPARTED);
                 }
-                var settlement = "confirmed".equals(r.state) ? VoyageRules.cancelledByClient(r.total, r.boardingAt, now) : null;
+                var settlement = "confirmed".equals(r.state) ? VoyageRules.cancelledByClient(r.total, r.boardingAt, now,
+                        VoyageLiveService.started(jdbc, gate, r.voyage)) : null;
                 end(r.id, "cancelled_by_client", now, settlement);
             }
             return new Out<>(reservationView(reservations("id", reservationId.toString()).getFirst(), now, false), null);
