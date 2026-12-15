@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
@@ -208,8 +211,11 @@ class _FakeStay implements StayOnline {
   void rideGone() => stayed.add('gone');
 }
 
+/// The tabs under the page, as in the app.
+const _tabsHeight = 76.0;
+
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
-    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false, Future<RidePoint?> Function()? readPosition}) async {
+    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false, Future<RidePoint?> Function()? readPosition, bool tabs = false}) async {
   opened.clear();
   alertsPlayed = 0;
   alertsAsked = 0;
@@ -228,13 +234,15 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
     await login.initialize();
     return (login, gateway);
   }))!;
-  await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _fakeMap, readPosition: readPosition ?? () async => gps,
+  final page = DriverRidePage(login: login, mapBuilder: _fakeMap, readPosition: readPosition ?? () async => gps,
       openLink: (link) async { opened.add(link); return true; },
       newRideAlert: () { alertsPlayed++; return true; },
       voice: (sentence) { spoken.add(sentence); return true; },
       stay: const _FakeStay(),
       rideAlerts: (_) async => alertsAsked++,
-      pollEvery: pollEvery, presenceEvery: null)));
+      pollEvery: pollEvery, presenceEvery: null);
+  await tester.pumpWidget(MaterialApp(theme: tabs ? buildWakaTheme(WakaThemeChoice.dark) : null, home: tabs
+      ? Scaffold(body: page, bottomNavigationBar: const SizedBox(height: _tabsHeight)) : page));
   await settle(tester);
   return gateway;
 }
@@ -692,6 +700,43 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Course acceptée'), findsNWidgets(2));
     expect(server.driverCalls.where((c) => c == 'answer:true'), hasLength(2));
+  });
+
+  // Seen on the demo, 15 December 2026, at the fourteen phone sizes: lying down, the panel ran under the tabs and hid half
+  // of what he earns; on a 320 px screen « Refuser » was cut in two lines.
+  testWidgets('nouvelle course : gain et deux boutons entiers au-dessus des onglets, du plus petit écran au téléphone couché', (tester) async {
+    // The real letters: the stand-in font of the tests is much wider.
+    await tester.runAsync(() async {
+      final font = FontLoader('Manrope');
+      for (final weight in const [400, 500, 600, 700]) {
+        font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf'));
+      }
+      await font.load();
+    });
+    final server = await _open(tester, tabs: true);
+    server.offers = 1;
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    for (final size in const [Size(280, 653), Size(320, 568), Size(360, 640), Size(390, 844), Size(844, 390), Size(800, 360)]) {
+      tester.view.physicalSize = size;
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: '$size');
+      final fixed = find.byKey(const Key('proposition-fixe'));
+      final room = Rect.fromLTWH(0, 0, size.width, size.height - _tabsHeight);
+      for (final label in ['Refuser', 'Accepter']) {
+        final text = find.descendant(of: fixed, matching: find.text(label));
+        final button = tester.getRect(find.ancestor(of: text, matching: find.byWidgetPredicate((w) => w is ButtonStyleButton)).first);
+        expect(button.bottom, lessThanOrEqualTo(room.bottom), reason: '$label at $size');
+        expect(button.height, inInclusiveRange(44, 56), reason: '$label on one line at $size');
+        expect(tester.renderObject<RenderParagraph>(text).size.height, lessThan(30), reason: '$label on one line at $size');
+      }
+      final gain = find.descendant(of: fixed, matching: find.text('Tu gagnes 333 F'));
+      final seen = tester.getRect(find.ancestor(of: gain, matching: find.byType(SingleChildScrollView)).first);
+      expect(tester.getRect(gain).bottom, lessThanOrEqualTo(seen.bottom + 0.5), reason: 'what he earns, whole, at $size');
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('sans GPS, la position vient de la carte ; un compte non chauffeur est refusé clairement', (tester) async {
