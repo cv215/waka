@@ -56,6 +56,18 @@ String driverStateLabel(String state) => switch (state) {
   _ => state,
 };
 
+/// The phone's own voice, in the app's language (free, nothing sent anywhere).
+bool phoneVoice(String sentence) => speak(sentence, english: appLanguage.value == AppLanguage.en);
+
+/// What the phone says when a new ride arrives: what he earns and how far the client is, in words a voice reads well.
+String newRideSentence(DriverProposalView p, {required bool onTheWay}) {
+  final minutes = (p.pickupSeconds / 60).round();
+  final when = p.pickupSeconds < 60 ? tr('moins d’une minute')
+      : minutes == 1 ? tr('1 minute') : tr('{n} minutes', {'n': minutes});
+  return onTheWay ? tr('Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs, client à {when}.', {'driverXaf': p.driverXaf, 'when': when})
+      : tr('Nouvelle course : tu gagnes {driverXaf} francs, client à {when}.', {'driverXaf': p.driverXaf, 'when': when});
+}
+
 enum _Spot { here, there }
 
 /// « Mode chauffeur » (R13, R15): be online with a fresh position; with a direction, take several shared clients on the
@@ -65,7 +77,8 @@ enum _Spot { here, there }
 class DriverRidePage extends StatefulWidget {
   DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
-      this.followEvery = const Duration(seconds: 5), this.newRideAlert = platform_alert.newRideAlert, String? title})
+      this.followEvery = const Duration(seconds: 5), this.newRideAlert = platform_alert.newRideAlert, this.voice = phoneVoice,
+      String? title})
       : title = title ?? tr('Mode chauffeur');
   /// Empty when the page sits under the Client | Chauffeur switch.
   final String title;
@@ -77,6 +90,8 @@ class DriverRidePage extends StatefulWidget {
   final Duration? pollEvery, presenceEvery, followEvery;
   /// Founder, 15 December 2026 (« Son, vibration et carte fixe »): played once for each new proposal.
   final bool Function() newRideAlert;
+  /// Founder, 15 December 2026 (« Son puis voix »): what the phone says aloud after the chime of a new ride.
+  final bool Function(String sentence) voice;
   @override
   State<DriverRidePage> createState() => _DriverRidePageState();
 }
@@ -107,6 +122,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   List<DriverProposalView> _proposals = const [];
   /// The proposals the driver was already alerted of (sound and vibration once each).
   final Set<String> _alerted = {};
+  Timer? _voiceLater;
   /// Rides carried now, plus the ones that just ended until the driver closes them.
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
@@ -140,6 +156,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   @override
   void dispose() {
+    _voiceLater?.cancel();
     _poll?.cancel();
     _roadTimer?.cancel();
     _presence?.cancel();
@@ -260,6 +277,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _alerted.addAll(fresh.map((p) => p.proposalId));
     if (_alerted.length > 200) _alerted.removeAll(_alerted.take(_alerted.length - 100).toList());
     try { widget.newRideAlert(); } on Object { /* the fixed card still shows it */ }
+    // Then a voice (founder, 15 December 2026: « Son puis voix »), once the chime is over, if the ride still waits.
+    final first = fresh.first;
+    _voiceLater?.cancel();
+    _voiceLater = Timer(const Duration(milliseconds: 1400), () {
+      if (!mounted || !_proposals.any((p) => p.proposalId == first.proposalId)) return;
+      try { widget.voice(newRideSentence(first, onTheWay: _destination != null)); } on Object { /* the card stays */ }
+    });
   }
 
   void _say(String sentence) {

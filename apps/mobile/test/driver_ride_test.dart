@@ -179,11 +179,14 @@ Widget _fakeMap(BuildContext context, RidePoint? a, RidePoint? b, void Function(
 final opened = <Uri>[];
 /// Each sound-and-vibration a new ride asked of the phone (founder, 15 December 2026).
 var alertsPlayed = 0;
+/// What the phone said aloud (founder, 15 December 2026: « Son puis voix »).
+final spoken = <String>[];
 
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
     void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false}) async {
   opened.clear();
   alertsPlayed = 0;
+  spoken.clear();
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -200,6 +203,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
   await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _fakeMap, readPosition: () async => gps,
       openLink: (link) async { opened.add(link); return true; },
       newRideAlert: () { alertsPlayed++; return true; },
+      voice: (sentence) { spoken.add(sentence); return true; },
       pollEvery: pollEvery, presenceEvery: null)));
   await settle(tester);
   return gateway;
@@ -509,9 +513,14 @@ void main() {
     await settle(tester);
     expect(find.text('Tu gagnes 333 F'), findsOneWidget);
     expect(alertsPlayed, 1, reason: 'the new ride rings and vibrates');
+    expect(spoken, isEmpty, reason: 'the voice waits for the end of the chime');
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(spoken, ['Nouvelle course sur ton chemin : tu gagnes 333 francs, client à 4 minutes.']);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(alertsPlayed, 1, reason: 'the same ride never rings twice');
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(spoken, hasLength(1), reason: 'nor is it said twice');
     await tester.tap(find.text('Accepter'));
     await settle(tester);
     expect(find.byKey(const Key('proposition-fixe')), findsNothing, reason: 'no fixed card once answered');
