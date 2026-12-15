@@ -607,12 +607,12 @@ public final class PersistentDriverApplicationService {
     }
 
     private Row openApplication(UUID account) {
-        return single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND account_id=? AND open_marker=1 FOR UPDATE",
+        return single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND account_id=? AND open_marker=1" + PersistentSessionService.rowLock(),
                 (rs, n) -> row(rs), gate, account.toString()));
     }
     /** R16: the approved file still serving while a change of situation is examined, or null. */
     private Row servingApplication(UUID account) {
-        return single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND account_id=? AND serving_marker=1 FOR UPDATE",
+        return single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND account_id=? AND serving_marker=1" + PersistentSessionService.rowLock(),
                 (rs, n) -> row(rs), gate, account.toString()));
     }
     /** The file the driver works with: the serving one during a change of situation, otherwise the open one. */
@@ -621,7 +621,7 @@ public final class PersistentDriverApplicationService {
         return serving != null ? serving : openApplication(account);
     }
     private Row owned(UUID account, UUID id) {
-        return single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND id=? AND account_id=? FOR UPDATE",
+        return single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application WHERE gate_hash=? AND id=? AND account_id=?" + PersistentSessionService.rowLock(),
                 (rs, n) -> row(rs), gate, id.toString(), account.toString()));
     }
     private static Row row(java.sql.ResultSet rs) throws java.sql.SQLException {

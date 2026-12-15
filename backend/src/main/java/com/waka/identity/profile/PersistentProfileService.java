@@ -66,7 +66,7 @@ public final class PersistentProfileService {
     }
 
     public ProfileView read(char[] token, String client) {
-        Outcome outcome = sessions.withAuthenticatedSession(token, client, session -> {
+        Outcome outcome = sessions.withAuthenticatedRead(token, client, session -> {
             ProfileRow row = profile(session.accountId());
             if (row == null) return new Outcome(new ProfileView(session.accountId(), 1, null, null,
                     session.serverTime(), false), null);
@@ -164,7 +164,7 @@ public final class PersistentProfileService {
     public static final int MAX_NICKNAME_CHANGES_PER_DAY = 20;
 
     public NicknameView readNickname(char[] token, String client) {
-        return sessions.withAuthenticatedSession(token, client, session -> nicknameView(session.accountId()));
+        return sessions.withAuthenticatedRead(token, client, session -> nicknameView(session.accountId()));
     }
 
     /** Sets the caller's nickname, or clears it with null. Setting the same value again changes nothing and counts nothing. */
@@ -249,7 +249,7 @@ public final class PersistentProfileService {
     }
 
     private ProfileRow profile(UUID account) {
-        var rows = jdbc.query("SELECT version,key_id,display_cipher,updated_at FROM identity_profile WHERE gate_hash=? AND account_id=? FOR UPDATE",
+        var rows = jdbc.query("SELECT version,key_id,display_cipher,updated_at FROM identity_profile WHERE gate_hash=? AND account_id=?" + PersistentSessionService.rowLock(),
                 (rs, n) -> new ProfileRow(rs.getLong("version"), rs.getString("key_id"),
                         rs.getBytes("display_cipher"), instant(rs.getObject("updated_at", LocalDateTime.class))),
                 gate, account.toString());

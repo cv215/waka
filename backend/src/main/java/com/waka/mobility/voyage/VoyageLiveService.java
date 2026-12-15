@@ -93,7 +93,7 @@ public final class VoyageLiveService {
     public RoadView road(char[] token, String client, UUID voyageId) {
         if (voyageId == null) throw invalid();
         record Listed(String account, int shortBreaks, int mealBreaks, List<PersistentVoyageService.Stop> stops) { }
-        Listed listed = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        Listed listed = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             var rows = jdbc.query("SELECT short_breaks,meal_breaks FROM voyage WHERE gate_hash=? AND id=? AND state='published'",
                     (rs, n) -> new int[] { rs.getInt(1), rs.getInt(2) }, gate, voyageId.toString());
             if (rows.isEmpty()) return new Out<Listed>(null, VoyageException.Code.NOT_FOUND);
@@ -128,7 +128,7 @@ public final class VoyageLiveService {
     /** The road between two towns of the list. */
     public TownRoadView townRoad(char[] token, String client, String fromCity, String toCity) {
         if (CameroonCities.city(fromCity) == null || CameroonCities.city(toCity) == null || fromCity.equals(toCity)) throw invalid();
-        String account = sessions.withAuthenticatedSession(token, client, session -> session.accountId().toString());
+        String account = sessions.withAuthenticatedRead(token, client, session -> session.accountId().toString());
         var road = roads.between(account, fromCity, toCity).orElseThrow(() -> new VoyageException(VoyageException.Code.NOT_FOUND));
         return new TownRoadView(fromCity, toCity, road.metres(), road.seconds(), road.path());
     }
@@ -189,7 +189,7 @@ public final class VoyageLiveService {
      */
     public LiveView follow(char[] token, String client, UUID reservationId) {
         if (reservationId == null) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             record Seat(UUID voyage, int from, int to) { }
             var rows = jdbc.query("SELECT r.voyage_id,r.from_index,r.to_index FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash "
                     + "AND v.id=r.voyage_id WHERE r.gate_hash=? AND r.id=? AND r.client_account_id=? AND r.state IN ('confirmed','boarded') "

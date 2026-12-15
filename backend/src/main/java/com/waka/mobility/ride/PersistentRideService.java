@@ -9,6 +9,7 @@ import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
+import com.waka.identity.session.PersistentSessionService.AuthenticatedSession;
 import com.waka.mobility.quote.PersistentQuoteService;
 import com.waka.notifications.ClientAlerts;
 import com.waka.pricing.domain.FareCalculation;
@@ -32,6 +33,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -237,12 +239,11 @@ public final class PersistentRideService {
     public PresenceView presence(char[] token, String client, boolean online, GeoPoint position, GeoPoint destination) {
         if (online && position == null) throw invalid();
         GeoPoint direction = online ? destination : null;
-        record Saved(String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, boolean frozen, GeoPoint lastSeen, Instant now,
-                List<Near> near) { }
-        Saved saved = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        record Saved(AuthenticatedSession session, String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, boolean frozen,
+                GeoPoint lastSeen, Instant now, List<Near> near) { }
+        Saved saved = readRides(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
-            expireHolds(now);
             if (online) {
                 var access = DriverAccessService.evaluate(applications.accessBasisLocked(session.accountId(), now), now);
                 if (!Set.of("active", "provisional").contains(access.access())) return new Out<Saved>(null, RideException.Code.DRIVER_NOT_ALLOWED);
@@ -260,27 +261,21 @@ public final class PersistentRideService {
                         }
                         return new Before(was, was && at != null && instant(at).isBefore(now.minus(POSITION_FRESHNESS)), last);
                     }, gate, actor).stream().findFirst().orElse(new Before(false, false, null));
-            byte[] cipher = online ? crypto.encrypt(position.canonical().getBytes(StandardCharsets.US_ASCII), positionAad(actor, crypto.keyId())) : null;
-            byte[] towards = direction == null ? null
-                    : crypto.encrypt(direction.canonical().getBytes(StandardCharsets.US_ASCII), destinationAad(actor, crypto.keyId()));
-            jdbc.update("INSERT INTO driver_presence (gate_hash,account_id,online,key_id,position_cipher,position_at,destination_cipher,updated_at) VALUES (?,?,?,?,?,?,?,?) "
-                    + "ON DUPLICATE KEY UPDATE online=VALUES(online),key_id=VALUES(key_id),position_cipher=VALUES(position_cipher),position_at=VALUES(position_at),"
-                    + "destination_cipher=VALUES(destination_cipher),updated_at=VALUES(updated_at)",
-                    gate, actor, online ? 1 : 0, crypto.keyId(), cipher, online ? sql(now) : null, towards, sql(now));
             List<StopView> stops = new ArrayList<>();
             List<Near> near = new ArrayList<>();
             if (online) {
                 for (String id : jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
                         + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 5", String.class, gate, actor)) {
                     RideView ride = ride(id, actor);
-                    near(id, ride, position, now).ifPresent(near::add);
+                    near(id, ride, position).ifPresent(near::add);
                     if (!"boarded".equals(ride.state())) stops.add(new StopView("pickup", ride.reservationId(), ride.pickup()));
                     stops.add(new StopView("dropoff", ride.reservationId(), ride.dropoff()));
                 }
             }
-            return new Out<>(new Saved(actor, online ? now : null, stops, before.online(), before.frozen(), before.position(), now, near), null);
-        }));
-        for (Near n : saved.near()) tell(a -> a.driverNear(n.client(), n.minutes()));
+            return new Out<>(new Saved(session, actor, online ? now : null, stops, before.online(), before.frozen(), before.position(), now, near), null);
+        });
+        keepPresence(saved.session(), online, position, direction, saved.now());
+        for (Near n : saved.near()) if (markNear(n, saved.now())) tell(a -> a.driverNear(n.client(), n.minutes()));
         var alerting = alerts;
         if (alerting != null) {
             try {
@@ -295,16 +290,34 @@ public final class PersistentRideService {
                 tour.isEmpty() ? null : road, tour);
     }
 
-    private record Near(UUID client, int minutes) {
+    /**
+     * The driver's presence row, his own, written beside the queue (founder, 15 December 2026, « ouvre plusieurs caisses »):
+     * his phone sends it every few seconds and nobody waits for it. Every decision reads it again in the queue. The latest
+     * request wins, by the server's time when it started, whichever ends last: a position still being written never brings
+     * back online a driver who went offline after it.
+     */
+    private void keepPresence(AuthenticatedSession session, boolean online, GeoPoint position, GeoPoint direction, Instant now) {
+        String actor = session.accountId().toString();
+        byte[] cipher = online ? crypto.encrypt(position.canonical().getBytes(StandardCharsets.US_ASCII), positionAad(actor, crypto.keyId())) : null;
+        byte[] towards = direction == null ? null
+                : crypto.encrypt(direction.canonical().getBytes(StandardCharsets.US_ASCII), destinationAad(actor, crypto.keyId()));
+        // updated_at comes last: MySQL assigns from left to right, and the others compare with the time kept so far.
+        sessions.writeOwn(session, () -> jdbc.update("INSERT INTO driver_presence (gate_hash,account_id,online,key_id,position_cipher,position_at,destination_cipher,updated_at) VALUES (?,?,?,?,?,?,?,?) "
+                + "ON DUPLICATE KEY UPDATE online=IF(VALUES(updated_at)>=updated_at,VALUES(online),online),key_id=IF(VALUES(updated_at)>=updated_at,VALUES(key_id),key_id),"
+                + "position_cipher=IF(VALUES(updated_at)>=updated_at,VALUES(position_cipher),position_cipher),position_at=IF(VALUES(updated_at)>=updated_at,VALUES(position_at),position_at),"
+                + "destination_cipher=IF(VALUES(updated_at)>=updated_at,VALUES(destination_cipher),destination_cipher),updated_at=GREATEST(updated_at,VALUES(updated_at))",
+                gate, actor, online ? 1 : 0, crypto.keyId(), cipher, online ? sql(now) : null, towards, sql(now)));
+    }
+
+    private record Near(String ride, UUID client, int minutes) {
         @Override public String toString() { return "Near[REDACTED]"; }
     }
 
     /**
      * The client of this paid ride, when his driver, now at {@code position}, is two minutes away or less and he was not told
-     * yet. The row is marked in the same transaction: the driver's position comes every few seconds, the alert leaves once.
-     * {@code ride} is the driver's own view, so the client's boarding code is never read here.
+     * yet. {@code ride} is the driver's own view, so the client's boarding code is never read here.
      */
-    private Optional<Near> near(String id, RideView ride, GeoPoint position, Instant now) {
+    private Optional<Near> near(String id, RideView ride, GeoPoint position) {
         if (!"confirmed".equals(ride.state())) return Optional.empty();
         var rows = jdbc.query("SELECT r.client_account_id,s.quote_id FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id "
                 + "WHERE r.gate_hash=? AND r.id=? AND r.near_alert_at IS NULL AND r.state='confirmed'",
@@ -315,9 +328,14 @@ public final class PersistentRideService {
         if (quote == null) return Optional.empty();
         int eta = etaSeconds(position, ride.pickup(), roadFactor(quote.origin(), quote.destination(), quote.distanceMetres()));
         if (eta > NEAR_SECONDS) return Optional.empty();
-        int marked = jdbc.update("UPDATE ride_reservation SET near_alert_at=? WHERE gate_hash=? AND id=? AND near_alert_at IS NULL "
-                + "AND state='confirmed'", sql(now), gate, id);
-        return marked == 1 ? Optional.of(new Near(client, Math.max(1, (eta + 59) / 60))) : Optional.empty();
+        return Optional.of(new Near(id, client, Math.max(1, (eta + 59) / 60)));
+    }
+    /** One statement marks the ride: the driver's position comes every few seconds, the alert leaves once. */
+    private boolean markNear(Near near, Instant now) {
+        try {
+            return jdbc.update("UPDATE ride_reservation SET near_alert_at=? WHERE gate_hash=? AND id=? AND near_alert_at IS NULL "
+                    + "AND state='confirmed'", sql(now), gate, near.ride()) == 1;
+        } catch (org.springframework.dao.DataAccessException busy) { return false; /* his next position tells the client */ }
     }
 
     private void tell(java.util.function.Consumer<ClientAlerts> alert) {
@@ -413,7 +431,7 @@ public final class PersistentRideService {
      * of 5 December 2026, E10); once a driver has accepted, the ride is found through {@link #activeRide}.
      */
     public SearchView currentSearch(char[] token, String client) {
-        UUID searchId = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        UUID searchId = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             // At most one search is open per client (a new one cancels the others): the latest is the one.
             var ids = jdbc.queryForList("SELECT id FROM ride_search WHERE gate_hash=? AND client_account_id=? AND state='searching' AND expires_at>? "
                     + "ORDER BY created_at DESC LIMIT 1", String.class, gate, session.accountId().toString(), sql(micros(session.serverTime())));
@@ -441,24 +459,41 @@ public final class PersistentRideService {
     }
 
     private SearchView read(char[] token, String client, UUID searchId, boolean replay) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return readRides(token, client, session -> {
             String actor = session.accountId().toString();
             var owned = jdbc.query("SELECT id FROM ride_search WHERE gate_hash=? AND id=? AND client_account_id=?",
                     (rs, n) -> rs.getString(1), gate, searchId.toString(), actor);
             if (owned.isEmpty()) return new Out<SearchView>(null, RideException.Code.NOT_FOUND);
             return new Out<>(searchView(owned.getFirst(), actor, micros(session.serverTime()), replay), null);
+        });
+    }
+
+    /**
+     * The caller's own rides and searches, read without waiting for the other requests. When one of his rides has just run
+     * out of its three minutes to pay, the queue ends it first, as before, so no screen shows it after its time.
+     */
+    private <T> T readRides(char[] token, String client, Function<AuthenticatedSession, Out<T>> read) {
+        Out<T> seen = sessions.withAuthenticatedRead(token, client, session -> {
+            String actor = session.accountId().toString();
+            Integer over = jdbc.queryForObject("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
+                    + "AND state='awaiting_payment' AND hold_expires_at<=?", Integer.class, gate, actor, actor, sql(micros(session.serverTime())));
+            return over != null && over > 0 ? null : read.apply(session);
+        });
+        if (seen != null) return unwrap(seen);
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            expireHolds(micros(session.serverTime()));
+            return read.apply(session);
         }));
     }
 
     /**
-     * Sends the next proposal: candidates are collected in one transaction, road times are asked outside
-     * any transaction, then the best candidate is rechecked and proposed in a second transaction.
+     * Sends the next proposal: candidates are collected in one read, which makes nobody wait, road times are asked outside
+     * any transaction, then the best candidate is rechecked and proposed in a transaction of the queue.
      */
     private void advance(char[] token, String client, UUID searchId) {
         record Pending(GeoPoint pickup, GeoPoint dropoff, List<Candidate> candidates, int seats, String mode, UUID client, Instant now) { }
-        Pending pending = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        Pending pending = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
-            expireHolds(now);
             var search = jdbc.query("SELECT quote_id,client_account_id,state,expires_at FROM ride_search WHERE gate_hash=? AND id=? AND client_account_id=?",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)) },
                     gate, searchId.toString(), session.accountId().toString());
@@ -466,10 +501,9 @@ public final class PersistentRideService {
                 return new Out<Pending>(null, null);
             }
             var quote = quotes.forRideLocked(session.accountId(), UUID.fromString((String) search.getFirst()[0]));
-            // Load test (15 December 2026): this transaction holds the session gate, so it checks in the database only
-            // the drivers this round can use, the same ones as before: within 15 km in a straight line, nearest first,
-            // those with a road time still kept, the first NEW_TIMINGS_PER_ROUND to time and the nearest one left
-            // waiting. With 200 drivers online, checking all of them made every connected request wait behind it.
+            // Load test (15 December 2026): only the drivers this round can use are checked in the database, the same ones
+            // as before: within 15 km in a straight line, nearest first, those with a road time still kept, the first
+            // NEW_TIMINGS_PER_ROUND to time and the nearest one left waiting.
             List<Candidate> candidates = new ArrayList<>();
             record Reach(Candidate candidate, double metres) { }
             List<Reach> reach = new ArrayList<>();
@@ -490,7 +524,7 @@ public final class PersistentRideService {
                 if (!kept && toTime >= NEW_TIMINGS_PER_ROUND && waitingSeen) continue; // farther than the nearest left waiting
                 if (proposedRecently(searchId, c.driver, now)) continue;
                 Integer seats = offeredSeats(c.driver, now);
-                if (seats == null || !fits(c, quote.mode(), quote.passengerCount(), seats)) continue;
+                if (seats == null || !fits(c, quote.mode(), quote.passengerCount(), seats, now)) continue;
                 candidates.add(c);
                 if (!kept) { if (toTime < NEW_TIMINGS_PER_ROUND) toTime++; else waitingSeen = true; }
             }
@@ -579,7 +613,7 @@ public final class PersistentRideService {
                 // Recheck: still online and fresh, still room (seats), never proposed for this search.
                 var still = onlineDriver(t.driver, now);
                 Integer seats = still == null ? null : offeredSeats(t.driver, now);
-                if (seats == null || !fits(still, quote.mode(), quote.passengerCount(), seats) || proposedRecently(searchId, t.driver, now)) continue;
+                if (seats == null || !fits(still, quote.mode(), quote.passengerCount(), seats, now) || proposedRecently(searchId, t.driver, now)) continue;
                 Instant expires = earliest(earliest(now.plus(PROPOSAL), (Instant) search.getFirst()[1]), quote.expiresAt());
                 jdbc.update("INSERT INTO ride_proposal (gate_hash,id,search_id,driver_account_id,pickup_seconds,detour_seconds,state,sent_at,expires_at) VALUES (?,?,?,?,?,?,'sent',?,?)",
                         gate, UUID.randomUUID().toString(), searchId.toString(), t.driver, t.seconds, t.detour, sql(now), sql(expires));
@@ -634,7 +668,7 @@ public final class PersistentRideService {
 
     /** A12: the driver's pending proposals with pickup and drop-off points and the price. */
     public List<ProposalView> proposals(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             var rows = jdbc.query("SELECT p.id,p.pickup_seconds,p.expires_at,s.quote_id,s.client_account_id,p.detour_seconds FROM ride_proposal p JOIN ride_search s "
                     + "ON s.gate_hash=p.gate_hash AND s.id=p.search_id WHERE p.gate_hash=? AND p.driver_account_id=? AND p.state='sent' AND p.expires_at>? "
@@ -660,7 +694,7 @@ public final class PersistentRideService {
     public ProposalPaths proposalPaths(char[] token, String client, UUID proposalId) {
         if (proposalId == null) throw invalid();
         record Stops(GeoPoint position, GeoPoint destination, GeoPoint pickup, GeoPoint dropoff, UUID quote) { }
-        Stops stops = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        Stops stops = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
             var rows = jdbc.query("SELECT s.quote_id,s.client_account_id FROM ride_proposal p JOIN ride_search s ON s.gate_hash=p.gate_hash AND s.id=p.search_id "
                     + "WHERE p.gate_hash=? AND p.id=? AND p.driver_account_id=? AND p.state='sent'",
@@ -726,7 +760,7 @@ public final class PersistentRideService {
             // is no longer his.
             if (me != null && !freshPosition(actor, now)) return new Out<RideView>(null, RideException.Code.PROPOSAL_EXPIRED);
             Integer seats = offeredSeats(actor, now);
-            if (me == null || seats == null || !fits(me, quote.mode(), quote.passengerCount(), seats)) {
+            if (me == null || seats == null || !fits(me, quote.mode(), quote.passengerCount(), seats, now)) {
                 return new Out<RideView>(null, RideException.Code.CAR_BUSY);
             }
             FareCalculation fare = fare(quote);
@@ -758,25 +792,38 @@ public final class PersistentRideService {
     private static final double NEARBY_METRES = 4000;
     private static final BigDecimal ROUNDING = new BigDecimal("0.003");
 
-    /** At most 10 nearby searches the driver could take, for a fresh driver online with a direction; none otherwise. */
+    /**
+     * At most 10 nearby searches the driver could take, for a fresh driver online with a direction; none otherwise. Asked
+     * every four seconds by half of the drivers: the same few questions to the database whatever the number of clients.
+     */
     public List<NearbyView> nearby(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
-            var me = online(now).stream().filter(c -> c.driver.equals(actor)).findFirst().orElse(null);
-            Integer seats = me == null || me.destination == null ? null : offeredSeats(actor, now);
+            var me = onlineDriver(actor, now);
+            if (me == null || me.destination == null) return new Out<List<NearbyView>>(List.of(), null);
+            // Proposed to nobody now, and not to him lately: the same two rules as liveProposal and proposedRecently.
+            record Searching(UUID id, UUID quote, UUID client) { }
+            var searches = jdbc.query("SELECT s.id,s.quote_id,s.client_account_id FROM ride_search s WHERE s.gate_hash=? AND s.state='searching' "
+                    + "AND s.expires_at>? AND s.client_account_id<>? "
+                    + "AND NOT EXISTS (SELECT 1 FROM ride_proposal p WHERE p.gate_hash=s.gate_hash AND p.search_id=s.id AND p.state='sent' AND p.expires_at>?) "
+                    + "AND NOT EXISTS (SELECT 1 FROM ride_proposal p WHERE p.gate_hash=s.gate_hash AND p.search_id=s.id AND p.driver_account_id=? "
+                    + "AND (p.state='accepted' OR COALESCE(p.responded_at,p.expires_at)>?)) ORDER BY s.created_at DESC LIMIT 50",
+                    (rs, n) -> new Searching(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)), UUID.fromString(rs.getString(3))),
+                    gate, sql(now), actor, sql(now), actor, sql(now.minus(REPROPOSE)));
+            Integer seats = searches.isEmpty() ? null : offeredSeats(actor, now);
             if (seats == null) return new Out<List<NearbyView>>(List.of(), null);
-            var searches = jdbc.query("SELECT id,quote_id,client_account_id FROM ride_search WHERE gate_hash=? AND state='searching' "
-                    + "AND expires_at>? AND client_account_id<>? ORDER BY created_at DESC LIMIT 50",
-                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, gate, sql(now), actor);
+            Load load = load(actor, now);
+            Map<UUID, UUID> clients = new java.util.HashMap<>();
+            for (Searching s : searches) clients.put(s.quote(), s.client());
+            var asked = quotes.forSearches(clients);
             List<NearbyView> found = new ArrayList<>();
-            for (String[] s : searches) {
-                UUID search = UUID.fromString(s[0]);
-                if (found.size() == 10 || liveProposal(search, now) || proposedRecently(search, actor, now)) continue;
-                var quote = quotes.forRideLocked(UUID.fromString(s[2]), UUID.fromString(s[1]));
-                if (quote == null || !now.isBefore(quote.expiresAt()) || !fits(me, quote.mode(), quote.passengerCount(), seats)) continue;
+            for (Searching s : searches) {
+                if (found.size() == 10) break;
+                var quote = asked.get(s.quote());
+                if (quote == null || !now.isBefore(quote.expiresAt()) || !fits(me, load, quote.mode(), quote.passengerCount(), seats)) continue;
                 if (metres(me.position, quote.origin()) > NEARBY_METRES) continue;
-                found.add(new NearbyView(search, quote.passengerCount(), rounded(quote.origin()), rounded(quote.destination())));
+                found.add(new NearbyView(s.id(), quote.passengerCount(), rounded(quote.origin()), rounded(quote.destination())));
             }
             return new Out<>(List.copyOf(found), null);
         }));
@@ -789,10 +836,10 @@ public final class PersistentRideService {
     public RideView take(char[] token, String client, UUID searchId) {
         if (searchId == null) throw invalid();
         record Trip(GeoPoint position, GeoPoint destination, GeoPoint pickup, GeoPoint dropoff) { }
-        Trip trip = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        Trip trip = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
-            var me = online(now).stream().filter(c -> c.driver.equals(actor)).findFirst().orElse(null);
+            var me = onlineDriver(actor, now);
             if (me == null || me.destination == null) return new Out<Trip>(null, RideException.Code.DRIVER_NOT_ALLOWED);
             var rows = jdbc.query("SELECT quote_id,client_account_id,state,expires_at FROM ride_search WHERE gate_hash=? AND id=?",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)) },
@@ -862,12 +909,11 @@ public final class PersistentRideService {
 
     public RideView ride(char[] token, String client, UUID rideId) {
         if (rideId == null) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            expireHolds(micros(session.serverTime()));
+        return readRides(token, client, session -> {
             String actor = session.accountId().toString();
             if (!party(rideId.toString(), actor)) return new Out<RideView>(null, RideException.Code.NOT_FOUND);
             return new Out<>(ride(rideId.toString(), actor), null);
-        }));
+        });
     }
 
     /**
@@ -875,14 +921,13 @@ public final class PersistentRideService {
      * closed find its ride again.
      */
     public RideView activeRide(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            expireHolds(micros(session.serverTime()));
+        return readRides(token, client, session -> {
             String actor = session.accountId().toString();
             var ids = jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
                     + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at DESC LIMIT 1",
                     String.class, gate, actor, actor);
             return new Out<>(ids.isEmpty() ? null : ride(ids.getFirst(), actor), null);
-        }));
+        });
     }
 
     /**
@@ -898,8 +943,7 @@ public final class PersistentRideService {
 
     /** The account's 20 latest ended city rides as client, newest first (rides in progress are in active-ride). */
     public List<PastRide> pastRides(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            expireHolds(micros(session.serverTime()));
+        return readRides(token, client, session -> {
             UUID actor = session.accountId();
             var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.price_xaf-r.discount_xaf,r.refund_xaf,r.state,r.created_at,s.quote_id,r.ended_at,r.dispute_until FROM ride_reservation r "
                     + "JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.client_account_id=? "
@@ -916,7 +960,7 @@ public final class PersistentRideService {
                         (String) r[5], (Instant) r[6], quote == null ? null : quote.destination(), (Instant) r[8], (Instant) r[9]));
             }
             return new Out<>(List.copyOf(past), null);
-        }));
+        });
     }
 
     /**
@@ -930,14 +974,13 @@ public final class PersistentRideService {
 
     /** R15: every ride the driver carries now (several shared clients with a direction), oldest first. */
     public List<RideView> driverRides(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            expireHolds(micros(session.serverTime()));
+        return readRides(token, client, session -> {
             String actor = session.accountId().toString();
             var ids = jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
                     + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 10",
                     String.class, gate, actor);
             return new Out<>(ids.stream().map(id -> ride(id, actor)).toList(), null);
-        }));
+        });
     }
 
     /** The driver at the agreed point: arrive, board (client code), finish, or declare the client absent after five minutes. */
@@ -1038,14 +1081,26 @@ public final class PersistentRideService {
 
     // ---- Helpers ----
 
-    /** An unpaid reservation past its payment window frees the car (lazy, inside each transaction). */
-    private void expireHolds(Instant now) {
-        // K43: a launch offer reserved on a ride that will never be paid goes back to its budget.
-        var offered = jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=? "
-                + "AND discount_xaf>0", String.class, gate, sql(now));
-        jdbc.update("UPDATE ride_reservation SET state='expired',active_marker=NULL,ended_at=? WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=?",
+    /**
+     * The rides nobody paid in time, ended even when neither phone asks again: the launch offer reserved on one goes back to
+     * its budget. Called every few seconds; the queue is entered only when there is one to end. Returns how many.
+     */
+    public int endUnpaidRides() {
+        Integer over = jdbc.queryForObject("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=?",
+                Integer.class, gate, sql(micros(clock.instant())));
+        return over == null || over == 0 ? 0 : sessions.throughGate(now -> expireHolds(micros(now)));
+    }
+
+    /** An unpaid reservation past its payment window frees the car, at the latest when somebody books or answers. */
+    private int expireHolds(Instant now) {
+        int ended = jdbc.update("UPDATE ride_reservation SET state='expired',active_marker=NULL,ended_at=? WHERE gate_hash=? AND state='awaiting_payment' AND hold_expires_at<=?",
                 sql(now), gate, sql(now));
-        for (String id : offered) com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
+        if (ended == 0) return 0;
+        // K43: a launch offer reserved on a ride that will never be paid goes back to its budget. Only the rides really ended
+        // just above: one whose payment was being confirmed at that very second is paid, and keeps its offer.
+        for (String id : jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND state='expired' AND ended_at=? AND discount_xaf>0",
+                String.class, gate, sql(now))) com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
+        return ended;
     }
     /**
      * R03/R05/R14, at the end of a ride just recorded as finished: the paid price leaves the ride's hold in one journal,
@@ -1104,12 +1159,12 @@ public final class PersistentRideService {
     }
     /**
      * Road reports (security review of 10 December 2026): this driver's own position, when he is online and sent it less
-     * than {@code freshness} ago, otherwise null. A locking read of his presence row, so his own simultaneous reports wait
-     * for each other. To be called inside the caller's session transaction.
+     * than {@code freshness} ago, otherwise null. When he reports, a locking read of his presence row, so his own
+     * simultaneous reports wait for each other. To be called inside the caller's session transaction.
      */
     public GeoPoint freshDriverPositionLocked(UUID driver, Instant now, Duration freshness) {
         return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND account_id=? "
-                + "AND online=1 AND position_cipher IS NOT NULL AND position_at>=? FOR UPDATE",
+                + "AND online=1 AND position_cipher IS NOT NULL AND position_at>=?" + PersistentSessionService.rowLock(),
                 (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),
                 gate, driver.toString(), sql(now.minus(freshness)))
                 .stream().filter(Objects::nonNull).map(Candidate::position).filter(Objects::nonNull).findFirst().orElse(null);
@@ -1170,10 +1225,12 @@ public final class PersistentRideService {
         String[] p = new String(canonical, StandardCharsets.US_ASCII).split(",");
         return new GeoPoint(new BigDecimal(p[0]), new BigDecimal(p[1]));
     }
-    private Load load(String driver) {
+    /** A ride whose three minutes to pay are over holds no seat, even before the queue has ended it. */
+    private Load load(String driver, Instant now) {
         return jdbc.queryForObject("SELECT COUNT(*),COALESCE(SUM(r.seats),0),COALESCE(SUM(r.mode='vip'),0) "
-                + "FROM ride_reservation r WHERE r.gate_hash=? AND r.driver_account_id=? AND r.active_marker=1",
-                (rs, n) -> new Load(rs.getInt(1), rs.getInt(2), rs.getInt(3) > 0), gate, driver);
+                + "FROM ride_reservation r WHERE r.gate_hash=? AND r.driver_account_id=? AND r.active_marker=1 "
+                + "AND (r.state<>'awaiting_payment' OR r.hold_expires_at>?)",
+                (rs, n) -> new Load(rs.getInt(1), rs.getInt(2), rs.getInt(3) > 0), gate, driver, sql(now));
     }
     /** Seats the driver's approved vehicle offers, when his access is effective; null otherwise. */
     private Integer offeredSeats(String driver, Instant now) {
@@ -1185,9 +1242,11 @@ public final class PersistentRideService {
      * R13/R15: a driver without direction takes one reservation at a time (shared group or VIP); a driver with a
      * direction takes only shared ones, several while seats last.
      */
-    private boolean fits(Candidate car, String mode, int seats, int offeredSeats) {
+    private boolean fits(Candidate car, String mode, int seats, int offeredSeats, Instant now) {
+        return seats <= offeredSeats && fits(car, load(car.driver(), now), mode, seats, offeredSeats);
+    }
+    private static boolean fits(Candidate car, Load load, String mode, int seats, int offeredSeats) {
         if (seats > offeredSeats) return false;
-        Load load = load(car.driver());
         if (car.destination() == null) return load.active() == 0;
         if (!"shared".equals(mode) || load.vip()) return false;
         return load.seats() + seats <= offeredSeats;

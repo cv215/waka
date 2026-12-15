@@ -57,7 +57,7 @@ public final class RideChatService {
     /** The ride's messages, oldest first (the last {@link #LISTED}); anyone but its two parties gets NOT_FOUND. */
     public List<MessageView> messages(char[] token, String client, UUID rideId) {
         if (rideId == null) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
             Ride ride = ride(rideId.toString(), actor, false);
             if (ride == null) return new Outcome<List<MessageView>>(null, FileException.Code.NOT_FOUND);
@@ -156,7 +156,7 @@ public final class RideChatService {
     /** The photo of a message, for the ride's two parties only. */
     public Photo photo(char[] token, String client, UUID rideId, UUID messageId) {
         if (rideId == null || messageId == null) throw invalid();
-        String fileId = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        String fileId = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
             if (ride(rideId.toString(), actor, false) == null) return new Outcome<String>(null, FileException.Code.NOT_FOUND);
             var files = jdbc.queryForList("SELECT photo_file_id FROM ride_message WHERE gate_hash=? AND id=? AND reservation_id=? AND kind='photo'",

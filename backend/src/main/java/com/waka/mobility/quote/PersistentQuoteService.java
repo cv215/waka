@@ -214,15 +214,35 @@ public final class PersistentQuoteService {
 
     /** The client's own quote with its decrypted points, or null when unknown or another account's. */
     public QuoteForRide forRideLocked(UUID client, UUID quoteId) {
-        var rows = jdbc.query("SELECT * FROM quote WHERE gate_hash=? AND id=? AND account_id=? FOR UPDATE", (rs, n) -> {
-            if (!crypto.keyId().equals(rs.getString("key_id"))) throw new QuoteException(QuoteException.Code.SERVICE_UNAVAILABLE);
-            String[] points = new String(crypto.decrypt(rs.getBytes("points_cipher"),
-                    pointsAad(client.toString(), quoteId, rs.getString("key_id"))), StandardCharsets.US_ASCII).split(";");
-            return new QuoteForRide(quoteId, rs.getString("mode"), rs.getInt("passenger_count"), rs.getInt("distance_metres"),
-                    rs.getLong("total_xaf"), rs.getString("fare_version"), instant(rs.getObject("expires_at", LocalDateTime.class)),
-                    point(points[0]), point(points[1]));
-        }, gate, quoteId.toString(), client.toString());
+        var rows = jdbc.query("SELECT * FROM quote WHERE gate_hash=? AND id=? AND account_id=?" + PersistentSessionService.rowLock(),
+                (rs, n) -> forRide(rs), gate, quoteId.toString(), client.toString());
         return rows.isEmpty() ? null : rows.getFirst();
+    }
+    /**
+     * The quotes of several searches, read together: quote to its client. One that is not his, or that a former key
+     * wrote, is left out.
+     */
+    public java.util.Map<UUID, QuoteForRide> forSearches(java.util.Map<UUID, UUID> clients) {
+        java.util.Map<UUID, QuoteForRide> found = new java.util.HashMap<>();
+        if (clients.isEmpty()) return found;
+        java.util.List<Object> args = new java.util.ArrayList<>(java.util.List.of(gate));
+        for (UUID quote : clients.keySet()) args.add(quote.toString());
+        jdbc.query("SELECT * FROM quote WHERE gate_hash=? AND id IN (" + String.join(",", java.util.Collections.nCopies(clients.size(), "?")) + ")", rs -> {
+            UUID quote = UUID.fromString(rs.getString("id"));
+            if (clients.get(quote).toString().equals(rs.getString("account_id")) && crypto.keyId().equals(rs.getString("key_id"))) {
+                found.put(quote, forRide(rs));
+            }
+        }, args.toArray());
+        return found;
+    }
+    private QuoteForRide forRide(java.sql.ResultSet rs) throws java.sql.SQLException {
+        if (!crypto.keyId().equals(rs.getString("key_id"))) throw new QuoteException(QuoteException.Code.SERVICE_UNAVAILABLE);
+        UUID quoteId = UUID.fromString(rs.getString("id"));
+        String[] points = new String(crypto.decrypt(rs.getBytes("points_cipher"),
+                pointsAad(rs.getString("account_id"), quoteId, rs.getString("key_id"))), StandardCharsets.US_ASCII).split(";");
+        return new QuoteForRide(quoteId, rs.getString("mode"), rs.getInt("passenger_count"), rs.getInt("distance_metres"),
+                rs.getLong("total_xaf"), rs.getString("fare_version"), instant(rs.getObject("expires_at", LocalDateTime.class)),
+                point(points[0]), point(points[1]));
     }
     /**
      * Founder, 13 December 2026 (« Chauffeurs près de toi »): the cell of about 1.1 km (0.01 degree) of the client's last
