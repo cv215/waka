@@ -39,6 +39,8 @@ class SasPayProviderTest {
     private final List<String> seen = new CopyOnWriteArrayList<>();
     private final Map<String, String> answers = new ConcurrentHashMap<>();
     private final Map<String, Integer> codes = new ConcurrentHashMap<>();
+    /** The code of the next answer only. */
+    private final Map<String, Integer> firstCode = new ConcurrentHashMap<>();
     private final String ours = UUID.randomUUID().toString();
     private final String theirs = "9c3f2a10-4b7e-4f1a-9d2e-9b6a7c1e4a02";
 
@@ -50,7 +52,8 @@ class SasPayProviderTest {
             seen.add(route + " auth=" + exchange.getRequestHeaders().getFirst("Authorization")
                     + " key=" + exchange.getRequestHeaders().getFirst("Idempotency-Key") + " " + body);
             byte[] out = answers.getOrDefault(route, "{}").getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(codes.getOrDefault(route, 200), out.length);
+            Integer once = firstCode.remove(route);
+            exchange.sendResponseHeaders(once != null ? once : codes.getOrDefault(route, 200), out.length);
             exchange.getResponseBody().write(out);
             exchange.close();
         });
@@ -125,7 +128,37 @@ class SasPayProviderTest {
         assertEquals(PaymentProvider.State.SUCCEEDED, provider.payment(ours).state());
         String first = seen.get(0).replaceFirst("^\\S+ \\S+ ", ""), again = seen.get(1).replaceFirst("^\\S+ \\S+ ", "");
         assertEquals(first, again, "exactly the same request and Idempotency-Key");
-        assertEquals("GET /api/v1/payments/" + theirs + "/verify/", seen.get(2).split(" auth=")[0]);
+        assertEquals(first, seen.get(2).replaceFirst("^\\S+ \\S+ ", ""), "and again at the lookup, never a new payment");
+        assertEquals("GET /api/v1/payments/" + theirs + "/verify/", seen.get(3).split(" auth=")[0]);
+        assertEquals(4, seen.size());
+    }
+
+    @Test void anOrangePayerStillGetsThePageWhenTheFirstAnswerIsLost() throws Exception {
+        String route = "POST /api/v1/payments/softpay/";
+        answers.put(route, created(theirs, "https://pay.saspay.me/checkout/kZ2v9rT4bQxL8mNpYw=="));
+        firstCode.put(route, 502);
+        codes.put(route, 201);
+        var started = provider.collect(ours, 5000, "cm.orange", "+237690000000", "x");
+        assertEquals(theirs, started.reference());
+        assertEquals("https://pay.saspay.me/checkout/kZ2v9rT4bQxL8mNpYw==", started.checkoutUrl());
+        assertEquals(2, seen.size());
+        assertEquals(seen.get(0), seen.get(1), "exactly the same request and Idempotency-Key");
+    }
+
+    @Test void aRefusalAfterALostAnswerIsNeverAFailure() {
+        String route = "POST /api/v1/payments/softpay/";
+        for (int refusal : new int[] { 409, 422, 429 }) {
+            firstCode.put(route, 504);
+            codes.put(route, refusal);
+            assertThrows(PaymentProvider.ProviderUnavailable.class,
+                    () -> provider.collect(UUID.randomUUID().toString(), 5000, "cm.orange", "+237690000000", "x"), "the payer may have been asked: " + refusal);
+        }
+    }
+
+    @Test void aRefusedPageIsNamedByItsHostOnly() {
+        assertEquals("evil.example", SasPayProvider.host("https://evil.example/pay/secret?t=1"));
+        assertEquals("unreadable", SasPayProvider.host("https://evil example/pay"));
+        assertEquals("unreadable", SasPayProvider.host("not a page\nAPPLICATION_READY"));
     }
 
     @Test void withdrawalsSendTheFullAmountToTheNationalNumber() throws Exception {

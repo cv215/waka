@@ -1,6 +1,7 @@
 package com.waka.finance;
 
 import com.waka.finance.ProviderHttp.Reply;
+import com.waka.operations.infrastructure.OperationalEvents;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -101,7 +102,19 @@ public final class SasPayProvider implements PaymentProvider {
         body.put("description", ProviderHttp.label(description, 100));
         body.put("fee_charge_mode", "DEDUCTED");
         body.put("metadata", Map.of("wakaPayment", ours(reference)));
-        return start("payments/softpay/", reference, body);
+        try {
+            return start("payments/softpay/", reference, body);
+        } catch (ProviderUnavailable lost) {
+            // 15 December 2026: only this answer carries the page where an Orange Money payer confirms. The exact same
+            // request with the same key gives SasPay's first answer again and creates nothing, so it is asked for once
+            // more now; after that the payment waits and is looked up.
+            if (Thread.currentThread().isInterrupted()) throw lost;
+            Reply again = post("payments/softpay/", reference, body);
+            Started found = again.ok() ? started(data(again)) : null;
+            if (found == null) throw lost;
+            lostAnswers.remove(reference);
+            return found;
+        }
     }
 
     @Override public Status payment(String reference) throws ProviderUnavailable { return lookup(reference, "payments/softpay/", "payments/"); }
@@ -165,15 +178,34 @@ public final class SasPayProvider implements PaymentProvider {
             throw lost;
         }
         if (reply.status >= 400 && reply.status < 500) return new Started(null);
-        JsonNode data = data(reply), id = data.path("id");
-        if (!reply.ok() || !id.isString() || !id.asString().matches(UUID)) {
+        Started started = reply.ok() ? started(data(reply)) : null;
+        if (started == null) {
             lostAnswers.put(reference, body);
             throw new ProviderUnavailable("SASPAY_START");
         }
-        JsonNode page = data.path("checkout_url");
+        return started;
+    }
+
+    /** SasPay's id and page, or null when the answer names no transaction. */
+    private static Started started(JsonNode data) {
+        JsonNode id = data.path("id"), page = data.path("checkout_url");
+        if (!id.isString() || !id.asString().matches(UUID)) return null;
         String checkout = page.isString() && !page.asString().isBlank() ? page.asString() : null;
+        if (checkout == null || page(checkout)) return new Started(id.asString(), checkout);
         // A page outside saspay.me is never handed to the app; the payment then simply stays pending and is looked up.
-        return new Started(id.asString(), checkout != null && page(checkout) ? checkout : null);
+        // The payer cannot confirm without it, so its host (never its path, which opens the payment) is written down.
+        OperationalEvents.paymentPageRefused(host(checkout));
+        return new Started(id.asString());
+    }
+
+    /** The host of a refused page, safe for a log line. */
+    static String host(String url) {
+        try {
+            String host = URI.create(url).getHost();
+            return host != null && host.matches("[A-Za-z0-9.-]{1,253}") ? host : "unreadable";
+        } catch (IllegalArgumentException invalid) {
+            return "unreadable";
+        }
     }
 
     /** Only SasPay's own https pages are handed to the app. */
