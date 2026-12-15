@@ -11,6 +11,7 @@ import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platf
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
+import 'package:waka_mobile/features/rides/presentation/driving_view.dart';
 import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show metresBetween;
 
 /// Stands in for Google's map: keeps the markers it is given and the camera moves it is asked, and tells the camera's
@@ -18,6 +19,7 @@ import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show 
 class RecordedMap with MockPlatformInterfaceMixin implements GoogleMapsFlutterPlatform {
   Set<Marker> markers = {};
   int markerUpdates = 0;
+  EdgeInsets padding = EdgeInsets.zero;
   final moves = <CameraPosition>[];
   int steps = 0;
   final _events = StreamController<MapEvent<Object?>>.broadcast();
@@ -41,6 +43,7 @@ class RecordedMap with MockPlatformInterfaceMixin implements GoogleMapsFlutterPl
       {required MapWidgetConfiguration widgetConfiguration, MapConfiguration mapConfiguration = const MapConfiguration(),
       MapObjects mapObjects = const MapObjects()}) {
     markers = mapObjects.markers;
+    padding = mapConfiguration.padding ?? EdgeInsets.zero;
     if (!_created) {
       _created = true;
       scheduleMicrotask(() => onPlatformViewCreated(creationId));
@@ -50,6 +53,9 @@ class RecordedMap with MockPlatformInterfaceMixin implements GoogleMapsFlutterPl
 
   @override
   Future<void> updateMarkers(MarkerUpdates updates, {required int mapId}) async => markerUpdates++;
+  @override
+  Future<void> updateMapConfiguration(MapConfiguration configuration, {required int mapId}) async =>
+      padding = configuration.padding ?? padding;
   @override
   Future<void> animateCameraWithConfiguration(CameraUpdate update, CameraUpdateAnimationConfiguration configuration,
       {required int mapId}) => _go(update, mapId);
@@ -318,32 +324,150 @@ void main() {
       expect(find.byTooltip('Recentrer sur le taxi'), findsNothing);
     });
 
-    testWidgets('navigation du chauffeur : la flèche, la carte et son sens avancent ensemble', (tester) async {
+    Widget driving({required RidePoint driver, required double heading, required ValueNotifier<bool> held, bool follow = true,
+            EdgeInsets inset = const EdgeInsets.only(bottom: 144), bool still = false}) =>
+        DrivingView(held: held, inset: inset, child: page(driver: driver, follow: follow, heading: heading, hidden: 0, still: still));
+
+    testWidgets('navigation : la carte descend derrière la voiture, penchée, proche, tournée vers la route, puis avance avec elle',
+        (tester) async {
+      final held = ValueNotifier(false);
+      addTearDown(held.dispose);
       final from = pickup, to = off(pickup, east: 60);
-      await open(tester, page(driver: from, follow: true, heading: 350));
-      expect(map.moves.last.bearing, 350);
-      await tester.pump(const Duration(seconds: 2));
+      await open(tester, driving(driver: from, heading: 350, held: held));
+      await tester.pumpAndSettle();
+      expect(map.moves.last.tilt, 55);
+      expect(map.moves.last.zoom, closeTo(17.6, 1e-9));
+      expect(map.moves.last.bearing, closeTo(350, 1e-6), reason: 'the road ahead at the top');
+      expect(map.moves.last.target, LatLng(from.latitude, from.longitude));
+      // The car is drawn over the map, in the lower third of what the bar leaves free; a phone's map agrees by its padding.
+      final arrow = tester.getCenter(find.byType(DrivingArrow));
+      expect(arrow.dx, 195);
+      expect(arrow.dy, closeTo(700 * 0.7, 1));
+      expect((map.padding.top + (844 - map.padding.bottom)) / 2, closeTo(arrow.dy, 1));
+      expect(map.markers.where((m) => m.markerId.value == 'voiture'), isEmpty);
+      final markers = map.markerUpdates;
       map.steps = 0;
-      await tester.pumpWidget(page(driver: to, follow: true, heading: 10));
-      await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 500));
-      final arrow = map.marker('voiture');
-      expect(arrow.rotation, anyOf(greaterThan(350), lessThan(10)), reason: 'through north, not all the way round');
-      expect(map.moves.last.target, arrow.position);
-      expect(map.moves.last.bearing, arrow.rotation);
-      // The driver looks around: the map waits for the next position, then comes back.
-      await tester.dragFrom(const Offset(200, 200), const Offset(60, 40));
-      final held = map.steps;
-      await tester.pumpAndSettle();
-      expect(map.steps, held);
-      expect(find.byTooltip('Recentrer sur le taxi'), findsNothing);
       await tester.pump(const Duration(seconds: 2));
-      await tester.pumpWidget(page(driver: off(to, east: 60), follow: true, heading: 90));
+      await tester.pumpWidget(driving(driver: to, heading: 10, held: held));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 33));
+        expect(tester.getCenter(find.byType(DrivingArrow)), arrow, reason: 'only the map moves');
+        expect(map.moves.last.bearing, anyOf(greaterThan(349.9), lessThan(10.1)), reason: 'through north, not all the way round');
+        expect(map.moves.last.tilt, 55);
+      }
+      expect(map.steps, greaterThan(20), reason: 'smooth: about 30 times a second');
+      expect(map.markerUpdates, lessThan(markers + 3), reason: 'the markers are not sent again at each step');
       await tester.pumpAndSettle();
-      expect(map.steps, greaterThan(held));
-      expect(map.marker('voiture').rotation, closeTo(90, 1e-6));
-      expect(map.moves.last.target, map.marker('voiture').position);
-      expect(map.moves.last.zoom, closeTo(17, 0.05));
+      expect(map.moves.last.target, LatLng(to.latitude, to.longitude));
+      expect(map.moves.last.bearing, closeTo(10, 1e-6));
+    });
+
+    testWidgets('il regarde autour : la carte l’attend ; « Recentrer » la ramène, sinon elle revient seule après 8 secondes',
+        (tester) async {
+      final held = ValueNotifier(false);
+      addTearDown(held.dispose);
+      var at = pickup;
+      Future<void> next() async {
+        at = off(at, east: 20);
+        await tester.pumpWidget(driving(driver: at, heading: 90, held: held));
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      await open(tester, driving(driver: at, heading: 90, held: held));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(200, 200), const Offset(60, 40));
+      await tester.pump();
+      expect(held.value, isTrue);
+      expect(find.byType(DrivingArrow), findsNothing);
+      final steps = map.steps;
+      await next();
+      await tester.pump(const Duration(seconds: 2));
+      expect(map.steps, steps, reason: 'he is looking: the next position does not take the map away from him');
+      expect(map.marker('voiture').rotation, closeTo(90, 1e-6), reason: 'his car is on the map meanwhile');
+      held.value = false; // « Recentrer »
+      await tester.pumpAndSettle();
+      expect(map.moves.last.target, LatLng(at.latitude, at.longitude));
+      expect(map.moves.last.tilt, 55);
+      expect(find.byType(DrivingArrow), findsOneWidget);
+      // Again, and he forgets about it.
+      await tester.dragFrom(const Offset(200, 200), const Offset(60, 40));
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 2));
+        await next();
+      }
+      expect(held.value, isTrue);
+      await tester.pump(const Duration(milliseconds: 2500));
+      await next();
+      await tester.pumpAndSettle();
+      expect(held.value, isFalse, reason: 'his button goes away by itself');
+      expect(map.moves.last.target, LatLng(at.latitude, at.longitude));
+      expect(map.moves.last.zoom, closeTo(17.6, 1e-9));
+    });
+
+    testWidgets('en sortant de la navigation, la carte redevient à plat, le nord en haut', (tester) async {
+      final held = ValueNotifier(false);
+      addTearDown(held.dispose);
+      await open(tester, driving(driver: pickup, heading: 120, held: held));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(driving(driver: pickup, heading: 120, held: held, follow: false));
+      await tester.pumpAndSettle();
+      expect(map.moves.last.tilt, 0);
+      expect(map.moves.last.bearing, 0);
+      expect(map.moves.last.zoom, lessThan(17));
+      expect(find.byType(DrivingArrow), findsNothing);
+      expect(map.padding.top, lessThan(1));
+    });
+
+    testWidgets('téléphone couché : la voiture est au milieu de la partie libre, à droite du tableau de bord', (tester) async {
+      final held = ValueNotifier(false);
+      addTearDown(held.dispose);
+      await open(tester, driving(driver: pickup, heading: 0, held: held, inset: const EdgeInsets.only(left: 190), still: true));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.byType(DrivingArrow)).dx, 190 + 100);
+      expect(map.padding.left, 190);
+      expect(map.moves.last.tilt, 55, reason: 'without animation, at once');
+    });
+
+    testWidgets('la carte du passager ne change pas : à plat, le nord en haut, sans la flèche du chauffeur', (tester) async {
+      await open(tester, page(driver: off(pickup, north: -600), heading: 120));
+      await tester.pumpAndSettle();
+      expect(map.moves.every((m) => m.tilt == 0 && m.bearing == 0), isTrue);
+      expect(find.byType(DrivingArrow), findsNothing);
+      expect(map.markers.any((m) => m.markerId.value == 'chauffeur'), isTrue);
+    });
+  });
+
+  group('la vue de conduite, calculée', () {
+    // Where Google's own vector map drew a point of the ground behind its centre (Chrome, 15 December 2026): points under
+    // the middle of the map for points of ground, by height of the map and tilt.
+    double drawn(double ground, double height, double tilt) {
+      final away = height * 2.257, lean = tilt * math.pi / 180;
+      return away * ground * math.cos(lean) / (away - ground * math.sin(lean));
+    }
+
+    test('sur le site, la carte regarde devant la voiture juste ce qu’il faut pour la poser à sa place', () {
+      for (final (height, below, zoom, tilt, heading) in const [(700.0, 140.0, 17.6, 55.0, 0.0), (390.0, 78.0, 17.6, 55.0, 90.0),
+          (424.0, 84.8, 16.0, 30.0, 215.0)]) {
+        final centre = lookAhead(pickup, below: below, height: height, zoom: zoom, tilt: tilt, heading: heading);
+        final metres = metresBetween(pickup, RidePoint(centre.latitude, centre.longitude));
+        final ground = metres * math.pow(2, zoom) / (156543.03392 * math.cos(pickup.latitude * math.pi / 180));
+        expect(drawn(ground, height, tilt), closeTo(below, 0.6), reason: '$height $tilt');
+        expect(headingAfterMove(pickup, RidePoint(centre.latitude, centre.longitude), 0), closeTo(heading, 0.5));
+      }
+      final flat = lookAhead(pickup, below: 100, height: 700, zoom: 17, tilt: 0, heading: 0);
+      expect(metresBetween(pickup, RidePoint(flat.latitude, flat.longitude)),
+          closeTo(100 * 156543.03392 * math.cos(pickup.latitude * math.pi / 180) / math.pow(2, 17), 0.5));
+    });
+
+    test('d’une vue à l’autre, elle tourne par le côté le plus court', () {
+      const a = CameraPosition(target: LatLng(3, 11), zoom: 15, bearing: 350);
+      const b = CameraPosition(target: LatLng(4, 12), zoom: 17, tilt: 50, bearing: 30);
+      final half = betweenViews(a, b, 0.5);
+      expect(half.bearing, closeTo(10, 1e-9));
+      expect(half.tilt, 25);
+      expect(half.zoom, 16);
+      expect(betweenViews(a, b, 0), a);
+      expect(betweenViews(a, b, 1), b);
     });
   });
 }

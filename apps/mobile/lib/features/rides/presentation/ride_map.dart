@@ -439,7 +439,7 @@ CameraPosition placeCamera(RidePoint place) =>
 CameraPosition get cityCamera =>
     CameraPosition(target: LatLng(yaoundeCentre.latitude, yaoundeCentre.longitude), zoom: _homeZoom, tilt: _mapTilt);
 
-class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProviderStateMixin {
+class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderStateMixin {
   GoogleMapController? _controller;
   BitmapDescriptor? _arrow, _car, _client, _prospect, _roadConfirmed, _roadWatch;
   // The two ends of the trip, drawn for the day or the night map.
@@ -457,6 +457,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
   Duration _positionAt = Duration.zero, _drawnAt = Duration.zero;
   // At most 20 drawings a second (10 in a browser, where each one costs more): finer than a pixel of movement anyway.
   static const _drawEvery = kIsWeb ? Duration(milliseconds: 95) : Duration(milliseconds: 49);
+  // In navigation only the camera moves: 30 times a second, smooth to the eye and bearable for a phone all day long.
+  static const _rideEvery = Duration(milliseconds: 31);
   // A car turns at once at the corner, not all along the next street.
   static const _turnTime = Duration(seconds: 1);
   // Farther than any drive between two positions: another car, or a long silence. It is shown there at once.
@@ -464,8 +466,21 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
 
   // The passenger's map follows the car until he moves the map himself; « Recentrer » follows it again.
   bool _tracking = true;
-  // In navigation, the driver's own gesture holds the camera until the next position.
-  bool _held = false;
+  // In navigation, the driver's own gesture holds the camera; « Recentrer », or a while without a touch, frees it. The
+  // driver's page shares the notifier to show its button ([DrivingView]).
+  final _ownHeld = ValueNotifier(false);
+  ValueNotifier<bool>? _heldHere;
+  ValueNotifier<bool> get _held => _heldHere ?? _ownHeld;
+  Duration _heldAt = Duration.zero;
+  // The map coming down behind the car, then riding with it ([_riding]).
+  late final AnimationController _arriving;
+  CameraPosition? _arrivingFrom;
+  bool _riding = false;
+  DrivingView? _driving;
+  // The size of the map, then of its part the driver's bar leaves free.
+  Size _size = Size.zero;
+  Size get _free => Size(_size.width - _inset.horizontal, _size.height - _inset.vertical);
+  EdgeInsets get _inset => widget.follow ? _driving?.inset ?? EdgeInsets.zero : EdgeInsets.zero;
   // The fingers on the map and where each one landed.
   final _fingers = <int, Offset>{};
   DateTime _touchedAt = DateTime(2000);
@@ -510,7 +525,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     _controller = controller;
     final o = widget.origin, d = widget.destination, car = widget.driver;
     if (widget.follow) {
-      if (car != null) _navigate(car);
+      _navigate();
     } else if (car != null) {
       _afterLayout(() => _keepInView(now: true));
     } else if (widget.paths.isNotEmpty) {
@@ -525,9 +540,67 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     }
   }
 
-  /// Navigation view: close, tilted, the road ahead at the top.
-  void _navigate(RidePoint car) => _controller?.animateCamera(CameraUpdate.newCameraPosition(
-      CameraPosition(target: _at(car), zoom: 17, tilt: _mapTilt, bearing: widget.heading ?? 0)));
+  Duration get _now => WidgetsBinding.instance.currentSystemFrameTimeStamp;
+
+  /// Whether the map leans and turns: always on a phone; in a browser, only Google's vector map.
+  bool get _turns => !kIsWeb || turningMap(_controller?.mapId ?? -1);
+
+  /// Navigation: the view from behind the car as it is drawn now, the road ahead towards the top.
+  CameraPosition _behindCar() {
+    final car = _shown ?? widget.driver!, turns = _turns;
+    final zoom = turns ? drivingZoom : _placeZoom, tilt = turns ? drivingTilt : _mapTilt, heading = turns ? _shownHeading : 0.0;
+    // A phone's map puts the car in its place with its padding (see build).
+    return CameraPosition(zoom: zoom, tilt: tilt, bearing: heading, target: kIsWeb
+        ? lookAhead(car, below: _free.height * (drivingAnchor - 0.5), height: _free.height, zoom: zoom, tilt: tilt, heading: heading)
+        : _at(car));
+  }
+
+  void _look(CameraPosition view) {
+    final controller = _controller;
+    if (controller == null) return;
+    if (!moveDrivingMap(controller.mapId, latitude: view.target.latitude, longitude: view.target.longitude, zoom: view.zoom,
+        tilt: view.tilt, heading: view.bearing)) {
+      controller.moveCamera(CameraUpdate.newCameraPosition(view));
+    }
+  }
+
+  /// Down behind the car in one movement, when navigation starts or after the driver looked around; at once when the phone
+  /// asks for no animation.
+  void _navigate() {
+    if (_controller == null || widget.driver == null) return;
+    // Giving it back calls here again.
+    if (_held.value) {
+      _held.value = false;
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _arriving.stop();
+      _look(_behindCar());
+      if (!_riding) setState(() => _riding = true);
+      return;
+    }
+    _arrivingFrom = _camera;
+    setState(() => _riding = false);
+    _arriving.forward(from: 0);
+  }
+
+  void _arrive() {
+    final from = _arrivingFrom;
+    if (from == null || widget.driver == null || !widget.follow) return;
+    _look(betweenViews(from, _behindCar(), Curves.easeInOutCubic.transform(_arriving.value)));
+    if (_arriving.isCompleted) setState(() => _riding = true);
+  }
+
+  /// The driver's page says the map is held, or gives it back (« Recentrer »).
+  void _heldChanged() {
+    if (!mounted || !widget.follow) return;
+    if (_held.value) {
+      _arriving.stop();
+      setState(() => _riding = false);
+    } else if (!_riding && !_arriving.isAnimating) {
+      _navigate();
+    }
+  }
 
   /// The car moved or turned: it glides there from where it is drawn now. At once when it was not on the map yet, when
   /// the phone asks for no animation, or when it is too far for a drive.
@@ -539,24 +612,31 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
       // The next car is another ride: it starts afresh.
       _shownHeading = _headingTo = 0;
       _tracking = true;
-      _held = false;
+      _arriving.stop();
+      _riding = false;
+      _afterLayout(() => _held.value = false);
       return;
     }
     final heading = widget.follow ? widget.heading ?? _headingTo
         : last == null ? _headingTo : headingAfterMove(last, car, _headingTo);
     final opened = widget.follow && !old.follow;
-    if (car == last && heading == _headingTo && !opened) return;
-    final now = WidgetsBinding.instance.currentSystemFrameTimeStamp;
+    final now = _now;
+    final back = widget.follow && _held.value && _fingers.isEmpty && now - _heldAt >= drivingLookAround;
+    if (car == last && heading == _headingTo && !opened && !back) return;
     final since = now - _positionAt;
     if (car != last) _positionAt = now;
     _headingTo = heading;
-    if (_fingers.isEmpty) _held = false;
     final from = _shown;
     if (from == null || opened || MediaQuery.disableAnimationsOf(context) || metresBetween(from, car) > _tooFar) {
       _glide.stop();
       _shown = car;
       _shownHeading = heading;
-      if (widget.follow) _navigate(car);
+      // Same view, the car put farther on; or navigation starts.
+      if (widget.follow && (opened || back || (!_riding && !_held.value && !_arriving.isAnimating))) {
+        _afterLayout(_navigate);
+      } else if (_riding) {
+        _look(_behindCar());
+      }
       return;
     }
     _glideFrom = from;
@@ -564,36 +644,26 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     _drawnAt = -_drawEvery;
     _glide.duration = glideFor(since);
     _glide.forward(from: 0);
-    // A browser's camera takes its zoom and direction once here, then only its centre glides (see _cameraOnArrow).
-    if (kIsWeb && widget.follow && !_held) {
-      _controller?.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(from), zoom: 17, tilt: _mapTilt, bearing: heading)));
-    }
+    if (back) _afterLayout(_navigate);
   }
 
   void _drawGlide() {
     final elapsed = _glide.lastElapsedDuration ?? Duration.zero, car = widget.driver, from = _glideFrom;
-    if (car == null || from == null || (_glide.value < 1 && elapsed - _drawnAt < _drawEvery)) return;
+    final every = widget.follow && !_held.value ? _rideEvery : _drawEvery;
+    if (car == null || from == null || (_glide.value < 1 && elapsed - _drawnAt < every)) return;
     _drawnAt = elapsed;
-    setState(() {
+    void move() {
       _shown = lerpRidePoint(from, car, _glide.value);
       _shownHeading = lerpHeading(_headingFrom, _headingTo,
           _glide.value * _glide.duration!.inMilliseconds / _turnTime.inMilliseconds);
-    });
-    if (widget.follow) _cameraOnArrow(_shown!);
-  }
-
-  /// Navigation: the map glides and turns under the arrow, in step with it. Not while the driver's fingers move it.
-  void _cameraOnArrow(RidePoint car) {
-    if (_held) return;
-    if (kIsWeb) {
-      // A step of the zoom would undo the driver's pinch at once.
-      _controller?.moveCamera(CameraUpdate.newLatLng(_at(car)));
-      return;
     }
-    // Back to the street view little by little after the driver zoomed.
-    final zoom = _camera.zoom + (_placeZoom - _camera.zoom) * 0.2;
-    _controller?.moveCamera(CameraUpdate.newCameraPosition(CameraPosition(target: _at(car),
-        zoom: (zoom - _placeZoom).abs() < 0.02 ? _placeZoom : zoom, tilt: _mapTilt, bearing: _shownHeading)));
+    // Navigation: the map alone moves, under an arrow that stays in place; nothing else is drawn again.
+    if (widget.follow && _riding) {
+      move();
+      _look(_behindCar());
+    } else {
+      setState(move);
+    }
   }
 
   /// The passenger's map: the car and where it goes (the pickup, then the destination) stay in the part of the map the
@@ -653,11 +723,15 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     if (hidden != null && (hidden - _underPanel).abs() > 1) setState(() => _underPanel = hidden);
   }
 
-  /// The person moves the map himself: the passenger's map stops following, the driver's waits for the next position.
+  /// The person moves the map himself: the passenger's map stops following, the driver's waits for him.
   void _letGo() {
     if (widget.driver == null) return;
-    _held = widget.follow;
-    if (widget.follow || !_tracking) return;
+    if (widget.follow) {
+      _heldAt = _now;
+      _held.value = true;
+      return;
+    }
+    if (!_tracking) return;
     setState(() => _tracking = false);
     _afterLayout(_placeButton);
   }
@@ -696,6 +770,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
   void initState() {
     super.initState();
     _glide = AnimationController(vsync: this)..addListener(_drawGlide);
+    _arriving = AnimationController(vsync: this, duration: drivingArrival)..addListener(_arrive);
+    _ownHeld.addListener(_heldChanged);
     _shown = widget.driver;
     _shownHeading = _headingTo = widget.heading ?? 0;
     _positionAt = WidgetsBinding.instance.currentSystemFrameTimeStamp;
@@ -727,7 +803,23 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
   void _redraw() { if (mounted) setState(() {}); }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final before = _inset, driving = _driving = DrivingView.maybeOf(context);
+    if (driving?.held != _heldHere) {
+      _heldHere?.removeListener(_heldChanged);
+      _heldHere = driving?.held;
+      _heldHere?.addListener(_heldChanged);
+    }
+    // The bar grew or shrank: the car takes its place again in the part left free.
+    if (before != _inset) _afterLayout(() { if (_riding && widget.driver != null) _look(_behindCar()); });
+  }
+
+  @override
   void dispose() {
+    _heldHere?.removeListener(_heldChanged);
+    _ownHeld.dispose();
+    _arriving.dispose();
     _glide.dispose();
     super.dispose();
   }
@@ -745,8 +837,16 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     _drawCar();
     _moveCar(old);
     if (widget.follow) {
-      // Navigation view: close, tilted, the road ahead at the top, whatever else changes.
+      // The view from behind the car, whatever else changes.
       _tiltWhenIdle = false;
+    } else if (old.follow) {
+      // Out of navigation: flat again, north at the top.
+      _arriving.stop();
+      _riding = _tiltWhenIdle = false;
+      _afterLayout(() => _held.value = false);
+      final seen = old.driver ?? widget.origin;
+      _controller?.animateCamera(CameraUpdate.newCameraPosition(
+          CameraPosition(target: seen == null ? _camera.target : _at(seen), zoom: _homeZoom, tilt: _mapTilt)));
     } else if (car != null) {
       // The passenger's map follows his driver's car rather than the whole trip. The panel may change with the ride.
       final look = car != old.driver || _goal(widget) != _goal(old);
@@ -760,10 +860,6 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
       _closeOn(o);
     } else if (d != null && d != old.destination) {
       _closeOn(d);
-    } else if (old.follow && !widget.follow) {
-      // Out of navigation: back to the tilted view from above, without the heading.
-      _controller?.animateCamera(CameraUpdate.newCameraPosition(
-          CameraPosition(target: _camera.target, zoom: _homeZoom, tilt: _mapTilt)));
     }
   }
 
@@ -782,8 +878,12 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     final carIcon = kIsWeb ? _turnedCar?.at(_shownHeading - _camera.bearing) : _car;
     final arrowIcon = kIsWeb ? _turnedArrow?.at(_shownHeading - _camera.bearing) : _arrow;
     final turn = kIsWeb ? 0.0 : _shownHeading;
+    final browser = kIsWeb && _driving != null, inset = _inset;
+    return LayoutBuilder(builder: (context, constraints) {
+    _size = constraints.biggest;
+    // In a browser the map has no padding: it ends where the driver's bar begins, so Google's name stays in sight.
     return Stack(fit: StackFit.expand, children: [
-    Listener(
+    Padding(padding: kIsWeb ? inset : EdgeInsets.zero, child: Listener(
     onPointerDown: (event) {
       _fingers[event.pointer] = event.localPosition;
       _touchedAt = DateTime.now();
@@ -799,6 +899,12 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     onPointerSignal: (_) => _letGo(),
     onPointerPanZoomStart: (_) => _letGo(),
     child: GoogleMap(
+    // A browser's vector map keeps the colours it was created with: another one when the driver changes the theme.
+    key: browser ? ValueKey(night) : null,
+    // Named for the driver's map of a browser only: that is how web/flutter_bootstrap.js knows it must lean and turn.
+    colorScheme: !browser ? null : night ? MapColorScheme.dark : MapColorScheme.light,
+    // Google's camera arrows would sit under the road report button.
+    webCameraControlEnabled: !browser,
     // Greys only, by day and by night (no Map ID: its Google Cloud style would bring the green back in a browser).
     style: night ? darkMapStyle : lightMapStyle,
     initialCameraPosition: _camera,
@@ -812,8 +918,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     buildingsEnabled: true,
     // The tilt stays (founder: « permanent »): two fingers zoom and turn the map, they no longer lay it flat.
     tiltGesturesEnabled: false,
-    // In navigation the panel covers the bottom of the screen: the car is centred in the part left visible.
-    padding: widget.follow ? EdgeInsets.only(bottom: MediaQuery.sizeOf(context).height * 0.42)
+    // In navigation the car sits in the lower third of the part the driver's bar leaves free.
+    padding: widget.follow ? inset + EdgeInsets.only(top: math.max(0, _free.height * (2 * drivingAnchor - 1)))
         // Otherwise the Google logo stays above the floating bar, as Google requires.
         : EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
     onTap: (latLng) => widget.onTap(RidePoint(latLng.latitude, latLng.longitude)),
@@ -825,7 +931,7 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
     polylines: {
       for (final (i, path) in widget.paths.indexed)
         Polyline(polylineId: PolylineId('${path.name}$i'), points: [for (final p in path.points) _at(p)], color: path.color,
-            width: path.width, zIndex: i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),
+            width: path.width + (widget.follow ? 3 : 0), zIndex: i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),
     },
     markers: {
       // In navigation the car arrow already shows where the driver starts from.
@@ -835,11 +941,13 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
       if (widget.destination != null)
         Marker(markerId: const MarkerId('arrivee'), position: _at(widget.destination!), infoWindow: InfoWindow(title: tr('Arrivée')),
             icon: _end ?? BitmapDescriptor.defaultMarker, anchor: _end != null ? const Offset(0.5, 0.5) : const Offset(0.5, 1)),
-      if (widget.driver != null && widget.follow && arrowIcon != null)
-        // The driver's own car in navigation: an arrow turned where it goes, lying flat on the map.
+      if (widget.driver != null && widget.follow) ...[
+        // The driver's own car while he looks around: an arrow turned where it goes, lying flat on the map. The rest of the
+        // time the arrow is drawn over the map (see below).
+        if (!_riding && arrowIcon != null)
         Marker(markerId: const MarkerId('voiture'), position: _at(_shown ?? widget.driver!), icon: arrowIcon, flat: true,
-            rotation: turn, anchor: const Offset(0.5, 0.5), zIndexInt: 10)
-      else if (widget.driver != null)
+            rotation: turn, anchor: const Offset(0.5, 0.5), zIndexInt: 10),
+      ] else if (widget.driver != null)
         // The passenger's driver: the car seen from above, in its colour, lying on the map and turned where it goes.
         Marker(markerId: const MarkerId('chauffeur'), position: _at(_shown ?? widget.driver!), infoWindow: InfoWindow(title: tr('Ton chauffeur')),
             icon: carIcon ?? BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueAzure), flat: carIcon != null,
@@ -859,13 +967,19 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with SingleTickerProvide
                   report.confirmed ? BitmapDescriptor.hueRed : BitmapDescriptor.hueOrange),
               zIndexInt: report.confirmed ? 4 : 3, onTap: () => road.onTap(report)),
     },
-    )),
+    ))),
+    if (widget.follow && widget.driver != null && _riding)
+      Positioned(left: inset.left + _free.width / 2 - DrivingArrow.size / 2,
+          top: inset.top + _free.height * drivingAnchor - DrivingArrow.size / 2,
+          child: _turns ? const DrivingArrow() : AnimatedBuilder(animation: _glide,
+              builder: (context, _) => DrivingArrow(turn: _shownHeading, lying: false))),
     // The passenger moved the map: one tap brings it back on the car, just above the panel.
     if (widget.driver != null && !widget.follow && !_tracking)
       Positioned(right: 16, bottom: math.max(_underPanel, MediaQuery.paddingOf(context).bottom) + 16,
           child: OuimoonGlass(radius: 24, child: Material(type: MaterialType.transparency, child: SizedBox.square(dimension: 48,
               child: IconButton(tooltip: tr('Recentrer sur le taxi'), onPressed: _recentre, icon: const Icon(Icons.my_location)))))),
     ]);
+    });
   }
 }
 

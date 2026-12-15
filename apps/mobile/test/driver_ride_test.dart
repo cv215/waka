@@ -239,6 +239,12 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
   return gateway;
 }
 
+/// While he follows the road the panel is put away under a low bar (driving_view_test.dart): one touch opens it.
+Future<void> openDrivingPanel(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Ouvrir le panneau de conduite'));
+  await settle(tester);
+}
+
 void main() {
   test('lecture stricte : le chauffeur ne reçoit jamais le prix du client, le client jamais la part du chauffeur', () {
     expect(() => DriverProposalView.parseList([{'proposalId': _proposalIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 370,
@@ -276,6 +282,8 @@ void main() {
     expect(find.textContaining('370'), findsNothing, reason: 'the client price never shows on the driver side');
     await tester.tap(find.text('Accepter'));
     await settle(tester);
+    expect(find.textContaining('En attente du paiement du client'), findsOneWidget, reason: 'said on the low bar of navigation');
+    await openDrivingPanel(tester);
     expect(find.textContaining('Course acceptée : le client a 3 minutes pour payer.'), findsOneWidget);
     expect(find.text('Je suis arrivé au départ'), findsNothing, reason: 'not before payment');
 
@@ -355,6 +363,8 @@ void main() {
     final server = await _open(tester, before: (s) { s.accepted.add(_rideIds.first); s.rideState = 'confirmed'; });
     expect(server.driverCalls.first, 'presence:true:{latitude: 3.8601, longitude: 11.5202}',
         reason: 'the client keeps seeing the car come');
+    expect(find.byKey(const Key('barre-conduite')), findsOneWidget, reason: 'the driving view, with its low bar');
+    await openDrivingPanel(tester);
     expect(find.text('En ligne'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget, reason: 'navigation view');
     expect(find.text('Aller chercher Awa'), findsOneWidget);
@@ -421,6 +431,7 @@ void main() {
     expect(server.driverCalls, contains('answer:true'));
     expect(find.text('tracés approche+combine clients:1 suivi'), findsOneWidget,
         reason: 'accepted: blue up to his client (his figure in blue), black for the rest; navigation starts by itself');
+    await openDrivingPanel(tester);
     expect(find.text('Ton trajet avec tes clients'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
 
@@ -476,6 +487,7 @@ void main() {
     await tester.drag(find.textContaining('Client hors de ton chemin · 1 place(s)'), const Offset(600, 0));
     await settle(tester);
     expect(server.driverCalls, contains('take:51111111-2222-4333-8444-555555555555'));
+    await openDrivingPanel(tester);
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
   });
@@ -501,6 +513,7 @@ void main() {
     expect(find.text('Détour sur ton chemin : 2 min'), findsOneWidget);
     await tester.tap(find.text('Accepter'));
     await settle(tester);
+    await openDrivingPanel(tester);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(find.text('En attente d’un autre client sur ton chemin…'), findsNothing, reason: 'a second client is offered');
@@ -517,6 +530,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du client (6 chiffres)'), '048213');
     await tester.tap(find.text('Faire monter le client'));
     await settle(tester);
+    await openDrivingPanel(tester);
     expect(find.text('Déposer Awa'), findsOneWidget, reason: 'the first name of the client, once paid');
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('En attente d’un autre client sur ton chemin…'), findsOneWidget, reason: 'still receiving on the way');
@@ -645,7 +659,7 @@ void main() {
     expect(alertsPlayed, 1, reason: 'the new ride rings and vibrates');
     expect(spoken, isEmpty, reason: 'the voice waits for the end of the chime');
     await tester.pump(const Duration(milliseconds: 1500));
-    expect(spoken, ['Nouvelle course sur ton chemin : tu gagnes 333 francs, client à 4 minutes.']);
+    expect(spoken, ['Nouvelle course sur ton chemin : tu gagnes 333 francs.']);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(alertsPlayed, 1, reason: 'the same ride never rings twice');
@@ -655,6 +669,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('proposition-fixe')), findsNothing, reason: 'no fixed card once answered');
 
+    await openDrivingPanel(tester);
     // A client in the car, the second ride arrives: it rings once more and sits fixed, outside the list that scrolls.
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
@@ -667,10 +682,10 @@ void main() {
     final before = tester.getRect(accept);
     expect(screen.contains(before.center), isTrue, reason: 'on screen: $before');
     // The driver scrolls his list to his client's card at the bottom, then back: the ride stays where it was.
-    await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -600));
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -600));
     await settle(tester);
     expect(tester.getRect(accept), before);
-    await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, 600));
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, 600));
     await settle(tester);
     expect(tester.getRect(accept), before);
     await tester.tap(accept);

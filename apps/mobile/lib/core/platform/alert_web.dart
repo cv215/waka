@@ -20,7 +20,7 @@ void prepareNewRideAlert() {
   } on Object {
     // No sound possible here: the vibration and the fixed card remain.
   }
-  // The voice has its own lock in Safari: one silent sentence on this touch opens it for the guidance.
+  // The voice has its own lock in Safari: one silent sentence on this touch opens it for the new rides and the arrivals.
   if (_voiceOpened) return;
   _voiceOpened = true;
   try {
