@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/features/identity/data/payment_models.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_guide_page.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
@@ -47,7 +48,7 @@ void main() {
       for (final fact in [
         '5 au maximum', 'Tu as 30 secondes', '3 minutes pour payer', '5 minutes d’attente', 'de 1 à 10 000 F',
         'Ouimoon garde 10 % du prix', '15 % sont retenus (30 % à moins de 3 h)', 'de 2 000 à 200 000 F',
-        'MTN 2,5 % + 100 F, Orange 4,2 % + 50 F', 'retirer 10 000 F par MTN coûte 350 F',
+        'MTN 2,5 % + 100 F, Orange 4,2 % + 50 F', 'retirer 10 000 F par MTN coûte ${10000 - withdrawalReceived('earnings', 'cm.mtn', 10000)} F',
         'une place à 320 F, ta part est de 279 F', 'un VIP à 800 F, elle est de 697 F',
         'ton compte s’ouvre tout de suite, sans code', 'Quatre onglets : Conduire', 'Autorise ta position', '« En ligne »',
         'Activer la localisation', 'Signaler un problème', 'Client absent',

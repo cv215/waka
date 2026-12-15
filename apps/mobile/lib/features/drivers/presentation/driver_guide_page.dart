@@ -631,7 +631,7 @@ List<GuideChapter> driverGuideFor(String category) {
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [
         tr('Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).'),
-        tr('Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.'),
+        tr('Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.'),
       ]),
       if (!taxi)
         GuideStep(GuideStepId.privateAccess, Icons.event_available_outlined, tr('Ton accès de particulier'), [

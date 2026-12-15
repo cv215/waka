@@ -601,8 +601,8 @@ const english = <String, String>{
       'This number is added in Account, then “Sign-in methods”.',
   'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F. Ils s’affichent avant que tu confirmes.':
       'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F. They are shown before you confirm.',
-  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 350 F.':
-      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 350 F.',
+  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 342 F.':
+      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 342 F.',
   'Ton accès de particulier':
       'Your access as a private driver',
   'Après l’approbation, un accès provisoire te permet de faire ta première course.':
@@ -2547,10 +2547,10 @@ const english = <String, String>{
       'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you. If you cancel, everyone is refunded in full.',
   'Ton argent':
       'Your money',
-  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
-      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, to your withdrawal number (Account, “Sign-in methods”).',
-  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.':
-      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 350 F.',
+  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
+      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, fee included, to your withdrawal number (Account, “Sign-in methods”).',
+  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.':
+      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 342 F.',
   'Changer le point de rendez-vous':
       'Change the meeting point',
   'Tu as proposé un autre point de rendez-vous ({metres} m) : ton chauffeur doit répondre.':
