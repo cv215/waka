@@ -52,18 +52,19 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Founder, 13 December 2026: the activity notifications have their own channel, so that the person can turn
-        // them off in the phone's settings without losing the alerts of their rides.
+        // them off in the phone's settings without losing the alerts of their rides. 15 December 2026 (« les notifications
+        // sonores [...] c'est que pour une course »): they are shown without any sound.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 "ouimoon_activite",
                 if (english) "Activity and offers" else "Activité et bons plans",
-                NotificationManager.IMPORTANCE_DEFAULT,
+                NotificationManager.IMPORTANCE_LOW,
             )
             channel.description = if (english) "Drivers near you, free seats on your routes, moments of the city"
                 else "Chauffeurs près de toi, places libres sur tes trajets, moments de la ville"
             notifications?.createNotificationChannel(channel)
             // Founder, 15 December 2026: only the rides ring. Same channel as the alerts the server sends (PushSender.java).
-            val rides = NotificationChannel(RIDES, if (english) "Rides" else "Courses", NotificationManager.IMPORTANCE_HIGH)
+            val rides = NotificationChannel(RIDES, if (english) "Your rides" else "Tes courses", NotificationManager.IMPORTANCE_HIGH)
             rides.description = if (english) "Rings when a ride waits for your answer or your taxi arrives"
                 else "Sonne quand une course attend ta réponse ou quand ton taxi arrive"
             rides.setSound(ringSound, ringUse)
