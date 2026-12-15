@@ -60,6 +60,8 @@ public final class SasPayProvider implements PaymentProvider {
     private final Map<String, Map<String, Object>> lostAnswers = new ConcurrentHashMap<>();
     /** WAKA id -> SasPay id found by sending a lost request again. */
     private final Map<String, String> found = new ConcurrentHashMap<>();
+    /** WAKA id -> the page of a payment found that way, for a payer who has not been given it yet. */
+    private final Map<String, String> pages = new ConcurrentHashMap<>();
 
     /**
      * @param key           sk_live_... (real money) or sk_test_... (sandbox, no money)
@@ -107,8 +109,9 @@ public final class SasPayProvider implements PaymentProvider {
         } catch (ProviderUnavailable lost) {
             // 15 December 2026: only this answer carries the page where an Orange Money payer confirms. The exact same
             // request with the same key gives SasPay's first answer again and creates nothing, so it is asked for once
-            // more now; after that the payment waits and is looked up.
-            if (Thread.currentThread().isInterrupted()) throw lost;
+            // more now; after that (SasPay still busy with the first: 409) the payment waits and is looked up. MTN asks
+            // on the phone: nothing is missing, nothing is sent again.
+            if (!"cm.orange".equals(channel) || Thread.currentThread().isInterrupted()) throw lost;
             Reply again = post("payments/softpay/", reference, body);
             Started found = again.ok() ? started(data(again)) : null;
             if (found == null) throw lost;
@@ -118,6 +121,8 @@ public final class SasPayProvider implements PaymentProvider {
     }
 
     @Override public Status payment(String reference) throws ProviderUnavailable { return lookup(reference, "payments/softpay/", "payments/"); }
+
+    @Override public String foundPage(String reference) { return reference == null ? null : pages.get(reference); }
 
     @Override
     public Started send(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable {
@@ -194,7 +199,7 @@ public final class SasPayProvider implements PaymentProvider {
         if (checkout == null || page(checkout)) return new Started(id.asString(), checkout);
         // A page outside saspay.me is never handed to the app; the payment then simply stays pending and is looked up.
         // The payer cannot confirm without it, so its host (never its path, which opens the payment) is written down.
-        OperationalEvents.paymentPageRefused(host(checkout));
+        OperationalEvents.paymentPageRefused(host(checkout), checkout.length());
         return new Started(id.asString());
     }
 
@@ -226,9 +231,10 @@ public final class SasPayProvider implements PaymentProvider {
             Map<String, Object> lost = lostAnswers.get(reference);
             if (lost != null) {
                 Reply again = post(createPath, reference, lost);
-                JsonNode id = data(again).path("id");
-                if (!again.ok() || !id.isString() || !id.asString().matches(UUID)) return new Status(State.PENDING, null, null);
-                saspay = id.asString();
+                Started first = again.ok() ? started(data(again)) : null;
+                if (first == null) return new Status(State.PENDING, null, null);
+                saspay = first.reference();
+                if (first.checkoutUrl() != null) pages.put(reference, first.checkoutUrl());
                 found.put(reference, saspay);
                 lostAnswers.remove(reference);
             } else {

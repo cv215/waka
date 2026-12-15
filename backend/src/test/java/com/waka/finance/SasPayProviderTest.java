@@ -128,9 +128,9 @@ class SasPayProviderTest {
         assertEquals(PaymentProvider.State.SUCCEEDED, provider.payment(ours).state());
         String first = seen.get(0).replaceFirst("^\\S+ \\S+ ", ""), again = seen.get(1).replaceFirst("^\\S+ \\S+ ", "");
         assertEquals(first, again, "exactly the same request and Idempotency-Key");
-        assertEquals(first, seen.get(2).replaceFirst("^\\S+ \\S+ ", ""), "and again at the lookup, never a new payment");
-        assertEquals("GET /api/v1/payments/" + theirs + "/verify/", seen.get(3).split(" auth=")[0]);
-        assertEquals(4, seen.size());
+        assertEquals("GET /api/v1/payments/" + theirs + "/verify/", seen.get(2).split(" auth=")[0]);
+        assertEquals(3, seen.size(), "MTN: sent again at the lookup only");
+        assertNull(provider.foundPage(ours));
     }
 
     @Test void anOrangePayerStillGetsThePageWhenTheFirstAnswerIsLost() throws Exception {
@@ -143,6 +143,24 @@ class SasPayProviderTest {
         assertEquals("https://pay.saspay.me/checkout/kZ2v9rT4bQxL8mNpYw==", started.checkoutUrl());
         assertEquals(2, seen.size());
         assertEquals(seen.get(0), seen.get(1), "exactly the same request and Idempotency-Key");
+    }
+
+    @Test void theOrangePageFoundAtTheLookupIsKeptForThePayer() throws Exception {
+        String route = "POST /api/v1/payments/softpay/";
+        firstCode.put(route, 504);
+        codes.put(route, 409);
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.collect(ours, 5000, "cm.orange", "+237690000000", "x"));
+        assertEquals(PaymentProvider.State.PENDING, provider.payment(ours).state(), "SasPay is still busy with the first request");
+        assertNull(provider.foundPage(ours));
+        codes.put(route, 201);
+        answers.put(route, created(theirs, "https://pay.saspay.me/checkout/abc"));
+        answers.put("GET /api/v1/payments/" + theirs + "/verify/", "{\"data\":{\"status\":\"PENDING\"}}");
+        assertEquals(PaymentProvider.State.PENDING, provider.payment(ours).state());
+        assertEquals("https://pay.saspay.me/checkout/abc", provider.foundPage(ours));
+        assertNull(provider.foundPage(UUID.randomUUID().toString()));
+        var sent = seen.stream().filter(call -> call.startsWith("POST ")).toList();
+        assertEquals(4, sent.size());
+        assertEquals(1, Set.copyOf(sent).size(), "always the same request and Idempotency-Key");
     }
 
     @Test void aRefusalAfterALostAnswerIsNeverAFailure() {

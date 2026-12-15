@@ -22,6 +22,9 @@ public interface PaymentProvider {
     Started collect(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable;
     Status payment(String providerReference) throws ProviderUnavailable;
 
+    /** The provider's payment page, when its first answer was lost and {@link #payment} found it since; otherwise null. */
+    default String foundPage(String providerReference) { return null; }
+
     /** Sends {@code amountXaf} to a Mobile Money number. {@code reference} is WAKA's withdrawal id. */
     Started send(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable;
     Status transfer(String reference) throws ProviderUnavailable;

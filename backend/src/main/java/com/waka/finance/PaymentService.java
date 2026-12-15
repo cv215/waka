@@ -231,7 +231,14 @@ public final class PaymentService {
         PaymentProvider.Status status;
         try { status = provider.payment(r.reference); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
-        if (status.state() == PaymentProvider.State.PENDING) return;
+        if (status.state() == PaymentProvider.State.PENDING) {
+            // The page of a payment whose first answer was lost: the payer's next check opens it.
+            String page = r.checkoutUrl == null ? provider.foundPage(r.reference) : null;
+            if (page != null) {
+                jdbc.update("UPDATE payment SET checkout_url=? WHERE gate_hash=? AND id=? AND state='pending' AND checkout_url IS NULL", page, gate, id);
+            }
+            return;
+        }
         settle(() -> {
             lockAccount(r.account);
             Row locked = jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND id=? FOR UPDATE", this::map, gate, id).getFirst();
