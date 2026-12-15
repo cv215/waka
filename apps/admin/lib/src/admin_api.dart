@@ -358,6 +358,18 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
   }
 
+  Future<List<UnsettledSeat>> unsettledSeats(ClientSession session, String clientRef, AdminSession admin) async =>
+      UnsettledSeat.parseList(await _json('GET', '/api/v1/admin/unsettled-voyage-seats', 200, session: session, clientRef: clientRef,
+          admin: admin));
+
+  /// [outcome]: 'driver' pays the driver, 'client' gives everything back, 'absent' keeps 30 %, as an absence declared. Asked twice, the second finds nothing to settle.
+  Future<UnsettledSeat> settleSeat(ClientSession session, String clientRef, AdminSession admin, String reservationId,
+      {required String outcome, required String reasonCode}) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return UnsettledSeat.parse(await _json('POST', '/api/v1/admin/voyage-reservations/${uuid(reservationId)}/settlements', 200,
+        session: session, clientRef: clientRef, admin: admin, body: {'outcome': outcome, 'reasonCode': reasonCode}));
+  }
+
   /// The notebook may be long: up to 256 KB of text, so the answer may be larger than the usual limit.
   Future<FounderNotes> founderNotes(ClientSession session, String clientRef, AdminSession admin) async =>
       FounderNotes.parse(await _json('GET', '/api/v1/admin/founder-notes', 200, session: session, clientRef: clientRef, admin: admin,

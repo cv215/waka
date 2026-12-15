@@ -463,6 +463,11 @@ class AdmissionReviewMySqlVerificationTest {
         // The boarding time is moved into the past in the test data instead of waiting for it.
         jdbc.update("UPDATE voyage_stop SET planned_at=? WHERE gate_hash=? AND voyage_id=? AND stop_index=0",
                 java.time.LocalDateTime.ofInstant(clock.instant().minusSeconds(60), java.time.ZoneOffset.UTC), gate, published.voyageId().toString());
+        // Founder, 15 December 2026: no absence in a voyage he never started, the assistance decides.
+        assertEquals(com.waka.mobility.voyage.VoyageException.Code.NOT_ON_ROAD,
+                code.apply(() -> voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId())));
+        jdbc.update("INSERT INTO voyage_live (gate_hash,voyage_id,started_at) VALUES (?,?,?)", gate, published.voyageId().toString(),
+                java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
         var noShow = voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId());
         assertEquals("no_show", noShow.state());
         assertEquals(900, noShow.driverXaf(), "30 % of 6 000 F = 1 800 F, half to the driver");

@@ -43,7 +43,13 @@ class _PassengersPageState extends State<PassengersPage> {
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = voyageMessage(problem.failure));
+      // Founder, 15 December 2026: no absence in a voyage not started in time, nor after a report of the passenger. The same
+      // words for both: a report read by the assistance alone stays unknown to the driver.
+      if (mounted) {
+        setState(() => _message = problem.code == 'NOT_ON_ROAD'
+            ? tr('Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».')
+            : voyageMessage(problem.failure));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -92,7 +98,8 @@ class _PassengersPageState extends State<PassengersPage> {
         Text(_route(widget.voyage), style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         if (widget.login.gateway is VoyageLiveGateway) ...[
-          DriveVoyageCard(login: widget.login, voyage: widget.voyage, readPosition: widget.readPosition),
+          DriveVoyageCard(login: widget.login, voyage: widget.voyage, readPosition: widget.readPosition,
+              onPassengers: (list) { if (mounted) setState(() => _passengers = list); }),
           const SizedBox(height: 8),
         ],
         Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),

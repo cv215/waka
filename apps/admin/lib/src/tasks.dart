@@ -169,6 +169,14 @@ class TaskBoard extends ChangeNotifier {
               pill: 'Départ ${clock(v.departureAt)}', urgency: soon ? Urgency.urgent : Urgency.soon, at: v.departureAt));
         }
       }),
+      if (session.canAssist) read('Voyages à régler', () async {
+        for (final seat in await api.unsettledSeats(client, ref, admin)) {
+          found.add(AdminTask(key: 'seat:${seat.reservationId}', section: AdminSection.assistance, icon: Icons.rule_rounded,
+              title: 'Voyage à régler · ${francs(seat.totalXaf)}',
+              detail: '${seat.fromPlace} → ${seat.toPlace} · ${seat.reported ? 'problème signalé' : 'non démarré à temps'}',
+              pill: waitedShort(seat.arrivalAt, now), urgency: byAge(seat.arrivalAt, now), at: seat.arrivalAt));
+        }
+      }),
       if (session.canFinance) read('Argent', () async {
         for (final c in await api.financeCases(client, ref, admin)) {
           final age = byAge(c.createdAt, now);

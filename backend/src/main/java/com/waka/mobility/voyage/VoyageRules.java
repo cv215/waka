@@ -17,6 +17,8 @@ public final class VoyageRules {
      *  offer, when an examiner set them for the car (founder, 11 December 2026), otherwise the five of the approved file. */
     public static final int MIN_STOPS = 2, MAX_STOPS = 6, MAX_SEATS = 5, MAX_VEHICLE_SEATS = 30;
     public static final Duration FREE_CANCELLATION = Duration.ofHours(12), REDUCED_FEE = Duration.ofHours(3);
+    /** Founder, 15 December 2026 (« Tout lui rendre après 1 h »): this long after his planned time, in a voyage the driver never started. */
+    public static final Duration NEVER_LEFT = Duration.ofHours(1);
 
     /** Who receives what. {@code feePercent} is 0, 15 or 30 for a client cancellation, 0 otherwise. */
     public record Settlement(long priceXaf, long refundXaf, long driverXaf, long wakaXaf, int feePercent) {
@@ -54,6 +56,12 @@ public final class VoyageRules {
         long fee = halfUp(priceXaf * percent, 100);
         long driver = fee / 2;
         return new Settlement(priceXaf, priceXaf - fee, driver, fee - driver, percent);
+    }
+
+    /** The client cancels, {@code started} or not: an hour after his planned time in a voyage never started, he loses nothing. */
+    public static Settlement cancelledByClient(long priceXaf, Instant departure, Instant cancelledAt, boolean started) {
+        return !started && !cancelledAt.isBefore(departure.plus(NEVER_LEFT)) ? cancelledByDriver(priceXaf)
+                : cancelledByClient(priceXaf, departure, cancelledAt);
     }
 
     /**

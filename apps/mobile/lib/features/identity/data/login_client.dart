@@ -32,7 +32,7 @@ class LoginClient
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway,
-        ActivityGateway, VoyageLiveGateway {
+        ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -724,6 +724,17 @@ class LoginClient
     return ReservationView.parse(await _photoSend(session, client, 'POST', '/api/v1/voyages/$voyageId/reservations', 201,
         alsoExpected: 200, key: key, contentType: 'application/json',
         bytes: utf8.encode(jsonEncode({'fromIndex': from, 'toIndex': to, 'seats': seats}))));
+  }
+
+  @override
+  Future<DateTime?> voyageDisputeDeadline(LoginSession session, String client, String reservationId) async {
+    if (!isLoginUuid(reservationId)) throw const PhotoProblem(PhotoFailure.invalid);
+    final body = await _photoSend(session, client, 'GET', '/api/v1/voyage-reservations/$reservationId/dispute-deadline', 200, maxBytes: 1024);
+    if (body is! Map || body.length != 1 || !body.containsKey('disputeUntil')) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    final until = body['disputeUntil'];
+    if (until == null) return null;
+    final at = until is String && until.endsWith('Z') ? DateTime.tryParse(until) : null;
+    return at ?? (throw const PhotoProblem(PhotoFailure.invalidResponse));
   }
 
   @override

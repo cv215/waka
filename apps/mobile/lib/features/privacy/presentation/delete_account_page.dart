@@ -29,7 +29,7 @@ String _francs(int amount) {
 String blockerText(String blocker, AccountDeletionCheck? check) => switch (blocker) {
   'STAFF' => tr('Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.'),
   'RIDE_IN_PROGRESS' => tr('Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.'),
-  'VOYAGE_AHEAD' => tr('Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.'),
+  'VOYAGE_AHEAD' => tr('Tu as un voyage à venir, réservé ou publié, ou une place payée pas encore réglée. Annule-le, ou attends qu’il soit passé et réglé.'),
   'PAYMENT_IN_PROGRESS' => tr('Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.'),
   // A client's credit or a driver's earnings below zero: each way back to zero is named, so the words fit both.
   'DEBT_TO_SETTLE' => tr('Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».'),

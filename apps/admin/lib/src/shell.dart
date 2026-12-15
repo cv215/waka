@@ -451,7 +451,7 @@ class TodayPage extends StatelessWidget {
             foot: 'à examiner', onTap: () => onGo(AdminSection.applications)),
       if (s.canAssist)
         _StatTile(label: 'Assistance', value: tasks == null ? '' : '${board.count(AdminSection.assistance)}',
-            foot: 'incidents et voyages bloqués', onTap: () => onGo(AdminSection.assistance)),
+            foot: 'incidents et voyages', onTap: () => onGo(AdminSection.assistance)),
       if (team != null)
         _StatTile(label: 'Équipe', value: '${team.members.length}',
             foot: () {

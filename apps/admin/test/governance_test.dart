@@ -37,6 +37,8 @@ class Server {
   late final client = MockClient((request) async {
     requests.add(request);
     final answers = routes['${request.method} ${request.url.path}'];
+    // Every assistance screen reads this list: empty unless the test says otherwise.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/unsettled-voyage-seats') return json(200, []);
     if (answers == null || answers.isEmpty) return problem(404, 'RESOURCE_NOT_FOUND');
     return (answers.length > 1 ? answers.removeAt(0) : answers.first)(request);
   });
