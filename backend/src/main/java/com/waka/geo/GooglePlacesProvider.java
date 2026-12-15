@@ -27,6 +27,12 @@ import tools.jackson.databind.json.JsonMapper;
 public final class GooglePlacesProvider {
     public static final URI GOOGLE = URI.create("https://places.googleapis.com");
     public static final int DAILY_LIMIT = 300;
+    /**
+     * Founder, 15 December 2026 (« Cacher les adresses mal placées »): a suggestion Google places more than 40 km from the
+     * point the phone gives is not shown. A real-ride simulation found « Carrefour Warda, Yaoundé » placed in Douala: the
+     * client who chose it was refused « too far » before any driver was sought. Google measures the distance itself.
+     */
+    public static final int MAX_SUGGESTION_METRES = 40_000;
     private static final int MAX_RESPONSE = 65536;
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -81,20 +87,23 @@ public final class GooglePlacesProvider {
     /**
      * Founder, 11 December 2026: rides in every city of Cameroon. The phone may say where it is (or the point it shows);
      * the places closest to that point come first. Still limited to Cameroon; without a point, the launch city.
+     * With a point, a place Google puts more than {@link #MAX_SUGGESTION_METRES} away is left out (no distance: kept).
      */
     public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) throws PlacesUnavailableException {
         GeoPoint around = near == null ? centre : near;
         if (query == null || query.strip().length() < 2 || query.length() > 100 || !token(sessionToken)) {
             throw new IllegalArgumentException("INVALID_QUERY");
         }
-        Map<String, Object> body = Map.of(
+        Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of(
                 "input", query.strip(),
                 "languageCode", "fr",
                 "includedRegionCodes", List.of("cm"),
                 "sessionToken", sessionToken,
                 "locationBias", Map.of("circle", Map.of(
                         "center", Map.of("latitude", around.latitude(), "longitude", around.longitude()),
-                        "radius", radiusMetres)));
+                        "radius", radiusMetres))));
+        // With the phone's point, Google returns each place's straight-line distance from it (same call, same price).
+        if (near != null) body.put("origin", Map.of("latitude", near.latitude(), "longitude", near.longitude()));
         JsonNode json = send(MapsUsage.Kind.PLACE_SUGGEST, HttpRequest.newBuilder(base.resolve("/v1/places:autocomplete"))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body))));
@@ -111,6 +120,8 @@ public final class GooglePlacesProvider {
             String secondary = format == null ? null : text(format.path("secondaryText").get("text"));
             if (main == null) main = text(place.path("text").get("text"));
             if (id == null || !id.matches("[A-Za-z0-9_-]{10,300}") || main == null || main.isBlank()) throw new PlacesUnavailableException();
+            JsonNode metres = place.get("distanceMeters");
+            if (near != null && metres != null && metres.isNumber() && metres.longValue() > MAX_SUGGESTION_METRES) continue;
             out.add(new Suggestion(id, cut(main), secondary == null ? "" : cut(secondary)));
             if (out.size() == 5) break;
         }

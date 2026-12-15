@@ -75,6 +75,26 @@ class GooglePlacesProviderTest {
                 && douala.contains("\"includedRegionCodes\":[\"cm\"]"), douala);
     }
 
+    /** Founder, 15 December 2026: « Carrefour Warda, Yaoundé » that Google places in Douala is no longer offered. */
+    @Test void aPlaceGoogleSitsMoreThanFortyKilometresAwayIsNotOffered() throws Exception {
+        answer = "{\"suggestions\":["
+                + "{\"placePrediction\":{\"placeId\":\"ChIJnearby0001\",\"distanceMeters\":1500,\"text\":{\"text\":\"Carrefour Warda\"}}},"
+                + "{\"placePrediction\":{\"placeId\":\"ChIJdouala0002\",\"distanceMeters\":230400,\"text\":{\"text\":\"Carrefour Warda, Yaounde\"}}},"
+                + "{\"placePrediction\":{\"placeId\":\"ChIJborder0003\",\"distanceMeters\":40000,\"text\":{\"text\":\"Soa\"}}},"
+                + "{\"placePrediction\":{\"placeId\":\"ChIJbeyond0004\",\"distanceMeters\":40001,\"text\":{\"text\":\"Obala\"}}},"
+                + "{\"placePrediction\":{\"placeId\":\"ChIJnodist0005\",\"text\":{\"text\":\"Route de Soa\"}}}]}";
+        var near = new GeoPoint(new BigDecimal("3.8742"), new BigDecimal("11.5121"));
+        var list = provider.suggestions("Warda", session, near);
+        assertEquals(List.of("ChIJnearby0001", "ChIJborder0003", "ChIJnodist0005"), list.stream().map(GooglePlacesProvider.Suggestion::placeId).toList());
+        String call = seen.getLast();
+        assertTrue(call.contains("\"origin\":{") && call.contains("\"latitude\":3.8742") && call.contains("\"longitude\":11.5121"), call);
+        assertEquals(1, seen.size(), "one call, no extra request to measure");
+        // Without a point nobody knows where the client is: nothing is hidden and no origin is sent.
+        var all = provider.suggestions("Warda", session);
+        assertEquals(5, all.size());
+        assertFalse(seen.getLast().contains("\"origin\""), seen.getLast());
+    }
+
     @Test void locationAsksOnlyThePointAndKeepsSixDecimals() throws Exception {
         answer = "{\"location\":{\"latitude\":3.87654321,\"longitude\":11.51234567}}";
         GeoPoint point = provider.location("ChIJplace0000", session);

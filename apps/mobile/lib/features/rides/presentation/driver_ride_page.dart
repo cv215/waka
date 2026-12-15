@@ -19,6 +19,7 @@ import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../../../core/platform/speech.dart';
+import '../../../core/platform/alert.dart' as platform_alert;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
 
@@ -64,7 +65,8 @@ enum _Spot { here, there }
 class DriverRidePage extends StatefulWidget {
   DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
-      this.followEvery = const Duration(seconds: 5), String? title}) : title = title ?? tr('Mode chauffeur');
+      this.followEvery = const Duration(seconds: 5), this.newRideAlert = platform_alert.newRideAlert, String? title})
+      : title = title ?? tr('Mode chauffeur');
   /// Empty when the page sits under the Client | Chauffeur switch.
   final String title;
   final LoginFlow login;
@@ -73,6 +75,8 @@ class DriverRidePage extends StatefulWidget {
   final OpenLink openLink;
   /// Null in tests: the driver refreshes by hand.
   final Duration? pollEvery, presenceEvery, followEvery;
+  /// Founder, 15 December 2026 (« Son, vibration et carte fixe »): played once for each new proposal.
+  final bool Function() newRideAlert;
   @override
   State<DriverRidePage> createState() => _DriverRidePageState();
 }
@@ -101,6 +105,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   final Set<String> _hiddenNearby = {};
   DateTime? _positionAt;
   List<DriverProposalView> _proposals = const [];
+  /// The proposals the driver was already alerted of (sound and vibration once each).
+  final Set<String> _alerted = {};
   /// Rides carried now, plus the ones that just ended until the driver closes them.
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
@@ -245,6 +251,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   /// Said aloud with the phone's own voice (free), and written, for a phone on silent or without a voice.
+  /// A simulation of a real morning tour (15 December 2026) showed a proposal arriving while the driver's list was
+  /// scrolled down to his clients on board: nothing told him, and it expired unseen. Now each new one rings and vibrates
+  /// once, and its card stays fixed at the bottom of the panel until he answers.
+  void _alertNew(List<DriverProposalView> list) {
+    final fresh = list.where((p) => !_alerted.contains(p.proposalId)).toList();
+    if (fresh.isEmpty || !mounted) return;
+    _alerted.addAll(fresh.map((p) => p.proposalId));
+    if (_alerted.length > 200) _alerted.removeAll(_alerted.take(_alerted.length - 100).toList());
+    try { widget.newRideAlert(); } on Object { /* the fixed card still shows it */ }
+  }
+
   void _say(String sentence) {
     speak(sentence, english: appLanguage.value == AppLanguage.en);
     if (!mounted) return;
@@ -404,6 +421,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (_canReceive) {
       final list = await _gateway.driverProposals(session, client);
       if (mounted) setState(() => _proposals = list);
+      _alertNew(list);
       if (_destination != null) {
         try {
           final nearby = await _gateway.nearbyClients(session, client);
@@ -807,8 +825,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
             color: scheme.surface,
             elevation: 8,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-            child: SafeArea(top: false, child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            child: SafeArea(top: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 10, 20, offer == null ? 16 : 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                 Center(child: Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(2)))),
@@ -858,27 +877,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
                     Padding(padding: EdgeInsets.only(top: 8),
                         child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
                 ],
-                if (offer != null) _swipe(
-                  key: 'offre-${offer.proposalId}',
-                  onRight: () async { await _answer(offer, true); return !_proposals.contains(offer); },
-                  onLeft: () async { await _answer(offer, false); return !_proposals.contains(offer); },
-                  right: tr('Accepter'), left: tr('Refuser'),
-                  child: _proposalCard(theme, offer, _proposals.length - 1),
-                ),
                 if (_visibleNearby.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(tr('Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer'), style: theme.textTheme.bodySmall),
                   const SizedBox(height: 6),
                   for (final n in _visibleNearby) _swipe(
                     key: 'proche-${n.searchId}',
-                    onRight: () async { await _take(n); return !_nearby.contains(n); },
+                    onRight: () async { await _take(n); return !_nearby.any((x) => x.searchId == n.searchId); },
                     onLeft: () async { setState(() => _hiddenNearby.add(n.searchId)); return true; },
                     right: tr('Prendre'), left: tr('Ignorer'),
                     child: _nearbyCard(theme, n),
                   ),
                 ],
                 if (_online && tour.isNotEmpty) ...[
-                  if (offer != null) const SizedBox(height: 16),
                   Row(children: [
                     Expanded(flex: 2, child: FilledButton.icon(
                       onPressed: _toggleFollow,
@@ -904,7 +915,24 @@ class _DriverRidePageState extends State<DriverRidePage> {
                   child: Text(_message!, style: TextStyle(color: scheme.error)),
                 ),
               ]),
-            )),
+              )),
+              // Founder, 15 December 2026: the new ride stays fixed at the bottom of the panel, above the list, whatever
+              // the list shows, until the driver answers (or the 30 seconds end).
+              if (offer != null) DecoratedBox(
+                key: const Key('proposition-fixe'),
+                decoration: BoxDecoration(color: scheme.surface,
+                    border: Border(top: BorderSide(color: scheme.outlineVariant)),
+                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, -4))]),
+                child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 6), child: _swipe(
+                  key: 'offre-${offer.proposalId}',
+                  // By id: the list is read again every 4 seconds, with new objects for the same proposal.
+                  onRight: () async { await _answer(offer, true); return !_proposals.any((p) => p.proposalId == offer.proposalId); },
+                  onLeft: () async { await _answer(offer, false); return !_proposals.any((p) => p.proposalId == offer.proposalId); },
+                  right: tr('Accepter'), left: tr('Refuser'),
+                  child: _proposalCard(theme, offer, _proposals.length - 1),
+                )),
+              ),
+            ])),
           ),
         )),
         ])),

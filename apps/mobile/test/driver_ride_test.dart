@@ -177,10 +177,13 @@ Widget _fakeMap(BuildContext context, RidePoint? a, RidePoint? b, void Function(
 ]);
 
 final opened = <Uri>[];
+/// Each sound-and-vibration a new ride asked of the phone (founder, 15 December 2026).
+var alertsPlayed = 0;
 
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
     void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false}) async {
   opened.clear();
+  alertsPlayed = 0;
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -196,6 +199,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
   }))!;
   await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _fakeMap, readPosition: () async => gps,
       openLink: (link) async { opened.add(link); return true; },
+      newRideAlert: () { alertsPlayed++; return true; },
       pollEvery: pollEvery, presenceEvery: null)));
   await settle(tester);
   return gateway;
@@ -482,6 +486,58 @@ void main() {
     expect(find.text('Déposer Awa'), findsOneWidget, reason: 'the first name of the client, once paid');
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('En attente d’un autre client sur ton chemin…'), findsOneWidget, reason: 'still receiving on the way');
+  });
+
+  // Simulation of a real tour, 15 December 2026: with clients on board, a new ride arrived above the list, out of sight,
+  // and expired unseen. Now: one sound and vibration per new ride, and its card fixed at the bottom of the panel.
+  testWidgets('nouvelle course : un son et une vibration une fois, carte fixée en bas du panneau même liste défilée', (tester) async {
+    final server = await _open(tester);
+    server.offers = 2;
+    // A short screen, so that the list scrolls (the panel keeps at most two thirds of it).
+    tester.view.physicalSize = const Size(900, 1000);
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(alertsPlayed, 0, reason: 'nothing before a ride arrives');
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('Tu gagnes 333 F'), findsOneWidget);
+    expect(alertsPlayed, 1, reason: 'the new ride rings and vibrates');
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(alertsPlayed, 1, reason: 'the same ride never rings twice');
+    await tester.tap(find.text('Accepter'));
+    await settle(tester);
+    expect(find.byKey(const Key('proposition-fixe')), findsNothing, reason: 'no fixed card once answered');
+
+    // A client in the car, the second ride arrives: it rings once more and sits fixed, outside the list that scrolls.
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(alertsPlayed, 2);
+    final fixed = find.byKey(const Key('proposition-fixe'));
+    final accept = find.descendant(of: fixed, matching: find.text('Accepter'));
+    expect(accept, findsOneWidget);
+    expect(find.ancestor(of: accept, matching: find.byType(SingleChildScrollView)), findsNothing, reason: 'not in the list');
+    final screen = Offset.zero & tester.view.physicalSize;
+    final before = tester.getRect(accept);
+    expect(screen.contains(before.center), isTrue, reason: 'on screen: $before');
+    // The driver scrolls his list to his client's card at the bottom, then back: the ride stays where it was.
+    await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -600));
+    await settle(tester);
+    expect(tester.getRect(accept), before);
+    await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, 600));
+    await settle(tester);
+    expect(tester.getRect(accept), before);
+    await tester.tap(accept);
+    await settle(tester);
+    expect(find.textContaining('Course acceptée'), findsNWidgets(2));
+    expect(server.driverCalls.where((c) => c == 'answer:true'), hasLength(2));
   });
 
   testWidgets('sans GPS, la position vient de la carte ; un compte non chauffeur est refusé clairement', (tester) async {
