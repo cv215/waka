@@ -12,6 +12,8 @@ Le maximum est **cinq passagers hors chauffeur**, limité par la capacité passa
 
 ## T02 - Prix et parts : cas à p = 600 F
 
+> **Règle en vigueur depuis le 15 décembre 2026 (grille launch-v3, R03 et R04).** Le prix VIP n’est plus 12,5 fois une place : il est écrit dans chaque tranche de distance, sous le prix de Yango, et les bonus VIP valent 20 F et 10 F. À 4,5 km, le client paie 800 F : 697 F au chauffeur, 103 F de commission, dont 20 F et 10 F pour les parrains éligibles. Les montants de ce document (7 500 F, 2 563 F, bonus 100/50 F) sont ceux des grilles précédentes. Ils restent justes pour un devis fait avec elles et montrent la méthode, qui ne change pas : le nombre d’occupants ne change pas le prix, la commission comprend les bonus, et les remboursements partent des montants initiaux.
+
 Le départ A et la destination D sont abstraits. La distance routière de référence est 7 200 m, dans la tranche `[7 000 ; 7 800[`, soit p = 600 F. Le véhicule du cas est approuvé pour cinq passagers hors chauffeur, sans engagement concurrent. Les deux parrains sont supposés éligibles à la fin de la prestation payée et contrôlée.
 
 Le calcul conserve les intermédiaires exacts puis arrondit chaque montant final au franc, moitié vers le haut :
@@ -62,7 +64,7 @@ Les exemples suivants supposent que la capacité totale autorisée inclut le cha
 | L06 | 7 | 6 | 5 | Refusé | - |
 | L07 | 6 | 0 | 5 | Refusé | - |
 
-Une capacité inférieure ne réduit pas le coefficient 12,5 de prix ; elle réduit le nombre admissible de passagers. Une capacité totale de cinq personnes autorise ici quatre passagers avec le chauffeur, pas cinq. Une demande excessive est corrigée explicitement ou refusée ; Ouimoon ne transforme pas automatiquement la quantité ni ne répartit le groupe entre véhicules.
+Une capacité inférieure ne réduit pas le prix VIP ; elle réduit le nombre admissible de passagers. Une capacité totale de cinq personnes autorise ici quatre passagers avec le chauffeur, pas cinq. Une demande excessive est corrigée explicitement ou refusée ; Ouimoon ne transforme pas automatiquement la quantité ni ne répartit le groupe entre véhicules.
 
 ## T04 - Parcours normal, client, chauffeur et serveur
 

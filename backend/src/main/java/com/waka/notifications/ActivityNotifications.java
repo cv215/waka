@@ -488,7 +488,7 @@ public final class ActivityNotifications {
             { "Un rendez-vous important ?", "Pars tranquille : Ouimoon te prévient quand ton chauffeur est tout près." },
             { "Combien coûte ton trajet ?", "Regarde le prix dans Ouimoon : ça ne t'engage à rien." },
             { "Parle d'Ouimoon autour de toi", "Plus on est nombreux, plus il est facile de partager une course." },
-            { "Tu pars avec des amis ?", "Réserve plusieurs places dans la même course, en une seule commande." },
+            { "Tu pars avec des amis ?", "À partir de trois, la voiture entière en VIP coûte moins cher que vos places en partagé." },
             { "La course de tous les jours", "Enregistre ta maison et ton travail : la prochaine fois, un toucher suffit." } };
     static final String[][] WISHES_EN = {
             { "Feel like going out?", "Your next ride is a few taps away. The price shows before you book." },
@@ -505,7 +505,7 @@ public final class ActivityNotifications {
             { "An important meeting?", "Relax: Ouimoon tells you when your driver is close by." },
             { "How much is your trip?", "See the price in Ouimoon: it commits you to nothing." },
             { "Tell people around you about Ouimoon", "The more of us there are, the easier it is to share a ride." },
-            { "Leaving as a group?", "Book several seats in the same ride, in a single order." },
+            { "Leaving as a group?", "From three people, the whole car as VIP costs less than your shared seats." },
             { "Your everyday ride", "Save your home and your work: next time, one tap is enough." } };
 
     private static Choice wish(String account, LocalDate today, int slot, List<Past> history, boolean en) {

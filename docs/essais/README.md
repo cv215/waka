@@ -138,7 +138,7 @@ Ouimoon ne propose un client qu'à un chauffeur situé à **10 minutes de route 
 |---|---|---|
 | 6.1 | **Mode chauffeur**, **Passer en ligne**. Chrome demande la position : **Autoriser**. Vérifier « Position envoyée à … » | |
 | 6.2 | | Onglet **Course**. **Départ** : le quartier de ton ami. **Arrivée** : un lieu à quelques kilomètres |
-| 6.3 | | Choisir **Personnes** = 1, comparer **Partagé** et **VIP** (le VIP vaut 12,5 places), choisir **Partagé** et lancer la recherche |
+| 6.3 | | Choisir **Personnes** = 1, comparer **Partagé** et **VIP** (à 4,5 km : 320 F la place, 800 F le VIP), choisir **Partagé** et lancer la recherche |
 | 6.4 | Une **Nouvelle course** sonne, avec un compte à rebours, le prix et **Ta part**. **Accepter** | |
 | 6.5 | | **Payer la course** dans les **3 minutes** : Mobile Money MTN avec le numéro **670000000** (il réussit toujours en bac à sable) |
 | 6.6 | **Je suis arrivé au départ** | Le chauffeur apparaît dans **Ton chauffeur** ; note **Ton code à donner au chauffeur** |
@@ -172,7 +172,7 @@ Refaites une course pour chaque ligne. Notez ce que vous voyez.
 
 ## 8. Une course VIP
 
-Même déroulé que la section 6 avec **VIP** et 3 personnes. **À vérifier :** le prix VIP est 12,5 fois celui d'une place partagée, et ton ami ne reçoit pas d'autre client pendant cette course.
+Même déroulé que la section 6 avec **VIP** et 3 personnes. **À vérifier :** le prix VIP est celui de la tranche (R04, 800 F à 4,5 km) et ne change pas avec le nombre de personnes ; à 3 personnes, « Moins cher pour ton groupe » s'affiche quand les trois places coûtent plus cher que la voiture, et ton ami ne reçoit pas d'autre client pendant cette course.
 
 ---
 

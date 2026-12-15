@@ -1290,7 +1290,9 @@ class _CityRidePageState extends State<CityRidePage> {
         )),
       ]),
       const SizedBox(height: 6),
-      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', tr('voiture entière'), vip: true),
+      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', tr('voiture entière'), vip: true,
+          // Founder, 15 December 2026: a group is told when the whole car costs less than its shared places.
+          hint: shared != null && vip != null && vip.totalXaf < shared.totalXaf ? tr('Moins cher pour ton groupe') : null),
       const SizedBox(height: 12),
       FilledButton(
         onPressed: _busy || chosen == null ? null : _order,
@@ -1303,7 +1305,7 @@ class _CityRidePageState extends State<CityRidePage> {
 
   /// One choice as a row, like Uber: the car in profile, the name and what it means, the price on the right; the
   /// chosen one has a firm frame of the action colour.
-  Widget _option(String mode, String title, String? price, String detail, {required bool vip}) {
+  Widget _option(String mode, String title, String? price, String detail, {required bool vip, String? hint}) {
     final theme = Theme.of(context);
     final on = _mode == mode;
     return Semantics(
@@ -1325,6 +1327,7 @@ class _CityRidePageState extends State<CityRidePage> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              if (hint != null) Text(hint, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
             ])),
             Text(price ?? '…', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),

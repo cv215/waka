@@ -7,7 +7,14 @@ import java.util.List;
 import java.util.Set;
 
 /** Instantane immuable : aucune modification de grille ne change un calcul deja rendu. */
-public record FareSchedule(String version, String currency, List<FareBand> bands) {
+public record FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits) {
+    /** Bonus VIP d'origine (launch-v1, launch-v2) : celui de dix places, 100/50 F. */
+    public static final int ORIGINAL_VIP_REFERRAL_UNITS = 10;
+
+    public FareSchedule(String version, String currency, List<FareBand> bands) {
+        this(version, currency, bands, ORIGINAL_VIP_REFERRAL_UNITS);
+    }
+
     /**
      * Fins de grille adoptees : 17 900 m (launch-v1) et 30 000 m (launch-v2, grille validee
      * par le fondateur le 6 decembre 2026). Chaque grille s'arrete a sa propre derniere borne.
@@ -18,17 +25,21 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
     public FareSchedule {
         if (version == null || !version.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
                 || !"XAF".equals(currency) || bands == null || bands.isEmpty()
-                || bands.stream().anyMatch(java.util.Objects::isNull)) {
+                || bands.stream().anyMatch(java.util.Objects::isNull)
+                || vipReferralUnits < 0 || vipReferralUnits > ORIGINAL_VIP_REFERRAL_UNITS) {
             throw invalid();
         }
         bands = List.copyOf(bands);
         var ids = new HashSet<String>();
         int expectedLower = 0;
+        // Le prix VIP est ecrit dans toutes les tranches ou dans aucune : jamais un melange des deux regles.
+        boolean writtenVip = bands.getFirst().vipPriceXaf() != null;
         for (int i = 0; i < bands.size(); i++) {
             var band = bands.get(i);
             boolean last = i == bands.size() - 1;
             if (!ids.add(band.id()) || band.lowerMetres() != expectedLower
                     || band.upperInclusive() != last
+                    || (band.vipPriceXaf() != null) != writtenVip
                     || band.upperMetres() > MAX_SUPPORTED_METRE) {
                 throw invalid();
             }

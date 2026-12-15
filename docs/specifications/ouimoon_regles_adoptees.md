@@ -30,8 +30,8 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 |---|---|
 | p | Prix d’une place partagé, choisi dans la grille R04 |
 | n | Nombre de places payées dans une réservation partagée, de 1 à 5 dans la capacité disponible |
-| m | Coefficient de prix et de commission : n en partagé ; 12,5 en VIP |
-| r | Coefficient des bonus : n en partagé ; 10 en VIP |
+| m | Coefficient de prix et de commission : n en partagé ; en VIP, prix VIP de la tranche divisé par p (12,5 jusqu’à launch-v2) |
+| r | Coefficient des bonus : n en partagé ; en VIP, 2 (10 jusqu’à launch-v2) |
 | P | Prix total accepté par le client |
 | C | Commission brute prélevée sur cette réservation, comprenant les bonus |
 | D | Montant dû au chauffeur avant abonnement |
@@ -51,11 +51,19 @@ W = C − Bclient − Bchauffeur
 P = D + Bclient + Bchauffeur + W
 ```
 
-Le VIP applique **5 × 2,5 = 12,5** au prix d’une place et au calcul exact de sa commission. Les bonus VIP restent **100 F et 50 F**, selon l’éligibilité. La commission finance déjà ces parts : aucun deuxième prélèvement sur le chauffeur ou ajout au prix client. Une part sans parrain éligible reste à Ouimoon.
+**Depuis le 15 décembre 2026 (launch-v3)**, le prix VIP V est écrit dans chaque tranche (R04) et m = V / p. Le client paie donc exactement V, et C = Arrondi(V × (p + 300) / (15 × p)). Les bonus VIP valent **20 F et 10 F**, selon l’éligibilité (choix du fondateur : « 20 F et 10 F (Recommandé) »). Jusqu’à launch-v2, le VIP appliquait **5 × 2,5 = 12,5** au prix d’une place, avec des bonus de **100 F et 50 F** ; un devis fait sur ces grilles garde ces règles. La commission finance déjà ces parts : aucun deuxième prélèvement sur le chauffeur ou ajout au prix client. Une part sans parrain éligible reste à Ouimoon.
 
 La commission d’une réservation de plusieurs places se calcule sur l’ensemble avant l’arrondi. À p = 205 F, cinq places donnent C = 168 F ; multiplier la commission unitaire arrondie de 34 F donnerait une somme incorrecte de 170 F.
 
-Exemples de calcul documentaire avec les deux parrains éligibles :
+Exemples de la grille en vente (launch-v3), avec les deux parrains éligibles :
+
+| Trajet et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
+|---|---:|---:|---:|---:|---:|---:|
+| 4,5 km (p = 320 F), partagé 1 place | 320 | 41 | 279 | 10 | 5 | 26 |
+| 4,5 km, partagé 3 places | 960 | 124 | 836 | 30 | 15 | 79 |
+| 4,5 km, VIP | **800** | **103** | **697** | **20** | **10** | **73** |
+
+Exemples de calcul documentaire des grilles précédentes, avec les deux parrains éligibles :
 
 | p et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
 |---|---:|---:|---:|---:|---:|---:|
@@ -65,7 +73,7 @@ Exemples de calcul documentaire avec les deux parrains éligibles :
 | 205 F, partagé 5 places | 1 025 | 168 | 857 | 50 | 25 | 93 |
 | 205 F, VIP | 2 563 | 421 | 2 142 | 100 | 50 | 271 |
 
-Le VIP à 7 500 F correspond à la tranche p = 600 F. Les autres tranches donnent leurs propres prix VIP. Le nombre réel d’occupants ne réduit pas ces prix. Dans une réservation de groupe, la part client rémunère le parrain du compte qui paie ; elle ne crée pas plusieurs comptes parrainés. Plusieurs réservations d’un même trajet gardent chacune leur répartition.
+Le VIP à 7 500 F correspond à la tranche p = 600 F des grilles précédentes. Chaque tranche donne son propre prix VIP. Le nombre réel d’occupants ne réduit pas ces prix. Dans une réservation de groupe, la part client rémunère le parrain du compte qui paie ; elle ne crée pas plusieurs comptes parrainés. Plusieurs réservations d’un même trajet gardent chacune leur répartition.
 
 Sources : dossier §6.1–6.2. Les écritures applicatives et le moteur de calcul seront réalisés aux objectifs 07 et 14.
 
@@ -73,9 +81,58 @@ Sources : dossier §6.1–6.2. Les écritures applicatives et le moteur de calcu
 
 Le devis utilise la distance routière de référence du passager, arrondie au mètre le plus proche avec une moitié vers le haut. Choisir ensuite la tranche, sans arrondi préalable au kilomètre. La borne basse est incluse, la borne haute exclue ; la dernière inclut **30 000 mètres**. Au-delà de 30 000 mètres après arrondi, aucun devis (422 `DISTANCE_OUT_OF_RANGE`).
 
-6 décembre 2026, grille validée par le fondateur (« Valider la grille ») : la grille va jusqu'à 30 km de route, par tranches de 1 100 m qui ajoutent chacune 65 F par place ; le VIP vaut toujours 12,5 places, avec le même arrondi, et la commission se calcule comme pour les tranches précédentes (R03). Les onze tranches de 17 900 à 30 000 m ont été recalculées par le serveur avec ses propres formules : aucun écart avec le tableau du fondateur. Cette grille est la version **launch-v2** (migration V54) : les 18 premières tranches sont celles de launch-v1, la 19e s'arrête désormais avant 17 900 m, et 17 900 m exactement ouvre la tranche à 1 265 F. Un devis déjà fait garde sa version ; launch-v1 reste inchangée (jusqu'à 17 900 m inclus).
+15 décembre 2026, grille choisie par le fondateur (« Grille 1 : 320 F / 800 F (Recommandé) »), après sa demande de baisser les prix : c'est la version **launch-v3** (migration V80), celle des nouveaux devis. Elle garde les trente tranches de launch-v2 et change leurs prix. La place coûte 150 F sous 1 000 m, puis environ un quart de moins qu'avant entre 3,6 et 9,4 km, et environ 15 % de moins à 30 km.
+
+**Prix VIP de launch-v3.** Le fondateur abandonne les 12,5 places et demande 3,5 places si ce prix reste sous celui de Yango, sinon le prix le plus haut qui reste 50 à 100 F sous Yango. Chaque tranche porte donc son prix VIP, écrit dans la base :
+
+- référence : tarif Éco maximal affiché par Yango, hors majoration, lu le 15 décembre 2026 sur les pages officielles de Yaoundé et de Douala. On retient la moins chère des deux villes, au début de la tranche, arrondie aux 50 F supérieurs, pour une voiture qui roule à 25 km/h jusqu'à 10 300 m, puis à 30 km/h ;
+- le prix VIP est le plus petit de 3,5 places et de cette référence moins 50 F. La limite de 3,5 places n'est jamais atteinte : le VIP vaut de 2,1 à 2,7 places ;
+- c'est un calcul, pas un devis relevé dans l'application Yango. Sur une route vide à Douala, Yango peut être au même prix ou un peu moins cher. Ses tarifs changent : il faut relire ses pages, et une nouvelle comparaison demande une nouvelle version de grille.
+
+À partir de trois places, la voiture entière coûte moins que les places du groupe. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+
+Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 et launch-v2 restent dans la base, inchangées.
 
 C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, recalculer C selon R03 ; multiplier C1 est incorrect lorsque son arrondi intervient.
+
+| Distance routière en mètres | p : une place | C1 : commission une place | Prix VIP | Commission VIP |
+|---|---:|---:|---:|---:|
+| [0 ; 1 000[ | 150 | 30 | 400 | 80 |
+| [1 000 ; 1 900[ | 170 | 31 | 400 | 74 |
+| [1 900 ; 2 700[ | 190 | 33 | 400 | 69 |
+| [2 700 ; 3 600[ | 230 | 35 | 500 | 77 |
+| [3 600 ; 4 400[ | 280 | 39 | 650 | 90 |
+| [4 400 ; 5 300[ | 320 | 41 | 800 | 103 |
+| [5 300 ; 6 100[ | 370 | 45 | 900 | 109 |
+| [6 100 ; 7 000[ | 420 | 48 | 1 050 | 120 |
+| [7 000 ; 7 800[ | 460 | 51 | 1 150 | 127 |
+| [7 800 ; 8 600[ | 510 | 54 | 1 300 | 138 |
+| [8 600 ; 9 400[ | 550 | 57 | 1 400 | 144 |
+| [9 400 ; 10 300[ | 590 | 59 | 1 550 | 156 |
+| [10 300 ; 11 100[ | 640 | 63 | 1 550 | 152 |
+| [11 100 ; 12 200[ | 680 | 65 | 1 650 | 159 |
+| [12 200 ; 13 400[ | 740 | 69 | 1 850 | 173 |
+| [13 400 ; 14 500[ | 810 | 74 | 2 000 | 183 |
+| [14 500 ; 15 600[ | 870 | 78 | 2 150 | 193 |
+| [15 600 ; 16 800[ | 930 | 82 | 2 300 | 203 |
+| [16 800 ; 17 900[ | 990 | 86 | 2 450 | 213 |
+| [17 900 ; 19 000[ | 1 050 | 90 | 2 600 | 223 |
+| [19 000 ; 20 100[ | 1 110 | 94 | 2 800 | 237 |
+| [20 100 ; 21 200[ | 1 170 | 98 | 2 950 | 247 |
+| [21 200 ; 22 300[ | 1 230 | 102 | 3 100 | 257 |
+| [22 300 ; 23 400[ | 1 290 | 106 | 3 250 | 267 |
+| [23 400 ; 24 500[ | 1 350 | 110 | 3 400 | 277 |
+| [24 500 ; 25 600[ | 1 410 | 114 | 3 550 | 287 |
+| [25 600 ; 26 700[ | 1 460 | 117 | 3 700 | 297 |
+| [26 700 ; 27 800[ | 1 520 | 121 | 3 850 | 307 |
+| [27 800 ; 28 900[ | 1 580 | 125 | 4 000 | 317 |
+| [28 900 ; 30 000] | 1 640 | 129 | 4 150 | 327 |
+
+Le prix accepté reste figé. Un détour imposé par l’ajout d’un passager ne l’augmente pas. Un changement de destination demandé par le client exige un nouveau devis explicitement accepté et une trace ; aucun péage ou supplément n’est ajouté silencieusement. Cette grille est le choix Ouimoon du projet ; elle n’est pas présentée comme un barème réglementaire homologué.
+
+### Ancienne grille : launch-v2 (du 6 au 15 décembre 2026)
+
+6 décembre 2026, grille validée par le fondateur (« Valider la grille ») : la grille va jusqu'à 30 km de route, par tranches de 1 100 m qui ajoutent chacune 65 F par place ; le VIP vaut toujours 12,5 places, avec le même arrondi, et la commission se calcule comme pour les tranches précédentes (R03). Les onze tranches de 17 900 à 30 000 m ont été recalculées par le serveur avec ses propres formules : aucun écart avec le tableau du fondateur. Cette grille est la version **launch-v2** (migration V54) : les 18 premières tranches sont celles de launch-v1, la 19e s'arrête désormais avant 17 900 m, et 17 900 m exactement ouvre la tranche à 1 265 F. Un devis déjà fait garde sa version ; launch-v1 reste inchangée (jusqu'à 17 900 m inclus).
 
 | Distance routière en mètres | p : une place | C1 : commission une place | Prix VIP | Commission VIP |
 |---|---:|---:|---:|---:|
@@ -109,8 +166,6 @@ C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, r
 | [26 700 ; 27 800[ | 1 785 | 139 | 22 313 | 1 738 |
 | [27 800 ; 28 900[ | 1 850 | 143 | 23 125 | 1 792 |
 | [28 900 ; 30 000] | 1 915 | 148 | 23 938 | 1 846 |
-
-Le prix accepté reste figé. Un détour imposé par l’ajout d’un passager ne l’augmente pas. Un changement de destination demandé par le client exige un nouveau devis explicitement accepté et une trace ; aucun péage ou supplément n’est ajouté silencieusement. Cette grille est le choix Ouimoon du projet ; elle n’est pas présentée comme un barème réglementaire homologué.
 
 Sources : dossier §4.2 et §6.3.
 
@@ -190,7 +245,7 @@ Chaque reprise vaut la part initiale moins sa part conservée. Recalculer depuis
 
 Contrôles obligatoires : chaque part conservée reste dans sa part initiale ; `Cret ≥ Bclient_ret + Bchauffeur_ret` ; et `P0 = Rtotal + Dret + Bclient_ret + Bchauffeur_ret + Wret`. Les reprises réunies valent exactement Rtotal. Si un futur barème viole le budget des bonus, le mécanisme de limitation et de plus grands restes du §6.6, avec départage documenté, reste applicable avant écriture.
 
-Exemple documentaire : VIP p = 600 F, P0 = 7 500 F et Rtotal = 2 500 F. Restent T = 5 000 F, Cret = 500 F, Dret = 4 500 F, bonus 67/33 F, Wret = 400 F. Les reprises sont 2 250 F chauffeur, 33/17 F parrains et 200 F Ouimoon : total 2 500 F.
+Exemple documentaire (grilles précédentes) : VIP p = 600 F, P0 = 7 500 F et Rtotal = 2 500 F. Restent T = 5 000 F, Cret = 500 F, Dret = 4 500 F, bonus 67/33 F, Wret = 400 F. Les reprises sont 2 250 F chauffeur, 33/17 F parrains et 200 F Ouimoon : total 2 500 F.
 
 Un retrait antérieur n’efface pas une reprise justifiée. Les gains futurs portent sa trace et le litige est traité humainement ; Ouimoon finance néanmoins le remboursement client selon ses engagements. Une écriture interne ne remplace pas la confirmation prestataire du remboursement.
 
@@ -222,7 +277,7 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
   - La frontière vient de Natural Earth (échelle 1:10 000 000, domaine public), dans `backend/src/main/resources/geo/cameroun-frontiere.txt`.
   - Ce tracé est précis à 1 ou 2 km. Un point à **1,2 km au plus** de la ligne est donc accepté : une ville frontalière comme Kousseri ou Kyé-Ossi n'est jamais refusée, alors que le centre de N'Djamena (environ 1,5 km au-delà du Chari) reste refusé.
   - La grille de prix est la même dans toutes les villes, avec la même limite de 30 km de route par course.
-- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route.
+- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route. Le 15 décembre 2026, le fondateur a choisi **launch-v3** : mêmes tranches, prix plus bas (R04).
 
 **Voyages entre villes (« Voyage »), dès le lancement.**
 - **Annonce** : un chauffeur approuvé, taxi ou particulier, publie un voyage avec le lieu et la date de départ, ses escales éventuelles et l'arrivée. **Aucun abonnement n'est exigé pour les voyages**, même d'un particulier.

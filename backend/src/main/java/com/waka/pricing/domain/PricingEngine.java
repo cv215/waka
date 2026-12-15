@@ -14,11 +14,19 @@ public final class PricingEngine {
                 paidSeats, payerReferrerEligible, driverReferrerEligible);
     }
 
-    // Aucun nombre d'occupants : le VIP vaut toujours 25/2 fois une place.
+    /**
+     * Aucun nombre d'occupants. Le coefficient m du VIP est 25/2 dans les grilles d'origine ; dans
+     * launch-v3 il vaut V/p, ou V est le prix VIP ecrit dans la tranche : le prix est donc exactement V
+     * et la commission garde la formule R03, m x (p + 300) / 15.
+     */
     public FareCalculation vip(FareSchedule schedule, BigDecimal distanceMetres,
             boolean payerReferrerEligible, boolean driverReferrerEligible) {
-        return calculate(schedule, distanceMetres, FareCalculation.Mode.VIP, 25, 2,
-                10, payerReferrerEligible, driverReferrerEligible);
+        Objects.requireNonNull(schedule, "fareSchedule");
+        FareBand band = schedule.bandAt(schedule.roundedDistance(distanceMetres));
+        boolean written = band.vipPriceXaf() != null;
+        return calculate(schedule, distanceMetres, FareCalculation.Mode.VIP,
+                written ? band.vipPriceXaf() : 25, written ? band.unitPriceXaf() : 2,
+                schedule.vipReferralUnits(), payerReferrerEligible, driverReferrerEligible);
     }
 
     private FareCalculation calculate(FareSchedule schedule, BigDecimal rawMetres,

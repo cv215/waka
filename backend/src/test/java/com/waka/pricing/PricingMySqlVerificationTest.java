@@ -91,6 +91,19 @@ class PricingMySqlVerificationTest {
         assertEquals(PricingOracle.schedule(), repository.findByVersion("launch-v1"), "launch-v1 is unchanged");
     }
 
+    /** V80: launch-v3 as read from MySQL is the grid of 15 December 2026; the older grids have not moved. */
+    @Test
+    void realMigratedMySqlHasTheGridBelowYangoAndKeepsTheOlderOnes() {
+        var datasource = new DriverManagerDataSource();
+        datasource.setUrl(required("WAKA_DB_URL"));
+        datasource.setUsername(required("WAKA_DB_USER"));
+        datasource.setPassword(required("WAKA_DB_PASSWORD"));
+        var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
+        assertEquals(PricingOracle.belowYangoSchedule(), repository.findByVersion("launch-v3"));
+        assertEquals(PricingOracle.thirtyKmSchedule(), repository.findByVersion("launch-v2"), "launch-v2 is unchanged");
+        assertEquals(PricingOracle.schedule(), repository.findByVersion("launch-v1"), "launch-v1 is unchanged");
+    }
+
     private static String required(String key) {
         var value = System.getenv(key);
         if (value == null || value.isBlank()) { throw new IllegalStateException("MISSING_MYSQL_TEST_ENV"); }

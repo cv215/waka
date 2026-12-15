@@ -87,7 +87,7 @@ public final class PersistentQuoteService {
 
     /**
      * Shared: {@code passengerCount} paid seats (1 to 5). VIP: occupants (1 to 5) that never change the
-     * price of 25/2 seats. The same key with the same request returns the same quote, even expired; with
+     * price of the whole car. The same key with the same request returns the same quote, even expired; with
      * another request it is refused. The provider is called outside the session transaction, after an
      * authenticated replay check, so a lost answer never costs a second provider call.
      */

@@ -3,8 +3,12 @@
 Ce module traduit R03/R04 de `docs/specifications/ouimoon_regles_adoptees.md`.
 La migration V2 prepare les 19 tranches `launch-v1` en XAF (jusqu'a 17 900 m). La migration V54
 (6 decembre 2026, grille validee par le fondateur) ajoute `launch-v2`, 30 tranches jusqu'a 30 000 m :
-les 18 premieres comme `launch-v1`, puis des tranches de 1 100 m a +65 F la place. La version en vente
-est `launch-v2` (`LocalAppAssembly`) ; `launch-v1` reste inchangee pour les devis deja faits.
+les 18 premieres comme `launch-v1`, puis des tranches de 1 100 m a +65 F la place. La migration V80
+(15 decembre 2026, grille choisie par le fondateur) ajoute `launch-v3` : memes tranches, prix plus bas,
+et un prix VIP ecrit dans chaque tranche (`fare_band.vip_price_xaf`) au lieu de 12,5 places. Le nombre
+d'unites des bonus VIP vient de la grille (`fare_schedule.vip_referral_units` : 2 pour `launch-v3`,
+10 avant). La version en vente est `launch-v3` (`LocalAppAssembly`) ; `launch-v1` et `launch-v2`
+restent inchangees pour les devis deja faits.
 La migration V2 ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.
 Chaque version doit rester immuable ; une evolution demande une nouvelle version
@@ -23,13 +27,15 @@ requete SQL avec parametre lie lit les bornes et les prix. Aucune version inconn
 n'est remplacee silencieusement par une autre. `FareSchedule` copie la liste et refuse
 les trous, chevauchements, prix non positifs ou derniere borne incorrecte.
 `FareBand` represente une tranche : borne basse incluse, borne haute exclue, sauf
-la derniere qui inclut 17 900 m (`launch-v1`) ou 30 000 m (`launch-v2`), seules fins admises. Le schema applique les contraintes locales ; le
+la derniere qui inclut 17 900 m (`launch-v1`) ou 30 000 m (`launch-v2` et `launch-v3`), seules fins admises. Une grille
+ecrit le prix VIP de toutes ses tranches ou d'aucune. Le schema applique les contraintes locales ; le
 constructeur controle la coherence de toute la grille a chaque lecture.
 
 `PricingEngine.shared` prend de une a cinq places payees ; verifier la capacite
 legale et disponible reste une obligation du futur parcours de reservation.
-`vip` ne prend aucun nombre d'occupants : son prix et sa commission utilisent 25/2,
-ses bonus utilisent 10. Il n'existe aucun parametre taxi/particulier puisque ces
+`vip` ne prend aucun nombre d'occupants. Avec un prix VIP ecrit V, le coefficient exact est V/p :
+le client paie V et la commission vaut V x (p + 300) / (15 x p). Sans prix ecrit, il vaut 25/2.
+Les bonus utilisent les unites de la grille. Il n'existe aucun parametre taxi/particulier puisque ces
 categories ont les memes prix. Les deux booleens d'eligibilite sont des entrees
 de calcul ; ils ne prouvent ni parrain, ni periode, ni droit. Le futur serveur devra
 etablir ces faits pour la reservation payee et terminee avant de creer des gains.
@@ -40,7 +46,7 @@ au metre avec moitie vers le haut AVANT le choix de tranche. 999,50 devient 1 00
 30 000,49 reste admis et 30 000,50 est refuse. Les valeurs negatives, absentes et
 hors zone sont refusees avant toute conversion susceptible de deborder.
 Les prix utilisent des fractions d'entiers : seule la division finale arrondit au
-franc. A 205 F, cinq places ont une commission de 168 F ; un VIP coute 2 563 F avec
+franc. Exemples de `launch-v2` : a 205 F, cinq places ont une commission de 168 F ; un VIP coute 2 563 F avec
 421 F de commission. A 600 F, le VIP coute 7 500 F, commission 750 F, chauffeur
 6 750 F et bonus 100/50 F si eligibles ; il reste 600 F avant les autres couts.
 
