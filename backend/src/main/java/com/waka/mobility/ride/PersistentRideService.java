@@ -136,13 +136,10 @@ public final class PersistentRideService {
     /**
      * {@code destination}: the direction the driver gave (R15), or null. {@code route}: without a client, his road route to it
      * (encoded polyline, display only), else null: {@code plan} then goes through his clients to the same direction.
-     * {@code steps}: the manoeuvres along {@code plan}, or along {@code route} without a client, which the driver's phone says
-     * aloud (founder, 15 December 2026).
      */
-    public record PresenceView(boolean online, Instant positionAt, GeoPoint destination, String route, String plan, List<StopView> stops,
-            List<RoutePathProvider.Step> steps) {
+    public record PresenceView(boolean online, Instant positionAt, GeoPoint destination, String route, String plan, List<StopView> stops) {
         public PresenceView(boolean online, Instant positionAt, GeoPoint destination, String route) {
-            this(online, positionAt, destination, route, null, List.of(), List.of());
+            this(online, positionAt, destination, route, null, List.of());
         }
         @Override public String toString() { return "PresenceView[REDACTED]"; }
     }
@@ -293,9 +290,9 @@ public final class PersistentRideService {
         }
         // The drawn routes are asked outside the transaction, like every maps call.
         List<StopView> tour = online ? order(position, saved.stops()) : List.of();
-        DriverRoads.Road road = roads.road(saved.driver(), position, tour, direction, saved.now());
-        return new PresenceView(online, saved.positionAt(), direction, tour.isEmpty() ? road.path() : null,
-                tour.isEmpty() ? null : road.path(), tour, road.steps());
+        String road = roads.road(saved.driver(), position, tour, direction, saved.now());
+        return new PresenceView(online, saved.positionAt(), direction, tour.isEmpty() ? road : null,
+                tour.isEmpty() ? null : road, tour);
     }
 
     private record Near(UUID client, int minutes) {

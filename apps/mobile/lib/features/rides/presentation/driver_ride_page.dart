@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -20,8 +19,6 @@ import 'city_ride_page.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
-import '../data/guidance.dart';
-import 'guidance_banner.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
 import '../../../core/platform/stay_online.dart';
@@ -69,22 +66,18 @@ String withElision(String sentence, String name) =>
 /// The phone's own voice, in the app's language (free, nothing sent anywhere).
 bool phoneVoice(String sentence) => speak(sentence, english: appLanguage.value == AppLanguage.en);
 
-/// What the phone says when a new ride arrives: what he earns and how far the client is, in words a voice reads well.
-String newRideSentence(DriverProposalView p, {required bool onTheWay}) {
-  final minutes = (p.pickupSeconds / 60).round();
-  final when = p.pickupSeconds < 60 ? tr('moins d’une minute')
-      : minutes == 1 ? tr('1 minute') : tr('{n} minutes', {'n': minutes});
-  return onTheWay ? tr('Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs, client à {when}.', {'driverXaf': p.driverXaf, 'when': when})
-      : tr('Nouvelle course : tu gagnes {driverXaf} francs, client à {when}.', {'driverXaf': p.driverXaf, 'when': when});
-}
+/// What the phone says when a new ride arrives: what he earns. Never how far the client is: that time comes from Google,
+/// whose terms (3.2.3) forbid a voice to read it; the card shows it.
+String newRideSentence(DriverProposalView p, {required bool onTheWay}) => onTheWay
+    ? tr('Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs.', {'driverXaf': p.driverXaf})
+    : tr('Nouvelle course : tu gagnes {driverXaf} francs.', {'driverXaf': p.driverXaf});
 
 enum _Spot { here, there }
 
 /// « Mode chauffeur » (R13, R15): be online with a fresh position; with a direction, take several shared clients on the
 /// way; answer proposals within 30 seconds, then take each ride through its steps. The server alone decides who
 /// receives a proposal, the price, the driver's share and the order of the stops. « Démarrer » keeps the map on the
-/// car, sends the position more often and guides turn by turn, on screen and aloud (founder, 15 December 2026:
-/// « Guidage dans Ouimoon »); Google Maps and Waze stay one touch away.
+/// car and sends the position more often; Google Maps and Waze, one touch away, guide turn by turn.
 class DriverRidePage extends StatefulWidget {
   DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
@@ -130,12 +123,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// « Démarrer »: navigation view on the car, which turns with [_heading] (degrees from north, from its last moves).
   bool _following = false;
   double? _heading;
-  /// The turns along the road he follows ([_plan], else [_myRoute]), the next one, and whether he left that road.
-  Guidance? _guidance;
-  GuidanceTurn? _turn;
-  bool _offRoad = false, _guideAloud = true;
-  /// Until then a sentence is being said: only a turn to take now may cut it.
-  DateTime _voiceBusyUntil = DateTime.fromMillisecondsSinceEpoch(0);
   /// R15: clients near him whose trip leaves his way (faint red); those he swiped away stay hidden.
   List<NearbyClientView> _nearby = const [];
   final Set<String> _hiddenNearby = {};
@@ -275,7 +262,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
       // Same for the tour: kept while it still has stops, dropped with the last one.
       _stops = presence.stops;
       _plan = _stops.isEmpty ? null : (presence.plan ?? _plan);
-      _followRoad(presence);
       if (!online) {
         _proposals = const [];
         _following = false;
@@ -292,44 +278,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (dLat * dLat + dLon * dLon > 2e-9) _heading = (math.atan2(dLon, dLat) * 180 / math.pi + 360) % 360;
     }
     _position = next;
-    if (!_checkArrivals(next)) _guide(next);
-  }
-
-  /// The road to follow changed: its turns are read again. The same road sent again keeps what was already said.
-  void _followRoad(DriverPresenceView presence) {
-    final road = _stops.isEmpty ? _myRoute : _plan;
-    if (road == null) {
-      _guidance = _turn = null;
-      return;
-    }
-    // Nothing new was drawn this time: the road kept on screen keeps its turns.
-    if ((_stops.isEmpty ? presence.route : presence.plan) == null || listEquals(_guidance?.path, road)) return;
-    _guidance = Guidance(road, presence.steps);
-    final here = _position;
-    if (here != null) _turn = _guidance!.moved(here, DateTime.now());
-    _offRoad = _guidance!.offRoad;
-  }
-
-  /// Founder, 15 December 2026 (« Guidage dans Ouimoon »): the next turn on the banner, and aloud at the right moment.
-  void _guide(RidePoint here) {
-    final guidance = _guidance;
-    if (guidance == null) return;
-    final now = DateTime.now();
-    final turn = _turn = guidance.moved(here, now);
-    _offRoad = guidance.offRoad;
-    // At a client's stop the car is about to halt: the turn after it waits, so it never cuts « Tu es arrivé ».
-    if (turn == null || !_following || !_guideAloud || _atStop(here)) return;
-    final sentence = guidance.toSay(turn, nowOnly: now.isBefore(_voiceBusyUntil));
-    if (sentence == null) return;
-    try { widget.voice(sentence); } on Object { /* the banner shows it */ }
-    _voiceBusyUntil = now.add(const Duration(seconds: 3));
+    _checkArrivals(next);
   }
 
   /// Founder, 10 December 2026: a voice tells the driver he has reached his client, who he knows only by first name or
   /// nickname, at the pickup and at the drop-off; once each, within about 70 m.
-  /// True when one was just said.
-  bool _checkArrivals(RidePoint here) {
-    var said = false;
+  void _checkArrivals(RidePoint here) {
     for (final ride in _rides) {
       final (key, target) = _nextStop(ride);
       if (key == null || target == null || _arrivalsSaid.contains(key) || metresBetween(here, target) > _stopMetres) continue;
@@ -338,9 +292,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _say(withElision(ride.state == 'boarded'
           ? tr('Tu es arrivé à la destination de {who}. Tu peux terminer la course.', {'who': who})
           : tr('Tu es arrivé au point de rendez-vous de {who}.', {'who': who}), who));
-      said = true;
     }
-    return said;
   }
 
   static const _stopMetres = 70.0;
@@ -352,12 +304,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     'boarded' => ('d${ride.reservationId}', ride.dropoff),
     _ => (null, null),
   };
-
-  /// The car is where an arrival was already said, for a client still to take or to set down.
-  bool _atStop(RidePoint here) => _rides.any((ride) {
-    final (key, target) = _nextStop(ride);
-    return target != null && _arrivalsSaid.contains(key) && metresBetween(here, target) <= _stopMetres;
-  });
 
   /// Said aloud with the phone's own voice (free), and written, for a phone on silent or without a voice.
   /// A simulation of a real morning tour (15 December 2026) showed a proposal arriving while the driver's list was
@@ -374,7 +320,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     widget.stay.newRide(tr('Nouvelle course à {n} min', {'n': math.max(1, (first.pickupSeconds / 60).ceil())}),
         tr('Tu gagnes {driverXaf} FCFA. Réponds vite.', {'driverXaf': first.driverXaf}), left);
     _voiceLater?.cancel();
-    _voiceBusyUntil = DateTime.now().add(const Duration(seconds: 7));
     _voiceLater = Timer(const Duration(milliseconds: 1400), () {
       if (!mounted || !_proposals.any((p) => p.proposalId == first.proposalId)) return;
       try { widget.voice(newRideSentence(first, onTheWay: _destination != null)); } on Object { /* the card stays */ }
@@ -383,7 +328,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   void _say(String sentence) {
     speak(sentence, english: appLanguage.value == AppLanguage.en);
-    _voiceBusyUntil = DateTime.now().add(const Duration(seconds: 5));
     if (!mounted) return;
     _tell(sentence, seconds: 5);
   }
@@ -938,13 +882,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
             color: scheme.surface, shape: const CircleBorder(), elevation: 3,
             child: IconButton(tooltip: tr('Retour'), onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
           )))),
-        // The next turn, clear of the back arrow; only with turns to follow (none from an older server).
-        if (_following && _guidance != null && _guidance!.steps.isNotEmpty)
-          Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
-              padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 12 : 72, 12, 12, 0),
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: GuidanceBanner(
-                  turn: _turn, offRoad: _offRoad, voiceOn: _guideAloud,
-                  onVoice: () => setState(() => _guideAloud = !_guideAloud))))))),
         // In a browser the map is a page element that would take the touches meant for the panel over it.
         // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
         Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

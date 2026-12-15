@@ -645,7 +645,7 @@ void main() {
     expect(alertsPlayed, 1, reason: 'the new ride rings and vibrates');
     expect(spoken, isEmpty, reason: 'the voice waits for the end of the chime');
     await tester.pump(const Duration(milliseconds: 1500));
-    expect(spoken, ['Nouvelle course sur ton chemin : tu gagnes 333 francs, client à 4 minutes.']);
+    expect(spoken, ['Nouvelle course sur ton chemin : tu gagnes 333 francs.']);
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(alertsPlayed, 1, reason: 'the same ride never rings twice');

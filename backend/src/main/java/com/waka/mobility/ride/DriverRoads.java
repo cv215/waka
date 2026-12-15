@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The road each driver follows, with its manoeuvres: through the clients he carries, else to his direction. Every new road
+ * The road each driver follows: through the clients he carries, else to his direction. Every new road
  * is one paid maps call taken from the allowance everyone shares, so each driver has his own limit: an account sending
  * jumping positions or a new direction every second cannot leave the clients without prices.
  */
@@ -31,13 +31,7 @@ final class DriverRoads {
     static final int PER_TEN_MINUTES = 6, PER_DAY = 80;
     private static final Duration FORGOTTEN_AFTER = Duration.ofDays(1);
 
-    /** The road sent to the driver: its shape and its manoeuvres, both empty when none could be drawn. */
-    record Road(String path, List<RoutePathProvider.Step> steps) {
-        static final Road NONE = new Road(null, List.of());
-        @Override public String toString() { return "Road[REDACTED]"; }
-    }
-    private record Drawn(String direction, List<StopView> tour, GeoPoint from, Instant at, String path, List<RoutePathProvider.Step> steps) {
-        Road road() { return new Road(path, steps); }
+    private record Drawn(String direction, List<StopView> tour, GeoPoint from, Instant at, String path) {
         @Override public String toString() { return "Drawn[REDACTED]"; }
     }
 
@@ -53,21 +47,21 @@ final class DriverRoads {
 
     int size() { return drawn.size() + asked.size(); }
 
-    /** The road of this driver now; asked again only when {@link #keep} says so and his own limit leaves room. */
-    Road road(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
+    /** The road of this driver now (encoded polyline), or null when none could be drawn; asked again only when {@link #keep} says so and his own limit leaves room. */
+    String road(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
         sweep(now);
-        if (tour.isEmpty() && direction == null) { forget(driver); return Road.NONE; }
+        if (tour.isEmpty() && direction == null) { forget(driver); return null; }
         String towards = direction == null ? "-" : direction.canonical();
         Drawn known = drawn.get(driver);
         boolean same = known != null && known.direction.equals(towards) && known.tour.equals(tour);
         if (!same && goesOn(known, towards, tour, position)) {
-            known = new Drawn(towards, tour, known.from, known.at, known.path, known.steps);
+            known = new Drawn(towards, tour, known.from, known.at, known.path);
             drawn.put(driver, known);
             same = true;
         }
         boolean spare = paths.spare();
-        if (same && keep(known.at, known.from, known.path, position, now, spare)) return known.road();
-        Road waiting = same ? known.road() : Road.NONE;
+        if (same && keep(known.at, known.from, known.path, position, now, spare)) return known.path;
+        String waiting = same ? known.path : null;
         // Past the comfort share of the day, only a driver with paid clients gets a new road; prices keep the rest.
         if ((!spare && tour.isEmpty()) || !allowed(driver, now)) return waiting;
         List<GeoPoint> points = new ArrayList<>();
@@ -75,13 +69,12 @@ final class DriverRoads {
         for (StopView stop : tour) points.add(stop.point());
         if (direction != null) points.add(direction);
         try {
-            RoutePathProvider.Guided guided = paths.guidedPath(points.size() > 12 ? points.subList(0, 12) : points);
-            Drawn fresh = new Drawn(towards, List.copyOf(tour), position, now, guided == null ? null : guided.path(), guided == null ? List.of() : guided.steps());
-            drawn.put(driver, fresh);
-            return fresh.road();
+            String path = paths.encodedPath(points.size() > 12 ? points.subList(0, 12) : points);
+            drawn.put(driver, new Drawn(towards, List.copyOf(tour), position, now, path));
+            return path;
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
             // Asked again in a minute at the earliest, never at every position sent.
-            if (same) drawn.put(driver, new Drawn(towards, known.tour, known.from, now, known.path, known.steps));
+            if (same) drawn.put(driver, new Drawn(towards, known.tour, known.from, now, known.path));
             return waiting;
         }
     }
@@ -115,7 +108,7 @@ final class DriverRoads {
     }
 
     /**
-     * Founder, 15 December 2026 (« Guidage dans Ouimoon »): the driver who leaves the drawn road gets a new one after a minute
+     * The driver who leaves the drawn road gets a new one after a minute
      * at most, when the day's maps allowance leaves room ({@code spare}) and within his own limit; one who follows it keeps it
      * for half an hour, where it was asked again every five minutes.
      */
