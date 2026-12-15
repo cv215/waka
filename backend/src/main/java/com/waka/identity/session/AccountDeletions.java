@@ -39,7 +39,8 @@ public final class AccountDeletions {
     public static final long WITHDRAW_FIRST_XAF = PaymentService.WITHDRAW_MIN;
     /**
      * A voyage keeps an account open from its booking until two days after its departure (boarding, absence and
-     * settlement happen around the departure); a payment waiting for the provider, for a day.
+     * settlement happen around the departure); a payment waiting for the provider, for a day. A paid seat keeps its passenger's
+     * account open until it is settled, however long: the assistance may still give him the money back (15 December 2026).
      */
     static final Duration VOYAGE_SETTLING = Duration.ofDays(2), PAYMENT_WAITING = Duration.ofDays(1);
 
@@ -130,7 +131,7 @@ public final class AccountDeletions {
                         account, sql(now)) > 0) {
             blocker = Blocker.RIDE_IN_PROGRESS;
         } else if (count("SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                + "WHERE r.gate_hash=? AND r.client_account_id=? AND r.state IN ('awaiting_payment','confirmed') AND v.departure_at>?",
+                + "WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state='confirmed' OR r.state='awaiting_payment' AND v.departure_at>?)",
                 account, sql(now.minus(VOYAGE_SETTLING))) > 0
                 || count("SELECT COUNT(*) FROM voyage WHERE gate_hash=? AND driver_account_id=? AND state='published' AND departure_at>?",
                         account, sql(now.minus(VOYAGE_SETTLING))) > 0

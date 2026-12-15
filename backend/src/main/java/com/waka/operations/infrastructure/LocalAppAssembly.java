@@ -452,8 +452,25 @@ public class LocalAppAssembly {
         }, 3, 10, TimeUnit.MINUTES);
         return executor;
     }
-    @Bean VoyageAssistanceService voyageAssistance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
-        return new VoyageAssistanceService(sessions, admin, jdbc);
+    /** Every 10 minutes: the paid seats nobody settled a day after the arrival (founder, 15 December 2026). */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService voyageSettlements(PersistentVoyageService voyages, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-voyage-settlements");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                voyages.settleUnsettled(clock.instant());
+            } catch (RuntimeException failure) {
+                OperationalEvents.voyageSettlementFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 4, 10, TimeUnit.MINUTES);
+        return executor;
+    }
+    @Bean VoyageAssistanceService voyageAssistance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PersistentVoyageService voyages) {
+        return new VoyageAssistanceService(sessions, admin, jdbc, voyages);
     }
     @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, Clock clock) {
         return new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);

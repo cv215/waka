@@ -8,6 +8,8 @@ public final class AdminException extends RuntimeException {
         ALREADY_IN_TEAM, ALREADY_INVITED, TOO_MANY_INVITATIONS, POST_NOT_ALLOWED, CODE_TAKEN,
         /** The account cannot be closed now: something under way, money left, or suspended. */
         ACCOUNT_BUSY,
+        /** The account is closed or suspended: no money is credited to it. */
+        ACCOUNT_NOT_ACTIVE,
         /** K46: a code typed by an agent is wrong, expired or used up. */
         WRONG_CODE,
         /** K46: too many requests by e-mail, for this agent or this address. */

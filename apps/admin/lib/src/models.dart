@@ -534,6 +534,33 @@ class LockedVoyage {
     return List.unmodifiable(value.map(LockedVoyage.parse));
   }
 }
+/// Founder, 15 December 2026 (« L'assistance décide »): a paid seat nobody settled a day after its planned arrival.
+/// [startedAt] is null when the driver never started the voyage; [reported]: its passenger reported a problem.
+/// Never an identity.
+class UnsettledSeat {
+  const UnsettledSeat(this.reservationId, this.voyageId, this.fromPlace, this.toPlace, this.arrivalAt, this.seats, this.totalXaf,
+      this.startedAt, this.reported);
+  final String reservationId, voyageId, fromPlace, toPlace;
+  final DateTime arrivalAt;
+  final int seats, totalXaf;
+  final DateTime? startedAt;
+  final bool reported;
+  /// Started before the planned arrival: only the report holds the money.
+  bool get startedInTime => startedAt?.isBefore(arrivalAt) ?? false;
+  factory UnsettledSeat.parse(Object? value) {
+    final m = exact(value, {'reservationId', 'voyageId', 'fromPlace', 'toPlace', 'arrivalAt', 'seats', 'totalXaf', 'startedAt', 'reported'});
+    final from = m['fromPlace'], to = m['toPlace'], seats = m['seats'], total = m['totalXaf'], started = m['startedAt'], reported = m['reported'];
+    if (from is! String || to is! String || seats is! int || seats < 1 || total is! int || total < 1 || reported is! bool) {
+      throw const ResponseShapeError();
+    }
+    return UnsettledSeat(uuid(m['reservationId']), uuid(m['voyageId']), from, to, instant(m['arrivalAt']), seats, total,
+        started == null ? null : instant(started), reported);
+  }
+  static List<UnsettledSeat> parseList(Object? value) {
+    if (value is! List || value.length > 100) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(UnsettledSeat.parse));
+  }
+}
 /// « Écran de lecture » (founder, 9 December 2026): one message of the city ride a report is about, by role only.
 class ReviewMessage {
   const ReviewMessage(this.messageId, this.by, this.kind, this.text, this.at);

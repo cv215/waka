@@ -307,7 +307,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     } on PhotoProblem catch (problem) {
       if (problem.failure != PhotoFailure.departed) rethrow;
       // Founder, 15 December 2026: once the car has left, a paid seat is no longer cancelled.
-      _message = tr('La voiture est partie : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».');
+      _message = tr('Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».');
       return;
     }
     _message = result.refundXaf == null

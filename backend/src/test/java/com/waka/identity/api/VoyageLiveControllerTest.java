@@ -31,6 +31,7 @@ class VoyageLiveControllerTest {
         for (var request : List.of(get("/api/v1/voyages/" + id + "/road"), get("/api/v1/town-roads/DSCHANG/BAFOUSSAM"),
                 post("/api/v1/voyages/" + id + "/departures"), post("/api/v1/voyages/" + id + "/arrivals"),
                 get("/api/v1/driver/voyages/" + id + "/live"), get("/api/v1/voyage-reservations/" + id + "/live"),
+                get("/api/v1/voyage-reservations/" + id + "/dispute-deadline"),
                 put("/api/v1/voyages/" + id + "/position").contentType(MediaType.APPLICATION_JSON).content("{\"latitude\":5.4,\"longitude\":10.1}"))) {
             mvc(service).perform(request).andExpect(status().isUnauthorized());
         }
@@ -52,6 +53,19 @@ class VoyageLiveControllerTest {
         mvc(service).perform(own(get("/api/v1/town-roads/dschang/BAFOUSSAM"))).andExpect(status().isBadRequest());
         mvc(service).perform(own(get("/api/v1/town-roads/DSCHANG/X'--"))).andExpect(status().isBadRequest());
         verifyNoInteractions(service);
+    }
+
+    @Test void thePassengerReadsHisOwnDisputeDeadline() throws Exception {
+        var service = mock(VoyageLiveService.class);
+        when(service.disputeDeadline(any(), eq(client), eq(id))).thenReturn(new VoyageLiveService.DisputeDeadline(Instant.parse("2026-12-18T08:00:00Z")))
+                .thenReturn(new VoyageLiveService.DisputeDeadline(null)).thenThrow(new VoyageException(VoyageException.Code.NOT_FOUND));
+        MockMvc mvc = mvc(service);
+        String path = "/api/v1/voyage-reservations/" + id + "/dispute-deadline";
+        mvc.perform(own(get(path))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"disputeUntil\":\"2026-12-18T08:00:00Z\"}"));
+        mvc.perform(own(get(path))).andExpect(status().isOk()).andExpect(content().json("{\"disputeUntil\":null}"));
+        mvc.perform(own(get(path))).andExpect(status().isNotFound());
+        mvc.perform(own(get(path + "?x=1"))).andExpect(status().isBadRequest());
     }
 
     @Test void thePassengerReadsTheCarAndAStrangerNothing() throws Exception {

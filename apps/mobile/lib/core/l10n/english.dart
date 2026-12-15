@@ -1487,8 +1487,10 @@ const english = <String, String>{
       'You are part of the Ouimoon team. Ask the founder to remove your administration access, then come back here.',
   'Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.':
       'A ride is in progress or being searched for. Finish it or cancel it first.',
-  'Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.':
-      'You have an upcoming trip, booked or published. Cancel it or wait until it has passed.',
+  'Tu as un voyage à venir, réservé ou publié, ou une place payée pas encore réglée. Annule-le, ou attends qu’il soit passé et réglé.':
+      'You have an upcoming trip, booked or published, or a paid seat not settled yet. Cancel it, or wait until it has passed and is settled.',
+  'Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».':
+      'This absence cannot be declared here: Ouimoon support settles this seat. If the car has not left yet, tap “Start the trip” first.',
   'Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.':
       'A payment or a withdrawal is in progress. Wait until it is finished (a few minutes), then come back here.',
   'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».':
@@ -2047,8 +2049,8 @@ const english = <String, String>{
       'Cancel this booking?',
   'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler.':
       'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel.',
-  'La voiture est partie : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
-      'The car has left: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
+  'Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
+      'The trip has started: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
   'Garder':
       'Keep',
   'Annuler la réservation':

@@ -105,11 +105,14 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
 
   @override
   Future<PassengerView> markNoShow(LoginSession s, String c, String voyage, String reservation) async {
+    if (absentProblem case final problem?) throw problem;
     absents.add(reservation);
     return PassengerView.parse({'reservationId': reservation, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'state': 'no_show',
       'boardingAt': iso(departure), 'driverXaf': 1800});
   }
   bool mineHasVoyage = false;
+  /// What the server answers to « Absent » instead of taking it.
+  PhotoProblem? absentProblem;
 
   @override
   Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => [
@@ -250,7 +253,7 @@ void main() {
     expect(find.textContaining('Une fois la voiture partie, tu ne peux plus annuler.'), findsOneWidget);
     await tester.tap(find.text('Annuler la réservation'));
     await settle(tester);
-    expect(find.text('La voiture est partie : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».'), findsOneWidget);
+    expect(find.text('Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».'), findsOneWidget);
     expect(find.text('Signaler'), findsOneWidget);
     expect(find.textContaining('482913'), findsWidgets, reason: 'still booked: the driver can take the code late');
     await tester.pumpWidget(const SizedBox());
@@ -352,6 +355,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
     await settle(tester);
+    // Founder, 15 December 2026: not from a car that never left, nor when the passenger reported a problem.
+    // One neutral answer: a confidential report is never revealed to the driver.
+    gateway.absentProblem = const PhotoProblem(PhotoFailure.notEditable, 'NOT_ON_ROAD');
+    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await settle(tester);
+    expect(find.textContaining('l’assistance Ouimoon règle cette place'), findsOneWidget);
+    expect(find.textContaining('signalé'), findsNothing);
+    gateway.absentProblem = null;
     await tester.tap(find.widgetWithText(TextButton, 'Absent'));
     await settle(tester);
     expect(gateway.absents, hasLength(1));

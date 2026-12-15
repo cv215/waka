@@ -193,9 +193,11 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
 
 /// The driver's side, on top of his passengers' page: he leaves, his phone sends the car's position, he arrives.
 class DriveVoyageCard extends StatefulWidget {
-  const DriveVoyageCard({super.key, required this.login, required this.voyage, required this.readPosition, this.beacon, this.now = DateTime.now});
+  const DriveVoyageCard({super.key, required this.login, required this.voyage, required this.readPosition, this.beacon, this.now = DateTime.now, this.onPassengers});
   final LoginFlow login;
   final VoyageView voyage;
+  /// The list just read at the departure: the page shows the same one.
+  final void Function(List<PassengerView> passengers)? onPassengers;
   final ReadPosition readPosition;
   final VoyageBeacon? beacon;
   final DateTime Function() now;
@@ -271,7 +273,9 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     if (gateway is VoyageGateway) {
       setState(() => _busy = true);
       try {
-        for (final p in await (gateway as VoyageGateway).voyagePassengers(session, client, _id)) {
+        final list = await (gateway as VoyageGateway).voyagePassengers(session, client, _id);
+        if (mounted) widget.onPassengers?.call(list);
+        for (final p in list) {
           if (p.fromIndex == 0 && p.state == 'confirmed') missing += p.seats;
         }
       } on PhotoProblem {

@@ -140,7 +140,7 @@ class VoyageLiveMySqlVerificationTest {
         amina = login("+2376" + "0".repeat(7) + "6");
         stranger = login("+2376" + "0".repeat(7) + "7");
         agent = login("+2376" + "0".repeat(7) + "8");
-        admin.bootstrapFounder(agent.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
+        admin.bootstrapFounder(agent.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS, AdminFunction.ASSISTANCE));
         adminToken = openSession(agent);
         approve(paul, "CE 3187 TX", 16);
         approve(amina, "LT 2045 KA", 5);
@@ -153,7 +153,7 @@ class VoyageLiveMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 // The declarations first: they reference the accounts.
-                for (String table : List.of("ledger_entry", "payment", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
+                for (String table : List.of("incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp",
                         "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
@@ -234,14 +234,72 @@ class VoyageLiveMySqlVerificationTest {
         clock.advance(Duration.ofHours(3).toSeconds());
         live.depart(paul.token, client, voyage);
         live.moved(paul.token, client, voyage, YAOUNDE);
-        assertEquals("cancelled_by_client", voyages.cancelReservation(stranger.token, client, early).state(), "the car is far away");
         clock.advance(Duration.ofHours(2).toSeconds());
+        assertEquals("cancelled_by_client", voyages.cancelReservation(stranger.token, client, early).state(), "the car is not there yet");
         live.moved(paul.token, client, voyage, EDEA);
         refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(agent.token, client, late));
         clock.advance(Duration.ofHours(1).toSeconds());
         live.moved(paul.token, client, voyage, DOUALA);
         refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(agent.token, client, late));
         assertEquals(3000, held(late));
+    }
+
+    /** Location turned off, no town is ever noticed: the planned time closes the cancellation all the same, as early as the car left (20 minutes). */
+    @Test void aCarThatTellsNoPositionLeavesEachStopAtItsPlannedTime() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID early = paidSeat(stranger, voyage, 1, 2), late = paidSeat(agent, voyage, 1, 2);
+        clock.advance(Duration.ofMinutes(160).toSeconds());
+        live.depart(paul.token, client, voyage);
+        clock.advance(Duration.ofHours(3).toSeconds() - 1);
+        assertEquals("cancelled_by_client", voyages.cancelReservation(stranger.token, client, early).state());
+        clock.advance(1);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(agent.token, client, late));
+        assertEquals(3000, held(late));
+    }
+
+    /** A driver who starts, tells a false position and ends at once keeps nobody from cancelling at the price of before. */
+    @Test void aVoyageEndedTooSoonTakesNoCancellationAway() {
+        start = clock.instant().plus(Duration.ofHours(3));
+        UUID voyage = voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé", start),
+                new PersistentVoyageService.Stop("Edéa", start.plus(Duration.ofHours(14))),
+                new PersistentVoyageService.Stop("Douala", start.plus(Duration.ofHours(16)))), 4,
+                Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000), 0, 0).voyageId();
+        UUID free = paidSeat(stranger, voyage, 1, 2), reduced = paidSeat(agent, voyage, 1, 2), last = paidSeat(stranger, voyage, 1, 2);
+        clock.advance(Duration.ofMinutes(150).toSeconds());
+        live.depart(paul.token, client, voyage);
+        live.moved(paul.token, client, voyage, DOUALA);
+        live.arrive(paul.token, client, voyage);
+        assertEquals(0, voyages.cancelReservation(stranger.token, client, free).feePercent(), "14 hours before: free, as always");
+        clock.advance(Duration.ofMinutes(30 + 11 * 60).toSeconds());
+        assertEquals(15, voyages.cancelReservation(agent.token, client, reduced).feePercent(), "3 hours before");
+        clock.advance(1);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, last));
+    }
+
+    /** A payment confirmed while the departure is being written waits for it, then sees it. */
+    @Test void aPaymentConfirmedDuringTheDepartureWaitsForIt() throws Exception {
+        var provider = new FakeProvider();
+        var manager = new DataSourceTransactionManager(jdbc.getDataSource());
+        var payments = new PaymentService(sessions, jdbc, manager, provider,
+                new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock);
+        UUID voyage = trip(0, 0).voyageId();
+        clock.advance(Duration.ofMinutes(160).toSeconds());
+        UUID seat = seat(agent, voyage, 0, 2, "awaiting_payment");
+        var payment = payments.pay(agent.token, client, UUID.randomUUID(), "voyage", seat, "cm.mtn", "677777777", null);
+        provider.paid(payment.paymentId(), payment.chargedXaf());
+        var confirmation = new Thread(() -> payments.refreshPayment(payment.paymentId().toString()));
+        new org.springframework.transaction.support.TransactionTemplate(manager).executeWithoutResult(tx -> {
+            jdbc.query("SELECT id FROM voyage WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, voyage.toString());
+            confirmation.start();
+            try { confirmation.join(1500); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            assertTrue(confirmation.isAlive(), "the confirmation waits for the departure");
+            jdbc.update("INSERT INTO voyage_live (gate_hash,voyage_id,started_at) VALUES (?,?,?)", gate, voyage.toString(),
+                    java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        });
+        confirmation.join(10_000);
+        assertFalse(confirmation.isAlive());
+        assertEquals("awaiting_payment", stateOf(seat));
+        assertEquals(6000, payments.wallet(agent.token, client).creditXaf());
     }
 
     @Test void aStopOutsideTheListIsLeftAtItsPlannedTime() {
@@ -287,6 +345,163 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals("confirmed", stateOf(further), "the car has not reached Edéa");
     }
 
+    /** Founder, 15 December 2026 (« Payer le chauffeur après 24 h »). */
+    @Test void aPaidSeatNobodySettledIsPaidToTheDriverADayAfterTheArrival() {
+        var alerts = org.mockito.Mockito.mock(com.waka.notifications.DriverAlerts.class);
+        voyages.useAlerts(alerts);
+        UUID voyage = trip(0, 0).voyageId();
+        UUID forgotten = paidSeat(stranger, voyage, 0, 2), absent = paidSeat(agent, voyage, 0, 2), toEdea = paidSeat(agent, voyage, 0, 1);
+        UUID parked = trip(0, 0).voyageId();
+        UUID neverLeft = paidSeat(stranger, parked, 0, 2);
+        assertNull(live.disputeDeadline(stranger.token, client, forgotten).disputeUntil(), "nothing to contest yet");
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        voyages.markNoShow(paul.token, client, voyage, absent);
+        long before = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
+
+        clock.advance(Duration.ofHours(27).toSeconds() - 1);
+        assertEquals(0, voyages.settleUnsettled(clock.instant()));
+        clock.advance(1);
+        assertEquals(1, voyages.settleUnsettled(clock.instant()), "Edéa, reached a day ago");
+        assertEquals("boarded", stateOf(toEdea));
+        assertEquals("confirmed", stateOf(forgotten), "Douala, planned an hour later");
+        assertEquals(6000, held(forgotten));
+        clock.advance(Duration.ofHours(1).toSeconds());
+        Instant settled = clock.instant();
+        assertEquals(1, voyages.settleUnsettled(settled));
+        assertEquals("boarded", stateOf(forgotten));
+        assertEquals(0, held(forgotten));
+        assertEquals(before + 2700 + 5400, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        assertEquals(0, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())), "nothing goes back by itself");
+
+        assertEquals(settled.plus(Duration.ofHours(48)), live.disputeDeadline(stranger.token, client, forgotten).disputeUntil());
+        refused(VoyageException.Code.NOT_FOUND, () -> live.disputeDeadline(agent.token, client, forgotten));
+        refused(VoyageException.Code.ALREADY_BOARDED, () -> voyages.cancelReservation(stranger.token, client, forgotten));
+        refused(VoyageException.Code.NOT_PAID, () -> voyages.markNoShow(paul.token, client, voyage, forgotten));
+
+        clock.advance(Duration.ofHours(2).toSeconds());
+        assertEquals(0, voyages.settleUnsettled(clock.instant()), "once only");
+        assertEquals(before + 2700 + 5400, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        assertEquals("no_show", stateOf(absent));
+        assertEquals("confirmed", stateOf(neverLeft), "a voyage never started pays nobody");
+        assertEquals(6000, held(neverLeft));
+        org.mockito.Mockito.verify(alerts).voyageCounted(stranger.account);
+        org.mockito.Mockito.verify(alerts).voyageCounted(agent.account);
+    }
+
+    /** Founder, 15 December 2026 (« Payer, sauf si signalé », « L'assistance décide »). */
+    @Test void aReportOrAVoyageNeverStartedWaitsForTheAssistance() {
+        var alerts = org.mockito.Mockito.mock(com.waka.notifications.DriverAlerts.class);
+        voyages.useAlerts(alerts);
+        var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc, voyages);
+        var incidents = new com.waka.mobility.incident.PersistentIncidentService(sessions, admin, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock);
+        UUID driven = trip(0, 0).voyageId(), parked = trip(0, 0).voyageId(), late = trip(0, 0).voyageId();
+        UUID reported = paidSeat(stranger, driven, 0, 2), missed = paidSeat(stranger, driven, 0, 2), neverLeft = paidSeat(stranger, parked, 0, 2), tooLate = paidSeat(stranger, late, 0, 2);
+        UUID agentsOwn = paidSeat(agent, parked, 0, 2);
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, driven);
+        var report = incidents.report(stranger.token, client, UUID.randomUUID(), reported, "other", "Le chauffeur est parti sans moi.");
+        // « Seule l'assistance lit ce signalement »: refusing the absence never tells the driver about it.
+        incidents.report(stranger.token, client, UUID.randomUUID(), missed, "safety", "Il conduit trop vite et refuse de s'arrêter.");
+        // The assistance answers the same day: its answer moves no money, so the driver is still not paid by himself.
+        incidents.decide(agent.token, client, adminToken, UUID.randomUUID(), report.incidentId(), 1, "no_action", "DRIVER_LEFT_EARLY", null);
+        // Neither can the driver take his 30 % with « Absent »: not from a car that never left, not after a report.
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, driven, reported));
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, driven, missed));
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, parked, neverLeft));
+        clock.advance(Duration.ofHours(5).toSeconds());
+        live.depart(paul.token, client, late); // an hour after the arrival he announced: nobody travelled with him
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, late, tooLate));
+        long paul0 = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
+
+        clock.advance(Duration.ofHours(23).toSeconds() - 1);
+        char[] agentSession = reopen(agent);
+        assertEquals(List.of(), assistance.unsettled(agent.token, client, agentSession));
+        refused(AdminException.Code.NOT_FOUND, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "driver", "VOYAGE_DONE"));
+        clock.advance(1);
+        assertEquals(0, voyages.settleUnsettled(clock.instant()), "none of the four is paid by itself");
+        var waiting = assistance.unsettled(agent.token, client, agentSession);
+        assertEquals(Set.of(reported, missed, neverLeft, tooLate), waiting.stream().map(PersistentVoyageService.UnsettledSeat::reservationId)
+                .collect(java.util.stream.Collectors.toSet()), "never the agent's own seat");
+        for (var seat : waiting) {
+            assertEquals(Set.of(reported, missed).contains(seat.reservationId()), seat.reported());
+            assertEquals(seat.reservationId().equals(neverLeft), seat.startedAt() == null);
+            assertEquals(6000, seat.totalXaf());
+        }
+
+        refused(AdminException.Code.NOT_FOUND, () -> assistance.settle(agent.token, client, agentSession, agentsOwn, "client", "NEVER_LEFT"));
+        refused(AdminException.Code.INVALID_REQUEST, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "ouimoon", "NEVER_LEFT"));
+        refused(AdminException.Code.INVALID_REQUEST, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "client", "jamais parti"));
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, stranger.account.toString());
+        refused(AdminException.Code.ACCOUNT_NOT_ACTIVE, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "client", "NEVER_LEFT"));
+        refused(AdminException.Code.ACCOUNT_NOT_ACTIVE, () -> assistance.settle(agent.token, client, agentSession, tooLate, "absent", "MISSED_THE_CAR"));
+        assertEquals(6000, held(neverLeft));
+        jdbc.update("UPDATE identity_account SET status='ACTIVE' WHERE gate_hash=? AND id=?", gate, stranger.account.toString());
+
+        // Nobody misses a car that never left.
+        refused(AdminException.Code.NOT_FOUND, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "absent", "MISSED_THE_CAR"));
+        assertEquals(6000, held(neverLeft));
+        assistance.settle(agent.token, client, agentSession, neverLeft, "client", "NEVER_LEFT");
+        assertEquals("cancelled_by_driver", stateOf(neverLeft));
+        assertEquals(6000, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
+        refused(AdminException.Code.NOT_FOUND, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "driver", "VOYAGE_DONE"));
+        assistance.settle(agent.token, client, agentSession, tooLate, "driver", "VOYAGE_DONE");
+        assertEquals("boarded", stateOf(tooLate));
+        assertEquals(paul0 + 5400, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        assertEquals(6000, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())), "refunded once");
+        org.mockito.Mockito.verify(alerts).voyageCounted(stranger.account);
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='VOYAGE_SEAT_SETTLED' AND object_ref IN (?,?)",
+                Integer.class, neverLeft.toString(), tooLate.toString()));
+
+        assertEquals(0, voyages.settleUnsettled(clock.instant()), "a report, even answered, is settled by a person");
+        assistance.settle(agent.token, client, agentSession, reported, "client", "DRIVER_LEFT_EARLY");
+        assertEquals(12000, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
+        assertEquals(paul0 + 5400, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())), "the driver takes nothing from it");
+        org.mockito.Mockito.verify(alerts, org.mockito.Mockito.times(2)).voyageRefunded(stranger.account, 6000);
+        // A passenger who missed the car keeps the rule of an absence: 30 %, half of it for the driver.
+        assistance.settle(agent.token, client, agentSession, missed, "absent", "MISSED_THE_CAR");
+        assertEquals("no_show", stateOf(missed));
+        assertEquals(16200, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
+        assertEquals(paul0 + 6300, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        org.mockito.Mockito.verify(alerts).voyageRefunded(stranger.account, 4200);
+        assertEquals(List.of(), assistance.unsettled(agent.token, client, agentSession));
+    }
+
+    /** The seats to settle are the assistance's alone. */
+    @Test void anotherFunctionNeverSettlesASeat() {
+        var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc, voyages);
+        UUID parked = trip(0, 0).voyageId(), seat = paidSeat(stranger, parked, 0, 2);
+        clock.advance(Duration.ofHours(31).toSeconds());
+        char[] agentSession = reopen(agent);
+        jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=account_id,revoke_reason='LEFT_THE_DESK' WHERE gate_hash=? AND admin_function='ASSISTANCE'", java.time.LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), gate);
+        refused(AdminException.Code.NOT_AUTHORIZED, () -> assistance.unsettled(agent.token, client, agentSession));
+        refused(AdminException.Code.NOT_AUTHORIZED, () -> assistance.settle(agent.token, client, agentSession, seat, "driver", "VOYAGE_DONE"));
+        assertEquals(6000, held(seat));
+    }
+
+    /** The driver declares an absence at the very moment the seat would be paid to him: one of the two only. */
+    @Test void theSettlementWaitsForADecisionBeingWritten() throws Exception {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID seat = paidSeat(stranger, voyage, 0, 2);
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        clock.advance(Duration.ofHours(29).toSeconds());
+        var settled = new java.util.concurrent.atomic.AtomicInteger(-1);
+        var sweep = new Thread(() -> settled.set(voyages.settleUnsettled(clock.instant())));
+        new org.springframework.transaction.support.TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(tx -> {
+            jdbc.query("SELECT id FROM voyage WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, voyage.toString());
+            sweep.start();
+            try { sweep.join(1500); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            assertTrue(sweep.isAlive(), "the settlement waits for the driver");
+            state(seat, "no_show");
+        });
+        sweep.join(10_000);
+        assertEquals(0, settled.get());
+        assertEquals("no_show", stateOf(seat));
+        assertEquals(6000, held(seat));
+    }
+
     /** A car may leave half an hour early: nobody books a seat he could neither take nor cancel. */
     @Test void aSeatInACarAlreadyGoneIsNoLongerSold() {
         UUID voyage = trip(0, 0).voyageId();
@@ -296,6 +511,10 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals("awaiting_payment", voyages.reserve(stranger.token, client, UUID.randomUUID(), voyage, 1, 2, 1).state(),
                 "the car has not reached Edéa");
         live.arrive(paul.token, client, voyage);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.reserve(stranger.token, client, UUID.randomUUID(), voyage, 1, 2, 1), "a voyage already ended");
+        live.depart(paul.token, client, voyage);
+        clock.advance(Duration.ofMinutes(150).toSeconds());
+        live.moved(paul.token, client, voyage, EDEA);
         refused(VoyageException.Code.DEPARTED, () -> voyages.reserve(stranger.token, client, UUID.randomUUID(), voyage, 1, 2, 1));
     }
 
@@ -485,6 +704,9 @@ class VoyageLiveMySqlVerificationTest {
     }
 
     private static GeoPoint point(String latitude, String longitude) { return new GeoPoint(new BigDecimal(latitude), new BigDecimal(longitude)); }
+    private static void refused(AdminException.Code code, Runnable operation) {
+        assertEquals(code, assertThrows(AdminException.class, operation::run).code());
+    }
     private static void refused(VoyageException.Code code, Runnable operation) { refused(code, operation, code.name()); }
     private static void refused(VoyageException.Code code, Runnable operation, String reason) {
         assertEquals(code, assertThrows(VoyageException.class, operation::run, reason).code(), reason);
@@ -514,10 +736,14 @@ class VoyageLiveMySqlVerificationTest {
         clock.advance(61);
     }
 
+    private byte[] secret;
     private char[] openSession(Login who) {
-        byte[] secret = decode(admin.enroll(who.token, client).secret());
+        secret = decode(admin.enroll(who.token, client).secret());
         admin.confirmEnrollment(who.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS));
         clock.advance(30);
+        return reopen(who);
+    }
+    private char[] reopen(Login who) {
         try (var grant = admin.open(who.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS))) {
             return grant.token();
         }

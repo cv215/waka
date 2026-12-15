@@ -73,6 +73,10 @@ public final class OperationalEvents {
         LOG.info("VOYAGE_POSITION_SWEEP_FAILED failure={}", failureClass);
     }
 
+    public static void voyageSettlementFailed(String failureClass) {
+        LOG.info("VOYAGE_SETTLEMENT_FAILED failure={}", failureClass);
+    }
+
     public static void mediaSweepFailed(String failureClass) {
         LOG.info("MEDIA_SWEEP_FAILED failure={}", failureClass);
     }
