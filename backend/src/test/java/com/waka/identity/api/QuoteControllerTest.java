@@ -83,12 +83,14 @@ class QuoteControllerTest {
                 .thenThrow(new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA))
                 .thenThrow(new QuoteException(QuoteException.Code.DISTANCE_OUT_OF_RANGE))
                 .thenThrow(new QuoteException(QuoteException.Code.ROUTE_UNAVAILABLE))
-                .thenThrow(new QuoteException(QuoteException.Code.IDEMPOTENCY_KEY_REUSED));
+                .thenThrow(new QuoteException(QuoteException.Code.IDEMPOTENCY_KEY_REUSED))
+                .thenThrow(new QuoteException(QuoteException.Code.TOO_MANY_REQUESTS));
         MockMvc mvc = mvc(service);
         mvc.perform(quote(BODY)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("OUTSIDE_SERVICE_AREA"));
         mvc.perform(quote(BODY)).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("DISTANCE_OUT_OF_RANGE"));
         mvc.perform(quote(BODY)).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("ROUTE_UNAVAILABLE"));
         mvc.perform(quote(BODY)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        mvc.perform(quote(BODY)).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
     }
 
     private MockHttpServletRequestBuilder quote(String body) {

@@ -242,7 +242,9 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
                   : tr('Partagé · {count} places', {'count': prices.passengerCount}),
               tr('Tu partages la voiture sur le trajet.')),
           const SizedBox(height: 10),
-          _price(theme, vip: true, prices.vipXaf, tr('VIP · voiture entière'), tr('La voiture rien que pour toi.')),
+          _price(theme, vip: true, prices.vipXaf, tr('VIP · voiture entière'),
+              prices.vipXaf < prices.sharedXaf ? tr('La voiture rien que pour toi. Moins cher pour ton groupe.')
+                  : tr('La voiture rien que pour toi.')),
           const SizedBox(height: 12),
           Text(tr('Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.'), style: muted),
         ],

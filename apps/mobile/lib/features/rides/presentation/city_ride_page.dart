@@ -30,6 +30,7 @@ import '../../payments/presentation/pay_dialog.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
 import '../data/recent_places.dart';
+import 'driving_view.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
@@ -57,6 +58,7 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notFound => tr('Cette course n’existe plus.'),
   PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
   PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
+  PhotoFailure.tooManyAttempts => tr('Beaucoup de demandes en peu de temps. Attends un peu, puis réessaie.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   // Usually an app older than the server (a page left open across an update): reloading fixes it.
   PhotoFailure.invalidResponse => tr('L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.'),
@@ -1290,7 +1292,9 @@ class _CityRidePageState extends State<CityRidePage> {
         )),
       ]),
       const SizedBox(height: 6),
-      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', tr('voiture entière'), vip: true),
+      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', tr('voiture entière'), vip: true,
+          // Founder, 15 December 2026: a group is told when the whole car costs less than its shared places.
+          hint: shared != null && vip != null && vip.totalXaf < shared.totalXaf ? tr('Moins cher pour ton groupe') : null),
       const SizedBox(height: 12),
       FilledButton(
         onPressed: _busy || chosen == null ? null : _order,
@@ -1303,7 +1307,7 @@ class _CityRidePageState extends State<CityRidePage> {
 
   /// One choice as a row, like Uber: the car in profile, the name and what it means, the price on the right; the
   /// chosen one has a firm frame of the action colour.
-  Widget _option(String mode, String title, String? price, String detail, {required bool vip}) {
+  Widget _option(String mode, String title, String? price, String detail, {required bool vip, String? hint}) {
     final theme = Theme.of(context);
     final on = _mode == mode;
     return Semantics(
@@ -1325,6 +1329,7 @@ class _CityRidePageState extends State<CityRidePage> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
               Text(detail, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              if (hint != null) Text(hint, style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
             ])),
             Text(price ?? '…', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
                 fontFeatures: const [ui.FontFeature.tabularFigures()])),

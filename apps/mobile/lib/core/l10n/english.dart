@@ -15,6 +15,7 @@ const english = <String, String>{
   'Bip bip': 'Beep beep',
   'Marimba': 'Marimba',
   'Klaxon doux': 'Soft horn',
+  'Guidage avec {app}': 'Guidance with {app}',
   'Nouvelle course : tu gagnes {driverXaf} francs.': 'New ride: you earn {driverXaf} francs.',
   'Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs.': 'New ride on your way: you earn {driverXaf} francs.',
   'Tu es en ligne': 'You are online',
@@ -586,8 +587,8 @@ const english = <String, String>{
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 600 F, ta part est de 540 F ; pour un VIP à 7 500 F, elle est de 6 750 F.':
-      'Your share is shown before you accept. For example: for a 600 F seat, your share is 540 F; for a 7,500 F VIP ride, it is 6,750 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 800 F, elle est de 697 F.':
+      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for an 800 F VIP ride, it is 697 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
@@ -1189,6 +1190,8 @@ const english = <String, String>{
       'This journey cannot be found on your account.',
   'Cette demande ne correspond plus au serveur. Recommence.':
       'This request no longer matches the server. Start again.',
+  'Beaucoup de demandes en peu de temps. Attends un peu, puis réessaie.':
+      'Many requests in a short time. Wait a little, then try again.',
   'Le service est momentanément indisponible. Réessaie plus tard.':
       'The service is temporarily unavailable. Try again later.',
   'La réponse n’est pas arrivée. Réessaie : le même envoi sera repris, sans doublon.':
@@ -1930,6 +1933,10 @@ const english = <String, String>{
       'One person more',
   'Tu partages la voiture sur le trajet.':
       'You share the car on the journey.',
+  'Moins cher pour ton groupe':
+      'Cheaper for your group',
+  'La voiture rien que pour toi. Moins cher pour ton groupe.':
+      'The car just for you. Cheaper for your group.',
   'La voiture rien que pour toi.':
       'The car just for you.',
   'Même prix avec un taxi ou un particulier. Il est confirmé au moment de commander.':
@@ -2771,4 +2778,15 @@ const english = <String, String>{
   'Tes clients les voient avec le temps de route.': 'Your clients see them with the road time.',
   'Courtes pauses (10 min)': 'Short breaks (10 min)',
   'Pauses repas (30 min)': 'Meal breaks (30 min)',
+  // The driver's navigation view (15 December 2026).
+  'Ouvrir le panneau de conduite': 'Open the driving panel',
+  'Réduire le panneau de conduite': 'Close the driving panel',
+  'Recentrer': 'Re-centre',
+  'Suivi en cours': 'Following the road',
+  'Au point de départ': 'At the pickup point',
+  'Arrivée de {who}': '{who}’s drop-off',
+  'Ta direction': 'Your direction',
+  'Code': 'Code',
+  'En attente du paiement du client': 'Waiting for the client’s payment',
+  'Ton client propose un autre point de rendez-vous': 'Your client suggests another meeting point',
 };

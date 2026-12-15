@@ -507,6 +507,8 @@ void main() {
     expect(dialer.calls, ['tel:113']);
     await tester.tap(find.text('Fermer'));
     await settle(tester);
+    await tester.tap(find.byTooltip('Ouvrir le panneau de conduite'));
+    await settle(tester);
     await _tapText(tester, 'Signaler un problème');
     await tester.tap(find.text('Sécurité'));
     await tester.pump();

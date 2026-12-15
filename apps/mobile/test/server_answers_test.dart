@@ -65,6 +65,24 @@ void main() {
   final session = grant();
   const context = '41111111-2222-4333-8444-555555555555';
 
+  // Measured on the demo, 15 December 2026: from Douala, the direction « Yaoundé » draws 8,610 characters of road. Over
+  // the 8 KB once read, the phone refused the answer: « Hors ligne » on screen, while the server held the driver online.
+  test('présence du chauffeur et course : une longue route dessinée passe, jusqu’aux 240 km de Douala à Yaoundé', () async {
+    final road = '_}~q@_}~q@${'_ibE_ibE' * 1200}';
+    final ride = {'reservationId': _searchId, 'mode': 'shared', 'seats': 1, 'priceXaf': 0, 'driverXaf': 325, 'state': 'confirmed',
+      'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': 'driver', 'boardingCode': null, 'refundXaf': null,
+      'pickup': _yaounde.toJson(), 'dropoff': _soa.toJson(), 'driverPosition': null, 'driverPositionAt': null, 'route': road,
+      'driver': null, 'clientFirstName': null, 'discountXaf': 0, 'etaSeconds': null};
+    final (client, _) = await _serve({
+      '/api/v1/driver/presence': (200, {'online': true, 'positionAt': '2026-12-15T14:24:04Z', 'destination': _soa.toJson(),
+        'route': road, 'plan': road, 'stops': const []}, const {}),
+      '/api/v1/rides/$_searchId': (200, ride, const {}),
+    });
+    final presence = await client.setPresence(session, context, true, _yaounde, destination: _soa);
+    expect((presence.online, presence.destination != null), (true, true));
+    expect((await client.cityRide(session, context, _searchId)).state, 'confirmed');
+  });
+
   test('devis : DISTANCE_OUT_OF_RANGE a sa propre réponse, NO_ROUTE et OUTSIDE_SERVICE_AREA gardent la leur', () async {
     for (final (code, failure) in [
       ('DISTANCE_OUT_OF_RANGE', PhotoFailure.distanceOutOfRange),

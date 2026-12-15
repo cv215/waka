@@ -169,9 +169,16 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 | Voir si Ouimoon tourne | `ssh ubuntu@IP "systemctl status waka --no-pager"` |
 | Lire le journal | `ssh ubuntu@IP "sudo journalctl -u waka -n 50 --no-pager"` |
 | Redémarrer | `ssh ubuntu@IP "sudo systemctl restart waka"` |
-| Revenir à la version précédente du serveur | `ssh ubuntu@IP "sudo cp /opt/waka/waka-backend.jar.precedent /opt/waka/waka-backend.jar && sudo systemctl restart waka"` |
+| Revenir à la version précédente du serveur | `ssh ubuntu@IP "sudo cp /opt/waka/waka-backend.jar.precedent /opt/waka/waka-backend.jar && sudo systemctl restart waka"` (**lire d'abord la note sur les prix, sous ce tableau**) |
 | Sauvegardes de la base | dans `/var/backups/waka/` sur le serveur, une par jour, 14 jours |
 | Nouvelle version | refaire l'étape 4 |
+
+**Revenir en arrière après le passage à la grille `launch-v3` (migration V80).** Un serveur d'avant cette grille lit mal ses prix VIP : il compte 12,5 places (4 000 F au lieu de 800 F à 4,5 km). Il refuse alors de terminer une course VIP déjà payée, et le chauffeur n'est pas payé tant que le nouveau serveur n'est pas revenu. Aucun argent n'est perdu, et le partagé n'est pas touché. Donc :
+
+- pour revenir seulement aux anciens prix, garder le nouveau serveur et remettre `launch-v2` dans `LocalAppAssembly` (devis), puis livrer cette version ;
+- pour remettre l'ancien serveur, vérifier d'abord qu'aucun devis VIP `launch-v3` n'est encore valable (5 minutes) et qu'aucune course VIP `launch-v3` n'est en cours.
+
+Le serveur et le site se livrent ensemble : une page restée ouverte avec l'ancienne application refuse l'aperçu des prix sans compte à partir de 3 personnes, jusqu'à son rechargement.
 
 Ne garde pas de copie des sauvegardes sur un PC partagé : elles contiennent des données personnelles, chiffrées par la clé maîtresse.
 

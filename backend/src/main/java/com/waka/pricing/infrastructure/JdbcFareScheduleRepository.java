@@ -22,8 +22,8 @@ public class JdbcFareScheduleRepository {
         }
         // Une requete liee et un seul resultat coherent, sans concatenation SQL.
         return jdbc.query("""
-                SELECT s.version, s.currency, b.band_code, b.lower_metres,
-                       b.upper_metres, b.upper_inclusive, b.unit_price_xaf
+                SELECT s.version, s.currency, s.vip_referral_units, b.band_code, b.lower_metres,
+                       b.upper_metres, b.upper_inclusive, b.unit_price_xaf, b.vip_price_xaf
                 FROM fare_schedule s
                 LEFT JOIN fare_band b ON b.schedule_version = s.version
                 WHERE s.version = ?
@@ -32,19 +32,21 @@ public class JdbcFareScheduleRepository {
             var bands = new ArrayList<FareBand>();
             String foundVersion = null;
             String currency = null;
+            int vipReferralUnits = FareSchedule.ORIGINAL_VIP_REFERRAL_UNITS;
             while (rs.next()) {
                 foundVersion = rs.getString("version");
                 currency = rs.getString("currency");
+                vipReferralUnits = rs.getInt("vip_referral_units");
                 if (rs.getString("band_code") != null) {
                     bands.add(new FareBand(rs.getString("band_code"), rs.getInt("lower_metres"),
                             rs.getInt("upper_metres"), rs.getBoolean("upper_inclusive"),
-                            rs.getInt("unit_price_xaf")));
+                            rs.getInt("unit_price_xaf"), rs.getObject("vip_price_xaf", Integer.class)));
                 }
             }
             if (foundVersion == null) {
                 throw new PricingException(PricingException.Code.UNKNOWN_FARE_VERSION);
             }
-            return new FareSchedule(foundVersion, currency, bands);
+            return new FareSchedule(foundVersion, currency, bands, vipReferralUnits);
         }, version);
     }
 }

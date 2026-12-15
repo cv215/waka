@@ -37,13 +37,49 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The prices of 15 December 2026 (launch-v3) for 4.5 km: the whole car costs less than three places.
+class GroupFixture extends PreviewFixture {
+  @override
+  Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination) async {
+    asked.add(passengerCount);
+    return PricePreview.parse({'distanceMetres': 4500, 'passengerCount': passengerCount, 'sharedXaf': 320 * passengerCount,
+      'vipXaf': 800, 'currency': 'XAF', 'fareVersion': 'launch-v3'}, passengerCount);
+  }
+}
+
 void main() {
+  testWidgets('à trois, la voiture entière coûte moins cher : c’est dit ; à deux, non', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: PricePreviewPage(gateway: GroupFixture(),
+        readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero, onAccount: ({required bool signUp}) {})));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Utiliser ma position'));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Destination'), 'Bast');
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    expect(find.text('320 F'), findsOneWidget);
+    expect(find.text('800 F'), findsOneWidget);
+    await tester.tap(find.byTooltip('Une personne de plus'));
+    await settle(tester);
+    expect(find.textContaining('Moins cher pour ton groupe'), findsNothing);
+    await tester.tap(find.byTooltip('Une personne de plus'));
+    await settle(tester);
+    expect(find.text('960 F'), findsOneWidget);
+    expect(find.textContaining('Moins cher pour ton groupe'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('lecture stricte : un prix qui ne correspond pas à la demande est refusé', () {
     Map<String, Object?> body({int count = 1, int shared = 650, int vip = 8125, String currency = 'XAF'}) => {
       'distanceMetres': 3120, 'passengerCount': count, 'sharedXaf': shared, 'vipXaf': vip, 'currency': currency, 'fareVersion': 'v1'};
     expect(PricePreview.parse(body(), 1).vipXaf, 8125);
     expect(() => PricePreview.parse(body(count: 2), 1), throwsA(isA<PhotoProblem>()), reason: 'another number of people');
-    expect(() => PricePreview.parse(body(vip: 600), 1), throwsA(isA<PhotoProblem>()), reason: 'VIP never cheaper');
+    expect(() => PricePreview.parse(body(vip: 600), 1), throwsA(isA<PhotoProblem>()), reason: 'the whole car never costs less than one seat');
+    expect(PricePreview.parse(body(count: 3, shared: 960, vip: 800), 3).vipXaf, 800, reason: 'cheaper than three seats, founder 15/12');
     expect(() => PricePreview.parse(body(currency: 'EUR'), 1), throwsA(isA<PhotoProblem>()));
     expect(() => PricePreview.parse({...body(), 'quoteId': 'x'}, 1), throwsA(isA<PhotoProblem>()), reason: 'nothing to order with');
   });

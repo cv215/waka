@@ -283,6 +283,38 @@ class ReferralBonusMySqlVerificationTest {
         assertNoMoneyInHolds();
     }
 
+    /**
+     * Founder, 15 December 2026: on the grid below Yango a VIP owes 20 F and 10 F. A ride ordered before the change is
+     * finished after it with its own price, commission and bonuses of 100 F and 50 F.
+     */
+    @Test void aVipOfTheGridBelowYangoOwes20And10WhileAnOlderRideKeepsItsTerms() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
+        attach(aminata, brice);
+        attach(paul, chantal);
+        fund(aminata, 50_000);
+        UUID older = boarded(aminata, paul, Mode.VIP, 1);
+        var before = quotes;
+        quotes = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()),
+                new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), "launch-v3",
+                (a, b) -> new BigDecimal("4500"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        try {
+            rides.driverAction(paul.token, paul.client, older, "finish", null);
+            assertEquals(3938, price(older));
+            assertArrayEquals(new int[] { 100, 50 }, bonuses(older));
+            assertEquals(3425, earnings(paul));
+
+            UUID vip = finished(aminata, paul, Mode.VIP, 3);
+            assertEquals(800, price(vip));
+            assertArrayEquals(new int[] { 20, 10 }, bonuses(vip));
+            assertEquals("20:HELD", bonus(vip, brice));
+            assertEquals("10:HELD", bonus(vip, chantal));
+            assertEquals(3425 + 697, earnings(paul));
+            assertEquals(513 + 103, revenue());
+            assertEquals(800, released(vip));
+            assertNoMoneyInHolds();
+        } finally { quotes = before; }
+    }
+
     @Test void aPartWithoutAnEligibleReferrerStaysWithOuimoon() {
         Login joseph = driver(phone(10), "CE 202-CD");        // driver without referrer
         Login clarisse = login(phone(20)), rodrigue = login(phone(21)), mireille = login(phone(22)), ibrahim = login(phone(23));

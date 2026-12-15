@@ -205,7 +205,8 @@ class LoginClient
     final towards = destination?.toJson();
     return DriverPresenceView.parse(await _photoSend(session, client, 'PUT', '/api/v1/driver/presence', 200,
         contentType: 'application/json', bytes: _json({'online': online, ...?position?.toJson(),
-          if (towards != null) ...{'destinationLatitude': towards['latitude'], 'destinationLongitude': towards['longitude']}})));
+          if (towards != null) ...{'destinationLatitude': towards['latitude'], 'destinationLongitude': towards['longitude']}}),
+        maxBytes: _roadMaxBytes)); // two roads drawn, as far as his direction: 9 KB from Douala to Yaoundé
   }
 
   @override
@@ -656,6 +657,7 @@ class LoginClient
   }
 
   /// A drawn road is a few kilobytes; five legs at most.
+  /// A road drawn across the country: about 36 characters per kilometre.
   static const _roadMaxBytes = 262144;
 
   @override
@@ -787,9 +789,10 @@ class LoginClient
   /// [deletion]: a route of the account deletion, whose 409 names what to finish first; a blocker a newer server added
   /// stays a blocker there (second review of 6 December 2026), and only there. [timeout]: a route's own overall time
   /// (the incident list); otherwise 8 s, or 60 s for a request that sends a body.
+  /// [maxBytes]: never more is read. 64 KB leaves room for the road of a ride (up to 200 km) that many answers carry.
   Future<Object?> _photoSend(LoginSession session, String client, String method, String path, int expected,
       {String? key, List<int>? bytes, String? contentType, Map<String, String> extra = const {},
-      int maxBytes = 8192, int? alsoExpected, bool deletion = false, Duration? timeout, bool image = false}) async {
+      int maxBytes = 65536, int? alsoExpected, bool deletion = false, Duration? timeout, bool image = false}) async {
     if (_closed || !configuration.isConfigured) throw const PhotoProblem(PhotoFailure.unavailable);
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     _active.add(http);

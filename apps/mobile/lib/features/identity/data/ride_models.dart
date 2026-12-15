@@ -93,8 +93,8 @@ class PricePreview {
       final distance = _amount(m['distanceMetres'], min: 1, max: 100000), count = _amount(m['passengerCount'], min: 1, max: 5);
       final shared = _amount(m['sharedXaf'], min: 1), vip = _amount(m['vipXaf'], min: 1);
       final version = m['fareVersion'];
-      // VIP is 12.5 seats: never cheaper than five shared seats, so never cheaper than the shared price shown.
-      if (m['currency'] != 'XAF' || count != passengers || vip < shared || version is! String || version.isEmpty ||
+      // Founder, 15 December 2026: the whole car can cost less than three shared seats or more; it never costs less than one.
+      if (m['currency'] != 'XAF' || count != passengers || vip * count < shared || version is! String || version.isEmpty ||
           version.length > 64) {
         throw const FormatException();
       }

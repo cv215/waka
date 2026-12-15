@@ -272,6 +272,19 @@ class OnePaymentPerServiceMySqlVerificationTest {
     }
 
     /** The database never comes back in time: finance must still be able to credit what the provider received. */
+    @Test void thePageOfALostAnswerReachesThePayerAtTheNextCheck() {
+        Login driver = login("+2376" + "8".repeat(8));
+        var asked = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period(driver), "cm.orange", "699999999", null);
+        assertNull(payments.read(driver.token, client, asked.paymentId()).checkoutUrl());
+        provider.pages.put("fk-" + asked.paymentId(), "https://pay.saspay.me/checkout/abc");
+        var checked = payments.read(driver.token, client, asked.paymentId());
+        assertEquals("pending", checked.state());
+        assertEquals("https://pay.saspay.me/checkout/abc", checked.checkoutUrl());
+        provider.pages.put("fk-" + asked.paymentId(), "https://pay.saspay.me/checkout/other");
+        assertEquals("https://pay.saspay.me/checkout/abc", payments.read(driver.token, client, asked.paymentId()).checkoutUrl(), "the first page stays");
+        assertEquals(1, provider.collected.size());
+    }
+
     @Test void aPaymentWhoseReferenceIsLostStillNamesItsProvider() {
         Login driver = login("+2376" + "2".repeat(8));
         UUID period = period(driver);
@@ -433,6 +446,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
     private static final class FakeProvider implements PaymentProvider {
         final Map<String, Long> collected = new ConcurrentHashMap<>();
         final Map<String, Status> statuses = new ConcurrentHashMap<>();
+        final Map<String, String> pages = new ConcurrentHashMap<>();
         final Set<String> unreadable = ConcurrentHashMap.newKeySet();
         final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
         Runnable afterCollect;
@@ -447,6 +461,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
             if (unreadable.contains(reference)) throw new IllegalArgumentException("REFERENCE");
             return statuses.getOrDefault(reference, new Status(State.PENDING, null, null));
         }
+        @Override public String foundPage(String reference) { return pages.get(reference); }
         @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
             sent.add(reference);
             return new Started(refuseSend ? null : "fk-" + reference);

@@ -17,6 +17,7 @@ import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
+import '../../rides/presentation/driving_view.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart';
 import '../data/connection_zone.dart';
@@ -62,6 +63,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   bool _driving = false;
   /// The Trajet search or its pin fills the screen: no tabs and no Client / Chauffeur switch over it (Uber).
   bool _immersive = false;
+  /// The driver follows the road: the whole screen is his (founder, 15 December 2026: « comme sur google map »).
+  bool _following = false;
 
   @override
   void initState() {
@@ -178,7 +181,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     if (gateway is! DriverAccessGateway || session == null || client == null) return;
     try {
       final access = await (gateway as DriverAccessGateway).driverAccess(session, client);
-      if (mounted) setState(() { _access = access; _accessUnknown = false; if (!canDriveCityRides(access)) _driving = false; });
+      if (mounted) setState(() { _access = access; _accessUnknown = false; if (!canDriveCityRides(access)) _driving = _following = false; });
     } on PhotoProblem {
       // Unknown access: the switch stays hidden, the client side works as usual; the driver app shows the file.
       if (mounted && _access == null) setState(() => _accessUnknown = true);
@@ -204,7 +207,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     // Client | Chauffeur at the top only where one app holds both sides (the browser); each phone app has one side.
     final switcher = variant == AppVariant.combined && canDriveCityRides(_access) && login.gateway is DriverRideGateway;
     final driving = driverApp || _driving;
-    final full = _tab == 0 && !driving && _immersive;
+    final full = _tab == 0 && (driving ? _following : _immersive);
     return PopScope(
       canPop: !_backToRide,
       onPopInvokedWithResult: (didPop, _) { if (!didPop && _backToRide) _select(0); },
@@ -214,7 +217,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       extendBody: _tab == 0 && !driving,
       body: FadeTransition(opacity: _tab == 0 ? kAlwaysCompleteAnimation : _opacity, child: IndexedStack(index: _tab, children: [
         Stack(children: [
-          Positioned.fill(child: driverApp
+          Positioned.fill(child: NotificationListener<DrivingNotification>(
+              onNotification: (driving) { setState(() => _following = driving.following); return true; },
+              child: driverApp
               ? _driverHome(login)
               : _driving
               ? LocationGate(child: widget.driver ?? DriverRidePage(login: login, title: ''))
@@ -223,7 +228,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   onOpenVoyages: login.gateway is VoyageGateway ? _openVoyages : null,
                   onOpenOffers: login.gateway is OfferGateway ? () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(builder: (_) => OffersPage(login: login))) : null,
-                  topGap: switcher ? 56 : 0)),
+                  topGap: switcher ? 56 : 0))),
           if (switcher && !full)
             SafeArea(child: Align(alignment: Alignment.topCenter, child: Padding(
               padding: const EdgeInsets.only(top: 10),

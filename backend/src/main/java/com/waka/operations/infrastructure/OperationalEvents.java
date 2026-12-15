@@ -104,6 +104,11 @@ public final class OperationalEvents {
         LOG.info("PAYMENT_FOLLOW_UP_FAILED failed={} failure={}", failed, failureClass);
     }
 
+    /** 15 December 2026: the provider gave a payment page that is not its own or is too long; the payer could not confirm. */
+    public static void paymentPageRefused(String host, int length) {
+        LOG.warn("PAYMENT_PAGE_REFUSED host={} length={}", host, length);
+    }
+
     public static void ready() {
         LOG.info("APPLICATION_READY");
     }

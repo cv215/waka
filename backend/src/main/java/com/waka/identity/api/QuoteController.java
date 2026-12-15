@@ -137,6 +137,7 @@ public final class QuoteController {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case OUTSIDE_SERVICE_AREA, NO_ROUTE, DISTANCE_OUT_OF_RANGE -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
+                case TOO_MANY_REQUESTS -> HttpStatus.TOO_MANY_REQUESTS;
                 case ROUTE_UNAVAILABLE, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ProfileHttpException(status, error.code().name());

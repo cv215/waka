@@ -60,6 +60,14 @@ public final class PersistentQuoteService {
     private final java.util.Map<String, KeptRoad> roads = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, KeptRoad> eldest) { return size() > 500; }
     });
+    /**
+     * New roads measured per account (a maps call each, on the day's allowance shared by everybody): one account cannot use
+     * it up and stop the prices of all the others. A road already kept costs nothing and is not counted.
+     */
+    public static final int ROADS_PER_TEN_MINUTES = 10, ROADS_PER_DAY = 30;
+    private static final Duration ASKED_KEPT = Duration.ofHours(24);
+    private final java.util.Map<UUID, java.util.ArrayDeque<Instant>> asked = new java.util.HashMap<>();
+    private Instant askedSwept = Instant.EPOCH;
     /** Trip shapes by quote, reused for the ride (client's map) and the driver's proposal: never asked twice. */
     private final java.util.Map<String, String> routeCache = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) { return size() > 1000; }
@@ -87,7 +95,7 @@ public final class PersistentQuoteService {
 
     /**
      * Shared: {@code passengerCount} paid seats (1 to 5). VIP: occupants (1 to 5) that never change the
-     * price of 25/2 seats. The same key with the same request returns the same quote, even expired; with
+     * price of the whole car. The same key with the same request returns the same quote, even expired; with
      * another request it is refused. The provider is called outside the session transaction, after an
      * authenticated replay check, so a lost answer never costs a second provider call.
      */
@@ -98,9 +106,13 @@ public final class PersistentQuoteService {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
         String payloadFields = mode.name() + "|" + passengerCount + "|" + origin.canonical() + "|" + destination.canonical();
-        Lookup first = sessions.withAuthenticatedSession(token, client, session -> lookup(session.accountId(), key, payloadFields));
+        UUID[] account = new UUID[1];
+        Lookup first = sessions.withAuthenticatedSession(token, client, session -> {
+            account[0] = session.accountId();
+            return lookup(session.accountId(), key, payloadFields);
+        });
         if (first != null) return unwrap(first);
-        RouteDistanceProvider.RoadRoute road = road(origin, destination);
+        RouteDistanceProvider.RoadRoute road = road(origin, destination, account[0]);
         FareCalculation calculation = fare(mode, passengerCount, road.metres());
         QuoteView created = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             // A concurrent identical command may have won meanwhile: it keeps the single effect.
@@ -139,14 +151,17 @@ public final class PersistentQuoteService {
         if (origin == null || destination == null || passengerCount < 1 || passengerCount > 5 || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
-        RouteDistanceProvider.RoadRoute road = road(origin, destination);
+        RouteDistanceProvider.RoadRoute road = road(origin, destination, null);
         FareCalculation shared = fare(Mode.SHARED, passengerCount, road.metres()), vip = fare(Mode.VIP, passengerCount, road.metres());
         return new Preview(shared.distanceMetres(), passengerCount, shared.priceXaf(), vip.priceXaf(), shared.currency(),
                 shared.fareVersion());
     }
 
-    /** The road between two points of the service area, measured once per five minutes for the same exact points. */
-    private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination) {
+    /**
+     * The road between two points of the service area, measured once per five minutes for the same exact points.
+     * {@code account}: whose limit a new measure counts against; null for a preview, limited by its controller.
+     */
+    private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination, UUID account) {
         if (!area.covers(origin) || !area.covers(destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
         String trip = origin.canonical() + ";" + destination.canonical();
         KeptRoad kept = roads.get(trip);
@@ -154,6 +169,7 @@ public final class PersistentQuoteService {
         if (kept != null && clock.instant().isBefore(kept.at().plus(ROAD_KEPT))) {
             road = kept.road();
         } else {
+            if (account != null && !allowed(account)) throw new QuoteException(QuoteException.Code.TOO_MANY_REQUESTS);
             try { road = routes.roadRoute(origin, destination); }
             catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException hidden) {
                 throw new QuoteException(QuoteException.Code.ROUTE_UNAVAILABLE);
@@ -162,6 +178,22 @@ public final class PersistentQuoteService {
         }
         if (road == null || road.metres() == null) throw new QuoteException(QuoteException.Code.NO_ROUTE);
         return road;
+    }
+
+    private boolean allowed(UUID account) {
+        Instant now = clock.instant();
+        synchronized (asked) {
+            if (!now.isBefore(askedSwept.plus(Duration.ofHours(1)))) {
+                askedSwept = now;
+                asked.values().removeIf(mine -> !mine.peekLast().isAfter(now.minus(ASKED_KEPT)));
+            }
+            var mine = asked.computeIfAbsent(account, a -> new java.util.ArrayDeque<>());
+            while (!mine.isEmpty() && !mine.peekFirst().isAfter(now.minus(ASKED_KEPT))) mine.removeFirst();
+            if (mine.size() >= ROADS_PER_DAY
+                    || mine.stream().filter(at -> at.isAfter(now.minus(Duration.ofMinutes(10)))).count() >= ROADS_PER_TEN_MINUTES) return false;
+            mine.addLast(now);
+            return true;
+        }
     }
 
     private FareCalculation fare(Mode mode, int passengerCount, BigDecimal distance) {

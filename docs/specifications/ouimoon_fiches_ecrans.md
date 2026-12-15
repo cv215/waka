@@ -107,7 +107,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Rôle et source :** client ; P03/P04, V02/V03, R03/R04/R10.
 
-**Informations :** distance de référence, prix d'une place et total partagé selon quantité, ou total du véhicule VIP indépendant des occupants ; quantité, mode, conditions d'annulation, validité et version utiles. À p = 600 F : une place 600 F, trois places 1 800 F, VIP 7 500 F.
+**Informations :** distance de référence, prix d'une place et total partagé selon quantité, ou total du véhicule VIP indépendant des occupants ; quantité, mode, conditions d'annulation, validité et version utiles. À 4,5 km (`launch-v3`) : une place 320 F, trois places 960 F, VIP 800 F. Quand la voiture entière coûte moins que les places du groupe, l'écran le dit (« Moins cher pour ton groupe ») et le client garde le choix.
 
 **Actions :** accepter le devis et lancer la recherche ; revenir corriger la demande ; accepter explicitement un nouveau devis si nécessaire.
 
@@ -215,7 +215,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Droits et permissions :** ses gains ; aucune liste publique d'identités filleules ou de trajets privés. Le chauffeur conserve un versement distinct E14.
 
-**Serveur et données :** rattachement unique, éligibilité à la fin payée, montants 10 n/5 n en partagé et 100/50 VIP, écritures, solde disponible et versement. Aucun bonus de simple inscription, achat d'abonnement ou annulation intégrale.
+**Serveur et données :** rattachement unique, éligibilité à la fin payée, montants 10 n/5 n en partagé et 20/10 en VIP (100/50 pour une course faite sur une grille antérieure à `launch-v3`), écritures, solde disponible et versement. Aucun bonus de simple inscription, achat d'abonnement ou annulation intégrale.
 
 ### E14 - Gains chauffeur et versements par réservation
 
@@ -476,7 +476,7 @@ Les tableaux suivants relient **les actions des acteurs**, issues des sources, a
 | Action source | Fiches utiles | Point à conserver |
 |---|---|---|
 | V01 | E05 | Véhicule entier et nombre admissible |
-| V02 | E06 | Total 12,5 p indépendant des occupants |
+| V02 | E06 | Total VIP de la tranche (R04), indépendant des occupants |
 | V03 | E07, E15 | Recherche de disponibilité exclusive |
 | V04 | E07, E16 | Proposition VIP, prix et net |
 | V05 | E08, E16, E17 | Exclusivité retenue et conflits revérifiés |

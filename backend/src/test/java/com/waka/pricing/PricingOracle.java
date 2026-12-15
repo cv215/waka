@@ -30,6 +30,14 @@ final class PricingOracle {
         return new FareSchedule("launch-v1", "XAF", bands);
     }
 
+    /** launch-v3, decision of 15 December 2026: every seat and VIP price typed in the oracle, bonus units 2. */
+    static FareSchedule belowYangoSchedule() {
+        var bands = rows("09_grille_sous_yango.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),
+                Boolean.parseBoolean(row[3]), Integer.parseInt(row[4]), Integer.valueOf(row[6]))).toList();
+        return new FareSchedule("launch-v3", "XAF", bands, 2);
+    }
+
     /**
      * launch-v2 rebuilt from the oracles only: the 19 launch-v1 bands (the 19th now ends before 17 900 m)
      * then the founder's table of 6 December 2026, typed from his validated grid, never from the engine.

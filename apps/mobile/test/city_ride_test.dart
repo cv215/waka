@@ -103,7 +103,8 @@ class RideFixture extends PayFixture implements RideGateway {
     // A new price, a new quote, like the server.
     quotes++;
     return RideQuoteView.parse({'quoteId': '${_quote.substring(0, 24)}${(555555555555 + quotes)}', 'mode': mode, 'passengerCount': people, 'distanceMetres': 3677,
-      'fareVersion': 'launch-v1', 'bandCode': 'B05', 'placePriceXaf': 370, 'totalXaf': mode == 'vip' ? 4625 : 370 * people, 'currency': 'XAF',
+      'fareVersion': belowYango ? 'launch-v3' : 'launch-v1', 'bandCode': 'B05', 'placePriceXaf': belowYango ? 280 : 370,
+      'totalXaf': belowYango ? (mode == 'vip' ? 650 : 280 * people) : (mode == 'vip' ? 4625 : 370 * people), 'currency': 'XAF',
       'createdAt': iso(departure), 'expiresAt': iso(DateTime.now().add(const Duration(minutes: 5))), 'idempotentReplay': false, 'route': _shape});
   }
 
@@ -115,6 +116,8 @@ class RideFixture extends PayFixture implements RideGateway {
     return RideSearchView.parse(searchJson());
   }
   int quotes = 0;
+  /// The grid of 15 December 2026 (launch-v3, 3.7 km): 280 F a place, 650 F the whole car.
+  bool belowYango = false;
   final searchedQuotes = <String>{};
 
   @override
@@ -606,10 +609,31 @@ void main() {
     expect(far, 'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. '
         'Pour une autre ville, regarde les Voyages.');
     expect(far, isNot(rideMessage(PhotoFailure.noRoute)));
+    expect(rideMessage(PhotoFailure.tooManyAttempts), contains('Attends un peu'));
     expect(far, isNot(rideMessage(PhotoFailure.outsideServiceArea)));
   });
 
   for (final (name, size) in [('petit téléphone', Size(320, 568)), ('grand téléphone', Size(430, 932))]) {
+    testWidgets('$name : dès que la voiture entière coûte moins que les places du groupe, c’est dit sur le VIP', (tester) async {
+      final (_, server) = await _open(tester, size: size, inShell: true);
+      server.belowYango = true;
+      await _pinDestination(tester);
+      expect(find.text('280 F'), findsOneWidget);
+      expect(find.text('650 F'), findsOneWidget);
+      expect(find.text('Moins cher pour ton groupe'), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('personnes-2')));
+      await tester.tap(find.byKey(const ValueKey('personnes-2')));
+      await settle(tester);
+      expect(find.text('Moins cher pour ton groupe'), findsNothing, reason: '560 F for two places, 650 F the car');
+      await tester.ensureVisible(find.byKey(const ValueKey('personnes-3')));
+      await tester.tap(find.byKey(const ValueKey('personnes-3')));
+      await settle(tester);
+      expect(find.text('840 F'), findsOneWidget);
+      expect(find.text('Moins cher pour ton groupe'), findsOneWidget);
+      expect(find.text('Commander · 840 F'), findsOneWidget, reason: 'advice only: the client keeps his choice');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('$name : « trop loin » se lit en entier sous le trajet, au-dessus des onglets', (tester) async {
       final (_, server) = await _open(tester, size: size, inShell: true);
       server.farAway = true;
