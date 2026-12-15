@@ -58,6 +58,8 @@ class OnePaymentPerServiceMySqlVerificationTest {
     private PersistentSessionService sessions;
     private PaymentService payments;
     private FakeProvider provider;
+    private final java.util.concurrent.atomic.AtomicInteger failures = new java.util.concurrent.atomic.AtomicInteger(),
+            silentCommits = new java.util.concurrent.atomic.AtomicInteger();
     private String gate, otpGate;
     private final String client = UUID.randomUUID().toString();
 
@@ -81,7 +83,23 @@ class OnePaymentPerServiceMySqlVerificationTest {
                 new SessionCrypto(keys[2], random), new SessionPolicy(Duration.ofSeconds(7200), Duration.ofSeconds(1800)), clock);
         gate = sessions.identityGateHash();
         provider = new FakeProvider();
-        payments = new PaymentService(sessions, jdbc, manager, provider, new ProfileCrypto(keys[3], keys[4], "test-key", random), clock);
+        // The money transactions only: refused as many times as asked, as when no connection is free.
+        var refusing = new DataSourceTransactionManager(source) {
+            @Override protected void doBegin(Object transaction, org.springframework.transaction.TransactionDefinition definition) {
+                if (failures.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                    throw new org.springframework.transaction.CannotCreateTransactionException("NO_CONNECTION");
+                }
+                super.doBegin(transaction, definition);
+            }
+            // Written by MySQL, but the connection drops before the server hears about it.
+            @Override protected void doCommit(org.springframework.transaction.support.DefaultTransactionStatus status) {
+                super.doCommit(status);
+                if (silentCommits.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+                    throw new org.springframework.transaction.TransactionSystemException("COMMIT_UNKNOWN");
+                }
+            }
+        };
+        payments = new PaymentService(sessions, jdbc, refusing, provider, new ProfileCrypto(keys[3], keys[4], "test-key", random), clock);
     }
 
     @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
@@ -237,6 +255,105 @@ class OnePaymentPerServiceMySqlVerificationTest {
         assertEquals(3_000, Ledger.balance(jdbc, gate, Ledger.REVENUE), "counted once");
     }
 
+    /**
+     * Review of 15 December 2026: the provider has already asked the payer's phone when the database stops answering.
+     * The payment keeps its provider and its reference, so that it is confirmed like any other.
+     */
+    @Test void aPaymentAskedWhileTheDatabaseStopsAnsweringKeepsItsReference() {
+        Login driver = login("+2376" + "3".repeat(8));
+        UUID period = period(driver);
+        provider.afterCollect = () -> failures.set(2);
+        var asked = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "633333333", null);
+        assertEquals(0, failures.get(), "the database did refuse twice");
+        assertEquals(List.of("fake", "fk-" + asked.paymentId()), reference(asked.paymentId()));
+        provider.settle(asked.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        assertTrue(payments.read(driver.token, client, asked.paymentId()).applied());
+        assertEquals(1, provider.collected.size(), "the payer is asked once");
+    }
+
+    /** The database never comes back in time: finance must still be able to credit what the provider received. */
+    @Test void aPaymentWhoseReferenceIsLostStillNamesItsProvider() {
+        Login driver = login("+2376" + "2".repeat(8));
+        UUID period = period(driver);
+        provider.afterCollect = () -> failures.set(1_000);
+        assertThrows(RuntimeException.class, () -> payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period,
+                "cm.mtn", "622222222", null));
+        failures.set(0);
+        UUID id = UUID.fromString(provider.collected.keySet().iterator().next());
+        assertEquals("pending", state(id));
+        assertEquals("fake", reference(id).getFirst(), "FinanceAdminService credits only a payment whose provider is known");
+        assertEquals(1, count(period));
+    }
+
+    /** Someone who has just paid reads his payment while the database is busy: still waiting, never an error. */
+    @Test void aPaymentReadWhileItCannotBeConfirmedIsStillWaiting() {
+        Login driver = login("+2376" + "1".repeat(8));
+        UUID period = period(driver);
+        var asked = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "611111111", null);
+        provider.settle(asked.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        failures.set(1_000);
+        assertEquals("pending", payments.read(driver.token, client, asked.paymentId()).state());
+        failures.set(0);
+        assertEquals("succeeded", payments.read(driver.token, client, asked.paymentId()).state());
+        assertEquals(3_000, Ledger.balance(jdbc, gate, Ledger.REVENUE));
+    }
+
+    /** The 30-second follow-up: one payment the provider cannot read never stops the others. */
+    @Test void aPaymentThatCannotBeReadNeverStopsTheFollowUpOfTheOthers() {
+        Login first = login("+23765" + "1".repeat(7)), second = login("+23765" + "2".repeat(7));
+        UUID broken = period(first), paid = period(second);
+        var unreadable = payments.pay(first.token, client, UUID.randomUUID(), "subscription", broken, "cm.mtn", "651111111", null);
+        clock.advance(1);
+        var good = payments.pay(second.token, client, UUID.randomUUID(), "subscription", paid, "cm.mtn", "652222222", null);
+        provider.unreadable.add("fk-" + unreadable.paymentId());
+        provider.settle(good.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        clock.advance(61);
+        assertEquals(new PaymentService.FollowUp(1, "IllegalArgumentException"), payments.refreshPending(50));
+        assertEquals("succeeded", state(good.paymentId()));
+        assertEquals("pending", state(unreadable.paymentId()));
+    }
+
+    /**
+     * The money leaves once and comes back once, even when MySQL wrote the provider's answer without saying so and the
+     * server writes it again.
+     */
+    @Test void aWithdrawalWhoseAnswerIsWrittenTwiceMovesItsMoneyOnce() {
+        Login person = login("+2376" + "9".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 20_000)));
+
+        provider.refuseSend = true;
+        silentCommits.set(1);
+        var refused = payments.withdraw(person.token, client, UUID.randomUUID(), "credit", 5_000, "cm.mtn", "699999999");
+        assertEquals(0, silentCommits.get(), "the first write did end in doubt");
+        assertEquals("failed", refused.state());
+        assertEquals(20_000, Ledger.balance(jdbc, gate, credit), "given back once, with its fee");
+        assertEquals(0, Ledger.balance(jdbc, gate, "payout:" + refused.withdrawalId()));
+        assertEquals(0, Ledger.balance(jdbc, gate, Ledger.REVENUE));
+
+        provider.refuseSend = false;
+        silentCommits.set(1);
+        var accepted = payments.withdraw(person.token, client, UUID.randomUUID(), "credit", 5_000, "cm.mtn", "699999999");
+        assertEquals("pending", accepted.state());
+        assertEquals(20_000 - 5_000 - accepted.feeXaf(), Ledger.balance(jdbc, gate, credit), "on its way: nothing comes back");
+
+        // The provider pays it while the database is busy: still waiting for the person, then settled once.
+        provider.settle(accepted.withdrawalId(), PaymentProvider.State.SUCCEEDED, 5_000L);
+        failures.set(1_000);
+        assertEquals("pending", payments.readWithdrawal(person.token, client, accepted.withdrawalId()).state());
+        failures.set(0);
+        silentCommits.set(1);
+        assertEquals("succeeded", payments.readWithdrawal(person.token, client, accepted.withdrawalId()).state(),
+                "written in doubt: read back as it is, never shown as an error");
+        assertEquals(0, Ledger.balance(jdbc, gate, "payout:" + accepted.withdrawalId()));
+        assertEquals(2, provider.sent.size(), "each withdrawal is sent once");
+    }
+
+    private List<String> reference(UUID payment) {
+        return jdbc.queryForObject("SELECT provider,provider_reference FROM payment WHERE gate_hash=? AND id=?",
+                (rs, n) -> java.util.Arrays.asList(rs.getString(1), rs.getString(2)), gate, payment.toString());
+    }
+
     /** Until the confirmation holds the payment's row. */
     private void awaitLocked(String id) {
         var look = new JdbcTemplate(jdbc.getDataSource());
@@ -316,14 +433,23 @@ class OnePaymentPerServiceMySqlVerificationTest {
     private static final class FakeProvider implements PaymentProvider {
         final Map<String, Long> collected = new ConcurrentHashMap<>();
         final Map<String, Status> statuses = new ConcurrentHashMap<>();
+        final Set<String> unreadable = ConcurrentHashMap.newKeySet();
+        final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Runnable afterCollect;
+        boolean refuseSend;
         @Override public String name() { return "fake"; }
         @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
             collected.put(reference, amountXaf);
+            if (afterCollect != null) afterCollect.run();
             return new Started("fk-" + reference);
         }
-        @Override public Status payment(String reference) { return statuses.getOrDefault(reference, new Status(State.PENDING, null, null)); }
+        @Override public Status payment(String reference) {
+            if (unreadable.contains(reference)) throw new IllegalArgumentException("REFERENCE");
+            return statuses.getOrDefault(reference, new Status(State.PENDING, null, null));
+        }
         @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
-            return new Started("fk-" + reference);
+            sent.add(reference);
+            return new Started(refuseSend ? null : "fk-" + reference);
         }
         @Override public Status transfer(String reference) { return payment(reference); }
         @Override public boolean authentic(byte[] body, java.util.function.UnaryOperator<String> header) { return false; }

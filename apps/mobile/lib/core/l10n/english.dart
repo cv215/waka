@@ -1378,8 +1378,8 @@ const english = <String, String>{
       'The answer did not arrive. Try again: the same request will be sent again, without paying twice.',
   'La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».':
       'The payment page did not open. Tap “Open the payment page”.',
-  'Termine le paiement de {chargedXaf} F sur la page MoneyFusion : choisis MTN ou Orange puis confirme avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…':
-      'Finish paying {chargedXaf} F on the MoneyFusion page: choose MTN or Orange, then confirm with your Mobile Money PIN. Ouimoon checks automatically…',
+  'Termine le paiement de {chargedXaf} F sur la page de paiement, avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…':
+      'Finish paying {chargedXaf} F on the payment page, with your Mobile Money PIN. Ouimoon checks automatically…',
   'Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…':
       'Confirm the payment of {chargedXaf} F on your phone with your Mobile Money PIN. Ouimoon checks automatically…',
   'Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.':

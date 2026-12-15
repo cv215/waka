@@ -825,7 +825,10 @@ public class LocalAppAssembly {
             return thread;
         });
         executor.scheduleWithFixedDelay(() -> {
-            try { payments.refreshPending(50); } catch (RuntimeException ignored) { /* retried at the next round */ }
+            try {
+                var round = payments.refreshPending(50);
+                if (round.failed() > 0) OperationalEvents.paymentFollowUpFailed(round.failed(), round.failure());
+            } catch (RuntimeException ignored) { /* retried at the next round */ }
         }, 30, 30, TimeUnit.SECONDS);
         return executor;
     }

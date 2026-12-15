@@ -58,6 +58,15 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   int failedChecks = 0;
   PhotoFailure checkFailure = PhotoFailure.unavailable;
 
+  /// The account is closed or signed out elsewhere: the server refuses the session everywhere.
+  bool sessionRefused = false;
+
+  @override
+  Future<LoginAccount> me(LoginSession s, String c) async {
+    if (sessionRefused) throw const LoginProblem(LoginFailure.denied);
+    return super.me(s, c);
+  }
+
   /// The recent movements the server lists.
   List<Map<String, Object?>> lines = [{'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 1200, 'kind': 'settlement'}];
 
@@ -110,7 +119,12 @@ void main() {
     expect(PaymentView.parse(ok).pending, isTrue);
     expect(PaymentView.parse({...ok, 'checkoutUrl': 'https://payin.moneyfusion.net/payment/Tk8aZ31q/Marchand'}).checkoutUrl?.host,
         'payin.moneyfusion.net');
-    for (final page in ['http://payin.moneyfusion.net/x', 'https://moneyfusion.net.evil.example/x', 'javascript:alert(1)', 5]) {
+    // SasPay, the provider used since 23 November 2026: its page for Orange Money (docs.saspay.me, checkout_url).
+    for (final page in ['https://saspay.me/pay/abc', 'https://checkout.saspay.me/pay/abc?x=1']) {
+      expect(PaymentView.parse({...ok, 'method': 'cm.orange', 'checkoutUrl': page}).checkoutUrl.toString(), page);
+    }
+    for (final page in ['http://checkout.saspay.me/x', 'https://saspay.me.evil.example/x', 'https://notsaspay.me/x', 'https://a@evil.example/saspay.me',
+        'http://payin.moneyfusion.net/x', 'https://moneyfusion.net.evil.example/x', 'javascript:alert(1)', 5]) {
       expect(() => PaymentView.parse({...ok, 'checkoutUrl': page}), throwsA(isA<PhotoProblem>()), reason: '$page');
     }
     expect(() => PaymentView.parse({...ok, 'phone': '+237670000000'}), throwsA(isA<PhotoProblem>()));
@@ -286,7 +300,7 @@ void main() {
     await tester.tap(find.text('Payer 5000 F'));
     await settle(tester);
     expect(opened.map((u) => u.toString()), ['https://payin.moneyfusion.net/payment/Tk8aZ31q/Marchand']);
-    expect(find.textContaining('Termine le paiement de 5000 F sur la page MoneyFusion'), findsOneWidget);
+    expect(find.textContaining('Termine le paiement de 5000 F sur la page de paiement'), findsOneWidget);
     await tester.tap(find.text('Ouvrir la page de paiement'));
     await settle(tester);
     expect(opened, hasLength(2));
@@ -294,6 +308,26 @@ void main() {
     await settle(tester);
     expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(find.text('Ouvrir la page de paiement'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('Orange Money par SasPay : sa page de paiement s’ouvre, sans parler de MoneyFusion', (tester) async {
+    final opened = <Uri>[];
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000,
+        pollEvery: null, openPage: (page) async { opened.add(page); return true; })));
+    gateway.nextPage = 'https://checkout.saspay.me/pay/abc';
+    await tester.tap(find.text('Orange Money'));
+    await tester.enterText(find.byType(TextField), '690000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    expect(gateway.calls.last, 'pay:topup:cm.orange:+237690000000:5000');
+    expect(opened.map((u) => u.toString()), ['https://checkout.saspay.me/pay/abc']);
+    expect(find.textContaining('Termine le paiement de 5000 F sur la page de paiement'), findsOneWidget);
+    expect(find.textContaining('MoneyFusion'), findsNothing);
+    await tester.tap(find.text('Vérifier'));
+    await settle(tester);
+    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -314,6 +348,87 @@ void main() {
     await settle(tester);
     expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('« Vérifier » refusé par la session : le message reste, et aucune vérification automatique ne repart', (tester) async {
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
+    await tester.enterText(find.byType(TextField), '670000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    gateway..failedChecks = 1..checkFailure = PhotoFailure.denied;
+    await tester.tap(find.text('Vérifier'));
+    await settle(tester);
+    expect(find.textContaining('La session est refusée'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    await settle(tester);
+    expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(1));
+    expect(find.textContaining('Vérifie le montant'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('session perdue pendant le paiement : « Vérifier » le redit, sans faire croire que la vérification continue', (tester) async {
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
+    await tester.enterText(find.byType(TextField), '670000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    gateway..failedChecks = 1..checkFailure = PhotoFailure.denied..sessionRefused = true;
+    await tester.tap(find.text('Vérifier'));
+    await settle(tester);
+    expect(login.session, isNull);
+    for (var i = 0; i < 2; i++) {
+      expect(find.textContaining('La session est refusée'), findsOneWidget);
+      await tester.tap(find.text('Vérifier'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
+    }
+    expect(find.textContaining('La session est refusée'), findsOneWidget);
+    expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('page de paiement qui ne s’ouvre pas : c’est dit tant que le paiement attend', (tester) async {
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000,
+        openPage: (page) async => false)));
+    gateway..nextPage = 'https://checkout.saspay.me/pay/abc'..failedChecks = 2;
+    await tester.enterText(find.byType(TextField), '690000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    for (var i = 0; i < 2; i++) {
+      expect(find.textContaining('La page de paiement ne s’est pas ouverte'), findsOneWidget);
+      expect(find.text('Ouvrir la page de paiement'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+    }
+    expect(find.textContaining('La page de paiement ne s’est pas ouverte'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.textContaining('Recharge reçue'), findsOneWidget);
+    expect(find.textContaining('ne s’est pas ouverte'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('trente vérifications sans aucune réponse : la dernière le dit au client, puis il vérifie lui-même', (tester) async {
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
+    await tester.enterText(find.byType(TextField), '670000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    gateway.failedChecks = 1000;
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+    }
+    expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(30));
+    expect(find.textContaining('momentanément indisponible'), findsOneWidget);
+    gateway.failedChecks = 0;
+    await tester.tap(find.text('Vérifier'));
+    await settle(tester);
+    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
