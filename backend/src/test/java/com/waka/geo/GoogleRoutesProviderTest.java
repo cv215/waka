@@ -118,6 +118,39 @@ class GoogleRoutesProviderTest {
         assertEquals(new BigDecimal(12), limited.roadDistanceMetres(AKWA, BONAPRISO));
     }
 
+    /** Founder, 15 December 2026 (« Guidage dans Ouimoon »): the same single call, in the Essentials tier, with the manoeuvres. */
+    @Test void theGuidedRouteBringsTheManoeuvresInTheSameCall() throws Exception {
+        answer = "{\"routes\":[{\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"},\"legs\":[{\"steps\":["
+                + "{\"startLocation\":{\"latLng\":{\"latitude\":4.0511,\"longitude\":9.7}},\"navigationInstruction\":{\"maneuver\":\"DEPART\",\"instructions\":\"Prenez la direction nord\"}},"
+                + "{\"startLocation\":{\"latLng\":{\"latitude\":4.04561234,\"longitude\":9.7}},\"navigationInstruction\":{\"maneuver\":\"TURN_LEFT\",\"instructions\":\"Tournez <b>à gauche</b>\"}},"
+                + "{\"startLocation\":{\"latLng\":{\"latitude\":4.04,\"longitude\":9.7}},\"navigationInstruction\":{\"maneuver\":\"ROUNDABOUT_RIGHT\",\"instructions\":\"Au rond-point, prenez la 2e sortie\"}},"
+                + "{\"startLocation\":{\"latLng\":{\"latitude\":400,\"longitude\":9.7}},\"navigationInstruction\":{\"maneuver\":\"TURN_RIGHT\"}},"
+                + "{\"navigationInstruction\":{\"maneuver\":\"TURN_RIGHT\"}}]}]}]}";
+        List<MapsUsage.Kind> counted = new CopyOnWriteArrayList<>();
+        provider.countInto(counted::add);
+        var guided = provider.guidedPath(List.of(AKWA, BONAPRISO));
+        assertEquals("_p~iF~ps|U_ulLnnqC", guided.path());
+        assertEquals(2, guided.steps().size(), "only what is worth a sentence, at a readable point: " + guided.steps());
+        assertEquals(new RoutePathProvider.Step(new GeoPoint(new BigDecimal("4.045612"), new BigDecimal("9.700000")), "left", null), guided.steps().getFirst());
+        assertEquals("roundabout", guided.steps().getLast().manoeuvre());
+        assertEquals(2, guided.steps().getLast().exit());
+        assertTrue(guided.steps().stream().allMatch(s -> RoutePathProvider.MANOEUVRES.contains(s.manoeuvre())));
+        assertEquals(List.of(MapsUsage.Kind.ROUTE_PATH), counted, "one call, as for the drawn route");
+        String call = seen.getFirst();
+        assertTrue(call.contains("mask=routes.polyline.encodedPolyline,routes.legs.steps.startLocation,routes.legs.steps.navigationInstruction ")
+                && call.contains("\"routingPreference\":\"TRAFFIC_UNAWARE\"") && call.contains("\"languageCode\":\"fr\""), call);
+        assertFalse(call.contains("TRAFFIC_AWARE\""), "never the dearer tier");
+    }
+
+    @Test void comfortCallsStopBeforeTheDailyAllowanceOfThePrices() throws Exception {
+        answer = "{\"routes\":[{\"distanceMeters\":12,\"duration\":\"5s\"}]}";
+        var limited = new GoogleRoutesProvider(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), KEY, java.time.Clock.systemUTC(), 5);
+        assertTrue(limited.spare());
+        for (int i = 0; i < 3; i++) limited.roadDistanceMetres(AKWA, BONAPRISO);
+        assertFalse(limited.spare(), "60 % spent: the rest is for the prices");
+        assertEquals(new BigDecimal(12), limited.roadDistanceMetres(AKWA, BONAPRISO));
+    }
+
     @Test void routeShapeAsksOnlyTheOverviewPolylineThroughTheStopsInOrder() throws Exception {
         var mvan = new GeoPoint(new BigDecimal("3.827"), new BigDecimal("11.515"));
         answer = "{\"routes\":[{\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC\"}}]}";

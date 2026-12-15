@@ -138,10 +138,13 @@ public final class PersistentRideService {
     /**
      * {@code destination}: the direction the driver gave (R15), or null. {@code route}: his road route to it (encoded
      * polyline, display only), recomputed at most every five minutes or when the direction changes; null otherwise.
+     * {@code steps}: the manoeuvres along {@code plan}, or along {@code route} without a client, which the driver's phone says
+     * aloud (founder, 15 December 2026).
      */
-    public record PresenceView(boolean online, Instant positionAt, GeoPoint destination, String route, String plan, List<StopView> stops) {
+    public record PresenceView(boolean online, Instant positionAt, GeoPoint destination, String route, String plan, List<StopView> stops,
+            List<RoutePathProvider.Step> steps) {
         public PresenceView(boolean online, Instant positionAt, GeoPoint destination, String route) {
-            this(online, positionAt, destination, route, null, List.of());
+            this(online, positionAt, destination, route, null, List.of(), List.of());
         }
         @Override public String toString() { return "PresenceView[REDACTED]"; }
     }
@@ -152,8 +155,8 @@ public final class PersistentRideService {
     public record StopView(String kind, UUID reservationId, GeoPoint point) {
         @Override public String toString() { return "StopView[REDACTED]"; }
     }
-    private record OwnRoute(GeoPoint destination, GeoPoint from, Instant at, String path) { }
-    private record Plan(String signature, GeoPoint from, Instant at, String path) { }
+    private record Plan(String signature, GeoPoint from, Instant at, String path, List<RoutePathProvider.Step> steps) { }
+    private static final Plan NO_PLAN = new Plan("", null, null, null, List.of());
     /** A road time measured for one search and one driver: {@code seconds} null when he was not proposable. */
     private record Timing(GeoPoint position, GeoPoint destination, Integer seconds, int detour, Instant at) { }
     private final Map<String, Timing> timings = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(256, 0.75f, true) {
@@ -161,7 +164,7 @@ public final class PersistentRideService {
     });
     private final Map<String, Plan> plans = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Duration OWN_ROUTE_REFRESH = Duration.ofMinutes(5);
-    private final Map<String, OwnRoute> ownRoutes = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Plan> ownRoutes = new java.util.concurrent.ConcurrentHashMap<>();
     private record Out<T>(T value, RideException.Code refusal) { }
     private record Candidate(String driver, GeoPoint position, GeoPoint destination) { }
     /** What the car already carries: active reservations, their seats, a VIP among them. */
@@ -294,11 +297,12 @@ public final class PersistentRideService {
         }
         // The drawn routes are asked outside the transaction, like every maps call.
         if (direction == null) ownRoutes.remove(saved.driver());
-        String own = direction == null ? null : ownRoute(saved.driver(), position, direction, saved.positionAt());
+        Plan own = direction == null ? NO_PLAN : drawn(ownRoutes, saved.driver(), direction.canonical(), List.of(position, direction), saved.positionAt());
         List<StopView> tour = online ? order(position, saved.stops()) : List.of();
         if (tour.isEmpty()) plans.remove(saved.driver());
-        String plan = tour.isEmpty() ? null : plan(saved.driver(), position, tour, direction, saved.positionAt());
-        return new PresenceView(online, saved.positionAt(), direction, own, plan, tour);
+        Plan plan = tour.isEmpty() ? NO_PLAN : plan(saved.driver(), position, tour, direction, saved.positionAt());
+        return new PresenceView(online, saved.positionAt(), direction, own.path(), plan.path(), tour,
+                tour.isEmpty() ? own.steps() : plan.steps());
     }
 
     private record Near(UUID client, int minutes) { }
@@ -365,36 +369,50 @@ public final class PersistentRideService {
         return List.copyOf(tour);
     }
 
-    /** The tour's road shape: one maps call when the stops change, otherwise at most every five minutes. */
-    private String plan(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
+    /** The tour's road shape with its manoeuvres: position, stops in order, then his direction. */
+    private Plan plan(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
         StringBuilder signature = new StringBuilder(direction == null ? "-" : direction.canonical());
         for (StopView stop : tour) signature.append('|').append(stop.kind()).append(stop.reservationId());
-        Plan known = plans.get(driver);
-        if (known != null && known.signature().contentEquals(signature) && fresh(known.at(), known.from(), position, now)) return known.path();
         List<GeoPoint> points = new ArrayList<>();
         points.add(position);
         for (StopView stop : tour) points.add(stop.point());
         if (direction != null) points.add(direction);
+        return drawn(plans, driver, signature.toString(), points.size() > 12 ? points.subList(0, 12) : points, now);
+    }
+
+    /** One maps call when the road to follow changes ({@code signature}), then only as {@link #keepPlan} says. */
+    private Plan drawn(Map<String, Plan> kept, String driver, String signature, List<GeoPoint> points, Instant now) {
+        GeoPoint position = points.getFirst();
+        Plan known = kept.get(driver);
+        boolean same = known != null && known.signature().equals(signature);
+        if (same && keepPlan(known.at(), known.from(), known.path(), position, now, paths.spare())) return known;
         try {
-            String path = paths.encodedPath(points.size() > 12 ? points.subList(0, 12) : points);
-            plans.put(driver, new Plan(signature.toString(), position, now, path));
-            return path;
+            RoutePathProvider.Guided guided = paths.guidedPath(points);
+            Plan fresh = new Plan(signature, position, now, guided == null ? null : guided.path(), guided == null ? List.of() : guided.steps());
+            kept.put(driver, fresh);
+            return fresh;
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
-            return known != null && known.signature().contentEquals(signature) ? known.path() : null;
+            if (!same) return NO_PLAN;
+            // Asked again in a minute at the earliest, never at every position sent (each failed call counts in the day's allowance).
+            Plan waiting = new Plan(signature, known.from(), now, known.path(), known.steps());
+            kept.put(driver, waiting);
+            return waiting;
         }
     }
 
-    /** The driver's own route to his direction: one maps call per direction and per five minutes, whatever the refreshes. */
-    private String ownRoute(String driver, GeoPoint position, GeoPoint direction, Instant now) {
-        OwnRoute known = ownRoutes.get(driver);
-        if (known != null && known.destination().equals(direction) && fresh(known.at(), known.from(), position, now)) return known.path();
-        try {
-            String path = paths.encodedPath(List.of(position, direction));
-            ownRoutes.put(driver, new OwnRoute(direction, position, now, path));
-            return path;
-        } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
-            return known != null && known.destination().equals(direction) ? known.path() : null;
-        }
+    /** A driver farther than this from the drawn road took another one (the shape is an overview: a few tens of metres off). */
+    static final double OFF_ROUTE_METRES = 150;
+    private static final Duration OFF_ROUTE_SPACING = Duration.ofMinutes(1), ON_ROUTE_KEPT = Duration.ofMinutes(30);
+
+    /**
+     * Founder, 15 December 2026 (« Guidage dans Ouimoon »): the driver who leaves the drawn road gets a new one after a minute
+     * at most, when the day's maps allowance leaves room ({@code spare}); one who follows it keeps it for half an hour,
+     * where it was asked again every five minutes. The guidance therefore costs no more maps calls than before.
+     */
+    static boolean keepPlan(Instant at, GeoPoint from, String path, GeoPoint position, Instant now, boolean spare) {
+        if (path == null) return fresh(at, from, position, now);
+        if (com.waka.geo.Polylines.metresTo(path, position) <= OFF_ROUTE_METRES) return now.isBefore(at.plus(ON_ROUTE_KEPT)) || fresh(at, from, position, now);
+        return now.isBefore(at.plus(OFF_ROUTE_SPACING)) || (!spare && fresh(at, from, position, now));
     }
 
     /**
