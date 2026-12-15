@@ -14,8 +14,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -60,6 +63,8 @@ public final class PaymentService {
      * hold is far shorter; a late success then goes to the credit, R07).
      */
     static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
+    /** How many times a confirmation cancelled by the database is tried; the 30-second follow-up comes after. */
+    private static final int SETTLE_ATTEMPTS = 4;
     private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup");
     private static final Set<String> CHANNELS = Set.of("cm.mtn", "cm.orange"), POCKETS = Set.of("credit", "earnings");
 
@@ -115,13 +120,16 @@ public final class PaymentService {
             if (first[0] instanceof Waiting waiting) {
                 // Another payment of this service is on its way: it is looked up again, and returned unless the
                 // provider has just refused it, in which case this request makes the new payment (once).
-                refreshPayment(waiting.id());
+                refreshIfPossible(() -> refreshPayment(waiting.id()));
                 if (attempt == 0 && "failed".equals(row(waiting.id()).state)) continue;
                 return view(waiting.id(), true);
             }
             return collect((String) first[0], purpose, method, number);
         }
     }
+
+    /** A round of the follow-up: how many items could not be read or settled, and the kind of the last failure. */
+    public record FollowUp(int failed, String failure) { }
 
     /** A payment of the same service already waiting for the provider. */
     private record Waiting(String id) { }
@@ -185,7 +193,7 @@ public final class PaymentService {
             started = new PaymentProvider.Started(id);
         }
         String reference = started.reference(), page = started.checkoutUrl();
-        transactions.executeWithoutResult(status -> {
+        record(() -> {
             if (reference == null) {
                 jdbc.update("UPDATE payment SET state='failed',settled_at=? WHERE gate_hash=? AND id=? AND state='pending'", sql(now()), gate, id);
             } else {
@@ -204,8 +212,16 @@ public final class PaymentService {
             return rows.isEmpty() || !rows.getFirst().equals(session.accountId().toString()) ? null : rows.getFirst();
         });
         if (owner == null) throw new PaymentException(PaymentException.Code.NOT_FOUND);
-        refreshPayment(paymentId.toString());
+        refreshIfPossible(() -> refreshPayment(paymentId.toString()));
         return view(paymentId.toString(), false);
+    }
+
+    /**
+     * 15 December 2026: when the database could not confirm this time, nothing was written. The person reads it as still
+     * waiting, never as an error about money already sent; their next check or the follow-up, which counts it, confirms it.
+     */
+    private static void refreshIfPossible(Runnable refresh) {
+        try { refresh.run(); } catch (DataAccessException | TransactionException busy) { /* still waiting */ }
     }
 
     /** Looks the payment up at the provider and settles it once. Safe to repeat. */
@@ -216,7 +232,7 @@ public final class PaymentService {
         try { status = provider.payment(r.reference); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
         if (status.state() == PaymentProvider.State.PENDING) return;
-        transactions.executeWithoutResult(tx -> {
+        settle(() -> {
             lockAccount(r.account);
             Row locked = jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND id=? FOR UPDATE", this::map, gate, id).getFirst();
             if (!"pending".equals(locked.state)) return;
@@ -241,6 +257,42 @@ public final class PaymentService {
             }
             jdbc.update("UPDATE payment SET state='succeeded',applied=?,settled_at=? WHERE gate_hash=? AND id=?", applied ? 1 : 0, sql(now), gate, id);
         });
+    }
+
+    /**
+     * Load test of 15 December 2026: a confirmation and a request sweeping the unpaid rides may wait for each other;
+     * MySQL then cancels one whole transaction. Nothing of it was written, so it starts again from the beginning, its
+     * rows read and checked again, instead of an error shown to someone who has just paid.
+     */
+    private void settle(Runnable work) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                transactions.executeWithoutResult(tx -> work.run());
+                return;
+            } catch (PessimisticLockingFailureException cancelled) {
+                if (attempt == SETTLE_ATTEMPTS) throw cancelled;
+                try { Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(10, 50L * attempt)); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw cancelled; }
+            }
+        }
+    }
+
+    /**
+     * What the provider answered, written right after the call. The person has already been asked for the money, so a
+     * database without a free connection or too slow is tried again as well: without its reference, a payment is never
+     * confirmed by itself. {@code work} must be safe to repeat, even when an earlier try was written without saying so.
+     */
+    private void record(Runnable work) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                settle(work);
+                return;
+            } catch (DataAccessException | TransactionException busy) {
+                if (attempt == SETTLE_ATTEMPTS) throw busy;
+                try { Thread.sleep(200L * attempt); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw busy; }
+            }
+        }
     }
 
     // ---- Credit and withdrawals ----
@@ -320,7 +372,10 @@ public final class PaymentService {
             started = new PaymentProvider.Started(id);
         }
         String reference = started.reference();
-        transactions.executeWithoutResult(tx -> {
+        record(() -> {
+            // Locked and read again: an earlier try may have been written without saying so.
+            String state = jdbc.queryForObject("SELECT state FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, id);
+            if (!"pending".equals(state)) return;
             if (reference == null) {
                 reverse(id, now());
             } else {
@@ -336,7 +391,7 @@ public final class PaymentService {
                 "SELECT id FROM withdrawal WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> rs.getString(1),
                 gate, withdrawalId.toString(), session.accountId().toString()).isEmpty());
         if (!mine) throw new PaymentException(PaymentException.Code.NOT_FOUND);
-        refreshWithdrawal(withdrawalId.toString());
+        refreshIfPossible(() -> refreshWithdrawal(withdrawalId.toString()));
         return withdrawalView(withdrawalId.toString(), false);
     }
 
@@ -348,7 +403,7 @@ public final class PaymentService {
         try { status = provider.transfer(rows.getFirst()[1]); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
         if (status.state() == PaymentProvider.State.PENDING) return;
-        transactions.executeWithoutResult(tx -> {
+        settle(() -> {
             var locked = jdbc.query("SELECT state,amount_xaf FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2) }, gate, id).getFirst();
             if (!"sent".equals(locked[0])) return;
@@ -429,17 +484,24 @@ public final class PaymentService {
 
     /**
      * Fapshi never repeats a lost notification: payments and withdrawals still open after a minute are looked
-     * up again. To be called periodically once the service is assembled. Returns how many were looked up.
+     * up again. To be called periodically once the service is assembled. One that cannot be read or settled never stops
+     * the others: it is tried again at the next round. A provider that does not answer is no failure: the item just waits.
      */
-    public int refreshPending(int limit) {
+    public FollowUp refreshPending(int limit) {
         var cutoff = sql(now().minusSeconds(60));
         var payments = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND state='pending' AND provider_reference IS NOT NULL "
                 + "AND created_at<=? ORDER BY created_at LIMIT ?", (rs, n) -> rs.getString(1), gate, cutoff, limit);
-        payments.forEach(this::refreshPayment);
+        int failed = 0;
+        String failure = null;
+        for (String id : payments) {
+            try { refreshPayment(id); } catch (RuntimeException next) { failed++; failure = next.getClass().getSimpleName(); }
+        }
         var withdrawals = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND state='sent' AND created_at<=? ORDER BY created_at LIMIT ?",
                 (rs, n) -> rs.getString(1), gate, cutoff, limit);
-        withdrawals.forEach(this::refreshWithdrawal);
-        return payments.size() + withdrawals.size();
+        for (String id : withdrawals) {
+            try { refreshWithdrawal(id); } catch (RuntimeException next) { failed++; failure = next.getClass().getSimpleName(); }
+        }
+        return new FollowUp(failed, failure);
     }
 
     /** Serializes the money operations of one person. */
@@ -447,12 +509,13 @@ public final class PaymentService {
         jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, account);
     }
 
+    /** A payment asked to the provider names it from the start: finance can credit it even if its reference is lost. */
     private void insert(String id, String actor, String purpose, UUID target, String method, long charged, long credited, int fee,
             int providerCost, String state, String phone, String request, Instant now) {
         jdbc.update("INSERT INTO payment (gate_hash,id,account_id,purpose,target_id,method,charged_xaf,credited_xaf,fee_xaf,expected_provider_cost_xaf,"
-                + "state,phone_cipher,key_id,request_mac,created_at,settled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                + "state,provider,phone_cipher,key_id,request_mac,created_at,settled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 gate, id, actor, purpose, target == null ? null : target.toString(), method, charged, credited, fee, providerCost, state,
-                phone == null ? null : crypto.encrypt(phone.getBytes(StandardCharsets.US_ASCII), phoneAad("payment", id)),
+                "pending".equals(state) ? provider.name() : null, phone == null ? null : crypto.encrypt(phone.getBytes(StandardCharsets.US_ASCII), phoneAad("payment", id)),
                 phone == null ? null : crypto.keyId(), request, sql(now), "succeeded".equals(state) ? sql(now) : null);
     }
 

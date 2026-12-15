@@ -95,6 +95,11 @@ public final class OperationalEvents {
         LOG.info("PAYMENT_DISPUTES_CHECK_FAILED failure={}", failureClass);
     }
 
+    /** 15 December 2026: payments or withdrawals the 30-second follow-up could not read or settle this time. */
+    public static void paymentFollowUpFailed(int failed, String failureClass) {
+        LOG.info("PAYMENT_FOLLOW_UP_FAILED failed={} failure={}", failed, failureClass);
+    }
+
     public static void ready() {
         LOG.info("APPLICATION_READY");
     }

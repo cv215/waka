@@ -74,6 +74,8 @@ class _PayDialogState extends State<PayDialog> {
   int _polls = 0;
   /// The provider's page is opened once by itself; after that, by the button.
   String? _openedFor;
+  /// It did not open: said as long as the payment waits, through the automatic checks.
+  bool _pageShut = false;
 
   bool get _topup => widget.purpose == 'topup';
   String? get _service => _topup || widget.targetId == null ? null : '${widget.purpose}:${widget.targetId}';
@@ -135,10 +137,30 @@ class _PayDialogState extends State<PayDialog> {
     _show(payment);
   });
 
-  Future<void> _check() => _run(() async {
-    final (session, client) = _context();
-    _show(await _gateway.payment(session, client, _payment!.paymentId));
+  /// [auto]: asked by the timer, not by the payer's touch.
+  Future<void> _check({bool auto = false}) => _run(() async {
+    _poll?.cancel();
+    try {
+      if (widget.login.session == null) throw const PhotoProblem(PhotoFailure.denied);
+      final (session, client) = _context();
+      _show(await _gateway.payment(session, client, _payment!.paymentId));
+    } on PhotoProblem catch (problem) {
+      // 15 December 2026: one lost answer (weak network, busy server) ended the automatic checks of someone who had just
+      // paid, with an error. The payment goes on: the next check asks again, and only the last one says so.
+      if (problem.failure == PhotoFailure.denied) rethrow;
+      // Nothing was typed here: never « Vérifie le montant et le numéro » about a payment already asked.
+      if (!_checkLater() || !auto) throw problem.failure == PhotoFailure.invalid ? const PhotoProblem(PhotoFailure.unavailable) : problem;
+    }
   });
+
+  /// About two minutes of automatic checks; after that the payer checks by hand. False when none is left.
+  bool _checkLater() {
+    _poll?.cancel();
+    final every = widget.pollEvery;
+    if (!mounted || every == null || _polls >= 30) return false;
+    _poll = Timer(every, () { _polls++; _check(auto: true); });
+    return true;
+  }
 
   void _show(PaymentView payment) {
     // Refused: nothing was taken, the next window (or « Réessayer ») starts a new payment.
@@ -152,11 +174,7 @@ class _PayDialogState extends State<PayDialog> {
       _openPage(page);
     }
     _poll?.cancel();
-    final every = widget.pollEvery;
-    // About two minutes of automatic checks; after that the payer checks by hand.
-    if (payment.pending && every != null && _polls < 30) {
-      _poll = Timer(every, () { _polls++; _check(); });
-    }
+    if (payment.pending) _checkLater();
   }
 
   Future<void> _openPage(Uri page) async {
@@ -166,11 +184,11 @@ class _PayDialogState extends State<PayDialog> {
     } catch (_) {
       opened = false;
     }
-    if (!opened && mounted) setState(() => _message = tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».'));
+    if (mounted) setState(() => _pageShut = !opened);
   }
 
   String _status(PaymentView p) => switch (p.state) {
-    'pending' when p.checkoutUrl != null => tr('Termine le paiement de {chargedXaf} F sur la page MoneyFusion : choisis MTN ou Orange puis confirme avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
+    'pending' when p.checkoutUrl != null => tr('Termine le paiement de {chargedXaf} F sur la page de paiement, avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
     'pending' => tr('Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
     'succeeded' when p.applied || _topup => _topup ? tr('Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.', {'chargedXaf': p.chargedXaf}) : tr('Paiement confirmé.'),
     'succeeded' => tr('Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.'),
@@ -211,7 +229,9 @@ class _PayDialogState extends State<PayDialog> {
               {'operator': operatorLabels[payment.method] ?? 'Mobile Money'}))),
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
         BusyNotice(busy: _busy),
-        if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!)),
+        if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!))
+        else if (_pageShut && _payment?.pending == true && _payment!.checkoutUrl != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».'))),
       ])),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(payment), child: Text(payment == null ? tr('Annuler') : tr('Fermer'))),

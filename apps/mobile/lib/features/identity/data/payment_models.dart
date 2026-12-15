@@ -51,7 +51,7 @@ class PaymentView {
   final String? targetId;
   /// The server answered with a payment that already existed (same request, or a payment of the same service on its way).
   final bool replay;
-  /// The provider's own payment page (MoneyFusion): the payer chooses the operator and confirms there.
+  /// The provider's own payment page (SasPay for Orange Money, MoneyFusion): the payer confirms there.
   final Uri? checkoutUrl;
   final int chargedXaf;
   final bool applied;
@@ -70,12 +70,15 @@ class PaymentView {
         checkoutUrl: _page(v['checkoutUrl']), replay: v['idempotentReplay'] as bool);
   }
 
+  /// The providers whose page the server may send (SasPayProvider.page, MoneyFusionProvider).
+  static const _pageHosts = ['saspay.me', 'moneyfusion.net'];
+
   /// Only an https page of the provider is ever opened.
   static Uri? _page(Object? v) {
     if (v == null) return null;
     final uri = v is String && v.length <= 300 ? Uri.tryParse(v) : null;
     final host = uri?.host ?? '';
-    if (uri == null || uri.scheme != 'https' || !(host == 'moneyfusion.net' || host.endsWith('.moneyfusion.net'))) _bad();
+    if (uri == null || uri.scheme != 'https' || !_pageHosts.any((h) => host == h || host.endsWith('.$h'))) _bad();
     return uri;
   }
 }
