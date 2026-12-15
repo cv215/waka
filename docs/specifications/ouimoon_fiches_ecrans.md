@@ -107,7 +107,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Rôle et source :** client ; P03/P04, V02/V03, R03/R04/R10.
 
-**Informations :** distance de référence, prix d'une place et total partagé selon quantité, ou total du véhicule VIP indépendant des occupants ; quantité, mode, conditions d'annulation, validité et version utiles. À 4,5 km (`launch-v3`) : une place 320 F, trois places 960 F, VIP 800 F. Quand la voiture entière coûte moins que les places du groupe, l'écran le dit (« Moins cher pour ton groupe ») et le client garde le choix.
+**Informations :** distance de référence, prix d'une place et total partagé selon quantité, ou total du véhicule VIP indépendant des occupants ; quantité, mode, conditions d'annulation, validité et version utiles. À 4,5 km (`launch-v4`) : une place 320 F, trois places 960 F, VIP 950 F. Quand la voiture entière coûte moins que les places du groupe, l'écran le dit (« Moins cher pour ton groupe ») et le client garde le choix.
 
 **Actions :** accepter le devis et lancer la recherche ; revenir corriger la demande ; accepter explicitement un nouveau devis si nécessaire.
 

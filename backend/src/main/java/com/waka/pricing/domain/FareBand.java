@@ -2,7 +2,7 @@ package com.waka.pricing.domain;
 
 /**
  * Bornes en metres entiers ; seule la derniere tranche inclut sa borne haute.
- * vipPriceXaf : prix de la voiture entiere ecrit dans la grille (launch-v3), ou null pour la
+ * vipPriceXaf : prix de la voiture entiere ecrit dans la grille (depuis launch-v3), ou null pour la
  * regle d'origine (launch-v1, launch-v2 : 25/2 places).
  */
 public record FareBand(String id, int lowerMetres, int upperMetres,

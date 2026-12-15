@@ -31,11 +31,16 @@ final class PricingOracle {
     }
 
     /** launch-v3, decision of 15 December 2026: every seat and VIP price typed in the oracle, bonus units 2. */
-    static FareSchedule belowYangoSchedule() {
-        var bands = rows("09_grille_sous_yango.csv").stream().map(row -> new FareBand(
+    static FareSchedule belowYangoSchedule() { return writtenVip("launch-v3", "09_grille_sous_yango.csv"); }
+
+    /** launch-v4, decision of 16 December 2026: the seats of launch-v3, the whole car 100 to 300 F above Yango at most. */
+    static FareSchedule vipCloseToYango() { return writtenVip("launch-v4", "10_grille_vip_proche_yango.csv"); }
+
+    private static FareSchedule writtenVip(String version, String file) {
+        var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),
                 Boolean.parseBoolean(row[3]), Integer.parseInt(row[4]), Integer.valueOf(row[6]))).toList();
-        return new FareSchedule("launch-v3", "XAF", bands, 2);
+        return new FareSchedule(version, "XAF", bands, 2);
     }
 
     /**

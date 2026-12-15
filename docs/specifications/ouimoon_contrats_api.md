@@ -488,7 +488,7 @@ Règles :
 `POST /api/v1/quotes`, réservé au client connecté, exige `Idempotency-Key`. Corps exact : `{mode, passengerCount, origin:{latitude, longitude}, destination:{latitude, longitude}}`.
 
 - `mode` vaut `shared` ou `vip`.
-- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé à partir de trois places.
+- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé : à partir de trois places dans la plupart des tranches.
 - Les coordonnées sont des nombres décimaux simples, avec six décimales au plus. Une notation exponentielle, une chaîne de caractères, une valeur hors bornes ou deux points identiques sont refusées (400).
 - **Aucun prix, aucune distance, aucune version de grille ni aucune tranche n'est accepté du client** : un champ en plus est refusé (400).
 
@@ -506,7 +506,7 @@ Même clé, même demande : le même devis est rendu en 200, même s'il a expir�
 Refus :
 - 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026), sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
-- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` depuis le 15 décembre 2026 ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
+- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` et `launch-v4` ensuite ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
 - 429 `TOO_MANY_REQUESTS` : plus de 10 nouveaux trajets mesurés en 10 minutes, ou 30 en 24 heures, par compte ; un trajet déjà mesuré depuis moins de 5 minutes ne compte pas ;
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
 - 503 : service non assemblé.

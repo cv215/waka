@@ -15,7 +15,7 @@ public final class PricingEngine {
     }
 
     /**
-     * Aucun nombre d'occupants. Le coefficient m du VIP est 25/2 dans les grilles d'origine ; dans
+     * Aucun nombre d'occupants. Le coefficient m du VIP est 25/2 dans les grilles d'origine ; depuis
      * launch-v3 il vaut V/p, ou V est le prix VIP ecrit dans la tranche : le prix est donc exactement V
      * et la commission garde la formule R03, m x (p + 300) / 15.
      */

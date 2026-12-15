@@ -7,8 +7,10 @@ les 18 premieres comme `launch-v1`, puis des tranches de 1 100 m a +65 F la plac
 (15 decembre 2026, grille choisie par le fondateur) ajoute `launch-v3` : memes tranches, prix plus bas,
 et un prix VIP ecrit dans chaque tranche (`fare_band.vip_price_xaf`) au lieu de 12,5 places. Le nombre
 d'unites des bonus VIP vient de la grille (`fare_schedule.vip_referral_units` : 2 pour `launch-v3`,
-10 avant). La version en vente est `launch-v3` (`LocalAppAssembly`) ; `launch-v1` et `launch-v2`
-restent inchangees pour les devis deja faits.
+10 avant). La migration V83 (16 decembre 2026, decision du fondateur) ajoute `launch-v4` : memes places
+et memes bonus que `launch-v3`, VIP a Yango plus 100 F (300 F au plus sur les longs
+trajets), jamais plus de 3,8 places. La version en vente
+est `launch-v4` (`LocalAppAssembly`) ; les precedentes restent inchangees pour les devis deja faits.
 La migration V2 ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.
 Chaque version doit rester immuable ; une evolution demande une nouvelle version
@@ -27,7 +29,7 @@ requete SQL avec parametre lie lit les bornes et les prix. Aucune version inconn
 n'est remplacee silencieusement par une autre. `FareSchedule` copie la liste et refuse
 les trous, chevauchements, prix non positifs ou derniere borne incorrecte.
 `FareBand` represente une tranche : borne basse incluse, borne haute exclue, sauf
-la derniere qui inclut 17 900 m (`launch-v1`) ou 30 000 m (`launch-v2` et `launch-v3`), seules fins admises. Une grille
+la derniere qui inclut 17 900 m (`launch-v1`) ou 30 000 m (depuis `launch-v2`), seules fins admises. Une grille
 ecrit le prix VIP de toutes ses tranches ou d'aucune. Le schema applique les contraintes locales ; le
 constructeur controle la coherence de toute la grille a chaque lecture.
 
