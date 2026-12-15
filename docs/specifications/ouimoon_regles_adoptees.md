@@ -306,7 +306,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - **Voyages entre villes** : aucun bonus de parrainage pour l'instant.
 
 **Voyages (complète R11).**
-- **Passager absent** : un passager payé qui ne se présente pas est traité **comme une annulation tardive**. 30 % sont retenus (moitié chauffeur, moitié Ouimoon) et 70 % sont remboursés. Seul le chauffeur peut le déclarer, et seulement après l'heure prévue à l'arrêt de montée.
+- **Passager absent** : un passager payé qui ne se présente pas est traité **comme une annulation tardive**. 30 % sont retenus (moitié chauffeur, moitié Ouimoon) et 70 % sont remboursés. Le chauffeur le déclare, seulement après l'heure prévue à l'arrêt de montée et, depuis le 15 décembre 2026, dans un voyage démarré avant l'arrivée prévue du passager. Sinon, l'assistance règle la place.
 
 **Abonnement particulier (cas ouverts de R06).**
 - **Achat avant la première prestation** : refusé. L'accès provisoire suffit avant la première course, et l'essai doit pouvoir commencer sans être consommé par un achat.

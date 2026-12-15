@@ -569,6 +569,8 @@ const english = <String, String>{
       'At departure, ask each passenger for their 6-digit code. Only a passenger who has paid can board.',
   'Tu es payé à l’embarquement de chaque passager.':
       'You are paid when each passenger boards.',
+  'Au départ, touche « Démarrer le voyage ». Sinon, 1 h après l’heure prévue, un passager peut annuler et tout récupérer, et tu ne peux pas déclarer un absent.':
+      'When you leave, tap “Start the trip”. Otherwise, 1 h after the planned time, a passenger can cancel and get everything back, and you cannot declare an absence.',
   'Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.':
       'An absent passenger can be reported after the scheduled time at their stop: 30% of the price is kept, half of it for you.',
   'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi.':

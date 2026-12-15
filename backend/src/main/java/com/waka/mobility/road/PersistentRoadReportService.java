@@ -168,7 +168,7 @@ public final class PersistentRoadReportService {
     /** Active reports within {@link #AROUND_METRES} m of {@code centre}, nearest first, {@link #LISTED} at most. */
     public List<ReportView> around(char[] token, String client, GeoPoint centre) {
         requireCameroon(centre);
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             if (!driver(session.accountId(), now)) return new Out<List<ReportView>>(RoadReportException.Code.DRIVER_NOT_ALLOWED);
             if (!near(session.accountId(), now, centre.latitude().doubleValue(), centre.longitude().doubleValue(), LISTING_NEAR_METRES)) {

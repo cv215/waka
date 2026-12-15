@@ -197,7 +197,7 @@ public final class PersistentVoyageService {
 
     /** Upcoming published voyages, earliest first; the driver's identity is never shown. */
     public List<VoyageView> upcoming(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> new Out<>(
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> new Out<>(
                 jdbc.query("SELECT v.id FROM voyage v WHERE v.gate_hash=? AND v.state='published' AND v.departure_at>? AND " + DRIVER_STILL_APPROVED
                         + " ORDER BY v.departure_at,v.id LIMIT 50",
                         (rs, n) -> UUID.fromString(rs.getString(1)), gate, sql(session.serverTime()))
@@ -247,7 +247,7 @@ public final class PersistentVoyageService {
 
     /** The caller's own voyages, newest departure first. */
     public List<VoyageView> mine(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> new Out<>(
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> new Out<>(
                 jdbc.query("SELECT id FROM voyage WHERE gate_hash=? AND driver_account_id=? ORDER BY departure_at DESC,id LIMIT 50",
                         (rs, n) -> UUID.fromString(rs.getString(1)), gate, session.accountId().toString())
                         .stream().map(id -> view(id, false, session.serverTime())).toList(), null)));
@@ -345,7 +345,7 @@ public final class PersistentVoyageService {
 
     /** The caller's own reservations, newest first. */
     public List<ReservationView> myReservations(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> new Out<>(
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> new Out<>(
                 reservations("client_account_id", session.accountId().toString()).stream()
                         .map(r -> reservationView(r, session.serverTime(), false)).toList(), null)));
     }
@@ -382,7 +382,7 @@ public final class PersistentVoyageService {
     /** The driver's passengers on their own voyage: active or boarded reservations, without identity or code. */
     public List<PassengerView> passengers(char[] token, String client, UUID voyageId) {
         if (voyageId == null) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             if (!owns(session.accountId().toString(), voyageId)) return new Out<List<PassengerView>>(null, VoyageException.Code.NOT_FOUND);
             Instant now = session.serverTime();
             return new Out<>(liveReservations(voyageId, now).stream()

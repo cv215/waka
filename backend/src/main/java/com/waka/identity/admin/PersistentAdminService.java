@@ -311,6 +311,7 @@ public final class PersistentAdminService {
     public Resumption resume(char[] deviceToken, String client) {
         if (deviceToken == null || deviceToken.length != 43) throw new AdminException(AdminException.Code.INVALID_ADMIN_SESSION);
         String hash = crypto.deviceHash(deviceToken);
+        if (!deviceKnown(hash)) throw new AdminException(AdminException.Code.INVALID_ADMIN_SESSION);
         return unwrap(maintenance.execute(status -> {
             lockGate();
             Instant now = now();
@@ -374,10 +375,20 @@ public final class PersistentAdminService {
         }));
     }
 
+    /**
+     * Anybody can send a made-up token, as often as they like: it must not take the shared gate, nor hold a connection
+     * while waiting for it. This read grants nothing: a known token is checked again under the gate.
+     */
+    private boolean deviceKnown(String hash) {
+        return !jdbc.queryForList("SELECT 1 FROM admin_trusted_device WHERE gate_hash=? AND (token_hash=? OR previous_token_hash=?) LIMIT 1",
+                Integer.class, gate, hash, hash).isEmpty();
+    }
+
     /** « Se déconnecter » on a trusted device: that device is no longer trusted. Unknown or ended tokens change nothing. */
     public void forgetDevice(char[] deviceToken) {
         if (deviceToken == null || deviceToken.length != 43) return;
         String hash = crypto.deviceHash(deviceToken);
+        if (!deviceKnown(hash)) return;
         maintenance.execute(status -> {
             lockGate();
             Instant now = now();

@@ -137,7 +137,7 @@ public final class PromotionService {
 
     /** The offers this account may use on its next rides, largest first. */
     public List<OfferView> offers(char[] token, String client) {
-        return got(sessions.withAuthenticatedSession(token, client, session -> {
+        return got(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             List<OfferView> found = new ArrayList<>();

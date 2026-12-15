@@ -400,6 +400,22 @@ public class LocalAppAssembly {
         return new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
                 google != null ? google : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
     }
+    /** Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it). */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService unpaidRidesSweep(PersistentRideService rides) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-unpaid-rides-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                rides.endUnpaidRides();
+            } catch (RuntimeException failure) {
+                OperationalEvents.unpaidRidesSweepFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 15, 10, TimeUnit.SECONDS);
+        return executor;
+    }
 
     /** Address search (K35) around the launch city when the Google server key is given; otherwise none (503). */
     @Bean GooglePlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {

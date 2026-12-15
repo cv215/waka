@@ -233,7 +233,12 @@ class LoginHttpMySqlVerificationTest {
         } finally { Arrays.fill(unknown, '\0'); }
         assertEquals(before, jdbc.queryForObject("SELECT last_operation_at FROM identity_session_gate WHERE gate_hash=?",
                 java.time.LocalDateTime.class, gate));
+        // Founder, 15 December 2026 (« ouvre plusieurs caisses »): reading one's own account no longer takes it either.
         mvc.perform(me(login.get("token").asText(), client)).andExpect(status().isOk());
+        assertEquals(before, jdbc.queryForObject("SELECT last_operation_at FROM identity_session_gate WHERE gate_hash=?",
+                java.time.LocalDateTime.class, gate));
+        char[] known = login.get("token").asText().toCharArray();
+        try { sessions().authenticate(known, client); } finally { Arrays.fill(known, '\0'); }
         assertTrue(jdbc.queryForObject("SELECT last_operation_at FROM identity_session_gate WHERE gate_hash=?",
                 java.time.LocalDateTime.class, gate).isAfter(before));
     }

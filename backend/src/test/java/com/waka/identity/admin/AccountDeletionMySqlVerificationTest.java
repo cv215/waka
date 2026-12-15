@@ -230,6 +230,29 @@ class AccountDeletionMySqlVerificationTest {
     }
 
     /** Review of 5 December 2026: money arriving after the closure is never given up without the person. */
+    /** The e-mail of the closure leaves once the next person's turn has come: a slow e-mail service stops nobody. */
+    @Test void aSlowEmailServiceStopsNobodyWhileAnAccountIsClosed() throws Exception {
+        Login paul = register(PAUL), amina = register(AMINA);
+        UUID codeId = emails.startDeletion(paul.token, client);
+        char[] code = mailbox.code();
+        var sending = new java.util.concurrent.CountDownLatch(1);
+        var answered = new java.util.concurrent.CountDownLatch(1);
+        mailbox.answering = () -> {
+            sending.countDown();
+            try { answered.await(15, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+        };
+        var phone = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var closing = phone.submit(() -> emails.confirmDeletion(paul.token, client, codeId, code, 0));
+            assertTrue(sending.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("CLOSING", status(paul.account), "kept before the e-mail leaves");
+            assertEquals(amina.account, sessions.withAuthenticatedSession(amina.token, client, s -> s.accountId()), "Amina books meanwhile");
+            answered.countDown();
+            assertEquals(clock.instant().plus(AccountDeletions.DELAY), closing.get(10, java.util.concurrent.TimeUnit.SECONDS).dueAt());
+        } finally { answered.countDown(); phone.shutdownNow(); }
+        assertTrue(mailbox.last().subject().startsWith("Ton compte Ouimoon sera supprimé le"));
+    }
+
     @Test void moneyArrivingAfterTheClosurePostponesTheErasureAndIsNamedForAnAgent() {
         Login amina = register(AMINA);
         String account = amina.account.toString();
@@ -959,7 +982,9 @@ class AccountDeletionMySqlVerificationTest {
 
     private static final class Mailbox implements EmailSender {
         final List<Message> sent = new ArrayList<>();
-        @Override public synchronized void send(Message message) { sent.add(message); }
+        /** What the e-mail service does before it answers: nothing, unless a test makes it slow. */
+        volatile Runnable answering = () -> { };
+        @Override public void send(Message message) { answering.run(); synchronized (this) { sent.add(message); } }
         synchronized Message last() { return sent.getLast(); }
         synchronized char[] code() {
             var matcher = CODE.matcher(last().text());

@@ -208,7 +208,7 @@ public final class PaymentService {
     /** The payer reads their payment; a pending one is looked up again at the provider first. */
     public PaymentView read(char[] token, String client, UUID paymentId) {
         if (paymentId == null) throw invalid();
-        String owner = sessions.withAuthenticatedSession(token, client, session -> {
+        String owner = sessions.withAuthenticatedRead(token, client, session -> {
             var rows = jdbc.query("SELECT account_id FROM payment WHERE gate_hash=? AND id=?", (rs, n) -> rs.getString(1), gate, paymentId.toString());
             return rows.isEmpty() || !rows.getFirst().equals(session.accountId().toString()) ? null : rows.getFirst();
         });
@@ -315,7 +315,7 @@ public final class PaymentService {
      * day only in the same way.
      */
     public WalletView wallet(char[] token, String client) {
-        return sessions.withAuthenticatedSession(token, client, session -> {
+        return sessions.withAuthenticatedRead(token, client, session -> {
             String me = session.accountId().toString();
             String credit = Ledger.account(me), earnings = Ledger.earnings(me);
             String rideHold = Ledger.hold("ride", "");
@@ -395,7 +395,7 @@ public final class PaymentService {
 
     public WithdrawalView readWithdrawal(char[] token, String client, UUID withdrawalId) {
         if (withdrawalId == null) throw invalid();
-        boolean mine = sessions.withAuthenticatedSession(token, client, session -> !jdbc.query(
+        boolean mine = sessions.withAuthenticatedRead(token, client, session -> !jdbc.query(
                 "SELECT id FROM withdrawal WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> rs.getString(1),
                 gate, withdrawalId.toString(), session.accountId().toString()).isEmpty());
         if (!mine) throw new PaymentException(PaymentException.Code.NOT_FOUND);

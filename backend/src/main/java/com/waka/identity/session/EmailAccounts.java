@@ -19,7 +19,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * K41 (founder, 4 December 2026): an account opens with an e-mail address and a password, or with Google. Since the
@@ -58,7 +57,6 @@ public final class EmailAccounts {
 
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
-    private final TransactionTemplate transaction;
     private final SessionCrypto crypto;
     private final ProfileCrypto vault;
     private final PasswordHasher passwords;
@@ -88,7 +86,6 @@ public final class EmailAccounts {
         this.policy = Objects.requireNonNull(policy);
         this.random = Objects.requireNonNull(random);
         this.jdbc = sessions.jdbcTemplate();
-        this.transaction = sessions.transactionTemplate();
         this.crypto = sessions.sessionCrypto();
         this.gate = sessions.identityGateHash();
         this.deletions = new AccountDeletions(sessions, this::tellClosing);
@@ -154,7 +151,7 @@ public final class EmailAccounts {
             char[] token = crypto.newToken();
             try {
                 String tokenHash = crypto.tokenHash(token);
-                Outcome outcome = transaction.execute(status -> {
+                Outcome outcome = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     limitCodes(emailMac, "SIGNUP", now);
@@ -193,7 +190,7 @@ public final class EmailAccounts {
                 byte[] cipher = vault.encrypt(address.getBytes(StandardCharsets.UTF_8), aad(emailMac));
                 String code = newCode();
                 UUID id = UUID.randomUUID();
-                boolean taken = transaction.execute(status -> {
+                boolean taken = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     limitCodes(emailMac, "SIGNUP", now);
@@ -218,7 +215,7 @@ public final class EmailAccounts {
             char[] token = crypto.newToken();
             try {
                 String tokenHash = crypto.tokenHash(token);
-                Outcome outcome = transaction.execute(status -> {
+                Outcome outcome = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     CodeRow row = codeRow(codeId, "SIGNUP");
@@ -248,7 +245,7 @@ public final class EmailAccounts {
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client);
             // Each try is counted as a failure before the slow check (and erased on success): tries sent at the same
             // moment cannot pass the limit together.
-            Snapshot snapshot = transaction.execute(status -> {
+            Snapshot snapshot = sessions.inTurn(status -> {
                 sessions.lockGate();
                 Instant now = sessions.currentTime();
                 // Old failures of any address are forgotten, a few at a time.
@@ -271,7 +268,7 @@ public final class EmailAccounts {
             char[] token = crypto.newToken();
             try {
                 String tokenHash = crypto.tokenHash(token);
-                Outcome outcome = transaction.execute(status -> {
+                Outcome outcome = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     var current = jdbc.query("SELECT status,password_hash FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
@@ -306,7 +303,7 @@ public final class EmailAccounts {
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client), code = newCode();
             UUID id = UUID.randomUUID();
             return sending(network, EmailBudget.Use.ORDINARY, () -> {
-                boolean known = transaction.execute(status -> {
+                boolean known = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     limitCodes(emailMac, "RESET", now);
@@ -335,7 +332,7 @@ public final class EmailAccounts {
             char[] token = crypto.newToken();
             try {
                 String tokenHash = crypto.tokenHash(token);
-                Outcome outcome = transaction.execute(status -> {
+                Outcome outcome = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     CodeRow row = codeRow(codeId, "RESET");
@@ -614,7 +611,7 @@ public final class EmailAccounts {
             char[] token = crypto.newToken();
             try {
                 String tokenHash = crypto.tokenHash(token);
-                Outcome outcome = transaction.execute(status -> {
+                Outcome outcome = sessions.inTurn(status -> {
                     sessions.lockGate();
                     Instant now = sessions.currentTime();
                     sessions.useGoogle(googleSubject, idToken, tokenExpiresAt, now);
