@@ -2709,4 +2709,6 @@ const english = <String, String>{
   'Adresse copiée.': 'Address copied.',
   'Ou choisis un autre type de chauffeur pour ton nouveau dossier.': 'Or choose another type of driver for your new application.',
   'Ton autorisation de conduire avec Ouimoon a été retirée.': 'Your authorization to drive with Ouimoon has been withdrawn.',
+  // The passenger's map follows his driver's car (founder, 15 December 2026).
+  'Recentrer sur le taxi': 'Re-centre on the taxi',
 };
