@@ -19,6 +19,7 @@ import 'referral_models.dart';
 import 'ride_models.dart';
 import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
+import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
 
@@ -31,7 +32,7 @@ class LoginClient
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway,
-        ActivityGateway {
+        ActivityGateway, VoyageLiveGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -641,12 +642,62 @@ class LoginClient
 
   @override
   Future<VoyageView> publishVoyage(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
-      Map<String, int> prices) async {
+      Map<String, int> prices) => publishVoyageWithBreaks(session, client, key, stops, seats, prices, 0, 0);
+
+  @override
+  Future<VoyageView> publishVoyageWithBreaks(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
+      Map<String, int> prices, int shortBreaks, int mealBreaks) async {
     if (!isLoginUuid(key)) throw const PhotoProblem(PhotoFailure.invalid);
     return VoyageView.parse(await _photoSend(session, client, 'POST', '/api/v1/voyages', 201, alsoExpected: 200, key: key,
         contentType: 'application/json', maxBytes: 16384,
-        bytes: utf8.encode(jsonEncode({'stops': [for (final s in stops) s.toJson()], 'seats': seats, 'prices': prices}))));
+        bytes: utf8.encode(jsonEncode({'stops': [for (final s in stops) s.toJson()], 'seats': seats, 'prices': prices,
+          // Nothing announced: the body every server knows.
+          if (shortBreaks + mealBreaks > 0) ...{'shortBreaks': shortBreaks, 'mealBreaks': mealBreaks}}))));
   }
+
+  /// A drawn road is a few kilobytes; five legs at most.
+  static const _roadMaxBytes = 262144;
+
+  @override
+  Future<VoyageRoad> voyageRoad(LoginSession session, String client, String voyageId) async {
+    if (!isLoginUuid(voyageId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return VoyageRoad.parse(await _photoSend(session, client, 'GET', '/api/v1/voyages/$voyageId/road', 200, maxBytes: _roadMaxBytes));
+  }
+
+  @override
+  Future<RoadLeg?> townRoad(LoginSession session, String client, String fromCity, String toCity) async {
+    try {
+      return RoadLeg.parseTowns(await _photoSend(session, client, 'GET', '/api/v1/town-roads/$fromCity/$toCity', 200, maxBytes: _roadMaxBytes));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return null;
+      rethrow;
+    }
+  }
+
+  Future<VoyageLive> _live(LoginSession session, String client, String method, String id, String path, {List<int>? body}) async {
+    if (!isLoginUuid(id)) throw const PhotoProblem(PhotoFailure.invalid);
+    return VoyageLive.parse(await _photoSend(session, client, method, path, 200, bytes: body, contentType: 'application/json'));
+  }
+
+  @override
+  Future<VoyageLive> departVoyage(LoginSession session, String client, String voyageId) =>
+      _live(session, client, 'POST', voyageId, '/api/v1/voyages/$voyageId/departures', body: const []);
+
+  @override
+  Future<VoyageLive> moveVoyage(LoginSession session, String client, String voyageId, RidePoint at) =>
+      _live(session, client, 'PUT', voyageId, '/api/v1/voyages/$voyageId/position', body: utf8.encode(jsonEncode(at.toJson())));
+
+  @override
+  Future<VoyageLive> arriveVoyage(LoginSession session, String client, String voyageId) =>
+      _live(session, client, 'POST', voyageId, '/api/v1/voyages/$voyageId/arrivals', body: const []);
+
+  @override
+  Future<VoyageLive> drivenVoyage(LoginSession session, String client, String voyageId) =>
+      _live(session, client, 'GET', voyageId, '/api/v1/driver/voyages/$voyageId/live');
+
+  @override
+  Future<VoyageLive> followVoyage(LoginSession session, String client, String reservationId) =>
+      _live(session, client, 'GET', reservationId, '/api/v1/voyage-reservations/$reservationId/live');
 
   @override
   Future<int> driverVoyageSeats(LoginSession session, String client) async {
@@ -803,6 +854,7 @@ class LoginClient
           (409, 'REGISTRATION_REQUIRED') => PhotoFailure.registrationRequired,
           (409, 'IDEMPOTENCY_KEY_REUSED') => PhotoFailure.keyReused,
           (409, 'NOT_EDITABLE') => PhotoFailure.notEditable,
+          (409, 'NOT_ON_ROAD') => PhotoFailure.notEditable,
           (409, 'ALREADY_VERIFIED' || 'ALREADY_DECIDED') => PhotoFailure.notEditable,
           (422, 'SELF_REFERRAL') => PhotoFailure.selfReferral,
           (422, 'CODE_NOT_RECOGNIZED') => PhotoFailure.codeNotRecognized,

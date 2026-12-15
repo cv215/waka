@@ -3,7 +3,9 @@ part of 'voyages_page.dart';
 
 /// One trip: its stops and driver, where to get on and off, how many seats, then one button.
 class _VoyageDetailPage extends StatefulWidget {
-  const _VoyageDetailPage({required this.voyage, required this.from, required this.to});
+  const _VoyageDetailPage({required this.login, required this.mapBuilder, required this.voyage, required this.from, required this.to});
+  final LoginFlow login;
+  final RideMapBuilder mapBuilder;
   final VoyageView voyage;
   final int from, to;
   @override
@@ -13,6 +15,24 @@ class _VoyageDetailPage extends StatefulWidget {
 class _VoyageDetailPageState extends State<_VoyageDetailPage> {
   late int _from = widget.from, _to = widget.to;
   int _seats = 1;
+  VoyagePlan? _plan;
+
+  @override
+  void initState() {
+    super.initState();
+    _readRoad();
+  }
+
+  Future<void> _readRoad() async {
+    final gateway = widget.login.gateway, session = widget.login.session, client = widget.login.clientInstance;
+    if (gateway is! VoyageLiveGateway || session == null || client == null) return;
+    try {
+      final road = await (gateway as VoyageLiveGateway).voyageRoad(session, client, widget.voyage.voyageId);
+      if (mounted) setState(() => _plan = VoyagePlan(widget.voyage.stops, road));
+    } on PhotoProblem {
+      // The driver's own times stay; nothing is made up.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +50,7 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
             Text([?v.driverFirstName, ?v.vehicle].join(' · '), style: theme.textTheme.titleMedium),
           Text(tr('Arrêts : {v1}', {'v1': _route(v)}), style: theme.textTheme.bodyMedium),
         ]))),
+        if (_plan case final plan?) RoadCard(plan: plan, from: _from, to: _to, mapBuilder: widget.mapBuilder),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
           initialValue: _from, isExpanded: true, decoration: InputDecoration(labelText: tr('Je monte à')),

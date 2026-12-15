@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../../../core/app_variant.dart';
@@ -11,16 +12,22 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
+import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/data/voyage_live_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../payments/presentation/pay_dialog.dart';
-import '../../home/data/connection_zone.dart' show townCode;
+import '../../home/data/connection_zone.dart' show connectionCity, townCode, townLabel;
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
 import '../../notifications/presentation/notifications_page.dart' show rememberVoyageRoute;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
+import '../../../core/net/single_flight.dart';
+import '../../rides/presentation/city_ride_page.dart' show ReadPosition, RideMapBuilder, RidePath, devicePosition, googleRideMap;
+import '../data/voyage_beacon.dart';
+import '../data/voyage_eta.dart';
 import '../data/voyage_route.dart';
 
 // The pages opened from the trips screen, one file each.
@@ -29,6 +36,8 @@ part 'voyage_request_page.dart';
 part 'publish_voyage_page.dart';
 part 'passengers_page.dart';
 part 'voyage_link.dart';
+part 'voyage_live_page.dart';
+part 'voyage_road.dart';
 
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context);
 
@@ -83,13 +92,16 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
-      this.route, this.routeVisit = 0});
+      this.route, this.routeVisit = 0, this.mapBuilder = googleRideMap, this.readPosition = devicePosition});
   final LoginFlow login;
   /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
   final VoyageRoute? route;
   final int routeVisit;
   final PickDateTime pickDateTime;
   final Duration? pollEvery;
+  /// The map and the position of this phone (tests replace both).
+  final RideMapBuilder mapBuilder;
+  final ReadPosition readPosition;
   @override
   State<VoyagesPage> createState() => _VoyagesPageState();
 }
@@ -122,6 +134,20 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Timer? _routeTimer;
 
+  /// The road between the two searched towns (their codes), asked once for each pair; null when it is not known.
+  final Map<String, RoadLeg?> _townRoads = {};
+
+  Future<void> _readTownRoad(String from, String to) async {
+    final gateway = widget.login.gateway, session = widget.login.session, client = widget.login.clientInstance, pair = '$from-$to';
+    if (gateway is! VoyageLiveGateway || session == null || client == null || _townRoads.containsKey(pair)) return;
+    try {
+      final leg = await (gateway as VoyageLiveGateway).townRoad(session, client, from, to);
+      if (mounted) setState(() => _townRoads[pair] = leg);
+    } on PhotoProblem {
+      // Not read: nothing is shown, the trips stay.
+    }
+  }
+
   /// Founder, 13 December 2026: a route between two known towns, once the typing stops, is remembered (only the two
   /// town codes) so that a trip with free seats on it can be told; it is also a useful moment for the notifications.
   void _searchChanged() {
@@ -134,6 +160,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     _routeTimer = Timer(const Duration(seconds: 2), () {
       final from = townCode(_fromText.text), to = townCode(_toText.text);
       if (!mounted || from == null || to == null || from == to) return;
+      _readTownRoad(from, to);
       rememberVoyageRoute(widget.login, from, to);
       markUsefulAction();
     });
@@ -288,12 +315,15 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _load();
   });
 
-  Future<bool> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices) async {
+  Future<bool> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
     var published = false;
     await _run(() async {
     final (session, client) = _context();
-    final request = 'publish:${stops.map((s) => '${s.place}@${s.plannedAt.toIso8601String()}').join('|')}:$seats:$prices';
-    await _gateway.publishVoyage(session, client, _key(request), stops, seats, prices);
+    final request = 'publish:${stops.map((s) => '${s.place}@${s.plannedAt.toIso8601String()}').join('|')}:$seats:$prices:$shortBreaks+$mealBreaks';
+    final key = _key(request), gateway = widget.login.gateway;
+    gateway is VoyageLiveGateway
+        ? await (gateway as VoyageLiveGateway).publishVoyageWithBreaks(session, client, key, stops, seats, prices, shortBreaks, mealBreaks)
+        : await _gateway.publishVoyage(session, client, key, stops, seats, prices);
     _keys.remove(request);
       _message = tr('Voyage publié.');
       published = true;
@@ -318,7 +348,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     final variant = appVariant;
     final booking = variant.rides, publishing = variant.drives && (_driver || variant == AppVariant.driver);
     final tabs = <(String, Widget Function())>[
-      if (booking) ('Trouver', _find),
+      if (booking) (tr('Trouver'), _find),
       if (booking) (tr('Mes réservations'), _myReservations),
       if (publishing) (tr('Mes voyages'), _driver ? _myVoyages : _notYetDriver),
       ('Incidents', _myIncidents),
@@ -380,6 +410,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
             ChoiceChip(label: Text(_dayLabel(d)), selected: _day == d, onSelected: (_) => setState(() => _day = d)),
         ]),
       const SizedBox(height: 8),
+      if (_townRoads['${townCode(_fromText.text)}-${townCode(_toText.text)}'] case final leg?)
+        TownRoadCard(from: townLabel(townCode(_fromText.text)!), to: townLabel(townCode(_toText.text)!), leg: leg, mapBuilder: widget.mapBuilder),
       if (shown.isEmpty)
         Padding(padding: const EdgeInsets.only(top: 32), child: Center(child: Text(voyages.isEmpty
             ? tr('Aucun voyage à venir pour l’instant.') : tr('Aucun voyage pour cette recherche.')))),
@@ -440,7 +472,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _openReservation(VoyageView voyage, {int from = 0, int? to}) async {
     final choice = await Navigator.of(context).push<(int, int, int)>(MaterialPageRoute(
-        builder: (_) => _VoyageDetailPage(voyage: voyage, from: from, to: to ?? voyage.stops.length - 1)));
+        builder: (_) => _VoyageDetailPage(login: widget.login, mapBuilder: widget.mapBuilder, voyage: voyage, from: from,
+            to: to ?? voyage.stops.length - 1)));
     if (choice != null) await _reserve(voyage, choice.$1, choice.$2, choice.$3);
   }
 
@@ -450,14 +483,17 @@ class _VoyagesPageState extends State<VoyagesPage> {
     if (reservations.isEmpty) return Center(child: Text(tr('Aucune réservation.')));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       for (final r in reservations)
-        Card(child: ListTile(
+        _TripCard(
           title: Text(tr('{seats} place(s) · {totalXaf} F · {v1}', {'seats': r.seats, 'totalXaf': r.totalXaf, 'v1': _stateLabel(r.state)})),
           subtitle: Text(tr('Embarquement prévu {when}', {'when': _when(r.boardingAt)}) +
               (r.refundXaf == null || r.state == 'boarded' ? ''
                   : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': r.refundXaf, 'feePercent': r.feePercent})) +
               (r.boardingCode == null ? ''
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
-          trailing: Wrap(spacing: 4, children: [
+          // A paid seat opens its trip on the road (founder, 15 December 2026).
+          main: !_followed(r) ? null : FilledButton.icon(onPressed: () => _follow(r), icon: const Icon(Icons.route_outlined),
+              label: Text(tr('Suivre le voyage'))),
+          actions: [
             // Founder, 12 December 2026: the driver scans it at the departure.
             if (r.boardingCode != null && r.state == 'confirmed')
               IconButton(tooltip: tr('Montrer mon QR code'), icon: const Icon(Icons.qr_code_2),
@@ -467,10 +503,17 @@ class _VoyagesPageState extends State<VoyagesPage> {
             TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
             if ({'awaiting_payment', 'confirmed'}.contains(r.state))
               TextButton(onPressed: _busy ? null : () => _confirmCancel(r), child: Text(tr('Annuler'))),
-          ]),
-        )),
+          ],
+        ),
     ]);
   }
+
+  /// A paid seat, until a day after its departure.
+  bool _followed(ReservationView r) => widget.login.gateway is VoyageLiveGateway && {'confirmed', 'boarded'}.contains(r.state) &&
+      DateTime.now().isBefore(r.boardingAt.add(const Duration(days: 1)));
+
+  void _follow(ReservationView r) => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => VoyageLivePage(
+      login: widget.login, reservation: r, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition)));
 
   /// The quick form shared with city rides (contract E1); the payment is contested from Activité only.
   Future<void> _report(String reservationId) async {
@@ -544,7 +587,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, loadMaxSeats: () {
+            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway, loadMaxSeats: () {
               final (session, client) = _context();
               return _gateway.driverVoyageSeats(session, client);
             }))),
@@ -557,7 +600,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       const SizedBox(height: 12),
       if (mine != null && mine.isEmpty) Text(tr('Tu n’as publié aucun voyage.')),
       for (final v in mine ?? const <VoyageView>[])
-        Card(child: ListTile(
+        _TripCard(
           title: Text(_route(v)),
           subtitle: Text(tr('Départ {when} · trajet {trip} · {state} · {free} place(s) libre(s) sur {seats}', {
             'when': _when(v.stops.first.plannedAt),
@@ -566,16 +609,26 @@ class _VoyagesPageState extends State<VoyagesPage> {
             'free': v.availableSeats['0-${v.stops.length - 1}'],
             'seats': v.seats,
           })),
-          trailing: v.state == 'published'
-              ? Wrap(spacing: 4, children: [
-                  TextButton(onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                      builder: (_) => PassengersPage(login: widget.login, voyage: v))), child: Text(tr('Passagers'))),
-                  TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: Text(tr('Annuler'))),
-                ])
-              : null,
-        )),
+          // At the hour of the voyage, where he starts it comes first.
+          main: v.state != 'published' || !_leaving(v) ? null : FilledButton.icon(onPressed: _busy ? null : () => _passengers(v),
+              icon: const Icon(Icons.directions_car_filled_outlined), label: Text(tr('Départ et passagers'))),
+          actions: [
+            if (v.state == 'published') ...[
+              if (!_leaving(v)) TextButton(onPressed: _busy ? null : () => _passengers(v), child: Text(tr('Passagers'))),
+              TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: Text(tr('Annuler'))),
+            ],
+          ],
+        ),
     ]);
   }
+
+  /// From 30 minutes before its departure to 12 hours after its announced end: the server's own limits.
+  bool _leaving(VoyageView v) => widget.login.gateway is VoyageLiveGateway &&
+      DateTime.now().isAfter(v.stops.first.plannedAt.subtract(const Duration(minutes: 30))) &&
+      DateTime.now().isBefore(v.stops.last.plannedAt.add(const Duration(hours: 12)));
+
+  void _passengers(VoyageView v) => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => PassengersPage(login: widget.login, voyage: v, readPosition: widget.readPosition)));
 
   static String _stateLabel(String state) => switch (state) {
     'awaiting_payment' => tr('en attente de paiement'),
@@ -587,4 +640,24 @@ class _VoyagesPageState extends State<VoyagesPage> {
     'no_show' => tr('absent au départ'),
     _ => state,
   };
+}
+
+/// A reservation or a published voyage: its words over the whole width, its buttons under them. Beside them, on a phone,
+/// the buttons left the words a column of a few letters.
+class _TripCard extends StatelessWidget {
+  const _TripCard({required this.title, required this.subtitle, required this.actions, this.main});
+  final Widget title, subtitle;
+  final Widget? main;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Card(child: Padding(padding: const EdgeInsets.only(bottom: 8), child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ListTile(title: title, subtitle: subtitle),
+      if (main case final main?) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 4), child: main),
+      if (actions.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: actions)),
+    ],
+  )));
 }

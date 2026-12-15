@@ -1,0 +1,459 @@
+package com.waka.identity.admin;
+
+import com.waka.geo.GeoPoint;
+import com.waka.geo.RoutePathProvider;
+import com.waka.mobility.voyage.PersistentVoyageService;
+import com.waka.mobility.voyage.VoyageException;
+import com.waka.mobility.voyage.VoyageLiveService;
+import com.waka.mobility.voyage.VoyageRoads;
+import com.waka.identity.admission.AdmissionCrypto;
+import com.waka.identity.admission.AdmissionReviewService;
+import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.PersistentDriverApplicationService;
+import com.waka.identity.admission.VehicleFields;
+import com.waka.identity.files.DriverDocumentService;
+import com.waka.identity.files.IdentityVideoFixtures;
+import com.waka.identity.files.PrivateFileStore;
+import com.waka.identity.files.VehiclePhotoService;
+import com.waka.identity.otp.OtpCrypto;
+import com.waka.identity.otp.OtpPolicy;
+import com.waka.identity.otp.PersistentOtpService;
+import com.waka.identity.otp.PersistedOtpProofVerifier;
+import com.waka.identity.otp.SmsGateway;
+import com.waka.identity.otp.SmsMessage;
+import com.waka.identity.profile.PersistentProfileService;
+import com.waka.identity.profile.ProfileCrypto;
+import com.waka.identity.session.PersistentSessionService;
+import com.waka.identity.session.SessionCrypto;
+import com.waka.identity.session.SessionGrant;
+import com.waka.identity.session.SessionPolicy;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Real opt-in MySQL/V79, founder's decisions of 15 December 2026 (« Les passagers payés », « Les deux téléphones »): who may
+ * see the car of a voyage, from when until when, and what is left of its position afterwards.
+ */
+@EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
+class VoyageLiveMySqlVerificationTest {
+    private static final GeoPoint YAOUNDE = point("3.864", "11.517"), EDEA = point("3.8", "10.13"), DOUALA = point("4.05", "9.7");
+    private record Login(char[] token, UUID account) { }
+    private static final List<String> WAIVED = List.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE",
+            "PUBLIC_TRANSPORT_CARD");
+    @TempDir Path storage;
+    private JdbcTemplate jdbc;
+    private byte[][] keys;
+    private MutableClock clock;
+    private CapturingGateway gateway;
+    private PersistentOtpService otp;
+    private PersistentSessionService sessions;
+    private PersistentAdminService admin;
+    private PersistentDriverApplicationService applications;
+    private DriverDocumentService documents;
+    private AdmissionReviewService reviews;
+    private VehiclePhotoService photos;
+    private PersistentProfileService profiles;
+    private PersistentVoyageService voyages;
+    private VoyageLiveService live;
+    private Instant start;
+    private String gate, otpGate;
+    private final String client = UUID.randomUUID().toString();
+    private byte[] jpeg;
+    private LocalDate nextYear;
+    private Login agent, paul, amina, stranger;
+    private char[] adminToken;
+
+    @BeforeEach void prepare() throws Exception {
+        String url = required("WAKA_DB_URL");
+        if (!url.startsWith("jdbc:mysql://127.0.0.1:3306/waka_test?")
+                || !url.contains("sslMode=VERIFY_CA") || url.contains("user=") || url.contains("password=")) {
+            throw new IllegalStateException("LOCAL_TEST_DATABASE_REQUIRED");
+        }
+        DriverManagerDataSource source = new DriverManagerDataSource();
+        source.setUrl(url); source.setUsername(required("WAKA_DB_USER")); source.setPassword(required("WAKA_DB_PASSWORD"));
+        jdbc = new JdbcTemplate(source); jdbc.setQueryTimeout(5);
+        DataSourceTransactionManager manager = new DataSourceTransactionManager(source);
+        SecureRandom random = new SecureRandom();
+        keys = new byte[13][32];
+        for (byte[] key : keys) random.nextBytes(key);
+        OtpCrypto otpCrypto = new OtpCrypto(keys[0], keys[1], random);
+        clock = new MutableClock(); gateway = new CapturingGateway();
+        otp = new PersistentOtpService(jdbc, manager, otpCrypto, new OtpPolicy(100), gateway, clock);
+        // Long sessions: the daily limit is counted over hours of the test clock.
+        sessions = new PersistentSessionService(jdbc, manager, new PersistedOtpProofVerifier(jdbc, otpCrypto, clock),
+                new SessionCrypto(keys[2], random), new SessionPolicy(Duration.ofDays(3), Duration.ofDays(2)), clock);
+        gate = sessions.identityGateHash();
+        admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(keys[3], keys[4], "test-key", random),
+                new AdminPolicy(Duration.ofHours(12), Duration.ofDays(1), 5, Duration.ofSeconds(120), Duration.ofSeconds(300)), clock);
+        AdmissionCrypto admissionCrypto = new AdmissionCrypto(keys[5], keys[6], "test-key", random);
+        PrivateFileStore store = new PrivateFileStore(storage, keys[7], keys[8], "test-key", random);
+        photos = new VehiclePhotoService(sessions, jdbc, store, admin);
+        applications = new PersistentDriverApplicationService(sessions, jdbc, manager, admissionCrypto, Duration.ofSeconds(600), clock,
+                DocumentCatalog.CURRENT);
+        documents = new DriverDocumentService(sessions, applications, jdbc, store, admin);
+        reviews = new AdmissionReviewService(sessions, admin, applications, jdbc, admissionCrypto);
+        profiles = new PersistentProfileService(sessions, jdbc, manager, new ProfileCrypto(keys[9], keys[10], "test-key", random),
+                Duration.ofSeconds(600), clock);
+        voyages = new PersistentVoyageService(sessions, jdbc, applications, new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
+        live = new VoyageLiveService(sessions, jdbc, new VoyageRoads(RoutePathProvider.STRAIGHT, clock),
+                new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
+        BufferedImage image = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpeg", out);
+        jpeg = out.toByteArray();
+        nextYear = LocalDate.ofInstant(clock.instant(), ZoneId.of("Africa/Douala")).plusYears(1);
+
+        // Paul drives a 16-seat minibus (15 passengers, 4 offered for the city), Amina a 5-seat car; an account without any
+        // driver file, and an examiner.
+        paul = login("+2376" + "0".repeat(7) + "5");
+        amina = login("+2376" + "0".repeat(7) + "6");
+        stranger = login("+2376" + "0".repeat(7) + "7");
+        agent = login("+2376" + "0".repeat(7) + "8");
+        admin.bootstrapFounder(agent.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
+        adminToken = openSession(agent);
+        approve(paul, "CE 3187 TX", 16);
+        approve(amina, "LT 2045 KA", 5);
+        profiles.patch(paul.token, client, UUID.randomUUID(), 1, "Paul Etoa");
+    }
+
+    @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
+        try {
+            if (jdbc != null && gate != null) {
+                jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
+                jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
+                // The declarations first: they reference the accounts.
+                for (String table : List.of("voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
+                        "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
+                        "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp",
+                        "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
+                        "identity_session_gate")) {
+                    jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
+                }
+            }
+            if (jdbc != null && otpGate != null) {
+                jdbc.update("DELETE FROM otp_verification WHERE global_gate=?", otpGate);
+                jdbc.update("DELETE FROM otp_rate_event WHERE global_gate=?", otpGate);
+                jdbc.update("DELETE FROM otp_challenge WHERE global_gate=?", otpGate);
+                jdbc.update("DELETE FROM otp_gate WHERE gate_hash=?", otpGate);
+            }
+        } finally {
+            if (keys != null) for (byte[] key : keys) Arrays.fill(key, (byte) 0);
+            if (gateway != null && gateway.code != null) Arrays.fill(gateway.code, '\0');
+        }
+    }
+
+    /** Paul's trip: Yaoundé, Edéa, Douala; three hours from now. */
+    private PersistentVoyageService.VoyageView trip(int shortBreaks, int mealBreaks) {
+        start = clock.instant().plus(Duration.ofHours(3));
+        return voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),
+                new PersistentVoyageService.Stop("Edéa", start.plus(Duration.ofHours(3))),
+                new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4,
+                Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000), shortBreaks, mealBreaks);
+    }
+
+    private UUID seat(Login who, UUID voyage, int from, int to, String state) {
+        UUID id = voyages.reserve(who.token, client, UUID.randomUUID(), voyage, from, to, 1).reservationId();
+        if (!state.equals("awaiting_payment")) state(id, state);
+        return id;
+    }
+    private void state(UUID reservation, String state) {
+        jdbc.update("UPDATE voyage_reservation SET state=?,boarded_at=IF(?='boarded',created_at,NULL) WHERE gate_hash=? AND id=?",
+                state, state, gate, reservation.toString());
+    }
+
+    @Test void theRoadIsReadFromTownToTownWithTheBreaksTheDriverAnnounced() {
+        var voyage = trip(2, 1);
+        var road = live.road(stranger.token, client, voyage.voyageId());
+        assertEquals(2, road.shortBreaks());
+        assertEquals(1, road.mealBreaks());
+        assertEquals(List.of("0-1", "1-2"), road.legs().stream().map(l -> l.fromIndex() + "-" + l.toIndex()).toList());
+        for (var leg : road.legs()) assertTrue(leg.metres() > 40_000 && leg.seconds() > 2_000 && !leg.path().isEmpty());
+        assertEquals("DOUALA", live.townRoad(stranger.token, client, "EDEA", "DOUALA").toCity());
+        refused(VoyageException.Code.INVALID_REQUEST, () -> live.townRoad(stranger.token, client, "EDEA", "EDEA"));
+        refused(VoyageException.Code.NOT_FOUND, () -> live.road(stranger.token, client, UUID.randomUUID()));
+        refused(VoyageException.Code.INVALID_REQUEST, () -> trip(7, 0));
+        refused(VoyageException.Code.INVALID_REQUEST, () -> trip(0, -1));
+        assertEquals(0, live.road(stranger.token, client, trip(0, 0).voyageId()).shortBreaks(), "no break announced");
+        // The same key with other breaks is another listing.
+        UUID key = UUID.randomUUID();
+        var stops = List.of(new PersistentVoyageService.Stop("Dschang", start), new PersistentVoyageService.Stop("Bafoussam", start.plusSeconds(7200)));
+        voyages.publish(paul.token, client, key, stops, 4, Map.of("0-1", 1500), 1, 0);
+        refused(VoyageException.Code.IDEMPOTENCY_KEY_REUSED, () -> voyages.publish(paul.token, client, key, stops, 4, Map.of("0-1", 1500), 0, 1));
+        voyages.cancel(paul.token, client, voyage.voyageId(), "BREAKDOWN");
+        refused(VoyageException.Code.NOT_FOUND, () -> live.road(stranger.token, client, voyage.voyageId()));
+    }
+
+    @Test void onlyThePassengersWhoPaidSeeTheCarAndOnlyItsDriverMovesIt() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID paid = seat(stranger, voyage, 0, 2, "confirmed"), waiting = seat(agent, voyage, 0, 2, "awaiting_payment");
+        refused(VoyageException.Code.TOO_EARLY, () -> live.depart(paul.token, client, voyage));
+        assertNull(live.follow(stranger.token, client, paid).departedAt(), "not on the road yet");
+        clock.advance(Duration.ofHours(3).toSeconds());
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> live.moved(paul.token, client, voyage, YAOUNDE));
+        for (Login other : List.of(amina, stranger, agent)) {
+            refused(VoyageException.Code.NOT_FOUND, () -> live.depart(other.token, client, voyage));
+            refused(VoyageException.Code.NOT_FOUND, () -> live.moved(other.token, client, voyage, YAOUNDE));
+            refused(VoyageException.Code.NOT_FOUND, () -> live.arrive(other.token, client, voyage));
+            refused(VoyageException.Code.NOT_FOUND, () -> live.mine(other.token, client, voyage));
+        }
+        Instant left = live.depart(paul.token, client, voyage).departedAt();
+        clock.advance(20);
+        assertEquals(left, live.depart(paul.token, client, voyage).departedAt(), "leaving twice is leaving once");
+        live.moved(paul.token, client, voyage, YAOUNDE);
+
+        var seen = live.follow(stranger.token, client, paid);
+        assertEquals(YAOUNDE, seen.position());
+        assertEquals(clock.instant(), seen.positionAt());
+        assertEquals(0, seen.reachedIndex());
+        assertEquals(3, seen.stops().size());
+        refused(VoyageException.Code.NOT_FOUND, () -> live.follow(agent.token, client, waiting));
+        refused(VoyageException.Code.NOT_FOUND, () -> live.follow(agent.token, client, paid), "someone else's seat");
+        refused(VoyageException.Code.NOT_FOUND, () -> live.follow(amina.token, client, paid));
+        for (String state : List.of("cancelled_by_client", "cancelled_by_driver", "no_show")) {
+            state(paid, state);
+            refused(VoyageException.Code.NOT_FOUND, () -> live.follow(stranger.token, client, paid), state);
+        }
+        state(paid, "boarded");
+        assertNotNull(live.follow(stranger.token, client, paid).position());
+
+        // Encrypted in the database, and gone once he has arrived.
+        byte[] stored = jdbc.queryForObject("SELECT position_cipher FROM voyage_live WHERE gate_hash=?", byte[].class, gate);
+        assertFalse(new String(stored, java.nio.charset.StandardCharsets.ISO_8859_1).contains("3.86"));
+        assertFalse(seen.toString().contains("3.86"), "never in the logs");
+        assertNotNull(live.arrive(paul.token, client, voyage).endedAt());
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage_live WHERE gate_hash=? AND (position_cipher IS NOT NULL OR still_cipher IS NOT NULL)"));
+        assertNull(live.follow(stranger.token, client, paid).position());
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> live.moved(paul.token, client, voyage, YAOUNDE));
+        assertNull(live.depart(paul.token, client, voyage).endedAt(), "« arrived » touched by mistake");
+    }
+
+    @Test void aStopOnTheRoadIsCountedAndAPhoneWithoutNetworkIsNot() {
+        UUID voyage = trip(1, 0).voyageId();
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        GeoPoint road = point("3.75", "11.1"), farther = point("3.74", "10.9");
+        live.moved(paul.token, client, voyage, road);
+        clock.advance(120);
+        assertNull(live.moved(paul.token, client, voyage, road).stillSince(), "two minutes: a traffic jam, not a stop");
+        Instant stopped = clock.instant().minusSeconds(120);
+        clock.advance(600);
+        assertEquals(stopped, live.moved(paul.token, client, voyage, point("3.7501", "11.1001")).stillSince());
+        // Ten minutes without network, then farther: only the twelve minutes seen standing still count.
+        clock.advance(600);
+        var gone = live.moved(paul.token, client, voyage, farther);
+        assertNull(gone.stillSince());
+        assertEquals(720, gone.pausedSeconds());
+        clock.advance(1);
+        assertEquals(farther, live.moved(paul.token, client, voyage, road).position(), "at most one position every three seconds");
+    }
+
+    @Test void aPassengerNoLongerSeesTheCarOnceHeGotOff() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID toEdea = seat(stranger, voyage, 0, 1, "boarded"), toDouala = seat(agent, voyage, 0, 2, "boarded");
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        clock.advance(7_200);
+        live.moved(paul.token, client, voyage, EDEA);
+        assertNotNull(live.follow(stranger.token, client, toEdea).position(), "the time to reach the station");
+        clock.advance(46 * 60);
+        live.moved(paul.token, client, voyage, EDEA);
+        assertNull(live.follow(stranger.token, client, toEdea).position());
+        assertNotNull(live.follow(agent.token, client, toDouala).position());
+        live.moved(paul.token, client, voyage, EDEA);
+        clock.advance(3_000);
+        live.moved(paul.token, client, voyage, DOUALA);
+        var off = live.follow(stranger.token, client, toEdea);
+        assertNull(off.position());
+        assertEquals(1, off.reachedIndex(), "where the car went next is not his business");
+        assertEquals(2, live.follow(agent.token, client, toDouala).reachedIndex());
+        // At the last stop for a while, nobody sees the car and the voyage ends by itself.
+        clock.advance(46 * 60);
+        assertNull(live.follow(agent.token, client, toDouala).position());
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> live.moved(paul.token, client, voyage, DOUALA));
+    }
+
+    @Test void forgottenPositionsAreErased() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID paid = seat(stranger, voyage, 0, 2, "confirmed");
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        live.moved(paul.token, client, voyage, YAOUNDE);
+        clock.advance(1_900);
+        assertNull(live.follow(stranger.token, client, paid).position(), "half an hour old: no longer shown");
+        live.sweep();
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_live WHERE gate_hash=? AND position_cipher IS NOT NULL"));
+        clock.advance(Duration.ofHours(2).toSeconds());
+        live.sweep();
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage_live WHERE gate_hash=? AND (position_cipher IS NOT NULL OR still_cipher IS NOT NULL)"));
+        live.moved(paul.token, client, voyage, EDEA);
+        clock.advance(Duration.ofHours(17).toSeconds());
+        live.sweep();
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_live WHERE gate_hash=? AND ended_at IS NOT NULL AND position_cipher IS NULL"));
+        refused(VoyageException.Code.DEPARTED, () -> live.depart(paul.token, client, voyage));
+    }
+
+    @Test void aCancelledVoyageStopsBeingFollowed() {
+        UUID voyage = trip(0, 0).voyageId();
+        clock.advance(Duration.ofMinutes(155).toSeconds());
+        live.depart(paul.token, client, voyage);
+        live.moved(paul.token, client, voyage, YAOUNDE);
+        voyages.cancel(paul.token, client, voyage, "BREAKDOWN");
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_live WHERE gate_hash=? AND ended_at IS NOT NULL AND position_cipher IS NULL "
+                + "AND still_cipher IS NULL"), "erased at once, without waiting for the sweep");
+        refused(VoyageException.Code.NOT_FOUND, () -> live.mine(paul.token, client, voyage));
+        assertEquals(0, live.sweep());
+    }
+
+    /** The sweep must not wait for a voyage a driver's phone holds: taken the other way round, one of the two would be refused. */
+    @Test void theSweepNeverWaitsForAVoyageBeingMoved() throws Exception {
+        UUID voyage = trip(0, 0).voyageId();
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        live.moved(paul.token, client, voyage, YAOUNDE);
+        clock.advance(Duration.ofHours(17).toSeconds());
+        try (var held = jdbc.getDataSource().getConnection()) {
+            held.setAutoCommit(false);
+            try (var lock = held.prepareStatement("SELECT id FROM voyage WHERE gate_hash=? AND id=? FOR UPDATE")) {
+                lock.setString(1, gate);
+                lock.setString(2, voyage.toString());
+                assertTrue(lock.executeQuery().next());
+                assertTrue(live.sweep() > 0);
+            } finally { held.rollback(); }
+        }
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_live WHERE gate_hash=? AND ended_at IS NOT NULL AND position_cipher IS NULL"));
+    }
+
+    @Test void aPassengerForAPlaceOutsideTheListDoesNotSeeTheCarForHalfADay() {
+        start = clock.instant().plus(Duration.ofHours(3));
+        UUID voyage = voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé", start),
+                new PersistentVoyageService.Stop("Relais du carrefour", start.plus(Duration.ofHours(1))),
+                new PersistentVoyageService.Stop("Douala", start.plus(Duration.ofHours(4)))), 4,
+                Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000), 0, 0).voyageId();
+        UUID near = seat(stranger, voyage, 0, 1, "boarded"), far = seat(agent, voyage, 0, 2, "boarded");
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        clock.advance(Duration.ofMinutes(230).toSeconds());
+        live.moved(paul.token, client, voyage, point("3.75", "11.1"));
+        assertNotNull(live.follow(stranger.token, client, near).position());
+        clock.advance(Duration.ofMinutes(20).toSeconds());
+        live.moved(paul.token, client, voyage, point("3.74", "10.9"));
+        assertNull(live.follow(stranger.token, client, near).position(), "three hours after his stop");
+        assertNotNull(live.follow(agent.token, client, far).position());
+    }
+
+    private int count(String sql) {
+        Integer value = jdbc.queryForObject(sql, Integer.class, gate);
+        return value == null ? 0 : value;
+    }
+
+    private static GeoPoint point(String latitude, String longitude) { return new GeoPoint(new BigDecimal(latitude), new BigDecimal(longitude)); }
+    private static void refused(VoyageException.Code code, Runnable operation) { refused(code, operation, code.name()); }
+    private static void refused(VoyageException.Code code, Runnable operation, String reason) {
+        assertEquals(code, assertThrows(VoyageException.class, operation::run, reason).code(), reason);
+    }
+
+    private static VehicleFields car(String plate, int total) { return new VehicleFields("Toyota", "Hiace", 2019, "Blanc", plate, total, 4, "holder"); }
+
+    private void approve(Login driver, String plate, int total) {
+        UUID app = applications.create(driver.token, client, UUID.randomUUID(), "taxi").applicationId();
+        applications.updateVehicle(driver.token, client, app, UUID.randomUUID(), 1, car(plate, total));
+        for (String view : AdmissionReviewService.VIEWS) photos.upload(driver.token, client, app, view, UUID.randomUUID(), "image/jpeg", jpeg);
+        for (var requirement : applications.requirements(driver.token, client, app)) {
+            if (requirement.requiredForSubmission()) {
+                documents.upload(driver.token, client, app, requirement.code(), UUID.randomUUID(), "image/jpeg", jpeg, nextYear);
+            }
+        }
+        IdentityVideoFixtures.accepted(jdbc, gate, driver.account, clock.instant());
+        applications.submit(driver.token, client, app, UUID.randomUUID(), 2);
+        clock.advance(61);
+        var detail = reviews.detail(agent.token, client, adminToken, app);
+        var waivers = new ArrayList<AdmissionReviewService.Waiver>();
+        for (String code : WAIVED) waivers.add(new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START"));
+        reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET",
+                null, detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
+                detail.requirements().stream().filter(r -> r.documentId() != null)
+                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+        clock.advance(61);
+    }
+
+    private char[] openSession(Login who) {
+        byte[] secret = decode(admin.enroll(who.token, client).secret());
+        admin.confirmEnrollment(who.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS));
+        clock.advance(30);
+        try (var grant = admin.open(who.token, client, Totp.code(secret, Totp.step(clock.instant()), Totp.DIGITS))) {
+            return grant.token();
+        }
+    }
+
+    private static byte[] decode(String base32) {
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var out = new ByteArrayOutputStream();
+        int buffer = 0, bits = 0;
+        for (char c : base32.toCharArray()) {
+            buffer = (buffer << 5) | alphabet.indexOf(c); bits += 5;
+            if (bits >= 8) { out.write((buffer >> (bits - 8)) & 0xff); bits -= 8; }
+        }
+        return out.toByteArray();
+    }
+
+    private Login login(String phone) {
+        var challenge = otp.request(client, UUID.randomUUID(), phone);
+        otpGate = jdbc.queryForObject("SELECT global_gate FROM otp_challenge WHERE id=?", String.class, challenge.id().toString());
+        char[] code = gateway.code.clone();
+        PersistentOtpService.Proof proof;
+        try { proof = otp.verify(challenge.id(), client, UUID.randomUUID(), code); }
+        finally { Arrays.fill(code, '\0'); }
+        try (SessionGrant grant = sessions.open(proof, client, phone)) { return new Login(grant.token(), grant.accountId()); }
+    }
+
+    private static String required(String key) {
+        String value = System.getenv(key);
+        if (value == null || value.isBlank()) throw new IllegalStateException("LOCAL_TEST_CONFIGURATION_REQUIRED");
+        return value;
+    }
+
+    private static final class CapturingGateway implements SmsGateway {
+        private char[] code;
+        @Override public Submission send(SmsMessage message) {
+            if (code != null) Arrays.fill(code, '\0');
+            code = message.code(); return Submission.ACCEPTED;
+        }
+    }
+
+    private static final class MutableClock extends Clock {
+        private final AtomicReference<Instant> time = new AtomicReference<>(Instant.parse("2026-12-11T08:00:00Z"));
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) {
+            if (!ZoneOffset.UTC.equals(zone)) throw new IllegalArgumentException(); return this;
+        }
+        @Override public Instant instant() { return time.get(); }
+        void advance(long seconds) { time.updateAndGet(value -> value.plusSeconds(seconds)); }
+    }
+}

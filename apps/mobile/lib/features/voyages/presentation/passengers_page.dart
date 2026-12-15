@@ -3,9 +3,10 @@ part of 'voyages_page.dart';
 
 /// The driver's passengers (K27): sections and seats only; boarding with the code the passenger gives.
 class PassengersPage extends StatefulWidget {
-  const PassengersPage({super.key, required this.login, required this.voyage});
+  const PassengersPage({super.key, required this.login, required this.voyage, this.readPosition = devicePosition});
   final LoginFlow login;
   final VoyageView voyage;
+  final ReadPosition readPosition;
   @override
   State<PassengersPage> createState() => _PassengersPageState();
 }
@@ -90,6 +91,10 @@ class _PassengersPageState extends State<PassengersPage> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Text(_route(widget.voyage), style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
+        if (widget.login.gateway is VoyageLiveGateway) ...[
+          DriveVoyageCard(login: widget.login, voyage: widget.voyage, readPosition: widget.readPosition),
+          const SizedBox(height: 8),
+        ],
         Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),
         const SizedBox(height: 8),
         // Founder, 12 December 2026: scanning the passenger's QR code is the quick way; the code stays for the others.
