@@ -246,6 +246,24 @@ public final class VoyageLiveService {
         return before;
     }
 
+    /**
+     * The car has already been at this boarding stop: a paid seat there is no longer cancelled, nor a new one sold. The
+     * first stop is left at the departure, a town of the list once the car enters it, any other place at its planned time.
+     */
+    static boolean gone(boolean departed, boolean ended, Integer reached, int from, String place, Instant plannedAt, Instant now) {
+        if (!departed) return false;
+        if (from == 0 || ended || reached != null && reached >= from) return true;
+        return CameroonCities.city(CameroonCities.code(place)) == null && !now.isBefore(plannedAt);
+    }
+
+    /** The same answer from the database. */
+    public static boolean gone(JdbcTemplate jdbc, String gate, String voyageId, int from, Instant now) {
+        return jdbc.query("SELECT l.ended_at IS NOT NULL,l.reached_index,s.place,s.planned_at FROM voyage_live l JOIN voyage_stop s "
+                + "ON s.gate_hash=l.gate_hash AND s.voyage_id=l.voyage_id AND s.stop_index=? WHERE l.gate_hash=? AND l.voyage_id=?",
+                (rs, n) -> gone(true, rs.getBoolean(1), (Integer) rs.getObject(2), from, rs.getString(3),
+                        instant(rs.getObject(4, LocalDateTime.class)), now), from, gate, voyageId).stream().anyMatch(Boolean::booleanValue);
+    }
+
     /** Over for everyone: closed, at the last stop for a while, or long after the announced end. */
     private static boolean over(Live live, List<PersistentVoyageService.Stop> stops, Instant now) {
         return live.endedAt() != null || gotOff(live, stops, stops.size() - 1, now);

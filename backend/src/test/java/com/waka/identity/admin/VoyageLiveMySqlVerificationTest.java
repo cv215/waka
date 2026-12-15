@@ -1,5 +1,9 @@
 package com.waka.identity.admin;
 
+import com.waka.finance.Ledger;
+import com.waka.finance.PaymentException;
+import com.waka.finance.PaymentProvider;
+import com.waka.finance.PaymentService;
 import com.waka.geo.GeoPoint;
 import com.waka.geo.RoutePathProvider;
 import com.waka.mobility.voyage.PersistentVoyageService;
@@ -149,7 +153,7 @@ class VoyageLiveMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 // The declarations first: they reference the accounts.
-                for (String table : List.of("voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
+                for (String table : List.of("ledger_entry", "payment", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp",
                         "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
@@ -186,6 +190,113 @@ class VoyageLiveMySqlVerificationTest {
     private void state(UUID reservation, String state) {
         jdbc.update("UPDATE voyage_reservation SET state=?,boarded_at=IF(?='boarded',created_at,NULL) WHERE gate_hash=? AND id=?",
                 state, state, gate, reservation.toString());
+    }
+
+    /** A seat really paid: its price waits in the ledger, as after a Mobile Money payment. */
+    private UUID paidSeat(Login who, UUID voyage, int from, int to) {
+        UUID id = seat(who, voyage, from, to, "confirmed");
+        long price = jdbc.queryForObject("SELECT total_xaf FROM voyage_reservation WHERE gate_hash=? AND id=?", Long.class, gate, id.toString());
+        Ledger.post(jdbc, gate, "paid:" + id, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.hold("voyage", id.toString()), price)));
+        return id;
+    }
+    private long held(UUID reservation) { return Ledger.balance(jdbc, gate, Ledger.hold("voyage", reservation.toString())); }
+    private String stateOf(UUID reservation) {
+        return jdbc.queryForObject("SELECT state FROM voyage_reservation WHERE gate_hash=? AND id=?", String.class, gate, reservation.toString());
+    }
+
+    /** Founder, 15 December 2026: a passenger driven to Douala without giving his code cancelled and got 70 % back. */
+    @Test void onceTheCarHasLeftAPaidSeatIsNoLongerCancelled() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID before = paidSeat(stranger, voyage, 0, 2), aboard = paidSeat(stranger, voyage, 0, 2);
+        clock.advance(Duration.ofMinutes(179).toSeconds());
+        UUID unpaid = seat(agent, voyage, 0, 2, "awaiting_payment");
+        var cancelled = voyages.cancelReservation(stranger.token, client, before);
+        assertEquals(List.of("cancelled_by_client", 4200, 30), List.of(cancelled.state(), cancelled.refundXaf(), cancelled.feePercent()),
+                "the car is still there: the late fee, as before");
+        live.depart(paul.token, client, voyage);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, aboard));
+        assertEquals(cancelled.refundXaf(), voyages.cancelReservation(stranger.token, client, before).refundXaf(), "cancelled before: the same answer");
+        assertEquals("cancelled_by_client", voyages.cancelReservation(agent.token, client, unpaid).state(), "nothing was paid: it simply ends");
+        live.arrive(paul.token, client, voyage);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, aboard));
+        clock.advance(Duration.ofDays(1).toSeconds());
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, aboard));
+        assertEquals("confirmed", stateOf(aboard));
+        assertEquals(6000, held(aboard), "not a franc has moved");
+        // The driver still settles it: the code given late, or the absence of who missed the car.
+        assertEquals("no_show", voyages.markNoShow(paul.token, client, voyage, aboard).state());
+        assertEquals(0, held(aboard));
+    }
+
+    @Test void aPassengerFurtherOnCancelsUntilTheCarEntersHisTown() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID early = paidSeat(stranger, voyage, 1, 2), late = paidSeat(agent, voyage, 1, 2);
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        live.moved(paul.token, client, voyage, YAOUNDE);
+        assertEquals("cancelled_by_client", voyages.cancelReservation(stranger.token, client, early).state(), "the car is far away");
+        clock.advance(Duration.ofHours(2).toSeconds());
+        live.moved(paul.token, client, voyage, EDEA);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(agent.token, client, late));
+        clock.advance(Duration.ofHours(1).toSeconds());
+        live.moved(paul.token, client, voyage, DOUALA);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(agent.token, client, late));
+        assertEquals(3000, held(late));
+    }
+
+    @Test void aStopOutsideTheListIsLeftAtItsPlannedTime() {
+        start = clock.instant().plus(Duration.ofHours(3));
+        UUID voyage = voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé", start),
+                new PersistentVoyageService.Stop("Carrefour des Palmiers", start.plus(Duration.ofHours(1))),
+                new PersistentVoyageService.Stop("Douala", start.plus(Duration.ofHours(4)))), 4,
+                Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000), 0, 0).voyageId();
+        UUID early = paidSeat(stranger, voyage, 1, 2), late = paidSeat(agent, voyage, 1, 2);
+        clock.advance(Duration.ofHours(3).toSeconds());
+        live.depart(paul.token, client, voyage);
+        clock.advance(Duration.ofMinutes(59).toSeconds());
+        assertEquals("cancelled_by_client", voyages.cancelReservation(stranger.token, client, early).state());
+        clock.advance(Duration.ofMinutes(1).toSeconds());
+        refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(agent.token, client, late));
+    }
+
+    /** The Mobile Money answer may come after the car has left: the money stays his, never in a seat he cannot take. */
+    @Test void aPaymentArrivingAfterTheDepartureStaysInHisCredit() {
+        var provider = new FakeProvider();
+        var payments = new PaymentService(sessions, jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), provider,
+                new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock);
+        UUID voyage = trip(0, 0).voyageId();
+        clock.advance(Duration.ofMinutes(160).toSeconds());
+        UUID onTime = seat(stranger, voyage, 0, 2, "awaiting_payment"), late = seat(agent, voyage, 0, 2, "awaiting_payment"),
+                further = seat(amina, voyage, 1, 2, "awaiting_payment");
+        var first = payments.pay(stranger.token, client, UUID.randomUUID(), "voyage", onTime, "cm.mtn", "677777777", null);
+        provider.paid(first.paymentId(), first.chargedXaf());
+        payments.refreshPayment(first.paymentId().toString());
+        assertEquals("confirmed", stateOf(onTime));
+        var waiting = payments.pay(agent.token, client, UUID.randomUUID(), "voyage", late, "cm.mtn", "677777777", null);
+        live.depart(paul.token, client, voyage);
+        provider.paid(waiting.paymentId(), waiting.chargedXaf());
+        payments.refreshPayment(waiting.paymentId().toString());
+        assertEquals("awaiting_payment", stateOf(late));
+        assertEquals(6000, payments.wallet(agent.token, client).creditXaf());
+        assertEquals(0, held(late));
+        assertEquals(PaymentException.Code.NOT_PAYABLE, assertThrows(PaymentException.class,
+                () -> payments.pay(agent.token, client, UUID.randomUUID(), "voyage", late, "credit", null, null)).code());
+        var later = payments.pay(amina.token, client, UUID.randomUUID(), "voyage", further, "cm.mtn", "677777777", null);
+        provider.paid(later.paymentId(), later.chargedXaf());
+        payments.refreshPayment(later.paymentId().toString());
+        assertEquals("confirmed", stateOf(further), "the car has not reached Edéa");
+    }
+
+    /** A car may leave half an hour early: nobody books a seat he could neither take nor cancel. */
+    @Test void aSeatInACarAlreadyGoneIsNoLongerSold() {
+        UUID voyage = trip(0, 0).voyageId();
+        clock.advance(Duration.ofMinutes(160).toSeconds());
+        live.depart(paul.token, client, voyage);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.reserve(stranger.token, client, UUID.randomUUID(), voyage, 0, 2, 1));
+        assertEquals("awaiting_payment", voyages.reserve(stranger.token, client, UUID.randomUUID(), voyage, 1, 2, 1).state(),
+                "the car has not reached Edéa");
+        live.arrive(paul.token, client, voyage);
+        refused(VoyageException.Code.DEPARTED, () -> voyages.reserve(stranger.token, client, UUID.randomUUID(), voyage, 1, 2, 1));
     }
 
     @Test void theRoadIsReadFromTownToTownWithTheBreaksTheDriverAnnounced() {
@@ -437,6 +548,22 @@ class VoyageLiveMySqlVerificationTest {
         String value = System.getenv(key);
         if (value == null || value.isBlank()) throw new IllegalStateException("LOCAL_TEST_CONFIGURATION_REQUIRED");
         return value;
+    }
+
+    private static final class FakeProvider implements PaymentProvider {
+        private final Map<String, Status> statuses = new java.util.HashMap<>();
+        @Override public String name() { return "fake"; }
+        @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
+            return new Started("fk-" + reference);
+        }
+        @Override public Status payment(String reference) { return statuses.getOrDefault(reference, new Status(State.PENDING, null, null)); }
+        @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
+            return new Started("fk-" + reference);
+        }
+        @Override public Status transfer(String reference) { return payment(reference); }
+        @Override public boolean authentic(byte[] body, java.util.function.UnaryOperator<String> header) { return false; }
+        @Override public Set<String> references(byte[] body) { return Set.of(); }
+        void paid(UUID id, long amount) { statuses.put("fk-" + id, new Status(State.SUCCEEDED, amount, "XAF")); }
     }
 
     private static final class CapturingGateway implements SmsGateway {

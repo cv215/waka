@@ -301,7 +301,15 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _cancelReservation(ReservationView reservation) => _run(() async {
     final (session, client) = _context();
-    final result = await _gateway.cancelVoyageReservation(session, client, reservation.reservationId);
+    final ReservationView result;
+    try {
+      result = await _gateway.cancelVoyageReservation(session, client, reservation.reservationId);
+    } on PhotoProblem catch (problem) {
+      if (problem.failure != PhotoFailure.departed) rethrow;
+      // Founder, 15 December 2026: once the car has left, a paid seat is no longer cancelled.
+      _message = tr('La voiture est partie : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».');
+      return;
+    }
     _message = result.refundXaf == null
         ? tr('Réservation annulée.')
         : tr('Réservation annulée : {refundXaf} F remboursés (frais {feePercent} %).', {'refundXaf': result.refundXaf, 'feePercent': result.feePercent});
@@ -573,7 +581,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<void> _confirmCancel(ReservationView r) async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(tr('Annuler cette réservation ?')),
-      content: Text(tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.')),
+      content: Text(tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler.')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Garder'))),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Annuler la réservation'))),

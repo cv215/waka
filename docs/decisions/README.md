@@ -191,3 +191,9 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
   - pas de clé contre les doublons : si la réponse de création se perd, aucune page n'a été montrée, donc la recharge est notée échouée ; un retrait dont la réponse se perd reste en attente, jamais remboursé avant vérification par les finances ;
   - `no paid` reste en attente (la page n'est peut-être pas encore utilisée), seul `failure` vaut échec ;
   - MoneyFusion ne renvoie pas la monnaie : l'application étant camerounaise, le montant est compris en XAF. Le montant lu est `Montant` ; s'il ne correspond pas exactement au prix (par exemple s'il est donné après frais), le paiement part en vérification, jamais crédité. **À vérifier sur le premier paiement réel.**
+
+15 décembre 2026, décision du fondateur sur **l'annulation d'un voyage après le départ** (« Oui, corrige ») : un passager conduit jusqu'à Douala sans avoir donné son code pouvait annuler à l'arrivée et reprendre 70 % du prix.
+- Une fois la voiture partie de son arrêt, une place payée ne s'annule plus ; en cas de problème, le passager touche « Signaler ». Avant le départ, rien ne change (0, 15 ou 30 %).
+- Au moment de partir, le chauffeur est prévenu des places payées sans code ; il reste libre de partir. Un passager qui n'est pas venu est déclaré absent, comme avant (30 %).
+- Choix de l'équipe : pour un passager qui monte plus loin, la voiture est « partie » quand elle entre dans sa ville (ou à l'heure prévue pour un lieu hors de la liste) ; une place n'est plus réservée ni payée dans une voiture déjà passée, et un paiement arrivé trop tard reste dans le crédit du client.
+- **À décider** : ce que devient l'argent d'une place payée quand le chauffeur ne saisit jamais le code et ne déclare pas l'absence. Il reste retenu, et l'assistance ne peut rembourser qu'une réservation terminée.

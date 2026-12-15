@@ -309,6 +309,8 @@ public final class PersistentVoyageService {
                     (rs, n) -> new Object[] { rs.getInt(1), instant(rs.getObject(2, LocalDateTime.class)) }, gate, voyageId.toString(), fromIndex, toIndex);
             if (price.isEmpty()) return new Out<ReservationView>(null, VoyageException.Code.INVALID_REQUEST);
             if (!now.isBefore((Instant) price.getFirst()[1])) return new Out<ReservationView>(null, VoyageException.Code.DEPARTED);
+            // The driver may leave half an hour early: a seat in a car already gone could be neither taken nor cancelled.
+            if (VoyageLiveService.gone(jdbc, gate, voyageId.toString(), fromIndex, now)) return new Out<ReservationView>(null, VoyageException.Code.DEPARTED);
             int[] used = legUse(voyageId, now);
             int capacity = (Integer) voyage.getFirst()[1];
             for (int leg = fromIndex; leg < toIndex; leg++) {
@@ -344,6 +346,8 @@ public final class PersistentVoyageService {
     /**
      * The client cancels before boarding. A paid reservation is settled with the R11 tiers (by the planned
      * time of the client's boarding stop); an unpaid one simply ends. Repeating it changes nothing.
+     * Founder, 15 December 2026: once the car has left his stop, a paid seat is no longer cancelled (he could travel,
+     * then take 70 % back); the driver boards him or declares him absent, and he may report a problem.
      */
     public ReservationView cancelReservation(char[] token, String client, UUID reservationId) {
         if (reservationId == null) throw invalid();
@@ -356,6 +360,9 @@ public final class PersistentVoyageService {
             Reservation r = reservations("id", reservationId.toString()).getFirst();
             if ("boarded".equals(r.state)) return new Out<ReservationView>(null, VoyageException.Code.ALREADY_BOARDED);
             if (r.active(now)) {
+                if ("confirmed".equals(r.state) && VoyageLiveService.gone(jdbc, gate, r.voyage, r.from, now)) {
+                    return new Out<ReservationView>(null, VoyageException.Code.DEPARTED);
+                }
                 var settlement = "confirmed".equals(r.state) ? VoyageRules.cancelledByClient(r.total, r.boardingAt, now) : null;
                 end(r.id, "cancelled_by_client", now, settlement);
             }

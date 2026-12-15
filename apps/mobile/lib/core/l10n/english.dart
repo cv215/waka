@@ -2045,8 +2045,10 @@ const english = <String, String>{
       'No incidents.',
   'Annuler cette réservation ?':
       'Cancel this booking?',
-  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.':
-      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h.',
+  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler.':
+      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel.',
+  'La voiture est partie : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
+      'The car has left: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
   'Garder':
       'Keep',
   'Annuler la réservation':
@@ -2765,6 +2767,10 @@ const english = <String, String>{
   'Arrivée en temps réel': 'Arrival in real time',
   'Au départ, touche « Démarrer le voyage » : tes passagers qui ont payé voient ta voiture et l’heure d’arrivée. Garde Ouimoon ouvert pendant la route.': 'When you leave, tap “Start the trip”: your passengers who have paid see your car and the arrival time. Keep Ouimoon open on the road.',
   'Démarrer le voyage': 'Start the trip',
+  'Des passagers n’ont pas donné leur code': 'Some passengers have not given their code',
+  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Déclare-le absent après l’heure prévue.': '{seats} paid seat(s) without a code. Ask for it before you leave: you are paid at boarding. A passenger did not come? Mark them absent after the planned time.',
+  'Partir quand même': 'Leave anyway',
+  'Demander les codes': 'Ask for the codes',
   'Possible 30 minutes avant le départ ({hour}).': 'Possible 30 minutes before departure ({hour}).',
   'Tu es en route': 'You are on the road',
   '{place} dans environ {time} (vers {hour})': '{place} in about {time} (around {hour})',

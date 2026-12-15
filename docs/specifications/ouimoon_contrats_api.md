@@ -647,11 +647,12 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 
 Règles :
 - **Places par tronçon** : les places sont comptées tronçon par tronçon. Un passager Yaoundé → Edéa et un autre Edéa → Douala peuvent occuper le même siège. La demande est refusée si un tronçon serait dépassé : 409 `NOT_ENOUGH_SEATS`.
-- **Refus** : réserver son propre voyage donne 422 `OWN_VOYAGE` ; réserver après l'heure prévue à l'arrêt de montée donne 422 `DEPARTED`.
+- **Refus** : réserver son propre voyage donne 422 `OWN_VOYAGE` ; réserver après l'heure prévue à l'arrêt de montée, ou quand la voiture l'a déjà quitté, donne 422 `DEPARTED`.
 - **Attente de paiement** : une réservation commence `awaiting_payment` et garde ses places pendant la fenêtre de paiement de 3 minutes (R10, reprise faute de paramètre propre aux voyages). Passé ce délai, elle s'affiche `expired` et libère ses places. Les états `confirmed` et `boarded` viendront avec le prestataire de paiement.
 - **Annulation par le client** :
   - réservation non payée : elle se termine, sans montant ;
-  - réservation payée : le règlement R11 (0, 15 ou 30 %, à l'heure prévue de l'arrêt de montée) est calculé et enregistré (`refundXaf`, `driverXaf`, `wakaXaf`, `feePercent`).
+  - réservation payée : le règlement R11 (0, 15 ou 30 %, à l'heure prévue de l'arrêt de montée) est calculé et enregistré (`refundXaf`, `driverXaf`, `wakaXaf`, `feePercent`) ;
+  - **voiture partie (fondateur, 15 décembre 2026)** : une réservation payée ne s'annule plus, 422 `DEPARTED`, et l'argent reste retenu. Le chauffeur saisit le code ou déclare l'absence ; le client peut signaler un problème. « Partie » veut dire : « Démarrer le voyage » touché, pour le premier arrêt ; voiture entrée dans la ville, pour un arrêt suivant de la liste ; heure prévue passée, pour un lieu hors de la liste ; voyage terminé, pour tous.
 - **Annulation du voyage par son chauffeur** : chaque réservation active est annulée ; une réservation payée est remboursée en entier.
 - La liste des voyages indique, pour chaque paire d'arrêts, les places encore libres (`availableSeats`).
 - **Aucune somme ne bouge** : les montants enregistrés serviront au prestataire de paiement.

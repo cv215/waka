@@ -149,8 +149,11 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   @override
   Future<List<ReservationView>> myVoyageReservations(LoginSession s, String c) async =>
       ReservationView.parseList(reservations);
+  /// The server: the car has left this passenger's stop.
+  bool carGone = false;
   @override
   Future<ReservationView> cancelVoyageReservation(LoginSession s, String c, String id) async {
+    if (carGone) throw const PhotoProblem(PhotoFailure.departed);
     final cancelled = reservationJson(voyageId, state: 'cancelled_by_client', refund: 10200, fee: 15);
     reservations..clear()..add(cancelled);
     return ReservationView.parse(cancelled);
@@ -231,6 +234,25 @@ void main() {
     await settle(tester);
     expect(find.text('Réservation annulée : 10200 F remboursés (frais 15 %).'), findsOneWidget);
     expect(find.textContaining('482913'), findsNothing, reason: 'a cancelled reservation no longer shows its code');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('la voiture est partie : l’annulation est refusée, avec quoi faire à la place', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway..carGone = true..reservations.add(reservationJson(gateway.voyageId, state: 'confirmed'));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Une fois la voiture partie, tu ne peux plus annuler.'), findsOneWidget);
+    await tester.tap(find.text('Annuler la réservation'));
+    await settle(tester);
+    expect(find.text('La voiture est partie : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».'), findsOneWidget);
+    expect(find.text('Signaler'), findsOneWidget);
+    expect(find.textContaining('482913'), findsWidgets, reason: 'still booked: the driver can take the code late');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
