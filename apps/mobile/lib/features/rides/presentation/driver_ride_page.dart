@@ -133,6 +133,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
   bool _panelOpen = false;
   /// He moved the map himself: « Recentrer » shows until it comes back on the car.
   final _lookingAround = ValueNotifier(false);
+  /// The line being told ([_tell]): at the top of the map while he drives.
+  String? _notice;
+  Timer? _noticeGone;
   /// The size of the low bar, which the map leaves free.
   Size _barSize = Size.zero;
   /// The road he follows ([_plan], else [_myRoute]) and how far along it he is.
@@ -191,6 +194,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _lifecycle.dispose();
     unawaited(widget.stay.stop());
     _voiceLater?.cancel();
+    _noticeGone?.cancel();
     _poll?.cancel();
     _roadTimer?.cancel();
     _presence?.cancel();
@@ -365,10 +369,24 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _tell(sentence, seconds: 5);
   }
 
-  /// A short line at the bottom; the newest replaces the one shown, so nothing waits behind an old one.
-  void _tell(String text, {int seconds = 4}) => ScaffoldMessenger.maybeOf(context)
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: seconds)));
+  /// A short line at the bottom, or at the top of the map while he drives: there, the bottom holds « Terminer la course »
+  /// and the thumb buttons. The newest replaces the one shown, so nothing waits behind an old one.
+  void _tell(String text, {int seconds = 4}) {
+    _noticeGone?.cancel();
+    setState(() => _notice = text);
+    _noticeGone = Timer(Duration(seconds: seconds), () { if (mounted) setState(() => _notice = null); });
+    if (_following) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: seconds)));
+  }
+
+  /// [_notice] over the map; it never takes a touch.
+  Widget _noticeCard(ColorScheme scheme) => IgnorePointer(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520),
+      child: Semantics(container: true, liveRegion: true, child: Material(key: const Key('message-conduite'), elevation: 6,
+          color: scheme.inverseSurface, borderRadius: BorderRadius.circular(12),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Text(_notice!, style: TextStyle(color: scheme.onInverseSurface, fontSize: 16, fontWeight: FontWeight.w600, height: 1.3)))))));
 
   /// The reports within reach; a newly confirmed one within 3 km is announced, once.
   Future<void> _refreshRoads() async {
@@ -575,6 +593,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (following == _following) return;
     _following = following;
     _panelOpen = false;
+    // A line shown just before he starts goes up with him.
+    if (following) ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
     DrivingNotification(following).dispatch(context);
   }
 
@@ -841,11 +861,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
     ]))),
     const SizedBox(height: 12),
     Row(children: [
-      Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _answer(p, false), child: Text(tr('Refuser')))),
+      Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(padding: _answerPadding),
+          onPressed: _busy ? null : () => _answer(p, false), child: _answerLabel(tr('Refuser')))),
       const SizedBox(width: 10),
-      Expanded(flex: 2, child: FilledButton(onPressed: _busy ? null : () => _answer(p, true), child: Text(tr('Accepter')))),
+      Expanded(flex: 2, child: FilledButton(style: FilledButton.styleFrom(padding: _answerPadding),
+          onPressed: _busy ? null : () => _answer(p, true), child: _answerLabel(tr('Accepter')))),
     ]),
   ]);
+
+  /// One line on every screen: on a 320 px phone « Refuser » was cut in two.
+  static const _answerPadding = EdgeInsets.symmetric(horizontal: 8);
+  Widget _answerLabel(String label) => FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1));
 
   /// A card that a swipe answers: to the right [right] (green), to the left [left] (red). The buttons stay for those who
   /// prefer to tap.
@@ -935,15 +961,22 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 _places = const [];
               });
             }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading))))),
-        if (lying)
-          _dashboard(theme, media, drawn, tour, offer)
-        else ...[
+        if (lying) ...[
+          _dashboard(theme, media, drawn, tour, offer),
+          if (_notice != null)
+            Align(alignment: Alignment.topCenter, child: SafeArea(left: false, bottom: false, child: Padding(
+                padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: _noticeCard(scheme)))),
+        ] else ...[
           if (widget.title.isNotEmpty) SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: _backButton(scheme))),
           // The apps that guide turn by turn, clear of the back arrow.
-          if (_following && tour.isNotEmpty)
+          if (_following && (tour.isNotEmpty || _notice != null))
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
-                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour)))))),
+                child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
+                  if (tour.isNotEmpty)
+                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour))),
+                  if (_notice != null) _noticeCard(scheme),
+                ])))),
           // In a browser the map is a page element that would take the touches meant for the panel over it.
           // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
           Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -965,7 +998,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
                         ]))))),
               ))
             else
-              MapShield(child: ConstrainedBox(
+              // Flexible: on a phone lying down, the panel takes what the buttons above it leave, and never runs under the tabs.
+              Flexible(child: MapShield(child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: media.size.height * 0.66, maxWidth: 640),
                 child: Material(
                   color: scheme.surface,
@@ -973,7 +1007,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
                   child: SafeArea(top: false, child: _panel(theme, drawn, tour, offer)),
                 ),
-              )),
+              ))),
           ])),
         ],
       ]),
@@ -1206,8 +1240,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Widget _fixedOffer(ThemeData theme, DriverProposalView offer) {
     final scheme = theme.colorScheme, media = MediaQuery.of(context);
     // Its two buttons stay on the screen, even with the largest text: what does not fit above them scrolls.
-    final lying = _following && media.size.width > media.size.height && media.size.height < 500 && !_panelOpen;
-    final room = lying ? media.size.height - media.padding.vertical : media.size.height * 0.42;
+    final low = media.size.width > media.size.height && media.size.height < 500;
+    final lying = _following && low && !_panelOpen;
+    // Lying down without navigation: the ride to answer takes nearly the whole panel, the list above it gives way.
+    final room = lying ? media.size.height - media.padding.vertical : media.size.height * (low ? 0.6 : 0.42);
     return MediaQuery.withClampedTextScaling(maxScaleFactor: drivingTextScale, child: DecoratedBox(
       key: const Key('proposition-fixe'),
       decoration: BoxDecoration(color: scheme.surface,

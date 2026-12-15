@@ -59,7 +59,7 @@ Widget _map(BuildContext context, RidePoint? a, RidePoint? b, void Function(Ride
     ColoredBox(color: const Color(0xFF2B2D33), child: Text(follow ? 'suivi' : 'carte', style: const TextStyle(fontSize: 10)));
 
 Future<DrivingFixture> _open(WidgetTester tester, {Size size = const Size(390, 844), double text = 1, String state = 'confirmed',
-    void Function(DrivingFixture)? before, Widget Function(Widget page, LoginFlow login)? inside}) async {
+    void Function(DrivingFixture)? before, Widget Function(Widget page, LoginFlow login)? inside, bool told = false}) async {
   _gps = start;
   _opened.clear();
   _spoken.clear();
@@ -81,6 +81,7 @@ Future<DrivingFixture> _open(WidgetTester tester, {Size size = const Size(390, 8
       voice: (sentence) { _spoken.add(sentence); return true; }, openLink: (link) async { _opened.add(link); return true; }, pollEvery: null, presenceEvery: null, followEvery: null);
   await tester.pumpWidget(MaterialApp(home: inside?.call(page, login) ?? page));
   await settle(tester);
+  if (told) return server;
   await tester.pump(const Duration(seconds: 6)); // the short line « Tu es arrivé » and the like are gone
   await settle(tester);
   return server;
@@ -93,7 +94,7 @@ void _reachable(WidgetTester tester, Finder finder, String name) {
   expect(finder, findsOneWidget, reason: name);
   final box = tester.getRect(finder), screen = Offset.zero & tester.view.physicalSize;
   expect(box.width, greaterThanOrEqualTo(48), reason: '$name $box');
-  expect(box.height, greaterThanOrEqualTo(48), reason: '$name $box');
+  expect(box.height, greaterThanOrEqualTo(47.999), reason: '$name $box'); // 48, less the rounding of a scrolled card
   expect(screen.contains(box.topLeft) && screen.contains(box.bottomRight - const Offset(1, 1)), isTrue, reason: '$name $box in $screen');
   expect(finder.hitTestable(), findsOneWidget, reason: '$name is covered');
 }
@@ -263,6 +264,29 @@ void main() {
     expect(find.text('Le client a annulé la course.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  // Seen on the demo, 15 December 2026: « Tu es arrivé (…) Tu peux terminer la course. » lay on « Terminer la course » for
+  // five seconds, and his touch was lost.
+  for (final (size, text) in const [(Size(320, 568), 1.0), (Size(320, 568), 1.6), (Size(390, 844), 1.0), (Size(844, 390), 1.0),
+      (Size(800, 360), 1.0)]) {
+    testWidgets('arrivé chez le client, le message ne cache ni l’action, ni « Urgence », ni le signalement : $size, texte ×$text', (tester) async {
+      final server = await _open(tester, size: size, text: text, before: (_) => _gps = corner, told: true);
+      final message = find.textContaining('Tu es arrivé au point de rendez-vous');
+      expect(message, findsOneWidget, reason: 'the message is on screen');
+      expect((Offset.zero & size).contains(tester.getRect(message).topLeft), isTrue);
+      expect((Offset.zero & size).contains(tester.getRect(message).bottomRight), isTrue);
+      _reachable(tester, _button('Je suis arrivé au départ'), 'arrivé');
+      _reachable(tester, find.byKey(const Key('urgence')), 'urgence');
+      _reachable(tester, find.byType(RoadReportButton), 'signalement');
+      await tester.tap(_button('Je suis arrivé au départ'));
+      await settle(tester);
+      expect(server.states[rideId], 'driver_arrived');
+      await tester.pump(const Duration(seconds: 6));
+      expect(message, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   for (final (size, text) in const [(Size(320, 568), 1.0), (Size(320, 568), 1.6), (Size(390, 844), 1.0), (Size(390, 844), 2.0),
       (Size(844, 390), 1.0), (Size(568, 320), 1.0)]) {
