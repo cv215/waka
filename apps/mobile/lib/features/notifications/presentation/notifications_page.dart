@@ -254,6 +254,23 @@ Future<void> _offerPhoneNotifications(BuildContext context, LoginFlow login, Pho
   }
 }
 
+/// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): no browser keeps the driver's page alive on a
+/// locked phone or behind Waze, but it still shows Ouimoon's notifications, which ring for a ride (push-sw.js). Asked when
+/// he touches « En ligne »; refused, he is online all the same. The activity notifications keep their own « Activer ».
+Future<void> ringForRides(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
+  final session = login.session, client = login.clientInstance, found = login.gateway;
+  await prepareWebPush(login);
+  if (!phone.available || found is! NotificationGateway || session == null || client == null) return;
+  final token = await phone.enable();
+  if (token == null) return;
+  try {
+    await (found as NotificationGateway).registerPushDevice(session, client, token);
+  } on PhotoProblem catch (_) {} // tried again the next time he goes online
+}
+
+/// The Android app has its own service and its own ringing (stay_online_io.dart).
+Future<void> websiteRideAlerts(LoginFlow login) => kIsWeb ? ringForRides(login) : Future.value();
+
 /// Signing out: this phone stops receiving this account's reminders (best effort, never blocks the sign-out).
 Future<void> forgetThisPhone(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
   final session = login.session, client = login.clientInstance, found = login.gateway;

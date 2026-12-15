@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -45,6 +46,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
 
   @override
   Future<DriverPresenceView> setPresence(LoginSession s, String c, bool online, RidePoint? at, {RidePoint? destination}) async {
+    if (online && slow != null) await slow!.future;
+    if (!online && offlineFails) throw const PhotoProblem(PhotoFailure.unavailable);
     driverCalls.add('presence:$online:${at?.toJson()}${destination == null ? '' : ':vers:${destination.toJson()}'}');
     if (!allowed) throw const PhotoProblem(PhotoFailure.driverNotAllowed);
     // The tour: each accepted ride still going, pickup (unless on board) then drop-off.
@@ -60,6 +63,10 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
       'destination': destination?.toJson(), 'route': destination == null ? null : '_p~iF~ps|U_ulLnnqC',
       'plan': online && stops.isNotEmpty ? r's|pVg`ieAgh@zTcrAj\ksAvQ' : null, 'stops': online ? stops : []});
   }
+
+  /// A slow network: the position waits for this before it reaches the server; « hors ligne » may also not get through.
+  Completer<void>? slow;
+  bool offlineFails = false;
 
   /// A server restarting: the next proposal reads fail as unavailable.
   bool down = false;
@@ -186,6 +193,9 @@ final spoken = <String>[];
 /// What was asked of the phone to stay reachable when locked (founder, 15 December 2026).
 final stayed = <String>[];
 
+/// How often the browser was asked for the notifications that ring for a ride (founder, 15 December 2026).
+var alertsAsked = 0;
+
 class _FakeStay implements StayOnline {
   const _FakeStay();
   @override
@@ -199,9 +209,10 @@ class _FakeStay implements StayOnline {
 }
 
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
-    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false}) async {
+    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false, Future<RidePoint?> Function()? readPosition}) async {
   opened.clear();
   alertsPlayed = 0;
+  alertsAsked = 0;
   spoken.clear();
   stayed.clear();
   tester.view.physicalSize = const Size(900, 2600);
@@ -217,11 +228,12 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
     await login.initialize();
     return (login, gateway);
   }))!;
-  await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _fakeMap, readPosition: () async => gps,
+  await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _fakeMap, readPosition: readPosition ?? () async => gps,
       openLink: (link) async { opened.add(link); return true; },
       newRideAlert: () { alertsPlayed++; return true; },
       voice: (sentence) { spoken.add(sentence); return true; },
       stay: const _FakeStay(),
+      rideAlerts: (_) async => alertsAsked++,
       pollEvery: pollEvery, presenceEvery: null)));
   await settle(tester);
   return gateway;
@@ -549,6 +561,65 @@ void main() {
     expect(server.driverCalls, isEmpty);
     await tester.pumpWidget(const SizedBox());
     expect(stayed.last, 'stop', reason: 'leaving the screen ends it');
+  });
+
+  // Review of 15 December 2026: unlocking the phone sends the position again; « Passer hors ligne » touched right then
+  // must win, or he stays online with nothing reading the rides any more.
+  testWidgets('hors ligne touché pendant la lecture du GPS : la position n’est plus envoyée, il reste hors ligne', (tester) async {
+    Completer<RidePoint?>? gps;
+    final server = await _open(tester, readPosition: () => gps?.future ?? Future.value(const RidePoint(3.8601, 11.5202)));
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(alertsAsked, 1, reason: 'the browser is asked at the touch');
+    server.driverCalls.clear();
+    stayed.clear();
+    gps = Completer();
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    await tester.tap(find.text('Passer hors ligne'));
+    await settle(tester);
+    gps.complete(const RidePoint(3.8601, 11.5202));
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c.startsWith('presence:')), ['presence:false:null']);
+    expect(find.byKey(const Key('en-ligne')), findsOneWidget);
+    expect(stayed, isNot(contains('start')));
+  });
+
+  testWidgets('hors ligne touché pendant un envoi lent : le serveur lit « hors ligne » en dernier', (tester) async {
+    final server = await _open(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    server.driverCalls.clear();
+    stayed.clear();
+    server.slow = Completer();
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    await tester.tap(find.text('Passer hors ligne'));
+    await tester.pump();
+    server.slow!.complete();
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c.startsWith('presence:')).last, 'presence:false:null');
+    expect(find.byKey(const Key('en-ligne')), findsOneWidget);
+    expect(stayed, isNot(contains('start')));
+  });
+
+  testWidgets('hors ligne non reçu par le serveur : l’écran dit en ligne et continue à lire les courses', (tester) async {
+    final server = await _open(tester, pollEvery: const Duration(seconds: 4), before: (s) => s.offers = 0);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    server.offlineFails = true;
+    await tester.tap(find.text('Passer hors ligne'));
+    await settle(tester);
+    expect(find.text('Passer hors ligne'), findsOneWidget);
+    server.offers = 1;
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(alertsPlayed, 1, reason: 'a ride still reaches him');
+    await tester.pumpWidget(const SizedBox());
   });
 
   // Simulation of a real tour, 15 December 2026: with clients on board, a new ride arrived above the list, out of sight,

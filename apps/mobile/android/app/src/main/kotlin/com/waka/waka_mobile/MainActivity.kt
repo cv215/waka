@@ -16,8 +16,11 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -36,6 +39,8 @@ class MainActivity : FlutterActivity() {
     private val ringSound get() = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
     private val ringUse = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+    /** Android 7 cannot end a notification by itself: without this it would ring until touched if the network fell. */
+    private val ringEnds = Handler(Looper.getMainLooper())
     private val stopRinging = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             notifications?.cancel(NEW_RIDE)
@@ -68,16 +73,16 @@ class MainActivity : FlutterActivity() {
             notifications?.createNotificationChannel(rides)
         }
         // « Arrêter la sonnerie », also on a locked phone (founder, 15 December 2026). This app only can send it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(stopRinging, IntentFilter(STOP), Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(stopRinging, IntentFilter(STOP))
-        }
+        ContextCompat.registerReceiver(this, stopRinging, IntentFilter(STOP), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
+
+    /** Back in Ouimoon Chauffeur leaves the app running behind, as the home button does: closing it would end the location
+     *  service, and a driver on his way to Waze would receive no ride any more. */
+    override fun popSystemNavigator(): Boolean = keepsDriversOnline() && moveTaskToBack(true)
 
     override fun onDestroy() {
         unregisterReceiver(stopRinging)
+        ringEnds.removeCallbacksAndMessages(null)
         notifications?.cancel(NEW_RIDE)
         super.onDestroy()
     }
@@ -177,6 +182,10 @@ class MainActivity : FlutterActivity() {
         val shown = builder.build()
         if (rings) shown.flags = shown.flags or Notification.FLAG_INSISTENT
         notifications?.notify(NEW_RIDE, shown)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            ringEnds.removeCallbacksAndMessages(null)
+            ringEnds.postDelayed({ notifications?.cancel(NEW_RIDE) }, left)
+        }
     }
 
     private fun vibrate() {

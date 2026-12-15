@@ -40,7 +40,8 @@ class PhoneStayOnline implements StayOnline {
     try { await lit?.release().toDart; } on Object { /* already released */ }
   }
 
-  /// The page itself rings (alert_web.dart); a hidden page is reached by the website's own notification, sent by the server.
+  /// The page itself rings (alert_web.dart); a hidden page is reached by the website's own notification,
+  /// sent by the server once he allowed it (ringForRides).
   @override
   void newRide(String title, String text, Duration left) {}
   @override
