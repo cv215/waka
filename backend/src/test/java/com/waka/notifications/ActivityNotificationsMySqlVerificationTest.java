@@ -115,7 +115,7 @@ class ActivityNotificationsMySqlVerificationTest {
 
     @AfterEach void cleanOnlyOurRandomNamespace() {
         if (jdbc != null && gate != null) {
-            for (String table : List.of("web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting",
+            for (String table : List.of("ride_reservation", "ride_search", "quote", "web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting",
                     "voyage_route_interest", "connection_city", "driver_application", "push_device", "notification_preference", "identity_email_code",
                     "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
                 jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -280,6 +280,78 @@ class ActivityNotificationsMySqlVerificationTest {
                 gate, after.message().data().get("id")), "once a month");
         assertNotNull(bruno);
     }
+
+    /**
+     * Founder, 15 December 2026: « une course dans ta ville a été effectuée et toi tu attends quoi ». Only a ride really finished in
+     * the person's town, someone else's, ten minutes to two hours ago, twice a day at most; five a day even without one.
+     */
+    @Test void aRideJustFinishedInTheTownIsToldTwiceADayAtMostAndTheDayStillHasFive() {
+        char[] paul = open(PAUL);
+        open(AMINA);
+        open(BRUNO);
+        notifications.registerDevice(paul, client, PHONE_PAUL, "android");
+        notifications.change(paul, client, true, null);
+        jdbc.update("INSERT INTO connection_city (gate_hash,account_id,city_code,source,seen_at) VALUES (?,?,'DOUALA','gps',?)", gate,
+                account(PAUL).toString(), sql(clock.instant()));
+        var activity = activity(sources());
+        LocalDate monday = LocalDate.of(2026, 12, 7);
+
+        // Nothing happened near him: five all the same, all different, none about a ride in town.
+        clock.atDouala(monday, 7, 0);
+        for (int i = 0; i < 5; i++) next(activity, PHONE_PAUL);
+        assertEquals(5, to(PHONE_PAUL).stream().map(s -> s.message().title()).distinct().count());
+        assertTrue(to(PHONE_PAUL).stream().allMatch(s -> s.message().kind().equals("ride_wish")));
+
+        // Another town's ride, his own, one finished a minute ago and one of this morning are not told.
+        clock.atDouala(monday.plusDays(1), 12, 0);
+        Instant noon = clock.instant();
+        ride(AMINA, BRUNO, "YAOUNDE", noon.minusSeconds(1200));
+        ride(PAUL, BRUNO, "DOUALA", noon.minusSeconds(5400));
+        ride(AMINA, BRUNO, "DOUALA", noon.minusSeconds(60));
+        ride(AMINA, BRUNO, "DOUALA", noon.minusSeconds(4 * 3600));
+        activity.run(noon, 2000);
+        assertEquals("ride_wish", to(PHONE_PAUL).get(5).message().kind());
+
+        // Then Amina's, when it is ten minutes old: the town, never a name, a place or a time.
+        ride(AMINA, BRUNO, "DOUALA", noon.plusSeconds(3000));
+        Sent told = next(activity, PHONE_PAUL);
+        assertEquals("city_moment", told.message().kind());
+        assertEquals("4 courses à Douala aujourd'hui", told.message().title(), "the town's real number of the day");
+        assertTrue(told.message().body().startsWith("Et toi, tu attends quoi"), told.message().body());
+        assertEquals("ride-" + monday.plusDays(1) + "-1", jdbc.queryForObject("SELECT ref_key FROM activity_notification_sent WHERE gate_hash=? "
+                + "AND variant='ride_done'", String.class, gate), "no ride's id is kept");
+        // The same ride is not told twice, a later one is, and that is all for the day.
+        ride(AMINA, BRUNO, "DOUALA", told.at().plusSeconds(900));
+        Sent second = next(activity, PHONE_PAUL);
+        assertEquals("5 courses à Douala aujourd'hui", second.message().title());
+        ride(AMINA, BRUNO, "DOUALA", second.at().plusSeconds(900));
+        for (int i = 0; i < 5; i++) next(activity, PHONE_PAUL); // the end of that day, then the next one
+        assertEquals(2, to(PHONE_PAUL).stream().filter(s -> s.at().atZone(ActivityNotifications.DOUALA).toLocalDate().equals(monday.plusDays(1))
+                && s.message().kind().equals("city_moment")).count());
+
+        // Another day, the first ride of the town.
+        clock.atDouala(monday.plusDays(3), 12, 0);
+        ride(AMINA, BRUNO, "DOUALA", clock.instant().minusSeconds(900));
+        Sent one = next(activity, PHONE_PAUL);
+        assertEquals("Une course vient de se terminer à Douala", one.message().title());
+        for (Sent s : to(PHONE_PAUL)) assertEquals(PushSender.SILENT_CHANNEL, s.message().channel(), "only the rides ring");
+    }
+
+    /** A ride finished in a town, written as the services would (only the columns read here matter). */
+    private void ride(String rider, String driver, String city, Instant ended) {
+        String quote = UUID.randomUUID().toString(), search = UUID.randomUUID().toString(), id = UUID.randomUUID().toString();
+        LocalDateTime at = sql(ended.minus(Duration.ofMinutes(40)));
+        jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,fare_version,"
+                + "band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,'shared',1,500,'launch-v1','B01',150,150,'cle-locale',?,?,?,?)",
+                gate, quote, account(rider).toString(), mac(), mac(), new byte[32], at, at.plusMinutes(5), city);
+        jdbc.update("INSERT INTO ride_search (gate_hash,id,quote_id,client_account_id,state,reservation_id,request_mac,created_at,expires_at) "
+                + "VALUES (?,?,?,?,'matched',?,?,?,?)", gate, search, quote, account(rider).toString(), id, mac(), at, at.plusMinutes(5));
+        jdbc.update("INSERT INTO ride_reservation (gate_hash,id,search_id,client_account_id,driver_account_id,mode,seats,price_xaf,commission_xaf,driver_xaf,"
+                + "fare_version,state,active_marker,hold_expires_at,ended_at,key_id,boarding_code_mac,boarding_code_cipher,created_at) "
+                + "VALUES (?,?,?,?,?,'shared',1,150,15,135,'launch-v1','finished',NULL,?,?,'cle-locale',?,?,?)", gate, id, search,
+                account(rider).toString(), account(driver).toString(), at.plusMinutes(3), sql(ended), mac(), new byte[16], at);
+    }
+    private static String mac() { byte[] value = new byte[32]; new SecureRandom().nextBytes(value); return java.util.HexFormat.of().formatHex(value); }
 
     /**
      * The switch « Activité et bons plans » stops them, and the person is counted under the kind of the last one received;

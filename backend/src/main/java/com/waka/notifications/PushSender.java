@@ -17,6 +17,17 @@ public interface PushSender {
         REFUSED
     }
 
+    /**
+     * Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». The only kinds
+     * that ring, on the phone's own ride channel ({@link #RIDE_CHANNEL}) and in the website's worker (web/push-sw.js, same
+     * list); all the others arrive without a sound.
+     */
+    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived");
+    /** The Android channels, made by the app (MainActivity): the rides ring, the rest is silent. */
+    String RIDE_CHANNEL = "ouimoon_course", SILENT_CHANNEL = "ouimoon_activite";
+
+    static String channelOf(String kind) { return RINGING.contains(kind) ? RIDE_CHANNEL : SILENT_CHANNEL; }
+
     Result send(String deviceToken, String title, String body);
 
     /**

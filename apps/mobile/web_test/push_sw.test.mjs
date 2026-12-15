@@ -15,27 +15,41 @@ const ID = '1f0c9b2e-5d1a-4f7e-9c33-0a8d2b6e4f10';
 const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
 
 /** The worker in a fresh scope, with the windows of the browser and what it does with them. */
-function worker({ windows = [], openWindow, matchAll } = {}) {
+function worker({ windows = [], openWindow, matchAll, maxActions = 2, during = () => {} } = {}) {
   const listeners = {};
-  const shown = [], opened = [], calls = [];
+  const shown = [], opened = [], calls = [], waits = [];
+  // What is on the locked phone now: one notification per tag, as the browser keeps them.
+  const there = new Map();
+  const dismiss = (tag) => { there.delete(tag); };
+  // The worker's four seconds pass at once; [during] plays what the person does meanwhile.
+  const setTimeout = (done, ms) => { waits.push(ms); Promise.resolve(during({ round: waits.length, there, dismiss, fire })).then(done); };
   const self = {
     location: new URL(`${ORIGIN}/push-sw.js`),
     addEventListener: (type, listener) => { listeners[type] = listener; },
     skipWaiting: () => { calls.push('skipWaiting'); return Promise.resolve(); },
-    registration: { showNotification: (title, options) => { shown.push({ title, ...options }); return Promise.resolve(); } },
+    registration: {
+      showNotification: (title, options) => {
+        if (options.silent && options.vibrate) throw new TypeError('a silent notification cannot vibrate');
+        shown.push({ title, ...options });
+        there.set(options.tag, { title, ...options, close: () => dismiss(options.tag) });
+        return Promise.resolve();
+      },
+      getNotifications: async ({ tag }) => [...there.values()].filter((n) => n.tag === tag),
+    },
+    Notification: { maxActions },
     clients: {
       claim: () => { calls.push('claim'); return Promise.resolve(); },
       matchAll: matchAll || (async () => windows),
       openWindow: openWindow || (async (url) => { opened.push(url); return {}; }),
     },
   };
-  vm.runInNewContext(source, { self, URL, console });
+  vm.runInNewContext(source, { self, URL, console, setTimeout });
   async function fire(type, event) {
     let work = Promise.resolve();
     listeners[type]({ ...event, waitUntil: (promise) => { work = promise; } });
     await work; // a rejected promise here would be an error left in the browser
   }
-  return { listeners, shown, opened, calls, fire };
+  return { listeners, shown, opened, calls, fire, there, waits };
 }
 
 function pushOf(value) {
@@ -160,4 +174,69 @@ test('a browser that refuses to focus, to list its tabs or to open a window leav
   const odd = worker({ windows: [{ url: 'not a url', focus() { throw new Error('never'); } }] });
   await odd.fire('notificationclick', click({ id: ID }));
   assert.deepEqual(plain(odd.opened), [`${ORIGIN}/?n=${ID}`]);
+});
+
+// Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course et ça doit être
+// arrêtable même téléphone verrouillé ».
+const RIDE = { title: 'Ton chauffeur arrive dans 2 min', body: 'Prépare-toi à le rejoindre.', kind: 'driver_near' };
+const sounds = (w) => w.shown.filter((n) => !n.silent).length;
+
+test('only the rides make a sound; everything else arrives in silence', async () => {
+  for (const kind of ['ride_wish', 'city_moment', 'weekly_rides', 'voyage_seats', 'drivers_nearby', 'voyage_match', 'reminder', 'future_kind', '']) {
+    const w = worker();
+    await w.fire('push', pushOf({ title: 'Ouimoon', body: 'x', kind, id: ID }));
+    assert.equal(w.shown.length, 1, kind);
+    assert.equal(w.shown[0].silent, true, kind);
+    assert.equal(w.shown[0].vibrate, undefined, kind);
+  }
+  for (const kind of ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived']) {
+    const w = worker();
+    await w.fire('push', pushOf({ ...RIDE, kind }));
+    assert.ok(!w.shown[0].silent && w.shown[0].vibrate.length > 0 && w.shown[0].renotify, kind);
+  }
+});
+
+test('a ride rings again every four seconds, about twenty seconds in all, with a button to stop it', async () => {
+  const w = worker();
+  await w.fire('push', pushOf(RIDE));
+  assert.equal(sounds(w), 6);
+  assert.deepEqual(w.waits, [4000, 4000, 4000, 4000, 4000]);
+  assert.deepEqual(plain(w.shown[0].actions), [{ action: 'stop', title: 'Arrêter la sonnerie' }]);
+  const offline = worker();
+  await offline.fire('push', pushOf({ ...RIDE, kind: 'nearby_client' }));
+  assert.equal(sounds(offline), 1, 'a driver who is offline hears it once');
+});
+
+test('« Arrêter la sonnerie » on the locked phone: the sound stops at once, the text stays, Ouimoon does not open', async () => {
+  const w = worker({ during: async ({ round, there, fire }) => {
+    if (round === 2) await fire('notificationclick', { action: 'stop', notification: there.get('driver_near') });
+  } });
+  await w.fire('push', pushOf(RIDE));
+  assert.equal(sounds(w), 2, 'nothing more after the button');
+  const last = w.shown.at(-1);
+  assert.ok(last.silent && last.title === RIDE.title && last.body === RIDE.body && !last.actions);
+  assert.ok(w.there.has('driver_near'));
+  assert.deepEqual(plain(w.opened), []);
+});
+
+test('swiped away or touched, it never comes back', async () => {
+  const swiped = worker({ during: ({ round, dismiss }) => { if (round === 1) dismiss('driver_near'); } });
+  await swiped.fire('push', pushOf(RIDE));
+  assert.equal(sounds(swiped), 1);
+  const touched = worker({ during: async ({ round, there, fire }) => {
+    if (round === 1) await fire('notificationclick', { action: '', notification: there.get('driver_near') });
+  } });
+  await touched.fire('push', pushOf(RIDE));
+  assert.equal(sounds(touched), 1);
+  assert.deepEqual(plain(touched.opened), [`${ORIGIN}/`]);
+});
+
+test('Ouimoon on the screen rings by itself, and a phone without buttons hears it once', async () => {
+  const open = worker({ windows: [{ ...tab(`${ORIGIN}/`), visibilityState: 'visible' }] });
+  await open.fire('push', pushOf(RIDE));
+  assert.equal(sounds(open), 1);
+  const iphone = worker({ maxActions: 0 });
+  await iphone.fire('push', pushOf(RIDE));
+  assert.equal(sounds(iphone), 1);
+  assert.equal(iphone.shown[0].actions, undefined);
 });

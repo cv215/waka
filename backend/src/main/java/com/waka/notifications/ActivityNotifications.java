@@ -39,9 +39,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *   <li><b>drivers_nearby</b>: at rush hours, when at least three drivers are online within 3 km of the person's last
  *       departure (counted per cell of about 1 km: never a driver nor a position), once per rush hour;</li>
  *   <li><b>city_moment</b>: rain announced in the person's town (MET Norway), Friday evening, the end of the month, each once;</li>
+ *   <li><b>city_moment / ride_done</b> (founder, 15 December 2026: « une course dans ta ville a été effectuée et toi tu attends
+ *       quoi »): a ride really finished in the person's town in the last two hours, someone else's, at least ten minutes ago,
+ *       told twice a day at most; the town only, never a place, a person or an exact time;</li>
  *   <li><b>weekly_rides</b>: the real number of rides finished in the person's town over seven days, when it reaches the
  *       founder's threshold, at most once every six days;</li>
- *   <li><b>ride_wish</b>: otherwise a message that is always true and has no figure, never the same as the last three.</li>
+ *   <li><b>ride_wish</b>: otherwise a message that is always true and has no figure, never the same as the last eight.</li>
  * </ol>
  * Place names come from Ouimoon's own list of towns only, never from a text someone typed. The payload carries the
  * kind and the notification's own id, nothing about the person. A slot is written before anything leaves, so two rounds
@@ -50,7 +53,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * and the switch turns it all off; the ride alerts are separate and untouched.
  */
 public final class ActivityNotifications {
-    public static final String CHANNEL = "ouimoon_activite";
+    public static final String CHANNEL = PushSender.SILENT_CHANNEL;
     static final java.time.ZoneId DOUALA = NotificationService.DOUALA;
     static final int MIN_DRIVERS = 3;
     static final double NEARBY_KM = 3.0;
@@ -59,7 +62,10 @@ public final class ActivityNotifications {
             KEPT = Duration.ofDays(90), ROUND_BUDGET = Duration.ofSeconds(120),
             // Security review of 13 December 2026: nothing is sent this close to the end of the sending hours.
             LAST_CALL = Duration.ofMinutes(5);
-    static final int STOP_AFTER_FAILURES = 20, WISH_VARIANTS = 8;
+    static final int STOP_AFTER_FAILURES = 20, WISH_VARIANTS = 16, WISHES_REMEMBERED = 8;
+    /** « Une course vient de se terminer à Douala »: how fresh, how long after, how often, and from how many the day is told. */
+    static final Duration RIDE_DONE_FRESH = Duration.ofHours(2), RIDE_DONE_DELAY = Duration.ofMinutes(10);
+    static final int RIDE_DONE_PER_DAY = 2, RIDES_DONE_COUNTED = 3;
     /** « M'envoyer une notification maintenant » (founder, 14 December 2026): three an hour per account, kept ten minutes. */
     static final int TRIALS_PER_HOUR = 3, TRIAL_TTL_SECONDS = 600, TRIALS_REMEMBERED = 50_000;
     static final Duration TRIAL_WINDOW = Duration.ofHours(1);
@@ -399,7 +405,12 @@ public final class ActivityNotifications {
                     : new Choice("city_moment", "rain", "rain-" + today, "Pluie annoncée à " + town,
                     "Reste au sec : commande ta course, le chauffeur vient te chercher là où tu es.", 3 * 3600);
         }
-        // 5. The town's real week, when it is good.
+        // 5. A ride someone else has just finished in the person's town.
+        if (city != null) {
+            Choice done = rideDone(person.id, city, town, history, today, now, en);
+            if (done != null) return done;
+        }
+        // 6. The town's real week, when it is good.
         if (city != null && !since(history, "weekly_rides", now.minus(Duration.ofDays(6)))) {
             int rides = cityRides(now).getOrDefault(city, 0);
             if (rides >= settings.weeklyRidesMin()) {
@@ -410,14 +421,14 @@ public final class ActivityNotifications {
                         "Les habitants " + of(town) + " se déplacent avec Ouimoon. Et toi, où vas-tu aujourd'hui ?", 6 * 3600);
             }
         }
-        // 6. Friday evening.
+        // 7. Friday evening.
         if (local.getDayOfWeek() == DayOfWeek.FRIDAY && local.getHour() >= 16 && never(history, "city_moment", "friday-" + today)) {
             return en ? new Choice("city_moment", "friday", "friday-" + today, "It's Friday evening",
                     "Going out tonight? Book your Ouimoon ride and know the price before you go.", 4 * 3600)
                     : new Choice("city_moment", "friday", "friday-" + today, "C'est vendredi soir",
                     "Une sortie ce soir ? Commande ta course Ouimoon, tu connais le prix avant de partir.", 4 * 3600);
         }
-        // 7. The end of the month (its last three days).
+        // 8. The end of the month (its last three days).
         String month = "month-" + today.getYear() + "-" + today.getMonthValue();
         if (today.getDayOfMonth() > today.lengthOfMonth() - 3 && never(history, "city_moment", month)) {
             return en ? new Choice("city_moment", "month_end", month, "End of the month",
@@ -425,8 +436,40 @@ public final class ActivityNotifications {
                     : new Choice("city_moment", "month_end", month, "C'est la fin du mois",
                     "Courses, visites, sorties : avec Ouimoon, tu connais le prix avant de partir.", 6 * 3600);
         }
-        // 8. Always true, no figure, never one of the last three.
+        // 9. Always true, no figure, never one of the last eight.
         return wish(person.id, today, person.countToday, history, en);
+    }
+
+    /**
+     * Founder, 15 December 2026: « une course dans ta ville a été effectuée et toi tu attends quoi ». Real rides only; from three
+     * finished in the town today, their number. The second of the day needs a ride finished since the first.
+     */
+    private Choice rideDone(String account, String city, String town, List<Past> history, LocalDate today, Instant now, boolean en) {
+        int told = 0;
+        Instant last = null;
+        for (Past p : history) {
+            if (!"city_moment".equals(p.kind) || !"ride_done".equals(p.variant) || !p.at.atZone(DOUALA).toLocalDate().equals(today)) continue;
+            told++;
+            if (last == null || p.at.isAfter(last)) last = p.at;
+        }
+        if (told >= RIDE_DONE_PER_DAY) return null;
+        RidesDone done = ridesDone(now);
+        for (Done ride : done.rides) {
+            if (!ride.city.equals(city) || ride.client.equals(account) || ride.driver.equals(account) || (last != null && !ride.at.isAfter(last))) continue;
+            int rides = done.today.getOrDefault(city, 0);
+            String ref = "ride-" + today + "-" + (told + 1);
+            if (rides >= RIDES_DONE_COUNTED) {
+                return en ? new Choice("city_moment", "ride_done", ref, number(rides, true) + " rides in " + town + " today",
+                        "What are you waiting for? Your ride is a few taps away, and the price shows before you book.", 2 * 3600)
+                        : new Choice("city_moment", "ride_done", ref, number(rides, false) + " courses à " + town + " aujourd'hui",
+                        "Et toi, tu attends quoi ? Ta course est à quelques gestes, le prix s'affiche avant de commander.", 2 * 3600);
+            }
+            return en ? new Choice("city_moment", "ride_done", ref, "Someone just finished a ride in " + town,
+                    "What are you waiting for? Book yours, the price shows before you go.", 3600)
+                    : new Choice("city_moment", "ride_done", ref, "Une course vient de se terminer à " + town,
+                    "Et toi, tu attends quoi ? Commande la tienne, le prix s'affiche avant de partir.", 3600);
+        }
+        return null;
     }
 
     /** The always-true messages (founder: « des notifications qui donnent envie de faire une course »). */
@@ -438,7 +481,15 @@ public final class ActivityNotifications {
             { "Partage ta course, paie moins", "En place partagée, tu paies seulement ta place." },
             { "Envie de confort ?", "Choisis VIP et garde la voiture rien que pour toi." },
             { "Tes adresses t'attendent", "Tes adresses enregistrées et tes trajets récents sont à un toucher dans Ouimoon." },
-            { "Un trajet entre deux villes ?", "Trouve un voyage et réserve ta place dans Ouimoon." } };
+            { "Un trajet entre deux villes ?", "Trouve un voyage et réserve ta place dans Ouimoon." },
+            { "Et toi, tu attends quoi ?", "Ta prochaine course se commande en quelques gestes, au prix affiché avant de partir." },
+            { "Marché, école, boulot ?", "Ouimoon t'emmène tous les jours, au prix affiché avant de partir." },
+            { "Tu rentres comment ?", "Commande ta course et regarde ton chauffeur venir jusqu'à toi sur la carte." },
+            { "Un rendez-vous important ?", "Pars tranquille : Ouimoon te prévient quand ton chauffeur est tout près." },
+            { "Combien coûte ton trajet ?", "Regarde le prix dans Ouimoon : ça ne t'engage à rien." },
+            { "Parle d'Ouimoon autour de toi", "Plus on est nombreux, plus il est facile de partager une course." },
+            { "Tu pars avec des amis ?", "Réserve plusieurs places dans la même course, en une seule commande." },
+            { "La course de tous les jours", "Enregistre ta maison et ton travail : la prochaine fois, un toucher suffit." } };
     static final String[][] WISHES_EN = {
             { "Feel like going out?", "Your next ride is a few taps away. The price shows before you book." },
             { "Where to today?", "Pick your destination, Ouimoon finds you a driver." },
@@ -447,14 +498,22 @@ public final class ActivityNotifications {
             { "Share your ride, pay less", "With a shared seat, you only pay for your seat." },
             { "Feel like comfort?", "Choose VIP and keep the car just for you." },
             { "Your places are ready", "Your saved places and recent trips are one tap away in Ouimoon." },
-            { "Travelling between towns?", "Find a trip and book your seat in Ouimoon." } };
+            { "Travelling between towns?", "Find a trip and book your seat in Ouimoon." },
+            { "What are you waiting for?", "Your next ride is a few taps away, at the price shown before you go." },
+            { "Market, school, work?", "Ouimoon takes you there every day, at the price shown before you go." },
+            { "How are you getting home?", "Book your ride and watch your driver come to you on the map." },
+            { "An important meeting?", "Relax: Ouimoon tells you when your driver is close by." },
+            { "How much is your trip?", "See the price in Ouimoon: it commits you to nothing." },
+            { "Tell people around you about Ouimoon", "The more of us there are, the easier it is to share a ride." },
+            { "Leaving as a group?", "Book several seats in the same ride, in a single order." },
+            { "Your everyday ride", "Save your home and your work: next time, one tap is enough." } };
 
     private static Choice wish(String account, LocalDate today, int slot, List<Past> history, boolean en) {
         Set<String> recent = new LinkedHashSet<>();
         for (Past p : history) {
             if (!"ride_wish".equals(p.kind)) continue;
             recent.add(p.variant);
-            if (recent.size() >= 3) break;
+            if (recent.size() >= WISHES_REMEMBERED) break;
         }
         List<Integer> free = new ArrayList<>();
         for (int i = 0; i < WISH_VARIANTS; i++) if (!recent.contains("w" + (i + 1))) free.add(i);
@@ -581,6 +640,36 @@ public final class ActivityNotifications {
     }
     private List<PersistentRideService.DriverCell> cells;
     private Instant cellsAt;
+
+    /** A finished ride: its town and when; its client and driver only so that nobody is told about their own. */
+    private record Done(String city, Instant at, String client, String driver) { }
+    private record RidesDone(Instant at, List<Done> rides, Map<String, Integer> today) { }
+    private volatile RidesDone ridesDone;
+
+    /** The rides finished lately and the day's number per town; read once a minute at most, when someone's turn comes. */
+    private RidesDone ridesDone(Instant now) {
+        RidesDone known = ridesDone;
+        if (known == null || now.isBefore(known.at) || !now.isBefore(known.at.plusSeconds(60))) {
+            String from = " FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id "
+                    + "JOIN quote q ON q.gate_hash=s.gate_hash AND q.id=s.quote_id WHERE r.gate_hash=? AND r.state='finished' AND r.ended_at>=? AND r.ended_at<=? ";
+            Instant until = now.minus(RIDE_DONE_DELAY);
+            List<Done> found = new ArrayList<>();
+            jdbc.query("SELECT q.city_code,r.ended_at,r.client_account_id,r.driver_account_id" + from + "ORDER BY r.ended_at DESC LIMIT 2000", rs -> {
+                if (rs.getString(1) != null && CameroonCities.city(rs.getString(1)) != null) {
+                    found.add(new Done(rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)), rs.getString(3), rs.getString(4)));
+                }
+            }, gate, sql(now.minus(RIDE_DONE_FRESH)), sql(until));
+            Map<String, Integer> counts = new HashMap<>();
+            if (!found.isEmpty()) {
+                jdbc.query("SELECT q.city_code,COUNT(*)" + from + "GROUP BY q.city_code", rs -> {
+                    if (rs.getString(1) != null) counts.put(rs.getString(1), rs.getInt(2));
+                }, gate, sql(now.atZone(DOUALA).toLocalDate().atStartOfDay(DOUALA).toInstant()), sql(until));
+            }
+            known = new RidesDone(now, List.copyOf(found), Map.copyOf(counts));
+            ridesDone = known;
+        }
+        return known;
+    }
 
     /** Rides finished over the last seven days, per town; read again every hour. */
     private Map<String, Integer> cityRides(Instant now) {

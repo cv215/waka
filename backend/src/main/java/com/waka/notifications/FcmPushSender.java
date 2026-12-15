@@ -94,7 +94,8 @@ public final class FcmPushSender implements PushSender {
     @Override
     public Result alert(String deviceToken, Alert alert) {
         if (deviceToken == null || alert == null) return Result.FAILED;
-        return post(alert.kind(), () -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds()));
+        return post(alert.kind(), () -> message(deviceToken, alert.title(), alert.body(), alert.kind(), "HIGH", alert.ttlSeconds(),
+                Map.of(), PushSender.channelOf(alert.kind())));
     }
 
     /** Founder, 13 December 2026: an activity notification, normal priority, in its own Android channel. */
@@ -192,7 +193,7 @@ public final class FcmPushSender implements PushSender {
     }
 
     static byte[] message(String deviceToken, String title, String body) throws Exception {
-        return message(deviceToken, title, body, "reminder", "NORMAL", 86_400);
+        return message(deviceToken, title, body, "reminder", "NORMAL", 86_400, Map.of(), PushSender.SILENT_CHANNEL);
     }
 
     static byte[] message(String deviceToken, String title, String body, String kind, String priority, int ttlSeconds) throws Exception {

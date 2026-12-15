@@ -56,6 +56,24 @@ class DriverAlertsTest {
         assertEquals("Alert[ride_proposal]", new PushSender.Alert("Titre", "Texte", "ride_proposal", 30).toString(), "no text in logs");
     }
 
+    /** Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». */
+    @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
+        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived" }) {
+            assertEquals("ouimoon_course", PushSender.channelOf(kind), kind);
+        }
+        for (String kind : new String[] { "voyage_match", "voyage_request", "reminder", "ride_wish", "city_moment", "weekly_rides", "voyage_seats",
+                "drivers_nearby", "first_ride" }) {
+            assertEquals("ouimoon_activite", PushSender.channelOf(kind), kind);
+        }
+        assertTrue(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"channel_id\":\"ouimoon_activite\""));
+        // The website's worker keeps the same list.
+        String worker = java.nio.file.Files.readString(java.nio.file.Path.of("..", "apps", "mobile", "web", "push-sw.js"));
+        var list = java.util.regex.Pattern.compile("const RINGING = \\[([^\\]]+)]").matcher(worker);
+        assertTrue(list.find());
+        assertEquals(PushSender.RINGING, java.util.Arrays.stream(list.group(1).split(",")).map(k -> k.trim().replace("'", ""))
+                .collect(java.util.stream.Collectors.toSet()));
+    }
+
     @Test void anUrgentAlertWakesThePhoneAndIsDroppedWhenTooLate() throws Exception {
         String urgent = new String(FcmPushSender.message("jeton-du-telephone", "Nouvelle course à 4 min", "Tu gagnes 1 080 F.",
                 "ride_proposal", "HIGH", 30), StandardCharsets.UTF_8);
