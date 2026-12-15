@@ -27,18 +27,6 @@ import tools.jackson.databind.json.JsonMapper;
 public final class GoogleRoutesProvider implements RouteDistanceProvider, PickupTimeProvider, RoutePathProvider {
     public static final URI GOOGLE = URI.create("https://routes.googleapis.com");
     private static final int MAX_RESPONSE = 65536;
-    /** A route with its manoeuvres is longer: about 400 bytes each, {@link #MAX_STEPS} kept at most. */
-    private static final int MAX_GUIDED_RESPONSE = 524_288, MAX_STEPS = 150;
-    /** Google's manoeuvres that are worth a sentence; the others (straight on, new name of the road) are silent. */
-    private static final Map<String, String> SPOKEN = Map.ofEntries(Map.entry("TURN_LEFT", "left"), Map.entry("TURN_RIGHT", "right"),
-            Map.entry("TURN_SLIGHT_LEFT", "slight_left"), Map.entry("TURN_SLIGHT_RIGHT", "slight_right"),
-            Map.entry("TURN_SHARP_LEFT", "sharp_left"), Map.entry("TURN_SHARP_RIGHT", "sharp_right"),
-            Map.entry("FORK_LEFT", "slight_left"), Map.entry("FORK_RIGHT", "slight_right"),
-            Map.entry("RAMP_LEFT", "slight_left"), Map.entry("RAMP_RIGHT", "slight_right"),
-            Map.entry("UTURN_LEFT", "uturn"), Map.entry("UTURN_RIGHT", "uturn"),
-            Map.entry("ROUNDABOUT_LEFT", "roundabout"), Map.entry("ROUNDABOUT_RIGHT", "roundabout"));
-    /** The exit of a roundabout, read in Google's French sentence (« prenez la 2e sortie »). */
-    private static final java.util.regex.Pattern EXIT = java.util.regex.Pattern.compile("\\b([1-9])(?:re|ère|er|e|ème|nde|nd)\\s+sortie");
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** Calls allowed per UTC day; beyond it the provider answers "unavailable" (Google's free tier is 10 000 a month). */
@@ -135,18 +123,6 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
      */
     @Override
     public String encodedPath(List<GeoPoint> stops) throws RouteUnavailableException {
-        Guided drawn = path(stops, false);
-        return drawn == null ? null : drawn.path();
-    }
-
-    /**
-     * Founder, 15 December 2026 (« Guidage dans Ouimoon »): the same call with the manoeuvres, still in the Essentials tier
-     * (no traffic, no toll, ten intermediates at most), so the guidance adds no call to the drawn route.
-     */
-    @Override
-    public Guided guidedPath(List<GeoPoint> stops) throws RouteUnavailableException { return path(stops, true); }
-
-    private Guided path(List<GeoPoint> stops, boolean guided) throws RouteUnavailableException {
         if (stops == null || stops.size() < 2 || stops.size() > MAX_STOPS || stops.stream().anyMatch(java.util.Objects::isNull)) {
             throw new IllegalArgumentException("INVALID_POINT");
         }
@@ -158,36 +134,11 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
         body.put("routingPreference", "TRAFFIC_UNAWARE");
         body.put("polylineQuality", "OVERVIEW");
         body.put("polylineEncoding", "ENCODED_POLYLINE");
-        if (guided) body.put("languageCode", "fr");
-        JsonNode first = firstRoute(body, guided ? "routes.polyline.encodedPolyline,routes.legs.steps.startLocation,routes.legs.steps.navigationInstruction"
-                : "routes.polyline.encodedPolyline", MapsUsage.Kind.ROUTE_PATH, guided ? MAX_GUIDED_RESPONSE : MAX_RESPONSE);
+        JsonNode first = firstRoute(body, "routes.polyline.encodedPolyline", MapsUsage.Kind.ROUTE_PATH);
         if (first == null) return null;
         JsonNode line = first.path("polyline").get("encodedPolyline");
         if (line == null || !line.isString() || !Polylines.valid(line.asString())) throw new RouteUnavailableException();
-        return new Guided(line.asString(), guided ? steps(first) : List.of());
-    }
-
-    /** The manoeuvres worth a sentence; an unreadable one is left out, never the drawn route. */
-    private static List<Step> steps(JsonNode route) {
-        List<Step> steps = new java.util.ArrayList<>();
-        for (JsonNode leg : route.path("legs")) {
-            for (JsonNode step : leg.path("steps")) {
-                if (steps.size() == MAX_STEPS) return List.copyOf(steps);
-                String manoeuvre = SPOKEN.get(step.path("navigationInstruction").path("maneuver").asString(""));
-                JsonNode at = step.path("startLocation").path("latLng"), lat = at.get("latitude"), lng = at.get("longitude");
-                if (manoeuvre == null || lat == null || lng == null || !lat.isNumber() || !lng.isNumber()) continue;
-                Integer exit = null;
-                if ("roundabout".equals(manoeuvre)) {
-                    var found = EXIT.matcher(step.path("navigationInstruction").path("instructions").asString(""));
-                    if (found.find()) exit = Integer.valueOf(found.group(1));
-                }
-                try {
-                    steps.add(new Step(new GeoPoint(lat.decimalValue().setScale(6, java.math.RoundingMode.HALF_UP),
-                            lng.decimalValue().setScale(6, java.math.RoundingMode.HALF_UP)), manoeuvre, exit));
-                } catch (IllegalArgumentException outside) { /* not a point of the Earth: left out */ }
-            }
-        }
-        return List.copyOf(steps);
+        return line.asString();
     }
 
     private Route route(GeoPoint from, GeoPoint to, boolean withPath, MapsUsage.Kind kind) throws RouteUnavailableException {
@@ -203,7 +154,7 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
             body.put("polylineEncoding", "ENCODED_POLYLINE");
         }
         JsonNode first = firstRoute(body, withPath ? "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline"
-                : "routes.distanceMeters,routes.duration", kind, MAX_RESPONSE);
+                : "routes.distanceMeters,routes.duration", kind);
         if (first == null) return null;
         JsonNode metres = first.get("distanceMeters"), duration = first.get("duration");
         // Google leaves out a zero distance (same point); the duration is always present.
@@ -220,7 +171,7 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
     }
 
     /** One call: the first route of the answer, or null when Google finds none ({} or an empty list). */
-    private JsonNode firstRoute(Map<String, Object> body, String fieldMask, MapsUsage.Kind kind, int maxResponse) throws RouteUnavailableException {
+    private JsonNode firstRoute(Map<String, Object> body, String fieldMask, MapsUsage.Kind kind) throws RouteUnavailableException {
         spend(kind);
         JsonNode json;
         try {
@@ -230,8 +181,8 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
                     .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body))).build();
             HttpResponse<java.io.InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             byte[] raw;
-            try (var in = response.body()) { raw = in.readNBytes(maxResponse + 1); }
-            if (response.statusCode() != 200 || raw.length > maxResponse) throw new RouteUnavailableException();
+            try (var in = response.body()) { raw = in.readNBytes(MAX_RESPONSE + 1); }
+            if (response.statusCode() != 200 || raw.length > MAX_RESPONSE) throw new RouteUnavailableException();
             json = JSON.readTree(raw);
         } catch (IOException | JacksonException error) {
             throw new RouteUnavailableException();

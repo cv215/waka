@@ -30,8 +30,8 @@ class RouteRefreshTest {
         assertFalse(DriverRoads.fresh(DRAWN, null, START, later), "unknown start: asked again");
     }
 
-    /** Founder, 15 December 2026 (« Guidage dans Ouimoon »): no call for a driver on his road, a new road for one who left it. */
-    @Test void theGuidedRoadIsAskedAgainOnlyWhenTheDriverLeftIt() {
+    /** No call for a driver on his road, a new road for one who left it. */
+    @Test void theDrawnRoadIsAskedAgainOnlyWhenTheDriverLeftIt() {
         GeoPoint end = at("3.890", "11.502");
         String road = com.waka.geo.Polylines.encode(java.util.List.of(START, end));
         GeoPoint halfway = at("3.870", "11.5025"), away = at("3.870", "11.506");

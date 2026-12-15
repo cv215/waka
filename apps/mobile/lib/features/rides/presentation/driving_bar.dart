@@ -6,10 +6,20 @@ import 'package:flutter/rendering.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/waka_theme.dart';
-import 'guidance_banner.dart' show shortDistance;
 
 /// Beyond this the sizes meant for the road (already large) would cover the road itself.
 const drivingTextScale = 1.6;
+
+/// « 180 m », « 1,2 km »: for the eye, rounded as it is read while driving.
+String shortDistance(double metres) {
+  if (metres < 1000) {
+    final step = metres < 100 ? 10 : 50;
+    final rounded = (metres / step).round() * step;
+    if (rounded < 1000) return '${rounded < 10 ? 10 : rounded} m';
+  }
+  final km = (metres / 1000).toStringAsFixed(1);
+  return '${appLanguage.value == AppLanguage.en ? km : km.replaceAll('.', ',')} km';
+}
 
 /// One line above the figures that the driver must not miss with the panel put away: a payment he waits for, a ride the
 /// client has cancelled, a message. A touch opens what it speaks of.

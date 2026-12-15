@@ -31,11 +31,10 @@ class DriverRoadsTest {
     private static final class Maps implements RoutePathProvider {
         final List<List<GeoPoint>> calls = new ArrayList<>();
         boolean down, spare = true;
-        @Override public String encodedPath(List<GeoPoint> stops) { return Polylines.encode(stops); }
-        @Override public Guided guidedPath(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
+        @Override public String encodedPath(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
             calls.add(List.copyOf(stops));
             if (down) throw new RouteDistanceProvider.RouteUnavailableException();
-            return new Guided(Polylines.encode(stops), List.of(new Step(stops.getLast(), "left", null)));
+            return Polylines.encode(stops);
         }
         @Override public boolean spare() { return spare; }
     }
@@ -51,8 +50,8 @@ class DriverRoadsTest {
         for (int i = 0; i < 24 * 60; i++) roads.road("mallory", HOME, List.of(), at(3.70 + i * 0.0001, 11.50), START.plusSeconds(600 + i * 55L));
         assertTrue(maps.calls.size() <= DriverRoads.PER_DAY, "a whole day: " + maps.calls.size());
         maps.calls.clear();
-        assertNotNull(roads.road("serge", HOME, List.of(), BASTOS, START.plusSeconds(10)).path(), "another driver is not punished");
-        assertNull(roads.road("mallory", HOME, List.of(), at(3.60, 11.50), START.plusSeconds(82_000)).path(), "no road, and no error");
+        assertNotNull(roads.road("serge", HOME, List.of(), BASTOS, START.plusSeconds(10)), "another driver is not punished");
+        assertNull(roads.road("mallory", HOME, List.of(), at(3.60, 11.50), START.plusSeconds(82_000)), "no road, and no error");
     }
 
     @Test void jumpingPositionsAreStoppedToo() {
@@ -62,16 +61,16 @@ class DriverRoadsTest {
 
     @Test void aDownProviderIsNotAskedAtEveryPosition() {
         maps.down = true;
-        for (int i = 0; i < 300; i += 5) assertNull(roads.road("paul", HOME, List.of(), BASTOS, START.plusSeconds(i)).path());
+        for (int i = 0; i < 300; i += 5) assertNull(roads.road("paul", HOME, List.of(), BASTOS, START.plusSeconds(i)));
         assertEquals(DriverRoads.PER_TEN_MINUTES, maps.calls.size());
     }
 
     @Test void pastTheComfortShareOnlyADriverWithClientsGetsANewRoad() {
         maps.spare = false;
-        assertNull(roads.road("paul", HOME, List.of(), BASTOS, START).path(), "the rest of the day is for the prices");
+        assertNull(roads.road("paul", HOME, List.of(), BASTOS, START), "the rest of the day is for the prices");
         assertEquals(0, maps.calls.size());
         var aline = UUID.randomUUID();
-        assertNotNull(roads.road("paul", HOME, List.of(new StopView("pickup", aline, at(3.86, 11.503)), new StopView("dropoff", aline, at(3.87, 11.51))), BASTOS, START).path());
+        assertNotNull(roads.road("paul", HOME, List.of(new StopView("pickup", aline, at(3.86, 11.503)), new StopView("dropoff", aline, at(3.87, 11.51))), BASTOS, START));
     }
 
     @Test void aClientGettingInThenOutCostsNoNewRoad() {
@@ -79,11 +78,11 @@ class DriverRoadsTest {
         GeoPoint home = at(3.86, 11.503), post = at(3.87, 11.51);
         var pickup = new StopView("pickup", aline, home);
         var dropoff = new StopView("dropoff", aline, post);
-        String tour = roads.road("paul", HOME, List.of(pickup, dropoff), BASTOS, START).path();
+        String tour = roads.road("paul", HOME, List.of(pickup, dropoff), BASTOS, START);
         assertEquals(List.of(HOME, home, post, BASTOS), maps.calls.getFirst());
-        assertEquals(tour, roads.road("paul", at(3.8601, 11.503), List.of(dropoff), BASTOS, START.plusSeconds(300)).path(), "she got in: the same road goes on");
-        assertEquals(tour, roads.road("paul", at(3.865, 11.5065), List.of(dropoff), BASTOS, START.plusSeconds(400)).path());
-        assertEquals(tour, roads.road("paul", post, List.of(), BASTOS, START.plusSeconds(600)).path(), "she got out: on to his direction");
+        assertEquals(tour, roads.road("paul", at(3.8601, 11.503), List.of(dropoff), BASTOS, START.plusSeconds(300)), "she got in: the same road goes on");
+        assertEquals(tour, roads.road("paul", at(3.865, 11.5065), List.of(dropoff), BASTOS, START.plusSeconds(400)));
+        assertEquals(tour, roads.road("paul", post, List.of(), BASTOS, START.plusSeconds(600)), "she got out: on to his direction");
         assertEquals(1, maps.calls.size());
     }
 
@@ -91,15 +90,15 @@ class DriverRoadsTest {
         var aline = UUID.randomUUID();
         var boris = UUID.randomUUID();
         var dropoff = new StopView("dropoff", boris, at(3.89, 11.52));
-        String both = roads.road("paul", HOME, List.of(new StopView("pickup", aline, at(3.86, 11.53)), new StopView("dropoff", aline, at(3.87, 11.53)), dropoff), null, START).path();
-        String alone = roads.road("paul", at(3.849, 11.503), List.of(dropoff), null, START.plusSeconds(20)).path();
+        String both = roads.road("paul", HOME, List.of(new StopView("pickup", aline, at(3.86, 11.53)), new StopView("dropoff", aline, at(3.87, 11.53)), dropoff), null, START);
+        String alone = roads.road("paul", at(3.849, 11.503), List.of(dropoff), null, START.plusSeconds(20));
         assertEquals(2, maps.calls.size(), "never sent past a client who is no longer there");
         assertFalse(both.equals(alone));
     }
 
     @Test void goingOfflineHasNoPositionAndForgetsTheRoad() {
-        assertNotNull(roads.road("paul", HOME, List.of(), BASTOS, START).path());
-        assertEquals(DriverRoads.Road.NONE, roads.road("paul", null, List.of(), null, START.plusSeconds(60)));
+        assertNotNull(roads.road("paul", HOME, List.of(), BASTOS, START));
+        assertNull(roads.road("paul", null, List.of(), null, START.plusSeconds(60)));
         assertEquals(1, maps.calls.size());
         assertEquals(1, roads.size(), "only his limit is kept");
     }
@@ -111,6 +110,6 @@ class DriverRoadsTest {
         assertEquals(52, roads.size(), "their roads are gone, their limits stay a day");
         roads.road("paul", HOME, List.of(), BASTOS, START.plusSeconds(30 * 3600));
         assertTrue(roads.size() <= 3, "a day later nothing is left: " + roads.size());
-        assertNull(roads.road("paul", HOME, List.of(), null, START.plusSeconds(30 * 3600)).path(), "no client, no direction: no road");
+        assertNull(roads.road("paul", HOME, List.of(), null, START.plusSeconds(30 * 3600)), "no client, no direction: no road");
     }
 }

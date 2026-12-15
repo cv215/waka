@@ -9,18 +9,19 @@ import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/rides/data/driving_road.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show RidePath;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/road_reports.dart';
 
 import 'driver_document_test.dart' as fixture;
-import 'driver_guidance_test.dart' show arrival, corner, encode, rideId, start;
 import 'driver_ride_test.dart' show RoadFixture;
+import 'driver_voice_test.dart' show arrival, corner, encode, start;
 import 'voyages_page_test.dart' show departure, iso, settle;
 
 /// The founder, 15 December 2026: « pendant la course le chauffeur ne passe pas en mode navigation comme sur google map ».
-/// While he follows the road, the screen is for driving: the map, the turn, and one low bar.
-const _second = '61111111-2222-4333-8444-555555555555';
+/// While he follows the road, the screen is for driving: the map and one low bar.
+const rideId = '11111111-2222-4333-8444-555555555555', _second = '61111111-2222-4333-8444-555555555555';
 
 /// A client to fetch at [corner] (about 1.1 km north), then to set down at [arrival] (about 1.1 km east).
 class DrivingFixture extends RoadFixture implements DriverAccessGateway {
@@ -39,8 +40,7 @@ class DrivingFixture extends RoadFixture implements DriverAccessGateway {
       'stops': [if (online) for (final id in going) ...[
         if ((states[id] ?? rideState) != 'boarded') {'kind': 'pickup', 'reservationId': id, 'point': corner.toJson()},
         {'kind': 'dropoff', 'reservationId': id, 'point': arrival.toJson()},
-      ]],
-      'steps': [if (online && going.isNotEmpty) {'at': corner.toJson(), 'manoeuvre': 'right', 'exit': null}]});
+      ]]});
   }
 
   @override
@@ -50,6 +50,8 @@ class DrivingFixture extends RoadFixture implements DriverAccessGateway {
 }
 
 RidePoint _gps = start;
+final _opened = <Uri>[];
+final _spoken = <String>[];
 
 Widget _map(BuildContext context, RidePoint? a, RidePoint? b, void Function(RidePoint) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
@@ -59,6 +61,8 @@ Widget _map(BuildContext context, RidePoint? a, RidePoint? b, void Function(Ride
 Future<DrivingFixture> _open(WidgetTester tester, {Size size = const Size(390, 844), double text = 1, String state = 'confirmed',
     void Function(DrivingFixture)? before, Widget Function(Widget page, LoginFlow login)? inside}) async {
   _gps = start;
+  _opened.clear();
+  _spoken.clear();
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -74,7 +78,7 @@ Future<DrivingFixture> _open(WidgetTester tester, {Size size = const Size(390, 8
     return (login, server);
   }))!;
   final page = DriverRidePage(login: login, title: '', mapBuilder: _map, readPosition: () async => _gps, newRideAlert: () => true,
-      voice: (_) => true, pollEvery: null, presenceEvery: null, followEvery: null);
+      voice: (sentence) { _spoken.add(sentence); return true; }, openLink: (link) async { _opened.add(link); return true; }, pollEvery: null, presenceEvery: null, followEvery: null);
   await tester.pumpWidget(MaterialApp(home: inside?.call(page, login) ?? page));
   await settle(tester);
   await tester.pump(const Duration(seconds: 6)); // the short line « Tu es arrivé » and the like are gone
@@ -97,6 +101,58 @@ void _reachable(WidgetTester tester, Finder finder, String name) {
 Finder _button(String label) => find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()).first;
 
 void main() {
+  test('la route qui reste, le sens de la route et les minutes se calculent sur le téléphone', () {
+    final road = DrivingRoad(const [start, corner, arrival]);
+    expect(road.leftTo(arrival), isNull, reason: 'before the first position');
+    road.moved(RidePoint((start.latitude + corner.latitude) / 2, start.longitude));
+    final half = metresBetween(start, corner) / 2;
+    expect(road.leftTo(corner), closeTo(half, 3));
+    expect(road.leftTo(arrival), closeTo(half + metresBetween(corner, arrival), 5));
+    expect(road.leftTo(const RidePoint(3.9, 11.6)), isNull, reason: 'the road does not go there');
+    expect(road.ahead(), closeTo(0, 0.5), reason: 'north');
+    road.moved(corner);
+    expect(road.ahead(), closeTo(90, 1), reason: 'the map looks into the turn');
+    road.moved(arrival);
+    expect(road.leftTo(arrival), closeTo(0, 3));
+    expect(road.ahead(), closeTo(90, 1), reason: 'at the very end too');
+    road.moved(const RidePoint(3.85, 11.54));
+    expect(road.offRoad, isTrue);
+    expect(road.leftTo(arrival), isNull);
+    expect(road.ahead(), isNull);
+    // The server's own town speed, 25 km/h.
+    expect(townTime(2500).inSeconds, 360);
+    expect(townMetres(start, corner), closeTo(half * 2 * 1.3, 1));
+  });
+
+  test('la carte suit la route, sauf s’il roule vraiment ailleurs', () {
+    expect(drivingHeading(road: 90, driven: 120), 90);
+    expect(drivingHeading(road: 350, driven: 20), 350, reason: 'through north');
+    expect(drivingHeading(road: 90, driven: 270), 270, reason: 'he turned back');
+    expect(drivingHeading(road: null, driven: 45), 45);
+    expect(drivingHeading(road: 45, driven: null), 45);
+  });
+
+  // Google's terms (3.2.3) forbid a voice to read its turns, and the founder gave them up (15 December 2026): the apps made
+  // for that are one touch away, on the whole tour.
+  testWidgets('en suivi, aucun virage écrit ni dit ; Google Maps et Waze guident en un geste', (tester) async {
+    await _open(tester);
+    for (final latitude in [3.8677, 3.8697, 3.8700]) {
+      _gps = RidePoint(latitude, 11.52);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+    }
+    expect(find.textContaining(RegExp('ourne à|rond-point|Continue tout droit')), findsNothing);
+    expect(_spoken.where((s) => !s.startsWith('Tu es arrivé')), isEmpty);
+    await tester.tap(_button('Google Maps'));
+    await settle(tester);
+    await tester.tap(_button('Waze'));
+    await settle(tester);
+    expect(_opened.map((u) => u.host), ['www.google.com', 'waze.com']);
+    expect(_opened.first.queryParameters['waypoints'], '${corner.latitude},${corner.longitude}');
+    expect(_opened.last.queryParameters['ll'], '${corner.latitude},${corner.longitude}');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('en suivi, une barre basse : minutes, kilomètres, heure d’arrivée, prochain arrêt ; le panneau est rangé', (tester) async {
     await _open(tester);
     expect(find.text('suivi'), findsOneWidget);
@@ -145,7 +201,8 @@ void main() {
       await _open(tester, size: size, text: text);
       _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
       _reachable(tester, find.byType(RoadReportButton), 'signalement');
-      _reachable(tester, find.byTooltip('Couper la voix du guidage'), 'voix');
+      _reachable(tester, _button('Google Maps'), 'Google Maps');
+      _reachable(tester, _button('Waze'), 'Waze');
       _reachable(tester, find.byTooltip('Arrêter le suivi'), 'sortie du suivi');
       _reachable(tester, _open1, 'panneau');
       _reachable(tester, _button('Je suis arrivé au départ'), 'arrivé');
