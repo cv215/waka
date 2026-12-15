@@ -924,6 +924,71 @@ class AdmissionReviewMySqlVerificationTest {
         for (byte[] k : new byte[][] { e1, m1, e2, m2 }) Arrays.fill(k, (byte) 0);
     }
 
+    /**
+     * Load test of 15 December 2026: a search holds the session gate while it looks for cars, so it never waits for a
+     * driver it cannot use. The only car is 20 km away (beyond the 15 km reach) and another transaction holds his file:
+     * the search answers at once, without him, and he is proposed on the next read once he comes near.
+     */
+    @Test void aSearchNeverWaitsForADriverBeyondItsReach() throws Exception {
+        Login driver = login(candidatePhone);
+        UUID app = readyFile(current, driver, "taxi", "holder", "CE 15-DK", false);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = current.reviews.detail(agent.token, client, adminToken, app);
+        var waivers = new ArrayList<AdmissionReviewService.Waiver>();
+        for (String code : List.of("REGISTRATION_CERTIFICATE", "INSURANCE", "TECHNICAL_INSPECTION", "TRANSPORT_LICENCE", "PUBLIC_TRANSPORT_CARD")) {
+            waivers.add(new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START"));
+        }
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
+                "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
+        clock.advance(61);
+        Login rider = login(thirdPhone);
+        SecureRandom random = new SecureRandom();
+        byte[] e1 = new byte[32], m1 = new byte[32], e2 = new byte[32], m2 = new byte[32];
+        for (byte[] k : new byte[][] { e1, m1, e2, m2 }) random.nextBytes(k);
+        var fares = new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc);
+        var quotes = new com.waka.mobility.quote.PersistentQuoteService(sessions, jdbc, new com.waka.identity.profile.ProfileCrypto(e1, m1, "test-key", random),
+                fares, "launch-v1", (a, b) -> new java.math.BigDecimal("7480"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        var rides = new com.waka.mobility.ride.PersistentRideService(sessions, jdbc, current.applications, quotes, fares,
+                (from, to) -> 420, new com.waka.identity.profile.ProfileCrypto(e2, m2, "test-key", random), clock);
+        var north = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.900"), new java.math.BigDecimal("11.502"));
+        var south = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.720"), new java.math.BigDecimal("11.502"));
+        var centre = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.502"));
+        assertTrue(com.waka.geo.CircleServiceArea.metres(north, south) > 15_000, "the car is beyond the 15 km reach");
+        rides.presence(driver.token, client, true, north);
+        UUID quote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 1, south, centre).quoteId();
+
+        var locked = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> new org.springframework.transaction.support.TransactionTemplate(manager).executeWithoutResult(status -> {
+            jdbc.query("SELECT id FROM driver_application WHERE gate_hash=? AND account_id=? FOR UPDATE", (rs, n) -> rs.getString(1),
+                    gate, driver.account().toString());
+            locked.countDown();
+            try { release.await(20, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }));
+        holder.start();
+        assertTrue(locked.await(10, java.util.concurrent.TimeUnit.SECONDS), "the far car's file is held by another transaction");
+        UUID searchId;
+        long started = System.nanoTime();
+        try {
+            searchId = rides.search(rider.token, client, UUID.randomUUID(), quote).searchId();
+            assertEquals("searching", rides.readSearch(rider.token, client, searchId).state());
+        } finally {
+            release.countDown();
+            holder.join(10_000);
+        }
+        long waited = (System.nanoTime() - started) / 1_000_000;
+        assertTrue(waited < 2_500, "the search and its read never waited for the far car's file: " + waited + " ms");
+        assertTrue(rides.proposals(driver.token, client).isEmpty(), "beyond 15 km: not proposed");
+
+        // The same car, now about 600 m from the client: proposed on the next read, as before.
+        rides.presence(driver.token, client, true, new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.725"), new java.math.BigDecimal("11.502")));
+        assertTrue(rides.readSearch(rider.token, client, searchId).proposalPending(), "the read sent the proposal");
+        assertEquals(1, rides.proposals(driver.token, client).size());
+        for (byte[] k : new byte[][] { e1, m1, e2, m2 }) Arrays.fill(k, (byte) 0);
+    }
+
     @Test void sharedRidesByDirectionGroupClientsGoingHisWayWithinSeats() {
         Login driver = login(candidatePhone);
         UUID app = readyFile(current, driver, "taxi", "holder", "RS 33-EF", false);

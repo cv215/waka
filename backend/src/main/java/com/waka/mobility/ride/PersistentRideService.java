@@ -468,12 +468,33 @@ public final class PersistentRideService {
                 return new Out<Pending>(null, null);
             }
             var quote = quotes.forRideLocked(session.accountId(), UUID.fromString((String) search.getFirst()[0]));
+            // Load test (15 December 2026): this transaction holds the session gate, so it checks in the database only
+            // the drivers this round can use, the same ones as before: within 15 km in a straight line, nearest first,
+            // those with a road time still kept, the first NEW_TIMINGS_PER_ROUND to time and the nearest one left
+            // waiting. With 200 drivers online, checking all of them made every connected request wait behind it.
             List<Candidate> candidates = new ArrayList<>();
+            record Reach(Candidate candidate, double metres) { }
+            List<Reach> reach = new ArrayList<>();
             for (Candidate c : online(now)) {
-                if (c.driver.equals(search.getFirst()[1]) || proposedRecently(searchId, c.driver, now)) continue;
+                if (c.driver.equals(search.getFirst()[1]) || c.position == null) continue;
+                double metres = com.waka.geo.CircleServiceArea.metres(c.position, quote.origin());
+                if (metres <= MAX_PICKUP_STRAIGHT_METRES) reach.add(new Reach(c, metres));
+            }
+            reach.sort(Comparator.comparingDouble(Reach::metres).thenComparing(r -> r.candidate().driver));
+            int toTime = 0;
+            boolean waitingSeen = false;
+            for (Reach r : reach) {
+                Candidate c = r.candidate();
+                Timing known = timings.get(searchId + "|" + c.driver);
+                boolean kept = known != null && now.isBefore(known.at().plus(TIMING_KEEP)) && Objects.equals(known.destination(), c.destination)
+                        && com.waka.geo.CircleServiceArea.metres(known.position(), c.position) < TIMING_MOVE_METRES;
+                if (kept && known.seconds() == null) continue; // not proposable for the minute: no use this round
+                if (!kept && toTime >= NEW_TIMINGS_PER_ROUND && waitingSeen) continue; // farther than the nearest left waiting
+                if (proposedRecently(searchId, c.driver, now)) continue;
                 Integer seats = offeredSeats(c.driver, now);
                 if (seats == null || !fits(c, quote.mode(), quote.passengerCount(), seats)) continue;
                 candidates.add(c);
+                if (!kept) { if (toTime < NEW_TIMINGS_PER_ROUND) toTime++; else waitingSeen = true; }
             }
             return new Out<>(new Pending(quote.origin(), quote.destination(), candidates, quote.passengerCount(), quote.mode(),
                     UUID.fromString((String) search.getFirst()[1]), now), null);
@@ -558,7 +579,7 @@ public final class PersistentRideService {
             var quote = quotes.forRideLocked(session.accountId(), UUID.fromString((String) search.getFirst()[2]));
             for (Timed t : timed) {
                 // Recheck: still online and fresh, still room (seats), never proposed for this search.
-                var still = online(now).stream().filter(c -> c.driver.equals(t.driver)).findFirst().orElse(null);
+                var still = onlineDriver(t.driver, now);
                 Integer seats = still == null ? null : offeredSeats(t.driver, now);
                 if (seats == null || !fits(still, quote.mode(), quote.passengerCount(), seats) || proposedRecently(searchId, t.driver, now)) continue;
                 Instant expires = earliest(earliest(now.plus(PROPOSAL), (Instant) search.getFirst()[1]), quote.expiresAt());
@@ -1092,6 +1113,12 @@ public final class PersistentRideService {
         return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND online=1 AND position_at>=?",
                 (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),
                 gate, sql(now.minus(POSITION_FRESHNESS))).stream().filter(Objects::nonNull).toList();
+    }
+    /** One driver as online(now) would list him, or null: the proposal's recheck reads his row only. */
+    private Candidate onlineDriver(String driver, Instant now) {
+        return jdbc.query("SELECT account_id,key_id,position_cipher,destination_cipher FROM driver_presence WHERE gate_hash=? AND online=1 AND position_at>=? AND account_id=?",
+                (rs, n) -> candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), rs.getBytes(4)),
+                gate, sql(now.minus(POSITION_FRESHNESS)), driver).stream().filter(Objects::nonNull).findFirst().orElse(null);
     }
     /**
      * Online with a position of less than a minute (POSITION_FRESHNESS), as every driver a search may reach. A locking
