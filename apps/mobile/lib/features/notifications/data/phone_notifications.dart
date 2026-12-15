@@ -2,7 +2,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../../core/app_variant.dart';
 import '../../../core/presentation/preference_store.dart';
 import 'notification_models.dart';
 import 'web_push.dart';
@@ -82,13 +81,14 @@ class DevicePhoneNotifications implements PhoneNotifications {
   Future<String?> currentToken() => _actual.currentToken();
 }
 
-/// The website, on the client side only (never chauffeur.*), once the server's public key is read ([publicKey]).
+/// The website, once the server's public key is read ([publicKey]). Also on the driver's side (chauffeur.*) since 15 December
+/// 2026 (« que ça fonctionne téléphone éteint »): asked there when he goes online, for the rides that ring (ringForRides).
 class WebPhoneNotifications implements PhoneNotifications {
   const WebPhoneNotifications();
   /// The server's public Web Push key, read once after sign-in, so that the browser's question comes right at the touch.
   static String? publicKey;
   @override
-  bool get available => kIsWeb && appVariant.rides && publicKey != null && webPushSupported;
+  bool get available => kIsWeb && publicKey != null && webPushSupported;
   @override
   Future<String?> enable() async {
     final key = publicKey;

@@ -15,6 +15,7 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
+import '../../notifications/presentation/notifications_page.dart' show websiteRideAlerts;
 import 'city_ride_page.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
@@ -23,6 +24,7 @@ import '../data/guidance.dart';
 import 'guidance_banner.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
+import '../../../core/platform/stay_online.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
 
@@ -87,7 +89,7 @@ class DriverRidePage extends StatefulWidget {
   DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
       this.followEvery = const Duration(seconds: 5), this.newRideAlert = platform_alert.newRideAlert, this.voice = phoneVoice,
-      String? title})
+      this.stay = const PhoneStayOnline(), this.rideAlerts = websiteRideAlerts, String? title})
       : title = title ?? tr('Mode chauffeur');
   /// Empty when the page sits under the Client | Chauffeur switch.
   final String title;
@@ -101,6 +103,10 @@ class DriverRidePage extends StatefulWidget {
   final bool Function() newRideAlert;
   /// Founder, 15 December 2026 (« Son puis voix »): what the phone says aloud after the chime of a new ride.
   final bool Function(String sentence) voice;
+  /// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): online and rung with the phone locked.
+  final StayOnline stay;
+  /// On the website, asks the browser for the notifications that ring for a ride, when he touches « En ligne ».
+  final Future<void> Function(LoginFlow login) rideAlerts;
   @override
   State<DriverRidePage> createState() => _DriverRidePageState();
 }
@@ -138,11 +144,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// The proposals the driver was already alerted of (sound and vibration once each).
   final Set<String> _alerted = {};
   Timer? _voiceLater;
+  /// A ride waited for his answer at the last read: the phone may still be ringing.
+  bool _ringing = false;
   /// Rides carried now, plus the ones that just ended until the driver closes them.
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
   Timer? _poll, _presence, _gps, _roadTimer;
   late final _incidents = IncidentSender(widget.login);
+  late final AppLifecycleListener _lifecycle;
   /// Founder, 10 December 2026: road reports near the car (drivers only) and what the voice already said.
   RoadReportGateway? get _roads => widget.login.gateway is RoadReportGateway ? widget.login.gateway as RoadReportGateway : null;
   List<RoadReportView> _roadReports = const [];
@@ -151,6 +160,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
   @override
   void initState() {
     super.initState();
+    // Back in front (phone unlocked, notification touched, Waze left): the position and the rides at once, not at the
+    // next tick, so that a ride still waiting can be accepted.
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (!_online) return;
+      _run(() => _sendPresence(true), quiet: true);
+      _run(_refreshNow, quiet: true);
+    });
     // The position is looked for once: « Où es-tu ? » only shows when the phone cannot tell.
     widget.readPosition().then((gps) {
       if (!mounted || _online) return;
@@ -171,6 +187,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    unawaited(widget.stay.stop());
     _voiceLater?.cancel();
     _poll?.cancel();
     _roadTimer?.cancel();
@@ -221,12 +239,18 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
   }
 
+  /// How many times he went offline: a position still being read or sent then is dropped, and never puts him back online.
+  int _offlineAsked = 0;
+  Future<void>? _presenceSent;
+
   /// Sends the presence with the freshest position (GPS, else the place typed or touched) and the direction, if any.
   Future<void> _sendPresence(bool online) async {
     final (session, client) = _context();
+    final choice = online ? _offlineAsked : ++_offlineAsked;
     RidePoint? where;
     if (online) {
       final gps = await widget.readPosition();
+      if (!mounted || choice != _offlineAsked) return;
       _gpsMissing = gps == null;
       where = gps ?? _position;
       if (where == null) {
@@ -235,8 +259,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
       }
     }
     if (online && where != null) _moveTo(where);
-    final presence = await _gateway.setPresence(session, client, online, where, destination: online ? _destination : null);
-    if (!mounted) return;
+    // One at a time: on a slow network, the server reads « hors ligne » after the position already on its way.
+    await _presenceSent;
+    if (!mounted || choice != _offlineAsked) return;
+    final sent = _gateway.setPresence(session, client, online, where, destination: online ? _destination : null);
+    _presenceSent = sent.then((_) {}, onError: (_) {});
+    final presence = await sent;
+    if (!mounted || choice != _offlineAsked) return;
     setState(() {
       _online = presence.online;
       _position = online ? where : _position;
@@ -252,6 +281,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         _following = false;
       }
     });
+    unawaited(_online ? widget.stay.start() : widget.stay.stop());
   }
 
   /// A new position of the car: its heading follows each move of more than about 5 m.
@@ -340,7 +370,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (_alerted.length > 200) _alerted.removeAll(_alerted.take(_alerted.length - 100).toList());
     try { widget.newRideAlert(); } on Object { /* the fixed card still shows it */ }
     // Then a voice (founder, 15 December 2026: « Son puis voix »), once the chime is over, if the ride still waits.
-    final first = fresh.first;
+    final first = fresh.first, left = first.expiresAt.difference(DateTime.now());
+    widget.stay.newRide(tr('Nouvelle course à {n} min', {'n': math.max(1, (first.pickupSeconds / 60).ceil())}),
+        tr('Tu gagnes {driverXaf} FCFA. Réponds vite.', {'driverXaf': first.driverXaf}), left);
     _voiceLater?.cancel();
     _voiceBusyUntil = DateTime.now().add(const Duration(seconds: 7));
     _voiceLater = Timer(const Duration(milliseconds: 1400), () {
@@ -439,6 +471,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   });
 
   Future<void> _goOnline() => _run(() async {
+    // At the touch itself: a browser may refuse to ask later.
+    unawaited(widget.rideAlerts(widget.login));
     await _sendPresence(true);
     if (_online) _startTimers();
     // Rides found again on opening: back online, the map goes straight to navigation.
@@ -447,7 +481,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   Future<void> _goOffline() => _run(() async {
     if (!_carrying) _stopTimers();
-    await _sendPresence(false);
+    try {
+      await _sendPresence(false);
+    } finally {
+      // The server was not told: he is still online, and the rides go on being read until he tries again.
+      if (mounted && _online && !_carrying) _startTimers();
+    }
   });
 
   void _startTimers() {
@@ -510,6 +549,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
       final list = await _gateway.driverProposals(session, client);
       if (mounted) setState(() => _proposals = list);
       _alertNew(list);
+      if (list.isEmpty && _ringing) widget.stay.rideGone();
+      _ringing = list.isNotEmpty;
       if (_destination != null) {
         try {
           final nearby = await _gateway.nearbyClients(session, client);

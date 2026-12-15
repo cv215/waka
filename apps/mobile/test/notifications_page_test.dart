@@ -102,6 +102,19 @@ void main() {
     expect(pushTokenPattern.hasMatch('$phoneToken<script>'), isFalse);
   });
 
+  // Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): the driver's website, locked or behind Waze.
+  testWidgets('chauffeur en ligne sur le site : le téléphone est inscrit pour sonner aux courses, sans activer les bons plans', (tester) async {
+    final (login, gateway) = await signedIn(tester);
+    gateway.push = false;
+    await ringForRides(login, phone: PhoneFixture(answer: phoneToken));
+    expect(gateway.registered, [phoneToken]);
+    expect(gateway.push, isFalse, reason: 'the activity notifications keep their own yes');
+    // Refused, or a browser without notifications: nothing is registered, nothing fails.
+    await ringForRides(login, phone: PhoneFixture());
+    await ringForRides(login, phone: PhoneFixture(available: false, answer: phoneToken));
+    expect(gateway.registered, hasLength(1));
+  });
+
   testWidgets('« Activité et bons plans » : la permission est demandée au moment d’activer, puis le téléphone est inscrit (fondateur, '
       '13 décembre 2026)', (tester) async {
     tester.view.physicalSize = const Size(390, 1200);
