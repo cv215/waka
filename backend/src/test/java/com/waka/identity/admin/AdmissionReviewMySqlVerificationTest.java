@@ -1904,6 +1904,22 @@ class AdmissionReviewMySqlVerificationTest {
         rides.presence(driver.token, client, true, centre);
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_alert_area WHERE gate_hash=?", Integer.class, gate), "online: the live position is used");
 
+        // 4b. Still online, but his page is frozen: phone locked or Waze in front (founder, 15 December 2026). He used to be
+        // neither proposed nor called. Called like a driver gone offline; back in Ouimoon, the ride is proposed to him.
+        for (int i = 0; i < 6; i++) { using.run(); alerts.myRequests(rider.token, client); clock.advance(11 * 60); }
+        rides.presence(driver.token, client, true, centre);
+        long before = called.getAsLong();
+        clock.advance(90);
+        var frozen = order.get();
+        assertFalse(frozen.proposalPending(), "without a fresh position, no ride is ever proposed");
+        assertEquals(before + 1, called.getAsLong(), "the phone rings although the page is frozen");
+        rides.readSearch(rider.token, client, frozen.searchId());
+        assertEquals(before + 1, called.getAsLong(), "once per search");
+        rides.presence(driver.token, client, true, centre);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_alert_area WHERE gate_hash=?", Integer.class, gate), "back in front: the live position is used");
+        assertTrue(rides.readSearch(rider.token, client, frozen.searchId()).proposalPending(), "back in front, the same search reaches him");
+        rides.cancelSearch(rider.token, client, frozen.searchId());
+
         // 5. Intercity: the driver made the trip before; the client's request reaches him, the prices stay his.
         Instant start = clock.instant().plus(Duration.ofDays(2));
         LocalDate day = start.atZone(ZoneId.of("Africa/Douala")).toLocalDate();

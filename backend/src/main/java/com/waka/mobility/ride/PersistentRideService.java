@@ -240,7 +240,8 @@ public final class PersistentRideService {
     public PresenceView presence(char[] token, String client, boolean online, GeoPoint position, GeoPoint destination) {
         if (online && position == null) throw invalid();
         GeoPoint direction = online ? destination : null;
-        record Saved(String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, GeoPoint lastSeen, Instant now, List<Near> near) { }
+        record Saved(String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, boolean frozen, GeoPoint lastSeen, Instant now,
+                List<Near> near) { }
         Saved saved = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
@@ -250,7 +251,7 @@ public final class PersistentRideService {
                 if (!Set.of("active", "provisional").contains(access.access())) return new Out<Saved>(null, RideException.Code.DRIVER_NOT_ALLOWED);
             }
             // Before it is overwritten: was he online, and where (fresh within ten minutes) when he goes offline now.
-            record Before(boolean online, GeoPoint position) { }
+            record Before(boolean online, boolean frozen, GeoPoint position) { }
             Before before = jdbc.query("SELECT online,key_id,position_cipher,position_at FROM driver_presence WHERE gate_hash=? AND account_id=?",
                     (rs, n) -> {
                         boolean was = rs.getInt(1) == 1;
@@ -260,8 +261,8 @@ public final class PersistentRideService {
                                 && !instant(at).isBefore(now.minus(Duration.ofMinutes(10)))) {
                             last = point(crypto.decrypt(rs.getBytes(3), positionAad(actor, rs.getString(2))));
                         }
-                        return new Before(was, last);
-                    }, gate, actor).stream().findFirst().orElse(new Before(false, null));
+                        return new Before(was, was && at != null && instant(at).isBefore(now.minus(POSITION_FRESHNESS)), last);
+                    }, gate, actor).stream().findFirst().orElse(new Before(false, false, null));
             byte[] cipher = online ? crypto.encrypt(position.canonical().getBytes(StandardCharsets.US_ASCII), positionAad(actor, crypto.keyId())) : null;
             byte[] towards = direction == null ? null
                     : crypto.encrypt(direction.canonical().getBytes(StandardCharsets.US_ASCII), destinationAad(actor, crypto.keyId()));
@@ -280,13 +281,13 @@ public final class PersistentRideService {
                     stops.add(new StopView("dropoff", ride.reservationId(), ride.dropoff()));
                 }
             }
-            return new Out<>(new Saved(actor, online ? now : null, stops, before.online(), before.position(), now, near), null);
+            return new Out<>(new Saved(actor, online ? now : null, stops, before.online(), before.frozen(), before.position(), now, near), null);
         }));
         for (Near n : saved.near()) tell(a -> a.driverNear(n.client(), n.minutes()));
         var alerting = alerts;
         if (alerting != null) {
             try {
-                if (online && !saved.wasOnline()) alerting.wentOnline(UUID.fromString(saved.driver()));
+                if (online && (!saved.wasOnline() || saved.frozen())) alerting.wentOnline(UUID.fromString(saved.driver()));
                 if (!online && saved.lastSeen() != null) alerting.wentOffline(UUID.fromString(saved.driver()), saved.lastSeen(), saved.now());
             } catch (RuntimeException ignored) { /* an alert area never blocks going online or offline */ }
         }
@@ -596,12 +597,40 @@ public final class PersistentRideService {
         }
     }
 
-    /** Nobody online can take the client: the drivers who went offline around are invited, once per search. */
+    /**
+     * Nobody online can take the client: the drivers who went offline around are invited, once per search. So are the
+     * ones still online whose page is frozen (founder, 15 December 2026, « que ça fonctionne téléphone éteint »): no
+     * browser gives the position of a locked phone or of a page behind Waze. The notification brings him back to
+     * Ouimoon, which sends his position at once; only then can the ride be proposed to him.
+     */
     private void callAround(UUID searchId, UUID client, GeoPoint pickup, Instant now) {
         var alerting = alerts;
         if (alerting == null) return;
-        try { alerting.noDriverAvailable(searchId, client, pickup, now); }
+        try {
+            for (Frozen f : frozen(searchId, now)) alerting.wentOffline(f.driver(), f.position(), f.at());
+            alerting.noDriverAvailable(searchId, client, pickup, now);
+        }
         catch (RuntimeException ignored) { /* the search goes on without the call */ }
+    }
+
+    private record Frozen(UUID driver, GeoPoint position, Instant at) { }
+
+    /**
+     * Online, without a position for more than a minute, less than the time an area is kept, no client on his way or on
+     * board, and no area kept yet: read once per search, before the drivers around are called.
+     */
+    private List<Frozen> frozen(UUID searchId, Instant now) {
+        return jdbc.query("SELECT p.account_id,p.key_id,p.position_cipher,p.position_at FROM driver_presence p "
+                + "LEFT JOIN driver_alert_area a ON a.gate_hash=p.gate_hash AND a.account_id=p.account_id "
+                + "WHERE p.gate_hash=? AND p.online=1 AND p.position_cipher IS NOT NULL AND p.position_at<? AND p.position_at>? AND a.account_id IS NULL "
+                + "AND NOT EXISTS (SELECT 1 FROM ride_alert_round d WHERE d.gate_hash=p.gate_hash AND d.search_id=?) "
+                + "AND NOT EXISTS (SELECT 1 FROM ride_reservation r WHERE r.gate_hash=p.gate_hash AND r.driver_account_id=p.account_id "
+                + "AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded')) ORDER BY p.position_at DESC LIMIT 200",
+                (rs, n) -> {
+                    Candidate c = candidate(rs.getString(1), rs.getString(2), rs.getBytes(3), null);
+                    return c == null ? null : new Frozen(UUID.fromString(c.driver()), c.position(), instant(rs.getObject(4, LocalDateTime.class)));
+                }, gate, sql(now.minus(POSITION_FRESHNESS)), sql(now.minus(com.waka.notifications.DriverAlerts.AREA_KEPT)), searchId.toString())
+                .stream().filter(Objects::nonNull).toList();
     }
 
     // ---- Driver proposals (A12-A13) ----
