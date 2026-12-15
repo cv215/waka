@@ -52,7 +52,8 @@ void main() {
       'driverXaf': role == 'client' ? 0 : 2040, 'state': 'awaiting_payment',
       'holdExpiresAt': '2026-12-05T10:03:00Z', 'arrivedAt': null, 'viewerRole': role, 'boardingCode': null, 'refundXaf': null,
       'pickup': {'latitude': 3.848, 'longitude': 11.502}, 'dropoff': {'latitude': 3.87, 'longitude': 11.52},
-      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': discount};
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': discount,
+      'etaSeconds': null};
     expect(CityRideView.parse(ride('client', 1000)).toPayXaf, 1400);
     expect(() => CityRideView.parse(ride('driver', 1000)), throwsA(isA<PhotoProblem>()));
     expect(() => CityRideView.parse(ride('client', 2400)), throwsA(isA<PhotoProblem>()), reason: 'jamais une course gratuite');

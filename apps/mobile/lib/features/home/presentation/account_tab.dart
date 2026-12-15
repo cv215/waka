@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/app_variant.dart';
+import '../../../core/platform/ringtone.dart' as ringtone;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/language_step.dart';
 import '../../../core/presentation/theme_choice.dart';
@@ -31,10 +32,12 @@ import '../../rides/presentation/car_pictures.dart';
 /// Compte: who you are, then each part of the account in one list; signing out returns to the first screen. Step 7: a
 /// driver sees his profile in service under his name and « Mon profil chauffeur »; the balance stands beside « Mon argent ».
 class AccountTab extends StatefulWidget {
-  const AccountTab({super.key, required this.login, this.visit = 0});
+  const AccountTab({super.key, required this.login, this.visit = 0, this.playRingtone = ringtone.playRingtone});
   final LoginFlow login;
   /// A new value reads the driver state and the balance again; the rows stay as they are meanwhile.
   final int visit;
+  /// Plays a ringtone of the list, given its index: heard when it is chosen.
+  final void Function(int index) playRingtone;
   @override
   State<AccountTab> createState() => _AccountTabState();
 }
@@ -48,6 +51,7 @@ class _AccountTabState extends State<AccountTab> {
   @override
   void initState() {
     super.initState();
+    unawaited(ringtone.loadRingtoneChoice());
     _load();
   }
 
@@ -158,6 +162,11 @@ class _AccountTabState extends State<AccountTab> {
           _row(Icons.key_outlined, tr('Moyens de connexion'), () => _open(context, SignInMethodsPage(login: login))),
         if (gateway is NotificationGateway)
           _row(Icons.notifications_none_outlined, tr('Notifications'), () => _open(context, NotificationsPage(login: login))),
+        // Founder, 15 December 2026: the ringtone of the taxi two minutes away, then there, chosen by the passenger.
+        if (appVariant.rides)
+          ValueListenableBuilder<int>(valueListenable: ringtone.ringtoneChoice, builder: (context, choice, _) =>
+              _row(Icons.music_note_outlined, tr('Sonnerie d’arrivée du taxi'), () => _ringtone(context),
+                  detail: ringtone.ringtoneLabel(choice))),
         _row(Icons.palette_outlined, tr('Apparence'), () => _appearance(context)),
         _row(Icons.translate, tr('Langue'), () => _language(context), detail: appLanguage.value.label),
         if (gateway is PrivacyGateway)
@@ -208,6 +217,38 @@ class _AccountTabState extends State<AccountTab> {
           ),
         const SizedBox(height: 12),
       ])),
+    ),
+  );
+
+  /// The five arrival ringtones: a touch plays one and keeps it on this device.
+  void _ringtone(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => ValueListenableBuilder<int>(
+      valueListenable: ringtone.ringtoneChoice,
+      builder: (context, choice, _) => SafeArea(child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 4), child: Semantics(header: true,
+              child: Text(tr('Sonnerie d’arrivée du taxi'), style: Theme.of(context).textTheme.titleLarge))),
+          Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(
+              tr('Elle sonne deux minutes avant ton chauffeur, puis quand il est là, si l’application est ouverte. Touche une sonnerie pour l’écouter et la choisir.'),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))),
+          for (var i = 0; i < ringtone.ringtoneNames.length; i++)
+            Semantics(inMutuallyExclusiveGroup: true, checked: choice == i, child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(choice == i ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: Text(ringtone.ringtoneLabel(i)),
+              onTap: () {
+                widget.playRingtone(i);
+                ringtone.chooseRingtone(i);
+              },
+            )),
+          const SizedBox(height: 12),
+        ],
+      ))),
     ),
   );
 

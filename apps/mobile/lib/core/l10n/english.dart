@@ -2,6 +2,19 @@
 // missing here stays in French: test/language_test.dart fails for any tr('…') of lib/ without its English entry.
 // `{name}` parts are kept as they are; the English sentence places them where English needs them.
 const english = <String, String>{
+  // The time left before the taxi and before the destination, and the arrival ringtone (15 December 2026).
+  'Ton chauffeur arrive dans {n} min': 'Your driver is coming in {n} min',
+  'Ton chauffeur arrive dans moins d’une minute': 'Your driver is coming in less than a minute',
+  'Arrivée dans {n} min': 'Arriving in {n} min',
+  'Arrivée dans moins d’une minute': 'Arriving in less than a minute',
+  'Sonnerie d’arrivée du taxi': 'Taxi arrival ringtone',
+  'Elle sonne deux minutes avant ton chauffeur, puis quand il est là, si l’application est ouverte. Touche une sonnerie pour l’écouter et la choisir.':
+      'It rings two minutes before your driver, then when he is there, if the app is open. Tap a ringtone to hear it and choose it.',
+  'Clochette': 'Little bell',
+  'Carillon': 'Chimes',
+  'Bip bip': 'Beep beep',
+  'Marimba': 'Marimba',
+  'Klaxon doux': 'Soft horn',
   'Nouvelle course : tu gagnes {driverXaf} francs, client à {when}.': 'New ride: you earn {driverXaf} francs, client {when} away.',
   'Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs, client à {when}.': 'New ride on your way: you earn {driverXaf} francs, client {when} away.',
   '{n} minutes': '{n} minutes',

@@ -31,6 +31,8 @@ class RideFixture extends PayFixture implements RideGateway {
   /// Founder, 11 December 2026: the server sends the validated condition of the car (null without one).
   bool sendsCondition = false;
   int? vehicleCondition;
+  /// Founder, 15 December 2026: the seconds left as the server estimates them (null: unknown).
+  int? etaSeconds;
   /// The trip is longer than a city ride allows (the server's DISTANCE_OUT_OF_RANGE).
   bool farAway = false;
   /// A search of this client still runs on the server (found again after a reload).
@@ -43,12 +45,12 @@ class RideFixture extends PayFixture implements RideGateway {
     'holdExpiresAt': iso(departure), 'arrivedAt': null, 'viewerRole': 'client',
     'boardingCode': rideState == 'awaiting_payment' ? null : '048213', 'refundXaf': rideState == 'cancelled_by_client' ? 370 : null,
     'pickup': {'latitude': 3.8667, 'longitude': 11.5167}, 'dropoff': {'latitude': 3.8935, 'longitude': 11.509},
-    'driverPosition': rideState == 'confirmed' ? {'latitude': 3.87, 'longitude': 11.52} : null,
-    'driverPositionAt': rideState == 'confirmed' ? iso(departure) : null, 'route': _shape,
+    'driverPosition': {'confirmed', 'boarded'}.contains(rideState) ? {'latitude': 3.87, 'longitude': 11.52} : null,
+    'driverPositionAt': {'confirmed', 'boarded'}.contains(rideState) ? iso(departure) : null, 'route': _shape,
     'driver': {'confirmed', 'driver_arrived', 'boarded'}.contains(rideState)
         ? {'firstName': 'Paul', 'vehicle': 'Toyota Yaris', 'color': 'Grise', 'plate': 'LT 123 AB',
             if (sendsCondition) 'vehicleCondition': vehicleCondition} : null,
-    'clientFirstName': null, 'discountXaf': 0,
+    'clientFirstName': null, 'discountXaf': 0, 'etaSeconds': etaSeconds,
   };
 
   @override
@@ -151,6 +153,9 @@ Widget _fakeMap(BuildContext context, RidePoint? origin, RidePoint? destination,
     );
 }
 
+/// The map of these tests, for the other files that open the page.
+RideMapBuilder get fakeRideMap => _fakeMap;
+
 /// [size]: the screen in logical pixels. [inShell]: inside the home with its floating tabs, which stay shown (the
 /// worst case for what the page draws at the bottom). [settleAfter]: false while a bar keeps running (a search).
 Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideFixture)? before,
@@ -233,6 +238,40 @@ void main() {
     expect(() => RideSearchView.parse({'searchId': _search, 'state': 'matched', 'expiresAt': '2026-10-30T10:00:00Z',
       'proposalPending': false, 'ride': null, 'idempotentReplay': false}), throwsA(isA<PhotoProblem>()));
     expect(const RidePoint(3.86666666, 11.5).toJson(), {'latitude': 3.866667, 'longitude': 11.5});
+  });
+
+  test('temps restant : des secondes entières, de 0 à une journée, au client seulement ; inconnu sans la clé ou null', () {
+    final ride = RideFixture(fixture.grant()).rideJson();
+    expect(CityRideView.parse(ride).etaSeconds, isNull);
+    expect(CityRideView.parse({...ride}..remove('etaSeconds')).etaSeconds, isNull, reason: 'a server from before this field');
+    for (final seconds in [0, 45, 240, 86400]) {
+      expect(CityRideView.parse({...ride, 'etaSeconds': seconds}).etaSeconds, seconds);
+    }
+    for (final wrong in <Object>[-1, 86401, 240.5, '240', true, const [240]]) {
+      expect(() => CityRideView.parse({...ride, 'etaSeconds': wrong}), throwsA(isA<PhotoProblem>()), reason: '$wrong');
+    }
+    final driver = {...ride, 'viewerRole': 'driver', 'priceXaf': 0, 'driverXaf': 333, 'boardingCode': null, 'driver': null,
+      'driverPosition': null, 'driverPositionAt': null};
+    expect(CityRideView.parse(driver).etaSeconds, isNull);
+    expect(() => CityRideView.parse({...driver, 'etaSeconds': 240}), throwsA(isA<PhotoProblem>()),
+        reason: 'the driver never receives it');
+  });
+
+  test('première ligne du passager : les minutes arrondies au-dessus, moins d’une minute en toutes lettres, sinon rien de changé', () {
+    String line(String state, int? seconds) =>
+        rideHeadline(CityRideView.parse({...(RideFixture(fixture.grant())..rideState = state).rideJson(), 'etaSeconds': seconds}));
+    expect(line('confirmed', 240), 'Ton chauffeur arrive dans 4 min');
+    expect(line('confirmed', 241), 'Ton chauffeur arrive dans 5 min');
+    expect(line('confirmed', 60), 'Ton chauffeur arrive dans 1 min');
+    expect(line('confirmed', 45), 'Ton chauffeur arrive dans moins d’une minute');
+    expect(line('confirmed', 0), 'Ton chauffeur arrive dans moins d’une minute');
+    expect(line('boarded', 600), 'Arrivée dans 10 min');
+    expect(line('boarded', 59), 'Arrivée dans moins d’une minute');
+    expect(line('driver_arrived', 0), 'Ton chauffeur est là');
+    expect(line('awaiting_payment', 300), 'Chauffeur trouvé : paie pour confirmer', reason: 'first he pays');
+    for (final state in ['awaiting_payment', 'confirmed', 'driver_arrived', 'boarded', 'finished']) {
+      expect(line(state, null), rideStateLabel(state), reason: 'unknown: the usual sentence');
+    }
   });
 
   test('couleurs des tracés : bleu jusqu’au client, noir ensuite ; le passager vire au noir une fois à bord', () {
@@ -498,6 +537,22 @@ void main() {
     expect(find.text('048213'), findsOneWidget);
     expect(find.text('Où vas-tu ?'), findsNothing);
     expect(find.textContaining('État :'), findsNothing, reason: 'no validated condition: nothing about it');
+  });
+
+  testWidgets('« arrive dans 4 min » se met à jour tout seul, puis à bord « Arrivée dans 10 min »', (tester) async {
+    final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1),
+        before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; });
+    expect(find.text('Ton chauffeur arrive dans 4 min'), findsOneWidget);
+    server.etaSeconds = 150;
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text('Ton chauffeur arrive dans 3 min'), findsOneWidget, reason: 'without a touch, at the next reading');
+    server.rideState = 'boarded';
+    server.etaSeconds = 600;
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text('Arrivée dans 10 min'), findsOneWidget);
+    expect(find.text('Tu es à bord. Bonne route !'), findsOneWidget, reason: 'still said, under the time left');
   });
 
   testWidgets('l’état de la voiture validé par Ouimoon s’affiche discrètement sur la carte du chauffeur', (tester) async {

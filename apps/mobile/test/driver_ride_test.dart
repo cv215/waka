@@ -30,7 +30,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   Map<String, Object?> driverRide(String id) => {...rideJson(), 'reservationId': id, 'state': states[id] ?? rideState,
     'priceXaf': 0, 'driverXaf': 333,
     'viewerRole': 'driver', 'boardingCode': null, 'refundXaf': null, 'driverPosition': null, 'driverPositionAt': null,
-    'driver': null, 'clientFirstName': {'confirmed', 'driver_arrived', 'boarded'}.contains(states[id] ?? rideState) ? 'Awa' : null, 'discountXaf': 0};
+    'driver': null, 'clientFirstName': {'confirmed', 'driver_arrived', 'boarded'}.contains(states[id] ?? rideState) ? 'Awa' : null, 'discountXaf': 0,
+    'etaSeconds': null};
 
   @override
   Future<CityRideView?> activeRide(LoginSession s, String c) async => null;
@@ -221,7 +222,7 @@ void main() {
     Map<String, Object?> seen(String role, int price, int share) => {'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1,
       'priceXaf': price, 'driverXaf': share, 'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': role,
       'boardingCode': null, 'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
-      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0};
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0, 'etaSeconds': null};
     expect(CityRideView.parse(seen('driver', 0, 333)).driverXaf, 333);
     expect(CityRideView.parse(seen('client', 370, 0)).priceXaf, 370);
     expect(() => CityRideView.parse(seen('driver', 370, 333)), throwsA(isA<PhotoProblem>()), reason: 'no client price for the driver');
@@ -229,7 +230,7 @@ void main() {
     expect(() => CityRideView.parse({'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1, 'priceXaf': 0, 'driverXaf': 333,
       'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': 'driver', 'boardingCode': '123456',
       'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
-      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0}),
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0, 'etaSeconds': null}),
         throwsA(isA<PhotoProblem>()), reason: 'a driver never receives the client code');
   });
 

@@ -184,7 +184,11 @@ class CityRideView {
   const CityRideView(this.reservationId, this.mode, this.seats, this.priceXaf, this.state, this.holdExpiresAt, this.arrivedAt,
       this.boardingCode, this.refundXaf, this.pickup, this.dropoff, {this.driverXaf = 0, this.viewerRole = 'client',
       this.driverPosition, this.driverPositionAt, this.route, this.driver, this.clientFirstName, this.discountXaf = 0,
-      this.meetingProposal, this.messagesFromOther = 0});
+      this.meetingProposal, this.messagesFromOther = 0, this.etaSeconds});
+  /// Founder, 15 December 2026 (« Comme Google Maps »): for the client only, the seconds left as the server estimates
+  /// them: until the driver reaches the pickup (0 once he is there), then, on board, until the drop-off. Null when
+  /// unknown (no fresh position of the driver) and always null for the driver.
+  final int? etaSeconds;
   /// How many messages the other party sent on this ride (the screen shows when a new one arrived).
   final int messagesFromOther;
   /// Founder, 9 December 2026: a meeting point proposed by one party and waiting for the other's answer, or null.
@@ -216,14 +220,17 @@ class CityRideView {
       // The meeting point proposal and the message count (9 December 2026) may be absent: none, every other field exact.
       if (value is Map<String, dynamic> && !value.containsKey('meetingProposal')) value = {...value, 'meetingProposal': null};
       if (value is Map<String, dynamic> && !value.containsKey('messagesFromOther')) value = {...value, 'messagesFromOther': 0};
+      // The same for the time left (15 December 2026): a server from before it leaves it unknown.
+      if (value is Map<String, dynamic> && !value.containsKey('etaSeconds')) value = {...value, 'etaSeconds': null};
       final m = _exact(value, {'reservationId', 'mode', 'seats', 'priceXaf', 'driverXaf', 'state', 'holdExpiresAt', 'arrivedAt',
         'viewerRole', 'boardingCode', 'refundXaf', 'pickup', 'dropoff', 'driverPosition', 'driverPositionAt', 'route', 'driver', 'clientFirstName', 'discountXaf',
-        'meetingProposal', 'messagesFromOther'});
+        'meetingProposal', 'messagesFromOther', 'etaSeconds'});
       final code = m['boardingCode'], refund = m['refundXaf'], role = m['viewerRole'];
-      final seen = m['driverPosition'], seenAt = m['driverPositionAt'];
+      final seen = m['driverPosition'], seenAt = m['driverPositionAt'], eta = m['etaSeconds'];
       if (!{'shared', 'vip'}.contains(m['mode']) || !rideStates.contains(m['state']) || !{'client', 'driver'}.contains(role) ||
           (code != null && (role != 'client' || code is! String || !RegExp(r'^[0-9]{4,8}$').hasMatch(code))) ||
           ((seen == null) != (seenAt == null)) || (seen != null && role != 'client') || (m['driver'] != null && role != 'client') ||
+          (eta != null && role != 'client') ||
           (m['clientFirstName'] != null && (role != 'driver' || m['clientFirstName'] is! String || (m['clientFirstName'] as String).length > 80))) {
         throw const FormatException();
       }
@@ -240,7 +247,7 @@ class CityRideView {
           route: _tripShape(m['route']), driver: m['driver'] == null ? null : DriverCardView.parse(m['driver']),
           clientFirstName: m['clientFirstName'] as String?, discountXaf: discount,
           meetingProposal: m['meetingProposal'] == null ? null : MeetingProposalView.parse(m['meetingProposal']),
-          messagesFromOther: _count(m['messagesFromOther']));
+          messagesFromOther: _count(m['messagesFromOther']), etaSeconds: eta == null ? null : _amount(eta, max: 86400));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

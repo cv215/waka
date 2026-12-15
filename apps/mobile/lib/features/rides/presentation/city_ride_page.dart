@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/platform/maps_script.dart';
+import '../../../core/platform/ringtone.dart' as ringtone;
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -78,6 +79,19 @@ String rideStateLabel(String state) => switch (state) {
   _ => state,
 };
 
+/// The first line of the passenger's panel. Founder, 15 December 2026 (« Comme Google Maps »): with the time the server
+/// estimates, refreshed at each reading; unknown (null), the usual sentence.
+String rideHeadline(CityRideView ride) {
+  final eta = ride.etaSeconds;
+  if (eta == null || ride.viewerRole != 'client') return rideStateLabel(ride.state);
+  final minutes = {'n': (eta / 60).ceil()};
+  return switch (ride.state) {
+    'confirmed' => eta < 60 ? tr('Ton chauffeur arrive dans moins d’une minute') : tr('Ton chauffeur arrive dans {n} min', minutes),
+    'boarded' => eta < 60 ? tr('Arrivée dans moins d’une minute') : tr('Arrivée dans {n} min', minutes),
+    _ => rideStateLabel(ride.state),
+  };
+}
+
 /// Where this phone is. Null when the position cannot be read (refused, no GPS, or a page without HTTPS).
 typedef ReadPosition = Future<RidePoint?> Function();
 
@@ -126,7 +140,8 @@ Future<RidePoint?> devicePosition() async {
 class CityRidePage extends StatefulWidget {
   const CityRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.pollEvery = const Duration(seconds: 4), this.typingDelay = const Duration(milliseconds: 400), this.actions,
-      this.onImmersive, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0});
+      this.onImmersive, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0,
+      this.playRingtone = ringtone.playRingtone, this.prepareRingtone = ringtone.prepareRingtone});
   final LoginFlow login;
   /// True while the search or the pin on the map fills the screen: the home hides its tabs, as Uber does.
   final ValueChanged<bool>? onImmersive;
@@ -143,6 +158,10 @@ class CityRidePage extends StatefulWidget {
   /// Null in tests: the client refreshes by hand.
   final Duration? pollEvery;
   final Duration typingDelay;
+  /// Founder, 15 December 2026 (« Sonnerie + notification »): the arrival ringtone chosen in Compte, given its index.
+  final void Function(int index) playRingtone;
+  /// Opens the sound on the client's own touch, so that Safari on iPhone lets the ringtone sound later.
+  final VoidCallback prepareRingtone;
   @override
   State<CityRidePage> createState() => _CityRidePageState();
 }
@@ -174,7 +193,13 @@ class _CityRidePageState extends State<CityRidePage> {
   /// Both prices of the same trip ('shared', 'vip'); the server measures the road once for the two.
   Map<String, RideQuoteView> _quotes = const {};
   RideSearchView? _search;
-  CityRideView? _ride;
+  /// The ride as the server last answered it, whatever asked for it: each answer may ring (see [_ringFor]).
+  CityRideView? _lastRide;
+  CityRideView? get _ride => _lastRide;
+  set _ride(CityRideView? ride) {
+    _lastRide = ride;
+    if (ride != null) unawaited(_ringFor(ride));
+  }
   String? _message;
   /// The last failure: no network (or a server restarting) gets its own banner with « Réessayer ».
   PhotoFailure? _failure;
@@ -183,9 +208,42 @@ class _CityRidePageState extends State<CityRidePage> {
   final Map<String, String> _keys = {};
   late final _incidents = IncidentSender(widget.login);
 
+  static const _rungKey = 'ouimoon_arrival_rung';
+  /// « ride:near » and « ride:arrived » already rung, kept on this device: a page read again during the ride (a phone
+  /// that closed it) never rings twice for the same moment.
+  final _rung = <String>{};
+  late final Future<void> _rungRead = readPreference(_rungKey).then((kept) {
+    if (kept != null) _rung.addAll(kept.split(' ').where((moment) => moment.isNotEmpty));
+  });
+
+  /// Founder, 15 December 2026 (« Sonnerie + notification »): the ringtone chosen in Compte, once when the taxi is two
+  /// minutes away and once when it is there. Never for the driver, never twice for the same ride and moment; when the
+  /// app is closed, the notification of the server tells it.
+  Future<void> _ringFor(CityRideView ride) async {
+    final eta = ride.etaSeconds;
+    final moment = ride.viewerRole != 'client' ? null : switch (ride.state) {
+      'confirmed' when eta != null && eta <= 120 => 'near',
+      'driver_arrived' => 'arrived',
+      _ => null,
+    };
+    if (moment == null) return;
+    await Future.wait([_rungRead, ringtone.loadRingtoneChoice()]);
+    if (!mounted || !_rung.add('${ride.reservationId}:$moment')) return;
+    try { widget.playRingtone(ringtone.ringtoneChoice.value); } on Object { /* the panel still says it */ }
+    final kept = _rung.toList();
+    await writePreference(_rungKey, kept.sublist(math.max(0, kept.length - 20)).join(' '));
+  }
+
+  /// Any touch during a ride found again (a page read again has not been touched yet): the sound is opened.
+  void _openSound(PointerUpEvent _) {
+    if (_ride?.active ?? false) widget.prepareRingtone();
+  }
+
   @override
   void initState() {
     super.initState();
+    unawaited(_rungRead);
+    unawaited(ringtone.loadRingtoneChoice());
     loadRecentPlaces().then((list) { if (mounted) setState(() => _recents = list); });
     loadSavedPlaces().then((saved) { if (mounted) setState(() => _saved = saved); });
     _run(() async {
@@ -379,7 +437,13 @@ class _CityRidePageState extends State<CityRidePage> {
 
   /// [fresh]: a new price first, as after a search that found nobody (the server gives back the old search for the old
   /// price, and ends any other search of this client when a new one starts: never two at once).
-  Future<void> _order({bool fresh = false}) => _run(() async {
+  Future<void> _order({bool fresh = false}) {
+    // On this touch, before anything is awaited: Safari on iPhone then lets the arrival ringtone sound later.
+    widget.prepareRingtone();
+    return _run(() => _startSearch(fresh));
+  }
+
+  Future<void> _startSearch(bool fresh) async {
     final (session, client) = _context();
     var quote = _quotes[_mode]!;
     if (fresh || !DateTime.now().toUtc().isBefore(quote.expiresAt)) {
@@ -392,7 +456,7 @@ class _CityRidePageState extends State<CityRidePage> {
     final search = await _gateway.startRideSearch(session, client, _key('search:${quote.quoteId}'), quote.quoteId);
     if (mounted) setState(() { _search = search; _ride = search.ride; });
     _follow();
-  });
+  }
 
   void _follow() {
     _poll?.cancel();
@@ -439,6 +503,7 @@ class _CityRidePageState extends State<CityRidePage> {
   });
 
   Future<void> _pay(CityRideView ride) async {
+    widget.prepareRingtone();
     if (widget.login.gateway is! PaymentGateway) return;
     final payment = await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
         login: widget.login, purpose: 'ride', targetId: ride.reservationId, amountXaf: ride.toPayXaf, title: tr('Payer la course'),
@@ -520,7 +585,7 @@ class _CityRidePageState extends State<CityRidePage> {
           _closeSearch();
         }
       },
-      child: Scaffold(
+      child: Listener(onPointerUp: _openSound, child: Scaffold(
       body: home ? Stack(children: [
         _homePage(),
         if (offline) _offlineBanner(),
@@ -583,7 +648,7 @@ class _CityRidePageState extends State<CityRidePage> {
           )),
           ])),
       ])),
-    ));
+    )));
   }
 
   /// Founder, 9 December 2026: messages with the other party inside Ouimoon (no phone number circulates).
@@ -1319,7 +1384,11 @@ class _CityRidePageState extends State<CityRidePage> {
     final card = ride.driver;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return [
-      Text(rideStateLabel(ride.state), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24)),
+      // The minutes left change at each reading: figures of one width, so that the line never jumps.
+      Text(rideHeadline(ride), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
+          fontFeatures: const [ui.FontFeature.tabularFigures()])),
+      // On board, the time left comes first; the sentence that says so stays under it.
+      if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),
       // The code first: the passenger reads it out to the driver at the door.
       if (ride.boardingCode != null && {'confirmed', 'driver_arrived'}.contains(ride.state)) ...[
         const SizedBox(height: 12),
