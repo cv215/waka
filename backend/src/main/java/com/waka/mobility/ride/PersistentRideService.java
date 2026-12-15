@@ -10,6 +10,7 @@ import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.mobility.quote.PersistentQuoteService;
+import com.waka.notifications.ClientAlerts;
 import com.waka.pricing.domain.FareCalculation;
 import com.waka.pricing.domain.PricingEngine;
 import com.waka.pricing.infrastructure.JdbcFareScheduleRepository;
@@ -28,6 +29,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,12 +73,18 @@ public final class PersistentRideService {
     /** Wrong boarding codes accepted per ride before boarding locks (as for voyages). */
     static final int MAX_BOARDING_FAILURES = 10;
     private static final Set<String> ACTIVE = Set.of("awaiting_payment", "confirmed", "driver_arrived", "boarded");
-    /** States in which the client follows the driver coming to the pickup point. */
-    private static final Set<String> COMING = Set.of("awaiting_payment", "confirmed", "driver_arrived");
+    /** States in which the client sees the car: coming to him, then taking him to his drop-off. */
+    private static final Set<String> FOLLOWED = Set.of("awaiting_payment", "confirmed", "driver_arrived", "boarded");
+    /** Founder, 15 December 2026 (« Comme Google Maps »): the time left shown to the client, and the alert two minutes before. */
+    static final int NEAR_SECONDS = 120, MAX_ETA_SECONDS = 86_400;
+    /** About 25 km/h in town, as the straight-line pickup time used when Google is not configured. */
+    static final double TOWN_METRES_PER_SECOND = 6.94;
 
     /**
-     * {@code driverPosition}/{@code driverPositionAt}: for the client only, while the driver comes (from acceptance until
-     * boarding), and only when the driver's position is less than a minute old; otherwise null. {@code route}: the
+     * {@code driverPosition}/{@code driverPositionAt}: for the client only, from acceptance until the drop-off, and only
+     * when the driver's position is less than a minute old; otherwise null. {@code etaSeconds}: for the client only, the
+     * time left until the driver reaches him, then until the drop-off (0 once arrived; null when unknown); it is estimated
+     * from the driver's position, never by a maps call. {@code route}: the
      * trip's road shape kept from the quote (encoded polyline, display only), or null; it never costs a maps call.
      * {@code driver}: for the client only, once the ride is paid and until the drop-off, who to look for; otherwise null.
      * {@code clientFirstName}: for the driver only, at the same moments, the first name or nickname the client chose (else the
@@ -85,7 +93,7 @@ public final class PersistentRideService {
     public record RideView(UUID reservationId, String mode, int seats, long priceXaf, long driverXaf, String state,
             Instant holdExpiresAt, Instant arrivedAt, String viewerRole, String boardingCode, Long refundXaf,
             GeoPoint pickup, GeoPoint dropoff, GeoPoint driverPosition, Instant driverPositionAt, String route, DriverCard driver,
-            String clientFirstName, long discountXaf, MeetingProposal meetingProposal, int messagesFromOther) {
+            String clientFirstName, long discountXaf, MeetingProposal meetingProposal, int messagesFromOther, Integer etaSeconds) {
         @Override public String toString() { return "RideView[REDACTED]"; }
     }
     /**
@@ -179,9 +187,15 @@ public final class PersistentRideService {
     private final String gate;
     /** Phone alerts to drivers (founder, 4 December 2026); null when not assembled (tests, no Firebase). */
     private volatile com.waka.notifications.DriverAlerts alerts;
+    /** Tells the client his driver is near, then there (founder, 15 December 2026); null when not assembled. */
+    private volatile ClientAlerts clientAlerts;
 
-    /** Alerts the driver chosen for a ride, and the drivers around when nobody online can take the client. */
-    public void useAlerts(com.waka.notifications.DriverAlerts alerts) { this.alerts = alerts; }
+    /** Alerts the driver chosen for a ride, the drivers around when nobody online can take the client, and the client. */
+    public void useAlerts(com.waka.notifications.DriverAlerts alerts) {
+        this.alerts = alerts;
+        this.clientAlerts = alerts;
+    }
+    public void useClientAlerts(ClientAlerts alerts) { this.clientAlerts = alerts; }
 
     public PersistentRideService(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PickupTimeProvider pickupTimes, ProfileCrypto crypto, Clock clock) {
@@ -228,7 +242,7 @@ public final class PersistentRideService {
     public PresenceView presence(char[] token, String client, boolean online, GeoPoint position, GeoPoint destination) {
         if (online && position == null) throw invalid();
         GeoPoint direction = online ? destination : null;
-        record Saved(String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, GeoPoint lastSeen, Instant now) { }
+        record Saved(String driver, Instant positionAt, List<StopView> stops, boolean wasOnline, GeoPoint lastSeen, Instant now, List<Near> near) { }
         Saved saved = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
@@ -258,16 +272,19 @@ public final class PersistentRideService {
                     + "destination_cipher=VALUES(destination_cipher),updated_at=VALUES(updated_at)",
                     gate, actor, online ? 1 : 0, crypto.keyId(), cipher, online ? sql(now) : null, towards, sql(now));
             List<StopView> stops = new ArrayList<>();
+            List<Near> near = new ArrayList<>();
             if (online) {
                 for (String id : jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
                         + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 5", String.class, gate, actor)) {
                     RideView ride = ride(id, actor);
+                    near(id, now).ifPresent(near::add);
                     if (!"boarded".equals(ride.state())) stops.add(new StopView("pickup", ride.reservationId(), ride.pickup()));
                     stops.add(new StopView("dropoff", ride.reservationId(), ride.dropoff()));
                 }
             }
-            return new Out<>(new Saved(actor, online ? now : null, stops, before.online(), before.position(), now), null);
+            return new Out<>(new Saved(actor, online ? now : null, stops, before.online(), before.position(), now, near), null);
         }));
+        for (Near n : saved.near()) tell(a -> a.driverNear(n.client(), n.minutes()));
         var alerting = alerts;
         if (alerting != null) {
             try {
@@ -282,6 +299,44 @@ public final class PersistentRideService {
         if (tour.isEmpty()) plans.remove(saved.driver());
         String plan = tour.isEmpty() ? null : plan(saved.driver(), position, tour, direction, saved.positionAt());
         return new PresenceView(online, saved.positionAt(), direction, own, plan, tour);
+    }
+
+    private record Near(UUID client, int minutes) { }
+
+    /**
+     * The client of this ride, when his driver is two minutes away or less and he was not told yet. The row is marked in
+     * the same transaction: the driver's position comes every few seconds, the alert leaves once.
+     */
+    private Optional<Near> near(String id, Instant now) {
+        var rows = jdbc.queryForList("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=? AND near_alert_at IS NULL "
+                + "AND state IN ('awaiting_payment','confirmed')", String.class, gate, id);
+        if (rows.isEmpty()) return Optional.empty();
+        Integer eta = ride(id, rows.getFirst()).etaSeconds();
+        if (eta == null || eta > NEAR_SECONDS) return Optional.empty();
+        int marked = jdbc.update("UPDATE ride_reservation SET near_alert_at=? WHERE gate_hash=? AND id=? AND near_alert_at IS NULL "
+                + "AND state IN ('awaiting_payment','confirmed')", sql(now), gate, id);
+        return marked == 1 ? Optional.of(new Near(UUID.fromString(rows.getFirst()), Math.max(1, (eta + 59) / 60))) : Optional.empty();
+    }
+
+    private void tell(java.util.function.Consumer<ClientAlerts> alert) {
+        ClientAlerts client = clientAlerts;
+        if (client == null) return;
+        try { alert.accept(client); } catch (RuntimeException ignored) { /* an alert never blocks the ride */ }
+    }
+
+    /**
+     * Seconds left from one point to another: the straight line, lengthened as the ride's own quote was (its road distance
+     * against its straight line), at about 25 km/h. Free: no maps call, so it can follow every position of the driver.
+     */
+    static int etaSeconds(GeoPoint from, GeoPoint to, double roadFactor) {
+        return (int) Math.min(MAX_ETA_SECONDS, Math.ceil(metres(from, to) * roadFactor / TOWN_METRES_PER_SECOND));
+    }
+
+    /** How much longer the road of this quote is than its straight line, between 1.1 and 1.8; 1.3 when it cannot be told. */
+    static double roadFactor(GeoPoint origin, GeoPoint destination, int roadMetres) {
+        double straight = metres(origin, destination);
+        if (straight < 300 || roadMetres <= 0) return 1.3;
+        return Math.max(1.1, Math.min(1.8, roadMetres / straight));
     }
 
     /**
@@ -879,7 +934,9 @@ public final class PersistentRideService {
     public RideView driverAction(char[] token, String client, UUID rideId, String action, String code) {
         if (rideId == null || !Set.of("arrive", "board", "finish", "client_absent", "cancel").contains(action)) throw invalid();
         if ("board".equals(action) && (code == null || !code.matches("[0-9]{6}"))) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        UUID[] arrivedFor = new UUID[1];
+        RideView done = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            arrivedFor[0] = null;
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             if ("finish".equals(action)) {
@@ -902,7 +959,10 @@ public final class PersistentRideService {
                 case "arrive" -> {
                     if ("driver_arrived".equals(state)) break;
                     if (!"confirmed".equals(state)) return new Out<RideView>(null, RideException.Code.NOT_PAID);
-                    jdbc.update("UPDATE ride_reservation SET state='driver_arrived',arrived_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
+                    jdbc.update("UPDATE ride_reservation SET state='driver_arrived',arrived_at=?,near_alert_at=COALESCE(near_alert_at,?) WHERE gate_hash=? AND id=?",
+                            sql(now), sql(now), gate, id);
+                    arrivedFor[0] = UUID.fromString(jdbc.queryForObject("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?",
+                            String.class, gate, id));
                 }
                 case "board" -> {
                     if ("boarded".equals(state)) break;
@@ -942,6 +1002,8 @@ public final class PersistentRideService {
             }
             return new Out<>(ride(id, actor), null);
         }));
+        if (arrivedFor[0] != null) tell(a -> a.driverArrived(arrivedFor[0]));
+        return done;
     }
 
     /** A21: the client cancels before boarding; R08: full refund of what was paid, no penalty. */
@@ -1174,7 +1236,7 @@ public final class PersistentRideService {
             }
             var quote = quotes.forRideLocked(UUID.fromString(clientId), UUID.fromString(rs.getString("quote_id")));
             LocalDateTime arrived = rs.getObject("arrived_at", LocalDateTime.class);
-            Seen driver = isClient && COMING.contains(state) ? driverPosition(rs.getString("driver_account_id")) : null;
+            Seen driver = isClient && FOLLOWED.contains(state) ? driverPosition(rs.getString("driver_account_id")) : null;
             DriverCard card = isClient && PAID.contains(state) ? card(UUID.fromString(rs.getString("driver_account_id"))) : null;
             // Founder, 12 December 2026: the first name or nickname the client chose, never his full name.
             String clientName = !isClient && PAID.contains(state) && profiles != null ? profiles.callNameLocked(UUID.fromString(clientId)) : null;
@@ -1182,6 +1244,9 @@ public final class PersistentRideService {
             String rideKey = rs.getString("key_id");
             boolean keyOk = crypto.keyId().equals(rideKey);
             GeoPoint pickup = meeting != null && keyOk ? point(crypto.decrypt(meeting, meetingAad(id, rideKey, "agreed"))) : quote.origin();
+            Integer eta = !isClient ? null : "driver_arrived".equals(state) ? Integer.valueOf(0) : driver == null ? null
+                    : etaSeconds(driver.position(), "boarded".equals(state) ? quote.destination() : pickup,
+                            roadFactor(quote.origin(), quote.destination(), quote.distanceMetres()));
             MeetingProposal proposal = proposed != null && keyOk && MEETING_STATES.contains(state)
                     ? new MeetingProposal(point(crypto.decrypt(proposed, meetingAad(id, rideKey, "proposed"))), rs.getString("proposal_by"),
                             instant(rs.getObject("proposal_at", LocalDateTime.class)))
@@ -1196,7 +1261,7 @@ public final class PersistentRideService {
                     // K43: only the client sees his launch offer; the driver sees his normal price and share.
                     isClient ? rs.getLong("discount_xaf") : 0, proposal,
                     // Founder, 9 December 2026: how many messages the other party sent, so the screen shows a new one.
-                    com.waka.identity.files.RideChatService.fromOther(jdbc, gate, id, isClient ? "client" : "driver"));
+                    com.waka.identity.files.RideChatService.fromOther(jdbc, gate, id, isClient ? "client" : "driver"), eta);
         }, gate, id).getFirst();
     }
 

@@ -8,6 +8,9 @@ self.addEventListener('activate', (event) => { event.waitUntil(self.clients.clai
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KIND = /^[a-z_]{3,24}$/;
+// Founder, 15 December 2026 (« Sonnerie + notification »): a new ride for the driver, the client's driver two minutes away
+// or there: the locked phone vibrates with its own notification sound.
+const URGENT = ['ride_proposal', 'driver_near', 'driver_arrived'];
 
 self.addEventListener('push', (event) => {
   let data = {};
@@ -17,13 +20,16 @@ self.addEventListener('push', (event) => {
   const body = typeof data.body === 'string' ? data.body.slice(0, 240) : '';
   const id = typeof data.id === 'string' && ID.test(data.id) ? data.id : '';
   const kind = typeof data.kind === 'string' && KIND.test(data.kind) ? data.kind : '';
-  event.waitUntil(self.registration.showNotification(title, {
+  const options = {
     body,
     icon: '/icons/Icon-192.png',
     badge: '/icons/Icon-192.png',
     tag: kind || 'ouimoon',
     data: { id, kind },
-  }));
+  };
+  // A phone that cannot vibrate, or refuses, ignores these.
+  if (URGENT.includes(kind)) Object.assign(options, { vibrate: [300, 150, 300, 150, 300], renotify: true });
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {

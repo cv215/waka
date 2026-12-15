@@ -49,12 +49,14 @@ class LocalAppWebPushTest {
         assertEquals(PushSender.Result.FAILED, phonesOnly.deliver("wp1.abc.def.ghi", message));
     }
 
-    @Test void theRideAlertsWaitForFirebase() {
-        // The ride alerts check this before counting or spending anything (DriverAlerts).
+    @Test void theWebsiteAloneCarriesTheRideAlertsWithoutFirebase() {
+        // Founder, 15 December 2026 (« Sonnerie + notification »): a driver's or a client's browser is reached without Firebase;
+        // an Android phone is then left aside, never tried (NotificationService.alertsConfigured, DriverAlerts).
         var random = new SecureRandom();
         WebPushSender web = LocalAppAssembly.webPush(() -> pair(random), Clock.systemUTC(), random);
-        assertFalse(new PushRouter(null, web).servesPhones());
-        assertTrue(new PushRouter((token, title, body) -> PushSender.Result.SENT, web).servesPhones());
-        assertNotNull(NotificationService.Delivery.NONE);
+        PushSender websiteOnly = new PushRouter(null, web);
+        assertTrue(websiteOnly.serves(WebPushSender.PREFIX + ".abc.def.ghi"));
+        assertFalse(websiteOnly.serves(ANDROID));
+        assertEquals(PushSender.Result.FAILED, websiteOnly.alert(ANDROID, new PushSender.Alert("Ouimoon", "Ton chauffeur est là", "driver_arrived", 600)));
     }
 }

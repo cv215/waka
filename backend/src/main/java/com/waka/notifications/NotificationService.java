@@ -130,10 +130,11 @@ public final class NotificationService {
     public boolean pushConfigured() { return push != null; }
 
     /**
-     * The ride alerts (drivers around an order, a client's ride) need Android phones to be reachable, as before the website
-     * had notifications (security review of 13 December 2026): without Firebase they are not counted nor spent at all.
+     * The ride alerts (drivers around an order, a driver's proposal, the client's driver arriving) leave through Firebase or
+     * through the website's own notifications (founder, 15 December 2026: « Sonnerie + notification »; until then they waited
+     * for Firebase). Without any of them they are not counted nor spent at all.
      */
-    public boolean alertsConfigured() { return push != null && push.servesPhones(); }
+    public boolean alertsConfigured() { return push != null; }
 
     /** The ways a notification can end for one account. */
     public enum Delivery { SENT, FAILED, NONE }

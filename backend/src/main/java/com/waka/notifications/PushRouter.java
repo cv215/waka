@@ -36,8 +36,6 @@ public final class PushRouter implements PushSender {
 
     @Override public boolean serves(String token) { return of(token) != null; }
 
-    @Override public boolean servesPhones() { return firebase != null; }
-
     @Override public boolean deliveredSince(String token, String kind, java.time.Instant since) {
         PushSender sender = of(token);
         return sender != null && sender.deliveredSince(token, kind, since);

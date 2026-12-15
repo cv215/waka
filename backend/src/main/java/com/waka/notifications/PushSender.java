@@ -65,9 +65,6 @@ public interface PushSender {
     /** Whether this sender can reach that device at all (a router without Firebase cannot reach an Android phone). */
     default boolean serves(String deviceToken) { return true; }
 
-    /** Whether Android phones can be reached: the ride alerts wait for it, as before the website had notifications. */
-    default boolean servesPhones() { return true; }
-
     /**
      * Founder, 14 December 2026: whether the push service of that device accepted a notification of that kind for anyone
      * since that moment, as seen by this server since it started. A subscription it keeps refusing is forgotten only then:

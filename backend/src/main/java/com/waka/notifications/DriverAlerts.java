@@ -57,7 +57,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * (security review of 5 December 2026: a town typed by a stranger must never reach a lock screen). Ceilings for the
  * whole service too, so that many new accounts cannot flood the drivers.
  */
-public final class DriverAlerts {
+public final class DriverAlerts implements ClientAlerts {
     public static final ZoneId DOUALA = ZoneId.of("Africa/Douala");
     public static final Duration AREA_KEPT = Duration.ofHours(12), DRIVER_SPACING = Duration.ofMinutes(10);
     public static final double NEARBY_KM = 3.0;
@@ -70,6 +70,8 @@ public final class DriverAlerts {
     public static final int CLIENT_MATCHES_PER_DAY = 5;
     /** Drivers examined per call (each one costs a few reads): the nearest ones. */
     static final int CANDIDATES = 60;
+    /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
+    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived");
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -136,6 +138,18 @@ public final class DriverAlerts {
         var alert = new PushSender.Alert("Nouvelle course à " + minutes + " min",
                 "Tu gagnes " + money(driverXaf) + ". Ouvre Ouimoon pour accepter.", "ride_proposal", Math.max(10, Math.min(answerSeconds, 120)));
         send(driver, alert);
+    }
+
+    /** The client's driver is about two minutes away (founder, 15 December 2026): once per ride, the screen may be locked. */
+    @Override public void driverNear(UUID client, int minutes) {
+        int shown = Math.max(1, Math.min(minutes, 2));
+        send(client, new PushSender.Alert("Ton chauffeur arrive dans " + shown + " min", "Prépare-toi à le rejoindre au point de rendez-vous.",
+                "driver_near", 180));
+    }
+
+    /** The client's driver is there. Nothing about the driver, the place or the price in the alert. */
+    @Override public void driverArrived(UUID client) {
+        send(client, new PushSender.Alert("Ton chauffeur est là", "Il t’attend au point de rendez-vous.", "driver_arrived", 600));
     }
 
     /** Going offline: his area to about 1 km is kept 12 hours, unless he turned alerts off. */
@@ -422,7 +436,7 @@ public final class DriverAlerts {
         if (!notifications.alertsConfigured()) return;
         long queued = System.nanoTime();
         try {
-            (alert.kind().equals("ride_proposal") ? urgent : sender).execute(() -> {
+            (URGENT.contains(alert.kind()) ? urgent : sender).execute(() -> {
                 // Waited past its life (Firebase slow): no longer worth showing.
                 if (System.nanoTime() - queued >= TimeUnit.SECONDS.toNanos(alert.ttlSeconds())) return;
                 try { notifications.alert(account, alert); } catch (RuntimeException ignored) { /* one phone never stops the others */ }

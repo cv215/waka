@@ -718,7 +718,32 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(1080, rides.ride(driver.token, client, ride.reservationId()).driverXaf(), "it changes nothing in the driver's share");
         assertNull(rides.ride(driver.token, client, ride.reservationId()).driver());
         assertNull(rides.ride(rider.token, client, ride.reservationId()).clientFirstName(), "the client never gets his own name back");
+        // Founder, 15 December 2026 (« Comme Google Maps », « Sonnerie + notification »): the client sees the time left, and is
+        // told once two minutes before, then when the driver is there; the driver's screen never gets these.
+        var told = new java.util.ArrayList<String>();
+        rides.useClientAlerts(new com.waka.notifications.ClientAlerts() {
+            @Override public void driverNear(UUID account, int minutes) { told.add("near " + minutes + " " + account.equals(rider.account)); }
+            @Override public void driverArrived(UUID account) { told.add("arrived " + account.equals(rider.account)); }
+        });
+        jdbc.update("UPDATE ride_reservation SET near_alert_at=NULL WHERE gate_hash=? AND id=?", gate, ride.reservationId().toString());
+        var meetingPoint = rides.ride(rider.token, client, ride.reservationId()).pickup();
+        java.util.function.DoubleFunction<com.waka.geo.GeoPoint> south = metres -> new com.waka.geo.GeoPoint(
+                meetingPoint.latitude().subtract(java.math.BigDecimal.valueOf(metres / 111_000)).setScale(6, java.math.RoundingMode.HALF_UP), meetingPoint.longitude());
+        rides.presence(driver.token, client, true, south.apply(1_500));
+        int far = rides.ride(rider.token, client, ride.reservationId()).etaSeconds();
+        assertTrue(far > 120, "1.5 km away: several minutes, " + far);
+        assertNull(rides.ride(driver.token, client, ride.reservationId()).etaSeconds(), "the driver gets no such time");
+        assertEquals(List.of(), told, "too far to ring");
+        rides.presence(driver.token, client, true, south.apply(350));
+        assertTrue(rides.ride(rider.token, client, ride.reservationId()).etaSeconds() <= 120);
+        rides.presence(driver.token, client, true, south.apply(200));
+        assertEquals(1, told.size(), "told once, however often the position comes: " + told);
+        assertTrue(told.getFirst().matches("near [12] true"), told.toString());
         rides.driverAction(driver.token, client, ride.reservationId(), "arrive", null);
+        rides.driverAction(driver.token, client, ride.reservationId(), "arrive", null);
+        assertEquals(List.of("arrived true"), told.subList(1, told.size()), "told once that he is there");
+        assertEquals(0, rides.ride(rider.token, client, ride.reservationId()).etaSeconds());
+        rides.useClientAlerts(null);
         assertEquals(com.waka.mobility.ride.RideException.Code.MEETING_CLOSED,
                 code.apply(() -> rides.proposeMeetingPoint(rider.token, client, ride.reservationId(), centre)), "the driver is there: the point no longer moves");
         assertEquals(com.waka.mobility.ride.RideException.Code.TOO_EARLY,
@@ -729,7 +754,12 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals("boarded", rides.driverAction(driver.token, client, ride.reservationId(), "board", boardingCode).state());
         assertEquals(com.waka.mobility.ride.RideException.Code.ALREADY_BOARDED,
                 code.apply(() -> rides.cancelByClient(rider.token, client, ride.reservationId())));
-        assertNull(rides.ride(rider.token, client, ride.reservationId()).driverPosition(), "on board: no more following");
+        // Founder, 15 December 2026: on board, the client still follows the car, with the time left to the drop-off.
+        rides.presence(driver.token, client, true, south.apply(100));
+        var onBoard = rides.ride(rider.token, client, ride.reservationId());
+        assertNotNull(onBoard.driverPosition());
+        assertTrue(onBoard.etaSeconds() > 0);
+        assertNull(rides.ride(driver.token, client, ride.reservationId()).driverPosition(), "the driver gets no position");
         var finished = rides.driverAction(driver.token, client, ride.reservationId(), "finish", null);
         assertEquals("finished", finished.state());
         assertEquals(com.waka.identity.files.FileException.Code.NOT_EDITABLE,

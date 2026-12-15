@@ -441,7 +441,7 @@ class ActivityNotificationsMySqlVerificationTest {
         var noFirebase = new NotificationService(sessions, jdbc, vault, macKey, webOnly, emails,
                 NotificationService.Settings.withoutWeeklyPush(false, 0, "https://ouimoon.com"));
         assertTrue(noFirebase.pushConfigured());
-        assertFalse(noFirebase.alertsConfigured());
+        assertTrue(noFirebase.alertsConfigured(), "the website's notifications carry the ride alerts too");
         assertTrue(notifications.alertsConfigured());
         refused.clear();
         int before = sent.size();
