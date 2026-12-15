@@ -1190,6 +1190,8 @@ const english = <String, String>{
       'This journey cannot be found on your account.',
   'Cette demande ne correspond plus au serveur. Recommence.':
       'This request no longer matches the server. Start again.',
+  'Beaucoup de demandes en peu de temps. Attends un peu, puis réessaie.':
+      'Many requests in a short time. Wait a little, then try again.',
   'Le service est momentanément indisponible. Réessaie plus tard.':
       'The service is temporarily unavailable. Try again later.',
   'La réponse n’est pas arrivée. Réessaie : le même envoi sera repris, sans doublon.':

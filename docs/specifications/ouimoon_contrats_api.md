@@ -507,6 +507,7 @@ Refus :
 - 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026), sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
 - 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` depuis le 15 décembre 2026 ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
+- 429 `TOO_MANY_REQUESTS` : plus de 10 nouveaux trajets mesurés en 10 minutes, ou 30 en 24 heures, par compte ; un trajet déjà mesuré depuis moins de 5 minutes ne compte pas ;
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
 - 503 : service non assemblé.
 

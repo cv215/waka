@@ -58,6 +58,7 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notFound => tr('Cette course n’existe plus.'),
   PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
   PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
+  PhotoFailure.tooManyAttempts => tr('Beaucoup de demandes en peu de temps. Attends un peu, puis réessaie.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   // Usually an app older than the server (a page left open across an update): reloading fixes it.
   PhotoFailure.invalidResponse => tr('L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.'),

@@ -247,6 +247,32 @@ class QuoteMySqlVerificationTest {
                 () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, origin));
     }
 
+    /** One account cannot use up the day's maps allowance, shared by everybody, and stop the prices of the others. */
+    @Test void oneAccountMeasuresALimitedNumberOfNewRoads() {
+        Login login = login(contact);
+        int before = providerCalls.get();
+        for (int i = 0; i < PersistentQuoteService.ROADS_PER_TEN_MINUTES; i++) order(login, i);
+        assertEquals(before + PersistentQuoteService.ROADS_PER_TEN_MINUTES, providerCalls.get());
+        assertFailure(QuoteException.Code.TOO_MANY_REQUESTS, () -> order(login, 500));
+        assertEquals(before + PersistentQuoteService.ROADS_PER_TEN_MINUTES, providerCalls.get(), "a refused quote costs no maps call");
+        order(login, 0);
+        assertEquals(before + PersistentQuoteService.ROADS_PER_TEN_MINUTES, providerCalls.get(), "a road already measured is still priced");
+        quotes.preview(1, origin, away(900));
+        for (int wave = 1; wave * PersistentQuoteService.ROADS_PER_TEN_MINUTES < PersistentQuoteService.ROADS_PER_DAY; wave++) {
+            clock.advance(601);
+            for (int i = 0; i < PersistentQuoteService.ROADS_PER_TEN_MINUTES; i++) order(login, 100 * wave + i);
+        }
+        clock.advance(601);
+        assertFailure(QuoteException.Code.TOO_MANY_REQUESTS, () -> order(login, 600));
+    }
+    private void order(Login login, int step) {
+        quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(step));
+    }
+    /** Another point about {@code step} metres from the destination. */
+    private GeoPoint away(int step) {
+        return new GeoPoint(destination.latitude().subtract(new BigDecimal(step).movePointLeft(5)), destination.longitude());
+    }
+
     @Test void pointsAreEncryptedAndBoundToTheirQuote() {
         Login login = login(contact);
         var quote = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination);
