@@ -564,6 +564,17 @@ class AdmissionReviewMySqlVerificationTest {
         String boardingCode = rides.readSearch(rider.token, client, search.searchId()).ride().boardingCode();
         assertTrue(boardingCode.matches("[0-9]{6}"));
         assertNull(rides.ride(driver.token, client, ride.reservationId()).boardingCode(), "the driver never sees the code");
+        // Security review of 15 December 2026: a ride not paid yet never rings at the client's, however near the driver is.
+        var rungTooSoon = new java.util.ArrayList<String>();
+        rides.useClientAlerts(new com.waka.notifications.ClientAlerts() {
+            @Override public void driverNear(UUID account, int minutes) { rungTooSoon.add("near"); }
+            @Override public void driverArrived(UUID account) { rungTooSoon.add("arrived"); }
+        });
+        rides.presence(driver.token, client, true, asClient.pickup());
+        rides.useClientAlerts(null);
+        assertEquals(List.of(), rungTooSoon);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND id=? AND near_alert_at IS NOT NULL", Integer.class,
+                gate, ride.reservationId().toString()), "the alert is kept for after the payment");
         // K36: the client follows the driver coming; the driver's own view carries no position; both find the ride again.
         var followed = rides.ride(rider.token, client, ride.reservationId());
         assertEquals(centre, followed.driverPosition());

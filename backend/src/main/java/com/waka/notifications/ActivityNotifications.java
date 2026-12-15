@@ -63,7 +63,7 @@ public final class ActivityNotifications {
             // Security review of 13 December 2026: nothing is sent this close to the end of the sending hours.
             LAST_CALL = Duration.ofMinutes(5);
     static final int STOP_AFTER_FAILURES = 20, WISH_VARIANTS = 16, WISHES_REMEMBERED = 8;
-    /** « Une course vient de se terminer à Douala »: how fresh, how long after, how often, and from how many the day is told. */
+    /** « Une course a été effectuée à Douala »: how fresh, how long after, how often, and from how many the day is told. */
     static final Duration RIDE_DONE_FRESH = Duration.ofHours(2), RIDE_DONE_DELAY = Duration.ofMinutes(10);
     static final int RIDE_DONE_PER_DAY = 2, RIDES_DONE_COUNTED = 3;
     /** « M'envoyer une notification maintenant » (founder, 14 December 2026): three an hour per account, kept ten minutes. */
@@ -464,9 +464,9 @@ public final class ActivityNotifications {
                         : new Choice("city_moment", "ride_done", ref, number(rides, false) + " courses à " + town + " aujourd'hui",
                         "Et toi, tu attends quoi ? Ta course est à quelques gestes, le prix s'affiche avant de commander.", 2 * 3600);
             }
-            return en ? new Choice("city_moment", "ride_done", ref, "Someone just finished a ride in " + town,
+            return en ? new Choice("city_moment", "ride_done", ref, "Someone took a ride in " + town,
                     "What are you waiting for? Book yours, the price shows before you go.", 3600)
-                    : new Choice("city_moment", "ride_done", ref, "Une course vient de se terminer à " + town,
+                    : new Choice("city_moment", "ride_done", ref, "Une course a été effectuée à " + town,
                     "Et toi, tu attends quoi ? Commande la tienne, le prix s'affiche avant de partir.", 3600);
         }
         return null;
@@ -642,7 +642,9 @@ public final class ActivityNotifications {
     private Instant cellsAt;
 
     /** A finished ride: its town and when; its client and driver only so that nobody is told about their own. */
-    private record Done(String city, Instant at, String client, String driver) { }
+    private record Done(String city, Instant at, String client, String driver) {
+        @Override public String toString() { return "Done[REDACTED]"; }
+    }
     private record RidesDone(Instant at, List<Done> rides, Map<String, Integer> today) { }
     private volatile RidesDone ridesDone;
 

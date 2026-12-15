@@ -333,7 +333,7 @@ class ActivityNotificationsMySqlVerificationTest {
         clock.atDouala(monday.plusDays(3), 12, 0);
         ride(AMINA, BRUNO, "DOUALA", clock.instant().minusSeconds(900));
         Sent one = next(activity, PHONE_PAUL);
-        assertEquals("Une course vient de se terminer à Douala", one.message().title());
+        assertEquals("Une course a été effectuée à Douala", one.message().title());
         for (Sent s : to(PHONE_PAUL)) assertEquals(PushSender.SILENT_CHANNEL, s.message().channel(), "only the rides ring");
     }
 

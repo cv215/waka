@@ -19,15 +19,15 @@ class RouteRefreshTest {
     private static final GeoPoint START = at("3.848", "11.502");
 
     @Test void withinFiveMinutesTheRouteIsKeptWhereverTheCarIs() {
-        assertTrue(PersistentRideService.fresh(DRAWN, START, at("3.900", "11.502"), DRAWN.plusSeconds(299)));
+        assertTrue(DriverRoads.fresh(DRAWN, START, at("3.900", "11.502"), DRAWN.plusSeconds(299)));
     }
 
     @Test void afterFiveMinutesOnlyACarThatMovedLessThan300MetresKeepsIt() {
         Instant later = DRAWN.plusSeconds(301);
-        assertTrue(PersistentRideService.fresh(DRAWN, START, START, later), "waiting at the pickup: no new call");
-        assertTrue(PersistentRideService.fresh(DRAWN, START, at("3.850", "11.502"), later), "about 220 m: still kept");
-        assertFalse(PersistentRideService.fresh(DRAWN, START, at("3.851", "11.502"), later), "about 330 m: asked again");
-        assertFalse(PersistentRideService.fresh(DRAWN, null, START, later), "unknown start: asked again");
+        assertTrue(DriverRoads.fresh(DRAWN, START, START, later), "waiting at the pickup: no new call");
+        assertTrue(DriverRoads.fresh(DRAWN, START, at("3.850", "11.502"), later), "about 220 m: still kept");
+        assertFalse(DriverRoads.fresh(DRAWN, START, at("3.851", "11.502"), later), "about 330 m: asked again");
+        assertFalse(DriverRoads.fresh(DRAWN, null, START, later), "unknown start: asked again");
     }
 
     /** Founder, 15 December 2026 (« Guidage dans Ouimoon »): no call for a driver on his road, a new road for one who left it. */
@@ -35,12 +35,12 @@ class RouteRefreshTest {
         GeoPoint end = at("3.890", "11.502");
         String road = com.waka.geo.Polylines.encode(java.util.List.of(START, end));
         GeoPoint halfway = at("3.870", "11.5025"), away = at("3.870", "11.506");
-        assertTrue(PersistentRideService.keepPlan(DRAWN, START, road, halfway, DRAWN.plusSeconds(900), true), "on his road: kept, however far he went");
-        assertFalse(PersistentRideService.keepPlan(DRAWN, START, road, halfway, DRAWN.plusSeconds(1_900), true), "half an hour later: asked again");
-        assertTrue(PersistentRideService.keepPlan(DRAWN, START, road, away, DRAWN.plusSeconds(50), true), "never twice within a minute");
-        assertFalse(PersistentRideService.keepPlan(DRAWN, START, road, away, DRAWN.plusSeconds(61), true), "about 440 m away: a new road");
-        assertTrue(PersistentRideService.keepPlan(DRAWN, START, road, away, DRAWN.plusSeconds(61), false), "the allowance is kept for the prices");
-        assertFalse(PersistentRideService.keepPlan(DRAWN, START, road, away, DRAWN.plusSeconds(301), false), "then as before: every five minutes");
+        assertTrue(DriverRoads.keep(DRAWN, START, road, halfway, DRAWN.plusSeconds(900), true), "on his road: kept, however far he went");
+        assertFalse(DriverRoads.keep(DRAWN, START, road, halfway, DRAWN.plusSeconds(1_900), true), "half an hour later: asked again");
+        assertTrue(DriverRoads.keep(DRAWN, START, road, away, DRAWN.plusSeconds(50), true), "never twice within a minute");
+        assertFalse(DriverRoads.keep(DRAWN, START, road, away, DRAWN.plusSeconds(61), true), "about 440 m away: a new road");
+        assertTrue(DriverRoads.keep(DRAWN, START, road, away, DRAWN.plusSeconds(61), false), "the allowance is kept for the prices");
+        assertFalse(DriverRoads.keep(DRAWN, START, road, away, DRAWN.plusSeconds(301), false), "then as before: every five minutes");
         assertEquals(440, com.waka.geo.Polylines.metresTo(road, away), 10);
         assertEquals(Double.MAX_VALUE, com.waka.geo.Polylines.metresTo("\u0001", away));
     }

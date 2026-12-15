@@ -66,8 +66,6 @@ public final class PersistentRideService {
      */
     static final Duration TIMING_KEEP = Duration.ofSeconds(60);
     static final double TIMING_MOVE_METRES = 250;
-    /** A drawn route past its five minutes is asked again only if the driver moved at least this far since. */
-    static final double ROUTE_MOVE_METRES = 300;
     /** Stored detours are bounded (database check); longer ones are recorded at this value. */
     private static final int DETOUR_RECORD_LIMIT = 7200;
     /** Wrong boarding codes accepted per ride before boarding locks (as for voyages). */
@@ -136,8 +134,8 @@ public final class PersistentRideService {
      */
     public record ProposalPaths(String normal, String client, String combined) { }
     /**
-     * {@code destination}: the direction the driver gave (R15), or null. {@code route}: his road route to it (encoded
-     * polyline, display only), recomputed at most every five minutes or when the direction changes; null otherwise.
+     * {@code destination}: the direction the driver gave (R15), or null. {@code route}: without a client, his road route to it
+     * (encoded polyline, display only), else null: {@code plan} then goes through his clients to the same direction.
      * {@code steps}: the manoeuvres along {@code plan}, or along {@code route} without a client, which the driver's phone says
      * aloud (founder, 15 December 2026).
      */
@@ -155,16 +153,11 @@ public final class PersistentRideService {
     public record StopView(String kind, UUID reservationId, GeoPoint point) {
         @Override public String toString() { return "StopView[REDACTED]"; }
     }
-    private record Plan(String signature, GeoPoint from, Instant at, String path, List<RoutePathProvider.Step> steps) { }
-    private static final Plan NO_PLAN = new Plan("", null, null, null, List.of());
     /** A road time measured for one search and one driver: {@code seconds} null when he was not proposable. */
     private record Timing(GeoPoint position, GeoPoint destination, Integer seconds, int detour, Instant at) { }
     private final Map<String, Timing> timings = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Timing> eldest) { return size() > 5000; }
     });
-    private final Map<String, Plan> plans = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final Duration OWN_ROUTE_REFRESH = Duration.ofMinutes(5);
-    private final Map<String, Plan> ownRoutes = new java.util.concurrent.ConcurrentHashMap<>();
     private record Out<T>(T value, RideException.Code refusal) { }
     private record Candidate(String driver, GeoPoint position, GeoPoint destination) { }
     /** What the car already carries: active reservations, their seats, a VIP among them. */
@@ -177,6 +170,7 @@ public final class PersistentRideService {
     private final JdbcFareScheduleRepository fares;
     private final PickupTimeProvider pickupTimes;
     private final RoutePathProvider paths;
+    private final DriverRoads roads;
     /** The driver's name for his card; null when not assembled (the card then has no first name). */
     private final PersistentProfileService profiles;
     /** Route shapes are asked once per proposal, then reused on every refresh (the driver's screen polls). */
@@ -216,6 +210,7 @@ public final class PersistentRideService {
             PersistentProfileService profiles, ProfileCrypto crypto, Clock clock) {
         this.profiles = profiles;
         this.paths = Objects.requireNonNull(paths);
+        this.roads = new DriverRoads(paths);
         this.sessions = Objects.requireNonNull(sessions);
         this.jdbc = Objects.requireNonNull(jdbc);
         this.applications = Objects.requireNonNull(applications);
@@ -280,7 +275,7 @@ public final class PersistentRideService {
                 for (String id : jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
                         + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 5", String.class, gate, actor)) {
                     RideView ride = ride(id, actor);
-                    near(id, now).ifPresent(near::add);
+                    near(id, ride, position, now).ifPresent(near::add);
                     if (!"boarded".equals(ride.state())) stops.add(new StopView("pickup", ride.reservationId(), ride.pickup()));
                     stops.add(new StopView("dropoff", ride.reservationId(), ride.dropoff()));
                 }
@@ -296,30 +291,35 @@ public final class PersistentRideService {
             } catch (RuntimeException ignored) { /* an alert area never blocks going online or offline */ }
         }
         // The drawn routes are asked outside the transaction, like every maps call.
-        if (direction == null) ownRoutes.remove(saved.driver());
-        Plan own = direction == null ? NO_PLAN : drawn(ownRoutes, saved.driver(), direction.canonical(), List.of(position, direction), saved.positionAt());
         List<StopView> tour = online ? order(position, saved.stops()) : List.of();
-        if (tour.isEmpty()) plans.remove(saved.driver());
-        Plan plan = tour.isEmpty() ? NO_PLAN : plan(saved.driver(), position, tour, direction, saved.positionAt());
-        return new PresenceView(online, saved.positionAt(), direction, own.path(), plan.path(), tour,
-                tour.isEmpty() ? own.steps() : plan.steps());
+        DriverRoads.Road road = roads.road(saved.driver(), position, tour, direction, saved.now());
+        return new PresenceView(online, saved.positionAt(), direction, tour.isEmpty() ? road.path() : null,
+                tour.isEmpty() ? null : road.path(), tour, road.steps());
     }
 
-    private record Near(UUID client, int minutes) { }
+    private record Near(UUID client, int minutes) {
+        @Override public String toString() { return "Near[REDACTED]"; }
+    }
 
     /**
-     * The client of this ride, when his driver is two minutes away or less and he was not told yet. The row is marked in
-     * the same transaction: the driver's position comes every few seconds, the alert leaves once.
+     * The client of this paid ride, when his driver, now at {@code position}, is two minutes away or less and he was not told
+     * yet. The row is marked in the same transaction: the driver's position comes every few seconds, the alert leaves once.
+     * {@code ride} is the driver's own view, so the client's boarding code is never read here.
      */
-    private Optional<Near> near(String id, Instant now) {
-        var rows = jdbc.queryForList("SELECT client_account_id FROM ride_reservation WHERE gate_hash=? AND id=? AND near_alert_at IS NULL "
-                + "AND state IN ('awaiting_payment','confirmed')", String.class, gate, id);
+    private Optional<Near> near(String id, RideView ride, GeoPoint position, Instant now) {
+        if (!"confirmed".equals(ride.state())) return Optional.empty();
+        var rows = jdbc.query("SELECT r.client_account_id,s.quote_id FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id "
+                + "WHERE r.gate_hash=? AND r.id=? AND r.near_alert_at IS NULL AND r.state='confirmed'",
+                (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, id);
         if (rows.isEmpty()) return Optional.empty();
-        Integer eta = ride(id, rows.getFirst()).etaSeconds();
-        if (eta == null || eta > NEAR_SECONDS) return Optional.empty();
+        UUID client = UUID.fromString(rows.getFirst()[0]);
+        var quote = quotes.forRideLocked(client, UUID.fromString(rows.getFirst()[1]));
+        if (quote == null) return Optional.empty();
+        int eta = etaSeconds(position, ride.pickup(), roadFactor(quote.origin(), quote.destination(), quote.distanceMetres()));
+        if (eta > NEAR_SECONDS) return Optional.empty();
         int marked = jdbc.update("UPDATE ride_reservation SET near_alert_at=? WHERE gate_hash=? AND id=? AND near_alert_at IS NULL "
-                + "AND state IN ('awaiting_payment','confirmed')", sql(now), gate, id);
-        return marked == 1 ? Optional.of(new Near(UUID.fromString(rows.getFirst()), Math.max(1, (eta + 59) / 60))) : Optional.empty();
+                + "AND state='confirmed'", sql(now), gate, id);
+        return marked == 1 ? Optional.of(new Near(client, Math.max(1, (eta + 59) / 60))) : Optional.empty();
     }
 
     private void tell(java.util.function.Consumer<ClientAlerts> alert) {
@@ -367,61 +367,6 @@ public final class PersistentRideService {
             here = best.point();
         }
         return List.copyOf(tour);
-    }
-
-    /** The tour's road shape with its manoeuvres: position, stops in order, then his direction. */
-    private Plan plan(String driver, GeoPoint position, List<StopView> tour, GeoPoint direction, Instant now) {
-        StringBuilder signature = new StringBuilder(direction == null ? "-" : direction.canonical());
-        for (StopView stop : tour) signature.append('|').append(stop.kind()).append(stop.reservationId());
-        List<GeoPoint> points = new ArrayList<>();
-        points.add(position);
-        for (StopView stop : tour) points.add(stop.point());
-        if (direction != null) points.add(direction);
-        return drawn(plans, driver, signature.toString(), points.size() > 12 ? points.subList(0, 12) : points, now);
-    }
-
-    /** One maps call when the road to follow changes ({@code signature}), then only as {@link #keepPlan} says. */
-    private Plan drawn(Map<String, Plan> kept, String driver, String signature, List<GeoPoint> points, Instant now) {
-        GeoPoint position = points.getFirst();
-        Plan known = kept.get(driver);
-        boolean same = known != null && known.signature().equals(signature);
-        if (same && keepPlan(known.at(), known.from(), known.path(), position, now, paths.spare())) return known;
-        try {
-            RoutePathProvider.Guided guided = paths.guidedPath(points);
-            Plan fresh = new Plan(signature, position, now, guided == null ? null : guided.path(), guided == null ? List.of() : guided.steps());
-            kept.put(driver, fresh);
-            return fresh;
-        } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
-            if (!same) return NO_PLAN;
-            // Asked again in a minute at the earliest, never at every position sent (each failed call counts in the day's allowance).
-            Plan waiting = new Plan(signature, known.from(), now, known.path(), known.steps());
-            kept.put(driver, waiting);
-            return waiting;
-        }
-    }
-
-    /** A driver farther than this from the drawn road took another one (the shape is an overview: a few tens of metres off). */
-    static final double OFF_ROUTE_METRES = 150;
-    private static final Duration OFF_ROUTE_SPACING = Duration.ofMinutes(1), ON_ROUTE_KEPT = Duration.ofMinutes(30);
-
-    /**
-     * Founder, 15 December 2026 (« Guidage dans Ouimoon »): the driver who leaves the drawn road gets a new one after a minute
-     * at most, when the day's maps allowance leaves room ({@code spare}); one who follows it keeps it for half an hour,
-     * where it was asked again every five minutes. The guidance therefore costs no more maps calls than before.
-     */
-    static boolean keepPlan(Instant at, GeoPoint from, String path, GeoPoint position, Instant now, boolean spare) {
-        if (path == null) return fresh(at, from, position, now);
-        if (com.waka.geo.Polylines.metresTo(path, position) <= OFF_ROUTE_METRES) return now.isBefore(at.plus(ON_ROUTE_KEPT)) || fresh(at, from, position, now);
-        return now.isBefore(at.plus(OFF_ROUTE_SPACING)) || (!spare && fresh(at, from, position, now));
-    }
-
-    /**
-     * A drawn route is kept for five minutes; after that, only while the driver stays within {@link #ROUTE_MOVE_METRES}
-     * of where it started (a car waiting at a pickup does not need a new maps call: its route has not changed).
-     */
-    static boolean fresh(Instant at, GeoPoint from, GeoPoint position, Instant now) {
-        if (now.isBefore(at.plus(OWN_ROUTE_REFRESH))) return true;
-        return from != null && position != null && com.waka.geo.CircleServiceArea.metres(from, position) < ROUTE_MOVE_METRES;
     }
 
     // ---- Client search (A09-A11) ----
