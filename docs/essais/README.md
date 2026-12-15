@@ -196,7 +196,7 @@ Essayez aussi **Annuler la réservation** : elle est gratuite jusqu'à 12 h avan
 |---|---|---|
 | Toi | **Compte**, **Mon argent**, **Recharger mon crédit** (670000000) | Aucun frais ; le crédit augmente exactement du montant |
 | Toi | Payer une course avec **Mon crédit Ouimoon** | Le crédit baisse du prix de la course |
-| Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont affichés avant de confirmer ; le retrait part seulement vers le numéro de son compte |
+| Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont compris dans la somme écrite, et la somme reçue est affichée avant de confirmer ; sous 2 000 F, la raison s'affiche en rouge en haut de la fenêtre ; le retrait part seulement vers le numéro de son compte |
 | Toi | Administration, **Argent** | **Attendu chez le prestataire** suit les paiements et retraits ; **À régler** liste ce qui reste à traiter, ou « Rien à régler. » |
 
 ---

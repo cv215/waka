@@ -57,6 +57,60 @@ final class ProviderHttp {
         }
     }
 
+    /** Why a provider refused: its short code (« unknown » without one) and its sentence, both safe for a log line. */
+    record Refusal(String code, String detail) { }
+
+    /**
+     * Reads {error: {code, message}}, {code, message}, {detail}, or a refusal field by field ({error: {recipient: [...]}},
+     * « invalid:recipient »). Only names the provider chose are kept, never a value WAKA sent.
+     */
+    static Refusal refusal(Reply reply) {
+        JsonNode error = reply.body.path("error");
+        String code = code(error.path("code")), detail = null;
+        if (code == null) code = code(reply.body.path("code"));
+        if (code == null) code = code(error);
+        for (JsonNode text : new JsonNode[] { error.path("message"), reply.body.path("message"), error.path("detail"), reply.body.path("detail"), error }) {
+            if (text.isString()) { detail = text.asString(); break; }
+        }
+        if (code == null) {
+            JsonNode fields = error.isObject() ? error : reply.body.path("errors");
+            var names = new java.util.TreeSet<String>();
+            for (String name : fields.propertyNames()) {
+                if (name.matches("[a-z][a-z_]{1,30}") && !java.util.Set.of("code", "message", "detail").contains(name)) names.add(name);
+            }
+            if (!names.isEmpty()) code = "invalid:" + String.join("+", names.stream().limit(6).toList());
+        }
+        return new Refusal(code == null ? "unknown" : code, cleaned(detail));
+    }
+
+    private static String code(JsonNode node) {
+        // A few figures at most (« E1001 »): a phone number is never a code.
+        return node.isString() && node.asString().matches("(?!.*[0-9]{5})[A-Za-z][A-Za-z0-9_.-]{2,63}") ? node.asString() : null;
+    }
+
+    /** The words a provider's sentence may write with a capital; any other capitalised word may be somebody's name. */
+    private static final java.util.Set<String> CAPITALISED = java.util.Set.of("le", "la", "les", "un", "une", "ce", "cette", "votre", "aucun",
+            "aucune", "solde", "montant", "numéro", "compte", "retrait", "paiement", "opérateur", "réseau", "adresse", "clé", "accès", "échec",
+            "the", "this", "your", "no", "not", "an", "a", "invalid", "insufficient", "unknown", "unsupported", "missing", "forbidden",
+            "unauthorized", "balance", "amount", "number", "phone", "recipient", "customer", "account", "wallet", "merchant", "payout", "payouts",
+            "payment", "withdrawal", "transaction", "request", "method", "operator", "network", "country", "currency", "address", "access",
+            "permission", "authentication", "key", "ip", "api", "mtn", "orange", "momo", "xaf", "cm", "cameroon", "cameroun", "saspay", "kyc", "kyb");
+
+    /** One line of at most 160 characters where a word with a figure, an @, a key's length or a name's capital becomes #. */
+    static String cleaned(String text) {
+        if (text == null) return "";
+        StringBuilder line = new StringBuilder();
+        for (String word : text.strip().split("[\\s\\p{Cntrl}]+")) {
+            if (word.isEmpty()) continue;
+            boolean safe = word.length() <= 30 && word.matches("[\\p{L}'’«».,:;!?()_/-]+")
+                    && (word.equals(word.toLowerCase(java.util.Locale.ROOT))
+                            || CAPITALISED.contains(word.replaceAll("[^\\p{L}]", "").toLowerCase(java.util.Locale.ROOT)));
+            if (!line.isEmpty()) line.append(' ');
+            line.append(safe ? word : "#");
+        }
+        return line.length() <= 160 ? line.toString() : line.substring(0, 160);
+    }
+
     /** Whole francs written as 100, "100" or "100.00"; zero, a decimal or anything else is not trusted (null). */
     static Long wholeXaf(JsonNode amount) {
         try {

@@ -1321,7 +1321,7 @@ class AdmissionReviewMySqlVerificationTest {
                 "no money left in a hold");
 
         // FINANCE: the totals match the money at the provider; a mismatched payment is settled by a person, once.
-        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc);
+        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, fake);
         var overview = finance.overview(agent.token, client, adminToken);
         assertEquals(atProvider, overview.expectedAtProviderXaf());
         assertEquals(revenue, overview.revenueXaf());

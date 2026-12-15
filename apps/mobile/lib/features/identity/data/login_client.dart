@@ -602,14 +602,14 @@ class LoginClient
       WalletView.parse(await _photoSend(session, client, 'GET', '/api/v1/wallet', 200, maxBytes: 65536));
 
   @override
-  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int amountXaf, String method,
+  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone) async {
     if (!isLoginUuid(key) || !pockets.contains(pocket) || !{'cm.mtn', 'cm.orange'}.contains(method)) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return WithdrawalView.parse(await _photoSend(session, client, 'POST', '/api/v1/withdrawals', 201, alsoExpected: 200, key: key,
         contentType: 'application/json',
-        bytes: utf8.encode(jsonEncode({'pocket': pocket, 'amountXaf': amountXaf, 'method': method, 'phone': phone}))));
+        bytes: utf8.encode(jsonEncode({'pocket': pocket, 'totalXaf': totalXaf, 'method': method, 'phone': phone}))));
   }
 
   @override

@@ -482,6 +482,10 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {
         return new com.waka.identity.admin.PaymentDisputeWatch(admin, emailAccounts, clock);
     }
+    /** Founder, 15 December 2026: the withdrawals SasPay refuses, told to him with the reason (see paymentFollowUp). */
+    @Bean com.waka.identity.admin.RefusedWithdrawalAlert refusedWithdrawalAlert(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {
+        return new com.waka.identity.admin.RefusedWithdrawalAlert(admin, emailAccounts, clock);
+    }
     /** Every 5 minutes: at most one summary an hour reaches the founder (claimed in the database). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentDisputeAlerts(com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -834,7 +838,9 @@ public class LocalAppAssembly {
     }
 
     /** Fapshi never repeats a lost notification, and this computer cannot receive any: pending items are looked up every 30 s. */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments) {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments,
+            com.waka.identity.admin.RefusedWithdrawalAlert refusedWithdrawalAlert) {
+        payments.onRefusedWithdrawal(refusedWithdrawalAlert::refused);
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-payment-follow-up");
             thread.setDaemon(true);
@@ -845,6 +851,12 @@ public class LocalAppAssembly {
                 var round = payments.refreshPending(50);
                 if (round.failed() > 0) OperationalEvents.paymentFollowUpFailed(round.failed(), round.failure());
             } catch (RuntimeException ignored) { /* retried at the next round */ }
+            try {
+                var told = refusedWithdrawalAlert.tell();
+                if (told.refused() > 0) OperationalEvents.refusedWithdrawals(told.refused(), told.sent());
+            } catch (RuntimeException failure) {
+                OperationalEvents.refusedWithdrawalsFailed(failure.getClass().getSimpleName()); // tried again 5 minutes later
+            }
         }, 30, 30, TimeUnit.SECONDS);
         return executor;
     }

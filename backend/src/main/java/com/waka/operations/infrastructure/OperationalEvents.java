@@ -109,6 +109,23 @@ public final class OperationalEvents {
         LOG.warn("PAYMENT_PAGE_REFUSED host={} length={}", host, length);
     }
 
+    /**
+     * 15 December 2026: the Mobile Money provider refused a payment or a withdrawal at once. Its short code, and its
+     * sentence without any figure, address or key ({@code ProviderHttp.cleaned}); never who, how much or which number.
+     */
+    public static void providerRefused(String operation, int status, String code, String detail) {
+        LOG.warn("PROVIDER_REFUSED operation={} status={} code={} detail=\"{}\"", operation, status, code, detail);
+    }
+
+    /** Withdrawals the provider did not send, and whether the founder's e-mail left now. */
+    public static void refusedWithdrawals(int refused, boolean told) {
+        LOG.info("REFUSED_WITHDRAWALS refused={} told={}", refused, told);
+    }
+
+    public static void refusedWithdrawalsFailed(String failureClass) {
+        LOG.info("REFUSED_WITHDRAWALS_FAILED failure={}", failureClass);
+    }
+
     public static void ready() {
         LOG.info("APPLICATION_READY");
     }

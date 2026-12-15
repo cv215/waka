@@ -152,7 +152,8 @@ abstract interface class PaymentGateway {
       String? phone, int? amountXaf);
   Future<PaymentView> payment(LoginSession session, String client, String paymentId);
   Future<WalletView> wallet(LoginSession session, String client);
-  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int amountXaf, String method,
+  /// [totalXaf] leaves the pocket, fee included.
+  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone);
   Future<WithdrawalView> withdrawal(LoginSession session, String client, String withdrawalId);
   Future<SubscriptionPeriodView> buySubscription(LoginSession session, String client, String key);
