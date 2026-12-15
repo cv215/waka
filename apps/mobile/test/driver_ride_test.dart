@@ -319,7 +319,7 @@ void main() {
   testWidgets('arrivé au point de rendez-vous : une voix le dit, avec le prénom du client, une seule fois', (tester) async {
     await _open(tester, gps: const RidePoint(3.8667, 11.5167),
         before: (s) { s.accepted.add(_rideIds.first); s.rideState = 'confirmed'; });
-    expect(find.text('Tu es arrivé au point de rendez-vous de Awa.'), findsOneWidget);
+    expect(find.text('Tu es arrivé au point de rendez-vous d’Awa.'), findsOneWidget);
   });
 
   testWidgets('écran rouvert pendant une course payée : de nouveau en ligne, en navigation', (tester) async {

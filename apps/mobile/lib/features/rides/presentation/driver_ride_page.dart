@@ -59,6 +59,11 @@ String driverStateLabel(String state) => switch (state) {
   _ => state,
 };
 
+/// « d’Aline », not « de Aline »: French shortens « de » before a vowel.
+String withElision(String sentence, String name) =>
+    appLanguage.value == AppLanguage.en || !RegExp('^[aeiouàâäéèêëîïôöùûü]', caseSensitive: false).hasMatch(name)
+        ? sentence : sentence.replaceFirst(' de $name', ' d’$name');
+
 /// The phone's own voice, in the app's language (free, nothing sent anywhere).
 bool phoneVoice(String sentence) => speak(sentence, english: appLanguage.value == AppLanguage.en);
 
@@ -282,7 +287,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final now = DateTime.now();
     final turn = _turn = guidance.moved(here, now);
     _offRoad = guidance.offRoad;
-    if (turn == null || !_following || !_guideAloud) return;
+    // At a client's stop the car is about to halt: the turn after it waits, so it never cuts « Tu es arrivé ».
+    if (turn == null || !_following || !_guideAloud || _atStop(here)) return;
     final sentence = guidance.toSay(turn, nowOnly: now.isBefore(_voiceBusyUntil));
     if (sentence == null) return;
     try { widget.voice(sentence); } on Object { /* the banner shows it */ }
@@ -295,21 +301,33 @@ class _DriverRidePageState extends State<DriverRidePage> {
   bool _checkArrivals(RidePoint here) {
     var said = false;
     for (final ride in _rides) {
+      final (key, target) = _nextStop(ride);
+      if (key == null || target == null || _arrivalsSaid.contains(key) || metresBetween(here, target) > _stopMetres) continue;
       final who = ride.clientFirstName ?? tr('ton client');
-      final (key, target, sentence) = switch (ride.state) {
-        'confirmed' => ('p${ride.reservationId}', ride.pickup, tr('Tu es arrivé au point de rendez-vous de {who}.', {'who': who})),
-        'boarded' => ('d${ride.reservationId}', ride.dropoff,
-            tr('Tu es arrivé à la destination de {who}. Tu peux terminer la course.', {'who': who})),
-        _ => (null, null, null),
-      };
-      if (key == null || target == null || sentence == null || _arrivalsSaid.contains(key)) continue;
-      if (metresBetween(here, target) > 70) continue;
       _arrivalsSaid.add(key);
-      _say(sentence);
+      _say(withElision(ride.state == 'boarded'
+          ? tr('Tu es arrivé à la destination de {who}. Tu peux terminer la course.', {'who': who})
+          : tr('Tu es arrivé au point de rendez-vous de {who}.', {'who': who}), who));
       said = true;
     }
     return said;
   }
+
+  static const _stopMetres = 70.0;
+
+  /// Where this client gets in, then gets out, and the key its arrival is said under.
+  (String?, RidePoint?) _nextStop(CityRideView ride) => switch (ride.state) {
+    'confirmed' => ('p${ride.reservationId}', ride.pickup),
+    'driver_arrived' => ('p${ride.reservationId}', ride.pickup),
+    'boarded' => ('d${ride.reservationId}', ride.dropoff),
+    _ => (null, null),
+  };
+
+  /// The car is where an arrival was already said, for a client still to take or to set down.
+  bool _atStop(RidePoint here) => _rides.any((ride) {
+    final (key, target) = _nextStop(ride);
+    return target != null && _arrivalsSaid.contains(key) && metresBetween(here, target) <= _stopMetres;
+  });
 
   /// Said aloud with the phone's own voice (free), and written, for a phone on silent or without a voice.
   /// A simulation of a real morning tour (15 December 2026) showed a proposal arriving while the driver's list was
@@ -558,7 +576,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Widget _swatch(Color color, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
     Container(width: 18, height: 6, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
     const SizedBox(width: 6),
-    Text(label, style: Theme.of(context).textTheme.bodySmall),
+    Flexible(child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
   ]);
 
   Widget _navigation(String label, RidePoint to) => Row(children: [

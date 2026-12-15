@@ -39,14 +39,24 @@ const start = RidePoint(3.86, 11.52), corner = RidePoint(3.87, 11.52), arrival =
 class GuidedFixture extends DriverFixture {
   GuidedFixture(super.session);
   bool older = false;
+  /// A client on board, set down here: the road goes on after the stop, with a turn right at it.
+  RidePoint? setDown;
+
+  @override
+  Map<String, Object?> driverRide(String id) => {...super.driverRide(id), if (setDown != null) 'dropoff': setDown!.toJson()};
 
   @override
   Future<DriverPresenceView> setPresence(LoginSession s, String c, bool online, RidePoint? at, {RidePoint? destination}) async =>
-      DriverPresenceView.parse({'online': online, 'positionAt': online ? iso(departure) : null, 'destination': destination?.toJson(),
+      setDown != null ? DriverPresenceView.parse({'online': online, 'positionAt': online ? iso(departure) : null, 'destination': null,
+        'route': null, 'plan': online ? encode(const [start, corner, arrival]) : null,
+        'stops': [if (online) {'kind': 'dropoff', 'reservationId': rideId, 'point': setDown!.toJson()}],
+        'steps': [if (online) {'at': corner.toJson(), 'manoeuvre': 'right', 'exit': null}]})
+      : DriverPresenceView.parse({'online': online, 'positionAt': online ? iso(departure) : null, 'destination': destination?.toJson(),
         'route': destination == null ? null : encode(const [start, corner, arrival]), 'plan': null, 'stops': <Object?>[],
         if (!older) 'steps': destination == null ? <Object?>[] : [{'at': corner.toJson(), 'manoeuvre': 'right', 'exit': null}]});
 }
 
+const rideId = '11111111-2222-4333-8444-555555555555';
 RidePoint _gps = start;
 final _spoken = <String>[];
 
@@ -55,7 +65,7 @@ Widget _map(BuildContext context, RidePoint? a, RidePoint? b, void Function(Ride
         String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) =>
     GestureDetector(key: const Key('carte'), onTap: () => onTap(arrival), child: ColoredBox(color: Colors.green, child: Text(follow ? 'suivi' : 'carte')));
 
-Future<void> _open(WidgetTester tester, {bool older = false}) async {
+Future<void> _open(WidgetTester tester, {bool older = false, RidePoint? setDown}) async {
   _gps = start;
   _spoken.clear();
   tester.view.physicalSize = const Size(390, 844);
@@ -64,13 +74,16 @@ Future<void> _open(WidgetTester tester, {bool older = false}) async {
   final login = (await tester.runAsync(() async {
     final session = fixture.grant(), store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
-    final login = LoginFlow(GuidedFixture(session)..older = older, store);
+    final server = GuidedFixture(session)..older = older..setDown = setDown;
+    if (setDown != null) server..accepted.add(rideId)..rideState = 'boarded';
+    final login = LoginFlow(server, store);
     await login.initialize();
     return login;
   }))!;
   await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _gps,
       newRideAlert: () => true, voice: (sentence) { _spoken.add(sentence); return true; }, pollEvery: null, presenceEvery: null)));
   await settle(tester);
+  if (setDown != null) return _wait(tester); // a paid ride: already online and followed when the page opens
   // His direction, then online and « Démarrer le trajet ».
   await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
   await tester.pump(const Duration(milliseconds: 450));
@@ -131,6 +144,22 @@ void main() {
     await tester.tap(find.text('Arrêter le suivi'));
     await tester.pump();
     expect(find.text('Tu es hors du trajet tracé'), findsNothing, reason: 'no banner once he stops following');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('arrivé chez le client, le guidage se tait : un virage ne coupe plus « Tu es arrivé »', (tester) async {
+    // About 110 metres before the crossing.
+    await _open(tester, setDown: const RidePoint(3.8690, 11.52));
+    await _driveTo(tester, 3.8677);
+    expect(_spoken, ['Dans 250 mètres, tourne à droite']);
+    await _driveTo(tester, 3.8685);
+    expect(find.text('Tu es arrivé à la destination d’Awa. Tu peux terminer la course.'), findsOneWidget);
+    await _driveTo(tester, 3.86955);
+    expect(find.text('50 m'), findsOneWidget, reason: 'the banner keeps the turn');
+    expect(_spoken, hasLength(1), reason: 'he is at the stop: the turn after it waits');
+    // He drives on without ending the ride: once he has left the stop, the voice comes back.
+    await _driveTo(tester, 3.8697);
+    expect(_spoken, ['Dans 250 mètres, tourne à droite', 'Tourne à droite']);
     await tester.pumpWidget(const SizedBox());
   });
 
