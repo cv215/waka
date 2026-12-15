@@ -429,6 +429,29 @@ public class LocalAppAssembly {
             PersistentProfileService profiles, Clock clock) {
         return new PersistentVoyageService(sessions, jdbc, applications, profiles, profileCrypto("voyage"), clock);
     }
+    /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */
+    @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
+            com.waka.identity.admin.MapsCalls mapsCalls) {
+        GoogleRoutesProvider google = routes(mapsCalls);
+        return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
+                new com.waka.mobility.voyage.VoyageRoads(google != null ? google : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
+    }
+    /** Every 10 minutes: the car positions of voyages that are over, or silent for two hours, are erased. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService voyagePositionSweep(com.waka.mobility.voyage.VoyageLiveService voyageLive) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-voyage-position-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                voyageLive.sweep();
+            } catch (RuntimeException failure) {
+                OperationalEvents.voyagePositionSweepFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 3, 10, TimeUnit.MINUTES);
+        return executor;
+    }
     @Bean VoyageAssistanceService voyageAssistance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
         return new VoyageAssistanceService(sessions, admin, jdbc);
     }

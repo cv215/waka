@@ -1,0 +1,677 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/language_choice.dart';
+import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/login_client.dart';
+import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/data/login_store.dart';
+import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_live_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_models.dart';
+import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
+import 'package:waka_mobile/features/voyages/data/voyage_beacon.dart';
+import 'package:waka_mobile/features/voyages/data/voyage_eta.dart';
+import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
+
+import 'driver_document_test.dart' as fixture;
+import 'voyages_page_test.dart' show VoyageFixture, iso, settle;
+
+/// Founder, 15 December 2026: « visualisation et estimation du temps de route […] tout au long du trajet le calcul du temps
+/// d'arrivé en temps réelle », with the driver's breaks, for the passengers who paid, by the two phones.
+const yaounde = RidePoint(3.866, 11.5167), edea = RidePoint(3.8, 10.1333), douala = RidePoint(4.0511, 9.7085);
+RidePoint between(RidePoint a, RidePoint b, double t) =>
+    RidePoint(a.latitude + (b.latitude - a.latitude) * t, a.longitude + (b.longitude - a.longitude) * t);
+
+final start = DateTime.utc(2026, 12, 16, 6);
+final stops = [VoyageStop('Yaoundé', start), VoyageStop('Edéa', start.add(const Duration(hours: 3))), VoyageStop('Douala', start.add(const Duration(hours: 4)))];
+
+VoyageRoad road({int short = 0, int meal = 0}) => VoyageRoad(short, meal, [
+  RoadLeg(0, 1, 180000, 9000, [yaounde, between(yaounde, edea, 0.5), edea]),
+  const RoadLeg(1, 2, 60000, 3600, [edea, douala]),
+]);
+
+VoyageLive live({DateTime? departed, DateTime? ended, int? reached, RidePoint? at, DateTime? positionAt, DateTime? still, int paused = 0,
+    int from = 0, int to = 2, DateTime? now, String? id}) => VoyageLive(voyageId: id ?? randomLoginId(), fromIndex: from, toIndex: to,
+    stops: stops, serverTime: now ?? start, departedAt: departed, endedAt: ended, reachedIndex: reached, position: at,
+    positionAt: at == null ? null : positionAt ?? now ?? start, stillSince: still, pausedSeconds: paused);
+
+class RoadFixture extends VoyageFixture implements VoyageLiveGateway {
+  RoadFixture(super.session);
+  VoyageRoad? known = road(short: 1, meal: 1);
+  VoyageLive followed = live(), driven = live();
+  PhotoProblem? problem;
+  final breaks = <(int, int)>[], moves = <RidePoint>[], followedIds = <String>[], asked = <String>[], done = <String>[];
+  int roadReads = 0;
+
+  @override
+  Future<VoyageRoad> voyageRoad(LoginSession s, String c, String voyage) async {
+    roadReads++;
+    return known ?? (throw const PhotoProblem(PhotoFailure.uncertain));
+  }
+  @override
+  Future<RoadLeg?> townRoad(LoginSession s, String c, String from, String to) async {
+    asked.add('$from-$to');
+    return const RoadLeg(0, 1, 240000, 12600, [yaounde, douala]);
+  }
+  @override
+  Future<VoyageView> publishVoyageWithBreaks(LoginSession s, String c, String key, List<VoyageStop> stops, int seats,
+      Map<String, int> prices, int shortBreaks, int mealBreaks) {
+    breaks.add((shortBreaks, mealBreaks));
+    return publishVoyage(s, c, key, stops, seats, prices);
+  }
+  /// The departures of the driver's own voyages.
+  List<DateTime> mine = const [];
+  @override
+  Future<List<VoyageView>> myVoyages(LoginSession s, String c) async => VoyageView.parseList([for (final at in mine) {
+    'voyageId': randomLoginId(), 'category': 'private', 'seats': 4, 'state': 'published',
+    'stops': [for (final (i, s) in stops.indexed) {'place': s.place, 'plannedAt': iso(at.add(Duration(hours: 2 * i)))}],
+    'prices': {'0-1': 4000, '0-2': 6000, '1-2': 2000}, 'availableSeats': {'0-1': 4, '0-2': 4, '1-2': 4}, 'createdAt': iso(at.subtract(const Duration(days: 2))),
+    'idempotentReplay': false, 'driverFirstName': 'Paul', 'vehicle': 'Toyota Hiace',
+  }]);
+  Future<VoyageLive> _answer(String what, VoyageLive Function() answer) async {
+    if (problem case final refused?) throw refused;
+    done.add(what);
+    return answer();
+  }
+  @override
+  Future<VoyageLive> departVoyage(LoginSession s, String c, String voyage) =>
+      _answer('depart', () => driven = live(id: voyage, departed: start));
+  @override
+  Future<VoyageLive> moveVoyage(LoginSession s, String c, String voyage, RidePoint at) {
+    moves.add(at);
+    return _answer('move', () => driven = live(id: voyage, departed: start, at: at, reached: 0));
+  }
+  @override
+  Future<VoyageLive> arriveVoyage(LoginSession s, String c, String voyage) =>
+      _answer('arrive', () => driven = live(id: voyage, departed: start, ended: start.add(const Duration(hours: 4))));
+  @override
+  Future<VoyageLive> drivenVoyage(LoginSession s, String c, String voyage) => _answer('driven', () => driven);
+  @override
+  Future<VoyageLive> followVoyage(LoginSession s, String c, String reservation) {
+    followedIds.add(reservation);
+    return _answer('follow', () => followed);
+  }
+}
+
+/// What the map was given last.
+RidePoint? mapCar;
+List<RidePath> mapPaths = const [];
+Widget plainMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint) onTap,
+    {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading, String? carColour,
+    List<RidePoint>? prospects, void Function(RidePoint centre)? onCentre}) {
+  mapCar = driver;
+  mapPaths = paths ?? const [];
+  return const ColoredBox(key: ValueKey('map'), color: Colors.grey);
+}
+
+Future<(LoginFlow, RoadFixture)> signedIn(WidgetTester tester) async => (await tester.runAsync(() async {
+  final session = fixture.grant();
+  final store = fixture.MemoryStore();
+  await store.write(LoginSnapshot(randomLoginId(), session: session));
+  final gateway = RoadFixture(session);
+  final login = LoginFlow(gateway, store);
+  await login.initialize();
+  return (login, gateway);
+}))!;
+
+void phone(WidgetTester tester, {double width = 390, double height = 800, double letters = 1}) {
+  tester.view.physicalSize = Size(width, height);
+  tester.view.devicePixelRatio = 1;
+  tester.platformDispatcher.textScaleFactorTestValue = letters;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+}
+
+ReservationView reservation(String voyage, {String state = 'confirmed', int from = 0, int to = 2}) => ReservationView.parse({
+  'reservationId': randomLoginId(), 'voyageId': voyage, 'fromIndex': from, 'toIndex': to, 'seats': 1, 'seatPriceXaf': 6000,
+  'totalXaf': 6000, 'state': state, 'holdExpiresAt': iso(start), 'boardingAt': iso(start), 'refundXaf': null,
+  'driverXaf': null, 'wakaXaf': null, 'feePercent': null,
+  'boardingCode': state == 'confirmed' ? '482913' : null, 'idempotentReplay': false,
+});
+
+Future<void> follow(WidgetTester tester, LoginFlow login, ReservationView r, {RidePoint? here, DateTime? now, VoidCallback? onRead}) async {
+  await tester.pumpWidget(MaterialApp(home: VoyageLivePage(login: login, reservation: r, mapBuilder: plainMap,
+      readPosition: () async { onRead?.call(); return here; }, now: () => now ?? start)));
+  await settle(tester);
+}
+
+Future<void> close(WidgetTester tester, LoginFlow login) async {
+  await tester.pumpWidget(const SizedBox());
+  login.dispose();
+}
+
+void main() {
+  tearDown(() {
+    appLanguage.value = AppLanguage.fr;
+    VoyageBeacon.instance.stop();
+    mapCar = null;
+    mapPaths = const [];
+  });
+
+  group('calcul', () {
+    test('le trajet entier : la route, puis les pauses annoncées', () {
+      final time = VoyagePlan(stops, road(short: 1, meal: 1)).time(0, 2)!;
+      expect((time.metres, time.driving, time.breaks), (240000, const Duration(minutes: 210), const Duration(minutes: 40)));
+      expect(VoyagePlan(stops, road()).time(0, 2)!.breaks, Duration.zero);
+    });
+
+    test('une partie du trajet ne compte que sa route et sa part des pauses', () {
+      final plan = VoyagePlan(stops, road(short: 1, meal: 1));
+      expect(plan.time(0, 1)!.driving, const Duration(minutes: 150));
+      expect(plan.time(0, 1)!.breaks, const Duration(minutes: 30), reason: '40 min x 150/210, to 5 minutes');
+      expect(plan.time(1, 2)!.breaks, const Duration(minutes: 10));
+    });
+
+    test('un arrêt hors des villes connues : aucune durée inventée', () {
+      final places = [stops[0], VoyageStop('Carrefour du marché', start.add(const Duration(hours: 1))), stops[2]];
+      final plan = VoyagePlan(places, const VoyageRoad(0, 0, [RoadLeg(0, 2, 240000, 12600, [yaounde, douala])]));
+      expect(plan.time(0, 2)!.driving, const Duration(minutes: 210));
+      expect(plan.time(0, 1), isNull);
+      expect(plan.time(1, 2), isNull);
+      expect(VoyagePlan(stops, const VoyageRoad(0, 0, [])).time(0, 2), isNull);
+      expect(VoyagePlan(stops, const VoyageRoad(0, 0, [])).arrival(yaounde, 2), isNull);
+    });
+
+    test('au milieu de la première partie, il reste la moitié puis la seconde partie', () {
+      final plan = VoyagePlan(stops, road());
+      final arrival = plan.arrival(between(yaounde, edea, 0.5), 2)!;
+      expect(arrival.left.inSeconds, closeTo(4500 + 3600, 60));
+      expect(arrival.metres, closeTo(90000 + 60000, 1200));
+      expect(plan.arrival(yaounde, 2)!.left.inSeconds, closeTo(12600, 60));
+      expect(plan.arrival(douala, 2)!.left.inSeconds, closeTo(0, 5));
+    });
+
+    test('plus la voiture avance, plus l’arrivée approche', () {
+      final plan = VoyagePlan(stops, road(short: 2, meal: 1));
+      var last = const Duration(days: 1);
+      for (var t = 0.0; t <= 1; t += 0.1) {
+        final left = plan.arrival(between(yaounde, edea, t), 2)!.left;
+        expect(left, lessThan(last), reason: 'at $t');
+        last = left;
+      }
+    });
+
+    test('une pause prévue déjà prise n’est plus comptée ; au-delà, l’arrivée recule d’elle-même', () {
+      final plan = VoyagePlan(stops, road(short: 1, meal: 1));
+      final before = plan.arrival(yaounde, 2)!, after = plan.arrival(yaounde, 2, stopped: const Duration(minutes: 40))!;
+      expect(before.left - after.left, const Duration(minutes: 40));
+      // The rest never goes below the driving: each minute more at a standstill is a minute later.
+      expect(plan.arrival(yaounde, 2, stopped: const Duration(hours: 3))!.left, after.left);
+    });
+
+    test('les pauses que le chauffeur saute s’effacent vers la fin', () {
+      final plan = VoyagePlan(stops, road(short: 1, meal: 1)), bare = VoyagePlan(stops, road());
+      Duration extra(RidePoint at) => plan.arrival(at, 2, reached: 1)!.left - bare.arrival(at, 2, reached: 1)!.left;
+      expect(extra(edea), greaterThan(extra(between(edea, douala, 0.5))));
+      expect(extra(douala).inSeconds, 0);
+    });
+
+    test('à côté de la route, le chemin pour la rejoindre est compté', () {
+      final plan = VoyagePlan(stops, road());
+      final on = between(yaounde, edea, 0.5), off = RidePoint(on.latitude + 0.1, on.longitude);
+      expect(plan.arrival(off, 2)!.left, greaterThan(plan.arrival(on, 2)!.left));
+    });
+
+    test('une ville commence avant son centre : l’arrivée reste estimée jusqu’au bout', () {
+      final plan = VoyagePlan(stops, road());
+      // About 12 km before Douala, whose town the car has just entered.
+      final gate = between(edea, douala, 0.78);
+      expect(plan.arrival(gate, 2, reached: 2)!.left.inMinutes, closeTo(13, 2));
+      expect((plan.at(gate, 2), plan.at(douala, 2)), (false, true));
+      // The same before Edéa: still on the road that leads there.
+      final before = between(yaounde, edea, 0.95);
+      expect(plan.arrival(before, 2, reached: 1)!.left.inSeconds, closeTo(450 + 3600, 60));
+      expect((plan.before(before, 1), plan.before(between(edea, douala, 0.2), 1)), (true, false));
+    });
+
+    test('un aller-retour : l’aller n’est pas pris pour le retour', () {
+      final back = [stops[0], VoyageStop('Douala', start.add(const Duration(hours: 4))), VoyageStop('Yaoundé', start.add(const Duration(hours: 9)))];
+      final plan = VoyagePlan(back, const VoyageRoad(0, 0,
+          [RoadLeg(0, 1, 240000, 12600, [yaounde, douala]), RoadLeg(1, 2, 240000, 12600, [douala, yaounde])]));
+      final middle = between(yaounde, douala, 0.5);
+      expect(plan.arrival(middle, 2, reached: 0)!.left.inSeconds, closeTo(6300 + 12600, 60));
+      expect(plan.arrival(middle, 2, reached: 1)!.left.inSeconds, closeTo(6300, 60));
+      expect(plan.time(0, 2)!.driving, const Duration(hours: 7));
+      expect(plan.time(0, 1)!.driving, const Duration(minutes: 210));
+    });
+  });
+
+  group('réponses du serveur', () {
+    // Google's documented example: three points.
+    const drawn = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
+    Map<String, Object?> leg(int a, int b, {Object? metres = 1000, Object? path = drawn}) =>
+        {'fromIndex': a, 'toIndex': b, 'metres': metres, 'seconds': 60, 'path': path};
+    Map<String, Object?> body(List<Object?> legs) => {'voyageId': randomLoginId(), 'shortBreaks': 2, 'mealBreaks': 1, 'legs': legs};
+
+    test('la route : tronçons qui se suivent, champ ajouté plus tard ignoré', () {
+      final read = VoyageRoad.parse({...body([leg(0, 1), leg(1, 3)]), 'later': true});
+      expect((read.shortBreaks, read.mealBreaks, read.legs.length, read.legs.first.points.length), (2, 1, 2, 3));
+      expect(VoyageRoad.parse(body([])).legs, isEmpty);
+    });
+
+    test('une route incohérente est refusée', () {
+      for (final bad in [
+        body([leg(0, 1), leg(2, 3)]), body([leg(1, 1)]), body([leg(0, 1, metres: 0)]), body([leg(0, 1, path: 'x')]),
+        {...body([]), 'shortBreaks': 7}, {...body([]), 'mealBreaks': -1}, null, 'route',
+      ]) {
+        expect(() => VoyageRoad.parse(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
+      }
+    });
+
+    Map<String, Object?> liveBody(Map<String, Object?> more) => {
+      'voyageId': randomLoginId(), 'fromIndex': 0, 'toIndex': 2, 'stops': [for (final s in stops) {'place': s.place, 'plannedAt': iso(s.plannedAt)}],
+      'departedAt': null, 'endedAt': null, 'reachedIndex': null, 'position': null, 'positionAt': null, 'stillSince': null,
+      'pausedSeconds': 0, 'serverTime': iso(start), ...more,
+    };
+
+    test('le voyage en direct', () {
+      final read = VoyageLive.parse(liveBody({'departedAt': iso(start), 'reachedIndex': 1, 'pausedSeconds': 600,
+        'position': {'latitude': 3.8, 'longitude': 10.1}, 'positionAt': iso(start)}));
+      expect((read.onRoad, read.reachedIndex, read.pausedSeconds, read.position!.latitude), (true, 1, 600, 3.8));
+      expect(VoyageLive.parse(liveBody({})).onRoad, isFalse);
+      expect('$read', isNot(contains('3.8')), reason: 'a position never goes to a log');
+    });
+
+    test('un direct incohérent est refusé', () {
+      for (final bad in <Map<String, Object?>>[{'toIndex': 3}, {'fromIndex': 2}, {'position': {'latitude': 3.8, 'longitude': 10.1}},
+        {'positionAt': iso(start)}, {'position': {'latitude': 300.0, 'longitude': 10.1}, 'positionAt': iso(start)},
+        {'serverTime': 'hier'}, {'pausedSeconds': -1}, {'stops': <Object>[]}]) {
+        expect(() => VoyageLive.parse(liveBody(bad)), throwsA(isA<PhotoProblem>()), reason: '$bad');
+      }
+    });
+  });
+
+  group('consulter', () {
+    Future<(LoginFlow, RoadFixture)> open(WidgetTester tester, {void Function(RoadFixture)? before}) async {
+      phone(tester, height: 1600);
+      final (login, gateway) = await signedIn(tester);
+      before?.call(gateway);
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+          readPosition: () async => null)));
+      await settle(tester);
+      return (login, gateway);
+    }
+
+    testWidgets('la fiche du trajet dit la route, les pauses et l’arrivée ; un toucher ouvre la carte', (tester) async {
+      final (login, _) = await open(tester);
+      await tester.tap(find.text('Yaoundé – Edéa – Douala'));
+      await settle(tester);
+      expect(find.text('Environ 3\u00A0h\u00A030 de route · 240\u00A0km'), findsOneWidget);
+      expect(find.text('+ 40\u00A0min de pauses prévues par le chauffeur (1 courte pause, 1 pause repas)'), findsOneWidget);
+      expect(find.textContaining('Arrivée estimée vers'), findsOneWidget);
+      expect(find.byKey(const ValueKey('map')), findsNothing, reason: 'no paid map before it is asked for');
+      await tester.tap(find.text('Voir la route sur la carte'));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('map')), findsOneWidget);
+      expect(mapPaths.single.points.length, 5);
+      await close(tester, login);
+    });
+
+    testWidgets('deux villes cherchées : leur route, demandée une seule fois', (tester) async {
+      final (login, gateway) = await open(tester);
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Yaoundé');
+      await tester.enterText(fields.at(1), 'Douala');
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(gateway.asked, ['YAOUNDE-DOUALA']);
+      expect(find.text('De Yaoundé à Douala, sans les pauses.'), findsOneWidget);
+      await tester.enterText(fields.at(1), 'Dou');
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(find.text('De Yaoundé à Douala, sans les pauses.'), findsNothing);
+      await tester.enterText(fields.at(1), 'Douala');
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(gateway.asked.length, 1);
+      expect(find.text('De Yaoundé à Douala, sans les pauses.'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('route inconnue : les heures du chauffeur restent, rien n’est inventé', (tester) async {
+      final (login, _) = await open(tester, before: (g) => g.known = null);
+      await tester.tap(find.text('Yaoundé – Edéa – Douala'));
+      await settle(tester);
+      expect(find.textContaining('de route'), findsNothing);
+      expect(find.textContaining('Réserver'), findsWidgets);
+      await close(tester, login);
+    });
+  });
+
+  group('passager', () {
+    testWidgets('avant le départ : l’heure prévue, la route, et jamais la position de son téléphone', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      var reads = 0;
+      await follow(tester, login, reservation(gateway.voyageId), onRead: () => reads++);
+      expect(find.textContaining('Départ prévu'), findsOneWidget);
+      expect(find.text('Environ 3\u00A0h\u00A030 de route · 240\u00A0km, + 40\u00A0min de pauses'), findsOneWidget);
+      expect((reads, mapCar), (0, null));
+      await close(tester, login);
+    });
+
+    testWidgets('à son arrêt : la voiture arrive vers lui', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      gateway.followed = live(departed: start, reached: 0, from: 1, at: between(yaounde, edea, 0.5));
+      await follow(tester, login, reservation(gateway.voyageId, from: 1));
+      expect(find.text('La voiture arrive dans environ 1\u00A0h\u00A015'), findsOneWidget);
+      expect(find.textContaining('à Edéa · encore 90\u00A0km'), findsOneWidget);
+      expect(mapPaths.length, 2, reason: 'the way to the stop, then his own trip');
+      await close(tester, login);
+    });
+
+    testWidgets('la voiture entre dans la ville de son arrêt : elle arrive toujours vers lui', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      gateway.followed = live(departed: start, reached: 1, from: 1, at: between(yaounde, edea, 0.95));
+      await follow(tester, login, reservation(gateway.voyageId, from: 1));
+      expect(find.text('La voiture arrive dans environ 8\u00A0min'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('à l’entrée de la ville d’arrivée, l’heure est encore donnée ; au centre, il est arrivé', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      gateway.followed = live(departed: start, reached: 2, at: between(edea, douala, 0.75));
+      await follow(tester, login, reservation(gateway.voyageId));
+      expect(find.textContaining('Arrivée dans environ 15\u00A0min'), findsOneWidget);
+      gateway.followed = live(departed: start, reached: 2, at: douala);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.text('Arrivé à Douala'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('à bord : son téléphone suffit, même si celui du chauffeur est éteint', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      await follow(tester, login, reservation(gateway.voyageId, state: 'boarded'), here: edea);
+      expect(find.text('Arrivée dans environ 1\u00A0h'), findsOneWidget, reason: 'one hour of road from Edéa to Douala');
+      expect(find.text('Calculé avec la position de ton téléphone.'), findsOneWidget);
+      expect(mapCar, edea);
+      await close(tester, login);
+    });
+
+    testWidgets('à bord sans sa position : celle de la voiture', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      gateway.followed = live(departed: start, reached: 1, at: edea);
+      await follow(tester, login, reservation(gateway.voyageId, state: 'boarded'));
+      expect(find.text('Arrivée dans environ 1\u00A0h'), findsOneWidget);
+      expect(find.text('Calculé avec la position de ton téléphone.'), findsNothing);
+      await close(tester, login);
+    });
+
+    testWidgets('l’heure d’arrivée bouge avec la voiture, la route n’est lue qu’une fois', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      gateway.followed = live(departed: start, reached: 0, at: yaounde);
+      await follow(tester, login, reservation(gateway.voyageId));
+      expect(find.text('Arrivée dans environ 3\u00A0h\u00A030'), findsOneWidget);
+      gateway.followed = live(departed: start, reached: 1, at: edea);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.text('Arrivée dans environ 1\u00A0h'), findsOneWidget);
+      expect((gateway.roadReads, gateway.followedIds.length), (1, 2));
+      await close(tester, login);
+    });
+
+    testWidgets('une position ancienne, un arrêt et un silence sont dits', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.followed = live(departed: start, reached: 0, at: yaounde, positionAt: start.subtract(const Duration(minutes: 12)));
+      await follow(tester, login, reservation(gateway.voyageId));
+      expect(find.text('Dernière position de la voiture : il y a 12\u00A0min.'), findsOneWidget);
+      gateway.followed = live(departed: start, reached: 0, at: yaounde, still: start.subtract(const Duration(minutes: 25)));
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.text('La voiture est à l’arrêt depuis 25\u00A0min.'), findsOneWidget);
+      gateway.followed = live(departed: start, reached: 0);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.textContaining('La position de la voiture n’arrive plus'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('un téléphone mal réglé : l’heure du serveur compte', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      gateway.followed = live(departed: start, reached: 1, at: edea);
+      await follow(tester, login, reservation(gateway.voyageId), now: start.add(const Duration(hours: 5)));
+      expect(find.text('Arrivée dans environ 1\u00A0h'), findsOneWidget);
+      expect(find.textContaining('Dernière position'), findsNothing);
+      await close(tester, login);
+    });
+
+    testWidgets('arrivé, puis réservation qui n’a plus droit : plus rien n’est demandé', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.followed = live(departed: start, ended: start);
+      await follow(tester, login, reservation(gateway.voyageId));
+      expect(find.text('Arrivé à Douala'), findsOneWidget);
+      gateway.problem = const PhotoProblem(PhotoFailure.notFound);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.text('Ce voyage ne peut plus être suivi.'), findsOneWidget);
+      final reads = gateway.followedIds.length;
+      await tester.pump(const Duration(minutes: 2));
+      expect(gateway.followedIds.length, reads);
+      await close(tester, login);
+    });
+
+    testWidgets('réseau perdu : l’écran le dit et reprend seul', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.problem = const PhotoProblem(PhotoFailure.uncertain);
+      await follow(tester, login, reservation(gateway.voyageId));
+      expect(find.text('Connexion perdue. On réessaie tout seul.'), findsOneWidget);
+      gateway.problem = null;
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.text('Connexion perdue. On réessaie tout seul.'), findsNothing);
+      expect(find.textContaining('Départ prévu'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('petit téléphone, grandes lettres, en anglais : rien ne déborde', (tester) async {
+      phone(tester, width: 320, height: 568, letters: 2);
+      appLanguage.value = AppLanguage.en;
+      final (login, gateway) = await signedIn(tester);
+      gateway.followed = live(departed: start, reached: 0, at: yaounde, still: start.subtract(const Duration(minutes: 25)));
+      await follow(tester, login, reservation(gateway.voyageId));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Arrival in about'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('« Mes réservations » : seulement une place payée, récente', (tester) async {
+      phone(tester, height: 1400);
+      final (login, gateway) = await signedIn(tester);
+      final soon = DateTime.now().add(const Duration(hours: 1));
+      Map<String, Object?> seat(String state, DateTime at) => {
+        'reservationId': randomLoginId(), 'voyageId': gateway.voyageId, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'seatPriceXaf': 6000,
+        'totalXaf': 12000, 'state': state, 'holdExpiresAt': iso(at), 'boardingAt': iso(at), 'refundXaf': null, 'driverXaf': null, 'wakaXaf': null,
+        'feePercent': null, 'boardingCode': '482913', 'idempotentReplay': false,
+      };
+      gateway.reservations.addAll([seat('confirmed', soon), seat('awaiting_payment', soon), seat('confirmed', soon.subtract(const Duration(days: 3)))]);
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+          readPosition: () async => null)));
+      await settle(tester);
+      await tester.tap(find.text('Mes réservations'));
+      await settle(tester);
+      expect(find.text('Suivre le voyage'), findsOneWidget);
+      // The words keep the width of the phone, the buttons are under them.
+      expect(tester.getSize(find.textContaining('Code d’embarquement').first).width, greaterThan(250));
+      await tester.tap(find.text('Suivre le voyage'));
+      await settle(tester);
+      expect(find.textContaining('Départ prévu'), findsOneWidget);
+      expect(gateway.followedIds.single, gateway.reservations.first['reservationId']);
+      await close(tester, login);
+    });
+  });
+
+  group('chauffeur', () {
+    VoyageView voyage(RoadFixture g) => VoyageView.parse({
+      'voyageId': g.voyageId, 'category': 'private', 'seats': 4, 'state': 'published',
+      'stops': [for (final s in stops) {'place': s.place, 'plannedAt': iso(s.plannedAt)}],
+      'prices': {'0-1': 4000, '0-2': 6000, '1-2': 2000}, 'availableSeats': {'0-1': 4, '0-2': 4, '1-2': 4},
+      'createdAt': iso(start.subtract(const Duration(days: 2))), 'idempotentReplay': false, 'driverFirstName': 'Paul', 'vehicle': 'Toyota Hiace',
+    });
+    Future<void> card(WidgetTester tester, LoginFlow login, RoadFixture g, VoyageBeacon beacon, {DateTime? now, RidePoint? here = edea}) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DriveVoyageCard(key: UniqueKey(), login: login,
+          voyage: voyage(g), readPosition: () async => here, beacon: beacon, now: () => now ?? start)))));
+      await settle(tester);
+    }
+
+    testWidgets('démarrer, rouler, arriver : la position part toutes les 20 secondes, puis plus jamais', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.driven = live(id: gateway.voyageId);
+      final beacon = VoyageBeacon();
+      await card(tester, login, gateway, beacon);
+      expect(gateway.moves, isEmpty, reason: 'nothing before he starts');
+      await tester.tap(find.text('Démarrer le voyage'));
+      await settle(tester);
+      expect(gateway.moves, [edea]);
+      expect(find.text('Tu es en route'), findsOneWidget);
+      expect(find.textContaining('Edéa dans environ'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(gateway.moves.length, 2);
+      // Another page of the app: it goes on.
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(gateway.moves.length, 3);
+      await card(tester, login, gateway, beacon);
+      await tester.tap(find.text('Je suis arrivé'));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Je suis arrivé'));
+      await settle(tester);
+      expect(find.text('Voyage terminé'), findsOneWidget);
+      final sent = gateway.moves.length;
+      await tester.pump(const Duration(minutes: 3));
+      expect(gateway.moves.length, sent);
+      await close(tester, login);
+    });
+
+    testWidgets('« Mes voyages » : à l’heure du départ, « Départ et passagers » mène au bouton', (tester) async {
+      phone(tester, height: 1400);
+      final (login, gateway) = await signedIn(tester);
+      gateway.mine = [DateTime.now().add(const Duration(minutes: 10)), DateTime.now().add(const Duration(days: 2))];
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+          readPosition: () async => null)));
+      await settle(tester);
+      await tester.ensureVisible(find.text('Mes voyages'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mes voyages'));
+      await settle(tester);
+      expect((find.text('Départ et passagers').evaluate().length, find.text('Passagers').evaluate().length), (1, 1));
+      await tester.tap(find.text('Départ et passagers'));
+      await settle(tester);
+      expect(find.text('Démarrer le voyage'), findsOneWidget);
+      await close(tester, login);
+    });
+
+    testWidgets('trop tôt : le bouton attend 30 minutes avant le départ', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      final beacon = VoyageBeacon();
+      await card(tester, login, gateway, beacon, now: start.subtract(const Duration(hours: 2)));
+      expect(find.textContaining('Possible 30 minutes avant le départ'), findsOneWidget);
+      await tester.tap(find.text('Démarrer le voyage'), warnIfMissed: false);
+      await settle(tester);
+      expect(gateway.done, ['driven']);
+      await close(tester, login);
+    });
+
+    testWidgets('sans localisation, il est prévenu et rien ne part', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.driven = live(id: gateway.voyageId, departed: start);
+      final beacon = VoyageBeacon();
+      await card(tester, login, gateway, beacon, here: null);
+      expect(find.textContaining('active la localisation'), findsOneWidget);
+      expect(gateway.moves, isEmpty);
+      beacon.stop();
+      await close(tester, login);
+    });
+
+    testWidgets('sans réseau, il est prévenu ; un voyage fermé par le serveur arrête tout', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.driven = live(id: gateway.voyageId, departed: start);
+      final beacon = VoyageBeacon();
+      await card(tester, login, gateway, beacon);
+      expect(gateway.moves.length, 1, reason: 'opened again, a voyage on the road takes up where it was');
+      gateway.problem = const PhotoProblem(PhotoFailure.uncertain);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.textContaining('Pas de réseau'), findsOneWidget);
+      gateway.problem = const PhotoProblem(PhotoFailure.notEditable);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(beacon.live, isNull);
+      final sent = gateway.moves.length;
+      await tester.pump(const Duration(minutes: 3));
+      expect(gateway.moves.length, sent);
+      await close(tester, login);
+    });
+
+    testWidgets('déconnecté : la position ne part plus', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.driven = live(id: gateway.voyageId, departed: start);
+      final beacon = VoyageBeacon();
+      await card(tester, login, gateway, beacon);
+      expect(gateway.moves.length, 1);
+      await tester.runAsync(login.revoke);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect((gateway.moves.length, beacon.live), (1, null));
+      await close(tester, login);
+    });
+
+    testWidgets('publier avec ses pauses', (tester) async {
+      phone(tester, width: 900, height: 2400);
+      var calls = 0;
+      final (login, gateway) = await signedIn(tester);
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, mapBuilder: plainMap, readPosition: () async => null,
+          pickDateTime: (_) async => DateTime(2026, 12, 16, 6 + 4 * calls++))));
+      await settle(tester);
+      await tester.tap(find.text('Mes voyages'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Publier un voyage'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
+      await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
+      await tester.tap(find.text('Choisir – départ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choisir – arrêt 2'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), '6000');
+      await tester.pump();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byTooltip('Courtes pauses (10 min) : Plus'));
+        await tester.pump();
+      }
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(find.byTooltip('Pauses repas (30 min) : Plus'), warnIfMissed: false);
+        await tester.pump();
+      }
+      await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
+      await settle(tester);
+      expect(gateway.breaks, [(2, maxMealBreaks)], reason: 'three meals at most');
+      await close(tester, login);
+    });
+  });
+}

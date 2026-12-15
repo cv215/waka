@@ -64,7 +64,7 @@ class VoyageControllerTest {
         UUID id = UUID.randomUUID();
         var stops = List.of(new PersistentVoyageService.Stop("Yaoundé", Instant.parse("2026-11-15T06:00:00Z")),
                 new PersistentVoyageService.Stop("Douala", Instant.parse("2026-11-15T10:00:00Z")));
-        when(service.publish(any(), eq(client), eq(key), eq(stops), eq(3), eq(Map.of("0-1", 6000))))
+        when(service.publish(any(), eq(client), eq(key), eq(stops), eq(3), eq(Map.of("0-1", 6000)), eq(0), eq(0)))
                 .thenReturn(new PersistentVoyageService.VoyageView(id, "taxi", 3, "published", stops, Map.of("0-1", 6000), Map.of("0-1", 3), now, false))
                 .thenReturn(new PersistentVoyageService.VoyageView(id, "taxi", 3, "published", stops, Map.of("0-1", 6000), Map.of("0-1", 3), now, true))
                 .thenThrow(new VoyageException(VoyageException.Code.DRIVER_NOT_ALLOWED))

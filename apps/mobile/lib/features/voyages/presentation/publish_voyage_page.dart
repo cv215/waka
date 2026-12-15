@@ -3,13 +3,15 @@ part of 'voyages_page.dart';
 
 /// The driver's listing: stops (departure, stopovers, arrival), seats and a price for every pair of stops.
 class PublishVoyagePage extends StatefulWidget {
-  const PublishVoyagePage({super.key, required this.pickDateTime, required this.onPublish, this.loadMaxSeats});
+  const PublishVoyagePage({super.key, required this.pickDateTime, required this.onPublish, this.loadMaxSeats, this.breaks = false});
   final PickDateTime pickDateTime;
+  /// The driver may announce his breaks (founder, 15 December 2026); not with a server that does not know them.
+  final bool breaks;
   /// The most seats this driver may offer (founder, 11 December 2026: up to 30 for a minibus or a coach set by the
   /// examiners). Unknown or failed: five, the server deciding in the end.
   final Future<int> Function()? loadMaxSeats;
   /// True once the server accepted the listing; on failure the form stays filled in.
-  final Future<bool> Function(List<VoyageStop> stops, int seats, Map<String, int> prices) onPublish;
+  final Future<bool> Function(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) onPublish;
   @override
   State<PublishVoyagePage> createState() => _PublishVoyagePageState();
 }
@@ -18,7 +20,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
   final List<TextEditingController> _places = [TextEditingController(), TextEditingController()];
   final List<DateTime?> _times = [null, null];
   final Map<String, TextEditingController> _prices = {};
-  int _seats = 1, _maxSeats = 5;
+  int _seats = 1, _maxSeats = 5, _shortBreaks = 0, _mealBreaks = 0;
 
   @override
   void initState() {
@@ -55,6 +57,13 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
     return null;
   }
 
+  Widget _count(String label, int value, int max, ValueChanged<int> change) => Row(children: [
+    Expanded(child: Text(label)),
+    IconButton(tooltip: '$label : ${tr('Moins')}', onPressed: value <= 0 ? null : () => change(value - 1), icon: const Icon(Icons.remove_circle_outline)),
+    Text('$value', style: Theme.of(context).textTheme.titleMedium),
+    IconButton(tooltip: '$label : ${tr('Plus')}', onPressed: value >= max ? null : () => change(value + 1), icon: const Icon(Icons.add_circle_outline)),
+  ]);
+
   @override
   Widget build(BuildContext context) {
     for (final pair in _pairs) {
@@ -85,6 +94,13 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
         if (_times.first != null && _times.last != null && _times.last!.isAfter(_times.first!))
           Padding(padding: const EdgeInsets.only(bottom: 8),
               child: Text(tr('Temps de trajet : {v1}', {'v1': tripTime(_times.first!, _times.last!)}))),
+        if (widget.breaks) ...[
+          Text(tr('Pauses prévues sur la route'), style: Theme.of(context).textTheme.titleMedium),
+          Text(tr('Tes clients les voient avec le temps de route.'), style: Theme.of(context).textTheme.bodySmall),
+          _count(tr('Courtes pauses (10 min)'), _shortBreaks, maxShortBreaks, (n) => setState(() => _shortBreaks = n)),
+          _count(tr('Pauses repas (30 min)'), _mealBreaks, maxMealBreaks, (n) => setState(() => _mealBreaks = n)),
+          const SizedBox(height: 12),
+        ],
         DropdownButtonFormField<int>(
           initialValue: _seats, decoration: InputDecoration(labelText: tr('Places proposées')),
           items: [for (var n = 1; n <= (_maxSeats > _seats ? _maxSeats : _seats); n++) DropdownMenuItem(value: n, child: Text('$n'))],
@@ -104,6 +120,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
               [for (var i = 0; i < _places.length; i++) VoyageStop(_places[i].text.trim(), _times[i]!)],
               _seats,
               {for (final pair in _pairs) pair: int.parse(_prices[pair]!.text.trim())},
+              _shortBreaks, _mealBreaks,
             );
             if (published) navigator.pop();
           },

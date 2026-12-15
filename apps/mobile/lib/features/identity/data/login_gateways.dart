@@ -18,6 +18,7 @@ import 'referral_models.dart';
 import 'ride_models.dart';
 import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
+import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
 
@@ -281,6 +282,23 @@ abstract interface class VoyageRequestGateway {
       DateTime day, int seats);
   Future<List<VoyageRequestView>> myVoyageRequests(LoginSession session, String client);
   Future<VoyageRequestView> cancelVoyageRequest(LoginSession session, String client, String requestId);
+}
+
+/// Founder, 15 December 2026: the road time of the voyages (with the driver's breaks), and the arrival in real time for the
+/// passengers who paid. The car is moved by its driver alone.
+abstract interface class VoyageLiveGateway {
+  Future<VoyageRoad> voyageRoad(LoginSession session, String client, String voyageId);
+  /// The road between two towns of the list (their codes); null when it is not known now.
+  Future<RoadLeg?> townRoad(LoginSession session, String client, String fromCity, String toCity);
+  Future<VoyageView> publishVoyageWithBreaks(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
+      Map<String, int> prices, int shortBreaks, int mealBreaks);
+  /// The driver: he leaves, where he is, he has arrived, and his voyage read again.
+  Future<VoyageLive> departVoyage(LoginSession session, String client, String voyageId);
+  Future<VoyageLive> moveVoyage(LoginSession session, String client, String voyageId, RidePoint at);
+  Future<VoyageLive> arriveVoyage(LoginSession session, String client, String voyageId);
+  Future<VoyageLive> drivenVoyage(LoginSession session, String client, String voyageId);
+  /// The passenger, by his own paid reservation.
+  Future<VoyageLive> followVoyage(LoginSession session, String client, String reservationId);
 }
 
 /// K44: an address and the two prices of a trip without an account. Limited per address and for the whole service by

@@ -106,8 +106,21 @@ public final class PersistentVoyageService {
     private volatile com.waka.notifications.DriverAlerts alerts;
     public void useAlerts(com.waka.notifications.DriverAlerts alerts) { this.alerts = alerts; }
 
-    /** Same key and same listing: the same voyage; same key with another listing: refused. */
+    /** The breaks a driver may announce: short ones and meals. */
+    public static final int MAX_SHORT_BREAKS = 6, MAX_MEAL_BREAKS = 3;
+
+    /** A voyage without announced break. */
     public VoyageView publish(char[] token, String client, UUID key, List<Stop> stopsInput, int seats, Map<String, Integer> prices) {
+        return publish(token, client, key, stopsInput, seats, prices, 0, 0);
+    }
+
+    /**
+     * Same key and same listing: the same voyage; same key with another listing: refused. The breaks (founder, 15 December
+     * 2026) are told to the clients with the road time.
+     */
+    public VoyageView publish(char[] token, String client, UUID key, List<Stop> stopsInput, int seats, Map<String, Integer> prices,
+            int shortBreaks, int mealBreaks) {
+        if (shortBreaks < 0 || shortBreaks > MAX_SHORT_BREAKS || mealBreaks < 0 || mealBreaks > MAX_MEAL_BREAKS) throw invalid();
         if (key == null || stopsInput == null || seats < 1 || seats > VoyageRules.MAX_VEHICLE_SEATS) throw invalid();
         List<Stop> stops = new ArrayList<>();
         for (Stop stop : stopsInput) {
@@ -122,7 +135,8 @@ public final class PersistentVoyageService {
         }
         if (Duration.between(stops.getFirst().plannedAt, stops.getLast().plannedAt).compareTo(MAX_LENGTH) > 0) throw invalid();
         String canonical = stops.stream().map(s -> s.place + "@" + s.plannedAt.getEpochSecond()).collect(Collectors.joining("|"))
-                + "#" + seats + "#" + VoyageRules.pairs(stops.size()).stream().map(p -> p + "=" + prices.get(p)).collect(Collectors.joining(","));
+                + "#" + seats + "#" + VoyageRules.pairs(stops.size()).stream().map(p -> p + "=" + prices.get(p)).collect(Collectors.joining(","))
+                + (shortBreaks + mealBreaks == 0 ? "" : "#" + shortBreaks + "+" + mealBreaks);
         VoyageView published = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "voyage-publish-v1", key.toString());
@@ -151,8 +165,9 @@ public final class PersistentVoyageService {
                     applications.vehicleKeyOf(driverId, car), car, basis.offeredSeats());
             if (allowed == null || seats > allowed) return new Out<VoyageView>(null, VoyageException.Code.TOO_MANY_SEATS);
             UUID id = UUID.randomUUID();
-            jdbc.update("INSERT INTO voyage (gate_hash,id,driver_account_id,application_id,category,seats,state,departure_at,request_mac,payload_mac,created_at) VALUES (?,?,?,?,?,?,'published',?,?,?,?)",
-                    gate, id.toString(), actor, basis.applicationId().toString(), basis.category(), seats, sql(departure), request, payload, sql(now));
+            jdbc.update("INSERT INTO voyage (gate_hash,id,driver_account_id,application_id,category,seats,state,departure_at,request_mac,payload_mac,created_at,short_breaks,meal_breaks) VALUES (?,?,?,?,?,?,'published',?,?,?,?,?,?)",
+                    gate, id.toString(), actor, basis.applicationId().toString(), basis.category(), seats, sql(departure), request, payload, sql(now),
+                    shortBreaks, mealBreaks);
             for (int i = 0; i < stops.size(); i++) {
                 jdbc.update("INSERT INTO voyage_stop (gate_hash,voyage_id,stop_index,place,planned_at) VALUES (?,?,?,?,?)",
                         gate, id.toString(), i, stops.get(i).place, sql(stops.get(i).plannedAt));
@@ -242,6 +257,9 @@ public final class PersistentVoyageService {
             if ("published".equals(rows.getFirst())) {
                 jdbc.update("UPDATE voyage SET state='cancelled',cancel_reason=?,cancelled_at=? WHERE gate_hash=? AND id=?",
                         reasonCode, sql(now), gate, voyageId.toString());
+                // Nobody follows a cancelled voyage: where the car is goes at once.
+                jdbc.update("UPDATE voyage_live SET ended_at=COALESCE(ended_at,?),position_cipher=NULL,position_at=NULL,still_cipher=NULL,"
+                        + "still_since=NULL WHERE gate_hash=? AND voyage_id=?", sql(now), gate, voyageId.toString());
                 // R11: every passenger is refunded in full; a reservation never paid simply ends.
                 for (var r : liveReservations(voyageId, now)) {
                     if (!r.active(now)) continue;

@@ -1,0 +1,330 @@
+// A trip on the road: the passenger follows it, the driver leaves and arrives. Part of voyages_page.dart.
+part of 'voyages_page.dart';
+
+/// Past this age, the car's position is said to be old.
+const _oldPosition = Duration(minutes: 3);
+
+/// The passenger's trip in real time (founder, 15 December 2026: « Les deux téléphones »). Waiting at his stop, he sees
+/// the car by its driver's phone; aboard, his own phone works out the arrival, even when the driver's is off.
+class VoyageLivePage extends StatefulWidget {
+  const VoyageLivePage({super.key, required this.login, required this.reservation, required this.mapBuilder, required this.readPosition,
+      this.every = const Duration(seconds: 20), this.now = DateTime.now});
+  final LoginFlow login;
+  final ReservationView reservation;
+  final RideMapBuilder mapBuilder;
+  final ReadPosition readPosition;
+  final Duration every;
+  final DateTime Function() now;
+  @override
+  State<VoyageLivePage> createState() => _VoyageLivePageState();
+}
+
+class _VoyageLivePageState extends State<VoyageLivePage> {
+  final _flight = SingleFlight();
+  Timer? _timer;
+  late ReservationView _reservation = widget.reservation;
+  VoyageLive? _live;
+  VoyageRoad? _road;
+  RidePoint? _here;
+  /// The server's clock minus this phone's: an arrival time never depends on a phone set to the wrong hour.
+  Duration _clock = Duration.zero;
+  bool _lost = false, _gone = false;
+  int _reads = 0;
+
+  bool get _aboard => _reservation.state == 'boarded';
+
+  @override
+  void initState() {
+    super.initState();
+    _flight.run(_read);
+    _timer = Timer.periodic(widget.every, (_) => _flight.run(_read));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _flight.cancel();
+    super.dispose();
+  }
+
+  Future<void> _read() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    if (!mounted || _gone || session == null || client == null) return;
+    final gateway = widget.login.gateway, own = gateway as VoyageLiveGateway;
+    // The phone's own position first asked only once he is aboard: before that, it is nobody's business.
+    final hereRead = _aboard ? widget.readPosition() : Future<RidePoint?>.value();
+    // The road does not change on the way: read once.
+    final roadRead = _road == null ? _readRoad(own, session, client) : Future.value(_road);
+    try {
+      final live = await own.followVoyage(session, client, _reservation.reservationId);
+      // Boarded since the page was opened? Read with every third position.
+      if (!_aboard && _reads++ % 3 == 2) {
+        final all = await (gateway as VoyageGateway).myVoyageReservations(session, client);
+        _reservation = all.where((r) => r.reservationId == _reservation.reservationId).firstOrNull ?? _reservation;
+      }
+      if (!mounted) return;
+      setState(() {
+        _live = live;
+        _clock = live.serverTime.difference(widget.now());
+        _lost = false;
+      });
+    } on PhotoProblem catch (problem) {
+      if (!mounted) return;
+      setState(() {
+        if (problem.failure == PhotoFailure.notFound) {
+          _gone = true;
+          _timer?.cancel();
+        } else {
+          _lost = true;
+        }
+      });
+    }
+    final here = await hereRead, road = await roadRead;
+    if (mounted) setState(() { _here = here; _road = road; });
+  }
+
+  Future<VoyageRoad?> _readRoad(VoyageLiveGateway own, LoginSession session, String client) async {
+    try {
+      return await own.voyageRoad(session, client, _reservation.voyageId);
+    } on PhotoProblem {
+      return null; // without the road, the car still shows; asked again next time
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = _live, theme = Theme.of(context);
+    if (_gone || live == null) {
+      return Scaffold(appBar: AppBar(title: Text(tr('Mon voyage'))),
+          body: !_gone && !_lost ? const WakaLoading() : Center(child: Padding(padding: const EdgeInsets.all(24),
+              child: Text(_gone ? tr('Ce voyage ne peut plus être suivi.') : tr('Connexion perdue. On réessaie tout seul.'),
+                  textAlign: TextAlign.center))));
+    }
+    final from = live.fromIndex, to = live.toIndex, road = _road;
+    final plan = road == null ? null : VoyagePlan(live.stops, road);
+    final path = plan?.path(from, to) ?? const <RidePoint>[];
+    final reached = live.reachedIndex ?? -1, seen = live.position;
+    final waiting = !_aboard && live.onRoad &&
+        (reached < from || reached == from && from > 0 && seen != null && plan != null && plan.before(seen, from));
+    final approach = waiting && from > 0 ? plan?.path(0, from) ?? const <RidePoint>[] : const <RidePoint>[];
+    final car = live.position ?? (_aboard ? _here : null);
+    return Scaffold(
+      appBar: AppBar(title: Text('${live.stops[from].place} – ${live.stops[to].place}')),
+      body: Column(children: [
+        if (path.isNotEmpty || car != null)
+          Expanded(child: widget.mapBuilder(context, path.isEmpty ? null : path.first, path.isEmpty ? null : path.last, (_) {},
+              driver: car, paths: [
+                if (approach.isNotEmpty) RidePath.approach(approach),
+                if (path.isNotEmpty) RidePath.trip(path, aboard: !waiting, black: theme.colorScheme.primary),
+              ])),
+        // With large letters or a small phone, the words scroll and the map stays.
+        ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
+            child: SingleChildScrollView(child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _words(theme, live, plan, waiting)))))),
+      ]),
+    );
+  }
+
+  List<Widget> _words(ThemeData theme, VoyageLive live, VoyagePlan? plan, bool waiting) {
+    final soft = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final now = widget.now().add(_clock), to = live.toIndex, from = live.fromIndex;
+    Widget title(String text) => Text(text, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700));
+    Widget line(String text, {bool strong = false}) =>
+        Padding(padding: const EdgeInsets.only(top: 4), child: Text(text, style: strong ? theme.textTheme.titleMedium : soft));
+    final lost = [if (_lost) line(tr('Connexion perdue. On réessaie tout seul.'))];
+
+    final town = townCode(live.stops[to].place), here = _here;
+    final inTown = here != null && town != null && connectionCity(here.latitude, here.longitude) == town;
+    final reached = live.reachedIndex ?? -1;
+    final there = _aboard && here != null ? here : live.position;
+    final near = there != null && (plan?.at(there, to) ?? false);
+    // His own phone knows best; else the car's end of the road, or its last town once it is no longer seen.
+    if (!waiting && (_aboard && here != null ? near || inTown && (plan == null || live.endedAt != null)
+        : near && reached >= to || live.endedAt != null || live.position == null && reached >= to)) {
+      return [title(tr('Arrivé à {place}', {'place': live.stops[to].place})), ...lost];
+    }
+
+    // Aboard, this phone is in the car: its own position is the freshest.
+    final own = _aboard && here != null, at = own ? here : live.position;
+    if (!live.onRoad && !own) {
+      final time = plan?.time(from, to);
+      return [
+        title(tr('Départ prévu {when}', {'when': '${_dayLabel(live.stops[from].plannedAt.toLocal())}, ${_hour(live.stops[from].plannedAt)}'})),
+        line(tr('La voiture apparaîtra ici dès que le chauffeur aura démarré le voyage.')),
+        if (time != null) line(time.breaks == Duration.zero
+            ? tr('Environ {time} de route · {km}', {'time': roadTimeText(time.driving), 'km': _km(time.metres)})
+            : tr('Environ {time} de route · {km}, + {breaks} de pauses',
+                {'time': roadTimeText(time.driving), 'km': _km(time.metres), 'breaks': roadTimeText(time.breaks)})),
+        ...lost,
+      ];
+    }
+
+    final goal = waiting ? from : to;
+    final arrival = at == null ? null : plan?.arrival(at, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live));
+    // Counted from the moment the position was taken: an old one does not push the arrival back.
+    final when = arrival?.from(own || live.stillSince != null ? now : live.positionAt ?? now);
+    final left = when == null || when.isBefore(now) ? Duration.zero : when.difference(now);
+    final place = live.stops[goal].place, age = live.positionAt == null ? null : now.difference(live.positionAt!);
+    return [
+      if (when != null) ...[
+        title(left.inMinutes < 1
+            ? (waiting ? tr('La voiture arrive à ton arrêt') : tr('Tu arrives'))
+            : waiting ? tr('La voiture arrive dans environ {time}', {'time': roadTimeText(left)})
+            : tr('Arrivée dans environ {time}', {'time': roadTimeText(left)})),
+        line(tr('Vers {hour} à {place} · encore {km}', {'hour': _hour(left == Duration.zero ? now : when), 'place': place,
+          'km': _km(arrival!.metres)}), strong: true),
+        if (plan!.road.shortBreaks + plan.road.mealBreaks > 0) line(tr('Les pauses prévues par le chauffeur sont comptées.')),
+      ] else ...[
+        title(waiting ? tr('La voiture est en route') : tr('En route')),
+        line(tr('Arrivée à {place} prévue par le chauffeur vers {hour}', {'place': place, 'hour': _hour(live.stops[goal].plannedAt)}), strong: true),
+      ],
+      if (live.stillSince != null)
+        line(tr('La voiture est à l’arrêt depuis {time}.', {'time': roadTimeText(now.difference(live.stillSince!))})),
+      if (own)
+        line(tr('Calculé avec la position de ton téléphone.'))
+      else if (live.position == null)
+        line(tr('La position de la voiture n’arrive plus pour l’instant (réseau). On réessaie tout seul.'))
+      else if (age != null && age > _oldPosition)
+        line(tr('Dernière position de la voiture : il y a {time}.', {'time': roadTimeText(age)})),
+      ...lost,
+    ];
+  }
+}
+
+/// The driver's side, on top of his passengers' page: he leaves, his phone sends the car's position, he arrives.
+class DriveVoyageCard extends StatefulWidget {
+  const DriveVoyageCard({super.key, required this.login, required this.voyage, required this.readPosition, this.beacon, this.now = DateTime.now});
+  final LoginFlow login;
+  final VoyageView voyage;
+  final ReadPosition readPosition;
+  final VoyageBeacon? beacon;
+  final DateTime Function() now;
+  @override
+  State<DriveVoyageCard> createState() => _DriveVoyageCardState();
+}
+
+class _DriveVoyageCardState extends State<DriveVoyageCard> {
+  late final VoyageBeacon _beacon = widget.beacon ?? VoyageBeacon.instance;
+  VoyageLiveGateway get _gateway => widget.login.gateway as VoyageLiveGateway;
+  String get _id => widget.voyage.voyageId;
+  VoyageLive? _live;
+  VoyageRoad? _road;
+  String? _message;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _beacon.addListener(_moved);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _beacon.removeListener(_moved);
+    super.dispose();
+  }
+
+  void _moved() { if (mounted) setState(() {}); }
+
+  Future<void> _call(Future<VoyageLive> Function(LoginSession session, String client) ask) async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    if (_busy || session == null || client == null) return;
+    _busy = true;
+    _message = null;
+    _moved();
+    try {
+      final live = await ask(session, client);
+      _live = live;
+      if (live.onRoad) {
+        _beacon.start(widget.login, live, widget.readPosition);
+      } else if (_beacon.drives(_id)) {
+        _beacon.stop();
+      }
+    } on PhotoProblem catch (problem) {
+      _message = problem.failure == PhotoFailure.tooEarly
+          ? tr('Tu peux démarrer au plus tôt 30 minutes avant l’heure annoncée.') : voyageMessage(problem.failure);
+    } finally {
+      _busy = false;
+      _moved();
+    }
+  }
+
+  Future<void> _load() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    await _call((session, client) => _gateway.drivenVoyage(session, client, _id));
+    if (!mounted || session == null || client == null) return;
+    try {
+      final road = await _gateway.voyageRoad(session, client, _id);
+      if (mounted) setState(() => _road = road);
+    } on PhotoProblem {
+      // Without the road there is no arrival time; the rest works.
+    }
+  }
+
+  void _depart() => _call((session, client) => _gateway.departVoyage(session, client, _id));
+
+  Future<void> _arrive() async {
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(tr('Terminer le voyage ?')),
+      content: Text(tr('Tes passagers ne verront plus ta voiture et ta position sera effacée.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Continuer la route'))),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Je suis arrivé'))),
+      ],
+    ));
+    if (ok == true && mounted) await _call((session, client) => _gateway.arriveVoyage(session, client, _id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final driving = _beacon.drives(_id), live = driving ? _beacon.live : _live;
+    final theme = Theme.of(context), stops = widget.voyage.stops, now = widget.now(), start = stops.first.plannedAt;
+    final soft = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final over = now.isAfter(stops.last.plannedAt.add(const Duration(hours: 12)));
+    if (over || live == null && _message == null) return const SizedBox.shrink();
+    final early = now.isBefore(start.subtract(const Duration(minutes: 30)));
+    return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (driving)
+        ..._onRoad(theme, live!, soft)
+      else if (live?.endedAt != null) ...[
+        Text(tr('Voyage terminé'), style: theme.textTheme.titleMedium),
+        Text(tr('Ta position n’est plus partagée.'), style: soft),
+        TextButton(onPressed: _busy ? null : _depart, child: Text(tr('Reprendre la route'))),
+      ] else ...[
+        Text(tr('Arrivée en temps réel'), style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(tr('Au départ, touche « Démarrer le voyage » : tes passagers qui ont payé voient ta voiture et l’heure d’arrivée. Garde Ouimoon ouvert pendant la route.'), style: soft),
+        const SizedBox(height: 10),
+        FilledButton.icon(onPressed: _busy || early ? null : _depart, icon: const Icon(Icons.directions_car_filled_outlined),
+            label: Text(tr('Démarrer le voyage'))),
+        if (early)
+          Padding(padding: const EdgeInsets.only(top: 6),
+              child: Text(tr('Possible 30 minutes avant le départ ({hour}).', {'hour': _hour(start)}), style: theme.textTheme.bodySmall)),
+      ],
+      if (_message != null)
+        Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_message!))),
+    ])));
+  }
+
+  List<Widget> _onRoad(ThemeData theme, VoyageLive live, TextStyle? soft) {
+    final stops = widget.voyage.stops, road = _road;
+    // The next town to reach: the first one is where he leaves from.
+    final goal = math.min(math.max((live.reachedIndex ?? 0) + 1, 1), stops.length - 1);
+    final arrival = live.position == null || road == null ? null
+        : VoyagePlan(stops, road).arrival(live.position!, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live));
+    return [
+      Text(tr('Tu es en route'), style: theme.textTheme.titleMedium),
+      if (arrival != null)
+        Text(tr('{place} dans environ {time} (vers {hour})', {'place': stops[goal].place, 'time': roadTimeText(arrival.left),
+          'hour': _hour(arrival.from(live.serverTime))}), style: theme.textTheme.bodyLarge),
+      Text(switch (_beacon.problem) {
+        BeaconProblem.noPosition => tr('La position de ton téléphone est introuvable : active la localisation, sinon tes passagers ne te voient pas.'),
+        BeaconProblem.noNetwork => tr('Pas de réseau : ta position repartira dès qu’il revient.'),
+        null => tr('Tes passagers qui ont payé voient ta voiture. Garde Ouimoon ouvert pendant la route.'),
+      }, style: soft),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(onPressed: _busy ? null : _arrive, icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé'))),
+    ];
+  }
+}

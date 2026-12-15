@@ -38,7 +38,7 @@ import tools.jackson.core.json.JsonFactory;
 /** R11 intercity listings (K25). No driver identity, reservation or payment is exposed here. */
 @RestController
 public final class VoyageController {
-    record PublishInput(List<PersistentVoyageService.Stop> stops, int seats, Map<String, Integer> prices) {
+    record PublishInput(List<PersistentVoyageService.Stop> stops, int seats, Map<String, Integer> prices, int shortBreaks, int mealBreaks) {
         @Override public String toString() { return "VoyageInput[REDACTED]"; }
     }
     private static final JsonFactory JSON = new JsonFactory();
@@ -53,7 +53,8 @@ public final class VoyageController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            var voyage = invoke(() -> service().publish(token, client, key, input.stops(), input.seats(), input.prices()));
+            var voyage = invoke(() -> service().publish(token, client, key, input.stops(), input.seats(), input.prices(),
+                    input.shortBreaks(), input.mealBreaks()));
             return ResponseEntity.status(voyage.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED)
                     .cacheControl(CacheControl.noStore()).body(voyage);
         } finally { Arrays.fill(token, '\0'); }
@@ -198,7 +199,10 @@ public final class VoyageController {
         } finally { Arrays.fill(body, (byte) 0); }
     }
 
-    /** Exactly {stops:[{place, plannedAt}], seats, prices:{"0-1": int, ...}}; plannedAt is an ISO instant in UTC. */
+    /**
+     * Exactly {stops:[{place, plannedAt}], seats, prices:{"0-1": int, ...}}; plannedAt is an ISO instant in UTC. The
+     * announced breaks, {shortBreaks, mealBreaks}, may be left out (an app from before 15 December 2026).
+     */
     static PublishInput read(HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         String encoding = request.getHeader("Content-Encoding");
@@ -212,7 +216,7 @@ public final class VoyageController {
                     JsonParser parser = JSON.createParser(reader)) {
                 if (parser.nextToken() != JsonToken.START_OBJECT) throw LoginRequestReader.invalid();
                 List<PersistentVoyageService.Stop> stops = null;
-                Integer seats = null;
+                Integer seats = null, shortBreaks = null, mealBreaks = null;
                 Map<String, Integer> prices = null;
                 while (parser.nextToken() != JsonToken.END_OBJECT) {
                     if (parser.currentToken() != JsonToken.PROPERTY_NAME) throw LoginRequestReader.invalid();
@@ -231,11 +235,19 @@ public final class VoyageController {
                             if (prices != null || value != JsonToken.START_OBJECT) throw LoginRequestReader.invalid();
                             prices = prices(parser);
                         }
+                        case "shortBreaks" -> {
+                            if (shortBreaks != null || value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[0-6]")) throw LoginRequestReader.invalid();
+                            shortBreaks = Integer.parseInt(parser.getText());
+                        }
+                        case "mealBreaks" -> {
+                            if (mealBreaks != null || value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[0-3]")) throw LoginRequestReader.invalid();
+                            mealBreaks = Integer.parseInt(parser.getText());
+                        }
                         default -> throw LoginRequestReader.invalid();
                     }
                 }
                 if (stops == null || seats == null || prices == null || parser.nextToken() != null) throw LoginRequestReader.invalid();
-                return new PublishInput(stops, seats, prices);
+                return new PublishInput(stops, seats, prices, shortBreaks == null ? 0 : shortBreaks, mealBreaks == null ? 0 : mealBreaks);
             } catch (JacksonException | IllegalArgumentException | DateTimeParseException | IOException hidden) {
                 throw LoginRequestReader.invalid();
             }
@@ -282,7 +294,7 @@ public final class VoyageController {
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         return service;
     }
-    private static <T> T invoke(Supplier<T> operation) {
+    static <T> T invoke(Supplier<T> operation) {
         try { return operation.get(); }
         catch (SessionException error) {
             throw new ResponseStatusException(error.code() == SessionException.Code.SERVICE_UNAVAILABLE
@@ -292,7 +304,7 @@ public final class VoyageController {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case DRIVER_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case TOO_MANY_SEATS, OWN_VOYAGE, DEPARTED -> HttpStatus.UNPROCESSABLE_CONTENT;
-                case NOT_ENOUGH_SEATS, ALREADY_BOARDED, NOT_PAID -> HttpStatus.CONFLICT;
+                case NOT_ENOUGH_SEATS, ALREADY_BOARDED, NOT_PAID, NOT_ON_ROAD -> HttpStatus.CONFLICT;
                 case WRONG_CODE, TOO_EARLY -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case BOARDING_LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;

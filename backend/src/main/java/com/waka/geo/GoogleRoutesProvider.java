@@ -97,6 +97,13 @@ public final class GoogleRoutesProvider implements RouteDistanceProvider, Pickup
         return route == null ? null : Math.toIntExact(route.seconds());
     }
 
+    /** One call: the length, the time without traffic and the overview shape, between two towns (still the Essentials tier). */
+    @Override
+    public Road road(GeoPoint from, GeoPoint to) throws RouteUnavailableException {
+        Route route = route(from, to, true, MapsUsage.Kind.ROUTE_PATH);
+        return route == null ? null : new Road(route.metres(), Math.toIntExact(route.seconds()), route.path());
+    }
+
     /** Counts the call against today's allowance; no call leaves once it is spent. */
     /** Comfort calls stop at 60 % of the day's allowance: the rest is kept for the prices and the pickup times. */
     @Override
