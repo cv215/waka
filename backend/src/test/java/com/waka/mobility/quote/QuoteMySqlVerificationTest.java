@@ -250,8 +250,10 @@ class QuoteMySqlVerificationTest {
     /** One account cannot use up the day's maps allowance, shared by everybody, and stop the prices of the others. */
     @Test void oneAccountMeasuresALimitedNumberOfNewRoads() {
         Login login = login(contact);
+        UUID kept = UUID.randomUUID();
         int before = providerCalls.get();
-        for (int i = 0; i < PersistentQuoteService.ROADS_PER_TEN_MINUTES; i++) order(login, i);
+        quotes.create(login.token, client, kept, PersistentQuoteService.Mode.SHARED, 1, origin, away(0));
+        for (int i = 1; i < PersistentQuoteService.ROADS_PER_TEN_MINUTES; i++) order(login, i);
         assertEquals(before + PersistentQuoteService.ROADS_PER_TEN_MINUTES, providerCalls.get());
         assertFailure(QuoteException.Code.TOO_MANY_REQUESTS, () -> order(login, 500));
         assertEquals(before + PersistentQuoteService.ROADS_PER_TEN_MINUTES, providerCalls.get(), "a refused quote costs no maps call");
@@ -259,11 +261,18 @@ class QuoteMySqlVerificationTest {
         assertEquals(before + PersistentQuoteService.ROADS_PER_TEN_MINUTES, providerCalls.get(), "a road already measured is still priced");
         quotes.preview(1, origin, away(900));
         for (int wave = 1; wave * PersistentQuoteService.ROADS_PER_TEN_MINUTES < PersistentQuoteService.ROADS_PER_DAY; wave++) {
-            clock.advance(601);
+            tenMinutes(login, kept);
             for (int i = 0; i < PersistentQuoteService.ROADS_PER_TEN_MINUTES; i++) order(login, 100 * wave + i);
         }
-        clock.advance(601);
+        tenMinutes(login, kept);
         assertFailure(QuoteException.Code.TOO_MANY_REQUESTS, () -> order(login, 600));
+    }
+    /** A bit more than ten minutes; the same command sent again keeps the session open and measures nothing. */
+    private void tenMinutes(Login login, UUID kept) {
+        for (int i = 0; i < 2; i++) {
+            clock.advance(301);
+            assertTrue(quotes.create(login.token, client, kept, PersistentQuoteService.Mode.SHARED, 1, origin, away(0)).idempotentReplay());
+        }
     }
     private void order(Login login, int step) {
         quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(step));
