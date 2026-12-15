@@ -675,9 +675,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     await _act(ride, 'board');
   }
 
+  String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats});
+
   /// Which client, when he carries several.
-  String _whose(CityRideView ride) => [?ride.clientFirstName,
-    ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats})].join(' · ');
+  String _whose(CityRideView ride) => [?ride.clientFirstName, _mode(ride)].join(' · ');
 
   /// The ride may have ended while the question was open (the client cancelled): then nothing is sent, its card says why.
   bool _still(CityRideView ride, Set<String> states) =>
@@ -814,6 +815,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// One ride: what to do next, one main button, the way there.
   Widget _rideCard(ThemeData theme, CityRideView ride, int index, int count) {
     final who = ride.clientFirstName ?? tr('le client');
+    final mode = _mode(ride);
     final title = switch (ride.state) {
       'awaiting_payment' => tr('Course acceptée : le client a 3 minutes pour payer.'),
       'confirmed' => tr('Aller chercher {who}', {'who': who}),
@@ -830,8 +832,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
-        Text(tr('{mode} · tu gagnes {driverXaf} F', {
-          'mode': ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats}), 'driverXaf': ride.driverXaf}),
+        // Founder, 15 December 2026 (« Oui, corrige »): nothing promised on a ride cancelled, unpaid or without its client.
+        Text(ride.active || ride.state == 'finished' ? tr('{mode} · tu gagnes {driverXaf} F', {'mode': mode, 'driverXaf': ride.driverXaf})
+                : tr('{mode} · aucun gain', {'mode': mode}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),

@@ -2361,6 +2361,8 @@ const english = <String, String>{
       'the client',
   '{mode} · tu gagnes {driverXaf} F':
       '{mode} · you earn {driverXaf} F',
+  '{mode} · aucun gain':
+      '{mode} · no earnings',
   '{seats} place(s)':
       '{seats} seat(s)',
   'Nouvelle course · VIP':

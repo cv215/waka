@@ -376,6 +376,29 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  // Founder, 15 December 2026 (« Oui, corrige »): the card kept « tu gagnes 333 F » on a ride that pays him nothing.
+  testWidgets('une course terminée sans paiement ne promet aucun gain ; une course finie garde le sien', (tester) async {
+    final server = await _open(tester, before: (s) {
+      s.accepted.add(_rideIds.first);
+      s.rideState = 'confirmed';
+      s.offers = 0;
+    });
+    await openDrivingPanel(tester);
+    expect(find.text('1 place(s) · tu gagnes 333 F'), findsOneWidget, reason: 'a paid ride still going');
+    for (final (state, earned) in const [('cancelled_by_client', false), ('cancelled_by_driver', false), ('client_absent', false),
+        ('expired', false), ('finished', true)]) {
+      server.states[_rideIds.first] = 'confirmed';
+      await tester.tap(find.byTooltip('Actualiser'));
+      await settle(tester);
+      if (find.byTooltip('Ouvrir le panneau de conduite').evaluate().isNotEmpty) await openDrivingPanel(tester);
+      server.states[_rideIds.first] = state;
+      await tester.tap(find.byTooltip('Actualiser'));
+      await settle(tester);
+      expect(find.text('1 place(s) · aucun gain'), earned ? findsNothing : findsOneWidget, reason: state);
+      expect(find.textContaining('333'), earned ? findsOneWidget : findsNothing, reason: state);
+    }
+  });
+
   testWidgets('signalements de route : un bouton, point orange puis rouge confirmé par un 2e chauffeur, « Plus là »', (tester) async {
     final server = await _open(tester, roads: true) as RoadFixture;
     expect(find.bySemanticsLabel('Signaler sur la route'), findsNothing, reason: 'only once online');
