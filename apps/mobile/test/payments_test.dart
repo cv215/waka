@@ -47,11 +47,16 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   @override
   Future<PaymentView> payment(LoginSession s, String c, String id) async {
     calls.add('check:$id');
+    if (failedChecks > 0) { failedChecks--; throw PhotoProblem(checkFailure); }
     final json = {...payments[id]!, 'state': 'succeeded', 'checkoutUrl': null, 'applied': payments[id]!['purpose'] != 'topup', 'settledAt': iso(departure)};
     if (json['purpose'] == 'topup') credit += json['chargedXaf'] as int;
     payments[id] = json;
     return PaymentView.parse(json);
   }
+
+  /// The next checks of a payment that get no answer, and why.
+  int failedChecks = 0;
+  PhotoFailure checkFailure = PhotoFailure.unavailable;
 
   /// The recent movements the server lists.
   List<Map<String, Object?>> lines = [{'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 1200, 'kind': 'settlement'}];
@@ -289,6 +294,47 @@ void main() {
     await settle(tester);
     expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
     expect(find.text('Ouvrir la page de paiement'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('une vérification sans réponse n’arrête pas les suivantes : le paiement se confirme tout seul, sans message d’erreur', (tester) async {
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
+    await tester.enterText(find.byType(TextField), '670000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    gateway.failedChecks = 2;
+    for (var i = 0; i < 2; i++) {
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(find.textContaining('Confirme le paiement de 5000 F sur ton téléphone'), findsOneWidget);
+      expect(find.textContaining('momentanément indisponible'), findsNothing, reason: 'he has paid: the next check follows');
+    }
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.text('Recharge reçue : 5000 F ajoutés à ton crédit Ouimoon.'), findsOneWidget);
+    expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('vérification sans réponse : dite si le client l’a demandée lui-même, et arrêtée quand sa session est refusée', (tester) async {
+    final (login, gateway) = await open(tester, (login) => Scaffold(body: PayDialog(login: login, purpose: 'topup', amountXaf: 5000)));
+    await tester.enterText(find.byType(TextField), '670000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    gateway.failedChecks = 1;
+    await tester.tap(find.text('Vérifier'));
+    await settle(tester);
+    expect(find.textContaining('momentanément indisponible'), findsOneWidget);
+    gateway..failedChecks = 1..checkFailure = PhotoFailure.denied;
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    final asked = gateway.calls.where((c) => c.startsWith('check:')).length;
+    expect(asked, 2);
+    await tester.pump(const Duration(seconds: 20));
+    await settle(tester);
+    expect(gateway.calls.where((c) => c.startsWith('check:')), hasLength(asked));
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

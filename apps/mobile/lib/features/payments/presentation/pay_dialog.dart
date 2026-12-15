@@ -135,10 +135,26 @@ class _PayDialogState extends State<PayDialog> {
     _show(payment);
   });
 
-  Future<void> _check() => _run(() async {
+  /// [auto]: asked by the timer, not by the payer's touch.
+  Future<void> _check({bool auto = false}) => _run(() async {
     final (session, client) = _context();
-    _show(await _gateway.payment(session, client, _payment!.paymentId));
+    try {
+      _show(await _gateway.payment(session, client, _payment!.paymentId));
+    } on PhotoProblem catch (problem) {
+      // 15 December 2026: one lost answer (weak network, busy server) ended the automatic checks of someone who had just
+      // paid, with an error. The payment goes on: the next check asks again, and only the last one says so.
+      if (problem.failure == PhotoFailure.denied || !_checkLater() || !auto) rethrow;
+    }
   });
+
+  /// About two minutes of automatic checks; after that the payer checks by hand. False when none is left.
+  bool _checkLater() {
+    _poll?.cancel();
+    final every = widget.pollEvery;
+    if (!mounted || every == null || _polls >= 30) return false;
+    _poll = Timer(every, () { _polls++; _check(auto: true); });
+    return true;
+  }
 
   void _show(PaymentView payment) {
     // Refused: nothing was taken, the next window (or « Réessayer ») starts a new payment.
@@ -152,11 +168,7 @@ class _PayDialogState extends State<PayDialog> {
       _openPage(page);
     }
     _poll?.cancel();
-    final every = widget.pollEvery;
-    // About two minutes of automatic checks; after that the payer checks by hand.
-    if (payment.pending && every != null && _polls < 30) {
-      _poll = Timer(every, () { _polls++; _check(); });
-    }
+    if (payment.pending) _checkLater();
   }
 
   Future<void> _openPage(Uri page) async {

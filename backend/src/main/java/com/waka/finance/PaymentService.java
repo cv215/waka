@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,6 +61,8 @@ public final class PaymentService {
      * hold is far shorter; a late success then goes to the credit, R07).
      */
     static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
+    /** How many times a confirmation cancelled by the database is tried; the 30-second follow-up comes after. */
+    private static final int SETTLE_ATTEMPTS = 4;
     private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup");
     private static final Set<String> CHANNELS = Set.of("cm.mtn", "cm.orange"), POCKETS = Set.of("credit", "earnings");
 
@@ -216,7 +219,7 @@ public final class PaymentService {
         try { status = provider.payment(r.reference); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
         if (status.state() == PaymentProvider.State.PENDING) return;
-        transactions.executeWithoutResult(tx -> {
+        settle(() -> {
             lockAccount(r.account);
             Row locked = jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND id=? FOR UPDATE", this::map, gate, id).getFirst();
             if (!"pending".equals(locked.state)) return;
@@ -241,6 +244,24 @@ public final class PaymentService {
             }
             jdbc.update("UPDATE payment SET state='succeeded',applied=?,settled_at=? WHERE gate_hash=? AND id=?", applied ? 1 : 0, sql(now), gate, id);
         });
+    }
+
+    /**
+     * Load test of 15 December 2026: a confirmation and a request sweeping the unpaid rides may wait for each other;
+     * MySQL then cancels one whole transaction. Nothing of it was written, so it starts again from the beginning, its
+     * rows read and checked again, instead of an error shown to someone who has just paid.
+     */
+    private void settle(Runnable work) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                transactions.executeWithoutResult(tx -> work.run());
+                return;
+            } catch (PessimisticLockingFailureException cancelled) {
+                if (attempt == SETTLE_ATTEMPTS) throw cancelled;
+                try { Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(10, 50L * attempt)); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw cancelled; }
+            }
+        }
     }
 
     // ---- Credit and withdrawals ----

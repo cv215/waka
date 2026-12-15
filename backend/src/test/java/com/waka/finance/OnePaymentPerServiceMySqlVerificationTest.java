@@ -200,6 +200,62 @@ class OnePaymentPerServiceMySqlVerificationTest {
         assertEquals(1, provider.collected.size());
     }
 
+    /**
+     * Load test of 15 December 2026: a payment being confirmed while another request sweeps the same rows. MySQL then
+     * cancels one of the two (a deadlock); the confirmation starts again by itself, instead of an error shown to
+     * someone who has just paid. A real deadlock here, always lost by the confirmation: the other side has written more.
+     */
+    @Test void aConfirmationCancelledByADeadlockStartsAgainAndIsCountedOnce() throws Exception {
+        Login driver = login("+2376" + "4".repeat(8));
+        UUID period = period(driver);
+        var first = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "644444444", null);
+        provider.settle(first.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        String id = first.paymentId().toString();
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var other = new org.springframework.transaction.support.TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+            Future<PaymentService.PaymentView> read = other.execute(tx -> {
+                jdbc.queryForList("SELECT id FROM subscription_period WHERE gate_hash=? AND id=? FOR UPDATE", gate, period.toString());
+                for (int i = 0; i < 30; i++) {
+                    Ledger.post(jdbc, gate, "topup:" + UUID.randomUUID(), clock.instant(),
+                            List.of(new Ledger.Line("provider:fake", "weight", 1)));
+                }
+                var reading = pool.submit(() -> payments.read(driver.token, client, first.paymentId()));
+                awaitLocked(id);
+                // Each now waits for the other: MySQL cancels the confirmation, and this row is free.
+                jdbc.queryForList("SELECT id FROM payment WHERE gate_hash=? AND id=? FOR UPDATE", gate, id);
+                tx.setRollbackOnly();
+                return reading;
+            });
+            var settled = read.get(20, TimeUnit.SECONDS);
+            assertEquals("succeeded", settled.state());
+            assertTrue(settled.applied());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals("paid", jdbc.queryForObject("SELECT state FROM subscription_period WHERE gate_hash=? AND id=?", String.class, gate, period.toString()));
+        assertEquals(3_000, Ledger.balance(jdbc, gate, Ledger.REVENUE), "counted once");
+    }
+
+    /** Until the confirmation holds the payment's row. */
+    private void awaitLocked(String id) {
+        var look = new JdbcTemplate(jdbc.getDataSource());
+        for (int i = 0; i < 400; i++) {
+            boolean locked;
+            try (var connection = look.getDataSource().getConnection(); var statement = connection.prepareStatement(
+                    "SELECT id FROM payment WHERE gate_hash=? AND id=? FOR UPDATE NOWAIT")) {
+                statement.setString(1, gate); statement.setString(2, id);
+                statement.executeQuery().close();
+                locked = false;
+            } catch (java.sql.SQLException busy) {
+                locked = busy.getErrorCode() == 3572;
+            }
+            if (locked) return;
+            try { Thread.sleep(10); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+        }
+        fail("the confirmation never started");
+    }
+
     /** Review of 5 December 2026: a phone sending the same request several times at once gets its one payment back each time. */
     @Test void theSameKeySentSeveralTimesAtOnceGetsItsOwnPaymentBack() throws Exception {
         Login driver = login("+2376" + "5".repeat(8));
