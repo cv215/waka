@@ -1,6 +1,7 @@
 package com.waka.identity.api;
 
 import com.waka.identity.privacy.PrivacyAdminService;
+import com.waka.mobility.voyage.PersistentVoyageService;
 import com.waka.mobility.voyage.VoyageAssistanceService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -108,6 +109,30 @@ public final class AdminAssistanceController {
         try {
             String client = MeRequestReader.client(request);
             return ok(AdminAccessController.invoke(() -> service(voyages).unlock(token, client, adminToken, id, reason)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    @GetMapping(path = "/api/v1/admin/unsettled-voyage-seats", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<PersistentVoyageService.UnsettledSeat>> unsettledSeats(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(AdminAccessController.invoke(() -> service(voyages).unsettled(token, client, adminToken)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /** Body {outcome: driver|client|absent, reasonCode}. 404 once the seat is settled: nothing moves twice. */
+    @PostMapping(path = "/api/v1/admin/voyage-reservations/{reservationId}/settlements", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentVoyageService.UnsettledSeat> settleSeat(@PathVariable String reservationId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(reservationId);
+        Map<String, String> body = LoginRequestReader.body(request, Set.of("outcome", "reasonCode"));
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(AdminAccessController.invoke(() -> service(voyages).settle(token, client, adminToken, id, body.get("outcome"), body.get("reasonCode"))));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 

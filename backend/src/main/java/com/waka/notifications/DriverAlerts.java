@@ -201,6 +201,17 @@ public final class DriverAlerts implements ClientAlerts {
         send(client, new PushSender.Alert("Ton voyage est annulé", "Le chauffeur l’a annulé. " + returned(refundXaf), "voyage_cancelled", 86_400));
     }
 
+    /** A paid seat nobody settled was counted as travelled (founder, 15 December 2026): its passenger may contest it, from now. */
+    public void voyageCounted(UUID client) {
+        send(client, new PushSender.Alert("Ton voyage est compté comme fait", "Le chauffeur est payé. Un problème ? Tu as 48 h pour "
+                + "contester le paiement, dans Activité.", "voyage_counted", 86_400));
+    }
+
+    /** The assistance gave money back to the passenger of a seat nobody settled, all of it or what an absence leaves (founder, 15 December 2026, « L'assistance décide »). */
+    public void voyageRefunded(UUID client, int xaf) {
+        send(client, new PushSender.Alert("Ta place est réglée", xaf + " F sont revenus sur ton crédit Ouimoon.", "voyage_refunded", 86_400));
+    }
+
     /** Going offline: his area to about 1 km is kept 12 hours, unless he turned alerts off. */
     public void wentOffline(UUID driver, GeoPoint last, Instant now) {
         if (driver == null || last == null || now == null) return;

@@ -51,6 +51,21 @@ Widget _map(BuildContext context, RidePoint? origin, RidePoint? destination, voi
 
 /// The widget tests of this file replace every HttpClient with one that answers 400; the client tests below talk to a
 /// real local server, so they run with the platform's own HttpClient.
+/// A server that says until when the payment of a voyage seat is contested.
+class _DeadlineFixture extends RideFixture implements VoyageDisputeGateway {
+  _DeadlineFixture(super.session);
+  DateTime? deadline;
+  int cuts = 0;
+  @override
+  Future<DateTime?> voyageDisputeDeadline(LoginSession session, String client, String reservationId) async {
+    if (cuts > 0) {
+      cuts--;
+      throw const PhotoProblem(PhotoFailure.unavailable);
+    }
+    return deadline;
+  }
+}
+
 class _RealHttp extends HttpOverrides {}
 Future<void> _realHttp(Future<void> Function() body) => HttpOverrides.runWithHttpOverrides(body, _RealHttp());
 
@@ -895,6 +910,48 @@ void main() {
     expect(server.reports, hasLength(1));
     await _close(tester, login);
   });
+
+  testWidgets('voyage compté comme fait un jour après l’arrivée : contesté 48 h à partir de là, selon le serveur', (tester) async {
+    final now = DateTime.now(), until = DateTime.parse(iso(now.add(const Duration(hours: 30))));
+    final (login, server) = await _signedIn(tester, (s) => _DeadlineFixture(s)..access = 'none'..deadline = until, const Size(900, 2000));
+    // Planned 60 hours ago: the old rule alone would offer nothing.
+    server.reservations.add({...reservationJson(server.voyageId, state: 'boarded'),
+      'boardingAt': iso(now.subtract(const Duration(hours: 60)))});
+    await tester.pumpWidget(MaterialApp(home: HomeShell(login: login, course: const Text('carte'), voyages: const Text('voyages'))));
+    await settle(tester);
+    await tester.tap(find.text('Activité'));
+    await settle(tester);
+    await _openLine(tester, '12000 F · Terminée');
+    expect(find.text('Contester le paiement'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('delai-contestation'))).data, contains(doualaHour(until)));
+    await _back(tester);
+    server.deadline = now.subtract(const Duration(minutes: 1));
+    await _openLine(tester, '12000 F · Terminée');
+    expect(find.text('Contester le paiement'), findsNothing, reason: 'closed by the server');
+    await _back(tester);
+    server..deadline = until..cuts = 1;
+    await _openLine(tester, '12000 F · Terminée');
+    expect(find.text('Contester le paiement'), findsNothing, reason: 'the network is cut');
+    await tester.pump(const Duration(seconds: 31));
+    await settle(tester);
+    expect(find.text('Contester le paiement'), findsOneWidget, reason: 'asked again by itself');
+    expect(find.text('Signaler un problème'), findsOneWidget);
+    await _close(tester, login);
+  });
+
+  test('voyage : l’heure limite lue telle quelle, une réponse mal formée refusée', () => _realHttp(() async {
+    final session = fixture.grant();
+    for (final (body, want) in <(Object, DateTime?)>[
+      ({'disputeUntil': '2026-12-18T08:00:00Z'}, DateTime.utc(2026, 12, 18, 8)),
+      ({'disputeUntil': null}, null),
+    ]) {
+      expect(await (await _serve(200, body)).$1.voyageDisputeDeadline(session, _context, _rideId), want);
+    }
+    for (final bad in <Object>[<String, Object?>{}, {'disputeUntil': 5}, {'disputeUntil': '2026-12-18T08:00:00'},
+      {'disputeUntil': null, 'x': 1}]) {
+      await expectLater((await _serve(200, bad)).$1.voyageDisputeDeadline(session, _context, _rideId), throwsA(isA<PhotoProblem>()));
+    }
+  }));
 
   test('contestation : l’heure de réponse lue pour un paiement seulement, absente d’un serveur plus ancien, refusée mal formée', () {
     final payment = _incident('payment');

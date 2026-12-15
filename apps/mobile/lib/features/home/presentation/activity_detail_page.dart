@@ -47,7 +47,6 @@ class ActivityItem {
   /// When the 30 days of a report start; null when nothing was paid.
   final DateTime? reportFrom;
 
-  bool canDispute(DateTime now) => disputeUntil != null && now.isBefore(disputeUntil!);
   bool canReport(DateTime now) => reportFrom != null && now.isBefore(reportFrom!.add(reportWindow));
 }
 
@@ -66,20 +65,26 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   late final _incidents = IncidentSender(widget.login);
   /// This trip's incidents; null until read.
   List<IncidentView>? _followUp;
+  /// Until when the payment is contested: the item's own moment, then the server's for a voyage seat (one counted as
+  /// travelled a day after the arrival has its 48 hours from then, not from the planned boarding time).
+  late DateTime? _until = widget.item.disputeUntil;
   String? _message;
   bool _busy = false;
 
   /// While a report is still followed, its answer appears on the open page without leaving it (simulated ride, 11 December
   /// 2026: the service client's answer only showed after going back and opening the trip again).
   Timer? _watch;
+  bool _deadlineRead = false;
 
   @override
   void initState() {
     super.initState();
     _loadFollowUp();
+    _loadDeadline();
     _watch = Timer.periodic(const Duration(seconds: 30), (_) {
       final open = _followUp?.any((i) => !i.decisionFinal) ?? false;
       if (open && !_busy && mounted) _loadFollowUp();
+      if (!_deadlineRead && mounted) _loadDeadline();
     });
   }
 
@@ -102,6 +107,20 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
       }
     } on PhotoProblem {
       // The follow-up only completes the page; Voyages > Incidents keeps every incident.
+    }
+  }
+
+  Future<void> _loadDeadline() async {
+    final item = widget.item;
+    if (item.kind != 'voyage' || item.disputeUntil == null || !_incidents.available) return;
+    try {
+      final until = await _incidents.voyageDeadline(item.reservationId);
+      _deadlineRead = true;
+      if (until != null && mounted) setState(() => _until = until);
+    } on PhotoProblem catch (problem) {
+      // An older server, or no network: the rule of before, 48 hours after the boarding time. Without network, asked again
+      // by [_watch]: a seat counted a day after the arrival would otherwise show no « Contester le paiement ».
+      _deadlineRead = problem.failure == PhotoFailure.notFound;
     }
   }
 
@@ -165,7 +184,8 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final item = widget.item, now = DateTime.now();
+    final item = widget.item, now = DateTime.now(), until = _until;
+    final canDispute = until != null && now.isBefore(until);
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final followUp = _followUp ?? const <IncidentView>[];
     // Founder, 6 December 2026 (« Plus d’argent, le reste oui »): a payment dispute of this trip closed by a final decision.
@@ -183,15 +203,15 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         if (_incidents.available && item.canReport(now))
           OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.flag_outlined),
               label: Text(tr('Signaler un problème'))),
-        if (_incidents.available && item.canDispute(now) && paymentClosed)
+        if (_incidents.available && canDispute && paymentClosed)
           Padding(padding: const EdgeInsets.only(top: 10),
               child: Text(paymentFinalText, key: const Key('paiement-definitif'), style: muted)),
-        if (_incidents.available && item.canDispute(now) && !paymentClosed) ...[
+        if (_incidents.available && canDispute && !paymentClosed) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(onPressed: _busy ? null : _dispute, icon: const Icon(Icons.receipt_long_outlined),
               label: Text(tr('Contester le paiement'))),
           Padding(padding: const EdgeInsets.only(top: 4),
-              child: Text(tr('Possible {v1}.', {'v1': disputeUntilText(item.disputeUntil!, now)}), key: const Key('delai-contestation'),
+              child: Text(tr('Possible {v1}.', {'v1': disputeUntilText(until, now)}), key: const Key('delai-contestation'),
                   style: muted)),
         ],
         if (_message != null)

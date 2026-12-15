@@ -106,11 +106,14 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
 
   @override
   Future<PassengerView> markNoShow(LoginSession s, String c, String voyage, String reservation) async {
+    if (absentProblem case final problem?) throw problem;
     absents.add(reservation);
     return PassengerView.parse({'reservationId': reservation, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'state': 'no_show',
       'boardingAt': iso(departure), 'driverXaf': 1800});
   }
   bool mineHasVoyage = false;
+  /// What the server answers to « Absent » instead of taking it.
+  PhotoProblem? absentProblem;
 
   @override
   Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => [
@@ -153,8 +156,11 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   @override
   Future<List<ReservationView>> myVoyageReservations(LoginSession s, String c) async =>
       ReservationView.parseList(reservations);
+  /// The server: the car has left this passenger's stop.
+  bool carGone = false;
   @override
   Future<ReservationView> cancelVoyageReservation(LoginSession s, String c, String id) async {
+    if (carGone) throw const PhotoProblem(PhotoFailure.departed);
     final cancelled = reservationJson(voyageId, state: 'cancelled_by_client', refund: 10200, fee: 15);
     reservations..clear()..add(cancelled);
     return ReservationView.parse(cancelled);
@@ -235,6 +241,25 @@ void main() {
     await settle(tester);
     expect(find.text('Réservation annulée : 10200 F remboursés (frais 15 %).'), findsOneWidget);
     expect(find.textContaining('482913'), findsNothing, reason: 'a cancelled reservation no longer shows its code');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('la voiture est partie : l’annulation est refusée, avec quoi faire à la place', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway..carGone = true..reservations.add(reservationJson(gateway.voyageId, state: 'confirmed'));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Une fois la voiture partie, tu ne peux plus annuler.'), findsOneWidget);
+    await tester.tap(find.text('Annuler la réservation'));
+    await settle(tester);
+    expect(find.text('Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».'), findsOneWidget);
+    expect(find.text('Signaler'), findsOneWidget);
+    expect(find.textContaining('482913'), findsWidgets, reason: 'still booked: the driver can take the code late');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -334,6 +359,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
     await settle(tester);
+    // Founder, 15 December 2026: not from a car that never left, nor when the passenger reported a problem.
+    // One neutral answer: a confidential report is never revealed to the driver.
+    gateway.absentProblem = const PhotoProblem(PhotoFailure.notEditable, 'NOT_ON_ROAD');
+    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
+    await settle(tester);
+    expect(find.textContaining('l’assistance Ouimoon règle cette place'), findsOneWidget);
+    expect(find.textContaining('signalé'), findsNothing);
+    gateway.absentProblem = null;
     // Founder, 15 December 2026: nothing leaves at the first touch, and « Retour » changes nothing.
     await tester.tap(find.widgetWithText(TextButton, 'Absent'));
     await tester.pumpAndSettle();

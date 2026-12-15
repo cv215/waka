@@ -190,6 +190,12 @@ class IncidentSender {
     return _keyed('message:$incidentId:$kind:$text', (key) => gateway.incidentMessage(session, client, key, incidentId, kind, text));
   }
 
+  /// The last moment to contest the payment of a voyage seat, as the server keeps it; null when it does not say (older server).
+  Future<DateTime?> voyageDeadline(String reservationId) async {
+    final (session, client, gateway) = _context();
+    return gateway is VoyageDisputeGateway ? (gateway as VoyageDisputeGateway).voyageDisputeDeadline(session, client, reservationId) : null;
+  }
+
   Future<List<IncidentView>> mine() {
     final (session, client, gateway) = _context();
     return gateway.myIncidents(session, client);
