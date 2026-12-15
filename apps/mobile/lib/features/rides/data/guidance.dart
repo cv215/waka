@@ -86,6 +86,36 @@ class Guidance {
     return _sentence(stage == 3 ? action : tr('Dans {distance}, {action}', {'distance': spokenDistance(turn.metres), 'action': action}));
   }
 
+  /// How many metres of road are left up to [stop], from where the car was last seen; null off the road, or when the road
+  /// does not pass by that stop.
+  double? leftTo(RidePoint stop) {
+    final here = _progress;
+    if (here == null || offRoad) return null;
+    final place = _project(stop, here, double.infinity, firstUnder: 60);
+    return place.$2 > offRoadMetres * 2 ? null : math.max(0, place.$1 - here);
+  }
+
+  /// Which way the road goes just ahead of the car (degrees from north), for a map that looks where it leads; null off
+  /// the road. Read over a few metres, so that a tiny jog of the drawing does not swing the map.
+  double? ahead({double metres = 25}) {
+    final here = _progress;
+    if (here == null || offRoad || path.length < 2 || _along.last < 1) return null;
+    final from = math.min(here, math.max(0.0, _along.last - metres)), to = math.min(from + metres, _along.last);
+    final a = _pointAt(from), b = _pointAt(to);
+    final north = b.latitude - a.latitude, east = (b.longitude - a.longitude) * math.cos(a.latitude * math.pi / 180);
+    return (math.atan2(east, north) * 180 / math.pi + 360) % 360;
+  }
+
+  RidePoint _pointAt(double along) {
+    var i = 1;
+    while (i < path.length - 1 && _along[i] < along) {
+      i++;
+    }
+    final length = _along[i] - _along[i - 1], t = length == 0 ? 0.0 : ((along - _along[i - 1]) / length).clamp(0.0, 1.0);
+    return RidePoint(path[i - 1].latitude + (path[i].latitude - path[i - 1].latitude) * t,
+        path[i - 1].longitude + (path[i].longitude - path[i - 1].longitude) * t);
+  }
+
   /// Where a point is along the road, and how far from it, between two distances along it. With [firstUnder], the first
   /// passage that near, not the nearest of all.
   (double, double) _project(RidePoint p, double from, double to, {double? firstUnder}) {
@@ -107,6 +137,20 @@ class Guidance {
     }
     return best;
   }
+}
+
+/// The time left over [metres] of road, at the town speed the server itself counts for the client (about 25 km/h): the two
+/// phones say about the same thing. Worked out here, no maps call.
+Duration townTime(double metres) => Duration(seconds: (metres * 3.6 / 25).ceil());
+
+/// The same without a drawn road: the straight line, lengthened as the server does when it cannot tell.
+double townMetres(RidePoint from, RidePoint to) => metresBetween(from, to) * 1.3;
+
+/// The way the map looks: where the drawn road goes ([road]), unless the car clearly drives another way ([driven]).
+double? drivingHeading({double? road, double? driven}) {
+  if (road == null || driven == null) return road ?? driven;
+  final apart = ((road - driven + 540) % 360 - 180).abs();
+  return apart <= 60 ? road : driven;
 }
 
 /// « tourne à gauche », as the voice says it inside a sentence. Our own words, never the maps provider's.

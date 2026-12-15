@@ -15,6 +15,37 @@
     }
   } catch (e) { /* storage blocked: the dark splash stays */ }
 
+  // Founder, 15 December 2026 (navigation « comme sur google map »): Google only turns and tilts its vector map, and the
+  // kind of map is chosen once, when it is created. The driver's map alone names a colour scheme (ride_map.dart): it is
+  // made vector here; every other map stays as it was. The app then moves the camera in one go (lib/core/platform/
+  // maps_script_web.dart); without this, or on a device without WebGL, the map follows flat, north at the top.
+  function drivingMap() {
+    var maps = window.google && google.maps;
+    if (!maps || !maps.Map || window.ouimoonDrivingMaps) return;
+    var kept = window.ouimoonDrivingMaps = {};
+    var Plain = maps.Map;
+    maps.Map = class extends Plain {
+      constructor(div, options) {
+        var driving = !!(options && options.colorScheme);
+        if (driving) {
+          options.renderingType = 'VECTOR';
+          // The app alone tilts and turns it: the fingers move it and zoom.
+          options.tiltInteractionEnabled = options.headingInteractionEnabled = false;
+          // A vector map takes no JSON colours; the greys come from the line below (founder: « pas verte »).
+        }
+        super(div, options);
+        if (!driving) return;
+        if (div.id) kept[div.id] = this;
+        // Only the ground is drawn in this full-size canvas: the routes, the cars and the marks keep their colours.
+        this.addListener('idle', function () {
+          div.querySelectorAll('canvas').forEach(function (canvas) {
+            if (canvas.clientWidth >= div.clientWidth * 0.9 && canvas.clientHeight >= div.clientHeight * 0.9) canvas.style.filter = 'grayscale(1)';
+          });
+        });
+      }
+    };
+  }
+
   var key = window.WAKA_MAPS_KEY || '';
   var startMaps;
   window.ouimoonMapsReady = /^AIza[0-9A-Za-z_-]{35}$/.test(key)
@@ -26,7 +57,8 @@
           script.async = true;
           // No time limit any more (the app no longer waits for it to start): the map waits for the script's own
           // answer, loaded, or failed as before.
-          script.onload = script.onerror = resolve;
+          script.onload = function () { drivingMap(); resolve(); };
+          script.onerror = resolve;
           document.head.appendChild(script);
         };
       })

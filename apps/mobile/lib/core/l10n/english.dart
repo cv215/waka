@@ -2790,4 +2790,15 @@ const english = <String, String>{
   'Tes clients les voient avec le temps de route.': 'Your clients see them with the road time.',
   'Courtes pauses (10 min)': 'Short breaks (10 min)',
   'Pauses repas (30 min)': 'Meal breaks (30 min)',
+  // The driver's navigation view (15 December 2026).
+  'Ouvrir le panneau de conduite': 'Open the driving panel',
+  'Réduire le panneau de conduite': 'Close the driving panel',
+  'Recentrer': 'Re-centre',
+  'Suivi en cours': 'Following the road',
+  'Au point de départ': 'At the pickup point',
+  'Arrivée de {who}': '{who}’s drop-off',
+  'Ta direction': 'Your direction',
+  'Code': 'Code',
+  'En attente du paiement du client': 'Waiting for the client’s payment',
+  'Ton client propose un autre point de rendez-vous': 'Your client suggests another meeting point',
 };

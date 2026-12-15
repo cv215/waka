@@ -17,6 +17,8 @@ import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/presentation/notifications_page.dart' show websiteRideAlerts;
 import 'city_ride_page.dart';
+import 'driving_bar.dart';
+import 'driving_view.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
@@ -84,7 +86,9 @@ enum _Spot { here, there }
 /// way; answer proposals within 30 seconds, then take each ride through its steps. The server alone decides who
 /// receives a proposal, the price, the driver's share and the order of the stops. « Démarrer » keeps the map on the
 /// car, sends the position more often and guides turn by turn, on screen and aloud (founder, 15 December 2026:
-/// « Guidage dans Ouimoon »); Google Maps and Waze stay one touch away.
+/// « Guidage dans Ouimoon »); Google Maps and Waze stay one touch away. While he follows, the screen is for the road
+/// (same day: « en mode navigation comme sur google map »): the map from behind the car, the turn, and one low bar that
+/// opens the whole panel.
 class DriverRidePage extends StatefulWidget {
   DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
@@ -130,6 +134,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// « Démarrer »: navigation view on the car, which turns with [_heading] (degrees from north, from its last moves).
   bool _following = false;
   double? _heading;
+  /// In navigation, the whole panel is open instead of the low bar.
+  bool _panelOpen = false;
+  /// He moved the map himself: « Recentrer » shows until it comes back on the car.
+  final _lookingAround = ValueNotifier(false);
+  /// The size of the low bar, which the map leaves free.
+  Size _barSize = Size.zero;
   /// The turns along the road he follows ([_plan], else [_myRoute]), the next one, and whether he left that road.
   Guidance? _guidance;
   GuidanceTurn? _turn;
@@ -203,6 +213,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     for (final c in _codes.values) {
       c.dispose();
     }
+    _lookingAround.dispose();
     if (_online && !_carrying) {
       // Leaving the screen ends the availability: nobody is proposed a driver who is not looking.
       final session = widget.login.session, client = widget.login.clientInstance;
@@ -278,9 +289,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _followRoad(presence);
       if (!online) {
         _proposals = const [];
-        _following = false;
+        _setFollowing(false);
       }
     });
+    // The last client set down, and no direction of his own: nothing left to follow, the usual screen comes back.
+    if (_following && _tour.isEmpty && !_carrying) _toggleFollow();
     unawaited(_online ? widget.stay.start() : widget.stay.stop());
   }
 
@@ -317,6 +330,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final now = DateTime.now();
     final turn = _turn = guidance.moved(here, now);
     _offRoad = guidance.offRoad;
+    // The map looks where the road goes, not where a wandering GPS says.
+    _heading = drivingHeading(road: guidance.ahead(), driven: _heading);
     // At a client's stop the car is about to halt: the turn after it waits, so it never cuts « Tu es arrivé ».
     if (turn == null || !_following || !_guideAloud || _atStop(here)) return;
     final sentence = guidance.toSay(turn, nowOnly: now.isBefore(_voiceBusyUntil));
@@ -588,10 +603,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   void _toggleFollow() {
     platform_alert.prepareNewRideAlert();
-    setState(() => _following = !_following);
+    setState(() => _setFollowing(!_following));
     _startTimers();
     if (_following) _run(() => _sendPresence(true), quiet: true);
   }
+
+  /// The shell around the page takes its tabs away meanwhile, or brings them back.
+  void _setFollowing(bool following) {
+    if (following == _following) return;
+    _following = following;
+    _panelOpen = false;
+    DrivingNotification(following).dispatch(context);
+  }
+
+  void _openPanel(bool open) { if (open != _panelOpen) setState(() => _panelOpen = open); }
 
   /// After an answer or a step, the tour changes: ask the server for the new one at once.
   Future<void> _refreshTour() async {
@@ -678,7 +703,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (!mounted) return;
     setState(() {
       _rides = [for (final r in _rides) r.reservationId == fresh.reservationId ? fresh : r];
-      if (action == 'board') _code(ride.reservationId).clear();
+      if (action == 'board') {
+        _code(ride.reservationId).clear();
+        _panelOpen = false;
+      }
     });
     if (action != 'arrive') await _refreshTour();
   });
@@ -832,7 +860,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   /// A proposal: 30 seconds to answer, what he earns (only that), how far and how long a detour.
-  Widget _proposalCard(ThemeData theme, DriverProposalView p, int others) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Widget _proposalCard(ThemeData theme, DriverProposalView p, int others) => Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     Row(children: [
       Expanded(child: Text(p.mode == 'vip' ? tr('Nouvelle course · VIP')
           : tr('Nouvelle course · {seats} place(s) partagée(s)', {'seats': p.seats}),
@@ -846,6 +876,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     Text(tr('Client à {v1} de route', {'v1': _minutes(p.pickupSeconds)})),
     if (_destination != null) Text(tr('Détour sur ton chemin : {v1}', {'v1': _minutes(p.detourSeconds)})),
     if (others > 0) Text(tr('+ {others} autre(s) en attente', {'others': others}), style: theme.textTheme.bodySmall),
+    ]))),
     const SizedBox(height: 12),
     Row(children: [
       Expanded(child: OutlinedButton(onPressed: _busy ? null : () => _answer(p, false), child: Text(tr('Refuser')))),
@@ -916,10 +947,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
       for (final n in _visibleNearby) n.pickup,
     ];
     final offer = _canReceive ? _proposals.firstOrNull : null;
-    return Scaffold(
+    final media = MediaQuery.of(context);
+    // A phone lying down: the dashboard on the left, the map beside it.
+    final lying = _following && media.size.width > media.size.height && media.size.height < 500;
+    return PopScope(
+      canPop: !(_following && _panelOpen),
+      onPopInvokedWithResult: (popped, _) { if (!popped) _openPanel(false); },
+      child: Scaffold(
       body: Stack(children: [
-        Positioned.fill(child: RoadMarks(reports: _online ? _roadReports : const [], onTap: _openRoad,
-            child: widget.mapBuilder(context, _position, _destination ?? (_stops.isEmpty ? null : _stops.last.point),
+        Positioned.fill(child: DrivingView(
+            held: _lookingAround,
+            inset: !_following ? EdgeInsets.zero : lying ? EdgeInsets.only(left: _dashboardWidth(media)) : EdgeInsets.only(bottom: _barSize.height),
+            child: RoadMarks(reports: _online ? _roadReports : const [], onTap: _openRoad,
+            child: Builder(builder: (context) => widget.mapBuilder(context, _position, _destination ?? (_stops.isEmpty ? null : _stops.last.point),
             (point) {
               if (_online) return;
               setState(() {
@@ -932,150 +972,282 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 }
                 _places = const [];
               });
-            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading))),
-        if (widget.title.isNotEmpty)
-          SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: MapShield(child: Material(
-            color: scheme.surface, shape: const CircleBorder(), elevation: 3,
-            child: IconButton(tooltip: tr('Retour'), onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
-          )))),
-        // The next turn, clear of the back arrow; only with turns to follow (none from an older server).
-        if (_following && _guidance != null && _guidance!.steps.isNotEmpty)
-          Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
-              padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 12 : 72, 12, 12, 0),
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: GuidanceBanner(
-                  turn: _turn, offRoad: _offRoad, voiceOn: _guideAloud,
-                  onVoice: () => setState(() => _guideAloud = !_guideAloud))))))),
-        // In a browser the map is a page element that would take the touches meant for the panel over it.
-        // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
-        Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // One round button on the right edge, a thumb away, above the panel: it never covers the way ahead.
-        if (_online && _roads != null)
-          SizedBox(width: math.min(MediaQuery.sizeOf(context).width, 640), child: Align(alignment: Alignment.centerRight,
-              child: Padding(padding: const EdgeInsets.fromLTRB(0, 0, 16, 10),
-                  child: MapShield(child: RoadReportButton(onReport: _reportRoad, enabled: !_busy))))),
-        if (_rides.any((r) => urgencyRideStates.contains(r.state)))
-          const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 10), child: UrgencyButton()),
-        MapShield(child: ConstrainedBox(
-          // In navigation the map needs room: the panel keeps the lower 40 % and scrolls.
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (_following ? 0.40 : 0.66), maxWidth: 640),
-          child: Material(
-            color: scheme.surface,
-            elevation: 8,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-            child: SafeArea(top: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-              Flexible(child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(20, 10, 20, offer == null ? 16 : 8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                Center(child: Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(2)))),
-                Row(children: [
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_online ? tr('En ligne') : tr('Hors ligne'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                    if (_online && _destination != null)
-                      Text(tr('En route vers {text} : clients dans ton sens', {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
-                    else if (_online && _positionAt != null)
-                      Text(tr('Position envoyée à {v1}', {'v1': TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}),
-                          style: theme.textTheme.bodySmall),
-                  ])),
-                  if (_online || _carrying)
-                    IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_refreshNow), icon: const Icon(Icons.refresh)),
-                ]),
-                if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
-                const SizedBox(height: 12),
-                if (!_online) ...[
-                  Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
-                    color: scheme.primary,
-                    shape: const CircleBorder(),
-                    elevation: 4,
-                    child: InkWell(
-                      key: const Key('en-ligne'),
-                      customBorder: const CircleBorder(),
-                      // His touch opens the sound of the next rides (Safari on iPhone needs it).
-                      onTap: _busy ? null : () { platform_alert.prepareNewRideAlert(); _goOnline(); },
-                      child: SizedBox(width: 96, height: 96, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Icon(Icons.power_settings_new, color: scheme.onPrimary, size: 30),
-                        Text(tr('En ligne'), style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
-                      ])),
-                    ),
-                  ))),
-                  const SizedBox(height: 16),
-                  if (widget.login.gateway is RideGateway) ...[
-                    if (_gpsMissing || _where.text.isNotEmpty) ...[
-                      _placeField(_Spot.here, _where, tr('Où es-tu ?'), Icons.my_location, _position),
-                      ..._suggestions(_Spot.here),
-                      const SizedBox(height: 8),
-                    ],
-                    _placeField(_Spot.there, _whereTo, tr('Où vas-tu ? (facultatif)'), Icons.flag_outlined, _destination),
-                    ..._suggestions(_Spot.there),
-                    const SizedBox(height: 4),
-                    Text(tr('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.'),
-                        style: theme.textTheme.bodySmall),
-                  ],
-                  if (_gpsMissing && _position == null)
-                    Padding(padding: EdgeInsets.only(top: 8),
-                        child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
-                ],
-                if (_visibleNearby.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(tr('Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer'), style: theme.textTheme.bodySmall),
-                  const SizedBox(height: 6),
-                  for (final n in _visibleNearby) _swipe(
-                    key: 'proche-${n.searchId}',
-                    onRight: () async { await _take(n); return !_nearby.any((x) => x.searchId == n.searchId); },
-                    onLeft: () async { setState(() => _hiddenNearby.add(n.searchId)); return true; },
-                    right: tr('Prendre'), left: tr('Ignorer'),
-                    child: _nearbyCard(theme, n),
-                  ),
-                ],
-                if (_online && tour.isNotEmpty) ...[
-                  Row(children: [
-                    Expanded(flex: 2, child: FilledButton.icon(
-                      onPressed: _toggleFollow,
-                      icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
-                      label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
-                    )),
-                    const SizedBox(width: 8),
-                    OutlinedButton(onPressed: () => _navigate(wazeNavigation(tour.first)), child: const Text('Waze')),
-                  ]),
-                  TextButton.icon(onPressed: () => _navigate(googleMapsTour(tour)), icon: const Icon(Icons.map_outlined),
-                      label: Text(tour.length > 1 ? tr('Tout le trajet · Google Maps') : tr('Google Maps'))),
-                  const SizedBox(height: 4),
-                ],
-                for (final (i, ride) in _rides.indexed) _rideCard(theme, ride, i, _rides.length),
-                if (_canReceive && offer == null)
-                  Text(_carrying ? tr('En attente d’un autre client sur ton chemin…') : tr('En attente d’une course…')),
-                if (_online && !_carrying)
-                  TextButton(onPressed: _busy ? null : _goOffline, child: Text(tr('Passer hors ligne'))),
-                if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
-                BusyNotice(busy: _busy),
-                if (_message != null) Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(_message!, style: TextStyle(color: scheme.error)),
+            }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading))))),
+        if (lying)
+          _dashboard(theme, media, drawn, tour, offer)
+        else ...[
+          if (widget.title.isNotEmpty) SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: _backButton(scheme))),
+          // The next turn, clear of the back arrow; only with turns to follow (none from an older server).
+          if (_following && _guided)
+            Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
+                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _banner()))))),
+          // In a browser the map is a page element that would take the touches meant for the panel over it.
+          // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
+          Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_following) _thumbRow() else ...[
+              // One round button on the right edge, a thumb away, above the panel: it never covers the way ahead.
+              if (_online && _roads != null)
+                SizedBox(width: math.min(media.size.width, 640), child: Align(alignment: Alignment.centerRight,
+                    child: Padding(padding: const EdgeInsets.fromLTRB(0, 0, 16, 10), child: _reportButton()))),
+              if (_urgent) const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 10), child: UrgencyButton()),
+            ],
+            if (_following && !_panelOpen)
+              MapShield(child: SizeReporter(
+                onSize: (size) { if (mounted && size != _barSize) setState(() => _barSize = size); },
+                child: Material(color: scheme.surface, elevation: 8, child: SafeArea(top: false, child: Center(heightFactor: 1,
+                    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640),
+                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          _bar(short: offer != null),
+                          if (offer != null) _fixedOffer(theme, offer),
+                        ]))))),
+              ))
+            else
+              MapShield(child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: media.size.height * 0.66, maxWidth: 640),
+                child: Material(
+                  color: scheme.surface,
+                  elevation: 8,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+                  child: SafeArea(top: false, child: _panel(theme, drawn, tour, offer)),
                 ),
-              ]),
               )),
-              // Founder, 15 December 2026: the new ride stays fixed at the bottom of the panel, above the list, whatever
-              // the list shows, until the driver answers (or the 30 seconds end).
-              if (offer != null) DecoratedBox(
-                key: const Key('proposition-fixe'),
-                decoration: BoxDecoration(color: scheme.surface,
-                    border: Border(top: BorderSide(color: scheme.outlineVariant)),
-                    boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, -4))]),
-                child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 6), child: _swipe(
-                  key: 'offre-${offer.proposalId}',
-                  // By id: the list is read again every 4 seconds, with new objects for the same proposal.
-                  onRight: () async { await _answer(offer, true); return !_proposals.any((p) => p.proposalId == offer.proposalId); },
-                  onLeft: () async { await _answer(offer, false); return !_proposals.any((p) => p.proposalId == offer.proposalId); },
-                  right: tr('Accepter'), left: tr('Refuser'),
-                  child: _proposalCard(theme, offer, _proposals.length - 1),
-                )),
-              ),
-            ])),
-          ),
-        )),
-        ])),
+          ])),
+        ],
       ]),
+      ),
     );
+  }
+
+  /// The turns of the road he follows are known.
+  bool get _guided => _guidance != null && _guidance!.steps.isNotEmpty;
+  bool get _urgent => _rides.any((r) => urgencyRideStates.contains(r.state));
+
+  Widget _banner() => GuidanceBanner(turn: _turn, offRoad: _offRoad, voiceOn: _guideAloud,
+      onVoice: () => setState(() => _guideAloud = !_guideAloud));
+
+  Widget _backButton(ColorScheme scheme) => MapShield(child: Material(
+    color: scheme.surface, shape: const CircleBorder(), elevation: 3,
+    child: IconButton(tooltip: tr('Retour'), onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
+  ));
+
+  Widget _reportButton() => MapShield(child: RoadReportButton(onReport: _reportRoad, enabled: !_busy));
+
+  /// In navigation, just above the bar, under the thumbs and away from the road: « Urgence » on the left, « Recentrer »
+  /// while he looks around, the road report on the right.
+  Widget _thumbRow() => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3, child: Row(children: [
+    if (_urgent) const UrgencyButton(),
+    Expanded(child: Center(heightFactor: 1, child: ValueListenableBuilder(valueListenable: _lookingAround, builder: (context, away, _) => away
+        ? Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: RecentreButton(onPressed: () => _lookingAround.value = false))
+        : const SizedBox.shrink()))),
+    if (_online && _roads != null) _reportButton(),
+  ])));
+
+  double _dashboardWidth(MediaQueryData media) => media.padding.left + math.min(360, media.size.width * 0.46);
+
+  /// The phone lying down: the turn, the figures and the actions on the left; the map and the thumb buttons on the right.
+  Widget _dashboard(ThemeData theme, MediaQueryData media, List<RidePath> drawn, List<RidePoint> tour, DriverProposalView? offer) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(width: _dashboardWidth(media), child: MapShield(child: Material(color: theme.colorScheme.surface, elevation: 8,
+            child: SafeArea(right: false, child: _panelOpen ? _panel(theme, drawn, tour, offer) : Column(children: [
+              Expanded(child: SingleChildScrollView(child: Column(children: [
+                if (widget.title.isNotEmpty || (_guided && offer == null)) Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 0), child: Row(children: [
+                  if (widget.title.isNotEmpty && !_guided) _backButton(theme.colorScheme),
+                  // Little height here: the voice button must stay in sight with the largest text.
+                  if (_guided && offer == null)
+                    Expanded(child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.2, child: _banner())),
+                ])),
+              ]))),
+              // While a ride waits for his answer, its card has the column.
+              if (offer == null) _bar() else _fixedOffer(theme, offer),
+            ]))))),
+        Expanded(child: Align(alignment: Alignment.bottomCenter, child: SafeArea(left: false, child: _thumbRow()))),
+      ]);
+
+  /// The ride whose stop comes next on his tour.
+  CityRideView? get _nextRide {
+    final next = _stops.firstOrNull;
+    for (final ride in _rides) {
+      if (ride.active && (next == null || ride.reservationId == next.reservationId)) return ride;
+    }
+    return null;
+  }
+
+  Widget _bar({bool short = false}) {
+    final ride = _nextRide, next = _stops.firstOrNull, here = _position;
+    final pickup = next?.pickup ?? (ride != null && ride.state != 'boarded');
+    final to = next?.point ?? _destination;
+    final metres = here == null || to == null ? null : _guidance?.leftTo(to) ?? townMetres(here, to);
+    final who = ride?.clientFirstName;
+    final stop = to == null ? null
+        : next == null ? (_whereTo.text.isEmpty ? tr('Ta direction') : _whereTo.text)
+        : pickup ? who ?? tr('Ton client')
+        : _rides.where((r) => r.active).length > 1 && who != null ? withElision(tr('Arrivée de {who}', {'who': who}), who) : tr('Arrivée');
+    final ended = _rides.where((r) => !r.active).firstOrNull;
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: drivingTextScale, child: DrivingBar(
+      key: const Key('barre-conduite'),
+      stop: stop, pickup: pickup, metres: metres, time: metres == null ? null : townTime(metres),
+      waiting: ride?.state == 'driver_arrived' ? tr('Au point de départ') : null,
+      busy: _busy,
+      onOpen: () => _openPanel(true), onStop: _toggleFollow,
+      notices: [
+        if (_message != null) DrivingNotice(Icons.error_outline, _message!, () => _openPanel(true), alert: true),
+        if (ended != null) DrivingNotice(Icons.info_outline, driverStateLabel(ended.state), () => _openPanel(true)),
+        for (final r in _rides) ...[
+          if (r.state == 'awaiting_payment')
+            DrivingNotice(Icons.hourglass_top_rounded, tr('En attente du paiement du client'), () => _openPanel(true), until: r.holdExpiresAt),
+          if (_meeting != null && r.active && r.meetingProposal?.by == 'client')
+            DrivingNotice(Icons.edit_location_alt_outlined, tr('Ton client propose un autre point de rendez-vous'), () => _openPanel(true)),
+          if (_chat != null && r.active && r.messagesFromOther > (_seenChat[r.reservationId] ?? 0))
+            DrivingNotice(Icons.chat_bubble_outline, rideChatLabel(r.messagesFromOther - (_seenChat[r.reservationId] ?? 0)), () => _openChat(r)),
+        ],
+      // A ride to answer comes first: two lines at most beside it.
+      ].take(short ? 1 : 3).toList(),
+      actions: short || ride == null ? const [] : switch (ride.state) {
+        'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
+        'driver_arrived' => [
+          _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride)),
+          // The six digits are typed in the panel.
+          OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
+              child: Text(tr('Code'))),
+        ],
+        'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _act(ride, 'finish'))],
+        _ => const [],
+      },
+    ));
+  }
+
+  Widget _barAction(IconData icon, String label, VoidCallback action) => FilledButton.icon(
+      style: FilledButton.styleFrom(minimumSize: const Size(64, 52), padding: const EdgeInsets.symmetric(horizontal: 12)),
+      onPressed: _busy ? null : action, icon: Icon(icon), label: Text(label, textAlign: TextAlign.center));
+
+  /// The whole panel: his state, the clients around, his rides and all their actions; in navigation, opened from the bar.
+  Widget _panel(ThemeData theme, List<RidePath> drawn, List<RidePoint> tour, DriverProposalView? offer) {
+    final scheme = theme.colorScheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (_following)
+        GestureDetector(
+          onVerticalDragEnd: (drag) { if ((drag.primaryVelocity ?? 0) > 100) _openPanel(false); },
+          child: IconButton(tooltip: tr('Réduire le panneau de conduite'), onPressed: () => _openPanel(false),
+              constraints: const BoxConstraints(minHeight: 48), icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30)),
+        ),
+      Flexible(child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, _following ? 0 : 10, 20, offer == null ? 16 : 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        if (!_following) Center(child: Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(2)))),
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_online ? tr('En ligne') : tr('Hors ligne'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            if (_online && _destination != null)
+              Text(tr('En route vers {text} : clients dans ton sens', {'text': _whereTo.text}), style: theme.textTheme.bodySmall)
+            else if (_online && _positionAt != null)
+              Text(tr('Position envoyée à {v1}', {'v1': TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}),
+                  style: theme.textTheme.bodySmall),
+          ])),
+          if (_online || _carrying)
+            IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_refreshNow), icon: const Icon(Icons.refresh)),
+        ]),
+        if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
+        const SizedBox(height: 12),
+        if (!_online) ...[
+          Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
+            color: scheme.primary,
+            shape: const CircleBorder(),
+            elevation: 4,
+            child: InkWell(
+              key: const Key('en-ligne'),
+              customBorder: const CircleBorder(),
+              // His touch opens the sound of the next rides (Safari on iPhone needs it).
+              onTap: _busy ? null : () { platform_alert.prepareNewRideAlert(); _goOnline(); },
+              child: SizedBox(width: 96, height: 96, child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: const EdgeInsets.all(6), child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.power_settings_new, color: scheme.onPrimary, size: 30),
+                Text(tr('En ligne'), style: TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+              ])))),
+            ),
+          ))),
+          const SizedBox(height: 16),
+          if (widget.login.gateway is RideGateway) ...[
+            if (_gpsMissing || _where.text.isNotEmpty) ...[
+              _placeField(_Spot.here, _where, tr('Où es-tu ?'), Icons.my_location, _position),
+              ..._suggestions(_Spot.here),
+              const SizedBox(height: 8),
+            ],
+            _placeField(_Spot.there, _whereTo, tr('Où vas-tu ? (facultatif)'), Icons.flag_outlined, _destination),
+            ..._suggestions(_Spot.there),
+            const SizedBox(height: 4),
+            Text(tr('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.'),
+                style: theme.textTheme.bodySmall),
+          ],
+          if (_gpsMissing && _position == null)
+            Padding(padding: EdgeInsets.only(top: 8),
+                child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
+        ],
+        if (_visibleNearby.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(tr('Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer'), style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          for (final n in _visibleNearby) _swipe(
+            key: 'proche-${n.searchId}',
+            onRight: () async { await _take(n); return !_nearby.any((x) => x.searchId == n.searchId); },
+            onLeft: () async { setState(() => _hiddenNearby.add(n.searchId)); return true; },
+            right: tr('Prendre'), left: tr('Ignorer'),
+            child: _nearbyCard(theme, n),
+          ),
+        ],
+        if (_online && tour.isNotEmpty) ...[
+          Row(children: [
+            Expanded(flex: 2, child: FilledButton.icon(
+              onPressed: _toggleFollow,
+              icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
+              label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
+            )),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: () => _navigate(wazeNavigation(tour.first)), child: const Text('Waze')),
+          ]),
+          TextButton.icon(onPressed: () => _navigate(googleMapsTour(tour)), icon: const Icon(Icons.map_outlined),
+              label: Text(tour.length > 1 ? tr('Tout le trajet · Google Maps') : tr('Google Maps'))),
+          const SizedBox(height: 4),
+        ],
+        for (final (i, ride) in _rides.indexed) _rideCard(theme, ride, i, _rides.length),
+        if (_canReceive && offer == null)
+          Text(_carrying ? tr('En attente d’un autre client sur ton chemin…') : tr('En attente d’une course…')),
+        if (_online && !_carrying)
+          TextButton(onPressed: _busy ? null : _goOffline, child: Text(tr('Passer hors ligne'))),
+        if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+        BusyNotice(busy: _busy),
+        if (_message != null) Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Text(_message!, style: TextStyle(color: scheme.error)),
+        ),
+      ]),
+      )),
+      if (offer != null) _fixedOffer(theme, offer),
+    ]);
+  }
+
+  /// Founder, 15 December 2026: the new ride stays fixed at the bottom of the panel, above the list, whatever the list
+  /// shows, until the driver answers (or the 30 seconds end). In navigation it stays under the bar.
+  Widget _fixedOffer(ThemeData theme, DriverProposalView offer) {
+    final scheme = theme.colorScheme, media = MediaQuery.of(context);
+    // Its two buttons stay on the screen, even with the largest text: what does not fit above them scrolls.
+    final lying = _following && media.size.width > media.size.height && media.size.height < 500 && !_panelOpen;
+    final room = lying ? media.size.height - media.padding.vertical : media.size.height * 0.42;
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: drivingTextScale, child: DecoratedBox(
+      key: const Key('proposition-fixe'),
+      decoration: BoxDecoration(color: scheme.surface,
+          border: Border(top: BorderSide(color: scheme.outlineVariant)),
+          boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, -4))]),
+      child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 6), child: ConstrainedBox(constraints: BoxConstraints(maxHeight: math.max(120, room - 18)), child: _swipe(
+        key: 'offre-${offer.proposalId}',
+        // By id: the list is read again every 4 seconds, with new objects for the same proposal.
+        onRight: () async { await _answer(offer, true); return !_proposals.any((p) => p.proposalId == offer.proposalId); },
+        onLeft: () async { await _answer(offer, false); return !_proposals.any((p) => p.proposalId == offer.proposalId); },
+        right: tr('Accepter'), left: tr('Refuser'),
+        child: _proposalCard(theme, offer, _proposals.length - 1),
+      ))),
+    ));
   }
 
   /// « Signaler un problème » (contract E1) for one ride, as its driver: the quick form, sent at once.

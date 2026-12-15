@@ -4,8 +4,10 @@ import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/rides/data/guidance.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show RidePath;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
+import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show metresBetween;
 
 import 'driver_document_test.dart' as fixture;
 import 'driver_ride_test.dart' show DriverFixture;
@@ -111,6 +113,37 @@ Future<void> _driveTo(WidgetTester tester, double latitude, [double longitude = 
 }
 
 void main() {
+  test('la route qui reste, le sens de la route et les minutes se calculent sur le téléphone', () {
+    final guidance = Guidance(const [start, corner, arrival], const []);
+    expect(guidance.leftTo(arrival), isNull, reason: 'before the first position');
+    guidance.moved(RidePoint((start.latitude + corner.latitude) / 2, start.longitude), DateTime(2026, 12, 15, 10));
+    final half = metresBetween(start, corner) / 2;
+    expect(guidance.leftTo(corner), closeTo(half, 3));
+    expect(guidance.leftTo(arrival), closeTo(half + metresBetween(corner, arrival), 5));
+    expect(guidance.leftTo(const RidePoint(3.9, 11.6)), isNull, reason: 'the road does not go there');
+    expect(guidance.ahead(), closeTo(0, 0.5), reason: 'north');
+    guidance.moved(corner, DateTime(2026, 12, 15, 10, 1));
+    expect(guidance.ahead(), closeTo(90, 1), reason: 'the map looks into the turn');
+    guidance.moved(arrival, DateTime(2026, 12, 15, 10, 2));
+    expect(guidance.leftTo(arrival), closeTo(0, 3));
+    expect(guidance.ahead(), closeTo(90, 1), reason: 'at the very end too');
+    guidance.moved(const RidePoint(3.85, 11.54), DateTime(2026, 12, 15, 10, 3));
+    expect(guidance.offRoad, isTrue);
+    expect(guidance.leftTo(arrival), isNull);
+    expect(guidance.ahead(), isNull);
+    // The server's own town speed, 25 km/h.
+    expect(townTime(2500).inSeconds, 360);
+    expect(townMetres(start, corner), closeTo(half * 2 * 1.3, 1));
+  });
+
+  test('la carte suit la route, sauf s’il roule vraiment ailleurs', () {
+    expect(drivingHeading(road: 90, driven: 120), 90);
+    expect(drivingHeading(road: 350, driven: 20), 350, reason: 'through north');
+    expect(drivingHeading(road: 90, driven: 270), 270, reason: 'he turned back');
+    expect(drivingHeading(road: null, driven: 45), 45);
+    expect(drivingHeading(road: 45, driven: null), 45);
+  });
+
   testWidgets('le chauffeur est guidé jusqu’au virage, à l’écran et à voix haute, et peut couper la voix', (tester) async {
     await _open(tester);
     expect(find.text('suivi'), findsOneWidget);
@@ -140,8 +173,7 @@ void main() {
     expect(find.text('Tu es hors du trajet tracé'), findsOneWidget);
     expect(_spoken, hasLength(2));
 
-    await tester.ensureVisible(find.text('Arrêter le suivi'));
-    await tester.tap(find.text('Arrêter le suivi'));
+    await tester.tap(find.byTooltip('Arrêter le suivi'));
     await tester.pump();
     expect(find.text('Tu es hors du trajet tracé'), findsNothing, reason: 'no banner once he stops following');
     await tester.pumpWidget(const SizedBox());
