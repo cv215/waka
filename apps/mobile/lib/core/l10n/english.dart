@@ -1863,6 +1863,14 @@ const english = <String, String>{
       'Finish the ride',
   'Annuler cette course (client remboursé)':
       'Cancel this ride (client refunded)',
+  'Annuler cette course ?':
+      'Cancel this ride?',
+  'Le client est prévenu. S’il a déjà payé, il est remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'The client is told. If they have already paid, they are refunded in full. You cannot undo this.',
+  'Déclarer ce client absent ?':
+      'Report this client absent?',
+  'Il est prévenu et remboursé en entier. Tu ne gagnes rien sur cette course et tu ne pourras pas revenir en arrière.':
+      'They are told and refunded in full. You earn nothing on this ride and you cannot undo this.',
   'Tu gagnes {driverXaf} F':
       'You earn {driverXaf} F',
   'Client à {v1} de route':

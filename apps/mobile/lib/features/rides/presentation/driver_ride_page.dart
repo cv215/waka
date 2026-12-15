@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../../../core/net/single_flight.dart';
+import '../../../core/presentation/ask_before.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -674,6 +675,32 @@ class _DriverRidePageState extends State<DriverRidePage> {
     await _act(ride, 'board');
   }
 
+  /// Which client, when he carries several.
+  String _whose(CityRideView ride) => [?ride.clientFirstName,
+    ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats})].join(' · ');
+
+  /// The ride may have ended while the question was open (the client cancelled): then nothing is sent, its card says why.
+  bool _still(CityRideView ride, Set<String> states) =>
+      mounted && _rides.any((r) => r.reservationId == ride.reservationId && states.contains(r.state));
+
+  /// Founder, 15 December 2026 (« Oui, ajoute »): both end the ride for good, so never at the first touch.
+  Future<void> _confirmCancel(CityRideView ride) async {
+    final ok = await askBefore(context, title: tr('Annuler cette course ?'),
+        text: '${_whose(ride)}\n\n${tr('Le client est prévenu. S’il a déjà payé, il est remboursé en entier. Tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Garder'), act: tr('Annuler la course'));
+    if (ok && _still(ride, _cancellable)) await _act(ride, 'cancel');
+  }
+
+  Future<void> _confirmAbsent(CityRideView ride) async {
+    final ok = await askBefore(context, title: tr('Déclarer ce client absent ?'),
+        text: '${_whose(ride)}\n\n${tr('Il est prévenu et remboursé en entier. Tu ne gagnes rien sur cette course et tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Retour'), act: tr('Déclarer absent'));
+    if (ok && _still(ride, const {'driver_arrived'})) await _act(ride, 'client_absent');
+  }
+
+  /// Before boarding only, as on the server.
+  static const _cancellable = {'awaiting_payment', 'confirmed', 'driver_arrived'};
+
   Future<void> _act(CityRideView ride, String action) => _run(() async {
     final (session, client) = _context();
     final code = action == 'board' ? _code(ride.reservationId).text.trim() : null;
@@ -825,13 +852,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
               decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
           OutlinedButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
               label: Text(tr('Faire monter le client'))),
-          TextButton(onPressed: _busy ? null : () => _act(ride, 'client_absent'), child: Text(tr('Client absent (après 5 min)'))),
+          TextButton(onPressed: _busy ? null : () => _confirmAbsent(ride), child: Text(tr('Client absent (après 5 min)'))),
         ],
         if (ride.state == 'boarded')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'finish'),
               icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
-        if ({'awaiting_payment', 'confirmed', 'driver_arrived'}.contains(ride.state))
-          TextButton(onPressed: _busy ? null : () => _act(ride, 'cancel'), child: Text(tr('Annuler cette course (client remboursé)'))),
+        if (_cancellable.contains(ride.state))
+          TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
         // During the ride and once it ended, as for the client; not before it is paid.
         if (_incidents.available && reportableRideStates.contains(ride.state))
           TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
