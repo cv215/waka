@@ -13,6 +13,8 @@ import 'media_page.dart';
 import 'pages.dart';
 import 'promotions_page.dart';
 import 'settings_page.dart';
+import 'staff_notices.dart';
+import 'staff_notices_page.dart';
 import 'statistics_page.dart';
 import 'support_mail.dart';
 import 'tasks.dart';
@@ -48,6 +50,8 @@ const _infos = {
   AdminSection.audit: _Info('Journal', 'Journal', Icons.receipt_long_outlined, Icons.receipt_long),
   AdminSection.upcoming: _Info('Mes outils', 'Mes outils', Icons.construction_outlined, Icons.construction),
 };
+
+IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
@@ -113,8 +117,11 @@ class Workspace extends StatefulWidget {
   State<Workspace> createState() => _WorkspaceState();
 }
 
-class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMixin {
+class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TaskBoard _board = TaskBoard(widget.session);
+  /// K61 (founder, 16 December 2026): what waits in this person's work, at the top of every page.
+  late final NoticeBell _bell = NoticeBell(widget.session);
+  ModalRoute<String>? _notices;
   late List<AdminSection> _sections = sectionsFor(widget.session);
   late AdminSection _section = _sections.first;
   AdminTask? _selected;
@@ -132,10 +139,138 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
   void initState() {
     super.initState();
     if (_sections.contains(AdminSection.today) || _sections.contains(AdminSection.tasks)) _board.load();
+    WidgetsBinding.instance.addObserver(this);
+    _bell.start();
+    _bell.keepPhone().then((stopped) { if (stopped && mounted) _sayStopped(); });
+    s.push.listen(opened: _follow, arrived: _bell.arrived);
+    // Opened by touching a notification: straight to the work it speaks of.
+    final asked = s.push.takeOpening();
+    if (asked != null) WidgetsBinding.instance.addPostFrameCallback((_) => _follow(asked));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _bell.front(state == AppLifecycleState.resumed);
+
+  /// Nobody finds out a week later that the dangers no longer reach their phone.
+  void _sayStopped() => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: const Text('Cet appareil ne reçoit plus tes notifications.'),
+    duration: const Duration(days: 1), showCloseIcon: true,
+    action: SnackBarAction(label: 'Réactiver', onPressed: () { if (mounted) _openNotices(); }),
+  ));
+
+  /// A notification was touched: its page, or the list when it speaks of several.
+  void _follow(String section) {
+    if (!mounted) return;
+    _bell.touch();
+    final wanted = AdminSection.values.asNameMap()[section];
+    if (wanted == null || !_sections.contains(wanted)) { _openNotices(); return; }
+    _goToWork(wanted);
+  }
+
+  /// The page a notification speaks of, read again so that what it speaks of is in it. A file being examined, a window, a
+  /// text: never closed without a word.
+  Future<void> _goToWork(AdminSection wanted) async {
+    _wanted = wanted;
+    // The question already on the screen now speaks of the latest notification touched.
+    if (_asking) return;
+    final navigator = Navigator.of(context), list = _notices;
+    // The list closes first: what counts is what is under it.
+    if (list != null && list.isActive) {
+      navigator.popUntil((route) => route == list);
+      navigator.pop();
+    }
+    final what = _inProgress(wanted);
+    if (what != null && !await _leaves(what)) return;
+    if (!mounted) return;
+    navigator.popUntil((route) => route.isFirst);
+    _selected = null;
+    final latest = _wanted;
+    if (latest != wanted) return _goToWork(latest);
+    if (_kept.containsKey(wanted)) _kept[wanted] = UniqueKey();
+    _go(wanted);
+  }
+  late AdminSection _wanted;
+
+  static const _here = 'Ce que tu as commencé ici et pas encore envoyé sera perdu.';
+
+  /// What opening this page would lose, as the question says it; null when nothing is in progress.
+  String? _inProgress(AdminSection wanted) {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return _here;
+    // On a wide screen, the file is examined beside the list.
+    if (_section == AdminSection.tasks && MediaQuery.sizeOf(context).width >= 1180 && (_selected?.applicationId != null
+        || _selected?.key == driverPiecesTask || _selected != null && _typed(context as Element))) {
+      return _here;
+    }
+    final key = _kept[wanted];
+    if (key == null) return null;
+    Element? page;
+    void find(Element element) {
+      if (page != null) return;
+      if (element.widget.key == key) { page = element; return; }
+      element.visitChildren(find);
+    }
+    context.visitChildElements(find);
+    if (page == null || !_typed(page!)) return null;
+    return wanted == _section ? _here : 'Le texte commencé dans « ${_infos[wanted]!.label} » et pas encore envoyé sera perdu.';
+  }
+
+  bool _asking = false;
+  Future<bool> _leaves(String what) async {
+    _asking = true;
+    final leaves = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Ouvrir ce travail ?'),
+      content: Text(what),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Rester ici')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Ouvrir')),
+      ],
+    ));
+    _asking = false;
+    return leaves ?? false;
+  }
+
+  /// The bell: a whole page on a phone, a panel beside the work on a computer.
+  Future<void> _openNotices() async {
+    if (_notices != null || _asking) return;
+    final view = NoticesView(session: s, bell: _bell);
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final ModalRoute<String> list = MediaQuery.sizeOf(context).width < 700
+        ? MaterialPageRoute<String>(builder: (_) => view)
+        : RawDialogRoute<String>(barrierDismissible: true, barrierLabel: 'Fermer les notifications',
+            barrierColor: Colors.black54, transitionDuration: Duration(milliseconds: still ? 0 : 220),
+            pageBuilder: (_, _, _) => Align(alignment: Alignment.centerRight, child: SizedBox(width: 440, child: view)),
+            transitionBuilder: (_, animation, _, child) => SlideTransition(
+                position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: animation,
+                    curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)), child: child));
+    _notices = list;
+    final section = await Navigator.of(context).push(list);
+    _notices = null;
+    if (!mounted) return;
+    final wanted = AdminSection.values.asNameMap()[section];
+    if (wanted != null && _sections.contains(wanted)) await _goToWork(wanted);
+  }
+
+  /// Somebody wrote in a field there. A field the page filled by itself (a usual reason, a threshold) has no cursor yet.
+  static bool _typed(Element from) {
+    var found = false;
+    void visit(Element element) {
+      if (found) return;
+      final widget = element.widget;
+      if (widget is EditableText && widget.controller.selection.isValid && widget.controller.text.trim().isNotEmpty) {
+        found = true;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+    visit(from);
+    return found;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    s.push.listen();
+    _bell.dispose();
     _board.dispose();
     _fade.dispose();
     super.dispose();
@@ -218,8 +353,11 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     _sections = sectionsFor(s);
     if (!_sections.contains(_section)) _section = _sections.first;
     // A phone held sideways is too low for two bars: it gets the sidebar, like a computer.
-    return LayoutBuilder(builder: (context, box) =>
+    final page = LayoutBuilder(builder: (context, box) =>
         box.maxWidth >= 900 || (box.maxWidth >= 700 && box.maxHeight < 500) ? _wide(box.maxWidth) : _narrow());
+    // The bell asks the server only while somebody is here.
+    return Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _bell.touch(), onPointerHover: (_) => _bell.touch(),
+        onPointerSignal: (_) => _bell.touch(), child: page);
   }
 
   // Computer: the sidebar, then the page (and, for « À traiter » on a large screen, the task beside its list).
@@ -233,7 +371,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
         : _pages(_framed);
     return Scaffold(body: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(width: 280, child: _Sidebar(sections: _sections, current: _section, board: _board, session: s, onGo: _go,
-          onDevices: s.api.remembersDevices ? _devices : null)),
+          bell: _bell, onBell: _openNotices, onDevices: s.api.remembersDevices ? _devices : null)),
       const VerticalDivider(width: 1),
       Expanded(child: page),
     ]));
@@ -266,7 +404,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     final index = bar.indexOf(_section);
     return Scaffold(
       body: SafeArea(bottom: false, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _TopBar(session: s, onDevices: s.api.remembersDevices ? _devices : null),
+        _TopBar(session: s, bell: _bell, onBell: _openNotices, onDevices: s.api.remembersDevices ? _devices : null),
         Expanded(child: _pages((page) => page)),
       ])),
       bottomNavigationBar: ordered.length < 2 ? null : AnimatedBuilder(animation: _board, builder: (context, _) => DecoratedBox(
@@ -327,17 +465,45 @@ class Wordmark extends StatelessWidget {
 
 String _who(AgentSession s) => s.canManageGrants ? 'Super administrateur' : 'Agent Ouimoon';
 
+/// The bell, with how many things were not read yet; red when one of them cannot wait. The number always comes with the
+/// words a screen reader says.
+class _Bell extends StatelessWidget {
+  const _Bell({required this.bell, required this.onTap});
+  final NoticeBell bell;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: bell, builder: (context, _) {
+    final count = bell.count;
+    return IconButton(
+      onPressed: onTap,
+      tooltip: count == 0 ? bell.news ? 'Notifications, du nouveau' : 'Notifications'
+          : 'Notifications, $count non lue${count > 1 ? 's' : ''}${bell.urgent ? ', urgent' : ''}',
+      icon: Badge(
+        isLabelVisible: count > 0 || bell.news,
+        backgroundColor: bell.urgent ? AdminColors.red : AdminColors.ink,
+        textColor: AdminColors.paper,
+        label: count > 0 ? Text(count > 99 ? '99+' : '$count') : null,
+        child: Icon(count > 0 ? Icons.notifications : Icons.notifications_none, color: AdminColors.ink),
+      ),
+    );
+  });
+}
+
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.session, required this.onDevices});
+  const _TopBar({required this.session, required this.bell, required this.onBell, required this.onDevices});
   final AgentSession session;
+  final NoticeBell bell;
+  final VoidCallback onBell;
   final VoidCallback? onDevices;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 6, 8, 2),
     child: SizedBox(height: 48, child: Row(children: [
-      const Wordmark(),
-      const Spacer(),
+      const Expanded(child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: Wordmark()))),
+      _Bell(bell: bell, onTap: onBell),
+      const SizedBox(width: 4),
       PopupMenuButton<String>(
         tooltip: 'Mon compte',
         position: PopupMenuPosition.under,
@@ -369,12 +535,14 @@ class _TopBar extends StatelessWidget {
 
 class _Sidebar extends StatelessWidget {
   const _Sidebar({required this.sections, required this.current, required this.board, required this.session,
-      required this.onGo, required this.onDevices});
+      required this.onGo, required this.bell, required this.onBell, required this.onDevices});
   final List<AdminSection> sections;
   final AdminSection current;
   final TaskBoard board;
   final AgentSession session;
   final ValueChanged<AdminSection> onGo;
+  final NoticeBell bell;
+  final VoidCallback onBell;
   final VoidCallback? onDevices;
 
   @override
@@ -397,7 +565,10 @@ class _Sidebar extends StatelessWidget {
         ));
     return ColoredBox(color: AdminColors.paper, child: SafeArea(right: false, child: AnimatedBuilder(animation: board,
       builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Padding(padding: EdgeInsets.fromLTRB(24, 22, 16, 18), child: Wordmark()),
+        Padding(padding: const EdgeInsets.fromLTRB(24, 12, 12, 8), child: Row(children: [
+          const Expanded(child: Wordmark()),
+          _Bell(bell: bell, onTap: onBell),
+        ])),
         Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 12), children: [
           for (final group in _groups)
             if (group.$2.any(sections.contains)) ...[

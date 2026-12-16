@@ -96,6 +96,16 @@ public final class OperationalEvents {
         LOG.info("FORGOTTEN_RIDES_FAILED failure={}", failureClass);
     }
 
+    /** K61: what the team was told in one round. Counts only, never a person or what it is about. */
+    public static void staffNotices(int created, int ended, int sent) {
+        LOG.info("STAFF_NOTICES created={} ended={} sent={}", created, ended, sent);
+    }
+
+    /** {@code failure}: the first kind of work that failed and the class of the failure. The next round tries again. */
+    public static void staffNoticesFailed(int failed, String failure) {
+        LOG.info("STAFF_NOTICES_FAILED failed={} failure={}", failed, failure);
+    }
+
     public static void voyageSettlementFailed(String failureClass) {
         LOG.info("VOYAGE_SETTLEMENT_FAILED failure={}", failureClass);
     }

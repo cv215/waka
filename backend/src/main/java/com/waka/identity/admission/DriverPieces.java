@@ -134,10 +134,7 @@ public final class DriverPieces {
             if (after != null) { from += " AND (r.sent_at>? OR (r.sent_at=? AND r.id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
             record Waiting(UUID id, UUID account, UUID application, String category, String code, UUID document, UUID photo, LocalDate validUntil, Instant at) { }
             var rows = jdbc.query("SELECT r.id,r.account_id,r.application_id,a.requested_category,r.piece_code,r.document_id,r.photo_id,d.valid_until,r.sent_at "
-                    + "FROM " + PieceReviews.PIECES + "JOIN driver_application a ON a.gate_hash=r.gate_hash AND a.id=r.application_id "
-                    + "JOIN identity_account acc ON acc.gate_hash=r.gate_hash AND acc.id=r.account_id "
-                    + "WHERE r.gate_hash=? AND " + PieceReviews.STILL_WAITING + " AND a.state='approved' AND (a.serving_marker=1 OR a.open_marker=1) AND acc.status='ACTIVE'"
-                    + from + " ORDER BY r.sent_at,r.id LIMIT " + (DriverWithdrawals.PAGE + 1),
+                    + "FROM " + PieceReviews.WAITING + from + " ORDER BY r.sent_at,r.id LIMIT " + (DriverWithdrawals.PAGE + 1),
                     (rs, n) -> new Waiting(uuid(rs.getString(1)), uuid(rs.getString(2)), uuid(rs.getString(3)), rs.getString(4), rs.getString(5),
                             uuid(rs.getString(6)), uuid(rs.getString(7)), rs.getObject(8, LocalDate.class),
                             rs.getObject(9, LocalDateTime.class).toInstant(ZoneOffset.UTC)), args.toArray());
