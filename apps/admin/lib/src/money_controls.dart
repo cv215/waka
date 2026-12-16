@@ -60,6 +60,8 @@ class LedgerAlarm {
     'CHECKPOINT_CHANGED': 'Un contrôle déjà enregistré a été modifié',
     'CHECKPOINT_MISSING': 'Un contrôle déjà enregistré a disparu',
   };
+  static String pocketLabel(String pocket) => pocket.startsWith('acct:') ? 'crédit du compte ${pocket.substring(5)}'
+      : pocket.startsWith('earn:') ? 'gains du compte ${pocket.substring(5)}' : 'compte $pocket';
   factory LedgerAlarm.parse(Object? value) {
     final m = exact(value, {'id', 'reason', 'raisedAt', 'entryId', 'amountXaf', 'pocket', 'entryAt'});
     final id = m['id'], reason = m['reason'], entry = m['entryId'], amount = m['amountXaf'], pocket = m['pocket'];
@@ -102,8 +104,10 @@ class ProviderGap {
 /// « Contrôles », in the Finance page. FINANCE reads it and may ask for a control now; only the super administrator
 /// reopens the withdrawals or closes a difference, each time with a reason written to the journal.
 class MoneyControlsCard extends StatefulWidget {
-  const MoneyControlsCard({super.key, required this.session, this.onMoneyChanged});
+  const MoneyControlsCard({super.key, required this.session, this.onMoneyChanged, this.onPaused});
   final AgentSession session;
+  /// True while the withdrawals are stopped: the page then shows this card before everything else.
+  final ValueChanged<bool>? onPaused;
   /// Undoing forged lines changes the totals shown above.
   final VoidCallback? onMoneyChanged;
   @override
@@ -127,7 +131,10 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
     setState(() { _busy = true; _message = null; });
     try {
       final controls = await action();
-      if (mounted) setState(() { _controls = controls; _message = done; });
+      if (mounted) {
+        setState(() { _controls = controls; _message = done; });
+        widget.onPaused?.call(controls.withdrawalsPaused);
+      }
       return true;
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
@@ -203,7 +210,7 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
         for (final a in c.alarms) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText([
           LedgerAlarm.reasons[a.reason]!,
           if (a.amountXaf != null) francs(a.amountXaf!),
-          if (a.pocket != null) 'compte ${a.pocket}',
+          if (a.pocket != null) LedgerAlarm.pocketLabel(a.pocket!),
           if (a.entryAt != null) 'ligne du ${shortDate(a.entryAt!)}',
           'trouvé le ${shortDate(a.raisedAt)}',
         ].join(' · '), style: ink)),

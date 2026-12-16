@@ -189,6 +189,30 @@ class TaskBoard extends ChangeNotifier {
               urgency: age == Urgency.urgent ? Urgency.urgent : flagged ? Urgency.soon : age, at: c.createdAt));
         }
       }),
+      // Founder, 16 December 2026 (« Alerte, blocage si fraude »): never « tout est à jour » while the money waits for a look.
+      if (session.canFinance) read('Contrôles de l’argent', () async {
+        final c = await api.moneyControls(client, ref, admin);
+        if (c.withdrawalsPaused) {
+          found.add(AdminTask(key: 'withdrawals-paused', section: AdminSection.finance, icon: Icons.gpp_maybe_outlined,
+              title: 'Retraits arrêtés : historique de l’argent modifié',
+              detail: c.mayDecide ? 'À regarder tout de suite · les courses et les paiements continuent'
+                  : 'Seul le super administrateur peut les rouvrir · les courses et les paiements continuent',
+              pill: 'Urgent', urgency: Urgency.urgent, at: c.alarms.isEmpty ? now : c.alarms.map((a) => a.raisedAt).reduce((a, b) => a.isBefore(b) ? a : b),
+              first: true));
+        }
+        if (c.openGaps > 0) {
+          final oldest = c.gaps.map((g) => g.foundAt).reduce((a, b) => a.isBefore(b) ? a : b);
+          found.add(AdminTask(key: 'provider-gaps', section: AdminSection.finance, icon: Icons.compare_arrows_rounded,
+              title: c.openGaps == 1 ? '1 écart entre Ouimoon et SasPay' : '${c.openGaps} écarts entre Ouimoon et SasPay',
+              detail: 'Trouvé${c.openGaps == 1 ? '' : 's'} ${waited(oldest, now)} · aucun solde n’a changé',
+              pill: waitedShort(oldest, now), urgency: Urgency.soon, at: oldest));
+        }
+        if (c.comparisonLate) {
+          found.add(AdminTask(key: 'comparison-late', section: AdminSection.finance, icon: Icons.sync_problem_rounded,
+              title: 'Comparaison avec SasPay en retard', detail: 'SasPay ne donne plus sa liste depuis plus de deux jours',
+              pill: 'En retard', urgency: Urgency.soon, at: c.comparedAt ?? now));
+        }
+      }),
       // E5: a refund the service client granted waits for a finance agent.
       if (session.canFinance) read('Remboursements', () async {
         for (final r in await api.refunds(client, ref, admin, 'pending')) {

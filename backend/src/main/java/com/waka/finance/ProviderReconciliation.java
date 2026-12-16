@@ -41,7 +41,7 @@ public final class ProviderReconciliation {
     /** New differences written in one comparison; the next one writes the others. */
     static final int MAX_GAPS = 200;
 
-    /** The kinds of difference, in the words of the administration's « Finance » page. */
+    /** The kinds of difference, in the words of the administration's « Argent » page. */
     public enum Kind {
         /** Money came in or went out at the provider without any payment or withdrawal of Ouimoon. */
         UNKNOWN_IN, UNKNOWN_OUT,

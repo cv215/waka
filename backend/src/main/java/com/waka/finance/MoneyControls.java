@@ -88,7 +88,7 @@ public final class MoneyControls {
         boolean told = paused && notices.tell(FounderNotices.Kind.LEDGER_ALARM, ALARM_EVERY, "Alerte : l’historique de l’argent a été modifié",
                 "Quelqu’un a modifié l’historique de l’argent d’Ouimoon sans passer par l’application.\n\n"
                 + "Par sécurité, tous les retraits sont arrêtés. Les courses et les paiements continuent.\n\n"
-                + "Ouvre l’administration, section « Finance », partie « Contrôles » : tu y verras ce qui a été trouvé. "
+                + "Ouvre l’administration, section « Argent », partie « Contrôles » : tu y verras ce qui a été trouvé. "
                 + "Toi seul peux rouvrir les retraits.");
         return new History(check, paused, told);
     }
@@ -119,7 +119,7 @@ public final class MoneyControls {
             notices.tell(FounderNotices.Kind.PROVIDER_GAPS, Duration.ofHours(1), fresh + (one ? " écart" : " écarts") + " avec SasPay à regarder",
                     "Chaque nuit, Ouimoon compare ses comptes avec ceux de SasPay. "
                     + (one ? "1 opération ne correspond pas." : fresh + " opérations ne correspondent pas.")
-                    + "\n\nRien n’a été bloqué ni changé. Ouvre l’administration, section « Finance », partie « Contrôles », pour voir "
+                    + "\n\nRien n’a été bloqué ni changé. Ouvre l’administration, section « Argent », partie « Contrôles », pour voir "
                     + (one ? "cette opération" : "chaque opération") + " et la vérifier dans SasPay.");
         }
         if (late(now)) {

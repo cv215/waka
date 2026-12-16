@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_admin/src/finance_page.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/money_controls.dart';
+import 'package:waka_admin/src/tasks.dart';
 
 import 'governance_test.dart' as g;
 
@@ -57,6 +59,54 @@ void main() {
     ]) {
       expect(() => MoneyControls.parse(bad), throwsA(isA<ResponseShapeError>()), reason: jsonEncode(bad));
     }
+  });
+
+  testWidgets('« À traiter » : l’arrêt des retraits et les écarts y sont, jamais « tout est à jour »', (tester) async {
+    Future<TaskBoard> board(Map<String, Object?> answer, {List<String> functions = const ['FINANCE', 'HABILITATIONS']}) async {
+      final (server, s, _) = (await tester.runAsync(() => g.ready(functions)))!;
+      server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
+      server.on('GET /api/v1/admin/finance/controls', (_) => g.json(200, answer));
+      final board = TaskBoard(s);
+      await tester.runAsync(board.load);
+      addTearDown(board.dispose);
+      return board;
+    }
+    expect((await board(controls())).tasks, isEmpty);
+    final stopped = (await board(controls(paused: true, alarms: [alarm()], gaps: [gap('UNKNOWN_OUT', theirs: 70000), gap('UNKNOWN_IN', theirs: 500)]))).tasks!;
+    expect(stopped.map((t) => t.title), ['Retraits arrêtés : historique de l’argent modifié', '2 écarts entre Ouimoon et SasPay']);
+    expect(stopped.map((t) => t.urgency), [Urgency.urgent, Urgency.soon]);
+    expect(stopped.map((t) => t.section).toSet(), {AdminSection.finance});
+    final agent = (await board(controls(paused: true, alarms: [alarm()], mayDecide: false), functions: ['FINANCE'])).tasks!;
+    expect(agent.single.detail, startsWith('Seul le super administrateur peut les rouvrir'));
+    expect((await board(controls(late: true))).tasks!.single.title, 'Comparaison avec SasPay en retard');
+  });
+
+  testWidgets('retraits arrêtés : la partie « Contrôles » passe avant les totaux, et redescend une fois rouverts', (tester) async {
+    tester.view.physicalSize = const Size(1000, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['FINANCE', 'HABILITATIONS'])))!;
+    server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, {'creditXaf': 1000, 'earningsXaf': 0, 'heldXaf': 0, 'payoutsInFlightXaf': 0,
+      'revenueXaf': 0, 'promotionsXaf': 0, 'expectedAtProviderXaf': 1000, 'openCases': 0, 'at': g.now()}));
+    server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
+    server.on('GET /api/v1/admin/finance/controls', (_) => g.json(200, controls(paused: true, alarms: [alarm()])));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: FinancePage(session: s))));
+    await _settle(tester);
+    await _settle(tester);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Contrôles'), lessThan(top('Crédits des clients')));
+    expect(find.textContaining('crédit du compte '), findsOneWidget, reason: 'le nom de la poche, pas son code');
+    expect(find.textContaining('acct:'), findsNothing);
+    server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
+    await tester.tap(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rouvrir'));
+    await _settle(tester);
+    await _settle(tester);
+    expect(top('Contrôles'), greaterThan(top('Crédits des clients')));
+    expect(find.textContaining('Les retraits sont rouverts'), findsOneWidget, reason: 'la réponse reste affichée');
   });
 
   testWidgets('tout va bien : c’est dit, et un contrôle peut être demandé', (tester) async {

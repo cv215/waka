@@ -28,7 +28,9 @@ class _FinancePageState extends State<FinancePage> {
   List<FinanceCase>? _cases;
   ProviderBalance? _balance;
   String? _message, _balanceMessage;
-  bool _busy = false, _balanceBusy = false;
+  bool _busy = false, _balanceBusy = false, _withdrawalsPaused = false;
+  /// The card moves to the top when the withdrawals are stopped; the key keeps what it shows.
+  final _controlsKey = GlobalKey();
   AgentSession get s => widget.session;
 
   @override
@@ -93,10 +95,13 @@ class _FinancePageState extends State<FinancePage> {
     final o = _overview;
     final theme = Theme.of(context);
     Widget row(String label, int amount) => ListTile(dense: true, title: Text(label), trailing: Text('$amount F'));
+    final controls = MoneyControlsCard(key: _controlsKey, session: s, onMoneyChanged: () => _run(_load),
+        onPaused: (paused) { if (paused != _withdrawalsPaused) setState(() => _withdrawalsPaused = paused); });
     return ListView(padding: const EdgeInsets.all(24), children: [
       Text('Argent', style: theme.textTheme.headlineSmall),
       const Text('Ce que le registre Ouimoon attend chez le prestataire doit égaler la somme des soldes réels de ses services '
           '(encaissement et retraits) dans son tableau de bord.'),
+      if (_withdrawalsPaused) ...[const SizedBox(height: 16), controls, const SizedBox(height: 16)],
       if (o != null) ...[
         Card(child: Column(children: [
           row('Crédits des clients', o.creditXaf),
@@ -112,8 +117,7 @@ class _FinancePageState extends State<FinancePage> {
       ],
       const SizedBox(height: 16),
       _gauge(theme, o),
-      const SizedBox(height: 16),
-      MoneyControlsCard(key: const ValueKey('money-controls'), session: s, onMoneyChanged: () => _run(_load)),
+      if (!_withdrawalsPaused) ...[const SizedBox(height: 16), controls],
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),
