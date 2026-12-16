@@ -550,11 +550,13 @@ class StaffNoticesMySqlVerificationTest {
         choose(founder, "files", false);
         UUID driver = signUp(IRENE).account;
         file(driver, "submitted"); file(signUp(HENRI).account, "submitted");
+        UUID removal = removal(driver, founder.person.account);
         notices.run(now());
         assertFalse(told(founder).containsKey("DRIVER_FILE"));
         Staff first = member(founder, AMINA, StaffPost.RH, MEMBRE), examiner = member(founder, PAUL, StaffPost.EXAMINATEUR, CHEF);
         file(examiner.person.account, "submitted");
-        UUID removal = removal(driver, founder.person.account);
+        notices.run(now());
+        assertFalse(told(examiner).containsKey("DRIVER_FILE"), "nothing new for him yet, and never his own");
         phone(examiner, "a");
         phones.sent.clear();
         choose(founder, "files", true);
