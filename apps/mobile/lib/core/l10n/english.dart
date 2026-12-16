@@ -780,8 +780,94 @@ const english = <String, String>{
       'Rides and trips are driven in the Ouimoon Chauffeur app. Install it, then sign in with this same account: your application, your earnings and your identity are waiting for you there.',
   'Installer Ouimoon Chauffeur':
       'Install Ouimoon Chauffeur',
-  'Autorise la position pour ce site dans les réglages du navigateur (le cadenas à gauche de l’adresse), puis touche « J’ai autorisé ».':
-      'Allow location for this site in the browser settings (the padlock left of the address), then tap “I have allowed it”.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.':
+      'Open the Settings app of your iPhone, then “Privacy & Security”, then “Location Services”. Turn it on.',
+  'Plus bas dans cette liste, touche « Sites web Safari », puis « Lorsque l’app est active ».':
+      'Further down this list, tap “Safari Websites”, then “While Using the App”.',
+  'Plus bas dans cette liste, touche le navigateur que tu utilises (pour Safari : « Sites web Safari »), puis « Lorsque l’app est active ».':
+      'Further down this list, tap the browser you use (for Safari: “Safari Websites”), then “While Using the App”.',
+  'Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».':
+      'Come back here and tap “I have allowed it”. If the iPhone asks, tap “Allow”.',
+  'Garde le doigt sur l’icône Ouimoon de ton écran d’accueil, puis touche « Infos sur l’appli ».':
+      'Keep your finger on the Ouimoon icon of your home screen, then tap “App info”.',
+  'Touche « Autorisations », puis « Position », puis autorise.':
+      'Tap “Permissions”, then “Location”, then allow it.',
+  'Reviens ici et touche « J’ai autorisé ».':
+      'Come back here and tap “I have allowed it”.',
+  'Touche l’icône à gauche de l’adresse du site, en haut.':
+      'Tap the icon left of the website’s address, at the top.',
+  'Ouvre « Autorisations », puis autorise « Position ».':
+      'Open “Permissions”, then allow “Location”.',
+  'Ta position est encore refusée. Relance Ouimoon ; si l’iPhone refuse toujours, ouvre {site} dans Safari.':
+      'Your location is still refused. Restart Ouimoon; if the iPhone still refuses, open {site} in Safari.',
+  'Ta position est encore refusée. Relance Ouimoon après avoir changé le réglage.':
+      'Your location is still refused. Restart Ouimoon after changing the setting.',
+  'Ta position est encore refusée.':
+      'Your location is still refused.',
+  'Quitter':
+      'Leave',
+  'Le chauffeur est prévenu. Si tu as déjà payé, tu es remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'The driver is told. If you have already paid, you are refunded in full. You cannot go back.',
+  'Choisis ta direction dans la liste qui s’affiche, ou efface-la.':
+      'Choose your direction in the list shown, or clear it.',
+  'Écrire le code du client':
+      'Type the client’s code',
+  'Le code du passager a 6 chiffres.':
+      'The passenger’s code has 6 digits.',
+  'Trop de demandes pour l’instant. Réessaie plus tard.':
+      'Too many requests for now. Try again later.',
+  'Tu as déjà trop de demandes en cours (5 au plus) ou publiées aujourd’hui (10 au plus). Annule une demande, ou réessaie demain.':
+      'You already have too many open requests (5 at most) or published today (10 at most). Cancel one, or try again tomorrow.',
+  'Écris la ville de départ et la ville d’arrivée.':
+      'Write the departure town and the arrival town.',
+  'Envoyer sans date de validité ?':
+      'Send without an expiry date?',
+  'Ta pièce porte une date de fin ? Touche « Ne pas envoyer », puis recommence et choisis cette date. Elle n’en porte pas ? Envoie-la ainsi.':
+      'Does your document show an end date? Tap “Do not send”, then start again and choose that date. It shows none? Send it as it is.',
+  'Ne pas envoyer':
+      'Do not send',
+  'Envoyer sans date':
+      'Send without a date',
+  'Rien de nouveau à enregistrer : remplis d’abord un champ vide.':
+      'Nothing new to save: fill in an empty field first.',
+  'Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.':
+      'Location still refused. Open driver mode: the steps for your phone are written there.',
+  'Relancer Ouimoon':
+      'Restart Ouimoon',
+  'Vérification…':
+      'Checking…',
+  'Ta voiture ne peut pas proposer autant de places. Choisis-en moins.':
+      'Your car cannot offer that many seats. Choose fewer.',
+  'Voyage refusé : vérifie les lieux, les heures (départ dans 1 h au moins) et les prix.':
+      'Trip refused: check the places, the times (leaving in at least 1 h) and the prices.',
+  'Complète d’abord ta voiture : il manque son nombre de places.':
+      'Complete your car first: its number of seats is missing.',
+  'Il manque le nombre de places de ta voiture':
+      'Your car’s number of seats is missing',
+  'Sans lui, aucun voyage ne peut être publié. Ajoute-le, puis reviens ici.':
+      'Without it, no trip can be published. Add it, then come back here.',
+  'Compléter ma voiture':
+      'Complete my car',
+  'Le départ doit être au moins 1 h après maintenant. Choisis une heure plus tard.':
+      'The departure must be at least 1 h from now. Choose a later time.',
+  'Le départ doit être dans les 60 jours qui viennent.':
+      'The departure must be within the next 60 days.',
+  'Un voyage dure 48 h au plus entre le départ et l’arrivée.':
+      'A trip lasts 48 h at most between departure and arrival.',
+  'Escale retirée.':
+      'Stop removed.',
+  'Remettre':
+      'Put back',
+  'Retirer cette escale':
+      'Remove this stop',
+  'Quitter sans publier ?':
+      'Leave without publishing?',
+  'Ce que tu as écrit sera perdu.':
+      'What you wrote will be lost.',
+  'Publication en cours…':
+      'Publishing…',
+  'Voyage publié. La liste n’a pas pu être relue : touche Actualiser.':
+      'Trip published. The list could not be read again: tap Refresh.',
   'Ouvre les réglages du téléphone, puis Applications, Ouimoon Chauffeur, Autorisations, Position.':
       'Open the phone settings, then Apps, Ouimoon Chauffeur, Permissions, Location.',
   'Active la localisation du téléphone':

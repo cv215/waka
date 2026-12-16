@@ -312,17 +312,32 @@ class _AccountTabState extends State<AccountTab> {
   }
 
   Future<void> _rename(BuildContext context) async {
-    final name = await showDialog<String>(context: context, builder: (context) => _WithField(text: login.profile?.displayName ?? '',
-        builder: (context, field) => AlertDialog(
+    // The window stays open with the reason until the name is saved: a refusal is never silent.
+    String? problem;
+    var saving = false;
+    await showDialog<void>(context: context, builder: (context) => _WithField(text: login.profile?.displayName ?? '',
+        builder: (context, field) => StatefulBuilder(builder: (context, update) => AlertDialog(
       title: Text(tr('Ton nom complet')),
-      content: TextField(controller: field, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words),
+      content: TextField(controller: field, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(errorText: problem, errorMaxLines: 3)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Annuler'))),
-        FilledButton(onPressed: () => Navigator.pop(context, field.text.trim().replaceAll(RegExp(r'\s+'), ' ')),
-            child: Text(tr('Enregistrer'))),
+        FilledButton(onPressed: saving ? null : () async {
+          final name = field.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+          if (name.split(' ').length < 2) { update(() => problem = tr('Ton prénom et ton nom.')); return; }
+          if (!isAcceptableProfileName(name)) { update(() => problem = tr('Ce nom ne peut pas être utilisé.')); return; }
+          if (name == login.profile?.displayName) { Navigator.pop(context); return; }
+          update(() { saving = true; problem = null; });
+          // An answer lost before is fetched first, or nothing new could ever be saved.
+          if (login.pendingProfile != null) await login.resumeProfile();
+          if (login.profile == null) await login.refreshProfile();
+          if (login.profile?.displayName != name) await login.saveDisplayName(name);
+          if (!context.mounted) return;
+          if (login.profile?.displayName == name) { Navigator.pop(context); return; }
+          update(() { saving = false; problem = tr('Le nom n’a pas été enregistré. Réessaie.'); });
+        }, child: Text(tr('Enregistrer'))),
       ],
-    )));
-    if (name != null && name.split(' ').length >= 2 && name != login.profile?.displayName) await login.saveDisplayName(name);
+    ))));
   }
 }
 

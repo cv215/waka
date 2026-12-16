@@ -58,9 +58,11 @@ class _PassengersPageState extends State<PassengersPage> {
   Future<void> _board() => _run(() async {
     final session = widget.login.session, client = widget.login.clientInstance;
     final code = _code.text.trim();
-    if (session == null || client == null || !RegExp(r'^[0-9]{6}$').hasMatch(code)) {
-      throw const PhotoProblem(PhotoFailure.invalid);
+    if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) {
+      setState(() => _message = tr('Le code du passager a 6 chiffres.'));
+      return;
     }
+    if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
     final passenger = await _gateway.boardPassenger(session, client, widget.voyage.voyageId, code);
     _code.clear();
     _message = tr('Passager embarqué : {seats} place(s). Tu recevras {driverXaf} F.', {'seats': passenger.seats, 'driverXaf': passenger.driverXaf});
@@ -114,16 +116,17 @@ class _PassengersPageState extends State<PassengersPage> {
         Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),
         const SizedBox(height: 8),
         // Founder, 12 December 2026: scanning the passenger's QR code is the quick way; the code stays for the others.
-        FilledButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: Text(tr('Scanner le QR code'))),
-        const SizedBox(height: 8),
+        if (canScanQr) ...[
+          FilledButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner), label: Text(tr('Scanner le QR code'))),
+          const SizedBox(height: 8),
+        ],
         TextField(controller: _code, keyboardType: TextInputType.number, maxLength: 6,
             decoration: InputDecoration(labelText: tr('Code du passager'))),
         OutlinedButton(onPressed: _busy ? null : _board, child: Text(tr('Embarquer'))),
         BusyNotice(busy: _busy),
-        if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Semantics(liveRegion: true, child: Text(_message!))),
         const Divider(height: 32),
-        if (passengers == null) const WakaLoading(),
+        if (passengers == null && _busy) const WakaLoading(),
+        if (passengers == null && !_busy) OutlinedButton(onPressed: () => _run(_load), child: Text(tr('Réessayer'))),
         if (passengers != null && passengers.isEmpty) Text(tr('Aucun passager pour l’instant.')),
         for (final p in passengers ?? const <PassengerView>[])
           ListTile(
@@ -140,6 +143,10 @@ class _PassengersPageState extends State<PassengersPage> {
                 : null,
           ),
       ]),
+      // Always in view, however long the list of passengers.
+      bottomNavigationBar: _message == null ? null : Material(color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Semantics(liveRegion: true, child: Text(_message!))))),
     );
   }
 }

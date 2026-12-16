@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -57,6 +57,7 @@ class _RideChatPageState extends State<RideChatPage> {
   /// A resend of the same text keeps its key: the server records it once.
   final Map<String, String> _keys = {};
   String? _photoKey;
+  List<int>? _photoSent;
   String? _message;
   bool _busy = false;
   Timer? _poll;
@@ -142,9 +143,11 @@ class _RideChatPageState extends State<RideChatPage> {
       final type = photoContentType(bytes);
       if (type == null || bytes.length > maxPhotoBytes) throw const PhotoProblem(PhotoFailure.invalid);
       final (session, client) = _context();
-      _photoKey ??= randomLoginId();
+      // The same photo keeps its key (its answer was lost, perhaps); another one gets its own, or it would be refused.
+      if (_photoKey == null || !listEquals(_photoSent, bytes)) { _photoKey = randomLoginId(); _photoSent = bytes; }
       await _gateway.sendRidePhoto(session, client, widget.ride.reservationId, _photoKey!, bytes, type);
       _photoKey = null;
+      _photoSent = null;
     });
   }
 

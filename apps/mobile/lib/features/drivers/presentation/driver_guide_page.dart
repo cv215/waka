@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../home/data/connection_zone.dart' show LocationAccess, locationAccess;
 import '../../identity/application/identity_video_flow.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
@@ -23,6 +25,7 @@ import 'driver_hub_page.dart' show canDriveCityRides;
 typedef PositionPermission = Future<bool?> Function({bool ask});
 
 Future<bool?> devicePositionAllowed({bool ask = false}) async {
+  if (kIsWeb) return await locationAccess(ask: ask) == LocationAccess.granted;
   try {
     var permission = await Geolocator.checkPermission();
     if (ask && permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
@@ -131,12 +134,19 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
 
   Future<void> _start(String category) async {
     await _login!.startApplication(category);
-    if (mounted && _login!.application != null) _openFile(0);
+    if (!mounted) return;
+    if (_login!.applicationFailure != null) return tellApplicationFailure(context, _login!);
+    if (_login!.application != null) _openFile(0);
   }
 
   Future<void> _askPosition() async {
     final allowed = await widget.position(ask: true);
-    if (mounted) setState(() => _position = allowed);
+    if (!mounted) return;
+    setState(() => _position = allowed);
+    if (allowed == false) {
+      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(duration: const Duration(seconds: 8),
+          content: Text(tr('Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.'))));
+    }
   }
 
   /// The profile in service, as on « Mon profil chauffeur ».
@@ -246,6 +256,10 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     final editable = file != null && file.editable && !approved;
     switch (id) {
       case GuideStepId.file:
+        // A request without an answer is taken up again: the button never stays grey for good.
+        if (login.pendingApplication != null && file == null) {
+          return button(tr('Reprendre ma demande'), () async { await login.resumeApplication(); if (mounted) await _load(); });
+        }
         if (file != null || approved || !login.noApplication) return null;
         return button(_shown == 'private' ? tr('Ouvrir mon dossier particulier') : tr('Ouvrir mon dossier taxi'),
             login.canStartApplication ? () => _start(_shown) : null);
