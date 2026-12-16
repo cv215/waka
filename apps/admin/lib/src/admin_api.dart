@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
 import 'models.dart';
+import 'money_controls.dart' show MoneyControls;
 import 'support_mail.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
@@ -122,6 +123,10 @@ class AdminApi {
         '/api/v1/admin/work-items?category=admission${after == null ? '' : '&after=$after'}', 200,
         session: session, clientRef: clientRef, admin: admin));
   }
+
+  /// The agent's own driver file, without the administrative proof: what any candidate may read of his own.
+  Future<OwnApplication> ownApplication(ClientSession session, String clientRef) async => OwnApplication.parse(
+      await _json('GET', '/api/v1/me/driver-application', 200, session: session, clientRef: clientRef));
 
   /// Founder, 13 December 2026: the approved drivers, a page at a time, or one driver by his account identifier.
   Future<ApprovedDriversPage> approvedDrivers(ClientSession session, String clientRef, AdminSession admin,
@@ -358,6 +363,18 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
   }
 
+  Future<List<UnsettledSeat>> unsettledSeats(ClientSession session, String clientRef, AdminSession admin) async =>
+      UnsettledSeat.parseList(await _json('GET', '/api/v1/admin/unsettled-voyage-seats', 200, session: session, clientRef: clientRef,
+          admin: admin));
+
+  /// [outcome]: 'driver' pays the driver, 'client' gives everything back, 'absent' keeps 30 %, as an absence declared. Asked twice, the second finds nothing to settle.
+  Future<UnsettledSeat> settleSeat(ClientSession session, String clientRef, AdminSession admin, String reservationId,
+      {required String outcome, required String reasonCode}) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return UnsettledSeat.parse(await _json('POST', '/api/v1/admin/voyage-reservations/${uuid(reservationId)}/settlements', 200,
+        session: session, clientRef: clientRef, admin: admin, body: {'outcome': outcome, 'reasonCode': reasonCode}));
+  }
+
   /// The notebook may be long: up to 256 KB of text, so the answer may be larger than the usual limit.
   Future<FounderNotes> founderNotes(ClientSession session, String clientRef, AdminSession admin) async =>
       FounderNotes.parse(await _json('GET', '/api/v1/admin/founder-notes', 200, session: session, clientRef: clientRef, admin: admin,
@@ -374,6 +391,30 @@ class AdminApi {
     if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
     return ProviderBalance.parse(await _json('POST', '/api/v1/admin/finance/provider-balance/resets', 200,
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
+  }
+
+  /// Founder, 16 December 2026: the history of the money and the comparison with the provider.
+  Future<MoneyControls> moneyControls(ClientSession session, String clientRef, AdminSession admin) async =>
+      MoneyControls.parse(await _json('GET', '/api/v1/admin/finance/controls', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 131072));
+
+  Future<MoneyControls> runMoneyControls(ClientSession session, String clientRef, AdminSession admin) async =>
+      MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/controls/runs', 200, session: session, clientRef: clientRef, admin: admin,
+          body: const {}, maxBytes: 131072));
+
+  /// [lines]: undo cancels the money added outside the application, keep leaves it. [read]: what was on the screen when
+  /// deciding; the server refuses (AMOUNT_CHANGED) when another amount or another alarm waits. Super administrator, audited.
+  Future<MoneyControls> reopenWithdrawals(ClientSession session, String clientRef, AdminSession admin, String lines, MoneyControls read,
+      String reasonCode) async {
+    if (!reasonPattern.hasMatch(reasonCode) || !{'undo', 'keep'}.contains(lines)) throw const ApiProblem(400, null);
+    return MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/controls/reopenings', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'lines': lines, 'forgedXaf': '${read.forgedXaf}', 'lastAlarm': read.lastAlarm, 'reasonCode': reasonCode}, maxBytes: 131072));
+  }
+
+  Future<MoneyControls> closeProviderGap(ClientSession session, String clientRef, AdminSession admin, String gapId, String reasonCode) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/gaps/${uuid(gapId)}/closings', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'reasonCode': reasonCode}, maxBytes: 131072));
   }
 
   Future<List<FinanceCase>> financeCases(ClientSession session, String clientRef, AdminSession admin) async =>
@@ -411,6 +452,11 @@ class AdminApi {
     return PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/changes', 200, session: session,
         clientRef: clientRef, admin: admin, body: {'action': action}));
   }
+
+  /// The second person's answer to an offer that waits (PROMOTION_APPROVAL), never its author's.
+  Future<PromotionView> decidePromotion(ClientSession session, String clientRef, AdminSession admin, String id, {required bool accept}) async =>
+      PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/decisions', 200, session: session,
+          clientRef: clientRef, admin: admin, body: {'decision': accept ? 'accept' : 'refuse'}));
 
   /// Review 7, H1: the server's worst cases (bilan-H1-tailles.md, 6 December 2026) × 1.25, rounded up. One assistance view
   /// of an incident is at most 136 110 bytes (40 party messages filling the 32 000 bytes of text with escaped quotes, 20
@@ -629,6 +675,28 @@ class AdminApi {
     final value = await _json('POST', '/api/v1/admin/vehicle-conditions/${uuid(declarationId)}/decisions', 200, session: session,
         clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? ''});
     if (value is! Map || value['declarationId'] != declarationId || value['state'] != (action == 'validate' ? 'validated' : 'refused')) {
+      throw const ApiProblem(0, null);
+    }
+  }
+
+  /// ADMISSION (K58): the pieces sent by drivers already approved, oldest first; [after] is the cursor of the previous page.
+  Future<(List<DriverPieceItem>, String?)> driverPieces(ClientSession session, String clientRef, AdminSession admin, {String? after}) async {
+    if (after != null) pageCursor(after);
+    return DriverPieceItem.parsePage(await _json('GET', '/api/v1/admin/driver-pieces${after == null ? '' : '?after=$after'}', 200,
+        session: session, clientRef: clientRef, admin: admin, maxBytes: 131072));
+  }
+
+  /// [action]: 'accept', or 'request_correction' with a reason. [key] stays the same when the agent retries.
+  Future<void> decideDriverPiece(ClientSession session, String clientRef, AdminSession admin, String key, DriverPieceItem piece,
+      String action, String? reasonCode, {String? endDate}) async {
+    if (!uuidPattern.hasMatch(key) || !{'accept', 'request_correction'}.contains(action) ||
+        (endDate != null) != (action == 'accept' && piece.asksEndDate) || (action == 'accept') != (reasonCode == null) ||
+        (reasonCode != null && !reasonPattern.hasMatch(reasonCode))) {
+      throw const ApiProblem(400, null);
+    }
+    final value = await _json('POST', '/api/v1/admin/driver-pieces/${uuid(piece.pieceId)}/decisions', 200, session: session,
+        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? '', 'endDate': ?endDate});
+    if (value is! Map || value['pieceId'] != piece.pieceId || value['state'] != (action == 'accept' ? 'accepted' : 'to_correct')) {
       throw const ApiProblem(0, null);
     }
   }

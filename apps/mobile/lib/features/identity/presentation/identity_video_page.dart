@@ -8,6 +8,7 @@ import '../application/login_flow.dart';
 import '../data/identity_video_models.dart';
 import '../data/login_client.dart';
 import '../data/vehicle_photo_models.dart';
+import '../../home/presentation/permission_help.dart';
 import 'identity_camera.dart';
 import '../../../core/presentation/language_choice.dart';
 
@@ -40,6 +41,8 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
   List<int>? _recorded;
   int _recordedSeconds = 0;
   String? _notice;
+  /// The camera is refused: the notice comes with the steps that allow it again.
+  bool _cameraDenied = false;
 
   @override
   void initState() {
@@ -71,7 +74,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
 
   Future<void> _openCamera() async {
     if (_opening) return;
-    setState(() { _opening = true; _notice = null; });
+    setState(() { _opening = true; _notice = null; _cameraDenied = false; });
     final camera = widget.camera();
     try {
       await camera.open();
@@ -80,6 +83,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
     } on CameraUnavailable catch (problem) {
       await camera.close();
       if (mounted) {
+        _cameraDenied = problem.trouble == CameraTrouble.denied;
         setState(() => _notice = switch (problem.trouble) {
           CameraTrouble.none => tr('Ce téléphone n’a pas de caméra utilisable. Fais la vidéo depuis un autre téléphone, avec ton compte.'),
           CameraTrouble.denied => tr('Ouimoon n’a pas accès à la caméra. Autorise-la dans les réglages du téléphone, puis réessaie.'),
@@ -197,6 +201,9 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
         padding: const EdgeInsets.only(top: 12),
         child: Semantics(liveRegion: true, child: Text(_notice!, style: TextStyle(color: theme.colorScheme.error))),
       ),
+      if (_notice != null && _cameraDenied) Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+          onPressed: flow.busy || _opening ? null : () async { if (await openCameraHelp(context) && mounted) await _openCamera(); },
+          child: Text(tr('Autoriser la caméra')))),
       if (canFilm) ...[
         const SizedBox(height: 20),
         Text(widget.forDriver

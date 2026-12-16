@@ -366,7 +366,7 @@ void main() {
     var rung = 0;
     await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map,
         readPosition: () async => const RidePoint(3.8601, 11.5202), newRideAlert: () { rung++; return true; },
-        voice: (_) => true, rideAlerts: (_) async {}, presenceEvery: null)));
+        voice: (_) => true, rideAlerts: (_) async => true, presenceEvery: null)));
     await settle(tester);
     expect(server.asked, isEmpty, reason: 'offline: nothing to listen to');
     await tester.tap(find.byKey(const Key('en-ligne')));
@@ -399,7 +399,7 @@ void main() {
     final (login, server) = await _open(tester, (session) => DriverChangesFixture(session)..offers = 0);
     await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map,
         readPosition: () async => const RidePoint(3.8601, 11.5202), newRideAlert: () => true,
-        voice: (_) => true, rideAlerts: (_) async {}, presenceEvery: null)));
+        voice: (_) => true, rideAlerts: (_) async => true, presenceEvery: null)));
     await settle(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
     await tester.pump(const Duration(milliseconds: 450));

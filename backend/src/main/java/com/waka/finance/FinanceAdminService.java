@@ -79,12 +79,18 @@ public final class FinanceAdminService {
     /**
      * After checking the provider's dashboard: {@code received} credits what really arrived (1 F up to the
      * amount asked) to the payer's WAKA credit, never to the service; {@code not_received} closes it as failed.
+     *
+     * <p>15 December 2026 (« verifie que tu as rendu impossible une trafication des chiffres sur le comptes des
+     * personnes »): the provider is asked too. Nobody credits a payment it says failed, nor more than it received. What it
+     * does not confirm (no final word, or received without a readable amount) and closing one it did receive are for a
+     * super administrator only. The journal keeps the amount.
      */
     public Case resolvePayment(char[] token, String client, char[] adminToken, UUID paymentId, String outcome, long receivedXaf, String reasonCode) {
         if (paymentId == null || reasonCode == null || !reasonCode.matches(REASON) || !Set.of("received", "not_received").contains(outcome)
                 || ("received".equals(outcome) ? receivedXaf < 1 : receivedXaf != 0)) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
+        PaymentProvider.Status said = said(token, client, adminToken, "payment", paymentId);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) -> {
             var rows = jdbc.query("SELECT account_id,state,charged_xaf,created_at,provider FROM payment WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getLong(3), rs.getObject(4, LocalDateTime.class), rs.getString(5) },
@@ -93,23 +99,41 @@ public final class FinanceAdminService {
             Object[] p = rows.getFirst();
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             if (!open("payment", (String) p[1], (LocalDateTime) p[3], now)) return new Out<Case>(null, AdminException.Code.NOT_FOUND);
+            boolean superAdmin = context.allows(AdminFunction.HABILITATIONS);
+            if (said == null && !superAdmin) return new Out<Case>(null, AdminException.Code.PROVIDER_UNCONFIRMED);
+            // A payment changed by hand credits nobody, whoever asks for it.
+            if ("received".equals(outcome) && !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PAYMENT, paymentId.toString())) {
+                return new Out<Case>(null, AdminException.Code.PROVIDER_DISAGREES);
+            }
             if ("received".equals(outcome)) {
                 if (receivedXaf > (Long) p[2] || p[4] == null) return new Out<Case>(null, AdminException.Code.INVALID_REQUEST);
+                if (said != null && (said.state() == PaymentProvider.State.FAILED || said.amountXaf() != null && receivedXaf > said.amountXaf())) {
+                    return new Out<Case>(null, AdminException.Code.PROVIDER_DISAGREES);
+                }
+                if (said != null && said.amountXaf() == null && !superAdmin) return new Out<Case>(null, AdminException.Code.PROVIDER_UNCONFIRMED);
                 Ledger.post(jdbc, gate, "payment:" + paymentId, now, List.of(
                         new Ledger.Line("provider:" + p[4], Ledger.account((String) p[0]), receivedXaf)));
+            } else if (said != null && said.state() == PaymentProvider.State.SUCCEEDED && !superAdmin) {
+                return new Out<Case>(null, AdminException.Code.PROVIDER_DISAGREES);
             }
             jdbc.update("UPDATE payment SET state=?,applied=0,settled_at=? WHERE gate_hash=? AND id=?",
                     "received".equals(outcome) ? "succeeded" : "failed", sql(now), gate, paymentId.toString());
-            audit(now, context, "PAYMENT_RESOLVED", "payment", paymentId, reasonCode, outcome.toUpperCase());
+            audit(now, context, "PAYMENT_RESOLVED", "payment", paymentId, reasonCode,
+                    outcome.toUpperCase(java.util.Locale.ROOT) + "_" + ("received".equals(outcome) ? receivedXaf : (Long) p[2]));
             return new Out<>(payment(paymentId.toString()), null);
         }, code -> new Out<Case>(null, code)));
     }
 
-    /** After checking the provider's dashboard: {@code sent} closes the withdrawal; {@code not_sent} gives everything back. */
+    /**
+     * After checking the provider's dashboard: {@code sent} closes the withdrawal; {@code not_sent} gives everything back.
+     * 15 December 2026: the provider is asked too. Nobody declares the opposite of what it says, and what it does not
+     * confirm is decided by a super administrator only. The journal keeps the amount taken from the pocket.
+     */
     public Case resolveWithdrawal(char[] token, String client, char[] adminToken, UUID withdrawalId, String outcome, String reasonCode) {
         if (withdrawalId == null || reasonCode == null || !reasonCode.matches(REASON) || !Set.of("sent", "not_sent").contains(outcome)) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
+        PaymentProvider.Status said = said(token, client, adminToken, "withdrawal", withdrawalId);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) -> {
             var rows = jdbc.query("SELECT account_id,state,amount_xaf,fee_xaf,pocket,provider,created_at FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4), rs.getString(5), rs.getString(6),
@@ -118,19 +142,43 @@ public final class FinanceAdminService {
             Object[] w = rows.getFirst();
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             if (!open("withdrawal", (String) w[1], (LocalDateTime) w[6], now)) return new Out<Case>(null, AdminException.Code.NOT_FOUND);
-            String id = withdrawalId.toString(), payout = "payout:" + id;
-            String pocket = "earnings".equals(w[4]) ? Ledger.earnings((String) w[0]) : Ledger.account((String) w[0]);
-            if ("sent".equals(outcome)) {
-                Ledger.post(jdbc, gate, payout, now, List.of(new Ledger.Line(payout, "provider:" + w[5], (Long) w[2])));
-            } else {
-                Ledger.post(jdbc, gate, "reversal:" + id, now, List.of(new Ledger.Line(payout, pocket, (Long) w[2]),
-                        new Ledger.Line(Ledger.REVENUE, pocket, (Long) w[3])));
+            if (said != null && said.state() != ("sent".equals(outcome) ? PaymentProvider.State.SUCCEEDED : PaymentProvider.State.FAILED)) {
+                return new Out<Case>(null, AdminException.Code.PROVIDER_DISAGREES);
             }
+            if (said == null && !context.allows(AdminFunction.HABILITATIONS)) return new Out<Case>(null, AdminException.Code.PROVIDER_UNCONFIRMED);
+            String id = withdrawalId.toString();
+            if ("sent".equals(outcome)) PaymentService.sent(jdbc, gate, id, (String) w[5], now);
+            else PaymentService.giveBack(jdbc, gate, id, now);
             jdbc.update("UPDATE withdrawal SET state=?,settled_at=? WHERE gate_hash=? AND id=?",
                     "sent".equals(outcome) ? "succeeded" : "failed", sql(now), gate, id);
-            audit(now, context, "WITHDRAWAL_RESOLVED", "withdrawal", withdrawalId, reasonCode, outcome.toUpperCase());
+            audit(now, context, "WITHDRAWAL_RESOLVED", "withdrawal", withdrawalId, reasonCode,
+                    outcome.toUpperCase(java.util.Locale.ROOT) + "_" + ((Long) w[2] + (Long) w[3]));
             return new Out<>(withdrawal(id), null);
         }, code -> new Out<Case>(null, code)));
+    }
+
+    /**
+     * What the provider says of this payment or withdrawal now, asked once the agent is checked and outside any database
+     * transaction; null when it says nothing final (still waiting, unreachable, another provider or currency, no reference).
+     */
+    private PaymentProvider.Status said(char[] token, String client, char[] adminToken, String kind, UUID id) {
+        boolean payment = "payment".equals(kind);
+        String[] item = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) -> {
+            var rows = jdbc.query("SELECT account_id,provider,provider_reference FROM " + (payment ? "payment" : "withdrawal") + " WHERE gate_hash=? AND id=?",
+                    (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, gate, id.toString());
+            return rows.isEmpty() || rows.getFirst()[0].equals(context.accountId().toString())
+                    ? new Out<String[]>(null, AdminException.Code.NOT_FOUND) : new Out<>(rows.getFirst(), null);
+        }, code -> new Out<String[]>(null, code)));
+        if (provider == null || item[2] == null || !provider.name().equals(item[1])) return null;
+        // Never the word of the provider about another operation: a reference it did not give for this one is not used.
+        if (!MoneySeals.genuine(jdbc, gate, payment ? MoneySeals.Kind.PAYMENT_REFERENCE : MoneySeals.Kind.WITHDRAWAL_REFERENCE, id.toString())) return null;
+        try {
+            PaymentProvider.Status status = payment ? provider.payment(item[2]) : provider.transfer(item[2]);
+            boolean francs = status.currency() == null || "XAF".equals(status.currency());
+            return status.state() == PaymentProvider.State.PENDING || !francs ? null : status;
+        } catch (PaymentProvider.ProviderUnavailable silent) {
+            return null;
+        }
     }
 
     /**

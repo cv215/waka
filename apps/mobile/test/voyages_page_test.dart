@@ -47,11 +47,15 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   final voyageId = randomLoginId();
   final reserved = <String>[];
   final published = <(List<VoyageStop>, int, Map<String, int>)>[];
+  int publishAttempts = 0;
   /// The seats an examiner set for the driver's minibus (founder, 11 December 2026), or the file's.
   int voyageSeats = 4;
+  /// What the server answers instead of the seats, or instead of taking the next voyage.
+  PhotoProblem? seatsProblem, publishProblem;
   final reservations = <Map<String, Object?>>[];
   final boardings = <String>[];
   final absents = <String>[];
+  final cancelledVoyages = <String>[];
   final incidents = <Map<String, Object?>>[];
   final sentMessages = <String>[];
 
@@ -105,11 +109,14 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
 
   @override
   Future<PassengerView> markNoShow(LoginSession s, String c, String voyage, String reservation) async {
+    if (absentProblem case final problem?) throw problem;
     absents.add(reservation);
     return PassengerView.parse({'reservationId': reservation, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'state': 'no_show',
       'boardingAt': iso(departure), 'driverXaf': 1800});
   }
   bool mineHasVoyage = false;
+  /// What the server answers to « Absent » instead of taking it.
+  PhotoProblem? absentProblem;
 
   @override
   Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => [
@@ -132,13 +139,21 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
       mineHasVoyage ? [VoyageView.parse(voyageJson(voyageId))] : const [];
   @override
   Future<VoyageView> publishVoyage(LoginSession s, String c, String key, List<VoyageStop> stops, int seats, Map<String, int> prices) async {
+    publishAttempts++;
+    if (publishProblem case final problem?) throw problem;
     published.add((stops, seats, prices));
     return VoyageView.parse(voyageJson(randomLoginId()));
   }
   @override
-  Future<int> driverVoyageSeats(LoginSession s, String c) async => voyageSeats;
+  Future<int> driverVoyageSeats(LoginSession s, String c) async {
+    if (seatsProblem case final problem?) throw problem;
+    return voyageSeats;
+  }
   @override
-  Future<VoyageView> cancelVoyage(LoginSession s, String c, String id, String reason) async => VoyageView.parse(voyageJson(id));
+  Future<VoyageView> cancelVoyage(LoginSession s, String c, String id, String reason) async {
+    cancelledVoyages.add(id);
+    return VoyageView.parse(voyageJson(id));
+  }
   @override
   Future<ReservationView> reserveVoyage(LoginSession s, String c, String key, String voyage, int from, int to, int seats) async {
     reserved.add('$key:$from-$to:$seats');
@@ -149,8 +164,11 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   @override
   Future<List<ReservationView>> myVoyageReservations(LoginSession s, String c) async =>
       ReservationView.parseList(reservations);
+  /// The server: the car has left this passenger's stop.
+  bool carGone = false;
   @override
   Future<ReservationView> cancelVoyageReservation(LoginSession s, String c, String id) async {
+    if (carGone) throw const PhotoProblem(PhotoFailure.departed);
     final cancelled = reservationJson(voyageId, state: 'cancelled_by_client', refund: 10200, fee: 15);
     reservations..clear()..add(cancelled);
     return ReservationView.parse(cancelled);
@@ -170,10 +188,31 @@ Future<(LoginFlow, VoyageFixture)> show(WidgetTester tester, {PickDateTime? pick
     await login.initialize();
     return (login, gateway);
   }))!;
-  await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: pick ?? (_) async => null)));
+  await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: pick ?? (_, {initial, earliest}) async => null)));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await tester.pumpAndSettle();
   return (login, gateway);
+}
+
+DateTime tomorrowAt(int hour) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day + 1, hour);
+}
+
+/// Opens « Publier un voyage » and fills in Yaoundé – Douala, all but what the test sets itself.
+Future<void> writeVoyage(WidgetTester tester, {String price = '6000'}) async {
+  await tester.tap(find.text('Mes voyages'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Publier un voyage'));
+  await settle(tester);
+  await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
+  await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
+  await tester.tap(find.text('Choisir – départ'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Choisir – arrêt 2'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), price);
+  await tester.pump();
 }
 
 Future<void> settle(WidgetTester tester) async {
@@ -235,9 +274,28 @@ void main() {
     login.dispose();
   });
 
+  testWidgets('la voiture est partie : l’annulation est refusée, avec quoi faire à la place', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway..carGone = true..reservations.add(reservationJson(gateway.voyageId, state: 'confirmed'));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Une fois la voiture partie, tu ne peux plus annuler.'), findsOneWidget);
+    await tester.tap(find.text('Annuler la réservation'));
+    await settle(tester);
+    expect(find.text('Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».'), findsOneWidget);
+    expect(find.text('Signaler'), findsOneWidget);
+    expect(find.textContaining('482913'), findsWidgets, reason: 'still booked: the driver can take the code late');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
   testWidgets('publier : un prix par paire d’arrêts, plafonné à 10 000 F', (tester) async {
     var calls = 0;
-    final (login, gateway) = await show(tester, pick: (_) async => DateTime(2026, 11, 15, 6 + 4 * calls++));
+    final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
     await tester.tap(find.text('Mes voyages'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publier un voyage'));
@@ -267,7 +325,7 @@ void main() {
 
   testWidgets('publier avec un minibus : les places fixées par l’examinateur (15) sont proposées', (tester) async {
     var calls = 0;
-    final (login, gateway) = await show(tester, pick: (_) async => DateTime(2026, 11, 15, 6 + 4 * calls++));
+    final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
     gateway.voyageSeats = 15;
     await tester.tap(find.text('Mes voyages'));
     await tester.pumpAndSettle();
@@ -293,6 +351,138 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
+
+  // Founder, 16 December 2026: « je n'arrive pas à publier de façon effective un trajet et ça ne met même pas d'erreur ».
+  testWidgets('publier : un refus du serveur se lit sur le formulaire, qui reste rempli, et le second essai passe', (tester) async {
+    var calls = 0;
+    final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
+    for (final (failure, words) in [
+      (PhotoFailure.tooManySeats, 'Ta voiture ne peut pas proposer autant de places'),
+      (PhotoFailure.invalid, 'Voyage refusé'),
+      (PhotoFailure.driverNotAllowed, 'Seul un chauffeur approuvé'),
+      (PhotoFailure.uncertain, 'La réponse n’est pas arrivée'),
+    ]) {
+      gateway.publishProblem = PhotoProblem(failure);
+      if (gateway.publishAttempts == 0) await writeVoyage(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
+      await settle(tester);
+      expect(find.textContaining(words).hitTestable(), findsOneWidget, reason: '$failure is told on the page he sees');
+      expect(find.widgetWithText(TextField, 'Lieu de départ'), findsOneWidget, reason: 'the form stays');
+      expect(find.text('6000'), findsOneWidget);
+    }
+    expect(gateway.publishAttempts, 4);
+    gateway.publishProblem = null;
+    await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
+    await settle(tester);
+    expect(gateway.published, hasLength(1));
+    expect(find.text('Voyage publié.'), findsOneWidget);
+    expect(find.textContaining('La réponse n’est pas arrivée'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('publier sans le nombre de places de la voiture : il le sait à l’ouverture, rien ne part', (tester) async {
+    var calls = 0;
+    final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
+    gateway.seatsProblem = const PhotoProblem(PhotoFailure.driverNotAllowed);
+    await writeVoyage(tester);
+    expect(find.text('Il manque le nombre de places de ta voiture'), findsOneWidget);
+    expect(find.text('Compléter ma voiture'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Publier'), warnIfMissed: false);
+    await settle(tester);
+    expect(gateway.publishAttempts, 0);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('publier : un départ trop proche, trop loin ou un trajet trop long est dit avant l’envoi', (tester) async {
+    DateTime? next;
+    final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => next);
+    final now = DateTime.now();
+    next = now.add(const Duration(minutes: 40));
+    await writeVoyage(tester);
+    Future<void> choose(String button, DateTime at) async {
+      next = at;
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+    }
+    await choose('Choisir – arrêt 2', now.add(const Duration(hours: 5)));
+    expect(find.textContaining('au moins 1 h après maintenant'), findsOneWidget);
+    await choose('Choisir – départ', now.add(const Duration(days: 61)));
+    await choose('Choisir – arrêt 2', now.add(const Duration(days: 61, hours: 4)));
+    expect(find.textContaining('60 jours'), findsOneWidget);
+    await choose('Choisir – départ', now.add(const Duration(hours: 3)));
+    await choose('Choisir – arrêt 2', now.add(const Duration(hours: 52)));
+    expect(find.textContaining('48 h'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Publier'), warnIfMissed: false);
+    await settle(tester);
+    expect(gateway.publishAttempts, 0);
+    await choose('Choisir – arrêt 2', now.add(const Duration(hours: 8)));
+    await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
+    await settle(tester);
+    expect(gateway.published, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  // Founder, 16 December 2026: « une fois une escale mise je ne vois rien pour l'enlever ».
+  testWidgets('publier : une escale ajoutée par erreur se retire et se remet, les prix déjà écrits restent', (tester) async {
+    var calls = 0;
+    final (login, gateway) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
+    await writeVoyage(tester);
+    expect(find.textContaining('Retirer'), findsNothing, reason: 'the departure and the arrival always stay');
+    await tester.tap(find.text('Ajouter une escale'));
+    await tester.pumpAndSettle();
+    expect(find.text('6000'), findsOneWidget, reason: 'adding a stopover keeps the price already written');
+    await tester.enterText(find.widgetWithText(TextField, 'Escale 1'), 'Edéa');
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Edéa (F)'), '4000');
+    await tester.tap(find.text('Retirer cette escale'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Escale 1'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Yaoundé – Edéa (F)'), findsNothing);
+    expect(find.text('6000'), findsOneWidget);
+    await tester.tap(find.text('Remettre'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edéa'), findsOneWidget);
+    expect(find.text('4000'), findsOneWidget);
+    await tester.tap(find.text('Retirer cette escale'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Publier'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
+    await settle(tester);
+    final (stops, _, prices) = gateway.published.single;
+    expect(stops.map((s) => s.place), ['Yaoundé', 'Douala']);
+    expect(prices, {'0-1': 6000});
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('publier : quitter un formulaire commencé demande confirmation, un formulaire vide non', (tester) async {
+    var calls = 0;
+    final (login, _) = await show(tester, pick: (_, {initial, earliest}) async => tomorrowAt(6 + 4 * calls++));
+    await writeVoyage(tester);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Quitter sans publier'), findsOneWidget);
+    await tester.tap(find.text('Continuer'));
+    await tester.pumpAndSettle();
+    expect(find.text('6000'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quitter'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Lieu de départ'), findsNothing);
+    await tester.tap(find.text('Publier un voyage'));
+    await settle(tester);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Quitter sans publier'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Lieu de départ'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
   testWidgets('le client voit son code ; le chauffeur embarque avec ce code et voit son gain', (tester) async {
     final (login, gateway) = await show(tester);
     gateway.reservations.add(reservationJson(gateway.voyageId, state: 'confirmed'));
@@ -330,10 +520,60 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
     await settle(tester);
+    // Founder, 15 December 2026: not from a car that never left, nor when the passenger reported a problem.
+    // One neutral answer: a confidential report is never revealed to the driver.
+    gateway.absentProblem = const PhotoProblem(PhotoFailure.notEditable, 'NOT_ON_ROAD');
     await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
+    await settle(tester);
+    expect(find.textContaining('l’assistance Ouimoon règle cette place'), findsOneWidget);
+    expect(find.textContaining('signalé'), findsNothing);
+    gateway.absentProblem = null;
+    // Founder, 15 December 2026: nothing leaves at the first touch, and « Retour » changes nothing.
+    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    expect(find.text('Déclarer ce passager absent\u00a0?'), findsOneWidget);
+    expect(find.textContaining('30 % du prix sont retenus'), findsOneWidget);
+    await tester.tap(find.text('Retour'));
+    await settle(tester);
+    expect(gateway.absents, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Absent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Déclarer absent'));
     await settle(tester);
     expect(gateway.absents, hasLength(1));
     expect(find.text('Passager déclaré absent : 30 % retenus, 1800 F pour toi, le reste lui est remboursé.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('annuler un voyage demande confirmation : rien ne part au premier toucher', (tester) async {
+    final (login, gateway) = await show(tester);
+    gateway.mineHasVoyage = true;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes voyages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.text('Annuler ce voyage\u00a0?'), findsOneWidget);
+    expect(find.textContaining('Chaque passager pas encore monté est prévenu et remboursé en entier.'), findsOneWidget);
+    await tester.tap(find.text('Garder'));
+    await settle(tester);
+    expect(gateway.cancelledVoyages, isEmpty);
+    // A touch beside the dialog closes it without cancelling.
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(4, 4));
+    await settle(tester);
+    expect(gateway.cancelledVoyages, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Annuler le voyage'));
+    await settle(tester);
+    expect(gateway.cancelledVoyages, [gateway.voyageId]);
+    expect(find.text('Voyage annulé : chaque passager est remboursé en entier.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

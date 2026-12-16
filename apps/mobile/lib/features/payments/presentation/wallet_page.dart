@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/dialog_notice.dart';
 import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
@@ -54,6 +55,8 @@ class _WalletPageState extends State<WalletPage> {
   bool _busy = false;
   /// The last withdrawal was refused for want of a withdrawal number: the way to add it is shown.
   bool _needsNumber = false;
+  /// [_message] says that something was refused: in the error colour, never mistaken for a detail.
+  bool _refused = false;
 
   @override
   void initState() {
@@ -69,13 +72,14 @@ class _WalletPageState extends State<WalletPage> {
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
-    setState(() { _busy = true; _message = null; _needsNumber = false; });
+    setState(() { _busy = true; _message = null; _needsNumber = false; _refused = false; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
       if (mounted) {
         setState(() {
           _message = paymentMessage(problem.failure);
+          _refused = true;
           _needsNumber = problem.failure == PhotoFailure.phoneNotAccount;
         });
       }
@@ -99,34 +103,63 @@ class _WalletPageState extends State<WalletPage> {
     await _run(_load);
   }
 
+  _WithdrawRequest? _refusedWithdrawal;
+
   Future<void> _withdraw() async {
     final wallet = _wallet;
     if (wallet == null) return;
-    final request = await showDialog<_WithdrawRequest>(context: context, builder: (_) => _WithdrawDialog(wallet: wallet));
+    final request = await showDialog<_WithdrawRequest>(context: context,
+        builder: (_) => _WithdrawDialog(wallet: wallet, before: _refusedWithdrawal));
     if (request == null) return;
+    // Kept until it leaves: after a refusal, nothing has to be written again.
+    _refusedWithdrawal = request;
     await _run(() async {
       final (session, client) = _context();
-      final signature = '${request.pocket}:${request.amount}:${request.method}:${request.phone}';
+      final signature = '${request.pocket}:${request.total}:${request.method}:${request.phone}';
       final withdrawal = await _gateway.withdraw(session, client, _keys.putIfAbsent(signature, randomLoginId), request.pocket,
-          request.amount, request.method, request.phone);
+          request.total, request.method, request.phone);
       _keys.remove(signature);
-      _withdrawal = withdrawal;
-      _message = _withdrawalText(withdrawal);
+      _refusedWithdrawal = null;
+      _told(withdrawal);
       await _load();
     });
+    await _notSent();
   }
 
-  Future<void> _checkWithdrawal() => _run(() async {
-    final (session, client) = _context();
-    final withdrawal = await _gateway.withdrawal(session, client, _withdrawal!.withdrawalId);
+  Future<void> _checkWithdrawal() async {
+    await _run(() async {
+      final (session, client) = _context();
+      _told(await _gateway.withdrawal(session, client, _withdrawal!.withdrawalId));
+      await _load();
+    });
+    await _notSent();
+  }
+
+  void _told(WithdrawalView withdrawal) {
     _withdrawal = withdrawal;
     _message = _withdrawalText(withdrawal);
-    await _load();
-  });
+    _refused = withdrawal.state == 'failed';
+  }
+
+  /// Founder, 15 December 2026 (« ca n'est pas passé »): a withdrawal that did not leave says so in a window to close,
+  /// never in a line of the page only: the money is back, why it may be, and what to do.
+  Future<void> _notSent() async {
+    final w = _withdrawal;
+    if (!mounted || w == null || w.state != 'failed') return;
+    await showDialog<void>(context: context, builder: (context) => AlertDialog(
+      icon: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
+      title: Text(tr('Retrait non envoyé')),
+      content: SingleChildScrollView(child: Text(tr(
+          'Le service de paiement n’a pas envoyé l’argent. Tes {total} F sont revenus dans Ouimoon, frais compris : tu n’as rien perdu.\n\nNotre équipe est prévenue. Vérifie que ton numéro est bien un compte {operator}, puis réessaie plus tard.',
+          {'total': w.amountXaf + w.feeXaf, 'operator': operatorLabels[w.method]!}))),
+      actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('J’ai compris')))],
+    ));
+  }
 
   String _withdrawalText(WithdrawalView w) => switch (w.state) {
-    'pending' => tr('Retrait de {amountXaf} F en cours (frais {feeXaf} F). Il arrive en général en quelques minutes.', {'amountXaf': w.amountXaf, 'feeXaf': w.feeXaf}),
-    'succeeded' => tr('Retrait de {amountXaf} F envoyé.', {'amountXaf': w.amountXaf}),
+    'pending' => tr('Retrait de {total} F en cours : tu reçois {amountXaf} F ({feeXaf} F de frais). Il arrive en général en quelques minutes.',
+        {'total': w.amountXaf + w.feeXaf, 'amountXaf': w.amountXaf, 'feeXaf': w.feeXaf}),
+    'succeeded' => tr('Retrait envoyé : {amountXaf} F sur ton numéro.', {'amountXaf': w.amountXaf}),
     _ => tr('Le retrait a échoué : {v1} F ont été rendus, frais compris.', {'v1': w.amountXaf + w.feeXaf}),
   };
 
@@ -166,11 +199,15 @@ class _WalletPageState extends State<WalletPage> {
           ]),
           if (wallet.creditXaf < 0 || wallet.earningsXaf < 0)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(walletDebtText(wallet))),
+          if (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0 && !(wallet.creditXaf < 0 || wallet.earningsXaf < 0))
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Rien à retirer pour l’instant : ton crédit et tes gains sont à 0 F.'),
+                style: theme.textTheme.bodySmall)),
           if (_withdrawal?.state == 'pending')
             TextButton(onPressed: _busy ? null : _checkWithdrawal, child: Text(tr('Vérifier le retrait'))),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
-            child: Semantics(liveRegion: true, child: Text(_message!))),
+            child: Semantics(liveRegion: true, child: Text(_message!,
+                style: _refused ? TextStyle(color: scheme.error, fontWeight: FontWeight.w600) : null))),
         if (_needsNumber && widget.login.gateway is GoogleSignInGateway && widget.login.gateway is PayoutNumberGateway)
           Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton(
             onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
@@ -230,28 +267,35 @@ class _AmountDialogState extends State<_AmountDialog> {
 }
 
 class _WithdrawRequest {
-  const _WithdrawRequest(this.pocket, this.amount, this.method, this.phone);
+  const _WithdrawRequest(this.pocket, this.total, this.method, this.phone);
   final String pocket, method, phone;
-  final int amount;
+  /// What leaves the pocket, fee included.
+  final int total;
 }
 
 class _WithdrawDialog extends StatefulWidget {
-  const _WithdrawDialog({required this.wallet});
+  const _WithdrawDialog({required this.wallet, this.before});
   final WalletView wallet;
+  /// What was written before a refusal.
+  final _WithdrawRequest? before;
   @override
   State<_WithdrawDialog> createState() => _WithdrawDialogState();
 }
 
 class _WithdrawDialogState extends State<_WithdrawDialog> {
-  final _amount = TextEditingController(), _phone = TextEditingController();
-  late String _pocket = widget.wallet.earningsXaf > 0 ? 'earnings' : 'credit';
-  String _method = 'cm.mtn';
+  late final _amount = TextEditingController(text: widget.before?.total.toString()),
+      _phone = TextEditingController(text: widget.before?.phone);
+  late String _pocket = widget.before?.pocket ?? (widget.wallet.earningsXaf > 0 ? 'earnings' : 'credit');
+  late String _method = widget.before?.method ?? 'cm.mtn';
   String? _error;
+  int _asked = 0;
 
   @override
   void initState() {
     super.initState();
-    _amount.addListener(() => setState(() {}));
+    // Once something is corrected, the reason no longer holds.
+    _amount.addListener(() => setState(() => _error = null));
+    _phone.addListener(() => setState(() => _error = null));
   }
   @override
   void dispose() { _amount.dispose(); _phone.dispose(); super.dispose(); }
@@ -265,51 +309,65 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
       return tenths % 10 == 0 ? '${tenths ~/ 10} %' : '${tenths ~/ 10},${tenths % 10} %';
     }
     const big = 10000;
-    final small = withdrawalFee(_pocket, _method, withdrawMin), large = withdrawalFee(_pocket, _method, big);
+    final small = withdrawMin - withdrawalReceived(_pocket, _method, withdrawMin), large = big - withdrawalReceived(_pocket, _method, big);
     return tr('Plus tu retires d’un coup, moins tu paies en proportion : {withdrawMin} F coûtent {small} F de frais ({v1}), {big} F coûtent {large} F ({v2}). Un seul gros retrait coûte moins cher que plusieurs petits.', {'withdrawMin': withdrawMin, 'small': small, 'v1': share(small, withdrawMin), 'big': big, 'large': large, 'v2': share(large, big)});
+  }
+
+  /// Why this sum cannot leave the pocket, with what to write instead; null when it can.
+  String? _wrongSum(int? total) {
+    if (_available < withdrawMin) {
+      return tr('Un retrait commence à {withdrawMin} F et cette poche contient {available} F.', {'withdrawMin': withdrawMin, 'available': _available});
+    }
+    if (total == null) return tr('Écris la somme à retirer, entre {withdrawMin} et {withdrawMax} F.', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax});
+    if (total < withdrawMin) return tr('Le minimum est de {withdrawMin} F : écris une somme plus grande.', {'withdrawMin': withdrawMin});
+    if (total > withdrawMax) return tr('Le maximum est de {withdrawMax} F par retrait.', {'withdrawMax': withdrawMax});
+    if (total > _available) return tr('Cette poche contient {available} F : écris une somme plus petite.', {'available': _available});
+    return null;
+  }
+
+  void _submit(int? total) {
+    // Without the keyboard, the whole window and the reason are in view.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final phone = cameroonPhone(_phone.text);
+    final wrong = _wrongSum(total) ?? (phone == null ? tr('Numéro attendu : 9 chiffres commençant par 6.') : null);
+    if (wrong != null) {
+      setState(() { _error = wrong; _asked++; });
+    } else {
+      Navigator.of(context).pop(_WithdrawRequest(_pocket, total!, _method, phone!));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final amount = int.tryParse(_amount.text.trim());
-    final fee = amount == null ? null : withdrawalFee(_pocket, _method, amount);
+    final total = int.tryParse(_amount.text.trim());
+    final received = total == null || _wrongSum(total) != null ? null : withdrawalReceived(_pocket, _method, total);
     return AlertDialog(
       title: Text(tr('Retirer vers mon numéro')),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        RadioGroup<String>(groupValue: _pocket, onChanged: (v) => setState(() => _pocket = v!), child: Column(children: [
+      content: DialogBody(notice: _error, asked: _asked, children: [
+        RadioGroup<String>(groupValue: _pocket, onChanged: (v) => setState(() { _pocket = v!; _error = null; }), child: Column(children: [
           RadioListTile<String>(value: 'earnings', title: Text(tr('Mes gains ({earningsXaf} F)', {'earningsXaf': widget.wallet.earningsXaf}))),
           RadioListTile<String>(value: 'credit', title: Text(tr('Mon crédit ({creditXaf} F)', {'creditXaf': widget.wallet.creditXaf}))),
         ])),
         TextField(controller: _amount, keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: tr('Montant à recevoir ({withdrawMin} à {withdrawMax} F)', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax}))),
-        if (amount != null && fee != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Frais : {fee} F · retiré de la poche : {v1} F', {'fee': fee, 'v1': amount + fee}))),
+            decoration: InputDecoration(labelText: tr('Somme à retirer ({withdrawMin} à {withdrawMax} F)', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax}))),
+        if (total != null && received != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+              tr('Tu reçois {received} F · frais compris : {fee} F', {'received': received, 'fee': total - received}),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_pocket == 'earnings'
-            ? tr('Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.')
-            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.'))),
+            ? tr('Frais des gains, sur la somme reçue : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.')
+            : tr('Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : MTN 6,5 % + 105 F · Orange 8 % + 55 F.'))),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(_biggerIsCheaper())),
         const SizedBox(height: 8),
         RadioGroup<String>(groupValue: _method, onChanged: (v) => setState(() => _method = v!), child: Column(children: [
           for (final entry in operatorLabels.entries) RadioListTile<String>(value: entry.key, title: Text(entry.value)),
         ])),
         TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16, decoration: InputDecoration(
-            labelText: tr('Mon numéro de retrait'), helperText: tr('Celui enregistré dans Compte > Moyens de connexion.'))),
-        if (_error != null) Text(_error!),
-      ])),
+            labelText: tr('Mon numéro de retrait'), helperMaxLines: 2, helperText: tr('Celui enregistré dans Compte > Moyens de connexion.'))),
+      ]),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Annuler'))),
-        FilledButton(onPressed: () {
-          final phone = cameroonPhone(_phone.text);
-          if (amount == null || fee == null || amount < withdrawMin || amount > withdrawMax) {
-            setState(() => _error = tr('Entre {withdrawMin} et {withdrawMax} F.', {'withdrawMin': withdrawMin, 'withdrawMax': withdrawMax}));
-          } else if (amount + fee > _available) {
-            setState(() => _error = tr('Cette poche ne contient pas {v1} F.', {'v1': amount + fee}));
-          } else if (phone == null) {
-            setState(() => _error = tr('Numéro attendu : 9 chiffres commençant par 6.'));
-          } else {
-            Navigator.of(context).pop(_WithdrawRequest(_pocket, amount, _method, phone));
-          }
-        }, child: Text(tr('Retirer'))),
+        FilledButton(onPressed: () => _submit(total), child: Text(tr('Retirer'))),
       ],
     );
   }

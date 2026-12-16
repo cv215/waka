@@ -193,9 +193,11 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
 
 /// The driver's side, on top of his passengers' page: he leaves, his phone sends the car's position, he arrives.
 class DriveVoyageCard extends StatefulWidget {
-  const DriveVoyageCard({super.key, required this.login, required this.voyage, required this.readPosition, this.beacon, this.now = DateTime.now});
+  const DriveVoyageCard({super.key, required this.login, required this.voyage, required this.readPosition, this.beacon, this.now = DateTime.now, this.onPassengers});
   final LoginFlow login;
   final VoyageView voyage;
+  /// The list just read at the departure: the page shows the same one.
+  final void Function(List<PassengerView> passengers)? onPassengers;
   final ReadPosition readPosition;
   final VoyageBeacon? beacon;
   final DateTime Function() now;
@@ -262,7 +264,41 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     }
   }
 
-  void _depart() => _call((session, client) => _gateway.departVoyage(session, client, _id));
+  /// Founder, 15 December 2026: he is told of the paid passengers of the first stop who have not given their code; he
+  /// may still leave. Without the list (no network), nothing holds him back.
+  Future<void> _depart() async {
+    final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
+    if (_busy || session == null || client == null) return;
+    var missing = 0;
+    if (gateway is VoyageGateway) {
+      setState(() => _busy = true);
+      try {
+        final list = await (gateway as VoyageGateway).voyagePassengers(session, client, _id);
+        if (mounted) widget.onPassengers?.call(list);
+        for (final p in list) {
+          if (p.fromIndex == 0 && p.state == 'confirmed') missing += p.seats;
+        }
+      } on PhotoProblem {
+        // The departure itself says what is wrong.
+      } finally {
+        _busy = false;
+        _moved();
+      }
+    }
+    if (!mounted) return;
+    if (missing > 0) {
+      final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: Text(tr('Des passagers n’ont pas donné leur code')),
+        content: Text(tr('{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Déclare-le absent après l’heure prévue.', {'seats': missing})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Partir quand même'))),
+          FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Demander les codes'))),
+        ],
+      ));
+      if (ok != true || !mounted) return;
+    }
+    await _call((session, client) => _gateway.departVoyage(session, client, _id));
+  }
 
   Future<void> _arrive() async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(

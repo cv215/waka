@@ -3,11 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../../../core/app_variant.dart';
+import '../../../core/presentation/ask_before.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
 
+import '../../drivers/presentation/car_seats_page.dart' show openCarSeats;
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -39,13 +41,15 @@ part 'voyage_link.dart';
 part 'voyage_live_page.dart';
 part 'voyage_road.dart';
 
-typedef PickDateTime = Future<DateTime?> Function(BuildContext context);
+/// Asks for a day, then an hour: from [earliest], opened on [initial].
+typedef PickDateTime = Future<DateTime?> Function(BuildContext context, {DateTime? initial, DateTime? earliest});
 
-Future<DateTime?> pickWithDialogs(BuildContext context) async {
-  final now = DateTime.now();
-  final day = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 60)), initialDate: now);
+Future<DateTime?> pickWithDialogs(BuildContext context, {DateTime? initial, DateTime? earliest}) async {
+  final first = earliest ?? DateTime.now(), last = first.add(const Duration(days: 60));
+  final start = initial == null || initial.isBefore(first) ? first : initial.isAfter(last) ? last : initial;
+  final day = await showDatePicker(context: context, firstDate: first, lastDate: last, initialDate: start);
   if (day == null || !context.mounted) return null;
-  final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(now));
+  final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(start));
   if (time == null) return null;
   return DateTime(day.year, day.month, day.day, time.hour, time.minute);
 }
@@ -86,6 +90,7 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
   PhotoFailure.unavailable => tr('Les voyages sont momentanément indisponibles. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
+  PhotoFailure.tooManyAttempts => tr('Trop de demandes pour l’instant. Réessaie plus tard.'),
   _ => tr('Demande refusée : vérifie les informations saisies.'),
 };
 
@@ -249,21 +254,25 @@ class _VoyagesPageState extends State<VoyagesPage> {
   }
 
   Future<void> _openRequest() async {
-    final asked = await Navigator.of(context).push<(String, String, DateTime, int)>(MaterialPageRoute(
-        builder: (_) => VoyageRequestPage(fromPlace: _fromText.text.trim(), toPlace: _toText.text.trim())));
-    if (asked == null) return;
-    final (from, to, day, seats) = asked;
+    final made = await Navigator.of(context).push<VoyageRequestView>(MaterialPageRoute(
+        builder: (_) => VoyageRequestPage(fromPlace: _fromText.text.trim(), toPlace: _toText.text.trim(), onSend: _sendRequest)));
+    if (made == null || !mounted) return;
     await _run(() async {
-      final (session, client) = _context();
-      final request = 'request:$from:$to:${requestDay(day)}:$seats';
-      final made = await (widget.login.gateway as VoyageRequestGateway)
-          .requestVoyage(session, client, _key(request), from, to, day, seats);
-      _keys.remove(request);
       _message = made.driversAlerted == 0
           ? tr('Demande publiée. Aucun chauffeur ne fait encore ce trajet : on te prévient dès qu’un voyage y répond.')
           : tr('Demande publiée : {driversAlerted} chauffeur(s) qui font ce trajet sont prévenus. On te prévient dès qu’un voyage y répond.', {'driversAlerted': made.driversAlerted});
       await _load();
     });
+  }
+
+  /// Sent from the form, which stays filled and says why when it is refused.
+  Future<VoyageRequestView> _sendRequest(String from, String to, DateTime day, int seats) async {
+    final (session, client) = _context();
+    final request = 'request:$from:$to:${requestDay(day)}:$seats';
+    final made = await (widget.login.gateway as VoyageRequestGateway)
+        .requestVoyage(session, client, _key(request), from, to, day, seats);
+    _keys.remove(request);
+    return made;
   }
 
   Future<void> _cancelRequest(VoyageRequestView request) => _run(() async {
@@ -301,12 +310,28 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   Future<void> _cancelReservation(ReservationView reservation) => _run(() async {
     final (session, client) = _context();
-    final result = await _gateway.cancelVoyageReservation(session, client, reservation.reservationId);
+    final ReservationView result;
+    try {
+      result = await _gateway.cancelVoyageReservation(session, client, reservation.reservationId);
+    } on PhotoProblem catch (problem) {
+      if (problem.failure != PhotoFailure.departed) rethrow;
+      // Founder, 15 December 2026: once the car has left, a paid seat is no longer cancelled.
+      _message = tr('Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».');
+      return;
+    }
     _message = result.refundXaf == null
         ? tr('Réservation annulée.')
         : tr('Réservation annulée : {refundXaf} F remboursés (frais {feePercent} %).', {'refundXaf': result.refundXaf, 'feePercent': result.feePercent});
     await _load();
   });
+
+  /// Founder, 15 December 2026 (« Oui, corrige »): it cancels everybody's trip, so never at the first touch.
+  Future<void> _confirmCancelVoyage(VoyageView voyage) async {
+    final ok = await askBefore(context, title: tr('Annuler ce voyage ?'),
+        text: '${_route(voyage)}\n\n${tr('Chaque passager pas encore monté est prévenu et remboursé en entier. Tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Garder'), act: tr('Annuler le voyage'));
+    if (ok && mounted) await _cancelVoyage(voyage);
+  }
 
   Future<void> _cancelVoyage(VoyageView voyage) => _run(() async {
     final (session, client) = _context();
@@ -315,21 +340,30 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _load();
   });
 
-  Future<bool> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
-    var published = false;
-    await _run(() async {
-    final (session, client) = _context();
+  /// Null once published; otherwise the words the form shows (this page is hidden behind it).
+  Future<String?> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
+    if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
     final request = 'publish:${stops.map((s) => '${s.place}@${s.plannedAt.toIso8601String()}').join('|')}:$seats:$prices:$shortBreaks+$mealBreaks';
-    final key = _key(request), gateway = widget.login.gateway;
-    gateway is VoyageLiveGateway
-        ? await (gateway as VoyageLiveGateway).publishVoyageWithBreaks(session, client, key, stops, seats, prices, shortBreaks, mealBreaks)
-        : await _gateway.publishVoyage(session, client, key, stops, seats, prices);
+    try {
+      final (session, client) = _context();
+      final key = _key(request), gateway = widget.login.gateway;
+      gateway is VoyageLiveGateway
+          ? await (gateway as VoyageLiveGateway).publishVoyageWithBreaks(session, client, key, stops, seats, prices, shortBreaks, mealBreaks)
+          : await _gateway.publishVoyage(session, client, key, stops, seats, prices);
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.denied) unawaited(widget.login.checkAccount());
+      return _publishRefusal(problem.failure);
+    }
     _keys.remove(request);
-      _message = tr('Voyage publié.');
-      published = true;
-      await _load();
-    });
-    return published;
+    unawaited(_run(() async {
+      try {
+        await _load();
+        _message = tr('Voyage publié.');
+      } on PhotoProblem {
+        _message = tr('Voyage publié. La liste n’a pas pu être relue : touche Actualiser.');
+      }
+    }));
+    return null;
   }
 
   /// A list that could not be read says so and offers to try again, instead of an endless loading wheel.
@@ -573,7 +607,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<void> _confirmCancel(ReservationView r) async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(tr('Annuler cette réservation ?')),
-      content: Text(tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.')),
+      content: Text(tr('Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler. Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Garder'))),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Annuler la réservation'))),
@@ -587,7 +621,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway, loadMaxSeats: () {
+            builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
+                onCompleteCar: () => openCarSeats(context, widget.login),
+                loadMaxSeats: () {
               final (session, client) = _context();
               return _gateway.driverVoyageSeats(session, client);
             }))),
@@ -615,7 +651,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
           actions: [
             if (v.state == 'published') ...[
               if (!_leaving(v)) TextButton(onPressed: _busy ? null : () => _passengers(v), child: Text(tr('Passagers'))),
-              TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: Text(tr('Annuler'))),
+              TextButton(onPressed: _busy ? null : () => _confirmCancelVoyage(v), child: Text(tr('Annuler'))),
             ],
           ],
         ),

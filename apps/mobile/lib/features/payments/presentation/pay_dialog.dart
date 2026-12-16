@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/presentation/dialog_notice.dart';
 import '../../../core/presentation/waka_page.dart';
 
 import '../../identity/application/login_flow.dart';
@@ -18,6 +20,8 @@ String paymentMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notPayable => tr('Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.'),
   PhotoFailure.insufficientCredit => tr('Le solde de cette poche ne suffit pas.'),
   PhotoFailure.creditLimit => tr('Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.'),
+  PhotoFailure.withdrawalsPaused =>
+    tr('Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.'),
   PhotoFailure.phoneNotAccount =>
     tr('Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.'),
   PhotoFailure.driverNotAllowed => tr('Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.'),
@@ -43,7 +47,7 @@ final _serviceKeys = <String, String>{};
 /// except for a top-up.
 class PayDialog extends StatefulWidget {
   const PayDialog({super.key, required this.login, required this.purpose, required this.amountXaf, this.targetId,
-      this.title, this.pollEvery = const Duration(seconds: 4), this.openPage});
+      this.title, this.pollEvery = const Duration(seconds: 4), this.openPage, this.browser = kIsWeb});
   final LoginFlow login;
   final String purpose;
   final String? targetId;
@@ -53,6 +57,8 @@ class PayDialog extends StatefulWidget {
   final Duration? pollEvery;
   /// Opens the provider's payment page; the phone's browser by default.
   final Future<bool> Function(Uri page)? openPage;
+  /// A browser may block the page without saying so: the way to open it is then always written.
+  final bool browser;
   @override
   State<PayDialog> createState() => _PayDialogState();
 }
@@ -69,6 +75,7 @@ class _PayDialogState extends State<PayDialog> {
   WalletView? _wallet;
   PaymentView? _payment;
   String? _message;
+  int _asked = 0;
   bool _busy = false;
   Timer? _poll;
   int _polls = 0;
@@ -117,7 +124,7 @@ class _PayDialogState extends State<PayDialog> {
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = paymentMessage(problem.failure));
+      if (mounted) setState(() { _message = paymentMessage(problem.failure); _asked++; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -127,6 +134,8 @@ class _PayDialogState extends State<PayDialog> {
   Future<void> _pay() => _run(() async {
     String? phone;
     if (operatorLabels.containsKey(_method)) {
+      // Without the keyboard, the whole window and what it says are in view.
+      FocusManager.instance.primaryFocus?.unfocus();
       phone = cameroonPhone(_phone.text);
       if (phone == null) throw const PhotoProblem(PhotoFailure.invalid);
     }
@@ -201,7 +210,7 @@ class _PayDialogState extends State<PayDialog> {
     final payment = _payment, wallet = _wallet;
     return AlertDialog(
       title: Text(widget.title ?? tr('Payer')),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      content: DialogBody(notice: _message, asked: _asked, children: [
         Text(tr('Montant : {amountXaf} F', {'amountXaf': widget.amountXaf}), style: Theme.of(context).textTheme.titleMedium),
         if (_topup) Text(tr('Aucun frais à la recharge.')),
         const SizedBox(height: 8),
@@ -229,10 +238,11 @@ class _PayDialogState extends State<PayDialog> {
               {'operator': operatorLabels[payment.method] ?? 'Mobile Money'}))),
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
         BusyNotice(busy: _busy),
-        if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_message!))
-        else if (_pageShut && _payment?.pending == true && _payment!.checkoutUrl != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».'))),
-      ])),
+        if (_message == null && _pageShut && _payment?.pending == true && _payment!.checkoutUrl != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».')))
+        else if (widget.browser && _message == null && payment != null && payment.pending && payment.checkoutUrl != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Tu ne vois pas la page de paiement ? Le navigateur l’a peut-être bloquée : touche « Ouvrir la page de paiement ».'))),
+      ]),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(payment), child: Text(payment == null ? tr('Annuler') : tr('Fermer'))),
         if (payment == null) FilledButton(onPressed: _busy ? null : _pay, child: Text(tr('Payer {amountXaf} F', {'amountXaf': widget.amountXaf}))),

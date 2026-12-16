@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'agent_session.dart';
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+import 'money_controls.dart';
 import 'refund_queue.dart';
 
 const _methods = {'cm.mtn': 'MTN', 'cm.orange': 'Orange', 'credit': 'crédit', 'earnings': 'gains'};
@@ -27,7 +28,9 @@ class _FinancePageState extends State<FinancePage> {
   List<FinanceCase>? _cases;
   ProviderBalance? _balance;
   String? _message, _balanceMessage;
-  bool _busy = false, _balanceBusy = false;
+  bool _busy = false, _balanceBusy = false, _withdrawalsPaused = false;
+  /// The card moves to the top when the withdrawals are stopped; the key keeps what it shows.
+  final _controlsKey = GlobalKey();
   AgentSession get s => widget.session;
 
   @override
@@ -92,10 +95,13 @@ class _FinancePageState extends State<FinancePage> {
     final o = _overview;
     final theme = Theme.of(context);
     Widget row(String label, int amount) => ListTile(dense: true, title: Text(label), trailing: Text('$amount F'));
+    final controls = MoneyControlsCard(key: _controlsKey, session: s, onMoneyChanged: () => _run(_load),
+        onPaused: (paused) { if (paused != _withdrawalsPaused) setState(() => _withdrawalsPaused = paused); });
     return ListView(padding: const EdgeInsets.all(24), children: [
       Text('Argent', style: theme.textTheme.headlineSmall),
       const Text('Ce que le registre Ouimoon attend chez le prestataire doit égaler la somme des soldes réels de ses services '
           '(encaissement et retraits) dans son tableau de bord.'),
+      if (_withdrawalsPaused) ...[const SizedBox(height: 16), controls, const SizedBox(height: 16)],
       if (o != null) ...[
         Card(child: Column(children: [
           row('Crédits des clients', o.creditXaf),
@@ -111,12 +117,13 @@ class _FinancePageState extends State<FinancePage> {
       ],
       const SizedBox(height: 16),
       _gauge(theme, o),
+      if (!_withdrawalsPaused) ...[const SizedBox(height: 16), controls],
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),
       Text('À régler', style: theme.textTheme.headlineSmall),
       const Text('Un montant qui ne correspond pas, ou une opération sans statut final après une heure. Vérifie d’abord '
-          'dans le tableau de bord du prestataire, puis décide.'),
+          'dans le tableau de bord du prestataire, puis décide. Une décision contraire à ce que dit le prestataire est refusée.'),
       if (_cases != null && _cases!.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Rien à régler.')),
       for (final c in _cases ?? const <FinanceCase>[])
         Card(child: ListTile(

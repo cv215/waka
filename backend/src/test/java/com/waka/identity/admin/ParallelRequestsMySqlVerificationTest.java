@@ -9,6 +9,7 @@ import com.waka.geo.RoutePathProvider;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.application.MeService;
@@ -172,7 +173,7 @@ class ParallelRequestsMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
+                for (String table : List.of("driver_piece_review", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
                         "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference",
                         "road_report_vote", "road_report", "identity_profile_command", "identity_profile", "identity_password_failure", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment",
                         "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
@@ -1634,6 +1635,28 @@ class ParallelRequestsMySqlVerificationTest {
         assertEquals(Set.of(Part.RIDES), told(jean));
     }
 
+    /** A ride nobody closes is ended by the server two hours later: the two phones show it at once, as when somebody touches a button. */
+    @Test void bothPartiesAreToldOfARideTheServerEndsByItself() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20)), paul = driver(phone(11), "CE 656-AB"), brice = login(phone(21));
+        UUID left = accepted(aminata, jean, Mode.SHARED, 1);
+        fund(aminata, 100_000);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", left, "credit", null, null).applied());
+        rides.driverAction(jean.token, jean.client, left, "arrive", null);
+        rides.driverAction(jean.token, jean.client, left, "board", rides.ride(aminata.token, aminata.client, left).boardingCode());
+        rides.presence(jean.token, jean.client, false, null);
+        UUID never = accepted(brice, paul, Mode.SHARED, 1);
+        fund(brice, 100_000);
+        assertTrue(pay.pay(brice.token, brice.client, UUID.randomUUID(), "ride", never, "credit", null, null).applied());
+        for (Login one : List.of(jean, aminata, paul, brice)) told(one);
+        clock.advance(8_400);
+        var closed = rides.closeForgotten(clock.instant());
+        assertEquals(List.of(1, 1), List.of(closed.finished(), closed.refunded()), closed.toString());
+        for (Login one : List.of(jean, aminata)) assertEquals(Set.of(Part.RIDES), told(one), "finished by the server");
+        for (Login one : List.of(paul, brice)) assertEquals(Set.of(Part.RIDES), told(one), "refunded by the server");
+        rides.closeForgotten(clock.instant());
+        for (Login one : List.of(jean, aminata, paul, brice)) assertEquals(Set.of(), told(one), "once");
+    }
+
     @Test void aMessageAndAMeetingPointAreToldToTheOther() {
         Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
         var chat = new RideChatService(sessions, jdbc, new PrivateFileStore(storage, keys[7], keys[8], "cle-1", new SecureRandom()), crypto());
@@ -1797,7 +1820,7 @@ class ParallelRequestsMySqlVerificationTest {
         reviews.decide(odile.token, odile.client, odileAdmin, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
                 detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+                        .map(r -> EndDates.accepted(r)).toList(), waivers);
         assertEquals("approved", applications.read(driver.token, driver.client, app).state());
         return driver;
     }

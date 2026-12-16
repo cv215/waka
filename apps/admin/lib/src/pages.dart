@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'account_id.dart';
+import 'driver_pieces_page.dart';
 import 'driver_withdrawals.dart';
+import 'end_date.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
@@ -295,6 +297,8 @@ class _QueuePageState extends State<QueuePage> {
   /// The cursor of the next page (founder, 13 December 2026: more than a million files), or null at the end.
   String? _error, _next;
   bool _loading = false;
+  /// His own driver file, when it waits for a decision.
+  OwnApplication? _own;
   AgentSession get s => widget.session;
 
   @override
@@ -303,8 +307,21 @@ class _QueuePageState extends State<QueuePage> {
     _load();
   }
 
+  /// Founder, 16 December 2026: his own file seemed lost, since nobody examines his own. Only a help: without a file, or
+  /// if it cannot be read, the queue shows as before.
+  Future<void> _loadOwn() async {
+    OwnApplication? own;
+    try {
+      own = await s.api.ownApplication(s.client!, s.clientRef);
+    } on Object catch (_) {
+      own = null;
+    }
+    if (mounted) setState(() => _own = own != null && own.waiting ? own : null);
+  }
+
   Future<void> _load({bool more = false}) async {
     if (!s.canExamine) return;
+    if (!more) _loadOwn();
     setState(() { _loading = true; _error = null; });
     try {
       final (items, next) = await s.api.workItemsPage(s.client!, s.clientRef, s.admin!, after: more ? _next : null);
@@ -315,6 +332,11 @@ class _QueuePageState extends State<QueuePage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _open(String applicationId) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReviewPage(session: s, applicationId: applicationId)));
+    if (mounted) await _load();
   }
 
   @override
@@ -330,8 +352,22 @@ class _QueuePageState extends State<QueuePage> {
         Expanded(child: Text('Candidatures à examiner', style: text.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
       ]),
-      Text('La plus ancienne en tête, 50 par page. Ton propre dossier n’apparaît jamais ici.', style: text.bodySmall),
+      Text('La plus ancienne en tête, 50 par page.${s.canManageGrants ? '' : ' Ton propre dossier n’apparaît jamais ici.'}', style: text.bodySmall),
       const SizedBox(height: 12),
+      // Founder, 16 December 2026 (« fais moi voir mon propre dossier », « Voir et valider, moi seul »).
+      if (_own case final own?) Card(key: const Key('own-application-waiting'), child: s.canManageGrants ? ListTile(
+        leading: const Icon(Icons.person_pin_outlined),
+        title: const Text('Ton propre dossier'),
+        subtitle: Text('Dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'}, en attente. Toi seul peux décider du tien : '
+            'ouvre-le pour le voir et le valider.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _open(own.applicationId),
+      ) : ListTile(
+        leading: const Icon(Icons.hourglass_top_outlined),
+        title: const Text('Ton dossier est en attente'),
+        subtitle: Text('Ton dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'} est bien arrivé. Personne '
+            'n’examine le sien : un autre membre de l’équipe, avec l’accès aux candidatures, doit le décider.'),
+      )),
       // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
       Card(child: ListTile(
         leading: const Icon(Icons.video_camera_front_outlined),
@@ -347,6 +383,15 @@ class _QueuePageState extends State<QueuePage> {
         subtitle: const Text('Chaque chauffeur classe sa voiture (Correct, Bon, Excellent) : valider d’après les photos, ou refuser avec un motif.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VehicleConditionsPage(session: s))),
+      )),
+      // Founder, 16 December 2026: an approved driver sends the pieces he lacked; he keeps driving meanwhile.
+      Card(child: ListTile(
+        key: const Key('open-driver-pieces'),
+        leading: const Icon(Icons.fact_check_outlined),
+        title: const Text('Pièces à examiner'),
+        subtitle: const Text('Pièces et photos envoyées après l’approbation : accepter, ou demander une correction avec un motif.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s))),
       )),
       // Founder, 11 December 2026: the passenger seats of a minibus or a coach, for voyages only (up to 30).
       Card(child: ListTile(
@@ -375,21 +420,17 @@ class _QueuePageState extends State<QueuePage> {
       )),
       const SizedBox(height: 12),
       if (_error != null) Text(_error!),
-      if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('Aucun dossier en attente.', textAlign: TextAlign.center)),
+      if (items != null && items.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(_own == null || s.canManageGrants ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.', textAlign: TextAlign.center)),
       for (final (i, item) in ([...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt))).indexed) ...[
         if (i > 0) const Divider(indent: 66),
         TaskRow(
           icon: item.category == 'taxi' ? Icons.local_taxi_outlined : Icons.directions_car_outlined,
-          title: 'Dossier ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
+          title: '${item.applicationId == _own?.applicationId ? 'Ton dossier' : 'Dossier'} ${item.category == 'taxi' ? 'taxi' : 'voiture personnelle'}',
           detail: 'Envoyé ${waited(item.submittedAt, now)} · version ${item.version}',
           pill: waitedShort(item.submittedAt, now),
           urgency: byAge(item.submittedAt, now),
-          onTap: () async {
-            await Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => ReviewPage(session: s, applicationId: item.applicationId)));
-            if (mounted) await _load();
-          },
+          onTap: () => _open(item.applicationId),
         ),
       ],
       if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
@@ -452,7 +493,7 @@ class _ReviewPageState extends State<ReviewPage> {
           for (final view in photoViews)
             if (detail.photos[view] != null) Review(label: '$view · ${photoLabels[view]}', id: detail.photos[view]!, isPhoto: true, view: view),
           for (final r in detail.requirements)
-            if (r.documentId != null) Review(label: r.document, id: r.documentId!, isPhoto: false),
+            if (r.documentId != null) Review(label: r.document, id: r.documentId!, isPhoto: false, asksEndDate: endDateCodes.contains(r.code)),
         ];
         _images.clear();
         _waivers.clear();
@@ -510,7 +551,7 @@ class _ReviewPageState extends State<ReviewPage> {
         name: r.isPhoto ? _photoName(r.view!) : _documentName(_requirementOf(r)!),
         result: r.result,
         reason: r.reason,
-        expired: _requirementOf(r)?.expired ?? false,
+        expired: (_requirementOf(r)?.expired ?? false) && !r.readValid,
         acceptedBefore: _requirementOf(r)?.reviewState == 'accepted',
       ),
   ];
@@ -527,6 +568,13 @@ class _ReviewPageState extends State<ReviewPage> {
     ];
   }
 
+  /// Founder, 16 December 2026: he, the deputy and the chief examiner approve without giving a reason; the server
+  /// records what was missing. He alone may do without the identity document or the licence.
+  bool get _free => _action == 'approve' && _detail!.freeApproval;
+  List<Requirement> get _uncovered => _detail!.requirements.where((r) => !_covered(r)).toList();
+  bool get _everything => _uncovered.isEmpty && _detail!.missingVehicleFields.isEmpty && _detail!.identityVideo?.accepted == true &&
+      photoViews.every((v) => _detail!.photos[v] != null) && !_reviews.any((r) => r.isPhoto && r.result != 'acceptable');
+
   /// Recomputes the proposals, then writes them where the examiner has not written anything of their own.
   void _propose() {
     if (_detail == null) return;
@@ -540,7 +588,8 @@ class _ReviewPageState extends State<ReviewPage> {
       _writtenReason = _proposedReason;
     }
     _proposedDetails = proposeDetails(_action, _reason.text.trim(), items, missing,
-        waived: [for (final r in _detail!.requirements) if (_action == 'approve' && _waivers.containsKey(r.code)) _documentName(r)]);
+        waived: _free ? [for (final r in _uncovered) _documentName(r)]
+            : [for (final r in _detail!.requirements) if (_action == 'approve' && _waivers.containsKey(r.code)) _documentName(r)]);
     if (_details.text == _writtenDetails) {
       _details.text = _proposedDetails;
       _writtenDetails = _proposedDetails;
@@ -562,11 +611,11 @@ class _ReviewPageState extends State<ReviewPage> {
   Map<String, Object?> _body() => {
     'expectedVersion': _detail!.version,
     'action': _action,
-    'reasonCode': _reason.text.trim(),
+    'reasonCode': _free ? proposeReason('approve', const [], const [], waivers: !_everything) : _reason.text.trim(),
     if (_details.text.trim().isNotEmpty) 'details': _details.text.trim(),
     'photoDecisions': [for (final r in _reviews.where((r) => r.isPhoto && r.result != null)) r.toJson()],
     'documentDecisions': [for (final r in _reviews.where((r) => !r.isPhoto && r.result != null && !_waivedDocument(r))) r.toJson()],
-    if (_action == 'approve' && _waivers.isNotEmpty)
+    if (_action == 'approve' && !_free && _waivers.isNotEmpty)
       'waivers': [for (final e in _waivers.entries) {'code': e.key, 'reasonCode': e.value}],
   };
 
@@ -577,21 +626,26 @@ class _ReviewPageState extends State<ReviewPage> {
     _ => '',
   };
 
-  bool _waivedDocument(Review review) => _action == 'approve' &&
+  bool _waivedDocument(Review review) => _action == 'approve' && !_free &&
       _detail!.requirements.any((q) => q.documentId == review.id && _waivers.containsKey(q.code));
 
   /// Present, still valid, and accepted earlier or judged acceptable now.
-  bool _covered(Requirement r) => r.documentId != null && !r.expired && (r.reviewState == 'accepted' ||
-      _reviews.any((v) => v.id == r.documentId && v.result == 'acceptable'));
+  bool _covered(Requirement r) => r.documentId != null && (!r.expired && r.reviewState == 'accepted' ||
+      _reviews.any((v) => v.id == r.documentId && v.result == 'acceptable' && (!r.expired || v.readValid)));
 
   String? get _formProblem {
-    if (!reasonPattern.hasMatch(_reason.text.trim())) return 'Motif : code en majuscules, par exemple DOCUMENT_UNREADABLE.';
+    if (!_free && !reasonPattern.hasMatch(_reason.text.trim())) return 'Motif : code en majuscules, par exemple DOCUMENT_UNREADABLE.';
+    if (_reviews.any((r) => r.endDateMissing)) return 'Écris la date de fin lue sur chaque pièce d’identité ou permis acceptable, ou coche « Aucune date de fin ».';
     if (_reviews.any((r) => r.result != null && !r.valid)) return 'Chaque élément « à corriger » doit avoir un motif en majuscules.';
     if (_action == 'request_correction' && !_reviews.any((r) => r.result == 'to_correct') && _details.text.trim().isEmpty) {
       return 'Pour une correction, indique l’élément à corriger ou explique-le dans le détail.';
     }
     if (_action == 'approve' && _detail!.hasRequirementToConfirm) {
       return 'Approbation impossible : une exigence de ce dossier est encore à confirmer par Ouimoon.';
+    }
+    if (_free) {
+      return _detail!.approvalLevel == 'founder' || !_uncovered.any((r) => !r.waivable) ? null
+          : 'Il faut au moins la pièce d’identité et le permis, jugés « acceptables ». Seul le super administrateur valide sans eux.';
     }
     if (_action == 'approve' && _detail!.identityVideo?.accepted != true) {
       return 'Approbation impossible : la vidéo d’identité du candidat doit d’abord être acceptée (« Vidéos d’identité »).';
@@ -649,6 +703,8 @@ class _ReviewPageState extends State<ReviewPage> {
               Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${detail.version} · état ${detail.state}',
                   style: Theme.of(context).textTheme.titleLarge),
               if (detail.decisionCount > 0) Text('${detail.decisionCount} décision(s) précédente(s) sur ce dossier.'),
+              if (detail.own) const Text('C’est ton propre dossier : toi seul peux décider du tien, et c’est écrit au journal.',
+                  key: Key('own-file')),
               const SizedBox(height: 12),
               Text('Véhicule déclaré', style: Theme.of(context).textTheme.titleMedium),
               if (detail.declarations.isNotEmpty)
@@ -668,7 +724,7 @@ class _ReviewPageState extends State<ReviewPage> {
                         'Tu peux demander une correction ou refuser, avec motif.'))),
               const Divider(height: 32),
               Text('Vidéo d’identité', style: Theme.of(context).textTheme.titleMedium),
-              Text(_videoLine(detail.identityVideo)),
+              Text(_videoLine(detail.identityVideo, needed: !detail.freeApproval)),
               const Divider(height: 32),
               Text('Photos et pièces', style: Theme.of(context).textTheme.titleMedium),
               for (final view in photoViews.where((v) => detail.photos[v] == null))
@@ -676,7 +732,7 @@ class _ReviewPageState extends State<ReviewPage> {
               for (final r in detail.requirements.where((r) => r.documentId == null))
                 Text('• ${r.document} : ${r.established ? 'non fournie' : 'non fournie · exigence à confirmer'}${_declared(detail, r.code)}'),
               for (final review in _reviews) _reviewCard(detail, review),
-              if (_action == 'approve' && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
+              if (_action == 'approve' && !_free && detail.requirements.any((r) => r.waivable && !_covered(r))) ...[
                 const SizedBox(height: 12),
                 Text('Dérogations', style: Theme.of(context).textTheme.titleSmall),
                 const Text('Tu peux approuver sans une pièce du véhicule, avec un motif inscrit au journal. '
@@ -723,6 +779,8 @@ class _ReviewPageState extends State<ReviewPage> {
                   ButtonSegment(value: 'refuse', label: Text('Refuser')),
                   ButtonSegment(value: 'approve', label: Text('Approuver')),
                 ],
+                // The tick took the room of the words on a telephone.
+                showSelectedIcon: false,
                 selected: {_action},
                 onSelectionChanged: (value) => setState(() {
                   _action = value.first;
@@ -736,7 +794,7 @@ class _ReviewPageState extends State<ReviewPage> {
                   TextButton(onPressed: () => setState(() { _action = _proposedAction!; _propose(); }), child: const Text('Appliquer')),
                 ]),
               const SizedBox(height: 12),
-              ..._decisionReason(),
+              if (_free) _without(detail) else ..._decisionReason(),
               const SizedBox(height: 12),
               TextField(controller: _details, maxLength: maxDetails, maxLines: null, minLines: 3, onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: 'Explication pour le candidat (facultative)',
@@ -757,6 +815,39 @@ class _ReviewPageState extends State<ReviewPage> {
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
             ]),
     );
+  }
+
+  /// What this approval does without, in plain words; no reason is asked.
+  Widget _without(Detail detail) {
+    final absent = photoViews.where((v) => detail.photos[v] == null).length;
+    final unseen = _reviews.where((r) => r.isPhoto && r.result != 'acceptable').length;
+    final person = _uncovered.where((r) => !r.waivable).toList();
+    final lines = [
+      for (final r in _uncovered)
+        '${_documentName(r)} : ${r.documentId == null ? 'non fournie' : r.expired ? 'expirée' : 'non jugée « acceptable »'}',
+      if (absent > 0) absent == photoViews.length ? 'Les 6 photos de la voiture : non fournies' : 'Photos de la voiture : $absent non fournie${absent > 1 ? 's' : ''}',
+      if (unseen > 0) 'Photos de la voiture : $unseen non jugée${unseen > 1 ? 's' : ''} « acceptable${unseen > 1 ? 's' : ''} »',
+      if (detail.identityVideo?.accepted != true) 'Vidéo d’identité : pas encore acceptée',
+      if (detail.missingVehicleFields.isNotEmpty)
+        'Informations de la voiture : ${detail.missingVehicleFields.map((f) => _vehicleLabel(f).toLowerCase()).join(', ')}',
+    ];
+    final scheme = Theme.of(context).colorScheme, text = Theme.of(context).textTheme;
+    if (lines.isEmpty) return const Text('Dossier complet et conforme : rien ne manque.', key: Key('free-approval'));
+    return Card(key: const Key('free-approval'), margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(16), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Tu valides sans :', style: text.titleSmall),
+      const SizedBox(height: 4),
+      for (final line in lines) Text('• $line'),
+      const SizedBox(height: 8),
+      const Text('Aucun motif à donner. Le journal garde ton nom et ce qui manquait.'),
+      if (person.isNotEmpty && detail.approvalLevel == 'founder') Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+          'Attention : ce chauffeur prendra des clients sans ${person.map((r) => r.code == 'IDENTITY' ? 'pièce d’identité' : 'permis').join(' ni ')} '
+          '${person.length > 1 ? 'vérifiés' : person.single.code == 'IDENTITY' ? 'vérifiée' : 'vérifié'}.',
+          style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600))),
+      if (detail.missingVehicleFields.contains('offeredPassengerSeats')) const Padding(padding: EdgeInsets.only(top: 8), child: Text(
+          'Aucune demande ne lui arrivera tant qu’il n’a pas indiqué son nombre de places : après ta validation, il le remplit '
+          'dans son dossier chauffeur.')),
+    ])));
   }
 
   Widget _reviewCard(Detail detail, Review review) {
@@ -784,6 +875,9 @@ class _ReviewPageState extends State<ReviewPage> {
         if (review.result != null)
           TextButton(onPressed: () => _judge(review, null), child: const Text('Ne pas juger')),
       ]),
+      if (review.result == 'acceptable' && review.asksEndDate)
+        EndDateField(key: ValueKey('end-${review.id}'), entry: review.endDate, driver: requirement?.validUntil,
+            onChanged: () => setState(_propose)),
       if (review.result == 'to_correct') ...[
         const SizedBox(height: 8),
         _reasonList(
@@ -859,10 +953,10 @@ class _ReviewPageState extends State<ReviewPage> {
     ];
   }
 
-  /// The approval waits for an accepted identity video (the server refuses it otherwise).
-  static String _videoLine(FileIdentityVideo? video) => switch (video?.state) {
-    null => 'Pas encore envoyée : l’approbation attend une vidéo acceptée.',
-    'received' => 'Envoyée, à examiner dans « Vidéos d’identité » : l’approbation attend son acceptation.',
+  /// An ordinary examiner's approval waits for an accepted identity video (the server refuses it otherwise).
+  static String _videoLine(FileIdentityVideo? video, {required bool needed}) => switch (video?.state) {
+    null => 'Pas encore envoyée${needed ? ' : l’approbation attend une vidéo acceptée' : ''}.',
+    'received' => 'Envoyée, à examiner dans « Vidéos d’identité »${needed ? ' : l’approbation attend son acceptation' : ''}.',
     'accepted' => 'Acceptée${video!.contentAvailable ? '' : ' (vidéo effacée après 30 jours, la décision reste)'}.',
     _ => 'Refusée (${identityVideoReasons[video!.reasonCode] ?? video.reasonCode}) : le candidat doit en envoyer une autre.',
   };

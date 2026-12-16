@@ -2,6 +2,7 @@ package com.waka.identity.api;
 
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
+import com.waka.identity.admission.EndDate;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.operations.api.ApiExceptionHandler;
 import com.waka.operations.api.RequestDiagnosticsFilter;
@@ -85,7 +86,17 @@ class AdmissionReviewControllerTest {
         mvc.perform(decide(withDocument(document.toString()))).andExpect(status().isCreated()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.action").value("request_correction"))
                 .andExpect(jsonPath("$.photoReviews[0].result").value("to_correct"))
-                .andExpect(jsonPath("$.documentReviews[0].documentType").value("INSURANCE"));
+                .andExpect(jsonPath("$.documentReviews[0].documentType").value("INSURANCE"))
+                .andExpect(jsonPath("$.documentReviews[0].*", org.hamcrest.Matchers.hasSize(4)));
+        // The end date read on an accepted identity document or licence reaches the service; another writing is refused.
+        String read = "{\"expectedVersion\":3,\"action\":\"refuse\",\"reasonCode\":\"NAME_MISMATCH\",\"documentDecisions\":[{\"documentId\":\"" + document
+                + "\",\"result\":\"acceptable\",\"endDate\":\"2031-05-12\"}]}";
+        mvc.perform(decide(read)).andExpect(status().isCreated());
+        verify(service).decide(any(), any(), any(), any(), any(), anyLong(), eq("refuse"), any(), any(), any(), eq(List.of(
+                new AdmissionReviewService.DocumentReview(document, null, "acceptable", null, EndDate.parse("2031-05-12")))), any());
+        for (String wrong : new String[] { "2031-02-30", "12/05/2031", "", "NONE" }) {
+            mvc.perform(decide(read.replace("2031-05-12", wrong))).andExpect(status().isBadRequest());
+        }
         mvc.perform(decide(withDocument(document.toString()).replace("\"documentId\"", "\"documentType\":\"INSURANCE\",\"documentId\"")))
                 .andExpect(status().isBadRequest());
         mvc.perform(decide("{\"expectedVersion\":3,\"action\":\"approve\",\"reasonCode\":\"ALL_GOOD\",\"waivers\":[{\"code\":\"INSURANCE\"}]}"))

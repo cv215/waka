@@ -193,8 +193,8 @@ const english = <String, String>{
       'Trial of 7 periods of 24 h',
   'Abonnement de 30 jours (3 000 F)':
       '30-day subscription (3,000 F)',
-  'À renouveler dans ma candidature : {length} pièce(s).':
-      'To renew in my application: {length} document(s).',
+  'À renouveler dans « Mes pièces » : {length} pièce(s).':
+      'To renew in “My documents”: {length} document(s).',
   'Prendre 30 jours d’abonnement (3 000 F)':
       'Take 30 days of subscription (3,000 F)',
   'Date de fin de validité (Annuler s’il n’y en a pas)':
@@ -335,6 +335,14 @@ const english = <String, String>{
       'Application replaced',
   'Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.':
       'Thank you, your application has been sent. The Ouimoon team will review it and contact you.',
+  'Complète ta voiture': 'Complete your car',
+  'Sans ton nombre de places, aucune demande ne peut t’arriver.': 'Without your number of seats, no request can reach you.',
+  'Quelques informations manquent encore.': 'A few details are still missing.',
+  'Sans ton nombre de places, aucune demande ne peut t’arriver. Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.':
+      'Without your number of seats, no request can reach you. Fill in what is missing; what is already saved no longer changes.',
+  'Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.':
+      'Fill in what is missing; what is already saved no longer changes.',
+  'Enregistrer ma voiture': 'Save my car',
   'Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.':
       'You can switch to driver mode. Access also depends on the validity of your documents and, for a private driver, on the subscription.',
   'Dernière décision':
@@ -569,6 +577,8 @@ const english = <String, String>{
       'At departure, ask each passenger for their 6-digit code. Only a passenger who has paid can board.',
   'Tu es payé à l’embarquement de chaque passager.':
       'You are paid when each passenger boards.',
+  'Au départ, touche « Démarrer le voyage ». Sinon, 1 h après l’heure prévue, un passager peut annuler et tout récupérer, et tu ne peux pas déclarer un absent.':
+      'When you leave, tap “Start the trip”. Otherwise, 1 h after the planned time, a passenger can cancel and get everything back, and you cannot declare an absence.',
   'Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.':
       'An absent passenger can be reported after the scheduled time at their stop: 30% of the price is kept, half of it for you.',
   'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi.':
@@ -587,8 +597,8 @@ const english = <String, String>{
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 800 F, elle est de 697 F.':
-      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for an 800 F VIP ride, it is 697 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 950 F, elle est de 827 F.':
+      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for a 950 F VIP ride, it is 827 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
@@ -599,8 +609,8 @@ const english = <String, String>{
       'This number is added in Account, then “Sign-in methods”.',
   'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F. Ils s’affichent avant que tu confirmes.':
       'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F. They are shown before you confirm.',
-  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 350 F.':
-      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 350 F.',
+  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 342 F.':
+      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 342 F.',
   'Ton accès de particulier':
       'Your access as a private driver',
   'Après l’approbation, un accès provisoire te permet de faire ta première course.':
@@ -770,8 +780,94 @@ const english = <String, String>{
       'Rides and trips are driven in the Ouimoon Chauffeur app. Install it, then sign in with this same account: your application, your earnings and your identity are waiting for you there.',
   'Installer Ouimoon Chauffeur':
       'Install Ouimoon Chauffeur',
-  'Autorise la position pour ce site dans les réglages du navigateur (le cadenas à gauche de l’adresse), puis touche « J’ai autorisé ».':
-      'Allow location for this site in the browser settings (the padlock left of the address), then tap “I have allowed it”.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.':
+      'Open the Settings app of your iPhone, then “Privacy & Security”, then “Location Services”. Turn it on.',
+  'Plus bas dans cette liste, touche « Sites web Safari », puis « Lorsque l’app est active ».':
+      'Further down this list, tap “Safari Websites”, then “While Using the App”.',
+  'Plus bas dans cette liste, touche le navigateur que tu utilises (pour Safari : « Sites web Safari »), puis « Lorsque l’app est active ».':
+      'Further down this list, tap the browser you use (for Safari: “Safari Websites”), then “While Using the App”.',
+  'Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».':
+      'Come back here and tap “I have allowed it”. If the iPhone asks, tap “Allow”.',
+  'Garde le doigt sur l’icône Ouimoon de ton écran d’accueil, puis touche « Infos sur l’appli ».':
+      'Keep your finger on the Ouimoon icon of your home screen, then tap “App info”.',
+  'Touche « Autorisations », puis « Position », puis autorise.':
+      'Tap “Permissions”, then “Location”, then allow it.',
+  'Reviens ici et touche « J’ai autorisé ».':
+      'Come back here and tap “I have allowed it”.',
+  'Touche l’icône à gauche de l’adresse du site, en haut.':
+      'Tap the icon left of the website’s address, at the top.',
+  'Ouvre « Autorisations », puis autorise « Position ».':
+      'Open “Permissions”, then allow “Location”.',
+  'Ta position est encore refusée. Relance Ouimoon ; si l’iPhone refuse toujours, ouvre {site} dans Safari.':
+      'Your location is still refused. Restart Ouimoon; if the iPhone still refuses, open {site} in Safari.',
+  'Ta position est encore refusée. Relance Ouimoon après avoir changé le réglage.':
+      'Your location is still refused. Restart Ouimoon after changing the setting.',
+  'Ta position est encore refusée.':
+      'Your location is still refused.',
+  'Quitter':
+      'Leave',
+  'Le chauffeur est prévenu. Si tu as déjà payé, tu es remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'The driver is told. If you have already paid, you are refunded in full. You cannot go back.',
+  'Choisis ta direction dans la liste qui s’affiche, ou efface-la.':
+      'Choose your direction in the list shown, or clear it.',
+  'Écrire le code du client':
+      'Type the client’s code',
+  'Le code du passager a 6 chiffres.':
+      'The passenger’s code has 6 digits.',
+  'Trop de demandes pour l’instant. Réessaie plus tard.':
+      'Too many requests for now. Try again later.',
+  'Tu as déjà trop de demandes en cours (5 au plus) ou publiées aujourd’hui (10 au plus). Annule une demande, ou réessaie demain.':
+      'You already have too many open requests (5 at most) or published today (10 at most). Cancel one, or try again tomorrow.',
+  'Écris la ville de départ et la ville d’arrivée.':
+      'Write the departure town and the arrival town.',
+  'Envoyer sans date de validité ?':
+      'Send without an expiry date?',
+  'Ta pièce porte une date de fin ? Touche « Ne pas envoyer », puis recommence et choisis cette date. Elle n’en porte pas ? Envoie-la ainsi.':
+      'Does your document show an end date? Tap “Do not send”, then start again and choose that date. It shows none? Send it as it is.',
+  'Ne pas envoyer':
+      'Do not send',
+  'Envoyer sans date':
+      'Send without a date',
+  'Rien de nouveau à enregistrer : remplis d’abord un champ vide.':
+      'Nothing new to save: fill in an empty field first.',
+  'Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.':
+      'Location still refused. Open driver mode: the steps for your phone are written there.',
+  'Relancer Ouimoon':
+      'Restart Ouimoon',
+  'Vérification…':
+      'Checking…',
+  'Ta voiture ne peut pas proposer autant de places. Choisis-en moins.':
+      'Your car cannot offer that many seats. Choose fewer.',
+  'Voyage refusé : vérifie les lieux, les heures (départ dans 1 h au moins) et les prix.':
+      'Trip refused: check the places, the times (leaving in at least 1 h) and the prices.',
+  'Complète d’abord ta voiture : il manque son nombre de places.':
+      'Complete your car first: its number of seats is missing.',
+  'Il manque le nombre de places de ta voiture':
+      'Your car’s number of seats is missing',
+  'Sans lui, aucun voyage ne peut être publié. Ajoute-le, puis reviens ici.':
+      'Without it, no trip can be published. Add it, then come back here.',
+  'Compléter ma voiture':
+      'Complete my car',
+  'Le départ doit être au moins 1 h après maintenant. Choisis une heure plus tard.':
+      'The departure must be at least 1 h from now. Choose a later time.',
+  'Le départ doit être dans les 60 jours qui viennent.':
+      'The departure must be within the next 60 days.',
+  'Un voyage dure 48 h au plus entre le départ et l’arrivée.':
+      'A trip lasts 48 h at most between departure and arrival.',
+  'Escale retirée.':
+      'Stop removed.',
+  'Remettre':
+      'Put back',
+  'Retirer cette escale':
+      'Remove this stop',
+  'Quitter sans publier ?':
+      'Leave without publishing?',
+  'Ce que tu as écrit sera perdu.':
+      'What you wrote will be lost.',
+  'Publication en cours…':
+      'Publishing…',
+  'Voyage publié. La liste n’a pas pu être relue : touche Actualiser.':
+      'Trip published. The list could not be read again: tap Refresh.',
   'Ouvre les réglages du téléphone, puis Applications, Ouimoon Chauffeur, Autorisations, Position.':
       'Open the phone settings, then Apps, Ouimoon Chauffeur, Permissions, Location.',
   'Active la localisation du téléphone':
@@ -1367,6 +1463,8 @@ const english = <String, String>{
       'There is nothing left to pay here: the time has passed or it is already paid.',
   'Le solde de cette poche ne suffit pas.':
       'The balance of this pocket is not enough.',
+  'Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.':
+      'Withdrawals are paused while we run a check. Your money stays on your account: try again later.',
   'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.':
       'Your Ouimoon credit cannot go over 300,000 F, pending top-ups included.',
   'Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.':
@@ -1427,10 +1525,14 @@ const english = <String, String>{
       'Your credit is negative: a top-up brings it back to zero.',
   'Recharger mon crédit':
       'Top up my credit',
-  'Retrait de {amountXaf} F en cours (frais {feeXaf} F). Il arrive en général en quelques minutes.':
-      'Withdrawal of {amountXaf} F in progress (fee {feeXaf} F). It usually arrives within a few minutes.',
-  'Retrait de {amountXaf} F envoyé.':
-      'Withdrawal of {amountXaf} F sent.',
+  'Retrait de {total} F en cours : tu reçois {amountXaf} F ({feeXaf} F de frais). Il arrive en général en quelques minutes.':
+      'Withdrawal of {total} F in progress: you receive {amountXaf} F ({feeXaf} F fee). It usually arrives within a few minutes.',
+  'Retrait envoyé : {amountXaf} F sur ton numéro.':
+      'Withdrawal sent: {amountXaf} F to your number.',
+  'Retrait non envoyé': 'Withdrawal not sent',
+  'Le service de paiement n’a pas envoyé l’argent. Tes {total} F sont revenus dans Ouimoon, frais compris : tu n’as rien perdu.\n\nNotre équipe est prévenue. Vérifie que ton numéro est bien un compte {operator}, puis réessaie plus tard.':
+      'The payment service did not send the money. Your {total} F are back in Ouimoon, fee included: you have lost nothing.\n\nOur team has been told. Check that your number really is a {operator} account, then try again later.',
+  'J’ai compris': 'Got it',
   'Le retrait a échoué : {v1} F ont été rendus, frais compris.':
       'The withdrawal failed: {v1} F have been returned, fee included.',
   'Crédit Ouimoon':
@@ -1465,38 +1567,46 @@ const english = <String, String>{
       'My earnings ({earningsXaf} F)',
   'Mon crédit ({creditXaf} F)':
       'My credit ({creditXaf} F)',
-  'Montant à recevoir ({withdrawMin} à {withdrawMax} F)':
-      'Amount to receive ({withdrawMin} to {withdrawMax} F)',
-  'Frais : {fee} F · retiré de la poche : {v1} F':
-      'Fee: {fee} F · taken from the pocket: {v1} F',
-  'Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.':
-      'Fees on earnings: MTN 2.5% + 100 F · Orange 4.2% + 50 F.',
-  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.':
-      'Credit pays your rides with no fee at all. Withdrawing it costs: MTN 6.5% + 105 F · Orange 8% + 55 F.',
+  'Somme à retirer ({withdrawMin} à {withdrawMax} F)':
+      'Sum to withdraw ({withdrawMin} to {withdrawMax} F)',
+  'Tu reçois {received} F · frais compris : {fee} F':
+      'You receive {received} F · fee included: {fee} F',
+  'Frais des gains, sur la somme reçue : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.':
+      'Fees on earnings, on the sum received: MTN 2.5% + 100 F · Orange 4.2% + 50 F.',
+  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : MTN 6,5 % + 105 F · Orange 8 % + 55 F.':
+      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: MTN 6.5% + 105 F · Orange 8% + 55 F.',
   'Mon numéro de retrait':
       'My withdrawal number',
   'Celui enregistré dans Compte > Moyens de connexion.':
       'The one saved in Account > Sign-in methods.',
-  'Entre {withdrawMin} et {withdrawMax} F.':
-      'Between {withdrawMin} and {withdrawMax} F.',
-  'Cette poche ne contient pas {v1} F.':
-      'This pocket does not hold {v1} F.',
+  'Un retrait commence à {withdrawMin} F et cette poche contient {available} F.':
+      'A withdrawal starts at {withdrawMin} F and this pocket holds {available} F.',
+  'Écris la somme à retirer, entre {withdrawMin} et {withdrawMax} F.':
+      'Enter the sum to withdraw, between {withdrawMin} and {withdrawMax} F.',
+  'Le minimum est de {withdrawMin} F : écris une somme plus grande.':
+      'The minimum is {withdrawMin} F: enter a larger sum.',
+  'Le maximum est de {withdrawMax} F par retrait.':
+      'The maximum is {withdrawMax} F per withdrawal.',
+  'Cette poche contient {available} F : écris une somme plus petite.':
+      'This pocket holds {available} F: enter a smaller sum.',
   'Numéro attendu : 9 chiffres commençant par 6.':
       'Number expected: 9 digits starting with 6.',
   'Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.':
       'You are part of the Ouimoon team. Ask the founder to remove your administration access, then come back here.',
   'Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.':
       'A ride is in progress or being searched for. Finish it or cancel it first.',
-  'Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.':
-      'You have an upcoming trip, booked or published. Cancel it or wait until it has passed.',
+  'Tu as un voyage à venir, réservé ou publié, ou une place payée pas encore réglée. Annule-le, ou attends qu’il soit passé et réglé.':
+      'You have an upcoming trip, booked or published, or a paid seat not settled yet. Cancel it, or wait until it has passed and is settled.',
+  'Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».':
+      'This absence cannot be declared here: Ouimoon support settles this seat. If the car has not left yet, tap “Start the trip” first.',
   'Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.':
       'A payment or a withdrawal is in progress. Wait until it is finished (a few minutes), then come back here.',
   'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».':
       'Your Ouimoon balance is negative: it must first come back to zero. A top-up brings your credit back to zero; if you are a driver, your next rides pay back your earnings. The details are in “My money”.',
   'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.':
       'A client is disputing the payment for one of your journeys: wait for customer service’s decision, then come back here.',
-  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, plus les frais), puis reviens ici.':
-      'You still have {v1} on your account. Withdraw it first from your wallet ({v2} minimum, plus fees), then come back here.',
+  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, frais compris), puis reviens ici.':
+      'You still have {v1} on your account. Withdraw it first from your wallet ({v2} minimum, fees included), then come back here.',
   'Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.':
       'Your account has no e-mail address to receive the confirmation code. Ask the Ouimoon team below to close it.',
   'Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.':
@@ -1811,8 +1921,8 @@ const english = <String, String>{
       'Ride finished: your share is in your earnings.',
   'Le client a annulé la course.':
       'The client cancelled the ride.',
-  'Tu as annulé la course : le client est remboursé.':
-      'You cancelled the ride: the client is refunded.',
+  'Course annulée : le client est remboursé.':
+      'Ride cancelled: the client is refunded.',
   'Client absent : la course est close et le client remboursé.':
       'Client absent: the ride is closed and the client refunded.',
   'Le client n’a pas payé à temps : la course est annulée.':
@@ -1863,6 +1973,14 @@ const english = <String, String>{
       'Finish the ride',
   'Annuler cette course (client remboursé)':
       'Cancel this ride (client refunded)',
+  'Annuler cette course ?':
+      'Cancel this ride?',
+  'Le client est prévenu. S’il a déjà payé, il est remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'The client is told. If they have already paid, they are refunded in full. You cannot undo this.',
+  'Déclarer ce client absent ?':
+      'Report this client absent?',
+  'Il est prévenu et remboursé en entier. Tu ne gagnes rien sur cette course et tu ne pourras pas revenir en arrière.':
+      'They are told and refunded in full. You earn nothing on this ride and you cannot undo this.',
   'Tu gagnes {driverXaf} F':
       'You earn {driverXaf} F',
   'Client à {v1} de route':
@@ -2045,12 +2163,20 @@ const english = <String, String>{
       'No incidents.',
   'Annuler cette réservation ?':
       'Cancel this booking?',
-  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.':
-      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h.',
+  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler. Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.':
+      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel. If the driver has not started 1 h after the planned time, you get everything back.',
+  'Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
+      'The trip has started: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
   'Garder':
       'Keep',
   'Annuler la réservation':
       'Cancel the booking',
+  'Annuler ce voyage ?':
+      'Cancel this trip?',
+  'Chaque passager pas encore monté est prévenu et remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'Each passenger not yet on board is told and refunded in full. You cannot undo this.',
+  'Annuler le voyage':
+      'Cancel the trip',
   'Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.':
       'No subscription is needed for trips. Ouimoon keeps 10% of the price; you are paid at boarding.',
   'Tu n’as publié aucun voyage.':
@@ -2142,6 +2268,12 @@ const english = <String, String>{
       'Passenger boarded: {seats} seat(s). You will receive {driverXaf} F.',
   'Passager déclaré absent : 30 % retenus, {driverXaf} F pour toi, le reste lui est remboursé.':
       'Passenger reported absent: 30% kept, {driverXaf} F for you, the rest is refunded to them.',
+  'Déclarer ce passager absent ?':
+      'Report this passenger absent?',
+  '30 % du prix sont retenus et le reste lui est remboursé. Ensuite, tu ne pourras plus le faire monter.':
+      '30% of the price is kept and the rest is refunded to them. After that, you can no longer let them board.',
+  'Déclarer absent':
+      'Report absent',
   'Code du passager':
       'Passenger’s code',
   'Embarquer':
@@ -2285,8 +2417,8 @@ const english = <String, String>{
       'Without your name or your e-mail address: payments and accounting records, your rides and trips (dates, pickup and arrival places) and the messages of your reports. If you are a driver, your driver application (documents and photos) stays in a private space and is no longer used.',
   'Demande envoyée à l’équipe Ouimoon. Ton compte sera fermé dès qu’elle l’aura traitée.':
       'Request sent to the Ouimoon team. Your account will be closed as soon as they have handled it.',
-  'Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, plus les frais) : pour supprimer ton compte, tu dois y renoncer.':
-      'You still have {left} ({detail}). That is too little for a withdrawal ({minimum} minimum, plus fees): to delete your account, you must give it up.',
+  'Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, frais compris) : pour supprimer ton compte, tu dois y renoncer.':
+      'You still have {left} ({detail}). That is too little for a withdrawal ({minimum} minimum, fees included): to delete your account, you must give it up.',
   'crédit {v1}':
       'credit {v1}',
   'gains {v1}':
@@ -2341,6 +2473,8 @@ const english = <String, String>{
       'the client',
   '{mode} · tu gagnes {driverXaf} F':
       '{mode} · you earn {driverXaf} F',
+  '{mode} · aucun gain':
+      '{mode} · no earnings',
   '{seats} place(s)':
       '{seats} seat(s)',
   'Nouvelle course · VIP':
@@ -2531,10 +2665,10 @@ const english = <String, String>{
       'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you. If you cancel, everyone is refunded in full.',
   'Ton argent':
       'Your money',
-  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
-      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, to your withdrawal number (Account, “Sign-in methods”).',
-  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.':
-      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 350 F.',
+  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
+      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, fee included, to your withdrawal number (Account, “Sign-in methods”).',
+  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.':
+      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 342 F.',
   'Changer le point de rendez-vous':
       'Change the meeting point',
   'Tu as proposé un autre point de rendez-vous ({metres} m) : ton chauffeur doit répondre.':
@@ -2765,6 +2899,10 @@ const english = <String, String>{
   'Arrivée en temps réel': 'Arrival in real time',
   'Au départ, touche « Démarrer le voyage » : tes passagers qui ont payé voient ta voiture et l’heure d’arrivée. Garde Ouimoon ouvert pendant la route.': 'When you leave, tap “Start the trip”: your passengers who have paid see your car and the arrival time. Keep Ouimoon open on the road.',
   'Démarrer le voyage': 'Start the trip',
+  'Des passagers n’ont pas donné leur code': 'Some passengers have not given their code',
+  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Déclare-le absent après l’heure prévue.': '{seats} paid seat(s) without a code. Ask for it before you leave: you are paid at boarding. A passenger did not come? Mark them absent after the planned time.',
+  'Partir quand même': 'Leave anyway',
+  'Demander les codes': 'Ask for the codes',
   'Possible 30 minutes avant le départ ({hour}).': 'Possible 30 minutes before departure ({hour}).',
   'Tu es en route': 'You are on the road',
   '{place} dans environ {time} (vers {hour})': '{place} in about {time} (around {hour})',
@@ -2789,4 +2927,101 @@ const english = <String, String>{
   'Code': 'Code',
   'En attente du paiement du client': 'Waiting for the client’s payment',
   'Ton client propose un autre point de rendez-vous': 'Your client suggests another meeting point',
+  // « Mes pièces » (founder, 16 December 2026, K58).
+  'Mes pièces': 'My documents',
+  'Pièce d’identité': 'Identity document',
+  'Permis de conduire': 'Driving licence',
+  'Carte grise': 'Vehicle registration certificate',
+  'Attestation d’assurance': 'Insurance certificate',
+  'Visite technique': 'Vehicle inspection',
+  'Autorisation du propriétaire': 'Owner’s authorisation',
+  'Licence de transport': 'Transport licence',
+  'Carte bleue du taxi': 'Taxi “blue card”',
+  'Une photo nette, de jour, de la voiture de ton dossier.': 'A clear daylight photo of the car in your file.',
+  'Ta carte nationale d’identité ou ton passeport, entier et lisible.': 'Your national identity card or passport, whole and readable.',
+  'Ton permis en cours de validité, entier et lisible.': 'Your valid licence, whole and readable.',
+  'La carte grise de la voiture de ton dossier.': 'The registration certificate of the car in your file.',
+  'L’attestation en cours de validité de ta voiture.': 'Your car’s valid insurance certificate.',
+  'Le certificat en cours de validité.': 'The valid certificate.',
+  'Le papier signé du propriétaire qui t’autorise à utiliser la voiture.': 'The paper signed by the owner allowing you to use the car.',
+  'Celle de l’exploitant du taxi, première catégorie.': 'The taxi operator’s licence, first category.',
+  'La carte de transport public délivrée pour le taxi.': 'The public transport card issued for the taxi.',
+  'Avant de la voiture': 'Front of the car',
+  '{piece} : c’est envoyé. Un agent de Ouimoon va regarder.': '{piece}: sent. A Ouimoon agent will look at it.',
+  'Cette pièce est déjà acceptée et encore valable : garde-la.': 'This document is already accepted and still valid: keep it.',
+  'Un agent a déjà cette pièce. Attends sa réponse.': 'An agent already has this document. Wait for the answer.',
+  'Cette image a été refusée : photographie la pièce en entier, nette et lisible (JPEG ou PNG).': 'This image was refused: photograph the whole document, clear and readable (JPEG or PNG).',
+  'Ce dossier ne reçoit plus de pièces. Actualise.': 'This file no longer accepts documents. Refresh.',
+  '1 pièce à envoyer': '1 document to send',
+  '{count} pièces à envoyer': '{count} documents to send',
+  'Tout est envoyé': 'Everything is sent',
+  'Dossier complet': 'File complete',
+  'Une pièce obligatoire n’est plus valable : les nouvelles courses reprennent dès que la nouvelle est acceptée.': 'A required document is no longer valid: new rides resume as soon as the new one is accepted.',
+  'Tu continues de rouler pendant qu’un agent regarde tes pièces.': 'You keep driving while an agent looks at your documents.',
+  'Toutes tes pièces sont acceptées. Rien à faire.': 'All your documents are accepted. Nothing to do.',
+  'À envoyer': 'To send',
+  'Expirée pendant l’examen : envoies-en une autre': 'Expired while being checked: send another one',
+  'Expirée : envoie la nouvelle': 'Expired: send the new one',
+  'À refaire': 'To redo',
+  'Acceptée, valable jusqu’au {day}': 'Accepted, valid until {day}',
+  'Un agent la regarde. Rien à faire.': 'An agent is looking at it. Nothing to do.',
+  'Reçue, mais aucun agent ne l’a en examen : envoie-la de nouveau.': 'Received, but no agent is reviewing it: send it again.',
+  'Cette pièce ne peut pas être changée maintenant : elle est déjà acceptée et valable, un agent la regarde, ou le dossier est fermé.': 'This document can’t be changed right now: it is already accepted and valid, an agent is reviewing it, or the file is closed.',
+  'Acceptées': 'Accepted documents',
+  'Valable jusqu’au {day}': 'Valid until {day}',
+  'Une pièce acceptée et encore valable ne se remplace pas. Seule l’équipe Ouimoon voit tes pièces.': 'A document that is accepted and still valid cannot be replaced. Only the Ouimoon team sees your documents.',
+  'Voir où en sont tes pièces.': 'See where your documents stand.',
+  'Une pièce est à renouveler pour recevoir de nouvelles courses.': 'A document must be renewed to receive new rides.',
+  '1 pièce à envoyer. Tu continues de rouler.': '1 document to send. You keep driving.',
+  '{count} pièces à envoyer. Tu continues de rouler.': '{count} documents to send. You keep driving.',
+  'Tout est envoyé. Un agent regarde tes pièces.': 'Everything is sent. An agent is looking at your documents.',
+  'Toutes acceptées.': 'All accepted.',
+  'Ouvrir mes pièces': 'Open my documents',
+  'Aucun lieu trouvé. Vérifie l’écriture, ou essaie un quartier ou un lieu connu.': 'No place found. Check the spelling, or try a neighbourhood or a well-known place.',
+  'Tu ne vois pas la page de paiement ? Le navigateur l’a peut-être bloquée : touche « Ouvrir la page de paiement ».': 'Can’t see the payment page? The browser may have blocked it: tap “Open the payment page”.',
+  'Rien à retirer pour l’instant : ton crédit et tes gains sont à 0 F.': 'Nothing to withdraw for now: your credit and your earnings are at 0 F.',
+  'Choisis d’abord un niveau.': 'Choose a level first.',
+  'Ce niveau est déjà en vérification. Choisis-en un autre pour changer.': 'This level is already being checked. Choose another one to change it.',
+  'C’est déjà le niveau validé de ta voiture. Choisis-en un autre pour changer.': 'This is already your car’s approved level. Choose another one to change it.',
+  'Choisis d’abord le problème, en haut.': 'First choose the problem, above.',
+  'Écris ce qui s’est passé pour pouvoir envoyer.': 'Write what happened to be able to send.',
+  'Écris ton message ici': 'Write your message here',
+  'Places de ma voiture': 'My car’s seats',
+  'Regarde ta carte grise : le nombre de personnes y est écrit, chauffeur compris.': 'Look at your registration certificate: the number of people is written there, driver included.',
+  'Places en tout, avec la tienne': 'Seats in all, including yours',
+  'Souvent 5 pour une berline.': 'Often 5 for a saloon car.',
+  'Places pour les passagers': 'Seats for passengers',
+  'Sans la tienne, 5 au maximum.': 'Without yours, 5 at most.',
+  'Vérifie bien : une fois enregistrés, ces nombres ne changent plus.': 'Check carefully: once saved, these numbers can’t be changed.',
+  'Écris un nombre entre 2 et 99 (souvent 5).': 'Write a number between 2 and 99 (often 5).',
+  'Écris un nombre entre 1 et 5.': 'Write a number between 1 and 5.',
+  'Ton dossier n’a pas pu être lu. Réessaie.': 'Your file could not be read. Try again.',
+  'Ça n’a pas pu être enregistré. Réessaie.': 'It could not be saved. Try again.',
+  'Les places de ta voiture sont enregistrées.': 'Your car’s seats are saved.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Notifications », puis « Ouimoon ».': 'Open your iPhone’s Settings app, then “Notifications”, then “Ouimoon”.',
+  'Active « Autoriser les notifications ».': 'Turn on “Allow Notifications”.',
+  'Touche « Notifications », puis autorise.': 'Tap “Notifications”, then allow them.',
+  'Ouvre « Autorisations », puis autorise « Notifications ».': 'Open “Permissions”, then allow “Notifications”.',
+  'Les notifications sont encore bloquées. Relance Ouimoon après avoir changé le réglage.': 'Notifications are still blocked. Restart Ouimoon after changing the setting.',
+  'Les notifications sont encore bloquées.': 'Notifications are still blocked.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Apps », puis « Safari » (ou le navigateur que tu utilises).': 'Open the Settings app on your iPhone, then “Apps”, then “Safari” (or the browser you use).',
+  'Touche « Appareil photo », puis « Autoriser ».': 'Tap “Camera”, then “Allow”.',
+  'Touche « Autorisations », puis « Appareil photo », puis autorise.': 'Tap “Permissions”, then “Camera”, then allow it.',
+  'Ouvre « Autorisations », puis autorise « Appareil photo ».': 'Open “Permissions”, then allow “Camera”.',
+  'Autoriser la caméra': 'Allow the camera',
+  'Ouvre les réglages du téléphone, puis Applications, Ouimoon, Autorisations, Appareil photo.': 'Open the phone settings, then Apps, Ouimoon, Permissions, Camera.',
+  'Ouvre les réglages du téléphone, puis Applications, Ouimoon, Notifications.': 'Open your phone’s settings, then Apps, Ouimoon, Notifications.',
+  'Autoriser les notifications': 'Allow notifications',
+  'Autoriser ma position': 'Allow my location',
+  'Elle sert à trouver ton point de départ et à te montrer la voiture qui arrive.': 'It is used to find your pickup point and to show you the car on its way.',
+  'Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.': 'If your email app does not open, write to us at {address}.',
+  'Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.': 'No email app opened. Write to us at {address}.',
+  'Copier l’adresse': 'Copy the address',
+  'Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.': 'Your car’s number of seats is missing: no request can reach you.',
+  'Ajouter mes places': 'Add my seats',
+  'Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.': 'Notifications blocked: with your phone locked, a ride may come without ringing.',
+  'Les autoriser': 'Allow them',
+  'Voir ce qui bloque': 'See what is blocking',
+  'Voir comment les autoriser': 'See how to allow them',
+  'Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.': 'No place found. Check the spelling, or tap the place on the map.',
 };

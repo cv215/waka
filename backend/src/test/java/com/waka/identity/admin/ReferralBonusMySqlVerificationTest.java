@@ -6,6 +6,7 @@ import com.waka.geo.GeoPoint;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
@@ -156,7 +157,7 @@ class ReferralBonusMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
+                for (String table : List.of("driver_piece_review", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
                         "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim",
                         "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
                         "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code",
@@ -311,6 +312,42 @@ class ReferralBonusMySqlVerificationTest {
             assertEquals(3425 + 697, earnings(paul));
             assertEquals(513 + 103, revenue());
             assertEquals(800, released(vip));
+            assertNoMoneyInHolds();
+        } finally { quotes = before; }
+    }
+
+    /**
+     * Founder, 16 December 2026: « 5 F et 2 F » a shared seat, « Garder 20 F et 10 F » in VIP. A ride ordered before the
+     * change keeps its 10 F and 5 F a seat.
+     */
+    @Test void aSharedSeatOwes5And2OnTheLatestGridWhileAnOlderRideKeepsItsTerms() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
+        attach(aminata, brice);
+        attach(paul, chantal);
+        fund(aminata, 50_000);
+        var before = quotes;
+        java.util.function.Function<String, PersistentQuoteService> selling = version -> new PersistentQuoteService(sessions, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()),
+                new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), version,
+                (a, b) -> new BigDecimal("4500"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        try {
+            quotes = selling.apply("launch-v3");
+            UUID older = boarded(aminata, paul, Mode.SHARED, 3);
+            quotes = selling.apply("launch-v4");
+            rides.driverAction(paul.token, paul.client, older, "finish", null);
+            assertEquals(960, price(older));
+            assertArrayEquals(new int[] { 30, 15 }, bonuses(older));
+
+            UUID shared = finished(aminata, paul, Mode.SHARED, 3);
+            assertEquals(960, price(shared), "the same price for the client");
+            assertArrayEquals(new int[] { 15, 6 }, bonuses(shared));
+            assertEquals("15:HELD", bonus(shared, brice));
+            assertEquals("6:HELD", bonus(shared, chantal));
+            UUID vip = finished(aminata, paul, Mode.VIP, 3);
+            assertEquals(950, price(vip));
+            assertArrayEquals(new int[] { 20, 10 }, bonuses(vip));
+            assertEquals(836 + 836 + 827, earnings(paul), "the driver's share does not move with the bonuses");
+            assertEquals(124 + 124 + 123, revenue());
             assertNoMoneyInHolds();
         } finally { quotes = before; }
     }
@@ -843,7 +880,7 @@ class ReferralBonusMySqlVerificationTest {
         reviews.decide(agent.token, agent.client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
                 detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+                        .map(r -> EndDates.accepted(r)).toList(), waivers);
         assertEquals("approved", applications.read(driver.token, driver.client, app).state());
         return driver;
     }

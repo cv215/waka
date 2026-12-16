@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/language_choice.dart';
+import '../../home/data/connection_zone.dart' show LocationAccess, locationAccess;
 import '../../identity/application/identity_video_flow.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
@@ -23,6 +25,7 @@ import 'driver_hub_page.dart' show canDriveCityRides;
 typedef PositionPermission = Future<bool?> Function({bool ask});
 
 Future<bool?> devicePositionAllowed({bool ask = false}) async {
+  if (kIsWeb) return await locationAccess(ask: ask) == LocationAccess.granted;
   try {
     var permission = await Geolocator.checkPermission();
     if (ask && permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
@@ -131,12 +134,19 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
 
   Future<void> _start(String category) async {
     await _login!.startApplication(category);
-    if (mounted && _login!.application != null) _openFile(0);
+    if (!mounted) return;
+    if (_login!.applicationFailure != null) return tellApplicationFailure(context, _login!);
+    if (_login!.application != null) _openFile(0);
   }
 
   Future<void> _askPosition() async {
     final allowed = await widget.position(ask: true);
-    if (mounted) setState(() => _position = allowed);
+    if (!mounted) return;
+    setState(() => _position = allowed);
+    if (allowed == false) {
+      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(duration: const Duration(seconds: 8),
+          content: Text(tr('Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.'))));
+    }
   }
 
   /// The profile in service, as on « Mon profil chauffeur ».
@@ -246,6 +256,10 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     final editable = file != null && file.editable && !approved;
     switch (id) {
       case GuideStepId.file:
+        // A request without an answer is taken up again: the button never stays grey for good.
+        if (login.pendingApplication != null && file == null) {
+          return button(tr('Reprendre ma demande'), () async { await login.resumeApplication(); if (mounted) await _load(); });
+        }
         if (file != null || approved || !login.noApplication) return null;
         return button(_shown == 'private' ? tr('Ouvrir mon dossier particulier') : tr('Ouvrir mon dossier taxi'),
             login.canStartApplication ? () => _start(_shown) : null);
@@ -617,6 +631,7 @@ List<GuideChapter> driverGuideFor(String category) {
       ]),
       GuideStep(GuideStepId.boardVoyage, Icons.how_to_reg_outlined, tr('Embarque tes passagers'), [
         tr('Scanne le QR code de chaque passager, ou saisis son code à 6 chiffres : tu es payé à son embarquement.'),
+        tr('Au départ, touche « Démarrer le voyage ». Sinon, 1 h après l’heure prévue, un passager peut annuler et tout récupérer, et tu ne peux pas déclarer un absent.'),
         tr('Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.'),
         tr('Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi. Si tu annules, chacun est remboursé en entier.'),
       ]),
@@ -625,12 +640,12 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.earnings, Icons.payments_outlined, tr('Ce que tu gagnes'), [
         tr('Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.'),
         tr('Demander des espèces à un client est interdit : un signalement vaut un avertissement, puis la suspension de ton compte.'),
-        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 800 F, elle est de 697 F.'),
+        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 950 F, elle est de 827 F.'),
         tr('Taxi et particulier ont les mêmes prix et la même commission.'),
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [
-        tr('Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, vers ton numéro de retrait (Compte, « Moyens de connexion »).'),
-        tr('Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.'),
+        tr('Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).'),
+        tr('Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.'),
       ]),
       if (!taxi)
         GuideStep(GuideStepId.privateAccess, Icons.event_available_outlined, tr('Ton accès de particulier'), [

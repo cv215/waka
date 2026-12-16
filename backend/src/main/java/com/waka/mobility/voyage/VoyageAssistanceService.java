@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +17,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * ASSISTANCE for intercity voyages: voyages whose boarding is locked after too many wrong codes, and
  * their unlocking with a reason code, written to the audit journal. The agent never sees passengers'
  * identities or codes, and never unlocks a voyage they drive themselves.
+ * Founder, 15 December 2026 (« L'assistance décide »): also the paid seats nobody settled a day after the arrival, when the
+ * driver never started his voyage (or started it too late), or when the passenger reported a problem: the agent pays the
+ * driver, gives everything back to the passenger, or applies the rule of an absent passenger, once, with a reason written to the journal.
  */
 public final class VoyageAssistanceService {
     public record LockedVoyage(UUID voyageId, Instant departureAt, int failures) { }
@@ -24,8 +28,12 @@ public final class VoyageAssistanceService {
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final String gate;
+    private final PersistentVoyageService voyages;
+    private static final Map<String, String> OUTCOMES = Map.of("driver", "TO_DRIVER", "client", "TO_CLIENT", "absent", "ABSENT");
 
-    public VoyageAssistanceService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
+    public VoyageAssistanceService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PersistentVoyageService voyages) {
+        this.voyages = Objects.requireNonNull(voyages);
         this.admin = Objects.requireNonNull(admin);
         this.jdbc = Objects.requireNonNull(jdbc);
         if (!Objects.requireNonNull(sessions).usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("VOYAGE_ASSISTANCE_MISMATCH");
@@ -59,6 +67,43 @@ public final class VoyageAssistanceService {
             }
             return new Out<>(new LockedVoyage(voyageId, ((LocalDateTime) rows.getFirst()[1]).toInstant(ZoneOffset.UTC), 0), null);
         }, code -> new Out<LockedVoyage>(null, code)));
+    }
+
+    public List<PersistentVoyageService.UnsettledSeat> unsettled(char[] token, String client, char[] adminToken) {
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> new Out<>(
+                voyages.waitingForAssistance(session.serverTime(), context.accountId().toString()), null),
+                code -> new Out<List<PersistentVoyageService.UnsettledSeat>>(null, code)));
+    }
+
+    /**
+     * {@code outcome}: « driver » (90 % to him, the rest to Ouimoon; the passenger is told and may contest for 48 hours),
+     * « client » (everything back to his credit) or « absent » (30 % kept, as when the driver declares it). A seat settled
+     * meanwhile, or the agent's own, is not found: nothing moves twice.
+     */
+    public PersistentVoyageService.UnsettledSeat settle(char[] token, String client, char[] adminToken, UUID reservationId, String outcome,
+            String reasonCode) {
+        if (reservationId == null || outcome == null || !OUTCOMES.containsKey(outcome) || reasonCode == null
+                || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        boolean toDriver = "driver".equals(outcome);
+        record Done(PersistentVoyageService.UnsettledSeat seat, String client, int refunded) { }
+        Done done = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
+            String agent = context.accountId().toString();
+            var parties = voyages.lockParties(reservationId, agent);
+            if (parties == null) return new Out<Done>(null, AdminException.Code.NOT_FOUND);
+            // Never a credit to a closed or suspended account: the money stays held.
+            if (!toDriver && !parties.clientActive()) return new Out<Done>(null, AdminException.Code.ACCOUNT_NOT_ACTIVE);
+            var seat = voyages.settleForAssistance(reservationId, parties, outcome, session.serverTime());
+            if (seat == null) return new Out<Done>(null, AdminException.Code.NOT_FOUND);
+            jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                    LocalDateTime.ofInstant(session.serverTime(), ZoneOffset.UTC), "VOYAGE_SEAT_SETTLED", agent, "ASSISTANCE", "voyage_reservation",
+                    reservationId.toString(), reasonCode, OUTCOMES.get(outcome), context.adminSessionId().toString());
+            Integer refunded = jdbc.queryForObject("SELECT refund_xaf FROM voyage_reservation WHERE gate_hash=? AND id=?", Integer.class,
+                    gate, reservationId.toString());
+            return new Out<>(new Done(seat, parties.client(), refunded == null ? 0 : refunded), null);
+        }, code -> new Out<Done>(null, code)));
+        if (toDriver) voyages.tellCounted(UUID.fromString(done.client()));
+        else voyages.tellRefunded(UUID.fromString(done.client()), done.refunded());
+        return done.seat();
     }
 
     private static <T> T unwrap(Out<T> out) {

@@ -198,11 +198,15 @@ public final class PersistentDriverApplicationService {
             if (replay != null) return replay;
             Row row = owned(account, applicationId);
             if (row == null) return new Outcome(null, AdmissionException.Code.NOT_FOUND);
-            if (!EDITABLE.contains(row.state)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
+            boolean approved = "approved".equals(row.state);
+            if (!EDITABLE.contains(row.state) && !approved) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (expectedVersion != row.version || row.version == MAX_VERSION) {
                 return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
             }
             VehicleFields stored = current(account, row, now).vehicleFields();
+            // Founder, 16 December 2026: a file approved without its car details gets no request before the number of seats
+            // is known. The approved driver may fill in what is empty, never change what was declared and examined.
+            if (approved && !stored.completedBy(fields)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (fields.equals(VehicleFields.EMPTY) && !stored.equals(VehicleFields.EMPTY)) {
                 return new Outcome(null, AdmissionException.Code.VEHICLE_EMPTY);
             }
@@ -406,18 +410,30 @@ public final class PersistentDriverApplicationService {
         Row row = profileRow(candidate);
         if (row == null) return null;
         // Only the latest approval counts: a later file version is approved again with its own waivers.
-        Set<String> waived = "approved".equals(row.state) ? Set.copyOf(jdbc.query(
-                "SELECT w.requirement_code FROM admission_waiver w JOIN admission_decision d ON d.gate_hash=w.gate_hash AND d.id=w.decision_id "
-                        + "WHERE w.gate_hash=? AND d.id=(SELECT id FROM admission_decision WHERE gate_hash=? AND application_id=? AND action='approve' "
-                        + "ORDER BY decided_at DESC,id DESC LIMIT 1)",
-                (rs, n) -> rs.getString(1), gate, gate, row.id.toString())) : Set.of();
+        Set<String> waived = new HashSet<>();
+        if ("approved".equals(row.state)) {
+            record Approval(String id, String reason, LocalDateTime at) { }
+            for (Approval approval : jdbc.query("SELECT id,reason_code,decided_at FROM admission_decision WHERE gate_hash=? AND application_id=? AND action='approve' "
+                    + "ORDER BY decided_at DESC,id DESC LIMIT 1", (rs, n) -> new Approval(rs.getString(1), rs.getString(2),
+                            rs.getObject(3, LocalDateTime.class)), gate, row.id.toString())) {
+                waived.addAll(jdbc.queryForList("SELECT requirement_code FROM admission_waiver WHERE gate_hash=? AND decision_id=?",
+                        String.class, gate, approval.id));
+                // Founder, 16 December 2026: he alone may approve without identity or licence; his decision carries it,
+                // until the one sent afterwards is accepted: it then counts and expires like any other.
+                Set<String> without = ExaminerLevel.personWaived(approval.reason);
+                if (!without.isEmpty()) {
+                    Set<String> accepted = PieceReviews.acceptedSince(jdbc, gate, candidate, approval.at);
+                    for (String code : without) if (!accepted.contains(code)) waived.add(code);
+                }
+            }
+        }
         VehicleFields fields = current(candidate, row, now).vehicleFields();
         var trial = jdbc.query("SELECT ends_at FROM driver_trial WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), gate, candidate.toString());
         var paid = jdbc.query("SELECT MAX(ends_at) FROM subscription_period WHERE gate_hash=? AND account_id=? AND state='paid' AND starts_at<=? AND ends_at>?",
                 (rs, n) -> { var v = rs.getObject(1, LocalDateTime.class); return v == null ? null : v.toInstant(ZoneOffset.UTC); },
                 gate, candidate.toString(), LocalDateTime.ofInstant(now, ZoneOffset.UTC), LocalDateTime.ofInstant(now, ZoneOffset.UTC));
-        return new AccessBasis(row.id, row.category, row.state, statuses(candidate, row.category, fields, now), waived,
+        return new AccessBasis(row.id, row.category, row.state, statuses(candidate, row.category, fields, now), Set.copyOf(waived),
                 fields.offeredPassengerSeats(), trial.isEmpty() ? null : trial.getFirst(), paid.isEmpty() ? null : paid.getFirst());
     }
 
@@ -427,6 +443,10 @@ public final class PersistentDriverApplicationService {
     }
 
     /** The requirement with this code in the catalogue in force, or null. */
+    /** What applies once a driver who left his right of use unknown says that the car is not his own. */
+    List<DocumentCatalog.Requirement> requirementsOfAuthorizedUse(String category) {
+        return catalog.stream().filter(r -> r.waivable() && !r.appliesTo(category, null) && r.appliesTo(category, "authorized_use")).toList();
+    }
     public DocumentCatalog.Requirement requirement(String code) {
         return catalog.stream().filter(r -> r.code().equals(code)).findFirst().orElse(null);
     }

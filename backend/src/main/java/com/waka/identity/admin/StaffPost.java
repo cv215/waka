@@ -34,6 +34,8 @@ public enum StaffPost {
     public Set<AdminFunction> functions(Level level) {
         EnumSet<AdminFunction> all = EnumSet.copyOf(functions);
         if (level == Level.CHEF) all.add(AdminFunction.TEAM);
+        // Founder, 16 December 2026: a launch offer waits for him, the chief of finances or the deputy; never the marketing.
+        if (level == Level.CHEF && (this == FINANCES || this == SUPPLEANT)) all.add(AdminFunction.PROMOTION_APPROVAL);
         // Never through a post: the super administrator's function stays the founder's alone, and the e-mail budget is
         // given by him only, member by member (founder, 6 December 2026), so no chief or deputy can hand it on.
         all.remove(AdminFunction.HABILITATIONS);

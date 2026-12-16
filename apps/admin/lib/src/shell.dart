@@ -4,6 +4,7 @@ import 'account_id.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
+import 'driver_pieces_page.dart';
 import 'email_budget_page.dart';
 import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
@@ -64,7 +65,7 @@ const _groups = [
 /// seen on arrival; with that page alone, the page itself shows the alert.
 List<AdminSection> sectionsFor(AgentSession s) {
   final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
-  final tools = [s.canExamine, s.canAssist, s.canFinance, s.canManagePromotions, s.canHandlePrivacy, s.canSeeStatistics,
+  final tools = [s.canExamine, s.canAssist, s.canFinance, s.canSeePromotions, s.canHandlePrivacy, s.canSeeStatistics,
     s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones, s.canUseSupportMail].where((held) => held).length;
   final held = {
     if (s.canManageGrants) AdminSection.today,
@@ -73,7 +74,7 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canAssist) AdminSection.assistance,
     if (s.canUseSupportMail) AdminSection.supportMail,
     if (s.canFinance) AdminSection.finance,
-    if (s.canManagePromotions) AdminSection.promotions,
+    if (s.canSeePromotions) AdminSection.promotions,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canSeeStatistics) AdminSection.statistics,
     if (s.canSeeConnectionZones) AdminSection.zones,
@@ -197,6 +198,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     if (task.applicationId != null) {
       await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => ReviewPage(session: s, applicationId: task.applicationId!)));
+    } else if (task.key == driverPiecesTask) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s)));
     } else if (width >= 900 || (width >= 700 && MediaQuery.sizeOf(context).height < 500)) {
       _go(task.section);
       return;
@@ -251,6 +254,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
       return ReviewPage(key: ValueKey(task.key), session: s, applicationId: task.applicationId!,
           onDone: () { setState(() => _selected = null); _board.load(); });
     }
+    if (task.key == driverPiecesTask) return DriverPiecesQueuePage(key: ValueKey(task.key), session: s);
     return KeyedSubtree(key: ValueKey('detail-${task.section}'), child: _framed(_page(task.section)));
   }
 
@@ -437,7 +441,8 @@ class TodayPage extends StatelessWidget {
     final narrow = MediaQuery.sizeOf(context).width < 600;
     final total = tasks?.length ?? 0, urgent = board.urgent;
     final summary = tasks == null ? 'Lecture de ce qui t’attend…'
-        : total == 0 ? 'Rien n’attend. Tout est à jour.'
+        // A part that could not be read is never said to be fine.
+        : total == 0 ? board.problems.isEmpty ? 'Rien n’attend. Tout est à jour.' : 'Une partie n’a pas pu être lue.'
         : '$total ${total == 1 ? 'chose attend' : 'choses attendent'}${urgent == 0 ? ', rien d’urgent.'
             : ', dont $urgent ${urgent == 1 ? 'urgente' : 'urgentes'}.'}';
     final tiles = <Widget>[
@@ -451,7 +456,7 @@ class TodayPage extends StatelessWidget {
             foot: 'à examiner', onTap: () => onGo(AdminSection.applications)),
       if (s.canAssist)
         _StatTile(label: 'Assistance', value: tasks == null ? '' : '${board.count(AdminSection.assistance)}',
-            foot: 'incidents et voyages bloqués', onTap: () => onGo(AdminSection.assistance)),
+            foot: 'incidents et voyages', onTap: () => onGo(AdminSection.assistance)),
       if (team != null)
         _StatTile(label: 'Équipe', value: '${team.members.length}',
             foot: () {
@@ -473,7 +478,7 @@ class TodayPage extends StatelessWidget {
         if (total > top.length) TextButton(onPressed: () => onGo(AdminSection.tasks), child: Text('Tout voir ($total)')),
       ]),
       const SizedBox(height: 4),
-      if (tasks != null && tasks.isEmpty) const _AllClear(),
+      if (tasks != null && tasks.isEmpty && board.problems.isEmpty) const _AllClear(),
       if (tasks == null && board.loading) LoadingRows(count: narrow ? 3 : 4),
       for (final (i, task) in top.indexed) ...[
         if (i > 0) const Divider(indent: 66),
@@ -668,7 +673,7 @@ class _TasksPageState extends State<TasksPage> {
         const SizedBox(height: 8),
         SizedBox(height: 2, child: board.loading ? const LinearProgressIndicator(minHeight: 2) : null),
         const SizedBox(height: 6),
-        if (all != null && shown.isEmpty) const _AllClear(),
+        if (all != null && shown.isEmpty && board.problems.isEmpty) const _AllClear(),
         if (all == null && board.loading) const LoadingRows(count: 5),
         for (final (i, task) in shown.indexed) ...[
           if (i > 0) const Divider(indent: 66),

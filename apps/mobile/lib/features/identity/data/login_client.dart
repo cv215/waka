@@ -7,6 +7,7 @@ import 'account_deletion_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
+import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
@@ -31,8 +32,8 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway,
-        ActivityGateway, VoyageLiveGateway, ChangesGateway {
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
+        ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ChangesGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -423,6 +424,13 @@ class LoginClient
   }
 
   @override
+  Future<DriverPieces> driverPieces(LoginSession session, String client, String applicationId) async {
+    if (!isLoginUuid(applicationId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return DriverPieces.parse(await _photoSend(session, client, 'GET', '/api/v1/driver-applications/$applicationId/pieces', 200,
+        maxBytes: 32768), applicationId);
+  }
+
+  @override
   Future<VehicleConditionView> vehicleCondition(LoginSession session, String client) async =>
       _vehicleCondition(await _photoSend(session, client, 'GET', '/api/v1/driver/vehicle-condition', 200, maxBytes: 4096));
 
@@ -607,14 +615,14 @@ class LoginClient
       WalletView.parse(await _photoSend(session, client, 'GET', '/api/v1/wallet', 200, maxBytes: 65536));
 
   @override
-  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int amountXaf, String method,
+  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone) async {
     if (!isLoginUuid(key) || !pockets.contains(pocket) || !{'cm.mtn', 'cm.orange'}.contains(method)) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return WithdrawalView.parse(await _photoSend(session, client, 'POST', '/api/v1/withdrawals', 201, alsoExpected: 200, key: key,
         contentType: 'application/json',
-        bytes: utf8.encode(jsonEncode({'pocket': pocket, 'amountXaf': amountXaf, 'method': method, 'phone': phone}))));
+        bytes: utf8.encode(jsonEncode({'pocket': pocket, 'totalXaf': totalXaf, 'method': method, 'phone': phone}))));
   }
 
   @override
@@ -729,6 +737,17 @@ class LoginClient
     return ReservationView.parse(await _photoSend(session, client, 'POST', '/api/v1/voyages/$voyageId/reservations', 201,
         alsoExpected: 200, key: key, contentType: 'application/json',
         bytes: utf8.encode(jsonEncode({'fromIndex': from, 'toIndex': to, 'seats': seats}))));
+  }
+
+  @override
+  Future<DateTime?> voyageDisputeDeadline(LoginSession session, String client, String reservationId) async {
+    if (!isLoginUuid(reservationId)) throw const PhotoProblem(PhotoFailure.invalid);
+    final body = await _photoSend(session, client, 'GET', '/api/v1/voyage-reservations/$reservationId/dispute-deadline', 200, maxBytes: 1024);
+    if (body is! Map || body.length != 1 || !body.containsKey('disputeUntil')) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    final until = body['disputeUntil'];
+    if (until == null) return null;
+    final at = until is String && until.endsWith('Z') ? DateTime.tryParse(until) : null;
+    return at ?? (throw const PhotoProblem(PhotoFailure.invalidResponse));
   }
 
   @override
@@ -862,6 +881,7 @@ class LoginClient
           (409, 'REGISTRATION_REQUIRED') => PhotoFailure.registrationRequired,
           (409, 'IDEMPOTENCY_KEY_REUSED') => PhotoFailure.keyReused,
           (409, 'NOT_EDITABLE') => PhotoFailure.notEditable,
+          (409, 'PIECE_STILL_VALID' || 'PIECE_UNDER_REVIEW' || 'NOT_APPROVED') => PhotoFailure.notEditable,
           (409, 'NOT_ON_ROAD') => PhotoFailure.notEditable,
           (409, 'ALREADY_VERIFIED' || 'ALREADY_DECIDED') => PhotoFailure.notEditable,
           (422, 'SELF_REFERRAL') => PhotoFailure.selfReferral,
@@ -883,6 +903,7 @@ class LoginClient
           (409, 'NOT_PAYABLE') => PhotoFailure.notPayable,
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,
           (409, 'CREDIT_LIMIT') => PhotoFailure.creditLimit,
+          (409, 'WITHDRAWALS_PAUSED') => PhotoFailure.withdrawalsPaused,
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,
           (422, 'OUTSIDE_SERVICE_AREA') => PhotoFailure.outsideServiceArea,

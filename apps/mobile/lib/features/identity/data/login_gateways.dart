@@ -7,6 +7,7 @@ import 'account_deletion_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
+import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
@@ -152,7 +153,8 @@ abstract interface class PaymentGateway {
       String? phone, int? amountXaf);
   Future<PaymentView> payment(LoginSession session, String client, String paymentId);
   Future<WalletView> wallet(LoginSession session, String client);
-  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int amountXaf, String method,
+  /// [totalXaf] leaves the pocket, fee included.
+  Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone);
   Future<WithdrawalView> withdrawal(LoginSession session, String client, String withdrawalId);
   Future<SubscriptionPeriodView> buySubscription(LoginSession session, String client, String key);
@@ -290,6 +292,12 @@ abstract interface class VoyageRequestGateway {
   Future<VoyageRequestView> cancelVoyageRequest(LoginSession session, String client, String requestId);
 }
 
+/// Founder, 15 December 2026: a paid seat nobody settled counts as travelled a day after the arrival, and its passenger has
+/// 48 hours from then: only the server knows the moment. Null when the payment of this seat cannot be contested.
+abstract interface class VoyageDisputeGateway {
+  Future<DateTime?> voyageDisputeDeadline(LoginSession session, String client, String reservationId);
+}
+
 /// Founder, 15 December 2026: the road time of the voyages (with the driver's breaks), and the arrival in real time for the
 /// passengers who paid. The car is moved by its driver alone.
 abstract interface class VoyageLiveGateway {
@@ -342,6 +350,12 @@ abstract interface class DriverDocumentGateway {
   Future<DocumentUpload> uploadDocument(LoginSession session, String client, String applicationId, String code,
       String key, List<int> bytes, String contentType, DateTime? validUntil);
   void dispose();
+}
+
+/// K58 (founder, 16 December 2026): the pieces of a driver already approved. They are sent with [DriverDocumentGateway]
+/// and [VehiclePhotoGateway]; the server says which may be sent.
+abstract interface class DriverPiecesGateway {
+  Future<DriverPieces> driverPieces(LoginSession session, String client, String applicationId);
 }
 
 /// Founder, 11 December 2026: the approved driver classes the condition of his car on three levels; an examiner checks it

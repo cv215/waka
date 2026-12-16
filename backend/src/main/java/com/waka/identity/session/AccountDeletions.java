@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>Refused while something is under way (a ride, a voyage just before or after its departure, a payment or a
  *   withdrawal, a dispute of the payment of one of a driver's rides or seats), for a member of the team, while a pocket
  *   is below zero (a debt, settled first), and while a pocket can
- *   still be withdrawn (2 000 F plus the smallest fee):
+ *   still be withdrawn (2 000 F, fee included):
  *   that money is withdrawn first. A smaller balance cannot be withdrawn, so the person may give up that exact amount
  *   in writing; it then stays in the accounts under its own journal, and never more than the amount accepted.</li>
  *   <li>Closed at once: every session ends, a driver goes offline and their position is forgotten, phones stop receiving
@@ -38,7 +38,8 @@ public final class AccountDeletions {
     public static final long WITHDRAW_FIRST_XAF = PaymentService.WITHDRAW_MIN;
     /**
      * A voyage keeps an account open from its booking until two days after its departure (boarding, absence and
-     * settlement happen around the departure); a payment waiting for the provider, for a day.
+     * settlement happen around the departure); a payment waiting for the provider, for a day. A paid seat keeps its passenger's
+     * account open until it is settled, however long: the assistance may still give him the money back (15 December 2026).
      */
     static final Duration VOYAGE_SETTLING = Duration.ofDays(2), PAYMENT_WAITING = Duration.ofDays(1);
 
@@ -58,7 +59,7 @@ public final class AccountDeletions {
          * settled first (a driver's next rides fill it), never erased with the account (review R2, 6 December 2026).
          */
         DEBT_TO_SETTLE,
-        /** A pocket can still be withdrawn: 2 000 F plus the smallest fee, or more. */
+        /** A pocket can still be withdrawn: 2 000 F or more (the fee is part of the sum, founder, 15 December 2026). */
         MONEY_TO_WITHDRAW,
         /** A deletion asked to an agent, while money is left: only the person can give it up. */
         MONEY_LEFT,
@@ -112,7 +113,7 @@ public final class AccountDeletions {
     public long renounceOffer(UUID accountId) {
         String account = accountId.toString();
         long credit = Ledger.balance(jdbc, gate, Ledger.account(account)), earnings = Ledger.balance(jdbc, gate, Ledger.earnings(account));
-        if (credit >= PaymentService.smallestWithdrawalXaf("credit") || earnings >= PaymentService.smallestWithdrawalXaf("earnings")) return 0;
+        if (credit >= WITHDRAW_FIRST_XAF || earnings >= WITHDRAW_FIRST_XAF) return 0;
         return Math.max(credit, 0) + Math.max(earnings, 0);
     }
 
@@ -129,7 +130,7 @@ public final class AccountDeletions {
                         account, sql(now)) > 0) {
             blocker = Blocker.RIDE_IN_PROGRESS;
         } else if (count("SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                + "WHERE r.gate_hash=? AND r.client_account_id=? AND r.state IN ('awaiting_payment','confirmed') AND v.departure_at>?",
+                + "WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state='confirmed' OR r.state='awaiting_payment' AND v.departure_at>?)",
                 account, sql(now.minus(VOYAGE_SETTLING))) > 0
                 || count("SELECT COUNT(*) FROM voyage WHERE gate_hash=? AND driver_account_id=? AND state='published' AND departure_at>?",
                         account, sql(now.minus(VOYAGE_SETTLING))) > 0
@@ -152,7 +153,7 @@ public final class AccountDeletions {
         } else if (credit < 0 || earnings < 0) {
             // A debt is never netted against the other pocket nor dropped by the erasure.
             blocker = Blocker.DEBT_TO_SETTLE;
-        } else if (credit >= PaymentService.smallestWithdrawalXaf("credit") || earnings >= PaymentService.smallestWithdrawalXaf("earnings")) {
+        } else if (credit >= WITHDRAW_FIRST_XAF || earnings >= WITHDRAW_FIRST_XAF) {
             blocker = Blocker.MONEY_TO_WITHDRAW;
         }
         return new Eligibility(Math.max(credit, 0), Math.max(earnings, 0), blocker);
@@ -325,6 +326,8 @@ public final class AccountDeletions {
         jdbc.update("DELETE FROM road_report_vote WHERE gate_hash=? AND account_id=?", gate, account);
         // The condition of the driver's car (11 December 2026): declarations and decisions go with the account.
         jdbc.update("DELETE FROM vehicle_condition WHERE gate_hash=? AND account_id=?", gate, account);
+        // The pieces he sent after his approval (16 December 2026): what waited, and the decisions about them.
+        jdbc.update("DELETE FROM driver_piece_review WHERE gate_hash=? AND account_id=?", gate, account);
         // The voyage seats an examiner set for his car (11 December 2026) go with it too.
         jdbc.update("DELETE FROM voyage_vehicle_seats WHERE gate_hash=? AND account_id=?", gate, account);
         // The nickname a driver called him by (12 December 2026) goes with it.

@@ -36,7 +36,7 @@ class SasPayProviderTest {
     private HttpServer server;
     private SasPayProvider provider;
     private URI base;
-    private final List<String> seen = new CopyOnWriteArrayList<>();
+    private final List<String> seen = new CopyOnWriteArrayList<>(), queries = new CopyOnWriteArrayList<>();
     private final Map<String, String> answers = new ConcurrentHashMap<>();
     private final Map<String, Integer> codes = new ConcurrentHashMap<>();
     /** The code of the next answer only. */
@@ -49,6 +49,7 @@ class SasPayProviderTest {
         server.createContext("/", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String route = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
+            queries.add(String.valueOf(exchange.getRequestURI().getRawQuery()));
             seen.add(route + " auth=" + exchange.getRequestHeaders().getFirst("Authorization")
                     + " key=" + exchange.getRequestHeaders().getFirst("Idempotency-Key") + " " + body);
             byte[] out = answers.getOrDefault(route, "{}").getBytes(StandardCharsets.UTF_8);
@@ -195,6 +196,62 @@ class SasPayProviderTest {
         assertNull(provider.send(UUID.randomUUID().toString(), 2000, "cm.mtn", "+237670000000", "x").reference(), "ip_not_whitelisted: nothing sent");
     }
 
+    /**
+     * Founder, 15 December 2026 (« la personne a essayé de faire un retrait de 2000frs mais ca n'est pas passé »): SasPay
+     * says why it refuses, and WAKA keeps that reason, as a short code only.
+     */
+    @Test void aRefusedWithdrawalKeepsItsReason() throws Exception {
+        String route = "POST /api/v1/payouts/initialize/";
+        for (var said : List.of(
+                Map.entry("{\"success\":false,\"error\":{\"message\":\"x\",\"code\":\"ip_not_whitelisted\"},\"code\":403}", "ip_not_whitelisted"),
+                Map.entry("{\"message\":\"x\",\"code\":\"payout_not_enabled\"}", "payout_not_enabled"),
+                Map.entry("{\"success\":false,\"error\":{\"recipient\":{\"msisdn\":[\"x\"]},\"amount\":[\"x\"]},\"code\":400}", "invalid:amount+recipient"),
+                Map.entry("{\"detail\":\"x\"}", "unknown"),
+                Map.entry("{\"error\":{\"code\":\"237690000000\"}}", "unknown"),
+                Map.entry("{\"error\":{\"code\":\"a b\\nAPPLICATION_READY\"}}", "unknown"),
+                Map.entry("<html>", "unknown"))) {
+            answers.put(route, said.getKey());
+            codes.put(route, 422);
+            var refused = provider.send(UUID.randomUUID().toString(), 2000, "cm.orange", "+237690000000", "x");
+            assertNull(refused.reference(), "nothing was sent");
+            assertEquals(said.getValue(), refused.refusal(), said.getKey());
+        }
+        answers.put(route, "{\"success\":true,\"data\":{\"id\":\"" + theirs + "\"}}");
+        codes.put(route, 201);
+        assertNull(provider.send(ours, 2000, "cm.orange", "+237690000000", "x").refusal());
+    }
+
+    /** What SasPay writes next to the code goes to the service's journal: never a number, an address, a key or a new line. */
+    @Test void theReasonWrittenDownNamesNobody() {
+        assertEquals("Le numéro # de # est refusé, clé #", ProviderHttp.cleaned("Le numéro +237690000000 de paul@example.com est\nrefusé, clé sk_live_4f9a2c7e1b8d3a6f"));
+        assertEquals("Solde insuffisant : # XAF", ProviderHttp.cleaned("Solde insuffisant : 2412.50 XAF"));
+        assertEquals("appelle # # # # #", ProviderHttp.cleaned("appelle 6 90 00 00 00"), "every figure, even alone");
+        assertEquals("Recipient # # not registered", ProviderHttp.cleaned("Recipient PAUL ETOA not registered"));
+        assertEquals("# # : wallet frozen", ProviderHttp.cleaned("Paul Etoa : wallet frozen"));
+        assertEquals("IP address not whitelisted (Cameroon, MTN)", ProviderHttp.cleaned("IP address not whitelisted (Cameroon, MTN)"));
+        assertEquals("", ProviderHttp.cleaned(null));
+        assertEquals(160, ProviderHttp.cleaned("mot ".repeat(90)).length());
+    }
+
+    /** « Too slow » and « still busy with this request » do not say that nothing left: the money is not given back yet. */
+    @Test void anUndecidedRefusalIsNotARefund() throws Exception {
+        String route = "POST /api/v1/payouts/initialize/";
+        for (int undecided : new int[] { 408, 409 }) {
+            String id = UUID.randomUUID().toString();
+            codes.put(route, undecided);
+            answers.put(route, "{\"error\":{\"code\":\"request_in_progress\"}}");
+            assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.send(id, 2000, "cm.mtn", "+237670000000", "x"), "" + undecided);
+            assertEquals(PaymentProvider.State.PENDING, provider.transfer(id).state());
+            codes.put(route, 201);
+            answers.put(route, "{\"data\":{\"id\":\"" + theirs + "\"}}");
+            answers.put("GET /api/v1/payouts/" + theirs + "/verify/", "{\"data\":{\"status\":\"SUCCESS\",\"net_amount\":\"2000.00\",\"currency\":\"XAF\"}}");
+            assertEquals(PaymentProvider.State.SUCCEEDED, provider.transfer(id).state(), "found with the same request and key");
+        }
+        assertEquals(2, seen.stream().filter(call -> call.startsWith("POST ")).distinct().count(), "one withdrawal each, whatever was asked again");
+        codes.put(route, 429);
+        assertNull(provider.send(ours, 2000, "cm.mtn", "+237670000000", "x").reference(), "too many requests: refused before anything");
+    }
+
     @Test void aLostWithdrawalIsNeverAFailure() throws Exception {
         codes.put("POST /api/v1/payouts/initialize/", 504);
         assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.send(ours, 2000, "cm.mtn", "+237670000000", "x"));
@@ -262,5 +319,43 @@ class SasPayProviderTest {
         }
         codes.put(route, 401);
         assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.balance());
+    }
+
+    /** The nightly comparison (founder, 16 December 2026): the whole list, and only the cursor of the next address. */
+    @Test void theListGivesEachOperationAndTheCursorOfTheNextPage() throws Exception {
+        String route = "GET /api/v1/transactions/";
+        String in = "{\"id\":\"" + theirs + "\",\"reference\":\"TXN-1\",\"transaction_type\":\"PAIEMENT\",\"flow_direction\":\"INBOUND\",\"requested_amount\":\"5000.00\","
+                + "\"debited_amount\":\"5000.00\",\"net_amount\":\"4825.00\",\"currency\":\"XAF\",\"status\":\"SUCCESS\",\"created_at\":\"2026-11-22T09:58:11Z\"}";
+        String out = "{\"id\":\"" + ours + "\",\"transaction_type\":\"RETRAIT\",\"flow_direction\":\"OUTBOUND\",\"debited_amount\":\"1862.00\",\"net_amount\":\"1800.00\","
+                + "\"currency\":\"XAF\",\"status\":\"CANCELLED\",\"created_at\":\"2026-11-22T11:20:03.123456+01:00\"}";
+        answers.put(route, "{\"success\":true,\"code\":200,\"data\":{\"previous\":null,\"next\":\"https://evil.example/steal/?page_size=100&cursor=cD0yMDI2%2B%3D&x=1\",\"results\":["
+                + in + "," + out + "]}}");
+        Instant from = Instant.parse("2026-11-20T09:00:00Z"), to = Instant.parse("2026-11-23T09:00:00Z");
+        var page = provider.operations(from, to, null);
+        assertEquals(List.of(new PaymentProvider.Operation(theirs, true, PaymentProvider.State.SUCCEEDED, 5_000L, Instant.parse("2026-11-22T09:58:11Z")),
+                new PaymentProvider.Operation(ours, false, PaymentProvider.State.FAILED, 1_800L, Instant.parse("2026-11-22T10:20:03.123456Z"))), page.operations());
+        assertEquals("cD0yMDI2+=", page.next());
+        assertEquals("page_size=100&created_at__gte=2026-11-20T09%3A00%3A00Z&created_at__lte=2026-11-23T09%3A00%3A00Z", queries.getLast());
+        assertTrue(seen.getLast().startsWith(route + " auth=Bearer " + KEY + " key=null"), "a plain read");
+
+        answers.put(route, "{\"next\":null,\"results\":[" + in.replace("XAF", "XOF") + "]}");
+        var last = provider.operations(from, to, page.next());
+        assertTrue(queries.getLast().endsWith("&cursor=cD0yMDI2%2B%3D"), "asked to SasPay itself, never to the address it gave");
+        assertNull(last.next());
+        assertNull(last.operations().getFirst().amountXaf(), "another currency is never francs CFA");
+
+        // A word SasPay would add one day: this operation waits, the others are still compared.
+        answers.put(route, "{\"next\":null,\"results\":[" + in.replace("SUCCESS", "ON_HOLD") + "," + out + "]}");
+        assertEquals(List.of(PaymentProvider.State.PENDING, PaymentProvider.State.FAILED), provider.operations(from, to, null).operations().stream()
+                .map(PaymentProvider.Operation::state).toList());
+
+        for (String bad : new String[] { "{}", "{\"results\":{}}", "{\"next\":\"https://api.saspay.me/api/v1/transactions/\",\"results\":[]}", "{\"next\":7,\"results\":[]}",
+                "{\"results\":[" + in.replace(theirs, "TXN-1") + "]}", "{\"results\":[" + in.replace("INBOUND", "SIDEWAYS") + "]}",
+                "{\"results\":[" + in.replace("\"status\":\"SUCCESS\",", "") + "]}", "{\"results\":[" + in.replace("2026-11-22T09:58:11Z", "hier") + "]}" }) {
+            answers.put(route, bad);
+            assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.operations(from, to, null), bad);
+        }
+        codes.put(route, 403);
+        assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.operations(from, to, null));
     }
 }

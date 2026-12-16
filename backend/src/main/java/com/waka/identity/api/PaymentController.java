@@ -66,16 +66,23 @@ public final class PaymentController {
         return call(request, (token, client) -> service().wallet(token, client));
     }
 
-    /** Body {pocket: credit|earnings, amountXaf, method, phone}: only to the account's own verified number; Idempotency-Key. */
+    /**
+     * Body {pocket: credit|earnings, totalXaf, method, phone}: only to the account's own verified number; Idempotency-Key.
+     * {@code totalXaf} leaves the pocket, fee included (founder, 15 December 2026); the copies of the app installed before
+     * send {@code amountXaf} instead, what the person receives. Exactly one of the two; the fee is always the server's.
+     */
     @PostMapping(path = "/api/v1/withdrawals", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PaymentService.WithdrawalView> withdraw(HttpServletRequest request) throws IOException {
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("pocket", "amountXaf", "method", "phone"), Set.of());
+        Map<String, Object> body = read(request, Set.of("pocket", "method", "phone"), Set.of("totalXaf", "amountXaf"));
+        if (body.containsKey("totalXaf") == body.containsKey("amountXaf")) throw LoginRequestReader.invalid();
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            var view = invoke(() -> service().withdraw(token, client, key, (String) body.get("pocket"), (Integer) body.get("amountXaf"), (String) body.get("method"),
-                    (String) body.get("phone")));
+            String pocket = (String) body.get("pocket"), method = (String) body.get("method"), phone = (String) body.get("phone");
+            var view = invoke(() -> body.containsKey("totalXaf")
+                    ? service().withdrawTotal(token, client, key, pocket, (Integer) body.get("totalXaf"), method, phone)
+                    : service().withdraw(token, client, key, pocket, (Integer) body.get("amountXaf"), method, phone));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); }
     }
@@ -107,7 +114,9 @@ public final class PaymentController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
-    /** Exact fields: strings, and amountXaf as a plain positive integer of at most seven digits. */
+    private static final Set<String> MONEY_FIELDS = Set.of("amountXaf", "totalXaf");
+
+    /** Exact fields: strings, and sums as plain positive integers of at most seven digits. */
     private static Map<String, Object> read(HttpServletRequest request, Set<String> required, Set<String> optional) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         byte[] bytes = request.getInputStream().readNBytes(1025);
@@ -121,7 +130,7 @@ public final class PaymentController {
                     String name = parser.getString();
                     JsonToken value = parser.nextToken();
                     if (!(required.contains(name) || optional.contains(name)) || fields.containsKey(name)) throw LoginRequestReader.invalid();
-                    if ("amountXaf".equals(name)) {
+                    if (MONEY_FIELDS.contains(name)) {
                         if (value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[1-9][0-9]{0,6}")) throw LoginRequestReader.invalid();
                         fields.put(name, Integer.valueOf(parser.getText()));
                     } else if (value == JsonToken.VALUE_STRING && parser.getString().length() <= 64) {
@@ -152,7 +161,7 @@ public final class PaymentController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT -> HttpStatus.CONFLICT;
+                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED -> HttpStatus.CONFLICT;
                 case PHONE_NOT_ACCOUNT -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_AUTHENTIC -> HttpStatus.UNAUTHORIZED;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

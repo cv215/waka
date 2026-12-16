@@ -1,6 +1,7 @@
 package com.waka.referrals;
 
 import com.waka.finance.Ledger;
+import com.waka.finance.MoneySeals;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
@@ -149,8 +150,9 @@ public final class ReferralPayouts {
                     Integer.class, gate, ride, sql(boundary));
             if (late != null && late > 0) return Outcome.WAITING;
         }
+        // A bonus added or changed by hand in the database is written without a seal: never spent, never withdrawn.
         if (!Ledger.post(jdbc, gate, ReferralBonuses.PAYOUT_JOURNAL + id, now,
-                List.of(new Ledger.Line(Ledger.REVENUE, Ledger.earnings(referrer), amount)))) {
+                List.of(new Ledger.Line(Ledger.REVENUE, Ledger.earnings(referrer), amount)), MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.BONUS, id))) {
             throw new IllegalStateException("REFERRAL_PAYOUT_EXISTS");
         }
         // payout_midnight (V56) holds the boundary the bonus was paid for.
@@ -163,7 +165,7 @@ public final class ReferralPayouts {
      * A lock refused at once (MySQL 3572, which the driver reports as a plain SQLException) or not acquired: the row is
      * being written by someone else, which is no failure of the run.
      */
-    private static boolean busy(Throwable failure) {
+    public static boolean busy(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof PessimisticLockingFailureException) return true;
             if (cause instanceof SQLException refused && refused.getErrorCode() == LOCK_REFUSED_AT_ONCE) return true;

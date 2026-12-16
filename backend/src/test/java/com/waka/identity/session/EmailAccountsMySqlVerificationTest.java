@@ -87,7 +87,7 @@ class EmailAccountsMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
-                for (String table : List.of("admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
                         "identity_session_recovery", "identity_session", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -284,6 +284,59 @@ class EmailAccountsMySqlVerificationTest {
         assertCode(EmailException.Code.PHONE_ALREADY_USED, () -> emails.startPayoutNumber(amina, client, phone));
         assertCode(EmailException.Code.INVALID_REQUEST, () -> emails.startPayoutNumber(amina, client, "+33612345678"));
         assertCode(EmailException.Code.INVALID_CREDENTIALS, () -> emails.startPayoutNumber("a".repeat(43).toCharArray(), client, phone));
+    }
+
+    /**
+     * Founder, 16 December 2026 (« verifie que tu as rendu impossible une trafication des chiffres ») : somebody who holds
+     * the access to the database, and nothing else, wants a person's withdrawals on their own telephone.
+     */
+    @Test void aCodeWrittenOrCopiedByHandNeverChangesAWithdrawalNumber() {
+        byte[] key = new byte[32];
+        random.nextBytes(key);
+        com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock);
+        char[] paul = open(PAUL), thief = open(AMINA);
+        UUID paulAccount = sessions.authenticate(paul, client).accountId(), thiefAccount = sessions.authenticate(thief, client).accountId();
+        String mine = "+2376" + "9".repeat(7) + "1", theirs = "+2376" + "9".repeat(7) + "2";
+        emails.confirmPayoutNumber(paul, client, emails.startPayoutNumber(paul, client, mine), mailbox.code());
+        assertTrue(com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.PHONE, paulAccount.toString()));
+
+        // They know their own code; its row is given to the other account, with their number.
+        UUID own = emails.startPayoutNumber(thief, client, theirs);
+        char[] known = mailbox.code();
+        assertEquals(1, jdbc.update("UPDATE identity_email_code SET account_id=?,email_mac=(SELECT email_lookup_mac FROM identity_account WHERE gate_hash=? AND id=?) "
+                + "WHERE gate_hash=? AND id=?", paulAccount.toString(), gate, paulAccount.toString(), gate, own.toString()));
+        assertCode(EmailException.Code.INVALID_CODE, () -> { emails.confirmPayoutNumber(paul, client, own, known); return null; }, "made for another account");
+        assertTrue(sessions.isAccountPhone(paulAccount, mine));
+
+        // The known code copied on a code of the other account: same refusal.
+        UUID next = emails.startPayoutNumber(paul, client, theirs);
+        assertEquals(1, jdbc.update("UPDATE identity_email_code c JOIN identity_email_code k ON k.id=? SET c.code_mac=k.code_mac WHERE c.id=?",
+                own.toString(), next.toString()));
+        assertCode(EmailException.Code.INVALID_CODE, () -> { emails.confirmPayoutNumber(paul, client, next, known); return null; });
+
+        // The address of the account replaced by theirs, so that the code comes to them.
+        clock.advance(61 * 60);
+        String address = jdbc.queryForObject("SELECT email_lookup_mac FROM identity_account WHERE gate_hash=? AND id=?", String.class, gate, thiefAccount.toString());
+        byte[] cipher = jdbc.queryForObject("SELECT email_cipher FROM identity_account WHERE gate_hash=? AND id=?", byte[].class, gate, thiefAccount.toString());
+        jdbc.update("UPDATE identity_account SET email_lookup_mac=REVERSE(email_lookup_mac) WHERE gate_hash=? AND id=?", gate, thiefAccount.toString());
+        assertEquals(1, jdbc.update("UPDATE identity_account SET email_lookup_mac=?,email_cipher=? WHERE gate_hash=? AND id=?", address, cipher, gate, paulAccount.toString()));
+        int sent = mailbox.sent.size();
+        assertCode(EmailException.Code.SERVICE_UNAVAILABLE, () -> emails.startPayoutNumber(paul, client, theirs));
+        assertEquals(sent, mailbox.sent.size(), "no code leaves for an address put by hand");
+        assertTrue(sessions.isAccountPhone(paulAccount, mine), "the withdrawals still go to the person");
+    }
+
+    /** The count of wrong codes erased after each try: the server keeps its own. */
+    @Test void aCodeCannotBeGuessedByErasingItsCount() {
+        char[] paul = open(PAUL);
+        UUID codeId = emails.startPayoutNumber(paul, client, "+2376" + "9".repeat(7) + "1");
+        char[] right = mailbox.code(), wrong = right.clone();
+        wrong[0] = wrong[0] == '9' ? '0' : (char) (wrong[0] + 1);
+        for (int i = 0; i < 5; i++) {
+            assertCode(EmailException.Code.INVALID_CODE, () -> { emails.confirmPayoutNumber(paul, client, codeId, wrong); return null; });
+            jdbc.update("UPDATE identity_email_code SET attempts=0 WHERE gate_hash=?", gate);
+        }
+        assertCode(EmailException.Code.INVALID_CODE, () -> { emails.confirmPayoutNumber(paul, client, codeId, right); return null; }, "five tries, not one more");
     }
 
     @Test void googleOpensTheAccountOfTheSameVerifiedAddress() {

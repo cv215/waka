@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../../core/presentation/ask_before.dart';
+import '../../../core/platform/browser_location.dart';
 import '../../../core/platform/maps_script.dart';
 import '../../../core/platform/ringtone.dart' as ringtone;
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -15,6 +17,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/presentation/preference_store.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -103,7 +106,11 @@ typedef ReadPosition = Future<RidePoint?> Function();
 DateTime? _phoneLocationUntil;
 
 Future<RidePoint?> devicePosition() async {
-  final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  if (kIsWeb) {
+    final (fix, latitude, longitude) = await readBrowserPosition();
+    return fix == BrowserFix.found ? RidePoint(latitude, longitude) : null;
+  }
+  final android = defaultTargetPlatform == TargetPlatform.android;
   try {
     if (!await Geolocator.isLocationServiceEnabled()) return null;
     var permission = await Geolocator.checkPermission();
@@ -184,6 +191,8 @@ class _CityRidePageState extends State<CityRidePage> {
   bool? _immersive;
   final _originFocus = FocusNode(), _destinationFocus = FocusNode();
   List<PlaceSuggestion> _suggestions = const [];
+  /// What was written when the search answered no place at all.
+  String? _nothingFor;
   List<RecentPlace> _recents = const [];
   /// « Maison » and « Travail » (K44), on this phone only. [_saving]: the slot whose address is being chosen.
   SavedPlaces _saved = const SavedPlaces();
@@ -267,10 +276,23 @@ class _CityRidePageState extends State<CityRidePage> {
         _follow();
         return;
       }
-      // Otherwise the pickup is where the phone is, when it can tell.
-      final here = await widget.readPosition();
-      if (mounted && here != null && _origin == null) setState(() { _origin = here; _originText.text = _hereLabel; });
+      // Otherwise the pickup is where the phone is, when it can tell: the page is used meanwhile, a position may take long.
+      unawaited(_startHere());
     });
+  }
+
+  Future<void> _startHere() async {
+    final here = await widget.readPosition();
+    if (!mounted || here == null || _origin != null || _ride != null || _search != null) return;
+    // He is writing the pickup himself.
+    if (_editing && _active == _Field.origin && _originText.text.trim().isNotEmpty) return;
+    setState(() {
+      _origin = here;
+      _originText.text = _hereLabel;
+      // The destination was chosen meanwhile: nothing left to ask, the prices come.
+      if (_destination != null && !_pinning) { _editing = false; _active = _Field.destination; }
+    });
+    if (_destination != null && !_editing) await _prices();
   }
 
   @override
@@ -332,7 +354,10 @@ class _CityRidePageState extends State<CityRidePage> {
     _typing = Timer(widget.typingDelay, () => _run(() async {
       final (session, client) = _context();
       final list = await _gateway.placeSuggestions(session, client, text.trim(), _placeSession, near: near);
-      if (mounted && field == _active) setState(() => _suggestions = list);
+      // An answer also clears what an earlier search without network had said.
+      if (mounted && field == _active) {
+        setState(() { _suggestions = list; _nothingFor = list.isEmpty ? text.trim() : null; _message = null; _failure = null; });
+      }
     }, quiet: true));
   }
 
@@ -495,6 +520,15 @@ class _CityRidePageState extends State<CityRidePage> {
     }
   }
 
+  /// A ride already taken is never lost at the first touch (the driver is on his way); a search is.
+  Future<void> _confirmCancel(CityRideView ride) async {
+    final ok = await askBefore(context, title: tr('Annuler cette course ?'),
+        text: tr('Le chauffeur est prévenu. Si tu as déjà payé, tu es remboursé en entier. Tu ne pourras pas revenir en arrière.'),
+        keep: tr('Garder'), act: tr('Annuler la course'));
+    final now = _ride;
+    if (ok && mounted && now != null && now.reservationId == ride.reservationId && now.active && now.state != 'boarded') await _cancel();
+  }
+
   Future<void> _cancel() => _run(() async {
     final (session, client) = _context();
     final ride = _ride;
@@ -549,14 +583,23 @@ class _CityRidePageState extends State<CityRidePage> {
         _active = _Field.destination;
       }
     });
+    // Back on the prices after changing the people, or after a refusal: asked again, never left as « … ».
+    if (_origin != null && _destination != null && !_editing && !_pinning && _quotes.isEmpty) _prices();
   }
 
   /// The pickup at this phone's position (GPS; only over https in a browser).
+  static String get _noPosition => tr('Position introuvable : autorise la localisation, ou écris le lieu de départ.');
+
+  /// The page that allows the position again, then the search of the point once more.
+  Future<void> _allowPosition() async {
+    if (await openLocationHelp(context) && mounted) await _here();
+  }
+
   Future<void> _here() => _run(() async {
     final point = await widget.readPosition();
     if (!mounted) return;
     if (point == null) {
-      setState(() => _message = tr('Position introuvable : autorise la localisation, ou écris le lieu de départ.'));
+      setState(() => _message = _noPosition);
       return;
     }
     if (_set(_Field.origin, point, _hereLabel)) await _askPrices();
@@ -609,7 +652,8 @@ class _CityRidePageState extends State<CityRidePage> {
             if (!planning && !_pinning) for (final action in widget.actions ?? const <Widget>[]) _round(action),
           ]),
         )),
-        if (offline) _offlineBanner(),
+        // The search covers the banner: it says it itself, above its two fields.
+        if (offline && !planning) _offlineBanner(),
         if (planning) _planSheet()
         else
           // In a browser the map is a page element that would take the touches meant for what is drawn over it.
@@ -633,7 +677,8 @@ class _CityRidePageState extends State<CityRidePage> {
                 shadowColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
-                child: SafeArea(top: false, child: SingleChildScrollView(
+                child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Flexible(child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                     Center(child: Container(width: 38, height: 5, margin: const EdgeInsets.only(bottom: 14),
@@ -643,10 +688,12 @@ class _CityRidePageState extends State<CityRidePage> {
                     else if (_pinning) ..._pinPanel()
                     else ..._pricePanel(),
                     BusyNotice(busy: _busy),
-                    if (_message != null && !offline && (ride != null || search != null || _pinning))
-                      Padding(padding: const EdgeInsets.only(top: 12), child: _messageText()),
                   ]),
                 )),
+                // Under the list, always in view: a refusal is never left below what is on the screen.
+                if (_message != null && !offline && (ride != null || search != null || _pinning))
+                  Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 14), child: _messageText()),
+                ])),
               ),
             ),
           )),
@@ -707,8 +754,11 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   /// The refusal or problem of the last action, in full (never cut): read out by a screen reader when it appears.
-  Widget _messageText() => Semantics(liveRegion: true,
-      child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error)));
+  Widget _messageText({bool retry = false}) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+    if (_message == _noPosition) TextButton(onPressed: _busy ? null : _allowPosition, child: Text(tr('Autoriser ma position'))),
+    if (retry) TextButton(onPressed: _busy ? null : _retryNow, child: Text(tr('Réessayer'))),
+  ]);
 
   /// Shown where the eye already is: under the trip, the search box or « Où vas-tu ? », not at the end of a list that a
   /// small phone or the tabs would hide.
@@ -758,7 +808,7 @@ class _CityRidePageState extends State<CityRidePage> {
   /// No driver accepted in time: the same trip, a new price from the server, a new search.
   void _searchAgain() => _order(fresh: true);
 
-  /// Asks again what was lost: the ride or the search in progress, else the prices.
+  /// Asks again what was lost: the ride or the search in progress, the prices, or the place being written.
   void _retryNow() {
     if (_ride != null || _search != null) {
       _run(_refreshNow);
@@ -766,6 +816,8 @@ class _CityRidePageState extends State<CityRidePage> {
       _prices();
     } else {
       setState(() { _failure = null; _message = null; });
+      final text = (_active == _Field.origin ? _originText : _destinationText).text;
+      if (_editing && _suggestions.isEmpty && (_active == _Field.origin ? _origin : _destination) == null) _typed(_active, text);
     }
   }
 
@@ -1044,7 +1096,8 @@ class _CityRidePageState extends State<CityRidePage> {
                 const SizedBox(height: 14),
               ],
               // Just above the two fields: still in view when the keyboard of a small phone covers the lower half.
-              if (_showMessage) Padding(padding: const EdgeInsets.only(bottom: 12), child: _messageText()),
+              if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 12),
+                  child: _messageText(retry: _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable)),
               // The two points, as on Uber: a dot for the pickup, a square for the destination, a line between them.
               Container(
                 decoration: BoxDecoration(border: Border.all(color: scheme.onSurface, width: 1.5),
@@ -1083,6 +1136,10 @@ class _CityRidePageState extends State<CityRidePage> {
                   title: Text(tr('Ma position'), style: TextStyle(fontWeight: FontWeight.w600)),
                   onTap: _busy ? null : _here,
                 ),
+              if (_suggestions.isEmpty && _nothingFor != null
+                  && _nothingFor == (_active == _Field.origin ? _originText : _destinationText).text.trim())
+                Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Semantics(liveRegion: true,
+                    child: Text(tr('Aucun lieu trouvé. Vérifie l’écriture, ou essaie un quartier ou un lieu connu.')))),
               for (final place in _suggestions)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1479,7 +1536,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (ride.state == 'awaiting_payment')
         FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
       if (ride.active && ride.state != 'boarded')
-        TextButton(onPressed: _busy ? null : _cancel, child: Text(tr('Annuler la course'))),
+        TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
       if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
       if (_incidents.available && reportableRideStates.contains(ride.state))

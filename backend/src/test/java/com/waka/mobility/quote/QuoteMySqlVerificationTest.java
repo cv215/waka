@@ -227,6 +227,36 @@ class QuoteMySqlVerificationTest {
         assertEquals(320, belowYango.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination).totalXaf());
     }
 
+    /** Founder, 16 December 2026: the whole car close to Yango, 950 F for 4.5 km; a price given before stays as it was. */
+    @Test void theVipCloseToYangoPricesNewQuotesAndLeavesTheOlderOnesAlone() {
+        java.util.function.Function<String, PersistentQuoteService> selling = version ->
+                new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                        new JdbcFareScheduleRepository(jdbc), version, (from, to) -> distance.get(), point -> true, clock);
+        var before = selling.apply("launch-v3");
+        var now = selling.apply("launch-v4");
+        Login login = login(contact);
+        distance.set(new BigDecimal("4500"));
+        UUID key = UUID.randomUUID();
+        assertEquals(800, before.create(login.token, client, key, PersistentQuoteService.Mode.VIP, 1, origin, destination).totalXaf());
+        var again = now.create(login.token, client, key, PersistentQuoteService.Mode.VIP, 1, origin, destination);
+        assertTrue(again.idempotentReplay());
+        assertEquals(800, again.totalXaf(), "the same order after the update keeps its price");
+        assertEquals("launch-v3", again.fareVersion());
+
+        // Just under three seats: the app still advises the whole car from three people.
+        var three = now.preview(3, origin, destination);
+        assertEquals(960, three.sharedXaf());
+        assertEquals(950, three.vipXaf());
+        assertEquals("launch-v4", three.fareVersion());
+        for (int people : new int[] { 1, 5 }) {
+            var vip = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, people, origin, destination);
+            assertEquals(950, vip.totalXaf(), "whatever the occupants");
+            assertEquals(320, vip.placePriceXaf());
+            assertEquals("launch-v4", vip.fareVersion());
+        }
+        assertEquals(320, now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination).totalXaf());
+    }
+
     @Test void sameKeySameRequestIsOneQuoteAndOneProviderCall() {
         Login login = login(contact);
         UUID key = UUID.randomUUID();

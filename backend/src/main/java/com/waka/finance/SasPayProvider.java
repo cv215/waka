@@ -3,6 +3,8 @@ package com.waka.finance;
 import com.waka.finance.ProviderHttp.Reply;
 import com.waka.operations.infrastructure.OperationalEvents;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +12,11 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,6 +24,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import tools.jackson.core.JacksonException;
@@ -49,6 +58,8 @@ public final class SasPayProvider implements PaymentProvider {
     private static final int MAX_RESPONSE = 262144;
     private static final String UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private static final long SIGNATURE_WINDOW_SECONDS = 300;
+    private static final Set<String> WORDS = Set.of("SUCCESS", "FAILED", "CANCELLED", "PENDING");
+    private static final Pattern CURSOR = Pattern.compile("[?&]cursor=([^&#]{1,600})");
 
     private final HttpClient http = ProviderHttp.client();
     private final URI base;
@@ -124,6 +135,8 @@ public final class SasPayProvider implements PaymentProvider {
 
     @Override public String foundPage(String reference) { return reference == null ? null : pages.get(reference); }
 
+    @Override public String foundReference(String reference) { return reference == null ? null : found.get(reference); }
+
     @Override
     public Started send(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -173,7 +186,7 @@ public final class SasPayProvider implements PaymentProvider {
 
     // ---- Requests ----
 
-    /** A 4xx at the first attempt (unknown network, bad number, no route...) created nothing. */
+    /** A 4xx at the first attempt (unknown network, bad number, no route...) created nothing, except the two that do not say so. */
     private Started start(String path, String reference, Map<String, Object> body) throws ProviderUnavailable {
         Reply reply;
         try {
@@ -182,7 +195,17 @@ public final class SasPayProvider implements PaymentProvider {
             lostAnswers.put(reference, body);
             throw lost;
         }
-        if (reply.status >= 400 && reply.status < 500) return new Started(null);
+        if (reply.status >= 400 && reply.status < 500) {
+            // 15 December 2026: a real withdrawal was refused and nothing said why. The reason is written down.
+            var refusal = ProviderHttp.refusal(reply);
+            OperationalEvents.providerRefused(path.startsWith("payouts/") ? "payout" : "payment", reply.status, refusal.code(), refusal.detail());
+            if (reply.status == 408 || reply.status == 409) {
+                // Too slow, or still busy with this very request: it may be created, so nothing is given back yet.
+                lostAnswers.put(reference, body);
+                throw new ProviderUnavailable("SASPAY_UNDECIDED");
+            }
+            return Started.refused(refusal.code());
+        }
         Started started = reply.ok() ? started(data(reply)) : null;
         if (started == null) {
             lostAnswers.put(reference, body);
@@ -284,6 +307,39 @@ public final class SasPayProvider implements PaymentProvider {
         }
         throw new ProviderUnavailable("SASPAY_BALANCE_MISSING");
     }
+
+    /**
+     * {@code GET transactions/} (read on 16 December 2026): payments and payouts together, newest first, by cursor. Only the
+     * cursor of the {@code next} address is used, never the address itself. A row that cannot be read stops everything: a
+     * comparison made on half a list would say nothing.
+     */
+    @Override public Operations operations(Instant from, Instant to, String cursor) throws ProviderUnavailable {
+        Reply reply = get("transactions/?page_size=100&created_at__gte=" + query(from.truncatedTo(ChronoUnit.SECONDS).toString())
+                + "&created_at__lte=" + query(to.truncatedTo(ChronoUnit.SECONDS).toString()) + (cursor == null ? "" : "&cursor=" + query(cursor)));
+        if (!reply.ok()) throw new ProviderUnavailable("SASPAY_LIST");
+        JsonNode page = data(reply), rows = page.path("results");
+        if (!rows.isArray()) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+        var operations = new ArrayList<Operation>();
+        for (JsonNode row : rows) {
+            String id = text(row, "id"), flow = text(row, "flow_direction"), created = text(row, "created_at");
+            if (id == null || !id.matches(UUID) || flow == null || !flow.matches("INBOUND|OUTBOUND") || created == null) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+            boolean incoming = "INBOUND".equals(flow);
+            if (text(row, "status") == null) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+            // A word SasPay adds one day speaks of one operation, never of the whole comparison: it waits, as a pending one.
+            Status status = WORDS.contains(text(row, "status")) ? status(row, !incoming) : new Status(State.PENDING, null, null);
+            try {
+                operations.add(new Operation(id, incoming, status.state(), "XAF".equals(status.currency()) ? status.amountXaf() : null,
+                        OffsetDateTime.parse(created).toInstant()));
+            } catch (DateTimeParseException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
+        }
+        JsonNode next = page.path("next");
+        if (next.isMissingNode() || next.isNull() || next.isString() && next.asString().isEmpty()) return new Operations(operations, null);
+        Matcher following = CURSOR.matcher(next.isString() ? next.asString() : "");
+        if (!following.find()) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+        try { return new Operations(operations, URLDecoder.decode(following.group(1), StandardCharsets.UTF_8)); }
+        catch (IllegalArgumentException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
+    }
+    private static String query(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
     private static String text(JsonNode row, String field) { return row.path(field).isString() ? row.path(field).asString() : null; }
     /** "1450300.00" or a number, zero allowed; the fraction is dropped (francs have none). Anything else: null. */
     static Long francs(JsonNode amount) {

@@ -141,7 +141,8 @@ class AssistanceMySqlVerificationTest {
         Login driver = login(otherContact);
         UUID voyage = lockedVoyage(driver.account);
         UUID ownVoyage = lockedVoyage(founder.account);
-        var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc);
+        var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc,
+                org.mockito.Mockito.mock(com.waka.mobility.voyage.PersistentVoyageService.class));
         assertEquals(List.of(voyage), assistance.locked(founder.token, client, adminToken).stream()
                 .map(com.waka.mobility.voyage.VoyageAssistanceService.LockedVoyage::voyageId).toList());
         assertEquals(0, assistance.unlock(founder.token, client, adminToken, voyage, "PASSENGER_IDENTIFIED").failures());

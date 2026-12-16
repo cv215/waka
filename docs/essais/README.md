@@ -138,7 +138,7 @@ Ouimoon ne propose un client qu'à un chauffeur situé à **10 minutes de route 
 |---|---|---|
 | 6.1 | **Mode chauffeur**, **Passer en ligne**. Chrome demande la position : **Autoriser**. Vérifier « Position envoyée à … » | |
 | 6.2 | | Onglet **Course**. **Départ** : le quartier de ton ami. **Arrivée** : un lieu à quelques kilomètres |
-| 6.3 | | Choisir **Personnes** = 1, comparer **Partagé** et **VIP** (à 4,5 km : 320 F la place, 800 F le VIP), choisir **Partagé** et lancer la recherche |
+| 6.3 | | Choisir **Personnes** = 1, comparer **Partagé** et **VIP** (à 4,5 km : 320 F la place, 950 F le VIP), choisir **Partagé** et lancer la recherche |
 | 6.4 | Une **Nouvelle course** sonne, avec un compte à rebours, le prix et **Ta part**. **Accepter** | |
 | 6.5 | | **Payer la course** dans les **3 minutes** : Mobile Money MTN avec le numéro **670000000** (il réussit toujours en bac à sable) |
 | 6.6 | **Je suis arrivé au départ** | Le chauffeur apparaît dans **Ton chauffeur** ; note **Ton code à donner au chauffeur** |
@@ -163,8 +163,8 @@ Refaites une course pour chaque ligne. Notez ce que vous voyez.
 | Personne de disponible | Ton ami passe **hors ligne** avant ta demande | Après 2 minutes, un message clair dit qu'aucun chauffeur n'est trouvé |
 | Paiement refusé | Payer avec un numéro qui échoue dans le bac à sable Fapshi | Un message d'échec, et le bouton **Réessayer** |
 | Client qui annule | **Annuler la course** après le paiement | Remboursement indiqué ; la course disparaît chez le chauffeur |
-| Chauffeur qui annule | **Annuler cette course (client remboursé)** | Tu vois l'annulation et le remboursement |
-| Client absent | Ton ami arrive, attend 5 minutes, puis **Client absent (après 5 min)** | La course se ferme selon la règle d'absence |
+| Chauffeur qui annule | **Annuler cette course (client remboursé)**, puis **Annuler la course** dans la fenêtre de confirmation (**Garder** ne change rien) | Tu vois l'annulation et le remboursement |
+| Client absent | Ton ami arrive, attend 5 minutes, puis **Client absent (après 5 min)** et **Déclarer absent** dans la fenêtre de confirmation (**Retour** ne change rien) | La course se ferme selon la règle d'absence |
 | Réseau lent | Ton ami coupe la 4G une seconde pendant une action | Une barre de chargement, puis après 3 s « Ça prend un peu de temps… », puis un message d'erreur clair si rien ne revient |
 | Mauvaise valeur dans un formulaire | Une plaque d'un seul caractère, 8 places… | Message rouge sous le champ, rien n'est envoyé |
 
@@ -172,7 +172,7 @@ Refaites une course pour chaque ligne. Notez ce que vous voyez.
 
 ## 8. Une course VIP
 
-Même déroulé que la section 6 avec **VIP** et 3 personnes. **À vérifier :** le prix VIP est celui de la tranche (R04, 800 F à 4,5 km) et ne change pas avec le nombre de personnes ; à 3 personnes, « Moins cher pour ton groupe » s'affiche quand les trois places coûtent plus cher que la voiture, et ton ami ne reçoit pas d'autre client pendant cette course.
+Même déroulé que la section 6 avec **VIP** et 3 personnes. **À vérifier :** le prix VIP est celui de la tranche (R04, 950 F à 4,5 km) et ne change pas avec le nombre de personnes ; à 3 personnes, « Moins cher pour ton groupe » s'affiche quand les trois places coûtent plus cher que la voiture, et ton ami ne reçoit pas d'autre client pendant cette course.
 
 ---
 
@@ -196,7 +196,7 @@ Essayez aussi **Annuler la réservation** : elle est gratuite jusqu'à 12 h avan
 |---|---|---|
 | Toi | **Compte**, **Mon argent**, **Recharger mon crédit** (670000000) | Aucun frais ; le crédit augmente exactement du montant |
 | Toi | Payer une course avec **Mon crédit Ouimoon** | Le crédit baisse du prix de la course |
-| Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont affichés avant de confirmer ; le retrait part seulement vers le numéro de son compte |
+| Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont compris dans la somme écrite, et la somme reçue est affichée avant de confirmer ; sous 2 000 F, la raison s'affiche en rouge en haut de la fenêtre ; le retrait part seulement vers le numéro de son compte |
 | Toi | Administration, **Argent** | **Attendu chez le prestataire** suit les paiements et retraits ; **À régler** liste ce qui reste à traiter, ou « Rien à régler. » |
 
 ---

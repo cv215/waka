@@ -4,6 +4,8 @@ import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDate;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.PersistentDriverApplicationService.RequirementStatus;
 import com.waka.identity.admission.VehicleFields;
@@ -143,8 +145,8 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
-                        "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp", "admin_grant",
+                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                        "vehicle_photo", "driver_application_command", "driver_application", "admin_staff_post", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -256,6 +258,44 @@ class AdmissionReviewMySqlVerificationTest {
                 "a refused approval changes no document");
     }
 
+    /** Founder, 16 December 2026: the examiner types the end date read on an identity document or a licence. */
+    @Test void aWholeFileIsApprovedOnlyWithTheEndDatesReadOnTheIdentityAndTheLicence() {
+        Login candidate = login(candidatePhone);
+        UUID app = readyFile(established, candidate, "private", "authorized_use", "XY 99-ZZ", true);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = established.reviews.detail(agent.token, client, adminToken, app);
+        var person = detail.requirements().stream().filter(r -> EndDates.asked(r.code())).toList();
+        assertFalse(person.isEmpty());
+        UUID first = person.getFirst().documentId(), key = UUID.randomUUID();
+        var today = java.time.LocalDate.ofInstant(clock.instant(), java.time.ZoneId.of("Africa/Douala"));
+        // The driver had typed a date already passed: the one read by the examiner counts.
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", today.minusDays(1), gate, first.toString());
+        java.util.function.Function<EndDate, AdmissionReviewService.Decision> approve = read -> established.reviews.decide(agent.token, client, adminToken, app,
+                key, detail.application().version(), "approve", "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"),
+                detail.requirements().stream().filter(r -> r.documentId() != null).map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null,
+                        "acceptable", null, r.documentId().equals(first) ? read : EndDates.asked(r.code()) ? EndDate.NONE : null)).toList());
+        assertAdmission(AdmissionException.Code.END_DATE_REQUIRED, () -> approve.apply(null));
+        assertAdmission(AdmissionException.Code.PIECE_EXPIRED, () -> approve.apply(new EndDate(today.minusDays(1))));
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> approve.apply(new EndDate(today.plusYears(51))));
+        UUID insurance = documentOf(detail.requirements(), "INSURANCE");
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> established.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
+                detail.application().version(), "request_correction", "DOCUMENT_TO_REPLACE", null, List.of(),
+                List.of(new AdmissionReviewService.DocumentReview(insurance, null, "acceptable", null, EndDate.NONE))), "never for a paper of the vehicle");
+        assertEquals("submitted", established.applications.read(candidate.token, client, app).state());
+        var made = approve.apply(new EndDate(today.plusYears(3)));
+        assertFalse(made.idempotentReplay());
+        assertTrue(made.documentReviews().stream().allMatch(r -> r.endDate() == null), "never in an answer");
+        assertEquals(today.plusYears(3), jdbc.queryForObject("SELECT valid_until FROM driver_document WHERE gate_hash=? AND id=?",
+                java.time.LocalDate.class, gate, first.toString()));
+        assertEquals(person.size(), jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='DRIVER_DOCUMENT_END_DATE' AND actor_ref=?",
+                Integer.class, agent.account.toString()));
+        assertTrue(approve.apply(new EndDate(today.plusYears(3))).idempotentReplay());
+        assertAdmission(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> approve.apply(new EndDate(today.plusYears(4))));
+        assertNotEquals("none", new com.waka.drivers.DriverAccessService(sessions, established.applications).access(candidate.token, client).access());
+    }
+
     @Test void correctionTargetsOnlyThePieceConcernedThenApprovalWithEstablishedRequirements() {
         Login candidate = login(candidatePhone);
         UUID app = readyFile(established, candidate, "private", "authorized_use", "XY 99-ZZ", true);
@@ -270,7 +310,7 @@ class AdmissionReviewMySqlVerificationTest {
         var reviews = new ArrayList<AdmissionReviewService.DocumentReview>();
         for (var requirement : detail.requirements()) {
             boolean target = requirement.code().equals("INSURANCE");
-            reviews.add(new AdmissionReviewService.DocumentReview(requirement.documentId(), null,
+            reviews.add(EndDates.judged(requirement,
                     target ? "to_correct" : "acceptable", target ? "COVER_NOT_SHOWN" : null));
         }
         assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.reviews.decide(agent.token, client, adminToken, app,
@@ -463,6 +503,11 @@ class AdmissionReviewMySqlVerificationTest {
         // The boarding time is moved into the past in the test data instead of waiting for it.
         jdbc.update("UPDATE voyage_stop SET planned_at=? WHERE gate_hash=? AND voyage_id=? AND stop_index=0",
                 java.time.LocalDateTime.ofInstant(clock.instant().minusSeconds(60), java.time.ZoneOffset.UTC), gate, published.voyageId().toString());
+        // Founder, 15 December 2026: no absence in a voyage he never started, the assistance decides.
+        assertEquals(com.waka.mobility.voyage.VoyageException.Code.NOT_ON_ROAD,
+                code.apply(() -> voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId())));
+        jdbc.update("INSERT INTO voyage_live (gate_hash,voyage_id,started_at) VALUES (?,?,?)", gate, published.voyageId().toString(),
+                java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
         var noShow = voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId());
         assertEquals("no_show", noShow.state());
         assertEquals(900, noShow.driverXaf(), "30 % of 6 000 F = 1 800 F, half to the driver");
@@ -1321,7 +1366,7 @@ class AdmissionReviewMySqlVerificationTest {
                 "no money left in a hold");
 
         // FINANCE: the totals match the money at the provider; a mismatched payment is settled by a person, once.
-        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc);
+        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, fake);
         var overview = finance.overview(agent.token, client, adminToken);
         assertEquals(atProvider, overview.expectedAtProviderXaf());
         assertEquals(revenue, overview.revenueXaf());
@@ -1523,6 +1568,14 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(300, launch.maxDiscountXaf(), "an amount is its own ceiling");
         assertEquals(AdminException.Code.CODE_TAKEN, adminRefused.apply(() -> offers.create(agent.token, client, promoToken,
                 new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", "LANCEMENT", "Autre", "amount", 300, 300, 1, null, 2000, null, inAMonth))));
+        // 16 December 2026: both wait for a second person and give nothing yet; PromotionApprovalMySqlVerificationTest
+        // proves who may accept them, here they are simply accepted by somebody else.
+        assertEquals("pending", welcome.state());
+        assertTrue(offers.offers(rider.token, client).isEmpty(), "an offer that waits is offered to nobody");
+        assertEquals(com.waka.finance.PromotionException.Code.CODE_NOT_RECOGNIZED, clientRefused.apply(() -> offers.claim(rider.token, client, "LANCEMENT")));
+        jdbc.update("DELETE FROM promotion_code_failure WHERE gate_hash=?", gate);
+        assertEquals(2, jdbc.update("UPDATE promotion SET state='active',decided_by=?,decided_at=created_at WHERE gate_hash=? AND state='pending'",
+                UUID.randomUUID().toString(), gate));
         assertEquals(2, offers.list(agent.token, client, promoToken).size());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PROMOTION_CREATED' AND correlation_ref IN "
                 + "(SELECT id FROM admin_session WHERE gate_hash=?)", Integer.class, gate));
@@ -1720,6 +1773,200 @@ class AdmissionReviewMySqlVerificationTest {
         current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve",
                 "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"), allDocuments(detail, "acceptable"), waivers);
         assertEquals("approved", current.applications.read(driver.token, client, app).state());
+    }
+
+    /**
+     * Founder, 16 December 2026 (« ce niveau de derogation permet le moi à moi seul, le reste incombe leur au moins la
+     * pièce d'identité et le permis »): he approves any file without a reason and the driver may work at once; he also
+     * reads and decides his own. Nobody else can.
+     */
+    @Test void theFounderAloneApprovesAnEmptyFileAndDecidesHisOwn() {
+        Login founder = login(agentPhone);
+        UUID own = current.applications.create(founder.token, client, UUID.randomUUID(), "private").applicationId();
+        current.applications.submit(founder.token, client, own, UUID.randomUUID(), 1);
+        admin.bootstrapFounder(founder.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
+        char[] founderToken = openSession(founder);
+        assertEquals(List.of(own), current.reviews.workItems(founder.token, client, founderToken).stream().map(AdmissionReviewService.WorkItem::applicationId).toList());
+        var mine = current.reviews.detail(founder.token, client, founderToken, own);
+        assertTrue(mine.own());
+        assertEquals("founder", mine.approvalLevel());
+        // The reasons that carry an approval without identity or licence belong to the server: never accepted in a request.
+        assertThrows(AdmissionException.class, () -> current.reviews.decide(founder.token, client, founderToken, own, UUID.randomUUID(),
+                mine.application().version(), "approve", "APPROVED_WITHOUT_ID_AND_LICENCE", null, List.of(), List.of()));
+        UUID key = UUID.randomUUID();
+        var approval = current.reviews.decide(founder.token, client, founderToken, own, key, mine.application().version(),
+                "approve", "APPROVED_WITH_WAIVER", null, List.of(), List.of());
+        assertEquals("APPROVED_WITH_WAIVER", approval.reasonCode(), "the candidate never reads an internal code");
+        // The right of use was never declared: its authorization is set aside too, or the car completed later would block him.
+        assertEquals(Set.of("IDENTITY", "DRIVING_LICENCE", "REGISTRATION_CERTIFICATE", "INSURANCE", "USE_AUTHORIZATION"),
+                approval.waivers().stream().map(AdmissionReviewService.Waiver::code).collect(Collectors.toSet()));
+        assertEquals("APPROVED_WITHOUT_ID_AND_LICENCE", jdbc.queryForObject("SELECT reason_code FROM admission_decision WHERE gate_hash=?", String.class, gate));
+        assertEquals(Set.of("DRIVER_APPROVED_INCOMPLETE:APPROVED_WITHOUT_ID_AND_LICENCE", "DRIVER_OWN_FILE_DECIDED:APPROVED"), audited(approval.decisionId()));
+        assertTrue(current.reviews.decide(founder.token, client, founderToken, own, key, mine.application().version(),
+                "approve", "APPROVED_WITH_WAIVER", null, List.of(), List.of()).idempotentReplay(), "a second click changes nothing");
+        assertEquals(2, audited(approval.decisionId()).size());
+        assertEquals(approval.waivers(), current.reviews.candidateDecisions(founder.token, client, own).getLast().waivers());
+        var access = new com.waka.drivers.DriverAccessService(sessions, current.applications).access(founder.token, client);
+        assertEquals("provisional", access.access(), "he may work at once");
+        assertTrue(access.documentsToRenew().isEmpty());
+        assertNull(access(founder).offeredSeats(), "no seats declared: no request can reach him yet");
+
+        // He completes his car after the approval, one part then the other, and never rewrites what is declared.
+        var empty = current.applications.readCurrent(founder.token, client);
+        var part = new VehicleFields("Toyota", null, null, null, "LT 482 KM", 5, 4, null);
+        var partial = current.applications.updateVehicle(founder.token, client, own, UUID.randomUUID(), empty.version(), part);
+        assertEquals("approved", partial.state());
+        assertEquals(4, access(founder).offeredSeats());
+        for (var changed : List.of(car("holder", "CE 911 AB"), new VehicleFields("Toyota", "Yaris", null, null, "LT 482 KM", 5, 3, null),
+                new VehicleFields("Toyota", "Yaris", null, null, "LT 482 KM", null, 4, null))) {
+            assertAdmission(AdmissionException.Code.NOT_EDITABLE, () -> current.applications.updateVehicle(founder.token, client, own,
+                    UUID.randomUUID(), partial.version(), changed));
+        }
+        var full = new VehicleFields("Toyota", "Yaris", 2018, "Gris", "LT 482 KM", 5, 4, "authorized_use");
+        var completed = current.applications.updateVehicle(founder.token, client, own, UUID.randomUUID(), partial.version(), full);
+        assertTrue(completed.missingVehicleFields().isEmpty());
+        assertEquals("provisional", new com.waka.drivers.DriverAccessService(sessions, current.applications).access(founder.token, client).access(),
+                "the owner's authorization, asked only now, was waived with the rest");
+        assertAdmission(AdmissionException.Code.NOT_EDITABLE, () -> current.applications.updateVehicle(founder.token, client, own,
+                UUID.randomUUID(), completed.version(), full), "a complete car is closed");
+    }
+
+    private PersistentDriverApplicationService.AccessBasis access(Login driver) {
+        return new org.springframework.transaction.support.TransactionTemplate(manager).execute(s ->
+                current.applications.accessBasisLocked(driver.account, clock.instant()));
+    }
+
+    @Test void theFounderApprovesWithoutTheLicenceOnlyAndTheIdentityStillCounts() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
+        UUID identity = upload(current, driver, app, "IDENTITY").documentId();
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        clock.advance(61);
+        Login founder = login(agentPhone);
+        admin.bootstrapFounder(founder.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
+        char[] founderToken = openSession(founder);
+        var detail = current.reviews.detail(founder.token, client, founderToken, app);
+        assertFalse(detail.own());
+        var approval = current.reviews.decide(founder.token, client, founderToken, app, UUID.randomUUID(), detail.application().version(),
+                "approve", "APPROVED_WITH_WAIVER", null, List.of(), allDocuments(detail, "acceptable"));
+        assertEquals("APPROVED_WITHOUT_LICENCE", jdbc.queryForObject("SELECT reason_code FROM admission_decision WHERE gate_hash=?", String.class, gate));
+        assertEquals(Set.of("DRIVER_APPROVED_INCOMPLETE:APPROVED_WITHOUT_LICENCE"), audited(approval.decisionId()));
+        var access = new com.waka.drivers.DriverAccessService(sessions, current.applications);
+        assertEquals("provisional", access.access(driver.token, client).access());
+        // Only what he did without is let through: the identity he accepted still expires.
+        jdbc.update("UPDATE driver_document SET valid_until='2020-01-01' WHERE gate_hash=? AND id=?", gate, identity.toString());
+        var expired = access.access(driver.token, client);
+        assertEquals("new_reservations_blocked", expired.access());
+        assertEquals(List.of("IDENTITY"), expired.documentsToRenew());
+    }
+
+    @Test void theDeputyAndTheChiefExaminerApproveWithoutAReasonButNeverWithoutIdentityAndLicence() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
+        upload(current, driver, app, "IDENTITY");
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        java.util.function.Supplier<AdmissionReviewService.Detail> read = () -> current.reviews.detail(agent.token, client, adminToken, app);
+        java.util.function.Supplier<AdmissionReviewService.Decision> approve = () -> {
+            var detail = read.get();
+            return current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(),
+                    "approve", "APPROVED_WITH_WAIVER", null, List.of(), allDocuments(detail, "acceptable"));
+        };
+        for (String[] post : new String[][] { { "EXAMINATEUR", "CHEF" }, { "SUPPLEANT", "CHEF" } }) {
+            post(agent, post[0], post[1]);
+            assertEquals("chief", read.get().approvalLevel());
+            assertAdmission(AdmissionException.Code.INCOMPLETE, approve::get, "no licence: " + post[0]);
+        }
+        assertEquals("submitted", current.applications.read(driver.token, client, app).state(), "nothing was written");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM admission_decision WHERE gate_hash=?", Integer.class, gate));
+
+        // The driver adds his licence: the file is sent back to him first, then again.
+        var detail = read.get();
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(),
+                "request_correction", "MISSING_ITEMS", "Il manque ton permis.", List.of(), List.of());
+        upload(current, driver, app, "DRIVING_LICENCE");
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), current.applications.readCurrent(driver.token, client).version());
+
+        // An ordinary examiner still needs everything, or a traced waiver.
+        post(agent, "EXAMINATEUR", "MEMBRE");
+        assertEquals("examiner", read.get().approvalLevel());
+        assertAdmission(AdmissionException.Code.INCOMPLETE, approve::get, "a member keeps the former rule");
+        // Judged « to correct », a licence does not count as provided.
+        post(agent, "EXAMINATEUR", "CHEF");
+        var again = read.get();
+        var judged = again.requirements().stream().filter(r -> r.documentId() != null).map(r -> EndDates.judged(r,
+                r.code().equals("DRIVING_LICENCE") ? "to_correct" : "acceptable", r.code().equals("DRIVING_LICENCE") ? "DOCUMENT_UNREADABLE" : null)).toList();
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
+                again.application().version(), "approve", "APPROVED_WITH_WAIVER", null, List.of(), judged));
+        assertAdmission(AdmissionException.Code.INCOMPLETE, () -> current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
+                again.application().version(), "approve", "APPROVED_WITH_WAIVER", null, List.of(), List.of()), "nor one nobody judged");
+
+        var approval = approve.get();
+        assertEquals(Set.of("REGISTRATION_CERTIFICATE:RESPONSIBLE_DECISION", "INSURANCE:RESPONSIBLE_DECISION",
+                "USE_AUTHORIZATION:RESPONSIBLE_DECISION"),
+                approval.waivers().stream().map(w -> w.code() + ":" + w.reasonCode()).collect(Collectors.toSet()));
+        assertEquals(Set.of("DRIVER_APPROVED_INCOMPLETE:APPROVED_WITH_WAIVER"), audited(approval.decisionId()), "no photo, no video, no car details");
+        assertEquals("provisional", new com.waka.drivers.DriverAccessService(sessions, current.applications).access(driver.token, client).access());
+    }
+
+    /** Founder, 16 December 2026 (« verifie que tu as rendu impossible une trafication »): the access to the database raises nobody. */
+    @Test void aPostRaisedByHandInTheDatabaseRaisesNothing() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        post(agent, "EXAMINATEUR", "MEMBRE");
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock); // what is there this day is sealed as it is
+        assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel());
+        for (String post : List.of("EXAMINATEUR", "SUPPLEANT")) {
+            assertEquals(1, jdbc.update("UPDATE admin_staff_post SET post=?,post_level='CHEF' WHERE gate_hash=? AND account_id=?", post, gate, agent.account.toString()));
+            assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel(), post);
+        }
+        com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, agent.account.toString());
+        assertEquals("chief", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel(), "given by the server, it counts");
+        // Taken away by the server: the same row put back, or left there, gives nothing any more.
+        com.waka.finance.MoneySeals.sealNone(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, agent.account.toString());
+        assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel());
+    }
+
+    @Test void aChiefNeverSeesNorDecidesHisOwnFile() {
+        Login chief = login(agentPhone);
+        UUID own = readyFile(current, chief, "private", "holder", "AB 12-CD", false);
+        char[] adminToken = adminSession(chief);
+        UUID photo = UUID.fromString(jdbc.queryForObject("SELECT id FROM vehicle_photo WHERE gate_hash=? LIMIT 1", String.class, gate));
+        UUID document = UUID.fromString(jdbc.queryForObject("SELECT id FROM driver_document WHERE gate_hash=? LIMIT 1", String.class, gate));
+        for (String post : List.of("EXAMINATEUR", "SUPPLEANT")) {
+            post(chief, post, "CHEF");
+            assertTrue(current.reviews.workItems(chief.token, client, adminToken).isEmpty());
+            assertAdmission(AdmissionException.Code.CONFLICT_OF_INTEREST, () -> current.reviews.detail(chief.token, client, adminToken, own));
+            assertAdmission(AdmissionException.Code.CONFLICT_OF_INTEREST, () -> current.reviews.decide(chief.token, client, adminToken, own,
+                    UUID.randomUUID(), 3, "approve", "APPROVED_WITH_WAIVER", null, List.of(), List.of()));
+            assertFile(FileException.Code.NOT_FOUND, () -> photos.examinationContent(chief.token, client, adminToken, photo));
+            assertFile(FileException.Code.NOT_FOUND, () -> current.documents.examinationContent(chief.token, client, adminToken, document));
+        }
+        // The founder opens his own pieces as an examiner, and each reading is written.
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,NOW(6),'TEST','TEST')",
+                gate, UUID.randomUUID().toString(), chief.account.toString(), "HABILITATIONS");
+        assertTrue(photos.examinationContent(chief.token, client, adminToken, photo).jpeg().length > 0);
+        assertTrue(current.documents.examinationContent(chief.token, client, adminToken, document).jpeg().length > 0);
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PRIVATE_FILE_READ' AND object_ref IN (?,?)",
+                Integer.class, photo.toString(), document.toString()));
+    }
+
+    private void post(Login agent, String post, String level) {
+        jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, agent.account.toString());
+        jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,assigned_at,assigned_by) VALUES (?,?,?,?,NOW(6),?)",
+                gate, agent.account.toString(), post, level, agent.account.toString());
+    }
+    private Set<String> audited(UUID decision) {
+        return Set.copyOf(jdbc.query("SELECT event_type,reason_code FROM audit_event WHERE object_type='admission_decision' AND object_ref=?",
+                (rs, n) -> rs.getString(1) + ":" + rs.getString(2), decision.toString()));
     }
 
     @Test void renewalReusesValidPiecesAndVehiclePiecesFollowTheRegistration() {
@@ -2022,7 +2269,7 @@ class AdmissionReviewMySqlVerificationTest {
     }
     private static List<AdmissionReviewService.DocumentReview> allDocuments(AdmissionReviewService.Detail detail, String result) {
         return detail.requirements().stream().filter(r -> r.documentId() != null)
-                .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, result, null)).toList();
+                .map(r -> EndDates.judged(r, result, null)).toList();
     }
     private char[] adminSession(Login agent) {
         admin.bootstrapFounder(agent.account, Set.of(AdminFunction.ADMISSION));

@@ -3,6 +3,8 @@ library;
 
 import 'dart:math' show min;
 
+import 'review_reasons.dart' show documentNames;
+
 final uuidPattern = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 final tokenPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 final reasonPattern = RegExp(r'^[A-Z][A-Z0-9_]{2,47}$');
@@ -85,9 +87,10 @@ class Enrollment {
 /// only the super administrator holds and gives. The founder's decision of 7 December 2026 adds CONNECTION_ZONES
 /// (« Connexions par ville »), given the same way. The founder's decision of 13 December 2026 adds STATISTICS_RESET
 /// (« Remise à zéro des statistiques »), given the same way, and SUPPORT_MAIL (« Boîte assistance »), given by him or by the
-/// chief of the customer service to the members of his service.
+/// chief of the customer service to the members of his service. The founder's decision of 16 December 2026 adds
+/// PROMOTION_APPROVAL (« Accord des offres »), held by him, the deputy and the chief of finances.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL'};
+    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL', 'PROMOTION_APPROVAL'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -256,6 +259,21 @@ class WorkItem {
   }
 }
 
+/// The agent's own driver file, read as any candidate reads his (never through the administration). Only its state and
+/// category are kept: the vehicle's fields are not for this page.
+class OwnApplication {
+  const OwnApplication(this.applicationId, this.category, this.state);
+  final String applicationId, category, state;
+  /// Sent, and waiting for a decision: the server hides it from its owner's queue, the founder excepted.
+  bool get waiting => state == 'submitted';
+  static OwnApplication parse(Object? value) {
+    final m = exact(value, {'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields',
+      'missingVehicleFields', 'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay'});
+    if (!{'taxi', 'private'}.contains(m['requestedCategory']) || m['state'] is! String) throw const ResponseShapeError();
+    return OwnApplication(uuid(m['applicationId']), m['requestedCategory'] as String, m['state'] as String);
+  }
+}
+
 class Requirement {
   const Requirement(this.code, this.document, this.established, this.documentId, this.reviewState, this.validUntil,
       this.expired, {this.requiredForSubmission = false});
@@ -280,8 +298,16 @@ class Detail {
     required this.decisionCount,
     this.declarations = const {},
     this.identityVideo,
+    this.approvalLevel = 'examiner',
+    this.own = false,
   });
   final String applicationId, category, state;
+  /// How far this reader may approve an incomplete file (founder, 16 December 2026), as the server computed it:
+  /// 'founder' (anything), 'chief' (anything but identity and licence) or 'examiner' (a reason for each missing piece).
+  final String approvalLevel;
+  /// The reader's own file: only the founder ever gets it.
+  final bool own;
+  bool get freeApproval => approvalLevel != 'examiner';
   final int version;
   final Map<String, Object?> vehicle;
   final List<String> missingVehicleFields;
@@ -301,7 +327,12 @@ class Detail {
     final m = exact(value, {'application', 'submittedAt', 'photos', 'requirements', 'decisions',
         if (value is Map && value.containsKey('declarations')) 'declarations',
         // 'identityVideo' arrived on 6 December 2026 (null when none was sent); an older answer without it is still read.
-        if (value is Map && value.containsKey('identityVideo')) 'identityVideo'});
+        if (value is Map && value.containsKey('identityVideo')) 'identityVideo',
+        // Both arrived on 16 December 2026; an older answer without them gives the ordinary examiner's page.
+        if (value is Map && value.containsKey('approvalLevel')) 'approvalLevel',
+        if (value is Map && value.containsKey('own')) 'own'});
+    final level = m['approvalLevel'] ?? 'examiner', own = m['own'] ?? false;
+    if (!{'founder', 'chief', 'examiner'}.contains(level) || own is! bool) throw const ResponseShapeError();
     final a = exact(m['application'], {
       'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields', 'missingVehicleFields',
       'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay',
@@ -357,13 +388,44 @@ class Detail {
       decisionCount: (m['decisions'] as List).length,
       declarations: Map.unmodifiable(declarations),
       identityVideo: m['identityVideo'] == null ? null : FileIdentityVideo.parse(m['identityVideo']),
+      approvalLevel: level as String,
+      own: own,
     );
   }
 }
 
 /// One element the agent judged: a photo view or a document.
+/// Founder, 16 December 2026: identity and licence are accepted only with the end date read on them.
+const endDateCodes = {'IDENTITY', 'DRIVING_LICENCE'};
+
+/// What the examiner typed: a day, « none », or nothing complete yet. The server checks it again.
+class EndDateEntry {
+  String text = '';
+  bool none = false;
+
+  DateTime? get day {
+    final m = RegExp(r'^([0-9]{2})/([0-9]{2})/([0-9]{4})$').firstMatch(text);
+    if (m == null) return null;
+    final d = int.parse(m[1]!), month = int.parse(m[2]!), year = int.parse(m[3]!), day = DateTime.utc(year, month, d);
+    return day.year == year && day.month == month && day.day == d ? day : null;
+  }
+
+  /// Null while it is being typed, and when it is right.
+  String? get problem {
+    if (none || text.length < 10) return null;
+    // The day in Cameroon (UTC+1 all year), like the server.
+    final read = day, now = DateTime.now().toUtc().add(const Duration(hours: 1)), today = DateTime.utc(now.year, now.month, now.day);
+    if (read == null) return 'Cette date n’existe pas.';
+    if (read.isBefore(today)) return 'Cette date est passée : demande une correction, motif « Expirée ».';
+    return read.isAfter(DateTime.utc(now.year + 50, now.month, now.day)) ? 'Vérifie l’année.' : null;
+  }
+
+  /// As the server reads it, or null when it is not complete and right.
+  String? get wire => none ? 'none' : day == null || problem != null ? null : day!.toIso8601String().substring(0, 10);
+}
+
 class Review {
-  Review({required this.label, required this.id, required this.isPhoto, this.view});
+  Review({required this.label, required this.id, required this.isPhoto, this.view, this.asksEndDate = false});
   final String label, id;
   final bool isPhoto;
   final String? view;
@@ -371,11 +433,17 @@ class Review {
   String reason = '';
   /// The examiner typed this reason themself (« Autre code… ») instead of choosing it in the list.
   bool customReason = false;
+  final bool asksEndDate;
+  final EndDateEntry endDate = EndDateEntry();
 
-  bool get valid => result == 'acceptable' || (result == 'to_correct' && reasonPattern.hasMatch(reason));
+  bool get endDateMissing => asksEndDate && result == 'acceptable' && endDate.wire == null;
+  /// The date just read replaces the driver's: the piece is no longer expired.
+  bool get readValid => asksEndDate && result == 'acceptable' && endDate.wire != null;
+  bool get valid => (result == 'acceptable' && !endDateMissing) || (result == 'to_correct' && reasonPattern.hasMatch(reason));
   Map<String, Object?> toJson() => isPhoto
       ? {'view': view, 'fileId': id, 'result': result, 'reasonCode': result == 'to_correct' ? reason : null}
-      : {'documentId': id, 'result': result, 'reasonCode': result == 'to_correct' ? reason : null};
+      : {'documentId': id, 'result': result, 'reasonCode': result == 'to_correct' ? reason : null,
+          if (asksEndDate && result == 'acceptable') 'endDate': endDate.wire};
 }
 
 DateTime? optionalInstant(Object? value) => value == null ? null : instant(value);
@@ -532,6 +600,33 @@ class LockedVoyage {
   static List<LockedVoyage> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();
     return List.unmodifiable(value.map(LockedVoyage.parse));
+  }
+}
+/// Founder, 15 December 2026 (« L'assistance décide »): a paid seat nobody settled a day after its planned arrival.
+/// [startedAt] is null when the driver never started the voyage; [reported]: its passenger reported a problem.
+/// Never an identity.
+class UnsettledSeat {
+  const UnsettledSeat(this.reservationId, this.voyageId, this.fromPlace, this.toPlace, this.arrivalAt, this.seats, this.totalXaf,
+      this.startedAt, this.reported);
+  final String reservationId, voyageId, fromPlace, toPlace;
+  final DateTime arrivalAt;
+  final int seats, totalXaf;
+  final DateTime? startedAt;
+  final bool reported;
+  /// Started before the planned arrival: only the report holds the money.
+  bool get startedInTime => startedAt?.isBefore(arrivalAt) ?? false;
+  factory UnsettledSeat.parse(Object? value) {
+    final m = exact(value, {'reservationId', 'voyageId', 'fromPlace', 'toPlace', 'arrivalAt', 'seats', 'totalXaf', 'startedAt', 'reported'});
+    final from = m['fromPlace'], to = m['toPlace'], seats = m['seats'], total = m['totalXaf'], started = m['startedAt'], reported = m['reported'];
+    if (from is! String || to is! String || seats is! int || seats < 1 || total is! int || total < 1 || reported is! bool) {
+      throw const ResponseShapeError();
+    }
+    return UnsettledSeat(uuid(m['reservationId']), uuid(m['voyageId']), from, to, instant(m['arrivalAt']), seats, total,
+        started == null ? null : instant(started), reported);
+  }
+  static List<UnsettledSeat> parseList(Object? value) {
+    if (value is! List || value.length > 100) throw const ResponseShapeError();
+    return List.unmodifiable(value.map(UnsettledSeat.parse));
   }
 }
 /// « Écran de lecture » (founder, 9 December 2026): one message of the city ride a report is about, by role only.
@@ -1041,13 +1136,17 @@ class MediaItem {
 }
 
 /// K43: a launch offer as PROMOTIONS sees it. Ouimoon pays the discounts from [budgetXaf]; [spentXaf] counts those
-/// reserved or used. Every number is checked against the others.
+/// reserved or used. Every number is checked against the others. Since 16 December 2026 an offer created by anyone but the
+/// super administrator is « pending » until a second person accepts it: [createdBy] and [decidedBy] are posts, never names,
+/// and [mayDecide] says whether this session may accept or refuse it. The server decides again on every click.
 class PromotionView {
   const PromotionView(this.id, this.kind, this.code, this.label, this.discountKind, this.discountValue, this.maxDiscountXaf,
       this.ridesPerClient, this.maxUses, this.budgetXaf, this.spentXaf, this.uses, this.startsAt, this.endsAt, this.state,
-      this.createdAt);
+      this.createdAt, this.createdBy, this.decidedBy, this.decidedAt, this.mayDecide);
   final String id, kind, label, discountKind, state;
-  final String? code;
+  final String? code, createdBy, decidedBy;
+  final DateTime? decidedAt;
+  final bool mayDecide;
   final int discountValue, maxDiscountXaf, ridesPerClient, budgetXaf, spentXaf, uses;
   final int? maxUses;
   final DateTime startsAt, endsAt, createdAt;
@@ -1059,16 +1158,27 @@ class PromotionView {
 
   factory PromotionView.parse(Object? value) {
     final m = exact(value, {'id', 'kind', 'code', 'label', 'discountKind', 'discountValue', 'maxDiscountXaf', 'ridesPerClient',
-      'maxUses', 'budgetXaf', 'spentXaf', 'uses', 'startsAt', 'endsAt', 'state', 'createdAt'});
+      'maxUses', 'budgetXaf', 'spentXaf', 'uses', 'startsAt', 'endsAt', 'state', 'createdAt', 'createdBy', 'decidedBy', 'decidedAt',
+      'mayDecide'});
     int n(String k) => m[k] is int ? m[k] as int : throw const ResponseShapeError();
+    String? post(String k) => switch (m[k]) {
+      null => null,
+      final String label when label.isNotEmpty && label.length <= 80 => label,
+      _ => throw const ResponseShapeError(),
+    };
+    final mayDecide = m['mayDecide'];
+    if (mayDecide is! bool) throw const ResponseShapeError();
     final kind = m['kind'], code = m['code'], label = m['label'], discountKind = m['discountKind'], state = m['state'], maxUses = m['maxUses'];
     final p = PromotionView(uuid(m['id']), kind is String ? kind : '', code is String ? code : null, label is String ? label : '',
         discountKind is String ? discountKind : '', n('discountValue'), n('maxDiscountXaf'), n('ridesPerClient'),
         maxUses == null ? null : maxUses is int ? maxUses : throw const ResponseShapeError(), n('budgetXaf'), n('spentXaf'), n('uses'),
-        instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']));
+        instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']), post('createdBy'),
+        post('decidedBy'), m['decidedAt'] == null ? null : instant(m['decidedAt']), mayDecide);
     if (!{'code', 'first_rides'}.contains(p.kind) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
         (p.kind != 'code' && code != null) || p.label.isEmpty || p.label.length > 80 || !{'percent', 'amount'}.contains(p.discountKind) ||
-        !{'active', 'paused', 'ended'}.contains(p.state) || p.ridesPerClient < 1 || p.ridesPerClient > 10 || p.spentXaf < 0 ||
+        !{'pending', 'refused', 'active', 'paused', 'ended'}.contains(p.state) || (p.mayDecide && p.state != 'pending') ||
+        (p.state == 'pending' && (p.decidedAt != null || p.spentXaf != 0)) || (p.state == 'refused' && p.decidedAt == null) ||
+        p.ridesPerClient < 1 || p.ridesPerClient > 10 || p.spentXaf < 0 ||
         p.spentXaf > p.budgetXaf || p.uses < 0 || !p.endsAt.isAfter(p.startsAt)) {
       throw const ResponseShapeError();
     }
@@ -1367,6 +1477,46 @@ class VehicleConditionItem {
           text(m['model']), text(m['color']), year as int?, level(m['validatedLevel'], optional: true), uuid(m['applicationId']),
           List.unmodifiable(pairs));
     }));
+  }
+}
+
+/// K58 (founder, 16 December 2026): one piece sent by a driver already approved and waiting for an examiner. No account, no
+/// plate, no telephone.
+class DriverPieceItem {
+  const DriverPieceItem(this.pieceId, this.isPhoto, this.code, this.document, this.fileId, this.validUntil, this.expired, this.sentAt,
+      this.applicationId, this.category, this.firstName, this.brand, this.model, this.color, this.year, this.own);
+  final String pieceId, code, fileId, applicationId, category;
+  final bool isPhoto, expired;
+  /// The founder's own piece: nobody else ever receives his own.
+  final bool own;
+  final String? document, firstName, brand, model, color;
+  final int? year;
+  final DateTime? validUntil;
+  final DateTime sentAt;
+
+  String get car => [brand, model, color, if (year != null) '$year'].whereType<String>().join(' · ');
+  bool get asksEndDate => !isPhoto && endDateCodes.contains(code);
+  String get name => isPhoto ? 'Photo « ${photoLabels[code]} »' : documentNames[code] ?? document ?? code;
+
+  static (List<DriverPieceItem>, String?) parsePage(Object? value) {
+    final m = exact(value, {'items', 'next'}), list = m['items'];
+    if (list is! List || list.length > 50) throw const ResponseShapeError();
+    final seen = <String>{};
+    String? text(Object? v) => v == null ? null : v is String && v.length <= 300 ? v : throw const ResponseShapeError();
+    return (List.unmodifiable(list.map((item) {
+      final m = exact(item, {'pieceId', 'kind', 'code', 'document', 'fileId', 'validUntil', 'expired', 'sentAt', 'applicationId', 'category',
+        'firstName', 'brand', 'model', 'color', 'year', 'own'});
+      final photo = m['kind'] == 'photo', code = m['code'], year = m['year'], id = uuid(m['pieceId']);
+      if ((!photo && m['kind'] != 'document') || code is! String || photo != photoViews.contains(code) ||
+          (!photo && !reasonPattern.hasMatch(code)) || (photo && (m['document'] != null || m['validUntil'] != null)) ||
+          m['expired'] is! bool || m['own'] is! bool || !{'taxi', 'private'}.contains(m['category']) ||
+          (year != null && (year is! int || year < 1900 || year > 2100)) || !seen.add(id)) {
+        throw const ResponseShapeError();
+      }
+      return DriverPieceItem(id, photo, code, text(m['document']), uuid(m['fileId']), day(m['validUntil']), m['expired'] as bool,
+          instant(m['sentAt']), uuid(m['applicationId']), m['category'] as String, text(m['firstName']), text(m['brand']), text(m['model']),
+          text(m['color']), year as int?, m['own'] as bool);
+    })), pageCursor(m['next']));
   }
 }
 

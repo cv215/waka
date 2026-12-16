@@ -32,6 +32,7 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 | n | Nombre de places payées dans une réservation partagée, de 1 à 5 dans la capacité disponible |
 | m | Coefficient de prix et de commission : n en partagé ; en VIP, prix VIP de la tranche divisé par p (12,5 jusqu’à launch-v2) |
 | r | Coefficient des bonus : n en partagé ; en VIP, 2 (10 jusqu’à launch-v2) |
+| b1 / b2 | Bonus d’une unité : en partagé, 5 F et 2 F depuis launch-v4 (10 F et 5 F avant) ; en VIP, toujours 10 F et 5 F |
 | P | Prix total accepté par le client |
 | C | Commission brute prélevée sur cette réservation, comprenant les bonus |
 | D | Montant dû au chauffeur avant abonnement |
@@ -44,8 +45,8 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 P = Arrondi(m × p)
 C = Arrondi(m × (p + 300) / 15)
 D = P − C
-Bclient = 10 × r si le parrain du payeur est éligible ; sinon 0
-Bchauffeur = 5 × r si le parrain du chauffeur est éligible ; sinon 0
+Bclient = b1 × r si le parrain du payeur est éligible ; sinon 0
+Bchauffeur = b2 × r si le parrain du chauffeur est éligible ; sinon 0
 W = C − Bclient − Bchauffeur
 
 P = D + Bclient + Bchauffeur + W
@@ -55,13 +56,15 @@ P = D + Bclient + Bchauffeur + W
 
 La commission d’une réservation de plusieurs places se calcule sur l’ensemble avant l’arrondi. À p = 205 F, cinq places donnent C = 168 F ; multiplier la commission unitaire arrondie de 34 F donnerait une somme incorrecte de 170 F.
 
-Exemples de la grille en vente (launch-v3), avec les deux parrains éligibles :
+**Depuis le 16 décembre 2026 (launch-v4)**, deux choses changent. Le prix VIP suit Yango, 100 à 300 F au-dessus au plus, sans dépasser 3,8 places (R04). Les bonus en partagé passent de 10 F et 5 F à **5 F et 2 F par place** (« baisse les sommes pris par les parrains ouimoon doit le plus gagner », puis « 5 F et 2 F » par formulaire). La formule de la commission, la part du chauffeur et les bonus VIP de 20 F et 10 F (« Garder 20 F et 10 F ») restent ceux de launch-v3. Après SasPay et les appels Google, Ouimoon garde ainsi plus que les deux parrains réunis sur toutes les distances.
+
+Exemples de la grille en vente (launch-v4), avec les deux parrains éligibles :
 
 | Trajet et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
 |---|---:|---:|---:|---:|---:|---:|
-| 4,5 km (p = 320 F), partagé 1 place | 320 | 41 | 279 | 10 | 5 | 26 |
-| 4,5 km, partagé 3 places | 960 | 124 | 836 | 30 | 15 | 79 |
-| 4,5 km, VIP | **800** | **103** | **697** | **20** | **10** | **73** |
+| 4,5 km (p = 320 F), partagé 1 place | 320 | 41 | 279 | 5 | 2 | 34 |
+| 4,5 km, partagé 3 places | 960 | 124 | 836 | 15 | 6 | 103 |
+| 4,5 km, VIP | **950** | **123** | **827** | **20** | **10** | **93** |
 
 Exemples de calcul documentaire des grilles précédentes, avec les deux parrains éligibles :
 
@@ -81,7 +84,7 @@ Sources : dossier §6.1–6.2. Les écritures applicatives et le moteur de calcu
 
 Le devis utilise la distance routière de référence du passager, arrondie au mètre le plus proche avec une moitié vers le haut. Choisir ensuite la tranche, sans arrondi préalable au kilomètre. La borne basse est incluse, la borne haute exclue ; la dernière inclut **30 000 mètres**. Au-delà de 30 000 mètres après arrondi, aucun devis (422 `DISTANCE_OUT_OF_RANGE`).
 
-15 décembre 2026, grille choisie par le fondateur (« Grille 1 : 320 F / 800 F (Recommandé) »), après sa demande de baisser les prix : c'est la version **launch-v3** (migration V80), celle des nouveaux devis. Elle garde les trente tranches de launch-v2 et change leurs prix. La place coûte 150 F sous 1 000 m, puis environ un quart de moins qu'avant entre 3,6 et 9,4 km, et environ 15 % de moins à 30 km.
+15 décembre 2026, grille choisie par le fondateur (« Grille 1 : 320 F / 800 F (Recommandé) »), après sa demande de baisser les prix : c'est la version **launch-v3** (migration V80). Elle garde les trente tranches de launch-v2 et change leurs prix. La place coûte 150 F sous 1 000 m, puis environ un quart de moins qu'avant entre 3,6 et 9,4 km, et environ 15 % de moins à 30 km.
 
 **Prix VIP de launch-v3.** Le fondateur abandonne les 12,5 places et demande 3,5 places si ce prix reste sous celui de Yango, sinon le prix le plus haut qui reste 50 à 100 F sous Yango. Chaque tranche porte donc son prix VIP, écrit dans la base :
 
@@ -89,44 +92,51 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 - le prix VIP est le plus petit de 3,5 places et de cette référence moins 50 F. La limite de 3,5 places n'est jamais atteinte : le VIP vaut de 2,1 à 2,7 places ;
 - c'est un calcul, pas un devis relevé dans l'application Yango. Sur une route vide à Douala, Yango peut être au même prix ou un peu moins cher. Ses tarifs changent : il faut relire ses pages, et une nouvelle comparaison demande une nouvelle version de grille.
 
-À partir de trois places, la voiture entière coûte moins que les places du groupe. L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+**Prix VIP de launch-v4, en vigueur pour les nouveaux devis.** 16 décembre 2026 : le fondateur demande d'abord 3,8 places, puis « fais en sorte d'etre très proche de yango quand meme », et fixe l'écart par formulaire (« yango plus 100 frs ou meme plus 300 frs max sur certaines courses »). La migration V83 écrit ce prix dans chaque tranche ; les places ne changent pas :
 
-Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 et launch-v2 restent dans la base, inchangées.
+- le prix part de la même référence Yango que launch-v3, au début de la tranche, et ajoute 100 F jusqu'à 7,8 km, 150 F jusqu'à 12,2 km, 200 F jusqu'à 15,6 km, 250 F jusqu'à 19 km, puis 300 F ;
+- dans une tranche, le prix de Yango monte avec la distance : l'écart réel va de 50 F de moins à 300 F de plus ;
+- 3,8 places reste le plafond (il est atteint seulement sous 1 000 m, où le VIP vaut 550 F). Le VIP vaut 2,7 à 3,7 places ;
+- c'est un calcul d'après des tarifs lus le 15 décembre 2026, pas un relevé dans l'application Yango. Ne plus annoncer un VIP moins cher que Yango.
+
+À partir de **trois** places, la voiture entière coûte moins que les places du groupe dès 1 900 m de route (quatre places en dessous). L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
+
+Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1, launch-v2 et launch-v3 restent dans la base, inchangées.
 
 C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, recalculer C selon R03 ; multiplier C1 est incorrect lorsque son arrondi intervient.
 
 | Distance routière en mètres | p : une place | C1 : commission une place | Prix VIP | Commission VIP |
 |---|---:|---:|---:|---:|
-| [0 ; 1 000[ | 150 | 30 | 400 | 80 |
-| [1 000 ; 1 900[ | 170 | 31 | 400 | 74 |
-| [1 900 ; 2 700[ | 190 | 33 | 400 | 69 |
-| [2 700 ; 3 600[ | 230 | 35 | 500 | 77 |
-| [3 600 ; 4 400[ | 280 | 39 | 650 | 90 |
-| [4 400 ; 5 300[ | 320 | 41 | 800 | 103 |
-| [5 300 ; 6 100[ | 370 | 45 | 900 | 109 |
-| [6 100 ; 7 000[ | 420 | 48 | 1 050 | 120 |
-| [7 000 ; 7 800[ | 460 | 51 | 1 150 | 127 |
-| [7 800 ; 8 600[ | 510 | 54 | 1 300 | 138 |
-| [8 600 ; 9 400[ | 550 | 57 | 1 400 | 144 |
-| [9 400 ; 10 300[ | 590 | 59 | 1 550 | 156 |
-| [10 300 ; 11 100[ | 640 | 63 | 1 550 | 152 |
-| [11 100 ; 12 200[ | 680 | 65 | 1 650 | 159 |
-| [12 200 ; 13 400[ | 740 | 69 | 1 850 | 173 |
-| [13 400 ; 14 500[ | 810 | 74 | 2 000 | 183 |
-| [14 500 ; 15 600[ | 870 | 78 | 2 150 | 193 |
-| [15 600 ; 16 800[ | 930 | 82 | 2 300 | 203 |
-| [16 800 ; 17 900[ | 990 | 86 | 2 450 | 213 |
-| [17 900 ; 19 000[ | 1 050 | 90 | 2 600 | 223 |
-| [19 000 ; 20 100[ | 1 110 | 94 | 2 800 | 237 |
-| [20 100 ; 21 200[ | 1 170 | 98 | 2 950 | 247 |
-| [21 200 ; 22 300[ | 1 230 | 102 | 3 100 | 257 |
-| [22 300 ; 23 400[ | 1 290 | 106 | 3 250 | 267 |
-| [23 400 ; 24 500[ | 1 350 | 110 | 3 400 | 277 |
-| [24 500 ; 25 600[ | 1 410 | 114 | 3 550 | 287 |
-| [25 600 ; 26 700[ | 1 460 | 117 | 3 700 | 297 |
-| [26 700 ; 27 800[ | 1 520 | 121 | 3 850 | 307 |
-| [27 800 ; 28 900[ | 1 580 | 125 | 4 000 | 317 |
-| [28 900 ; 30 000] | 1 640 | 129 | 4 150 | 327 |
+| [0 ; 1 000[ | 150 | 30 | 550 | 110 |
+| [1 000 ; 1 900[ | 170 | 31 | 550 | 101 |
+| [1 900 ; 2 700[ | 190 | 33 | 550 | 95 |
+| [2 700 ; 3 600[ | 230 | 35 | 650 | 100 |
+| [3 600 ; 4 400[ | 280 | 39 | 800 | 110 |
+| [4 400 ; 5 300[ | 320 | 41 | 950 | 123 |
+| [5 300 ; 6 100[ | 370 | 45 | 1 050 | 127 |
+| [6 100 ; 7 000[ | 420 | 48 | 1 200 | 137 |
+| [7 000 ; 7 800[ | 460 | 51 | 1 300 | 143 |
+| [7 800 ; 8 600[ | 510 | 54 | 1 500 | 159 |
+| [8 600 ; 9 400[ | 550 | 57 | 1 600 | 165 |
+| [9 400 ; 10 300[ | 590 | 59 | 1 750 | 176 |
+| [10 300 ; 11 100[ | 640 | 63 | 1 750 | 171 |
+| [11 100 ; 12 200[ | 680 | 65 | 1 850 | 178 |
+| [12 200 ; 13 400[ | 740 | 69 | 2 100 | 197 |
+| [13 400 ; 14 500[ | 810 | 74 | 2 250 | 206 |
+| [14 500 ; 15 600[ | 870 | 78 | 2 400 | 215 |
+| [15 600 ; 16 800[ | 930 | 82 | 2 600 | 229 |
+| [16 800 ; 17 900[ | 990 | 86 | 2 750 | 239 |
+| [17 900 ; 19 000[ | 1 050 | 90 | 2 900 | 249 |
+| [19 000 ; 20 100[ | 1 110 | 94 | 3 150 | 267 |
+| [20 100 ; 21 200[ | 1 170 | 98 | 3 300 | 276 |
+| [21 200 ; 22 300[ | 1 230 | 102 | 3 450 | 286 |
+| [22 300 ; 23 400[ | 1 290 | 106 | 3 600 | 296 |
+| [23 400 ; 24 500[ | 1 350 | 110 | 3 750 | 306 |
+| [24 500 ; 25 600[ | 1 410 | 114 | 3 900 | 315 |
+| [25 600 ; 26 700[ | 1 460 | 117 | 4 050 | 325 |
+| [26 700 ; 27 800[ | 1 520 | 121 | 4 200 | 335 |
+| [27 800 ; 28 900[ | 1 580 | 125 | 4 350 | 345 |
+| [28 900 ; 30 000] | 1 640 | 129 | 4 500 | 355 |
 
 Le prix accepté reste figé. Un détour imposé par l’ajout d’un passager ne l’augmente pas. Un changement de destination demandé par le client exige un nouveau devis explicitement accepté et une trace ; aucun péage ou supplément n’est ajouté silencieusement. Cette grille est le choix Ouimoon du projet ; elle n’est pas présentée comme un barème réglementaire homologué.
 
@@ -277,7 +287,7 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
   - La frontière vient de Natural Earth (échelle 1:10 000 000, domaine public), dans `backend/src/main/resources/geo/cameroun-frontiere.txt`.
   - Ce tracé est précis à 1 ou 2 km. Un point à **1,2 km au plus** de la ligne est donc accepté : une ville frontalière comme Kousseri ou Kyé-Ossi n'est jamais refusée, alors que le centre de N'Djamena (environ 1,5 km au-delà du Chari) reste refusé.
   - La grille de prix est la même dans toutes les villes, avec la même limite de 30 km de route par course.
-- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route. Le 15 décembre 2026, le fondateur a choisi **launch-v3** : mêmes tranches, prix plus bas (R04).
+- La grille **launch-v1** (R04) est celle mise en vente. Depuis le 6 décembre 2026 (grille validée par le fondateur), c'est **launch-v2**, jusqu'à 30 km de route. Le 15 décembre 2026, le fondateur a choisi **launch-v3** : mêmes tranches, prix plus bas (R04). Le 16 décembre 2026, **launch-v4** : mêmes places, VIP proche de Yango, 100 à 300 F de plus au maximum (R04).
 
 **Voyages entre villes (« Voyage »), dès le lancement.**
 - **Annonce** : un chauffeur approuvé, taxi ou particulier, publie un voyage avec le lieu et la date de départ, ses escales éventuelles et l'arrivée. **Aucun abonnement n'est exigé pour les voyages**, même d'un particulier.
@@ -287,7 +297,7 @@ Sources : dossier §1.2, §3.1–3.4, §5.1–5.3, §6.4, §6.11 et plan objecti
 - **Commission Ouimoon : 10 %** du prix payé, arrondie au franc (moitié vers le haut) ; le chauffeur reçoit le reste. Pas de bonus de parrainage sur un voyage tant que le fondateur ne l'a pas décidé (R05 ne s'y applique pas automatiquement).
 - **Paiement** : le client est débité à la réservation. L'argent n'est versé au chauffeur **qu'à l'embarquement** ; jusque-là, il reste dû au client.
 - **Annulation par le chauffeur** : possible à tout moment avant l'embarquement ; chaque client est remboursé intégralement, sans frais.
-- **Annulation par le client** : possible à tout moment avant l'embarquement. Il est remboursé intégralement si elle a lieu **12 h ou plus avant le départ**. Sinon, des frais sont retenus sur le prix : **15 %** entre 12 h et 3 h avant le départ, **30 %** à moins de 3 h. Ces frais sont partagés **moitié chauffeur, moitié Ouimoon**. Le reste est remboursé.
+- **Annulation par le client** : possible à tout moment avant l'embarquement. Il est remboursé intégralement si elle a lieu **12 h ou plus avant le départ**. Sinon, des frais sont retenus sur le prix : **15 %** entre 12 h et 3 h avant le départ, **30 %** à moins de 3 h. Ces frais sont partagés **moitié chauffeur, moitié Ouimoon**. Le reste est remboursé. Depuis le 15 décembre 2026, une heure après l'heure prévue à son arrêt, si le chauffeur n'a jamais démarré le voyage, tout lui est rendu.
 - **Arrondis** : les frais sont arrondis au franc (moitié vers le haut). Le chauffeur reçoit la moitié arrondie au franc inférieur, et Ouimoon le reste. Ainsi la somme rembourse exactement le prix.
 - **Heures** : elles sont celles du serveur, à l'heure de Douala (UTC+1). La limite exacte de 12 h ou de 3 h compte dans le palier le plus favorable au client.
 
@@ -306,7 +316,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - **Voyages entre villes** : aucun bonus de parrainage pour l'instant.
 
 **Voyages (complète R11).**
-- **Passager absent** : un passager payé qui ne se présente pas est traité **comme une annulation tardive**. 30 % sont retenus (moitié chauffeur, moitié Ouimoon) et 70 % sont remboursés. Seul le chauffeur peut le déclarer, et seulement après l'heure prévue à l'arrêt de montée.
+- **Passager absent** : un passager payé qui ne se présente pas est traité **comme une annulation tardive**. 30 % sont retenus (moitié chauffeur, moitié Ouimoon) et 70 % sont remboursés. Le chauffeur le déclare, seulement après l'heure prévue à l'arrêt de montée et, depuis le 15 décembre 2026, dans un voyage démarré avant l'arrivée prévue du passager. Sinon, l'assistance règle la place.
 
 **Abonnement particulier (cas ouverts de R06).**
 - **Achat avant la première prestation** : refusé. L'accès provisoire suffit avant la première course, et l'essai doit pouvoir commencer sans être consommé par un achat.
@@ -346,6 +356,7 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - **Pas de regroupement de clients différents dans une même voiture au lancement.** Une voiture n'a qu'une seule réservation en ville active à la fois. En partagé, cette réservation porte de 1 à 5 places pour un groupe ; en VIP, elle porte sur la voiture entière. Le regroupement viendra avec le calcul des détours, qui dépend du fournisseur de cartes.
 - **Choix du chauffeur** : par **temps de route** jusqu'au point de départ, fourni par le fournisseur de cartes (`PickupTimeProvider`), jamais par la distance à vol d'oiseau. Les propositions partent une par une, au chauffeur le plus proche en temps, parmi les chauffeurs recevables : approuvés et avec un accès effectif, position fraîche, assez de places, aucune course en cours, à 10 minutes ou moins, jamais le client lui-même. Un chauffeur déjà sollicité pour cette recherche ne l'est pas une seconde fois.
 - **Absence du client** : le chauffeur ne peut la déclarer qu'après 5 minutes d'attente au point convenu. Aucune pénalité automatique : le client est remboursé, et un examen humain reste possible par un incident (R08).
+- **Course que personne ne ferme** (15 décembre 2026) : client à bord, rappel au chauffeur 15 minutes après l'arrivée prévue, puis fin automatique 2 heures après cette arrivée, partagée comme une fin normale ; payée sans montée, annulation automatique et remboursement intégral 2 heures après le paiement, avec un rappel du code au chauffeur 5 minutes après le paiement. Tant qu'un signalement sur la course attend l'assistance, rien ne se ferme tout seul.
 - **Absence du chauffeur ou véhicule non conforme** : le client annule sans frais (R08).
 - **Embarquement** : par un code à 6 chiffres, comme pour les voyages. **Fin de course** : le règlement prévu par R03 est enregistré (prix, commission, part du chauffeur). Les bonus de parrainage seront établis avec le paiement réel.
 ## Retrouver les passages du dossier

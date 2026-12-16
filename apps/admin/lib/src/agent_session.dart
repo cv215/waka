@@ -32,6 +32,8 @@ String messageFor(Object error) {
     'APPROVAL_NOT_AVAILABLE' => 'Approbation impossible : une exigence du dossier est encore à confirmer par Ouimoon.',
     'INCOMPLETE' => 'Approbation impossible : toutes les photos et pièces doivent être jugées acceptables et valides.',
     'IDENTITY_VIDEO_REQUIRED' => 'Approbation impossible : la vidéo d’identité du candidat doit d’abord être acceptée.',
+    'END_DATE_REQUIRED' => 'Écris la date de fin lue sur la pièce d’identité ou le permis. Si tu ne vois pas ce champ, recharge la page.',
+    'PIECE_EXPIRED' => 'La date de fin de validité est passée : demande une correction avec le motif « Expirée ».',
     'VERSION_CONFLICT' => 'Le dossier a changé depuis ta lecture. Relis-le avant de décider.',
     'IDEMPOTENCY_KEY_REUSED' => 'Cette décision ne correspond plus à la précédente tentative. Relis le dossier.',
     'RESOURCE_NOT_FOUND' => 'Élément introuvable dans ton périmètre (dossier, fichier, compte actif ou habilitation).',
@@ -58,6 +60,9 @@ String messageFor(Object error) {
     'EMAIL_INVALID' => 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.',
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
+    'PROVIDER_DISAGREES' => 'Refusé : le prestataire de paiement dit le contraire. Relis l’opération dans son tableau de bord.',
+    'PROVIDER_UNCONFIRMED' => 'Le prestataire ne confirme pas encore cette opération. Attends sa réponse, ou demande au '
+        'super administrateur de décider.',
     'CODE_TAKEN' => 'Ce code promo existe déjà. Choisis-en un autre.',
     'ACCOUNT_BUSY' => 'Ce compte ne peut pas être fermé maintenant : une course, un voyage ou un paiement est en cours, '
         'il reste de l’argent (seule la personne peut y renoncer, depuis l’application) ou le compte est suspendu. '
@@ -128,6 +133,9 @@ class AgentSession extends ChangeNotifier {
   bool get canSeeStatistics => _admin?.functions.contains('STATISTICS') ?? false;
   bool get canManageMedia => _admin?.functions.contains('MEDIA') ?? false;
   bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
+  /// Founder, 16 December 2026: accepts or refuses an offer created by someone else (him, the deputy, the chief of finances).
+  bool get canApprovePromotions => _admin?.functions.contains('PROMOTION_APPROVAL') ?? false;
+  bool get canSeePromotions => canManagePromotions || canApprovePromotions;
   /// Founder, 6 December 2026: the super administrator, and whoever he gave « Budget d'e-mails » to.
   bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;
   /// Founder, 7 December 2026: « Connexions par ville », the super administrator and whoever was given it.

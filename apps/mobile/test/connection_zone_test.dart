@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
+import 'package:waka_mobile/core/platform/browser_location.dart';
 import 'package:waka_mobile/features/home/data/connection_zone.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/home/presentation/location_gate.dart';
@@ -171,6 +172,67 @@ void main() {
     await tester.tap(find.text('J’ai autorisé'));
     await settle(tester);
     expect(find.text('écran chauffeur'), findsOneWidget);
+  });
+
+  // Founder, 16 December 2026: « je n'arrive pas à ouvrir les réglages en appuyant sur ouvrir les réglages ».
+  void browser(BrowserDevice device, {VoidCallback? onRestart}) {
+    final (before, restart) = (locationBrowser, restartPage);
+    locationBrowser = device;
+    restartPage = onRestart ?? () {};
+    addTearDown(() { locationBrowser = before; restartPage = restart; });
+  }
+
+  testWidgets('site installé sur iPhone : pas de bouton qui ne peut rien ouvrir, les étapes sont écrites, « J’ai autorisé » relit vraiment',
+      (tester) async {
+    variant(AppVariant.driver);
+    final asked = <bool>[], opened = <LocationAccess>[];
+    var restarts = 0;
+    browser(BrowserDevice.iphoneApp, onRestart: () => restarts++);
+    phoneLocation([LocationAccess.deniedForever, LocationAccess.deniedForever, LocationAccess.granted], asked: asked, opened: opened);
+    await home(tester, DriverFixture.new);
+    expect(find.text('Ouvrir les réglages'), findsNothing);
+    expect(find.textContaining('Sites web Safari'), findsOneWidget);
+    expect(find.text('Relancer Ouimoon'), findsNothing);
+    await tester.ensureVisible(find.text('J’ai autorisé'));
+    await tester.tap(find.text('J’ai autorisé'));
+    await settle(tester);
+    expect(asked, [true, true], reason: 'the browser is really asked again, not only what it says of the permission');
+    expect(find.textContaining('Ta position est encore refusée'), findsOneWidget);
+    await tester.ensureVisible(find.text('Relancer Ouimoon'));
+    await tester.tap(find.text('Relancer Ouimoon'));
+    expect(restarts, 1);
+    await tester.tap(find.text('J’ai autorisé'));
+    await settle(tester);
+    expect(find.text('écran chauffeur'), findsOneWidget);
+    expect(opened, isEmpty);
+  });
+
+  testWidgets('navigateur : de retour des réglages, la position est vraiment relue', (tester) async {
+    variant(AppVariant.driver);
+    final asked = <bool>[];
+    browser(BrowserDevice.androidBrowser);
+    phoneLocation([LocationAccess.deniedForever, LocationAccess.granted], asked: asked);
+    await home(tester, DriverFixture.new);
+    expect(find.textContaining('à gauche de l’adresse'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(asked, [true, true]);
+    expect(find.text('écran chauffeur'), findsOneWidget);
+  });
+
+  test('navigateur : « refusé » n’est cru qu’après une vraie lecture ; un GPS muet n’est pas un refus', () async {
+    Future<LocationAccess> access(String? said, BrowserFix fix, {bool ask = true}) =>
+        browserLocationAccess(ask: ask, state: () async => said, read: () async => (fix, 3.8, 11.5));
+    expect(await access('denied', BrowserFix.found), LocationAccess.granted, reason: 'an iPhone web app says denied and reads');
+    expect(await access('denied', BrowserFix.refused), LocationAccess.deniedForever);
+    expect(await access('prompt', BrowserFix.notFound), LocationAccess.granted);
+    expect(await access(null, BrowserFix.refused), LocationAccess.deniedForever);
+    var reads = 0;
+    Future<LocationAccess> quiet(String? said) => browserLocationAccess(state: () async => said,
+        read: () async { reads++; return (BrowserFix.found, 0.0, 0.0); });
+    expect([await quiet('granted'), await quiet('prompt'), await quiet(null), await quiet('denied')],
+        [LocationAccess.granted, LocationAccess.denied, LocationAccess.denied, LocationAccess.deniedForever]);
+    expect(reads, 0, reason: 'no question by itself');
   });
 
   testWidgets('dans l’app réunie (navigateur), le côté Chauffeur demande aussi la position', (tester) async {

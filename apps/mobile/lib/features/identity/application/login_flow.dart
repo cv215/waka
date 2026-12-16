@@ -48,6 +48,11 @@ class LoginFlow extends ChangeNotifier {
   bool get canEditVehicle =>
       application != null && application!.editable && applicationGateway != null && !applicationNeedsReview &&
       pendingApplication == null;
+  /// Founder, 16 December 2026: approved although details of the car were missing. The driver fills in the empty ones
+  /// (no request reaches him without his number of seats); what was declared stays as examined.
+  bool get canCompleteVehicle =>
+      application?.state == 'approved' && application!.missing.isNotEmpty && applicationGateway != null &&
+      !applicationNeedsReview && pendingApplication == null;
   LoginSnapshot? _snapshot;
   bool busy = false, ready = false, sessionSaved = true;
   bool _confirmedNow = false, _sessionRejected = false;
@@ -477,7 +482,7 @@ class LoginFlow extends ChangeNotifier {
 
   Future<void> saveVehicle(VehicleData input) => _run(() async {
     final vehicle = input.normalized();
-    if (!canEditVehicle || !vehicle.acceptable) throw const ApplicationProblem(ApplicationFailure.invalid);
+    if (!(canEditVehicle || canCompleteVehicle) || !vehicle.acceptable) throw const ApplicationProblem(ApplicationFailure.invalid);
     // Simulation of 5 December 2026: an empty form must never erase the vehicle already declared.
     if (vehicle.isEmpty && !application!.vehicle.isEmpty) throw const ApplicationProblem(ApplicationFailure.vehicleEmpty);
     // A registration already declared is corrected, never emptied (the server refuses it: 422 REGISTRATION_CLEARED).

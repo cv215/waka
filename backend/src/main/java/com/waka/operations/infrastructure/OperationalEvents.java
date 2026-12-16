@@ -36,6 +36,15 @@ public final class OperationalEvents {
         LOG.info("ACTIVITY_ROUND_FAILED failure={}", failureClass);
     }
 
+    /** Asked by the person who holds the server: what carries no seal. Counts, rights and amounts, never a name nor an address. */
+    public static void withoutSeal(String line) {
+        LOG.warn("SCEAUX {}", line);
+    }
+
+    public static void founderFactorForgotten() {
+        LOG.warn("FOUNDER_AUTHENTICATOR_FORGOTTEN");
+    }
+
     /** The website's notifications are off for this run (their key could not be prepared); the server works on. */
     public static void webPushOff(String failureClass) {
         LOG.warn("WEB_PUSH_OFF failure={}", failureClass);
@@ -73,6 +82,24 @@ public final class OperationalEvents {
         LOG.info("VOYAGE_POSITION_SWEEP_FAILED failure={}", failureClass);
     }
 
+    /** Rides the server ended by itself, and the drivers reminded (founder, 15 December 2026); counts only. */
+    public static void forgottenRides(int reminded, int finished, int refunded, int busy) {
+        LOG.info("FORGOTTEN_RIDES reminded={} finished={} refunded={} busy={}", reminded, finished, refunded, busy);
+    }
+
+    /** A ride whose money the server cannot settle: its number and a code, once an hour until somebody repairs it. */
+    public static void forgottenRideBlocked(java.util.UUID ride, String reason) {
+        LOG.error("FORGOTTEN_RIDE_BLOCKED ride={} reason={}", ride, reason);
+    }
+
+    public static void forgottenRidesFailed(String failureClass) {
+        LOG.info("FORGOTTEN_RIDES_FAILED failure={}", failureClass);
+    }
+
+    public static void voyageSettlementFailed(String failureClass) {
+        LOG.info("VOYAGE_SETTLEMENT_FAILED failure={}", failureClass);
+    }
+
     public static void unpaidRidesSweepFailed(String failureClass) {
         LOG.info("UNPAID_RIDES_SWEEP_FAILED failure={}", failureClass);
     }
@@ -107,6 +134,47 @@ public final class OperationalEvents {
     /** 15 December 2026: the provider gave a payment page that is not its own or is too long; the payer could not confirm. */
     public static void paymentPageRefused(String host, int length) {
         LOG.warn("PAYMENT_PAGE_REFUSED host={} length={}", host, length);
+    }
+
+    /**
+     * 15 December 2026: the Mobile Money provider refused a payment or a withdrawal at once. Its short code, and its
+     * sentence without any figure, address or key ({@code ProviderHttp.cleaned}); never who, how much or which number.
+     */
+    public static void providerRefused(String operation, int status, String code, String detail) {
+        LOG.warn("PROVIDER_REFUSED operation={} status={} code={} detail=\"{}\"", operation, status, code, detail);
+    }
+
+    /** Withdrawals the provider did not send, and whether the founder's e-mail left now. */
+    public static void refusedWithdrawals(int refused, boolean told) {
+        LOG.info("REFUSED_WITHDRAWALS refused={} told={}", refused, told);
+    }
+
+    /** Founder, 16 December 2026: the history of the money was read again. Counts only; suspicions stop the withdrawals. */
+    public static void ledgerChecked(long lines, int suspicions, Integer checkpoint) {
+        if (suspicions > 0) LOG.error("LEDGER_SUSPICIOUS lines={} suspicions={}", lines, suspicions);
+        else LOG.info("LEDGER_CHECKED lines={} checkpoint={}", lines, checkpoint);
+    }
+
+    /** The withdrawals are stopped, and the founder's e-mail left now. */
+    public static void withdrawalsPausedTold() {
+        LOG.error("WITHDRAWALS_PAUSED told=true");
+    }
+
+    public static void ledgerCheckFailed(String failureClass) {
+        LOG.warn("LEDGER_CHECK_FAILED failure={}", failureClass);
+    }
+
+    /** The nightly comparison with the Mobile Money provider: counts only. */
+    public static void providerCompared(int operations, int gaps) {
+        LOG.info("PROVIDER_COMPARED operations={} gaps={}", operations, gaps);
+    }
+
+    public static void providerComparisonFailed(String failure) {
+        LOG.warn("PROVIDER_COMPARISON_FAILED failure={}", failure);
+    }
+
+    public static void refusedWithdrawalsFailed(String failureClass) {
+        LOG.info("REFUSED_WITHDRAWALS_FAILED failure={}", failureClass);
     }
 
     public static void ready() {

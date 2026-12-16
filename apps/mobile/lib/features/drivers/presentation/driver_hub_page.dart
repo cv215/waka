@@ -4,6 +4,7 @@ import '../../../core/presentation/waka_theme.dart';
 
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
+import '../../identity/data/driver_pieces_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../rides/presentation/driver_ride_page.dart';
@@ -11,6 +12,7 @@ import 'driver_access_page.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart';
 import 'driver_guide_page.dart';
+import 'driver_pieces_page.dart';
 import 'vehicle_condition_page.dart';
 import '../../../core/presentation/language_choice.dart';
 
@@ -29,6 +31,8 @@ class DriverHubPage extends StatefulWidget {
 class _DriverHubPageState extends State<DriverHubPage> {
   LoginFlow get _login => widget.login;
   DriverAccessView? _access;
+  /// The pieces of the approved file (founder, 16 December 2026); null until read, or without the feature.
+  DriverPieces? _pieces;
   /// « Me prévenir des courses près de moi » (founder, 4 and 5 December 2026): null until read, or without the feature.
   bool? _nearby;
   bool _savingNearby = false;
@@ -53,6 +57,15 @@ class _DriverHubPageState extends State<DriverHubPage> {
         if (mounted) setState(() => _access = access);
       } on PhotoProblem {
         // Without the access, the page still shows the file; the driver mode stays hidden.
+      }
+    }
+    final approved = _access?.applicationId;
+    if (gateway is DriverPiecesGateway && session != null && client != null && approved != null && _hasProfile(_access)) {
+      try {
+        final pieces = await (gateway as DriverPiecesGateway).driverPieces(session, client, approved);
+        if (mounted) setState(() => _pieces = pieces);
+      } on PhotoProblem {
+        // Unread, the entry stays without its count: the page reads it again and says what went wrong.
       }
     }
     if (gateway is DriverAlertGateway && session != null && client != null && canDriveCityRides(_access)) {
@@ -87,7 +100,9 @@ class _DriverHubPageState extends State<DriverHubPage> {
 
   Future<void> _start(String category) async {
     await _login.startApplication(category);
-    if (mounted && _login.application != null) _openFile();
+    if (!mounted) return;
+    if (_login.applicationFailure != null) return tellApplicationFailure(context, _login);
+    if (_login.application != null) _openFile();
   }
 
   Future<void> _change(String category) async {
@@ -123,6 +138,19 @@ class _DriverHubPageState extends State<DriverHubPage> {
     if (ok == true) await _login.switchApplication(category);
   }
 
+  /// What the driver reads before opening « Mes pièces ».
+  String _piecesText() {
+    final pieces = _pieces;
+    if (pieces == null) return tr('Voir où en sont tes pièces.');
+    if (pieces.blocked) return tr('Une pièce est à renouveler pour recevoir de nouvelles courses.');
+    final count = pieces.toSend.length;
+    if (count > 0) {
+      return count == 1 ? tr('1 pièce à envoyer. Tu continues de rouler.')
+          : tr('{count} pièces à envoyer. Tu continues de rouler.', {'count': count});
+    }
+    return pieces.examined.isNotEmpty ? tr('Tout est envoyé. Un agent regarde tes pièces.') : tr('Toutes acceptées.');
+  }
+
   static String _name(String category) => category == 'taxi' ? tr('Taxi') : tr('Particulier');
 
   static String _state(String state) => switch (state) {
@@ -139,9 +167,8 @@ class _DriverHubPageState extends State<DriverHubPage> {
     final theme = Theme.of(context);
     final file = _login.application, access = _access;
     // The profile in service: the approved file, or the one still serving while a change is examined.
-    final approved = access != null && access.category != null && {'active', 'provisional', 'new_reservations_blocked',
-        'subscription_required'}.contains(access.access);
-    final changing = approved && file != null && file.requestedCategory != access.category && file.state != 'approved';
+    final approved = _hasProfile(access);
+    final changing = approved && file != null && file.requestedCategory != access!.category && file.state != 'approved';
     return Scaffold(
       appBar: AppBar(title: Text(approved ? tr('Mon profil chauffeur') : tr('Devenir chauffeur'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
@@ -176,8 +203,32 @@ class _DriverHubPageState extends State<DriverHubPage> {
           _choice(Icons.directions_car_outlined, tr('Particulier'), tr('Essai, puis 3 000 F pour 30 jours'), () => _start('private')),
         ],
         if (approved) ...[
-          _profileCard(theme, _name(access.category!), changing ? tr('Actif pendant le changement') : tr('Approuvé'), selected: true),
+          _profileCard(theme, _name(access!.category!), changing ? tr('Actif pendant le changement') : tr('Approuvé'), selected: true),
           const SizedBox(height: 8),
+          // Founder, 16 December 2026: approved before the car was described, he completes it here.
+          if (!changing && _login.canCompleteVehicle) ...[
+            Card(key: const Key('complete-car'), margin: EdgeInsets.zero, child: ListTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: Text(tr('Complète ta voiture')),
+              subtitle: Text(file!.missing.contains('offeredPassengerSeats')
+                  ? tr('Sans ton nombre de places, aucune demande ne peut t’arriver.')
+                  : tr('Quelques informations manquent encore.')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _login.busy ? null : _openFile,
+            )),
+            const SizedBox(height: 8),
+          ],
+          // Founder, 16 December 2026: what is missing, to correct or expired is sent from here; he keeps driving.
+          if (_login.gateway is DriverPiecesGateway && access.applicationId != null) ...[
+            Card(key: const Key('my-pieces'), margin: EdgeInsets.zero, child: ListTile(
+              leading: Icon(Icons.folder_open_outlined, color: _pieces?.blocked == true ? theme.colorScheme.error : null),
+              title: Text(tr('Mes pièces')),
+              subtitle: Text(_piecesText()),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(DriverPiecesPage(login: _login, applicationId: access.applicationId!)),
+            )),
+            const SizedBox(height: 8),
+          ],
           if (_login.gateway is DriverRideGateway)
             FilledButton.icon(onPressed: () => _open(DriverRidePage(login: _login)), icon: const Icon(Icons.drive_eta_outlined),
                 label: Text(tr('Mode chauffeur'))),
@@ -262,6 +313,10 @@ class _DriverHubPageState extends State<DriverHubPage> {
     ),
   );
 }
+
+/// Approved, whatever his access is today: the profile in service.
+bool _hasProfile(DriverAccessView? access) => access != null && access.category != null && {'active', 'provisional',
+    'new_reservations_blocked', 'subscription_required'}.contains(access.access);
 
 /// The driver access states in which the driver mode can be used (city rides need an active or provisional access).
 bool canDriveCityRides(DriverAccessView? access) => access != null && {'active', 'provisional'}.contains(access.access);

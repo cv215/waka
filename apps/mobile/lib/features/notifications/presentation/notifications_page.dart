@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../../core/presentation/waka_page.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -43,14 +44,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (mounted) setState(() { _preferences = preferences; _phoneReady = token != null; });
   }
 
+  /// Once allowed again, the choice he had made is finished for him.
+  Future<void> _repair() async {
+    if (await openNotificationHelp(context, () async => await widget.phone.enable() != null) && mounted) await _phone(true);
+  }
+
   Future<void> _phone(bool on) => _run(() async {
     final (session, client) = _context();
     if (on) {
       final token = await widget.phone.enable();
       if (token == null) {
-        _message = kIsWeb
-            ? tr('Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.')
-            : tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
+        _message = notificationsBlockedText;
         return;
       }
       await _gateway.registerPushDevice(session, client, token);
@@ -67,9 +71,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final token = await widget.phone.currentToken();
     if (token == null) {
       _phoneReady = false;
-      _message = kIsWeb
-          ? tr('Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.')
-          : tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
+      _message = notificationsBlockedText;
       return;
     }
     try {
@@ -169,6 +171,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 16),
             child: Semantics(liveRegion: true, child: Text(_message!))),
+        if (_message == notificationsBlockedText) Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton(
+            onPressed: _busy ? null : _repair, child: Text(tr('Voir comment les autoriser')))),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
           if (preferences == null) TextButton(onPressed: _busy ? null : () => _run(_load), child: Text(tr('Réessayer'))),
@@ -179,6 +183,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
 }
 
 bool _offering = false;
+
+/// Where to allow the notifications that this phone or browser refuses.
+String get notificationsBlockedText => kIsWeb
+    ? tr('Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.')
+    : tr('Les notifications sont bloquées sur ce téléphone. Autorise-les dans les réglages du téléphone : Applications, Ouimoon, Notifications.');
 
 /// A short sheet, « Activer » or « Plus tard » (founder, 14 December 2026: « Dès l'ouverture »): a few seconds after the
 /// app opens ([atOpening]), and once more at the first useful action after a « Plus tard » ([NotificationsOffer]).
@@ -243,8 +252,27 @@ Future<void> _offerPhoneNotifications(BuildContext context, LoginFlow login, Pho
   );
   if (yes != true) return;
   await rememberNotificationsAsked();
+  // His yes counts even if the page closed meanwhile: _turnOn looks at the page itself before showing anything.
+  // ignore: use_build_context_synchronously
+  await _turnOn(context, gateway, session, client, phone, existing);
+}
+
+/// The person said yes: this phone is registered and the activity notifications start, or he is shown how to allow them.
+Future<void> _turnOn(BuildContext context, NotificationGateway gateway, LoginSession session, String client, PhoneNotifications phone,
+    String? existing) async {
   final token = existing ?? await phone.enable();
-  if (token == null) return;
+  if (token == null) {
+    // Founder, 16 December 2026: a refusal is always told, here and in the driver's « En ligne ».
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(persist: false, duration: const Duration(seconds: 10), content: Text(notificationsBlockedText),
+          action: SnackBarAction(label: tr('Les autoriser'), onPressed: () async {
+            if (!context.mounted) return;
+            final on = await openNotificationHelp(context, () async => await phone.enable() != null);
+            if (on && context.mounted) await _turnOn(context, gateway, session, client, phone, null);
+          })));
+    }
+    return;
+  }
   try {
     if (existing == null) await gateway.registerPushDevice(session, client, token);
     // The person's yes: only now do the activity notifications start.
@@ -257,19 +285,21 @@ Future<void> _offerPhoneNotifications(BuildContext context, LoginFlow login, Pho
 /// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): no browser keeps the driver's page alive on a
 /// locked phone or behind Waze, but it still shows Ouimoon's notifications, which ring for a ride (push-sw.js). Asked when
 /// he touches « En ligne »; refused, he is online all the same. The activity notifications keep their own « Activer ».
-Future<void> ringForRides(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
+/// False when the phone could ring and the person, or the phone, refused: he is then told what he misses.
+Future<bool> ringForRides(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
   final session = login.session, client = login.clientInstance, found = login.gateway;
   await prepareWebPush(login);
-  if (!phone.available || found is! NotificationGateway || session == null || client == null) return;
+  if (!phone.available || found is! NotificationGateway || session == null || client == null) return true;
   final token = await phone.enable();
-  if (token == null) return;
+  if (token == null) return false;
   try {
     await (found as NotificationGateway).registerPushDevice(session, client, token);
   } on PhotoProblem catch (_) {} // tried again the next time he goes online
+  return true;
 }
 
 /// The Android app has its own service and its own ringing (stay_online_io.dart).
-Future<void> websiteRideAlerts(LoginFlow login) => kIsWeb ? ringForRides(login) : Future.value();
+Future<bool> websiteRideAlerts(LoginFlow login) => kIsWeb ? ringForRides(login) : Future.value(true);
 
 /// Signing out: this phone stops receiving this account's reminders (best effort, never blocks the sign-out).
 Future<void> forgetThisPhone(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {

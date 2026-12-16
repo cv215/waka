@@ -239,7 +239,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
       newRideAlert: () { alertsPlayed++; return true; },
       voice: (sentence) { spoken.add(sentence); return true; },
       stay: const _FakeStay(),
-      rideAlerts: (_) async => alertsAsked++,
+      rideAlerts: (_) async { alertsAsked++; return true; },
       pollEvery: pollEvery, presenceEvery: null);
   await tester.pumpWidget(MaterialApp(theme: tabs ? buildWakaTheme(WakaThemeChoice.dark) : null, home: tabs
       ? Scaffold(body: page, bottomNavigationBar: const SizedBox(height: _tabsHeight)) : page));
@@ -312,6 +312,91 @@ void main() {
     expect(find.textContaining('Course terminée : ta part est dans tes gains.'), findsOneWidget);
     expect(server.driverCalls, containsAllInOrder(['answer:true', 'action:arrive:-', 'action:board:111111', 'action:board:048213',
       'action:finish:-']));
+  });
+
+  // Founder, 15 December 2026 (« Oui, ajoute »): both end the ride for good, so never at the first touch.
+  for (final (state, button, title, text, keep, act, action) in const [
+    ('confirmed', 'Annuler cette course (client remboursé)', 'Annuler cette course\u00a0?', 'S’il a déjà payé, il est remboursé en entier.',
+        'Garder', 'Annuler la course', 'action:cancel:-'),
+    ('driver_arrived', 'Client absent (après 5 min)', 'Déclarer ce client absent\u00a0?', 'Il est prévenu et remboursé en entier.',
+        'Retour', 'Déclarer absent', 'action:client_absent:-'),
+  ]) {
+    testWidgets('« $button » demande confirmation : rien ne part au premier toucher', (tester) async {
+      final server = await _open(tester, before: (s) {
+        s.accepted.add(_rideIds.first);
+        s.rideState = state;
+        s.offers = 0;
+      });
+      await openDrivingPanel(tester);
+      Iterable<String> sent() => server.driverCalls.where((c) => c.startsWith('action:'));
+      Future<void> ask() async {
+        await tester.tap(find.widgetWithText(TextButton, button));
+        await tester.pumpAndSettle();
+      }
+
+      await ask();
+      expect(find.text(title), findsOneWidget);
+      expect(find.textContaining(text), findsOneWidget);
+      expect(find.textContaining('Awa · 1 place(s)'), findsOneWidget, reason: 'which client, when he carries several');
+      await tester.tap(find.text(keep));
+      await settle(tester);
+      expect(sent(), isEmpty);
+      // A touch beside the dialog closes it without doing anything.
+      await ask();
+      await tester.tapAt(const Offset(4, 4));
+      await settle(tester);
+      expect(find.text(title), findsNothing);
+      expect(sent(), isEmpty);
+      await ask();
+      await tester.tap(find.widgetWithText(FilledButton, act));
+      await settle(tester);
+      expect(sent(), [action]);
+    });
+  }
+
+  testWidgets('le client annule pendant que la question est ouverte : rien n’est envoyé', (tester) async {
+    final server = await _open(tester, pollEvery: const Duration(seconds: 4), before: (s) {
+      s.accepted.add(_rideIds.first);
+      s.rideState = 'confirmed';
+      s.offers = 0;
+    });
+    await tester.tap(find.byTooltip('Ouvrir le panneau de conduite'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler cette course (client remboursé)'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Annuler cette course\u00a0?'), findsOneWidget);
+    server.states[_rideIds.first] = 'cancelled_by_client';
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.widgetWithText(FilledButton, 'Annuler la course'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(server.driverCalls.where((c) => c.startsWith('action:')), isEmpty);
+    expect(find.textContaining('Le client a annulé la course.'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // Founder, 15 December 2026 (« Oui, corrige »): the card kept « tu gagnes 333 F » on a ride that pays him nothing.
+  testWidgets('une course terminée sans paiement ne promet aucun gain ; une course finie garde le sien', (tester) async {
+    final server = await _open(tester, before: (s) {
+      s.accepted.add(_rideIds.first);
+      s.rideState = 'confirmed';
+      s.offers = 0;
+    });
+    await openDrivingPanel(tester);
+    expect(find.text('1 place(s) · tu gagnes 333 F'), findsOneWidget, reason: 'a paid ride still going');
+    for (final (state, earned) in const [('cancelled_by_client', false), ('cancelled_by_driver', false), ('client_absent', false),
+        ('expired', false), ('finished', true)]) {
+      server.states[_rideIds.first] = 'confirmed';
+      await tester.tap(find.byTooltip('Actualiser'));
+      await settle(tester);
+      if (find.byTooltip('Ouvrir le panneau de conduite').evaluate().isNotEmpty) await openDrivingPanel(tester);
+      server.states[_rideIds.first] = state;
+      await tester.tap(find.byTooltip('Actualiser'));
+      await settle(tester);
+      expect(find.text('1 place(s) · aucun gain'), earned ? findsNothing : findsOneWidget, reason: state);
+      expect(find.textContaining('333'), earned ? findsOneWidget : findsNothing, reason: state);
+    }
   });
 
   testWidgets('signalements de route : un bouton, point orange puis rouge confirmé par un 2e chauffeur, « Plus là »', (tester) async {

@@ -27,6 +27,9 @@ class _Waiting {
 /// The colour of a task's pill. It always comes with a word: the colour alone never carries the information.
 enum Urgency { urgent, soon, normal }
 
+/// The key of the line that opens « Pièces à examiner ».
+const driverPiecesTask = 'driver-pieces';
+
 /// One line of « À traiter »: something that waits for an agent, built only from what the server returned.
 class AdminTask {
   const AdminTask({required this.key, required this.section, required this.icon, required this.title, required this.detail,
@@ -140,6 +143,16 @@ class TaskBoard extends ChangeNotifier {
               applicationId: item.applicationId));
         }
       }),
+      // K58: one line for all the pieces sent after the approval, with the oldest wait.
+      if (session.canExamine) read('Pièces des chauffeurs', () async {
+        final (pieces, next) = await api.driverPieces(client, ref, admin);
+        if (pieces.isEmpty) return;
+        final oldest = pieces.first.sentAt, many = pieces.length > 1;
+        found.add(AdminTask(key: driverPiecesTask, section: AdminSection.applications, icon: Icons.fact_check_outlined,
+            title: many ? '${pieces.length}${next == null ? '' : ' +'} pièces à examiner' : 'Pièce à examiner',
+            detail: 'Chauffeurs approuvés · ${many ? 'la plus ancienne envoyée' : 'envoyée'} ${waited(oldest, now)}',
+            pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
+      }),
       if (session.canAssist) read('Incidents', () async {
         for (final i in await api.incidents(client, ref, admin)) {
           // Review 7, L3: as the server's 24-hour summary counts them, a decided dispute whose refund still waits included.
@@ -169,6 +182,14 @@ class TaskBoard extends ChangeNotifier {
               pill: 'Départ ${clock(v.departureAt)}', urgency: soon ? Urgency.urgent : Urgency.soon, at: v.departureAt));
         }
       }),
+      if (session.canAssist) read('Voyages à régler', () async {
+        for (final seat in await api.unsettledSeats(client, ref, admin)) {
+          found.add(AdminTask(key: 'seat:${seat.reservationId}', section: AdminSection.assistance, icon: Icons.rule_rounded,
+              title: 'Voyage à régler · ${francs(seat.totalXaf)}',
+              detail: '${seat.fromPlace} → ${seat.toPlace} · ${seat.reported ? 'problème signalé' : 'non démarré à temps'}',
+              pill: waitedShort(seat.arrivalAt, now), urgency: byAge(seat.arrivalAt, now), at: seat.arrivalAt));
+        }
+      }),
       if (session.canFinance) read('Argent', () async {
         for (final c in await api.financeCases(client, ref, admin)) {
           final age = byAge(c.createdAt, now);
@@ -179,6 +200,30 @@ class TaskBoard extends ChangeNotifier {
               detail: [_methods[c.method]!, if (!flagged) _financeStates[c.state]!, waited(c.createdAt, now)].join(' · '),
               pill: flagged ? _financeStates[c.state]! : waitedShort(c.createdAt, now),
               urgency: age == Urgency.urgent ? Urgency.urgent : flagged ? Urgency.soon : age, at: c.createdAt));
+        }
+      }),
+      // Founder, 16 December 2026 (« Alerte, blocage si fraude »): never « tout est à jour » while the money waits for a look.
+      if (session.canFinance) read('Contrôles de l’argent', () async {
+        final c = await api.moneyControls(client, ref, admin);
+        if (c.withdrawalsPaused) {
+          found.add(AdminTask(key: 'withdrawals-paused', section: AdminSection.finance, icon: Icons.gpp_maybe_outlined,
+              title: 'Retraits arrêtés par sécurité',
+              detail: c.mayDecide ? 'Historique de l’argent modifié · à regarder vite'
+                  : 'Historique de l’argent modifié · le fondateur décide',
+              pill: 'Urgent', urgency: Urgency.urgent, at: c.alarms.isEmpty ? now : c.alarms.map((a) => a.raisedAt).reduce((a, b) => a.isBefore(b) ? a : b),
+              first: true));
+        }
+        if (c.openGaps > 0) {
+          final oldest = c.gaps.map((g) => g.foundAt).reduce((a, b) => a.isBefore(b) ? a : b);
+          found.add(AdminTask(key: 'provider-gaps', section: AdminSection.finance, icon: Icons.compare_arrows_rounded,
+              title: c.openGaps == 1 ? '1 écart entre Ouimoon et SasPay' : '${c.openGaps} écarts entre Ouimoon et SasPay',
+              detail: 'Trouvé${c.openGaps == 1 ? '' : 's'} ${waited(oldest, now)} · aucun solde n’a changé',
+              pill: waitedShort(oldest, now), urgency: Urgency.soon, at: oldest));
+        }
+        if (c.comparisonLate) {
+          found.add(AdminTask(key: 'comparison-late', section: AdminSection.finance, icon: Icons.sync_problem_rounded,
+              title: 'Comparaison avec SasPay en retard', detail: 'SasPay ne donne plus sa liste depuis plus de deux jours',
+              pill: 'En retard', urgency: Urgency.soon, at: c.comparedAt ?? now));
         }
       }),
       // E5: a refund the service client granted waits for a finance agent.

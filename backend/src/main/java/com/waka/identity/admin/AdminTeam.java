@@ -1,6 +1,7 @@
 package com.waka.identity.admin;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.waka.finance.MoneySeals;
 import com.waka.identity.email.EmailAddress;
 import com.waka.identity.email.EmailSender;
 import java.nio.charset.StandardCharsets;
@@ -192,6 +193,7 @@ public final class AdminTeam {
             Instant expires = now.plus(VALIDITY);
             jdbc.update("INSERT INTO admin_invitation (gate_hash,id,email_mac,email_cipher,key_id,post,post_level,invited_by,created_at,expires_at,state,open_marker) VALUES (?,?,?,?,?,?,?,?,?,?,'pending',1)",
                     gate, id.toString(), mac, cipher, crypto.keyId(), post.name(), level.name(), actor.id, sql(now), sql(expires));
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.INVITATION, id.toString());
             admin.auditEvent(now, "ADMIN_INVITATION_CREATED", actor.id, "TEAM", "admin_invitation", id.toString(),
                     PersistentAdminService.POST_REASON + post.name(), context.adminSessionId().toString());
             return new Outcome<>(new InvitationView(id, address, post.name(), level.name(), now, expires, "pending", true), null);
@@ -199,8 +201,12 @@ public final class AdminTeam {
         try {
             sender.send(new EmailSender.Message(address, "Invitation dans l'équipe Ouimoon", invitationText(post, level)));
         } catch (Exception notSent) {
-            admin.inNewTransaction(() -> jdbc.update("UPDATE admin_invitation SET state='cancelled',open_marker=NULL,closed_at=?,closed_by='EMAIL_FAILED' WHERE gate_hash=? AND id=? AND state='pending'",
-                    sql(created.createdAt()), gate, id.toString()));
+            admin.inNewTransaction(() -> {
+                int closed = jdbc.update("UPDATE admin_invitation SET state='cancelled',open_marker=NULL,closed_at=?,closed_by='EMAIL_FAILED' WHERE gate_hash=? AND id=? AND state='pending'",
+                        sql(created.createdAt()), gate, id.toString());
+                if (closed == 1) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.INVITATION_CLOSED, id.toString());
+                return closed;
+            });
             throw new AdminException(AdminException.Code.SERVICE_UNAVAILABLE);
         }
         return created;
@@ -231,6 +237,7 @@ public final class AdminTeam {
             Instant now = session.serverTime();
             jdbc.update("UPDATE admin_invitation SET state='cancelled',open_marker=NULL,closed_at=?,closed_by=? WHERE gate_hash=? AND id=? AND state='pending'",
                     sql(now), actor.id, gate, invitationId.toString());
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.INVITATION_CLOSED, invitationId.toString());
             admin.auditEvent(now, "ADMIN_INVITATION_CANCELLED", actor.id, "TEAM", "admin_invitation", invitationId.toString(),
                     PersistentAdminService.POST_REASON + post.name(), context.adminSessionId().toString());
             return new Outcome<>(new InvitationView(invitationId, email, post.name(), level.name(), (Instant) row[5], (Instant) row[6],
@@ -276,6 +283,7 @@ public final class AdminTeam {
             }
             jdbc.update("UPDATE admin_staff_post SET post=?,post_level=?,assigned_at=?,assigned_by=? WHERE gate_hash=? AND account_id=?",
                     post.name(), level.name(), sql(now), actor.id, gate, target);
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.POST, target);
             cancelInvitationsBy(target, actor.id, now);
             admin.auditEvent(now, "ADMIN_POST_CHANGED", actor.id, "TEAM", "identity_account", target,
                     PersistentAdminService.POST_REASON + post.name(), context.adminSessionId().toString());
@@ -308,11 +316,13 @@ public final class AdminTeam {
                 admin.auditEvent(now, "ADMIN_REVOKE", actor.id, "TEAM", "admin_grant", grant.id, "TEAM_REMOVAL", context.adminSessionId().toString());
             }
             jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, target);
+            MoneySeals.sealNone(jdbc, gate, MoneySeals.Kind.POST, target);
             // No function is left: the sessions end, and someone invited back later enrolls a new authenticator (an old
             // phone never opens the new post).
             jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='TEAM_REMOVAL' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
                     sql(now), gate, target);
             jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, target);
+            MoneySeals.factorTaken(jdbc, gate, target);
             cancelInvitationsBy(target, actor.id, now);
             admin.auditEvent(now, "ADMIN_TEAM_REMOVAL", actor.id, "TEAM", "identity_account", target,
                     PersistentAdminService.POST_REASON + current.post.name(), context.adminSessionId().toString());
@@ -343,7 +353,8 @@ public final class AdminTeam {
         var rows = jdbc.query("SELECT post,post_level,invitation_id,assigned_at FROM admin_staff_post WHERE gate_hash=? AND account_id=? FOR UPDATE",
                 (rs, n) -> new PostRow(StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)), rs.getString(3),
                         instant(rs.getObject(4, LocalDateTime.class))), gate, account);
-        if (rows.isEmpty() || rows.getFirst().post == null || rows.getFirst().level == null) return null;
+        if (rows.isEmpty() || rows.getFirst().post == null || rows.getFirst().level == null
+                || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, account)) return null;
         return rows.getFirst();
     }
 
@@ -379,14 +390,17 @@ public final class AdminTeam {
     }
 
     private void revokeGrant(String grantId, String actor, String reason, Instant now) {
-        jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
-                sql(now), actor, reason, gate, grantId);
+        admin.endGrant(grantId, actor, reason, now);
     }
 
     /** A person whose post changes or ends no longer stands behind the invitations they sent. */
     private void cancelInvitationsBy(String inviter, String actor, Instant now) {
-        jdbc.update("UPDATE admin_invitation SET state='cancelled',open_marker=NULL,closed_at=?,closed_by=? WHERE gate_hash=? AND invited_by=? AND state='pending'",
-                sql(now), actor, gate, inviter);
+        for (String id : jdbc.queryForList("SELECT id FROM admin_invitation WHERE gate_hash=? AND invited_by=? AND state='pending' FOR UPDATE",
+                String.class, gate, inviter)) {
+            jdbc.update("UPDATE admin_invitation SET state='cancelled',open_marker=NULL,closed_at=?,closed_by=? WHERE gate_hash=? AND id=?",
+                    sql(now), actor, gate, id);
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.INVITATION_CLOSED, id);
+        }
     }
 
     private boolean inTeam(String account) {

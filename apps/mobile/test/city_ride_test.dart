@@ -598,6 +598,14 @@ void main() {
     expect(find.text('Ton chauffeur arrive'), findsOneWidget);
     await tester.tap(find.text('Annuler la course'));
     await settle(tester);
+    expect(find.text('Annuler cette course\u00a0?'), findsOneWidget);
+    await tester.tap(find.text('Garder'));
+    await settle(tester);
+    expect(server.rideState, 'confirmed', reason: 'never at the first touch: the driver is on his way');
+    await tester.tap(find.text('Annuler la course'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Annuler la course'));
+    await settle(tester);
     expect(find.text('Course annulée.'), findsOneWidget);
     expect(find.text('370 F · remboursé : 370 F'), findsOneWidget);
     await tester.tap(find.text('Nouvelle course'));

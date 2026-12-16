@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -71,8 +72,18 @@ class AuthorizationWithdrawn extends StatelessWidget {
         Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SelectableText(supportAddress, style: body?.copyWith(fontWeight: FontWeight.w700)),
           TextButton.icon(
-            onPressed: () => openLink(Uri(scheme: 'mailto', path: supportAddress,
-                query: 'subject=${Uri.encodeComponent(tr('Autorisation retirée'))}')),
+            onPressed: () async {
+              final opened = await openLink(Uri(scheme: 'mailto', path: supportAddress,
+                  query: 'subject=${Uri.encodeComponent(tr('Autorisation retirée'))}'));
+              // A browser never says whether a mail app answered: the other way is written each time.
+              if ((!opened || kIsWeb) && context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(duration: const Duration(seconds: 8), content: Text(opened
+                    ? tr('Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.', {'address': supportAddress})
+                    : tr('Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.', {'address': supportAddress})),
+                    persist: false, action: SnackBarAction(label: tr('Copier l’adresse'),
+                        onPressed: () => Clipboard.setData(const ClipboardData(text: supportAddress)))));
+              }
+            },
             icon: const Icon(Icons.mail_outline, size: 18),
             label: Text(tr('Écrire')),
           ),

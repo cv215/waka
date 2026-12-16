@@ -4,10 +4,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../../../core/net/single_flight.dart';
+import '../../../core/presentation/ask_before.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 
+import '../../drivers/presentation/car_seats_page.dart';
+import '../../drivers/presentation/driver_access_page.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -57,7 +61,7 @@ String driverStateLabel(String state) => switch (state) {
   'boarded' => tr('Client à bord : conduis-le à l’arrivée.'),
   'finished' => tr('Course terminée : ta part est dans tes gains.'),
   'cancelled_by_client' => tr('Le client a annulé la course.'),
-  'cancelled_by_driver' => tr('Tu as annulé la course : le client est remboursé.'),
+  'cancelled_by_driver' => tr('Course annulée : le client est remboursé.'),
   'client_absent' => tr('Client absent : la course est close et le client remboursé.'),
   'expired' => tr('Le client n’a pas payé à temps : la course est annulée.'),
   _ => state,
@@ -106,7 +110,8 @@ class DriverRidePage extends StatefulWidget {
   /// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): online and rung with the phone locked.
   final StayOnline stay;
   /// On the website, asks the browser for the notifications that ring for a ride, when he touches « En ligne ».
-  final Future<void> Function(LoginFlow login) rideAlerts;
+  /// False when this phone could ring for a ride and its notifications were refused.
+  final Future<bool> Function(LoginFlow login) rideAlerts;
   @override
   State<DriverRidePage> createState() => _DriverRidePageState();
 }
@@ -119,6 +124,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Where the driver is and, optionally, where he goes (R15), by name (K35), GPS or the map.
   _Spot _spot = _Spot.here;
   List<PlaceSuggestion> _places = const [];
+  /// What was written when the search answered no place at all.
+  String? _nothingFor;
   String _placeSession = randomLoginId();
   Timer? _typing;
   RidePoint? _position, _destination;
@@ -154,6 +161,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Rides carried now, plus the ones that just ended until the driver closes them.
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
+  /// This phone could ring for a ride and its notifications are refused.
+  bool _alertsBlocked = false;
   Timer? _nearbyTimer, _presence, _gps, _roadTimer;
   /// His rides and the rides offered to him, read when the server tells that they changed.
   LiveRefresh? _live;
@@ -185,6 +194,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _run(() async {
       final (session, client) = _context();
       final rides = await _gateway.driverRides(session, client);
+      // His file says whether the car still has no number of seats; unread, the page simply does not say it.
+      if (mounted && widget.login.application == null && !widget.login.noApplication) {
+        unawaited(widget.login.refreshApplication().then((_) { if (mounted) setState(() {}); }));
+      }
       if (!mounted || rides.isEmpty) return;
       setState(() => _rides = rides);
       if (_carrying) await _sendPresence(true);
@@ -436,6 +449,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   void _typedPlace(_Spot spot, String text) {
     _spot = spot;
     _typing?.cancel();
+    // What is written no longer is the place chosen before: the point goes, the list gives the new one.
+    setState(() { if (spot == _Spot.here) { _position = null; } else { _destination = null; } });
     if (text.trim().length < 3) {
       setState(() => _places = const []);
       return;
@@ -444,7 +459,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       final (session, client) = _context();
       final list = await (widget.login.gateway as RideGateway)
           .placeSuggestions(session, client, text.trim(), _placeSession, near: _position ?? _destination);
-      if (mounted && spot == _spot) setState(() => _places = list);
+      if (mounted && spot == _spot) setState(() { _places = list; _nothingFor = list.isEmpty ? text.trim() : null; });
     }, quiet: true));
   }
 
@@ -465,9 +480,36 @@ class _DriverRidePageState extends State<DriverRidePage> {
     });
   });
 
+  /// What stops him, each with the button that repairs it (founder, 16 December 2026).
+  Widget _blocked(ThemeData theme, String text, String action, VoidCallback repair, {Key? key}) => Card(
+    key: key,
+    margin: const EdgeInsets.only(bottom: 12),
+    child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(liveRegion: true, child: Text(text, style: theme.textTheme.bodyMedium)),
+      Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: _busy ? null : repair, child: Text(action))),
+    ])),
+  );
+
+  List<Widget> _repairs(ThemeData theme) => [
+    if (carSeatsMissing(widget.login))
+      _blocked(theme, tr('Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.'), tr('Ajouter mes places'),
+          () async { await openCarSeats(context, widget.login); if (mounted) setState(() {}); }, key: const Key('places-manquantes')),
+    if (_alertsBlocked)
+      _blocked(theme, tr('Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.'), tr('Les autoriser'), () async {
+        final on = await openNotificationHelp(context, () => widget.rideAlerts(widget.login));
+        if (on && mounted) setState(() => _alertsBlocked = false);
+      }, key: const Key('notifications-bloquees')),
+  ];
+
   Future<void> _goOnline() => _run(() async {
     // At the touch itself: a browser may refuse to ask later.
-    unawaited(widget.rideAlerts(widget.login));
+    unawaited(widget.rideAlerts(widget.login).then((on) {
+      if (mounted && _alertsBlocked == on) setState(() => _alertsBlocked = !on);
+    }));
+    if (_whereTo.text.trim().isNotEmpty && _destination == null) {
+      setState(() => _message = tr('Choisis ta direction dans la liste qui s’affiche, ou efface-la.'));
+      return;
+    }
     await _sendPresence(true);
     if (_online) _startTimers();
     // Rides found again on opening: back online, the map goes straight to navigation.
@@ -706,6 +748,33 @@ class _DriverRidePageState extends State<DriverRidePage> {
     await _act(ride, 'board');
   }
 
+  String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats});
+
+  /// Which client, when he carries several.
+  String _whose(CityRideView ride) => [?ride.clientFirstName, _mode(ride)].join(' · ');
+
+  /// The ride may have ended while the question was open (the client cancelled): then nothing is sent, its card says why.
+  bool _still(CityRideView ride, Set<String> states) =>
+      mounted && _rides.any((r) => r.reservationId == ride.reservationId && states.contains(r.state));
+
+  /// Founder, 15 December 2026 (« Oui, ajoute »): both end the ride for good, so never at the first touch.
+  Future<void> _confirmCancel(CityRideView ride) async {
+    final ok = await askBefore(context, title: tr('Annuler cette course ?'),
+        text: '${_whose(ride)}\n\n${tr('Le client est prévenu. S’il a déjà payé, il est remboursé en entier. Tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Garder'), act: tr('Annuler la course'));
+    if (ok && _still(ride, _cancellable)) await _act(ride, 'cancel');
+  }
+
+  Future<void> _confirmAbsent(CityRideView ride) async {
+    final ok = await askBefore(context, title: tr('Déclarer ce client absent ?'),
+        text: '${_whose(ride)}\n\n${tr('Il est prévenu et remboursé en entier. Tu ne gagnes rien sur cette course et tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Retour'), act: tr('Déclarer absent'));
+    if (ok && _still(ride, const {'driver_arrived'})) await _act(ride, 'client_absent');
+  }
+
+  /// Before boarding only, as on the server.
+  static const _cancellable = {'awaiting_payment', 'confirmed', 'driver_arrived'};
+
   Future<void> _act(CityRideView ride, String action) => _run(() async {
     final (session, client) = _context();
     final code = action == 'board' ? _code(ride.reservationId).text.trim() : null;
@@ -804,6 +873,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       );
 
   List<Widget> _suggestions(_Spot spot) => [
+    if (_spot == spot && _places.isEmpty && _nothingFor != null && _nothingFor == (spot == _Spot.here ? _where : _whereTo).text.trim())
+      Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Semantics(liveRegion: true,
+          child: Text(tr('Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.')))),
     if (_spot == spot)
       for (final place in _places)
         ListTile(
@@ -819,6 +891,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// One ride: what to do next, one main button, the way there.
   Widget _rideCard(ThemeData theme, CityRideView ride, int index, int count) {
     final who = ride.clientFirstName ?? tr('le client');
+    final mode = _mode(ride);
     final title = switch (ride.state) {
       'awaiting_payment' => tr('Course acceptée : le client a 3 minutes pour payer.'),
       'confirmed' => tr('Aller chercher {who}', {'who': who}),
@@ -835,8 +908,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
-        Text(tr('{mode} · tu gagnes {driverXaf} F', {
-          'mode': ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats}), 'driverXaf': ride.driverXaf}),
+        // Founder, 15 December 2026 (« Oui, corrige »): nothing promised on a ride cancelled, unpaid or without its client.
+        Text(ride.active || ride.state == 'finished' ? tr('{mode} · tu gagnes {driverXaf} F', {'mode': mode, 'driverXaf': ride.driverXaf})
+                : tr('{mode} · aucun gain', {'mode': mode}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),
@@ -850,20 +924,22 @@ class _DriverRidePageState extends State<DriverRidePage> {
               icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
         if (ride.state == 'driver_arrived') ...[
           // Founder, 12 December 2026: scanning the client's QR code boards him at once; the code stays for the others.
-          FilledButton.icon(onPressed: _busy ? null : () => _scan(ride), icon: const Icon(Icons.qr_code_scanner),
-              label: Text(tr('Scanner le QR code du client'))),
-          const SizedBox(height: 8),
+          if (canScanQr) ...[
+            FilledButton.icon(onPressed: _busy ? null : () => _scan(ride), icon: const Icon(Icons.qr_code_scanner),
+                label: Text(tr('Scanner le QR code du client'))),
+            const SizedBox(height: 8),
+          ],
           TextField(controller: _code(ride.reservationId), keyboardType: TextInputType.number, maxLength: 6,
               decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
           OutlinedButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
               label: Text(tr('Faire monter le client'))),
-          TextButton(onPressed: _busy ? null : () => _act(ride, 'client_absent'), child: Text(tr('Client absent (après 5 min)'))),
+          TextButton(onPressed: _busy ? null : () => _confirmAbsent(ride), child: Text(tr('Client absent (après 5 min)'))),
         ],
         if (ride.state == 'boarded')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'finish'),
               icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
-        if ({'awaiting_payment', 'confirmed', 'driver_arrived'}.contains(ride.state))
-          TextButton(onPressed: _busy ? null : () => _act(ride, 'cancel'), child: Text(tr('Annuler cette course (client remboursé)'))),
+        if (_cancellable.contains(ride.state))
+          TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
         // During the ride and once it ended, as for the client; not before it is paid.
         if (_incidents.available && reportableRideStates.contains(ride.state))
           TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
@@ -1147,9 +1223,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
       actions: short || ride == null ? const [] : switch (ride.state) {
         'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
         'driver_arrived' => [
-          _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride)),
+          if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
+          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _openPanel(true)),
           // The six digits are typed in the panel.
-          OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
+          if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
               child: Text(tr('Code'))),
         ],
         'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _act(ride, 'finish'))],
@@ -1172,6 +1249,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
           child: IconButton(tooltip: tr('Réduire le panneau de conduite'), onPressed: () => _openPanel(false),
               constraints: const BoxConstraints(minHeight: 48), icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30)),
         ),
+      // Above the list, always in view: a wrong code or a refusal is read where the driver is, however long the list.
+      if (_message != null) Padding(padding: EdgeInsets.fromLTRB(20, _following ? 0 : 14, 20, 8),
+          child: Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600)))),
+      if (_message != null && _message == driverRideMessage(PhotoFailure.driverNotAllowed))
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: AlignmentDirectional.centerStart,
+            child: TextButton(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => DriverAccessPage(login: widget.login))), child: Text(tr('Voir ce qui bloque'))))),
       Flexible(child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, _following ? 0 : 10, 20, offer == null ? 16 : 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -1191,6 +1275,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         ]),
         if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
         const SizedBox(height: 12),
+        ..._repairs(theme),
         if (!_online) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
             color: scheme.primary,
@@ -1220,9 +1305,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
             Text(tr('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.'),
                 style: theme.textTheme.bodySmall),
           ],
-          if (_gpsMissing && _position == null)
+          if (_gpsMissing && _position == null) ...[
             Padding(padding: EdgeInsets.only(top: 8),
                 child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
+            Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+                onPressed: _busy ? null : () async { if (await openLocationHelp(context) && mounted) await _goOnline(); },
+                child: Text(tr('Autoriser ma position')))),
+          ],
         ],
         if (_visibleNearby.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -1257,10 +1346,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
           TextButton(onPressed: _busy ? null : _goOffline, child: Text(tr('Passer hors ligne'))),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
         BusyNotice(busy: _busy),
-        if (_message != null) Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Text(_message!, style: TextStyle(color: scheme.error)),
-        ),
       ]),
       )),
       if (offer != null) _fixedOffer(theme, offer),

@@ -40,7 +40,14 @@ class RoadFixture extends VoyageFixture implements VoyageLiveGateway {
   RoadFixture(super.session);
   VoyageRoad? known = road(short: 1, meal: 1);
   VoyageLive followed = live(), driven = live();
-  PhotoProblem? problem;
+  PhotoProblem? problem, listProblem;
+  /// The paid seats the driver still waits for, as (stop they get on at, seats, state).
+  List<(int, int, String)> seated = const [];
+  @override
+  Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => listProblem != null ? throw listProblem! : [
+    for (final (from, seats, state) in seated) PassengerView.parse({'reservationId': randomLoginId(), 'fromIndex': from, 'toIndex': 2,
+      'seats': seats, 'state': state, 'boardingAt': iso(start), 'driverXaf': state == 'boarded' ? 5400 : null}),
+  ];
   final breaks = <(int, int)>[], moves = <RidePoint>[], followedIds = <String>[], asked = <String>[], done = <String>[];
   int roadReads = 0;
 
@@ -287,7 +294,7 @@ void main() {
       phone(tester, height: 1600);
       final (login, gateway) = await signedIn(tester);
       before?.call(gateway);
-      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null, mapBuilder: plainMap,
           readPosition: () async => null)));
       await settle(tester);
       return (login, gateway);
@@ -503,7 +510,7 @@ void main() {
         'feePercent': null, 'boardingCode': '482913', 'idempotentReplay': false,
       };
       gateway.reservations.addAll([seat('confirmed', soon), seat('awaiting_payment', soon), seat('confirmed', soon.subtract(const Duration(days: 3)))]);
-      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null, mapBuilder: plainMap,
           readPosition: () async => null)));
       await settle(tester);
       await tester.tap(find.text('Mes réservations'));
@@ -564,11 +571,54 @@ void main() {
       await close(tester, login);
     });
 
+    testWidgets('des passagers payés sans code : il est prévenu avant de partir, et reste libre de partir', (tester) async {
+      phone(tester, width: 320, height: 640, letters: 1.3);
+      final (login, gateway) = await signedIn(tester);
+      gateway.driven = live(id: gateway.voyageId);
+      gateway.seated = const [(0, 2, 'confirmed'), (0, 1, 'confirmed'), (0, 1, 'boarded'), (0, 1, 'awaiting_payment'), (1, 1, 'confirmed')];
+      final beacon = VoyageBeacon();
+      await card(tester, login, gateway, beacon);
+      await tester.tap(find.text('Démarrer le voyage'));
+      await settle(tester);
+      expect(find.textContaining('3 place(s) payée(s) sans code'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Demander les codes'));
+      await settle(tester);
+      expect(gateway.done, isNot(contains('depart')));
+      await tester.tap(find.text('Démarrer le voyage'));
+      await settle(tester);
+      await tester.tap(find.text('Partir quand même'));
+      await settle(tester);
+      expect(gateway.done, contains('depart'));
+      expect(find.text('Tu es en route'), findsOneWidget);
+      beacon.stop();
+      await close(tester, login);
+    });
+
+    testWidgets('tous embarqués, ou liste introuvable : le départ n’est pas retenu', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      for (final lost in [false, true]) {
+        gateway.driven = live(id: gateway.voyageId);
+        gateway.seated = const [(0, 2, 'boarded'), (1, 1, 'confirmed')];
+        gateway.listProblem = lost ? const PhotoProblem(PhotoFailure.uncertain) : null;
+        gateway.done.clear();
+        final beacon = VoyageBeacon();
+        await card(tester, login, gateway, beacon);
+        await tester.tap(find.text('Démarrer le voyage'));
+        await settle(tester);
+        expect(gateway.done, contains('depart'));
+        expect(find.text('Partir quand même'), findsNothing);
+        beacon.stop();
+      }
+      await close(tester, login);
+    });
+
     testWidgets('« Mes voyages » : à l’heure du départ, « Départ et passagers » mène au bouton', (tester) async {
       phone(tester, height: 1400);
       final (login, gateway) = await signedIn(tester);
       gateway.mine = [DateTime.now().add(const Duration(minutes: 10)), DateTime.now().add(const Duration(days: 2))];
-      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null, mapBuilder: plainMap,
           readPosition: () async => null)));
       await settle(tester);
       await tester.ensureVisible(find.text('Mes voyages'));
@@ -646,7 +696,7 @@ void main() {
       var calls = 0;
       final (login, gateway) = await signedIn(tester);
       await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, mapBuilder: plainMap, readPosition: () async => null,
-          pickDateTime: (_) async => DateTime(2026, 12, 16, 6 + 4 * calls++))));
+          pickDateTime: (_, {initial, earliest}) async => DateTime.now().add(Duration(hours: 2 + 4 * calls++)))));
       await settle(tester);
       await tester.tap(find.text('Mes voyages'));
       await tester.pumpAndSettle();

@@ -47,6 +47,8 @@ class Server {
     requests.add(request);
     final route = '${request.method} ${request.url.path}';
     final answers = routes[route];
+    // « À traiter » reads the pieces sent after an approval: none unless the test says otherwise.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/driver-pieces') return json(200, {'items': [], 'next': null});
     if (answers == null || answers.isEmpty) return problem(404, 'RESOURCE_NOT_FOUND');
     return (answers.length > 1 ? answers.removeAt(0) : answers.first)(request);
   });
@@ -525,6 +527,97 @@ void main() {
       expect((body['waivers'] as List).map((w) => (w as Map)['code']).toSet(), {'PUBLIC_TRANSPORT_CARD', 'INSURANCE'});
       expect(body['documentDecisions'], isEmpty, reason: 'la pièce dérogée n’est pas jugée en plus');
       expect(body['photoDecisions'], hasLength(6));
+    });
+
+    // Fondateur, 16 décembre 2026 : « valider un compte même sans toutes les pièces […] même sans motif de dérogation ».
+    Map<String, Object?> person(String code, {String? document, String? review}) => {'code': code, 'document': code,
+      'explanation': 'Une phrase.', 'status': 'established', 'requiredForSubmission': true, 'documentId': document,
+      'reviewState': review, 'validUntil': null, 'expired': false, 'satisfied': review == 'accepted'};
+    Map<String, Object?> incomplete(String app, String level, {bool own = false, bool identity = false}) {
+      final detail = detailJson(app, category: 'private', toConfirm: false);
+      detail['photos'] = [];
+      detail['approvalLevel'] = level;
+      detail['own'] = own;
+      detail['identityVideo'] = null;
+      final insurance = {...person('INSURANCE'), 'requiredForSubmission': false};
+      detail['requirements'] = [
+        person('IDENTITY', document: identity ? id() : null, review: identity ? 'accepted' : null),
+        person('DRIVING_LICENCE', document: identity ? id() : null, review: identity ? 'received' : null),
+        insurance,
+      ];
+      final application = detail['application'] as Map;
+      final fields = [for (final k in (application['vehicleFields'] as Map).keys) k as String];
+      detail['application'] = <String, Object?>{...application.cast<String, Object?>(),
+        'vehicleFields': {for (final k in fields) k: null}, 'missingVehicleFields': fields};
+      return detail;
+    }
+
+    testWidgets('le fondateur valide son propre dossier vide, sans motif, en sachant ce qui manque', (tester) async {
+      tall(tester);
+      final app = id();
+      final (server, _) = await ready(tester, incomplete(app, 'founder', own: true), app);
+      expect(find.byKey(const Key('own-file')), findsOneWidget);
+      await tester.tap(find.text('Approuver'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownButton<String>), findsNothing, reason: 'aucun motif demandé');
+      expect(find.byType(SwitchListTile), findsNothing, reason: 'aucune dérogation à cocher');
+      expect(find.text('• Les 6 photos de la voiture : non fournies'), findsOneWidget);
+      expect(find.text('• Vidéo d’identité : pas encore acceptée'), findsOneWidget);
+      expect(find.textContaining('sans pièce d’identité ni permis vérifiés'), findsOneWidget);
+      expect(find.textContaining('Aucune demande ne lui arrivera'), findsOneWidget);
+      final body = await send(tester, server, app);
+      expect(body['action'], 'approve');
+      expect(body['reasonCode'], 'APPROVED_WITH_WAIVER');
+      expect(body.containsKey('waivers'), isFalse, reason: 'le serveur note lui-même ce qui manquait');
+    });
+
+    testWidgets('le chef examinateur : sans motif, mais jamais sans identité ni permis', (tester) async {
+      tall(tester);
+      final empty = id();
+      await ready(tester, incomplete(empty, 'chief'), empty);
+      await tester.tap(find.text('Approuver'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Il faut au moins la pièce d’identité et le permis'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Enregistrer la décision')).onPressed, isNull);
+      await tester.pumpWidget(const SizedBox());
+
+      final app = id();
+      final (server, _) = await ready(tester, incomplete(app, 'chief', identity: true), app);
+      await tester.tap(find.text('Approuver'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Enregistrer la décision')).onPressed, isNull,
+          reason: 'le permis envoyé n’est pas encore jugé');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').last);
+      await tester.pumpAndSettle();
+      // Founder, 16 December 2026: the end date read on the licence, or the box saying there is none.
+      final button = find.widgetWithText(FilledButton, 'Enregistrer la décision'), field = find.widgetWithText(TextField, 'Date de fin lue sur la pièce');
+      expect(field, findsOneWidget);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(find.textContaining('Écris la date de fin lue sur chaque pièce'), findsOneWidget);
+      await tester.enterText(field, '01012020');
+      await tester.pumpAndSettle();
+      expect(find.text('01/01/2020'), findsOneWidget, reason: 'les barres s’écrivent seules');
+      expect(find.textContaining('Cette date est passée'), findsOneWidget);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      final year = DateTime.now().year + 3;
+      await tester.enterText(field, '1205$year');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('prendra des clients sans'), findsNothing);
+      final body = await send(tester, server, app);
+      expect(body['reasonCode'], 'APPROVED_WITH_WAIVER');
+      expect((body['documentDecisions'] as List).single, allOf(containsPair('result', 'acceptable'), containsPair('endDate', '$year-05-12')));
+    });
+
+    testWidgets('un examinateur ordinaire garde l’ancienne règle ; un niveau inconnu est refusé', (tester) async {
+      tall(tester);
+      final app = id();
+      await ready(tester, incomplete(app, 'examiner'), app);
+      await tester.tap(find.text('Approuver'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('free-approval')), findsNothing);
+      expect(find.text('Dérogations'), findsOneWidget);
+      expect(find.textContaining('la vidéo d’identité du candidat doit d’abord être acceptée'), findsOneWidget);
+      expect(() => Detail.parse(incomplete(app, 'patron')), throwsA(isA<ResponseShapeError>()));
     });
 
     testWidgets('préremplissage : plusieurs éléments, puis décochés, sans écraser le texte de l’examinateur', (tester) async {
