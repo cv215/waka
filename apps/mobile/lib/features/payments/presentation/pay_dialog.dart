@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/presentation/dialog_notice.dart';
@@ -47,7 +48,7 @@ final _serviceKeys = <String, String>{};
 /// except for a top-up.
 class PayDialog extends StatefulWidget {
   const PayDialog({super.key, required this.login, required this.purpose, required this.amountXaf, this.targetId,
-      this.title, this.pollEvery = const Duration(seconds: 4), this.openPage});
+      this.title, this.pollEvery = const Duration(seconds: 4), this.openPage, this.browser = kIsWeb});
   final LoginFlow login;
   final String purpose;
   final String? targetId;
@@ -57,6 +58,8 @@ class PayDialog extends StatefulWidget {
   final Duration? pollEvery;
   /// Opens the provider's payment page; the phone's browser by default.
   final Future<bool> Function(Uri page)? openPage;
+  /// A browser may block the page without saying so: the way to open it is then always written.
+  final bool browser;
   @override
   State<PayDialog> createState() => _PayDialogState();
 }
@@ -237,7 +240,9 @@ class _PayDialogState extends State<PayDialog> {
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
         BusyNotice(busy: _busy),
         if (_message == null && _pageShut && _payment?.pending == true && _payment!.checkoutUrl != null)
-          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».'))),
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».')))
+        else if (widget.browser && _message == null && payment != null && payment.pending && payment.checkoutUrl != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Tu ne vois pas la page de paiement ? Le navigateur l’a peut-être bloquée : touche « Ouvrir la page de paiement ».'))),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(payment), child: Text(payment == null ? tr('Annuler') : tr('Fermer'))),

@@ -166,7 +166,13 @@ class _VehicleConditionPageState extends State<VehicleConditionPage> {
           FilledButton(onPressed: canSend ? _send : null, child: Text(tr('Envoyer pour vérification'))),
           if (view.declarationsLeft == 0)
             Padding(padding: const EdgeInsets.only(top: 8),
-                child: Text(tr('Tu as déjà changé 5 fois en 24 h. Réessaie plus tard.'), style: theme.textTheme.bodySmall)),
+                child: Text(tr('Tu as déjà changé 5 fois en 24 h. Réessaie plus tard.'), style: theme.textTheme.bodySmall))
+          // Why the button is grey, unless the answer to the last sending already says it.
+          else if (!canSend && !_busy && _message == null)
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(
+                _chosen == null ? tr('Choisis d’abord un niveau.')
+                    : view.pendingLevel != null ? tr('Ce niveau est déjà en vérification. Choisis-en un autre pour changer.')
+                    : tr('C’est déjà le niveau validé de ta voiture. Choisis-en un autre pour changer.'), style: theme.textTheme.bodySmall)),
           const SizedBox(height: 16),
           Text(tr('Un agent de Ouimoon vérifie ton choix sur les photos de ta voiture. Seul le niveau validé est montré à tes clients.'),
               style: theme.textTheme.bodySmall),

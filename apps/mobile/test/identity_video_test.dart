@@ -180,6 +180,14 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Refaire la vidéo'));
     await settle(tester);
     expect(find.textContaining('Autorise-la dans les réglages'), findsOneWidget);
+    // The way out (founder, 16 December 2026): the steps of this phone, then the camera is tried again by itself.
+    await tester.tap(find.text('Autoriser la caméra'));
+    await settle(tester);
+    expect(find.text('Ouvrir les réglages'), findsOneWidget);
+    await tester.tap(find.text('J’ai autorisé'));
+    await settle(tester);
+    expect(find.textContaining('Autorise-la dans les réglages'), findsOneWidget, reason: 'still refused: said again, with its button');
+    expect(find.text('Autoriser la caméra'), findsOneWidget);
 
     gateway.current = status('accepted', left: 0);
     await tester.pumpWidget(const SizedBox());

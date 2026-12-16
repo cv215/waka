@@ -168,7 +168,7 @@ void main() {
     server.rideState = 'driver_arrived';
     server.offers = 0;
     await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: fakeRideMap,
-        readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async {}, newRideAlert: () => true, voice: (_) => true,
+        readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async => true, newRideAlert: () => true, voice: (_) => true,
         pollEvery: null, presenceEvery: null)));
     await settle(tester);
     await tester.tap(find.byTooltip('Ouvrir le panneau de conduite'));
@@ -187,7 +187,7 @@ void main() {
   testWidgets('chauffeur : une direction réécrite à la main n’envoie plus l’ancien lieu ; il est prévenu', (tester) async {
     final (login, server) = await _login(tester, DriverFixture.new);
     await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: fakeRideMap,
-        readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async {}, newRideAlert: () => true, voice: (_) => true,
+        readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async => true, newRideAlert: () => true, voice: (_) => true,
         pollEvery: null, presenceEvery: null)));
     await settle(tester);
     final field = find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)');
@@ -219,7 +219,7 @@ void main() {
     server.rideState = 'driver_arrived';
     server.offers = 0;
     await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: fakeRideMap,
-        readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async {}, newRideAlert: () => true, voice: (_) => true,
+        readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async => true, newRideAlert: () => true, voice: (_) => true,
         pollEvery: null, presenceEvery: null)));
     await settle(tester);
     expect(find.textContaining('Scanner'), findsNothing);
