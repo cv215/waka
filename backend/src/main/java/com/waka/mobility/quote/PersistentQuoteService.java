@@ -72,6 +72,10 @@ public final class PersistentQuoteService {
     private final java.util.Map<String, String> routeCache = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) { return size() > 1000; }
     });
+    /** Trip times by quote, measured by the same call as its distance: the drivers' detours never ask for them again. */
+    private final java.util.Map<UUID, Integer> tripSeconds = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<UUID, Integer> eldest) { return size() > 5000; }
+    });
 
     public PersistentQuoteService(PersistentSessionService sessions, JdbcTemplate jdbc, ProfileCrypto crypto,
             JdbcFareScheduleRepository fares, String fareVersion, RouteDistanceProvider routes, ServiceArea area, Clock clock) {
@@ -106,38 +110,53 @@ public final class PersistentQuoteService {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
         String payloadFields = mode.name() + "|" + passengerCount + "|" + origin.canonical() + "|" + destination.canonical();
-        UUID[] account = new UUID[1];
-        Lookup first = sessions.withAuthenticatedSession(token, client, session -> {
-            account[0] = session.accountId();
-            return lookup(session.accountId(), key, payloadFields);
+        // Beside the queue from start to end (15 December 2026): a quote commits nobody to anything, and the search reads it
+        // again in the queue before deciding.
+        var session = new PersistentSessionService.AuthenticatedSession[1];
+        Lookup first = sessions.withAuthenticatedRead(token, client, opened -> {
+            session[0] = opened;
+            return lookup(opened.accountId(), key, payloadFields);
         });
         if (first != null) return unwrap(first);
-        RouteDistanceProvider.RoadRoute road = road(origin, destination, account[0]);
+        UUID account = session[0].accountId();
+        RouteDistanceProvider.RoadRoute road = road(origin, destination, account);
         FareCalculation calculation = fare(mode, passengerCount, road.metres());
-        QuoteView created = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            // A concurrent identical command may have won meanwhile: it keeps the single effect.
-            Lookup again = lookup(session.accountId(), key, payloadFields);
-            if (again != null) return again;
-            String actor = session.accountId().toString();
-            UUID id = UUID.randomUUID();
-            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS), expires = now.plus(VALIDITY);
-            byte[] points = (origin.canonical() + ";" + destination.canonical()).getBytes(StandardCharsets.US_ASCII);
-            byte[] cipher = crypto.encrypt(points, pointsAad(actor, id, crypto.keyId()));
-            // Founder, 6 December 2026: the city of the departure, in clear, for the active clients city by city. Since
-            // 11 December every city of Cameroon is served: the town of the list, else AUTRE (elsewhere in Cameroon).
-            String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin)
-                    : com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
-            jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,"
-                    + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    gate, id.toString(), actor, requestMac(actor, key), payloadMac(actor, payloadFields), mode.name().toLowerCase(),
-                    passengerCount, calculation.distanceMetres(), calculation.fareVersion(), calculation.band().id(),
-                    calculation.band().unitPriceXaf(), calculation.priceXaf(), crypto.keyId(), cipher, sql(now), sql(expires), city);
-            return new Lookup(new QuoteView(id, mode.name().toLowerCase(), passengerCount, calculation.distanceMetres(),
-                    calculation.fareVersion(), calculation.band().id(), calculation.band().unitPriceXaf(), calculation.priceXaf(),
-                    calculation.currency(), now, expires, false, road.path()), null);
-        }));
-        if (!created.idempotentReplay() && created.route() != null) routeCache.put(created.quoteId().toString(), created.route());
+        QuoteView[] kept = new QuoteView[1];
+        sessions.writeOwn(session[0], () -> {
+            try { kept[0] = keep(account.toString(), key, payloadFields, mode, passengerCount, origin, destination, road, calculation); }
+            catch (org.springframework.dao.DuplicateKeyException won) { kept[0] = null; }
+        });
+        if (kept[0] == null) {
+            // The same request, sent twice at once: the other one kept the single quote, given here too.
+            Lookup again = sessions.withAuthenticatedRead(token, client, opened -> lookup(opened.accountId(), key, payloadFields));
+            if (again == null) throw new QuoteException(QuoteException.Code.SERVICE_UNAVAILABLE);
+            return unwrap(again);
+        }
+        QuoteView created = kept[0];
+        if (created.route() != null) routeCache.put(created.quoteId().toString(), created.route());
+        if (road.seconds() != null) tripSeconds.put(created.quoteId(), road.seconds());
         return created;
+    }
+
+    /** Inside {@link PersistentSessionService#writeOwn}: one quote for one key, held by {@code uq_quote_request}. */
+    private QuoteView keep(String actor, UUID key, String payloadFields, Mode mode, int passengerCount, GeoPoint origin,
+            GeoPoint destination, RouteDistanceProvider.RoadRoute road, FareCalculation calculation) {
+        UUID id = UUID.randomUUID();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS), expires = now.plus(VALIDITY);
+        byte[] points = (origin.canonical() + ";" + destination.canonical()).getBytes(StandardCharsets.US_ASCII);
+        byte[] cipher = crypto.encrypt(points, pointsAad(actor, id, crypto.keyId()));
+        // Founder, 6 December 2026: the city of the departure, in clear, for the active clients city by city. Since
+        // 11 December every city of Cameroon is served: the town of the list, else AUTRE (elsewhere in Cameroon).
+        String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin)
+                : com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
+        jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,"
+                + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                gate, id.toString(), actor, requestMac(actor, key), payloadMac(actor, payloadFields), mode.name().toLowerCase(),
+                passengerCount, calculation.distanceMetres(), calculation.fareVersion(), calculation.band().id(),
+                calculation.band().unitPriceXaf(), calculation.priceXaf(), crypto.keyId(), cipher, sql(now), sql(expires), city);
+        return new QuoteView(id, mode.name().toLowerCase(), passengerCount, calculation.distanceMetres(),
+                calculation.fareVersion(), calculation.band().id(), calculation.band().unitPriceXaf(), calculation.priceXaf(),
+                calculation.currency(), now, expires, false, road.path());
     }
 
     /**
@@ -217,10 +236,13 @@ public final class PersistentQuoteService {
         return quoteId == null ? null : routeCache.get(quoteId.toString());
     }
 
+    /** The trip's time by road without traffic kept for this quote, or null (none given, or forgotten since). */
+    public Integer tripSeconds(UUID quoteId) { return quoteId == null ? null : tripSeconds.get(quoteId); }
+
     /** {@code null} when the key is new for this account. */
     private Lookup lookup(UUID account, UUID key, String payloadFields) {
         String actor = account.toString();
-        var rows = jdbc.query("SELECT * FROM quote WHERE gate_hash=? AND request_mac=? FOR UPDATE", (rs, n) -> new Object[] {
+        var rows = jdbc.query("SELECT * FROM quote WHERE gate_hash=? AND request_mac=?" + PersistentSessionService.rowLock(), (rs, n) -> new Object[] {
                 rs.getString("payload_mac"), new QuoteView(UUID.fromString(rs.getString("id")), rs.getString("mode"),
                         rs.getInt("passenger_count"), rs.getInt("distance_metres"), rs.getString("fare_version"),
                         rs.getString("band_code"), rs.getLong("place_price_xaf"), rs.getLong("total_xaf"), "XAF",

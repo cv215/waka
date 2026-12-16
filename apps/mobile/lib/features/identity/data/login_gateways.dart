@@ -220,6 +220,12 @@ abstract interface class RideChatGateway {
   Future<List<int>> ridePhoto(LoginSession session, String client, String rideId, String messageId);
 }
 
+/// Founder, 15 December 2026: one question kept open, answered when something of this account changes.
+abstract interface class ChangesGateway {
+  /// [since]: the mark of the answer before, null the first time. Answered within 25 seconds, changed or not.
+  Future<ChangesView> changes(LoginSession session, String client, String? since);
+}
+
 /// Founder, 10 December 2026: drivers report traffic, accidents, road checks and speed cameras; drivers only.
 abstract interface class RoadReportGateway {
   /// The active reports within about 15 km of [near], nearest first.

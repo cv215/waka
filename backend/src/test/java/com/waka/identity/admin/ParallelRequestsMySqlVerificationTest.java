@@ -37,9 +37,12 @@ import com.waka.mobility.quote.PersistentQuoteService.Mode;
 import com.waka.mobility.ride.PersistentRideService;
 import com.waka.mobility.ride.RideException;
 import com.waka.mobility.road.PersistentRoadReportService;
+import com.waka.mobility.road.RoadReportException;
 import com.waka.mobility.voyage.PersistentVoyageService;
 import com.waka.mobility.voyage.VoyageLiveService;
 import com.waka.mobility.voyage.VoyageRoads;
+import com.waka.notifications.ScreenSignals;
+import com.waka.notifications.ScreenSignals.Part;
 import com.zaxxer.hikari.HikariDataSource;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -73,6 +76,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -110,6 +115,7 @@ class ParallelRequestsMySqlVerificationTest {
     private PersistentRideService rides;
     private PersistentRoadReportService roads;
     private PaymentService pay;
+    private final ScreenSignals signals = new ScreenSignals();
     private DataSourceTransactionManager manager;
     private String gate, otpGate;
     private byte[] jpeg;
@@ -151,6 +157,8 @@ class ParallelRequestsMySqlVerificationTest {
                 new ProfileCrypto(keys[11], keys[12], "cle-1", random), clock);
         pay = new PaymentService(sessions, jdbc, manager, new FakeProvider(), new ProfileCrypto(keys[13], keys[14], "cle-1", random), clock);
         roads = new PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+        rides.useSignals(signals);
+        pay.useSignals(signals);
         BufferedImage image = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
         var out = new ByteArrayOutputStream();
         ImageIO.write(image, "jpeg", out);
@@ -272,6 +280,259 @@ class ParallelRequestsMySqlVerificationTest {
         assertEquals(List.of(search), rides.nearby(jean.token, jean.client).stream().map(n -> n.searchId()).toList(), "a minute later, again");
     }
 
+    /**
+     * Founder, 15 December 2026: the open searches are read once for all the drivers who look around within two seconds.
+     * A client who has just found or given up may still be shown that long, but taking him is refused as always; and what
+     * is the driver's own (his search, what he refused, where he is, what his car carries) never waits.
+     */
+    @Test void theOpenSearchesAreReadOnceForAllTheDriversAndTakingChecksAgain() {
+        Login jean = driver(phone(10), "CE 655-AB"), paul = driver(phone(11), "CE 656-AB"), brice = login(phone(21));
+        rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ZERO);
+        UUID search = search(brice, 1);
+        rides.presence(paul.token, paul.client, true, CENTRE, THERE);
+        rides.presence(jean.token, jean.client, true, CENTRE, THERE);
+        assertEquals(List.of(search), shown(paul));
+        rides.cancelSearch(brice.token, brice.client, search);
+        assertEquals(List.of(search), shown(jean), "read once for both");
+        assertEquals(RideException.Code.PROPOSAL_EXPIRED,
+                assertThrows(RideException.class, () -> rides.take(jean.token, jean.client, search)).code());
+        rides.presence(jean.token, jean.client, true, new GeoPoint(new BigDecimal("3.92"), new BigDecimal("11.55")), THERE);
+        assertEquals(List.of(), shown(jean), "he is too far now: his own position is always the latest");
+        clock.advance(2);
+        assertEquals(List.of(), shown(paul));
+    }
+
+    /** The same with the drivers online: one who has just left is never offered a client. */
+    @Test void aDriverGoneOfflineIsNeverOfferedAClientEvenReadAMomentAgo() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20)), brice = login(phone(21));
+        rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(5));
+        search(aminata, 1);
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        clock.advance(5);
+        search(brice, 1);
+        assertEquals(1, rides.proposals(jean.token, jean.client).size());
+        rides.respond(jean.token, jean.client, rides.proposals(jean.token, jean.client).getFirst().proposalId(), false);
+        rides.presence(jean.token, jean.client, false, null);
+        search(aminata, 1);
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ride_proposal p JOIN ride_search s ON s.gate_hash=p.gate_hash AND s.id=p.search_id "
+                + "WHERE p.gate_hash=? AND s.client_account_id=?", Integer.class, gate, aminata.account.toString()));
+    }
+
+    /**
+     * Each search weighs the drivers around again at each reading, and half of the drivers read who is on their way every
+     * four seconds: their rights, seven questions each time, are read once for a few seconds.
+     */
+    @Test void theRightsOfTheDriversAroundAreReadOnceForAFewSeconds() {
+        Login jean = driver(phone(10), "CE 655-AB"), paul = driver(phone(11), "CE 656-AB"), brice = login(phone(21)), aminata = login(phone(20));
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(5));
+        UUID search = search(brice, 1);
+        search(aminata, 1);
+        for (Login one : List.of(jean, paul)) rides.presence(one.token, one.client, true, CENTRE, THERE);
+        for (int i = 0; i < 3; i++) { counting.nearby(jean.token, jean.client); counting.nearby(paul.token, paul.client); }
+        assertEquals(2, asked.stream().filter(sql -> sql.contains("FROM driver_trial")).count(), "once for each of them");
+        clock.advance(5);
+        asked.clear();
+        counting.nearby(jean.token, jean.client);
+        assertEquals(1, asked.stream().filter(sql -> sql.contains("FROM driver_trial")).count(), "then again");
+        assertEquals("searching", rides.readSearch(brice.token, brice.client, search).state());
+    }
+
+    /** Weighing the drivers around a client asks the same few questions however many they are. */
+    @Test void aSearchAsksAsMuchForFourDriversAsForOne() {
+        Login aminata = login(phone(20));
+        List<Login> drivers = new ArrayList<>();
+        for (int i = 0; i < 4; i++) drivers.add(driver(phone(10 + i), "CE 65" + i + "-AB"));
+        UUID search = search(aminata, 1);
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(30));
+        // Too far to be proposed (more than ten minutes by road) is not the question here: each one is busy with a ride already.
+        int[] questions = new int[2];
+        for (int round = 0; round < 2; round++) {
+            for (Login one : round == 0 ? drivers.subList(0, 1) : drivers) {
+                counting.presence(one.token, one.client, true, CENTRE);
+                if (count("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND driver_account_id='" + one.account + "'") == 0) busy(one, login(phone(40 + drivers.indexOf(one))));
+            }
+            asked.clear();
+            assertFalse(counting.readSearch(aminata.token, aminata.client, search).proposalPending());
+            questions[round] = asked.size();
+        }
+        assertEquals(questions[0], questions[1], "for one driver, then for four");
+    }
+    /** A paid-for ride of this driver, written directly: his car is taken. */
+    private void busy(Login driver, Login rider) {
+        UUID search = search(rider, 1);
+        jdbc.update("UPDATE ride_search SET state='matched' WHERE gate_hash=? AND id=?", gate, search.toString());
+        jdbc.update("INSERT INTO ride_reservation (gate_hash,id,search_id,client_account_id,driver_account_id,mode,seats,price_xaf,commission_xaf,driver_xaf,"
+                + "fare_version,state,active_marker,hold_expires_at,key_id,boarding_code_mac,boarding_code_cipher,created_at) VALUES (?,?,?,?,?,'shared',1,500,50,450,'launch-v1','confirmed',1,?,'cle-1',?,?,?)",
+                gate, UUID.randomUUID().toString(), search.toString(), rider.account.toString(), driver.account.toString(), sql(clock.instant()), "a".repeat(64), new byte[40], sql(clock.instant()));
+    }
+
+    /** One short statement, which also checks the session and the account again: nobody waits for a position. */
+    @Test void aPositionIsWrittenInOneStatement() {
+        Login jean = driver(phone(10), "CE 655-AB");
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(30));
+        for (int i = 0; i < 2; i++) counting.presence(jean.token, jean.client, true, CENTRE);
+        asked.clear();
+        counting.presence(jean.token, jean.client, true, CENTRE);
+        assertTrue(asked.getLast().startsWith("INSERT INTO driver_presence"), () -> "" + asked);
+        assertEquals(0, asked.stream().filter(sql -> sql.equals("commit") || sql.contains("FOR SHARE")).count(), () -> "" + asked);
+        assertTrue(presence(jean).startsWith("1:20"), "online, with the time of his position");
+    }
+
+    /**
+     * Sent every five seconds by each driver at work: only the two points of his rides are read, never their prices, their
+     * clients' names or their messages. The meeting point agreed since then is the one he is taken to.
+     */
+    @Test void aPositionReadsOnlyThePointsOfHisRides() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 100_000);
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(30));
+        counting.presence(jean.token, jean.client, true, CENTRE);
+        asked.clear();
+        var seen = counting.presence(jean.token, jean.client, true, CENTRE);
+        assertEquals(List.of("pickup", "dropoff"), seen.stops().stream().map(PersistentRideService.StopView::kind).toList());
+        assertEquals(CENTRE.canonical(), seen.stops().getFirst().point().canonical());
+        assertEquals(THERE.canonical(), seen.stops().getLast().point().canonical());
+        // Who he is, nothing left unpaid, where he was, his rides, then his position.
+        assertEquals(5, asked.stream().filter(sql -> !sql.equals("commit")).count(), () -> "" + asked);
+        GeoPoint corner = new GeoPoint(CENTRE.latitude().add(new BigDecimal("0.0005")), CENTRE.longitude());
+        rides.proposeMeetingPoint(aminata.token, aminata.client, ride, corner);
+        rides.answerMeetingPoint(jean.token, jean.client, ride, true, corner);
+        assertEquals(corner.canonical(), counting.presence(jean.token, jean.client, true, CENTRE).stops().getFirst().point().canonical());
+        rides.driverAction(jean.token, jean.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
+        assertEquals(List.of("dropoff"), counting.presence(jean.token, jean.client, true, CENTRE).stops().stream()
+                .map(PersistentRideService.StopView::kind).toList());
+    }
+
+    /** The ride on both screens: what was ordered never changes, so it is read once; who may see it is asked each time. */
+    @Test void aRideOnTheScreenAsksFewQuestions() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20)), brice = login(phone(21));
+        fund(aminata, 100_000);
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(30));
+        var client = counting.ride(aminata.token, aminata.client, ride);
+        var driver = counting.driverRides(jean.token, jean.client);
+        asked.clear();
+        assertEquals(client, counting.ride(aminata.token, aminata.client, ride));
+        // Who she is, nothing left unpaid, the ride with its new messages, where the driver is.
+        assertEquals(4, asked.stream().filter(sql -> !sql.equals("commit")).count(), () -> "" + asked);
+        asked.clear();
+        assertEquals(driver, counting.driverRides(jean.token, jean.client));
+        assertEquals(4, asked.stream().filter(sql -> !sql.equals("commit")).count(), () -> "" + asked);
+        assertEquals(RideException.Code.NOT_FOUND, assertThrows(RideException.class, () -> counting.ride(brice.token, brice.client, ride)).code(),
+                "read a moment ago for her, still never shown to him");
+        assertEquals(client, rides.ride(aminata.token, aminata.client, ride), "the same as with everything read again");
+        assertEquals(driver, rides.driverRides(jean.token, jean.client));
+    }
+
+    /** The car and its driver's first name do not change while he comes: read once for the client's screen. */
+    @Test void theDriversCardIsReadOnceWhileHeComes() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 100_000);
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(30));
+        var first = counting.ride(aminata.token, aminata.client, ride);
+        assertEquals("CE 655-AB", first.driver().plate());
+        asked.clear();
+        assertEquals(first, counting.ride(aminata.token, aminata.client, ride));
+        assertEquals(0, asked.stream().filter(sql -> sql.contains("FROM driver_application")).count(), () -> "" + asked);
+        assertNull(counting.ride(jean.token, jean.client, ride).driver(), "never shown to somebody else");
+    }
+
+    /** The road reports around a driver, read every thirty seconds: his rights were just read for his position. */
+    @Test void theRoadReportsAroundAreReadWithoutHisWholeFile() {
+        Login jean = driver(phone(10), "CE 655-AB");
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var source = listened(asked);
+        var counting = service(source);
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(30));
+        var watching = new PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+        watching.useRights(counting::mayDriveForReading);
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        watching.around(jean.token, jean.client, CENTRE);
+        jdbc.update("UPDATE driver_application SET state='withdrawn',open_marker=NULL,serving_marker=NULL WHERE gate_hash=? AND account_id=?", gate, jean.account.toString());
+        assertEquals(List.of(), watching.around(jean.token, jean.client, CENTRE), "read a moment ago");
+        assertEquals(RoadReportException.Code.DRIVER_NOT_ALLOWED, assertThrows(RoadReportException.class,
+                () -> watching.report(jean.token, jean.client, "check", CENTRE)).code(), "a report is decided on his file");
+        clock.advance(30);
+        assertEquals(RoadReportException.Code.DRIVER_NOT_ALLOWED, assertThrows(RoadReportException.class,
+                () -> watching.around(jean.token, jean.client, CENTRE)).code());
+    }
+
+    /** A driver's position, sent every five seconds while he drives, does not read his whole file again each time. */
+    @Test void theRightsOfADriverAreNotReadAgainForEachPosition() {
+        Login jean = driver(phone(10), "CE 655-AB");
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(5));
+        for (int i = 0; i < 3; i++) counting.presence(jean.token, jean.client, true, CENTRE);
+        assertEquals(1, asked.stream().filter(sql -> sql.contains("FROM driver_trial")).count());
+        jdbc.update("UPDATE driver_application SET state='withdrawn',open_marker=NULL,serving_marker=NULL WHERE gate_hash=? AND account_id=?", gate, jean.account.toString());
+        clock.advance(5);
+        assertEquals(RideException.Code.DRIVER_NOT_ALLOWED, assertThrows(RideException.class,
+                () -> counting.presence(jean.token, jean.client, true, CENTRE)).code());
+    }
+
+    /**
+     * What the drivers' phones ask most often, most of the time for nothing new: who they are, then one question at most.
+     * Nothing is opened nor closed for it, and the answer is the same as with everything read again.
+     */
+    @Test void aScreenWithNothingNewAsksTheDatabaseOneOrTwoQuestions() {
+        Login jean = driver(phone(10), "CE 655-AB"), brice = login(phone(21));
+        UUID search = search(brice, 1);
+        rides.presence(jean.token, jean.client, true, CENTRE, THERE);
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(5));
+        var first = counting.nearby(jean.token, jean.client);
+        assertEquals(List.of(search), first.stream().map(n -> n.searchId()).toList());
+        asked.clear();
+        assertEquals(first, counting.nearby(jean.token, jean.client));
+        assertEquals(1, asked.size(), () -> "clients on his way: " + asked);
+        asked.clear();
+        assertEquals(List.of(), counting.proposals(jean.token, jean.client));
+        assertEquals(2, asked.size(), () -> "proposals: " + asked);
+        // Something to show: read whole, as before.
+        rides.readSearch(brice.token, brice.client, search);
+        assertEquals(1, counting.proposals(jean.token, jean.client).size());
+    }
+
+    /** His file is closed a second after his rights were read: no client is offered to him, and he can take none. */
+    @Test void aDriverWhoseRightsHaveJustEndedIsNeverOfferedAClient() {
+        Login jean = driver(phone(10), "CE 655-AB"), brice = login(phone(21)), aminata = login(phone(20));
+        rides.shareReadings(Duration.ZERO, Duration.ZERO, Duration.ofSeconds(5));
+        UUID search = search(brice, 1);
+        rides.presence(jean.token, jean.client, true, CENTRE, THERE);
+        assertEquals(List.of(search), shown(jean));
+        jdbc.update("UPDATE driver_application SET state='withdrawn',open_marker=NULL,serving_marker=NULL WHERE gate_hash=? AND account_id=?", gate, jean.account.toString());
+        rides.readSearch(brice.token, brice.client, search);
+        search(aminata, 1);
+        assertEquals(0, count("SELECT COUNT(*) FROM ride_proposal WHERE gate_hash=?"));
+        assertThrows(RideException.class, () -> rides.take(jean.token, jean.client, search));
+        assertEquals(0, count("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=?"));
+        clock.advance(5);
+        assertEquals(List.of(), shown(jean));
+    }
+
+    private List<UUID> shown(Login driver) {
+        return rides.nearby(driver.token, driver.client).stream().map(n -> n.searchId()).toList();
+    }
+
     /** After a change of key, a price that can no longer be read hides that client only, not all the others. */
     @Test void aPriceThatCannotBeReadHidesOnlyItsClient() {
         Login paul = driver(phone(11), "CE 656-AB"), aminata = login(phone(20)), brice = login(phone(21));
@@ -373,6 +634,279 @@ class ParallelRequestsMySqlVerificationTest {
                 for (Login l : leaving) assertInvalid(() -> server.withAuthenticatedRead(l.token, l.client, s -> s.accountId()), "signed out");
             } finally { phones.shutdownNow(); }
         }
+    }
+
+    /**
+     * The other way round: when every screen refreshes at once, those who book still find a connection. Founder,
+     * 16 December 2026: 2 500 people arriving together made each booking wait behind the screens.
+     */
+    @Test void peopleReadingNeverBlockThoseWhoBook() throws Exception {
+        Login aminata = login(phone(20)), brice = login(phone(21));
+        try (var few = new HikariDataSource()) {
+            few.setJdbcUrl(required("WAKA_DB_URL")); few.setUsername(required("WAKA_DB_USER")); few.setPassword(required("WAKA_DB_PASSWORD"));
+            few.setMaximumPoolSize(5); few.setConnectionTimeout(5000);
+            var pooled = new JdbcTemplate(few); pooled.setQueryTimeout(5);
+            var server = new PersistentSessionService(pooled, new DataSourceTransactionManager(few), new PersistedOtpProofVerifier(pooled,
+                    new OtpCrypto(keys[0], keys[1], new SecureRandom()), clock), new SessionCrypto(keys[2], new SecureRandom()),
+                    new SessionPolicy(Duration.ofSeconds(7200), Duration.ofSeconds(1800)), clock);
+            server.readersAtOnce(2);
+            CountDownLatch reading = new CountDownLatch(1);
+            var atOnce = new java.util.concurrent.atomic.AtomicInteger();
+            ExecutorService phones = Executors.newFixedThreadPool(9);
+            try {
+                List<Future<UUID>> screens = new ArrayList<>();
+                for (int i = 0; i < 8; i++) screens.add(phones.submit(() -> server.withAuthenticatedRead(brice.token, brice.client, s -> {
+                    atOnce.incrementAndGet();
+                    try { reading.await(4, TimeUnit.SECONDS); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                    return s.accountId();
+                })));
+                Thread.sleep(700);
+                assertEquals(2, atOnce.get(), "the others wait without a connection");
+                Future<UUID> booked = phones.submit(() -> server.withAuthenticatedSession(aminata.token, aminata.client, s -> s.accountId()));
+                assertEquals(aminata.account, booked.get(1, TimeUnit.SECONDS), "booked while the screens refresh");
+                reading.countDown();
+                for (Future<UUID> screen : screens) assertEquals(brice.account, screen.get(10, TimeUnit.SECONDS), "each screen is read in its turn");
+                // A screen refused gives its place back.
+                for (int i = 0; i < 4; i++) assertInvalid(() -> server.withAuthenticatedRead(aminata.token, brice.client, s -> s.accountId()), "another phone");
+                assertEquals(brice.account, server.withAuthenticatedGlance(brice.token, brice.client, s -> s.accountId()));
+            } finally { reading.countDown(); phones.shutdownNow(); }
+        }
+    }
+
+    /** Places, names and plates do not stay in memory when nobody asks any more, and a stranger takes nobody's turn. */
+    @Test void whatWasKeptToBeShownIsForgotten() throws Exception {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 100_000);
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        var shown = service(jdbc.getDataSource());
+        shown.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
+        shown.presence(jean.token, jean.client, true, CENTRE, THERE);
+        shown.nearby(jean.token, jean.client);
+        shown.ride(aminata.token, aminata.client, ride);
+        assertThrows(SessionException.class, () -> shown.nearby("x".repeat(43).toCharArray(), jean.client));
+        for (String kept : List.of("cards", "orders", "rightsOf")) assertEquals(1, size(shown, kept), kept);
+        clock.advance(31);
+        shown.forgetOldReadings();
+        for (String kept : List.of("cards", "rightsOf")) assertEquals(0, size(shown, kept), kept);
+        clock.advance(300);
+        shown.forgetOldReadings();
+        assertEquals(0, size(shown, "orders"));
+    }
+    private static int size(PersistentRideService rides, String kept) throws Exception {
+        var field = PersistentRideService.class.getDeclaredField(kept); field.setAccessible(true);
+        var each = field.get(rides);
+        var all = each.getClass().getDeclaredField("all"); all.setAccessible(true);
+        return ((java.util.Map<?, ?>) all.get(each)).size();
+    }
+
+    /** Too many screens for a slow database: the next one is told at once, and somebody still books meanwhile. */
+    @Test void tooManyScreensAreToldAtOnce() throws Exception {
+        Login aminata = login(phone(20)), brice = login(phone(21));
+        sessions.readersAtOnce(1, 1);
+        CountDownLatch slow = new CountDownLatch(1), started = new CountDownLatch(1);
+        ExecutorService phones = Executors.newFixedThreadPool(2);
+        try {
+            Future<UUID> first = phones.submit(() -> sessions.withAuthenticatedRead(brice.token, brice.client, s -> {
+                started.countDown();
+                try { slow.await(4, TimeUnit.SECONDS); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                return s.accountId();
+            }));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            Future<UUID> second = phones.submit(() -> sessions.withAuthenticatedGlance(brice.token, brice.client, s -> s.accountId()));
+            Thread.sleep(300);
+            long asked = System.nanoTime();
+            assertEquals(SessionException.Code.SERVICE_UNAVAILABLE, assertThrows(SessionException.class,
+                    () -> sessions.withAuthenticatedGlance(brice.token, brice.client, s -> s.accountId())).code());
+            assertTrue(System.nanoTime() - asked < 1_000_000_000L, "told at once");
+            assertEquals(aminata.account, sessions.withAuthenticatedSession(aminata.token, aminata.client, s -> s.accountId()));
+            slow.countDown();
+            assertEquals(brice.account, first.get(5, TimeUnit.SECONDS));
+            assertEquals(brice.account, second.get(5, TimeUnit.SECONDS));
+        } finally { slow.countDown(); phones.shutdownNow(); }
+    }
+
+    /** The database cuts a connection in the middle of a reading: that screen is refused, the next one finds a clean connection. */
+    @Test void aConnectionCutInTheMiddleIsNeverUsedAgain() {
+        Login brice = login(phone(21));
+        try (var one = new HikariDataSource()) {
+            one.setJdbcUrl(required("WAKA_DB_URL")); one.setUsername(required("WAKA_DB_USER")); one.setPassword(required("WAKA_DB_PASSWORD"));
+            one.setMaximumPoolSize(1); one.setConnectionTimeout(5000);
+            var single = new JdbcTemplate(one); single.setQueryTimeout(5);
+            var server = new PersistentSessionService(single, new DataSourceTransactionManager(one), new PersistedOtpProofVerifier(single,
+                    new OtpCrypto(keys[0], keys[1], new SecureRandom()), clock), new SessionCrypto(keys[2], new SecureRandom()),
+                    new SessionPolicy(Duration.ofSeconds(7200), Duration.ofSeconds(1800)), clock);
+            long[] cut = new long[1];
+            assertEquals(SessionException.Code.SERVICE_UNAVAILABLE, assertThrows(SessionException.class,
+                    () -> server.withAuthenticatedRead(brice.token, brice.client, s -> {
+                        cut[0] = single.queryForObject("SELECT CONNECTION_ID()", Long.class);
+                        jdbc.execute("KILL " + cut[0]);
+                        return s.accountId();
+                    })).code());
+            long[] next = new long[1];
+            assertEquals(brice.account, server.withAuthenticatedRead(brice.token, brice.client, s -> {
+                next[0] = single.queryForObject("SELECT CONNECTION_ID()", Long.class);
+                return s.accountId();
+            }));
+            assertNotEquals(cut[0], next[0]);
+            // Nothing is left open on it: what is written next is kept at once.
+            assertEquals(1, single.update("UPDATE identity_account SET phone_verified_at=? WHERE gate_hash=? AND id=?", sql(clock.instant().plusSeconds(7)), gate, brice.account.toString()));
+            assertEquals(sql(clock.instant().plusSeconds(7)), jdbc.queryForObject("SELECT phone_verified_at FROM identity_account WHERE gate_hash=? AND id=?", LocalDateTime.class, gate, brice.account.toString()));
+        }
+    }
+
+    /**
+     * Founder, 15 December 2026, second step: one request at a time goes through the queue, so each one only asks the
+     * database there what it decides and writes. The connection is ready before, the screen it answers with is read after,
+     * and so are the counts for the team.
+     */
+    @Test void aRequestHoldsTheQueueOnlyForWhatItDecides() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        fund(aminata, 100_000);
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        UUID quote = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE).quoteId();
+        UUID search = counting.search(aminata.token, aminata.client, UUID.randomUUID(), quote).searchId();
+        List<List<String>> held = held(asked);
+        assertEquals(2, held.size(), "the search, then its first proposal");
+        assertHeld(held.getFirst(), 9, "the search");
+        assertTrue(held.getFirst().stream().noneMatch(sql -> sql.contains(" OR ")), "one index for each question, never all the searches read");
+        assertHeld(held.get(1), 18, "the proposal");
+        assertEquals(1, count("SELECT COUNT(*) FROM connection_city WHERE gate_hash=? AND source='ride'"), "her town is counted all the same");
+        UUID proposal = counting.proposals(jean.token, jean.client).getFirst().proposalId();
+        asked.clear();
+        var taken = counting.respond(jean.token, jean.client, proposal, true);
+        assertEquals("awaiting_payment", taken.state());
+        assertHeld(held(asked).getFirst(), 22, "the answer");
+        UUID ride = taken.reservationId();
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        String code = rides.ride(aminata.token, aminata.client, ride).boardingCode();
+        for (var step : List.of("arrive", "board", "finish")) {
+            asked.clear();
+            String state = counting.driverAction(jean.token, jean.client, ride, step, "board".equals(step) ? code : null).state();
+            assertEquals(switch (step) { case "arrive" -> "driver_arrived"; case "board" -> "boarded"; default -> "finished"; }, state);
+            assertHeld(held(asked).getFirst(), "finish".equals(step) ? 26 : 6, step);
+        }
+        assertEquals(search, rides.pastRides(aminata.token, aminata.client).isEmpty() ? null : search);
+    }
+    private static void assertHeld(List<String> asked, int most, String what) {
+        assertTrue(asked.size() <= most, what + " asks " + asked.size() + ":\n" + String.join("\n", asked));
+        assertTrue(asked.stream().noneMatch(sql -> sql.contains("ride_message") || sql.contains("connection_city")), what + " reads a screen or counts in the queue");
+    }
+    /** What was asked between the gate taken and the end of its transaction, for each passage. */
+    private static List<List<String>> held(List<String> asked) {
+        List<List<String>> passages = new ArrayList<>();
+        List<String> current = null;
+        synchronized (asked) {
+            for (String sql : asked) {
+                if (current == null && sql.contains("identity_session_gate")) current = new ArrayList<>();
+                if (current == null) continue;
+                if (sql.equals("commit") || sql.equals("rollback")) { passages.add(current); current = null; }
+                else current.add(sql);
+            }
+        }
+        return passages;
+    }
+    /** The same database; every question and every end of a transaction is written in {@code asked}. */
+    private javax.sql.DataSource listened(List<String> asked) {
+        return new org.springframework.jdbc.datasource.DelegatingDataSource(jdbc.getDataSource()) {
+            @Override public java.sql.Connection getConnection() throws java.sql.SQLException {
+                var real = super.getConnection();
+                return (java.sql.Connection) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { java.sql.Connection.class },
+                        (proxy, method, args) -> {
+                            if (method.getName().equals("prepareStatement")) asked.add((String) args[0]);
+                            if (method.getName().equals("commit") || method.getName().equals("rollback")) asked.add(method.getName());
+                            try { return method.invoke(real, args); }
+                            catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                        });
+            }
+        };
+    }
+
+    /** A price already given, asked again (an answer lost on the way): nobody waits for it. */
+    @Test void aPriceAskedAgainIsReadWhileAnotherRequestIsInProgress() throws Exception {
+        Login aminata = login(phone(20));
+        UUID key = UUID.randomUUID();
+        UUID quote = quotes.create(aminata.token, aminata.client, key, Mode.SHARED, 1, CENTRE, THERE).quoteId();
+        try (Held somebodyElse = new Held(QUEUE, gate)) {
+            var again = quotes.create(aminata.token, aminata.client, key, Mode.SHARED, 1, CENTRE, THERE);
+            assertEquals(quote, again.quoteId());
+            assertTrue(again.idempotentReplay());
+        }
+    }
+
+    /** A new price commits nobody to anything: it is kept beside the queue, and the search reads it again before deciding. */
+    @Test void aNewPriceIsKeptWhileAnotherRequestIsInProgress() throws Exception {
+        Login aminata = login(phone(20));
+        UUID quote;
+        try (Held somebodyElse = new Held(QUEUE, gate)) {
+            quote = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE).quoteId();
+        }
+        assertEquals("searching", rides.search(aminata.token, aminata.client, UUID.randomUUID(), quote).state());
+    }
+
+    /** The same request sent many times at once (a slow network, an impatient finger): one price, the same for all. */
+    @Test void theSamePriceAskedManyTimesAtOnceIsKeptOnce() throws Exception {
+        Login aminata = login(phone(20));
+        UUID key = UUID.randomUUID();
+        ExecutorService phones = Executors.newFixedThreadPool(8);
+        try {
+            CountDownLatch go = new CountDownLatch(1);
+            List<Future<UUID>> all = new ArrayList<>();
+            for (int i = 0; i < 8; i++) all.add(phones.submit(() -> {
+                go.await();
+                return quotes.create(aminata.token, aminata.client, key, Mode.SHARED, 1, CENTRE, THERE).quoteId();
+            }));
+            go.countDown();
+            Set<UUID> given = new java.util.HashSet<>();
+            for (Future<UUID> one : all) given.add(one.get(20, TimeUnit.SECONDS));
+            assertEquals(1, given.size());
+        } finally { phones.shutdownNow(); }
+        assertEquals(1, count("SELECT COUNT(*) FROM quote WHERE gate_hash=?"));
+        assertEquals(com.waka.mobility.quote.QuoteException.Code.IDEMPOTENCY_KEY_REUSED, assertThrows(com.waka.mobility.quote.QuoteException.class,
+                () -> quotes.create(aminata.token, aminata.client, key, Mode.SHARED, 2, CENTRE, THERE)).code());
+    }
+
+    /** The account is suspended, or the session ended or out of time, while Google measures the road: no price is kept for it. */
+    @Test void aPriceIsNotKeptForASessionEndedMeanwhile() {
+        Login aminata = login(phone(20)), brice = login(phone(21)), odette = login(phone(22));
+        for (Login one : List.of(aminata, brice, odette)) {
+            var slow = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()),
+                    new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), "launch-v1", (a, b) -> {
+                        if (one == aminata) sessions.revoke(one.token, one.client);
+                        else if (one == odette) clock.advance(1800);
+                        else jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, one.account.toString());
+                        return new BigDecimal("3000");
+                    }, com.waka.geo.CircleServiceArea.LAUNCH, clock);
+            assertInvalid(() -> slow.create(one.token, one.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE), "closed meanwhile");
+        }
+        assertEquals(0, count("SELECT COUNT(*) FROM quote WHERE gate_hash=?"));
+    }
+
+    /** Two get ready at once, the second one waits at the gate: what they decide never crosses. */
+    @Test void theQueueStillServesOnePersonAtATime() throws Exception {
+        Login aminata = login(phone(20));
+        var inside = new java.util.concurrent.atomic.AtomicInteger();
+        var most = new java.util.concurrent.atomic.AtomicInteger();
+        var last = new AtomicReference<>(Instant.MIN);
+        ExecutorService phones = Executors.newFixedThreadPool(12);
+        try {
+            List<Future<Integer>> all = new ArrayList<>();
+            for (int i = 0; i < 60; i++) all.add(phones.submit(() -> sessions.withAuthenticatedSession(aminata.token, aminata.client, session -> {
+                most.accumulateAndGet(inside.incrementAndGet(), Math::max);
+                assertFalse(session.serverTime().isBefore(last.getAndSet(session.serverTime())), "time never goes back from one to the next");
+                int before = jdbc.queryForObject("SELECT COALESCE(MAX(people),0) FROM connection_city_day WHERE gate_hash=?", Integer.class, gate);
+                jdbc.update("INSERT INTO connection_city_day (gate_hash,day,city_code,kind,people) VALUES (?,'2026-10-29','YAOUNDE','passenger',?) ON DUPLICATE KEY UPDATE people=?",
+                        gate, before + 1, before + 1);
+                inside.decrementAndGet();
+                return before + 1;
+            })));
+            Set<Integer> numbers = new java.util.HashSet<>();
+            for (Future<Integer> one : all) numbers.add(one.get(30, TimeUnit.SECONDS));
+            assertEquals(60, numbers.size(), "each one saw what the one before had kept");
+        } finally { phones.shutdownNow(); }
+        assertEquals(1, most.get());
     }
 
     /** Nobody else's ride, with or without the queue. */
@@ -506,18 +1040,34 @@ class ParallelRequestsMySqlVerificationTest {
 
     // ---- The read itself: the same checks as the queue, and nothing written ----
 
-    @Test void aReadIsRefusedLikeEveryOtherRequest() {
+    @ParameterizedTest @ValueSource(booleans = { false, true })
+    void aReadIsRefusedLikeEveryOtherRequest(boolean glance) {
         Login aminata = login(phone(20)), brice = login(phone(21)), chantal = login(phone(22));
-        assertEquals(aminata.account, sessions.withAuthenticatedRead(aminata.token, aminata.client, s -> s.accountId()));
-        assertInvalid(() -> sessions.withAuthenticatedRead(aminata.token, brice.client, s -> s.accountId()), "another phone");
+        assertEquals(aminata.account, who(glance, aminata, aminata.client));
+        assertInvalid(() -> who(glance, aminata, brice.client), "another phone");
         sessions.revoke(aminata.token, aminata.client);
-        assertInvalid(() -> sessions.withAuthenticatedRead(aminata.token, aminata.client, s -> s.accountId()), "signed out");
+        assertInvalid(() -> who(glance, aminata, aminata.client), "signed out");
         jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, brice.account.toString());
-        assertInvalid(() -> sessions.withAuthenticatedRead(brice.token, brice.client, s -> s.accountId()), "suspended");
+        assertInvalid(() -> who(glance, brice, brice.client), "suspended");
         clock.advance(1800);
-        assertInvalid(() -> sessions.withAuthenticatedRead(chantal.token, chantal.client, s -> s.accountId()), "idle for too long");
+        assertInvalid(() -> who(glance, chantal, chantal.client), "idle for too long");
         assertEquals("EXPIRED", jdbc.queryForObject("SELECT end_reason FROM identity_session WHERE gate_hash=? AND account_id=?", String.class,
                 gate, chantal.account.toString()), "recorded, as the queue does");
+    }
+    private UUID who(boolean glance, Login login, String client) {
+        return glance ? sessions.withAuthenticatedGlance(login.token, client, s -> s.accountId())
+                : sessions.withAuthenticatedRead(login.token, client, s -> s.accountId());
+    }
+
+    /** Neither the queue, nor a request in progress on this very session, makes a glance wait. */
+    @Test void aGlanceWaitsForNobodyAndKeepsTheSessionOpen() throws Exception {
+        Login aminata = login(phone(20));
+        try (Held somebodyElse = new Held(QUEUE, gate); Held herself = new Held("SELECT id FROM identity_session WHERE gate_hash=? FOR UPDATE", gate)) {
+            assertEquals(aminata.account, who(true, aminata, aminata.client));
+        }
+        clock.advance(60);
+        who(true, aminata, aminata.client);
+        assertEquals(clock.instant(), seen(aminata), "renewed once a minute, like a read");
     }
 
     /** A phone that only reads stays signed in, and its session is written once a minute at most. */
@@ -663,6 +1213,190 @@ class ParallelRequestsMySqlVerificationTest {
             assertEquals(2, said.stream().filter("CAR_BUSY"::equals).count(), said.toString());
         } finally { phones.shutdownNow(); }
         assertEquals(4, count("SELECT SUM(seats) FROM ride_reservation WHERE gate_hash=? AND active_marker=1"));
+    }
+
+    // ---- What changed is told to the phones (founder, 15 December 2026: « Oui, après l'installation ») ----
+
+    /** What each phone has heard so far: {@link #told} gives the parts of the screen to read again since the last time. */
+    private final Map<UUID, String> marks = new ConcurrentHashMap<>();
+    private Set<Part> told(Login who) {
+        List<ScreenSignals.News> heard = new ArrayList<>();
+        var waiting = signals.listen(who.account, marks.get(who.account), heard::add, heard::add);
+        if (waiting != null) { assertTrue(waiting.leave()); return Set.of(); }
+        marks.put(who.account, heard.getFirst().next());
+        return heard.getFirst().parts();
+    }
+
+    @Test void theDriverIsToldOfAProposalAndTheClientOfTheAnswer() {
+        Login jean = driver(phone(10), "CE 655-AB"), paul = driver(phone(11), "CE 656-AB"), aminata = login(phone(20));
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        for (Login one : List.of(jean, paul, aminata)) told(one);
+        UUID search = search(aminata, 1);
+        assertEquals(Set.of(Part.PROPOSALS), told(jean));
+        assertEquals(Set.of(), told(aminata), "her own phone has the answer already");
+        assertEquals(Set.of(), told(paul), "a driver who is offered nothing hears nothing");
+        rides.readSearch(aminata.token, aminata.client, search);
+        assertEquals(Set.of(), told(jean), "reading the search again proposes nothing new");
+        rides.respond(jean.token, jean.client, rides.proposals(jean.token, jean.client).getFirst().proposalId(), false);
+        assertEquals(Set.of(Part.RIDES), told(aminata), "refused: her phone asks for the next driver at once");
+        rides.presence(paul.token, paul.client, true, CENTRE);
+        rides.readSearch(aminata.token, aminata.client, search);
+        assertEquals(Set.of(Part.PROPOSALS), told(paul));
+        rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true);
+        assertEquals(Set.of(Part.RIDES), told(aminata));
+        assertEquals(Set.of(Part.RIDES), told(paul), "his other phone too");
+        assertEquals(Set.of(), told(jean));
+    }
+
+    @Test void aDriverIsToldWhenTheClientGivesUpOrAsksForSomethingElse() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        UUID search = search(aminata, 1);
+        told(jean);
+        rides.cancelSearch(aminata.token, aminata.client, search);
+        assertEquals(Set.of(Part.PROPOSALS), told(jean));
+        assertEquals(List.of(), rides.proposals(jean.token, jean.client));
+        rides.cancelSearch(aminata.token, aminata.client, search);
+        assertEquals(Set.of(), told(jean), "cancelled once");
+        clock.advance(61);
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        UUID second = search(aminata, 1);
+        assertEquals(Set.of(Part.PROPOSALS), told(jean));
+        // The driver's answer has run out, the search goes on: he has no card any more, nothing to tell him.
+        clock.advance(31);
+        rides.cancelSearch(aminata.token, aminata.client, second);
+        assertEquals(Set.of(), told(jean));
+    }
+
+    @Test void bothPartiesAreToldOfEachStepOfTheirRide() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20)), brice = login(phone(21));
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        for (Login one : List.of(jean, aminata, brice)) told(one);
+        fund(aminata, 100_000);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        assertEquals(Set.of(Part.RIDES), told(jean), "paid");
+        assertEquals(Set.of(Part.RIDES), told(aminata));
+        for (String step : List.of("arrive", "board", "finish")) {
+            String code = "board".equals(step) ? rides.ride(aminata.token, aminata.client, ride).boardingCode() : null;
+            rides.driverAction(jean.token, jean.client, ride, step, code);
+            assertEquals(Set.of(Part.RIDES), told(aminata), step);
+            assertEquals(Set.of(Part.RIDES), told(jean), step);
+        }
+        assertEquals(Set.of(), told(brice), "nobody else");
+        // A step asked again changes nothing, a wrong code neither.
+        rides.driverAction(jean.token, jean.client, ride, "finish", null);
+        assertEquals(Set.of(), told(aminata));
+    }
+
+    @Test void bothPartiesAreToldWhenARideEndsOtherwise() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        UUID first = accepted(aminata, jean, Mode.SHARED, 1);
+        told(jean); told(aminata);
+        rides.cancelByClient(aminata.token, aminata.client, first);
+        assertEquals(Set.of(Part.RIDES), told(jean));
+        clock.advance(61);
+        UUID second = accepted(aminata, jean, Mode.SHARED, 1);
+        told(jean); told(aminata);
+        rides.driverAction(jean.token, jean.client, second, "cancel", null);
+        assertEquals(Set.of(Part.RIDES), told(aminata));
+        clock.advance(61);
+        accepted(aminata, jean, Mode.SHARED, 1);
+        told(jean); told(aminata);
+        assertEquals(0, rides.endUnpaidRides());
+        assertEquals(Set.of(), told(aminata));
+        clock.advance(181);
+        assertEquals(1, rides.endUnpaidRides());
+        assertEquals(Set.of(Part.RIDES), told(aminata), "nobody paid in time");
+        assertEquals(Set.of(Part.RIDES), told(jean));
+    }
+
+    @Test void aMessageAndAMeetingPointAreToldToTheOther() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        var chat = new RideChatService(sessions, jdbc, new PrivateFileStore(storage, keys[7], keys[8], "cle-1", new SecureRandom()), crypto());
+        chat.useSignals(signals);
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        told(jean); told(aminata);
+        UUID key = UUID.randomUUID();
+        chat.send(aminata.token, aminata.client, ride, key, "Je suis devant la pharmacie");
+        assertEquals(Set.of(Part.RIDES), told(jean));
+        chat.send(aminata.token, aminata.client, ride, key, "Je suis devant la pharmacie");
+        assertEquals(Set.of(), told(jean), "the same message sent again");
+        chat.sendPhoto(jean.token, jean.client, ride, UUID.randomUUID(), "image/jpeg", jpeg);
+        assertEquals(Set.of(Part.RIDES), told(aminata));
+        GeoPoint corner = new GeoPoint(new BigDecimal("3.8485"), new BigDecimal("11.5025"));
+        rides.proposeMeetingPoint(aminata.token, aminata.client, ride, corner);
+        assertEquals(Set.of(Part.RIDES), told(jean));
+        rides.answerMeetingPoint(jean.token, jean.client, ride, true, corner);
+        assertEquals(Set.of(Part.RIDES), told(aminata));
+    }
+
+    /** The client follows the car on her map: told when it has moved, not while it waits at a red light. */
+    @Test void theClientIsToldWhenHerCarMoves() {
+        Login jean = driver(phone(10), "CE 655-AB"), paul = driver(phone(11), "CE 656-AB"), aminata = login(phone(20));
+        accepted(aminata, jean, Mode.SHARED, 1);
+        told(aminata); told(jean);
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        assertEquals(Set.of(), told(aminata), "the same place");
+        GeoPoint further = new GeoPoint(new BigDecimal("3.8484"), new BigDecimal("11.502"));
+        rides.presence(jean.token, jean.client, true, further);
+        assertEquals(Set.of(Part.RIDES), told(aminata));
+        assertEquals(Set.of(), told(jean), "his own phone knows where it is");
+        rides.presence(paul.token, paul.client, true, further);
+        assertEquals(Set.of(), told(aminata), "a car that is not hers");
+    }
+
+    @Test void nothingIsToldWhenTheRequestIsUndone() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        search(aminata, 1);
+        var proposal = rides.proposals(jean.token, jean.client).getFirst();
+        told(jean); told(aminata);
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(manager).execute(status -> {
+            signals.changedOnceKept(aminata.account, Part.RIDES);
+            throw new IllegalStateException("undone");
+        }));
+        assertEquals(Set.of(), told(aminata));
+        // His last position is too old: the answer is refused, and nobody is told anything.
+        jdbc.update("UPDATE driver_presence SET position_at=? WHERE gate_hash=? AND account_id=?", sql(clock.instant().minusSeconds(120)), gate, jean.account.toString());
+        assertThrows(RideException.class, () -> rides.respond(jean.token, jean.client, proposal.proposalId(), true));
+        assertEquals(Set.of(), told(aminata));
+        assertEquals(Set.of(), told(jean));
+    }
+
+    /** What a phone hears is already there when it reads: the signal leaves after the change is kept. */
+    @Test void thePhoneThatReadsAtOnceSeesTheChange() throws Exception {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        told(jean);
+        var seen = new java.util.concurrent.ArrayBlockingQueue<Integer>(1);
+        ExecutorService phone = Executors.newSingleThreadExecutor();
+        try {
+            assertNotNull(signals.listen(jean.account, marks.get(jean.account), news -> fail("nothing new yet"),
+                    news -> phone.submit(() -> seen.add(rides.proposals(jean.token, jean.client).size()))));
+            search(aminata, 1);
+            assertEquals(1, seen.poll(5, TimeUnit.SECONDS));
+        } finally { phone.shutdownNow(); }
+    }
+
+    /** Checked when a phone asks, and again before it hears something. */
+    @Test void aSessionEndedExpiredOrSuspendedHearsNothingMore() {
+        Login aminata = login(phone(20)), brice = login(phone(21)), chantal = login(phone(22));
+        var opened = List.of(aminata, brice, chantal).stream().map(one -> sessions.withAuthenticatedRead(one.token, one.client, session -> session)).toList();
+        for (var one : opened) assertTrue(sessions.stillOpen(one));
+        sessions.revoke(aminata.token, aminata.client);
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, brice.account.toString());
+        assertFalse(sessions.stillOpen(opened.get(0)), "signed out");
+        assertFalse(sessions.stillOpen(opened.get(1)), "suspended");
+        assertTrue(sessions.stillOpen(opened.get(2)));
+        Instant before = seen(chantal);
+        clock.advance(1799);
+        assertTrue(sessions.stillOpen(opened.get(2)));
+        assertEquals(before, seen(chantal), "asking renews nothing");
+        clock.advance(1);
+        assertFalse(sessions.stillOpen(opened.get(2)), "idle for too long");
+        // A session of one account never answers for another.
+        assertFalse(sessions.stillOpen(new PersistentSessionService.AuthenticatedSession(aminata.account, opened.get(2).sessionId(),
+                opened.get(2).absoluteExpiresAt(), opened.get(2).idleExpiresAt(), opened.get(2).serverTime())));
     }
 
     /** The rides served from another access to the same database. */

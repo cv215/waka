@@ -32,7 +32,7 @@ class LoginClient
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway,
-        ActivityGateway, VoyageLiveGateway {
+        ActivityGateway, VoyageLiveGateway, ChangesGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -198,6 +198,11 @@ class LoginClient
     await _photoSend(session, client, 'POST', '/api/v1/me/push-devices/forget', 204, contentType: 'application/json',
         bytes: _json({'token': token}));
   }
+
+  @override
+  Future<ChangesView> changes(LoginSession session, String client, String? since) async =>
+      ChangesView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/changes', 200, contentType: 'application/json',
+          bytes: _json({'since': since ?? ''}), maxBytes: 1024, timeout: const Duration(seconds: 33)));
 
   @override
   Future<DriverPresenceView> setPresence(LoginSession session, String client, bool online, RidePoint? position,

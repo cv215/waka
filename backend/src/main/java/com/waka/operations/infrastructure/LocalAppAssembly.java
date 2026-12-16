@@ -185,10 +185,13 @@ public class LocalAppAssembly {
             return smspro.send(message);
         };
     }
-    @Bean PersistentSessionService sessions(JdbcTemplate jdbc, DataSourceTransactionManager tx, OtpCrypto otp, Clock clock) {
-        return new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
+    @Bean PersistentSessionService sessions(JdbcTemplate jdbc, DataSourceTransactionManager tx, OtpCrypto otp, Clock clock,
+            @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.maximum-pool-size}") int connections) {
+        var sessions = new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
+        sessions.readersAtOnce(Math.max(1, connections - 3));
+        return sessions;
     }
     /** K41: no sign-in by number any more, unless WAKA_PHONE_SIGN_IN=on on this computer (never in production). */
     @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) {
@@ -397,10 +400,16 @@ public class LocalAppAssembly {
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
         PickupTimeProvider pickup = google != null ? new com.waka.geo.CachedPickupTimes(google, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
-        return new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
+        var rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
                 google != null ? google : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
+        // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
+        rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
+        return rides;
     }
-    /** Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it). */
+    /**
+     * Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it),
+     * and what was kept in memory to be shown is forgotten once too old.
+     */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService unpaidRidesSweep(PersistentRideService rides) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-unpaid-rides-sweep");
@@ -409,6 +418,7 @@ public class LocalAppAssembly {
         });
         executor.scheduleWithFixedDelay(() -> {
             try {
+                rides.forgetOldReadings();
                 rides.endUnpaidRides();
             } catch (RuntimeException failure) {
                 OperationalEvents.unpaidRidesSweepFailed(failure.getClass().getSimpleName()); // the next round tries again
@@ -782,6 +792,15 @@ public class LocalAppAssembly {
                 key("ride-chat-files:enc"), key("ride-chat-files:mac"), "local-1", random);
         return new com.waka.identity.files.RideChatService(sessions, jdbc, photos, profileCrypto("ride-chat"));
     }
+    /** Founder, 15 December 2026: the open screens are told that something changed, instead of asking every few seconds. */
+    @Bean com.waka.notifications.ScreenSignals screenSignals(PersistentRideService rides, PaymentService payments,
+            com.waka.identity.files.RideChatService chat) {
+        var signals = new com.waka.notifications.ScreenSignals();
+        rides.useSignals(signals);
+        payments.useSignals(signals);
+        chat.useSignals(signals);
+        return signals;
+    }
     /** The support team reads a ride's messages only through a report about it, each reading in the audit journal. */
     @Bean com.waka.identity.files.RideChatReview rideChatReview(PersistentAdminService admin, JdbcTemplate jdbc,
             com.waka.identity.files.RideChatService chat) {
@@ -805,7 +824,9 @@ public class LocalAppAssembly {
      */
     @Bean com.waka.mobility.road.PersistentRoadReportService roadReports(PersistentSessionService sessions, JdbcTemplate jdbc,
             PersistentDriverApplicationService applications, PersistentRideService rides) {
-        return new com.waka.mobility.road.PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+        var roads = new com.waka.mobility.road.PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+        roads.useRights(rides::mayDriveForReading);
+        return roads;
     }
     /**
      * The condition of the driver's car (founder, 11 December 2026): declared by the driver, validated or refused by the
