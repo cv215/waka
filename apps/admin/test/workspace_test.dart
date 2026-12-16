@@ -149,6 +149,24 @@ void main() {
     board.dispose();
   });
 
+  testWidgets('ce qui n’a pas pu être lu n’est jamais annoncé « à jour »', (tester) async {
+    for (final broken in [false, true]) {
+      final s = await session(tester, ['FINANCE', 'HABILITATIONS'], (server) {
+        server.on('GET /api/v1/admin/finance/cases', (_) => g.json(200, []));
+        server.on('GET /api/v1/admin/refunds', (_) => g.json(200, []));
+        server.on('GET /api/v1/admin/finance/overview', (_) => g.json(200, {'creditXaf': 1000, 'earningsXaf': 0, 'heldXaf': 0,
+          'payoutsInFlightXaf': 0, 'revenueXaf': 0, 'promotionsXaf': 0, 'expectedAtProviderXaf': 1000, 'openCases': 0, 'at': g.now()}));
+        if (broken) server.on('GET /api/v1/admin/finance/controls', (_) => g.problem(503, 'UNAVAILABLE'));
+      });
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, s, const Size(360, 740));
+      expect(find.text('Rien n’attend. Tout est à jour.'), broken ? findsNothing : findsOneWidget);
+      expect(find.text('Rien à traiter'), broken ? findsNothing : findsOneWidget);
+      expect(find.textContaining('Contrôles de l’argent : '), broken ? findsOneWidget : findsNothing);
+      if (broken) expect(find.text('Une partie n’a pas pu être lue.'), findsOneWidget);
+    }
+  });
+
   testWidgets('téléphone : le fondateur arrive sur « Aujourd’hui », quatre onglets, le reste sous « Plus »', (tester) async {
     final s = await session(tester, ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM'], (server) {
       server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {'items': [application('taxi', const Duration(days: 2))], 'next': null}));

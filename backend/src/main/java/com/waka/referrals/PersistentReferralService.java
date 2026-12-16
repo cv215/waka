@@ -114,6 +114,7 @@ public final class PersistentReferralService {
             if (status.isEmpty() || !"ACTIVE".equals(status.getFirst())) return notRecognized(actor, now);
             jdbc.update("INSERT INTO referral_link (gate_hash,account_id,referrer_account_id,linked_at,source) VALUES (?,?,?,?,'self_service')",
                     gate, actor, referrer, sql(now));
+            com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.REFERRER, actor);
             return new Outcome<>(new LinkageView(now, true), null);
         }));
     }

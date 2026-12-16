@@ -1,5 +1,6 @@
 package com.waka.identity.admission;
 
+import com.waka.finance.MoneySeals;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admin.StaffPost;
@@ -45,7 +46,8 @@ enum ExaminerLevel {
         var posts = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> new Object[] { StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)) },
                 gate, context.accountId().toString());
-        if (posts.isEmpty()) return EXAMINER;
+        // A post raised by hand in the database raises nothing.
+        if (posts.isEmpty() || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, context.accountId().toString())) return EXAMINER;
         Object post = posts.getFirst()[0];
         return post == StaffPost.SUPPLEANT || (post == StaffPost.EXAMINATEUR && posts.getFirst()[1] == StaffPost.Level.CHEF) ? CHIEF : EXAMINER;
     }

@@ -19,6 +19,7 @@ const functionLabels = {
   'CONNECTION_ZONES': 'Connexions par ville',
   'STATISTICS_RESET': 'Remise à zéro des statistiques',
   'SUPPORT_MAIL': 'Boîte assistance',
+  'PROMOTION_APPROVAL': 'Accord des offres',
 };
 
 /// What each access opens, in the words shown when choosing it.
@@ -41,12 +42,14 @@ const functionDetails = {
       'aux chiffres complets. Rien n’est effacé ; chaque remise à zéro est inscrite au journal.',
   'SUPPORT_MAIL': 'Lire les e-mails reçus sur assistance@ouimoon.com et y répondre depuis l’administration. Chaque envoi est '
       'inscrit au journal avec le nom de la personne.',
+  'PROMOTION_APPROVAL': 'Accorder ou refuser une offre de lancement créée par quelqu’un d’autre, avant qu’elle commence. Vient avec '
+      'le poste de suppléant ou de responsable des Finances.',
 };
 
 /// The accesses a super administrator can give: every one except his own. EMAIL_BUDGET (founder, 6 December 2026) is
 /// given only here, by him: no post carries it and no chief can give it; so are CONNECTION_ZONES (7 December 2026) and
 /// STATISTICS_RESET (13 December 2026). SUPPORT_MAIL (13 December 2026) is given here too, or by the chief of the customer
-/// service to the members of his service from « Boîte assistance ».
+/// service to the members of his service from « Boîte assistance ». PROMOTION_APPROVAL (16 December 2026) comes with a post only.
 const grantableFunctions = ['ADMISSION', 'ASSISTANCE', 'FINANCE', 'PRIVACY', 'AUDIT', 'EMAIL_BUDGET', 'CONNECTION_ZONES',
   'STATISTICS_RESET', 'SUPPORT_MAIL'];
 

@@ -249,7 +249,8 @@ public final class MediaLibrary {
         if (context.allows(AdminFunction.HABILITATIONS)) return "SUPER_ADMIN";
         var posts = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> new Object[] { StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)) }, gate, actor);
-        if (posts.isEmpty() || posts.getFirst()[0] == null || posts.getFirst()[1] == null) return null;
+        if (posts.isEmpty() || posts.getFirst()[0] == null || posts.getFirst()[1] == null
+                || !com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, actor)) return null;
         StaffPost post = (StaffPost) posts.getFirst()[0];
         StaffPost.Level level = (StaffPost.Level) posts.getFirst()[1];
         if (post == StaffPost.SUPPLEANT) return "DEPUTY";

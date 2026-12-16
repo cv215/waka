@@ -403,7 +403,7 @@ public final class PersistentIncidentService {
                         String.class, gate, incident.id);
                 // An ended reservation cannot be refunded again by a later cancellation: the bound below stays true.
                 Reservation reservation = reservation(incident.kind, incident.reservation, true);
-                if (!reservation.ended()) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+                if (!over(reservation)) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
                 // Review R3: what the other incidents of this reservation still ask FINANCE is not available either.
                 if (refundXaf > amounts(reservation).refundableXaf() - waitingXaf(reservation, incident.id)) {
                     return new Out<IncidentView>(null, IncidentException.Code.REFUND_TOO_HIGH);
@@ -421,6 +421,7 @@ public final class PersistentIncidentService {
                         gate, refundId, incident.id, incident.kind, "voyage".equals(incident.kind) ? incident.reservation : null,
                         "ride".equals(incident.kind) ? incident.reservation : null, incident.client, incident.driver, refundXaf, fault,
                         message, agent, reasonCode, sql(now));
+                com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.REFUND, refundId);
                 audit(now, "REFUND_REQUESTED", agent, "ASSISTANCE", refundId, reasonCode, "FAULT_" + fault.toUpperCase(), adminSession);
             }
             jdbc.update("UPDATE incident SET state='decided',decision_final=?,version=version+1,updated_at=? WHERE gate_hash=? AND id=?",
@@ -509,15 +510,21 @@ public final class PersistentIncidentService {
             // Review R2 (6 December 2026): no credit to a closed or suspended account, nothing taken from an inactive driver.
             IncidentException.Code inactive = inactive(statuses, refund.client, "driver".equals(refund.fault) ? refund.driver : null);
             if (inactive != null) return new Out<RefundOutcome>(null, inactive);
+            // A request the assistance did not make, or changed by hand since: it can only be refused.
+            if (!com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.REFUND, refund.id)) {
+                return new Out<RefundOutcome>(null, IncidentException.Code.NOT_FOUND);
+            }
             Reservation reservation = reservation(refund.kind, refund.reservation, true);
-            if (!reservation.ended()) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+            if (!over(reservation)) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
             // Another refund on this reservation may have been credited since the decision.
             Amounts amounts = amounts(reservation);
             if (refund.amount > amounts.refundableXaf()) return new Out<RefundOutcome>(null, IncidentException.Code.REFUND_TOO_HIGH);
             driverTaken = "driver".equals(refund.fault) ? Math.min(refund.amount, amounts.driverShareLeftXaf) : 0;
             revenueTaken = refund.amount - driverTaken;
             // The driver's earnings may go below zero: his next rides fill the hole, and withdrawals refuse a negative balance.
-            if (!Ledger.post(jdbc, gate, "refund:" + refund.id, now, List.of(
+            // Under the name of the reservation, so that what it already gave back is read in the ledger. The refunds credited
+            // before 16 December 2026 had their own number only: one of them never counts twice.
+            if (!Ledger.lines(jdbc, gate, "refund:" + refund.id).isEmpty() || !Ledger.post(jdbc, gate, refunds(reservation) + refund.id, now, List.of(
                     new Ledger.Line(Ledger.earnings(refund.driver), Ledger.account(refund.client), driverTaken),
                     new Ledger.Line(Ledger.REVENUE, Ledger.account(refund.client), revenueTaken)))) {
                 throw new IllegalStateException("REFUND_JOURNAL_EXISTS");
@@ -673,16 +680,35 @@ public final class PersistentIncidentService {
      * What the client paid, what went back (cancellation refund and credited refunds), and the driver's share still
      * takeable. Review R4 (6 December 2026): what the client paid is never counted above what his payment put in the
      * reservation's hold in the ledger (a launch offer's part comes from Ouimoon's promotion account, not from him; a
-     * reservation never paid through the ledger counts 0).
+     * reservation never paid through the ledger counts 0). Founder, 16 December 2026: the same for what already went back
+     * and for the driver's share; the rows of the requests can be changed or erased by somebody who holds the database,
+     * the ledger cannot. The greater of the two counts, so a row changed by hand only ever makes a refund smaller.
      */
     private Amounts amounts(Reservation r) {
         var sums = jdbc.queryForMap("SELECT COALESCE(SUM(amount_xaf),0) AS amount,COALESCE(SUM(driver_taken_xaf),0) AS taken FROM refund_request "
                 + "WHERE gate_hash=? AND " + column(r.kind) + "=? AND state='approved'", gate, r.id);
-        long credited = ((Number) sums.get("amount")).longValue(), taken = ((Number) sums.get("taken")).longValue();
-        Long entered = jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0) FROM ledger_entry WHERE gate_hash=? AND credit_account=? "
-                + "AND debit_account<>?", Long.class, gate, Ledger.hold(r.kind, r.id), PromotionService.ACCOUNT);
-        long paid = Math.min(r.paidXaf(), entered == null ? 0 : entered);
-        return new Amounts(paid, (r.refundXaf == null ? 0 : r.refundXaf) + credited, Math.max(0, r.driverShareXaf() - taken));
+        String client = Ledger.account(r.client), driver = Ledger.earnings(r.driver), hold = Ledger.hold(r.kind, r.id);
+        var refunded = new ArrayList<>(Ledger.linesUnder(jdbc, gate, refunds(r)));
+        for (String old : jdbc.queryForList("SELECT id FROM refund_request WHERE gate_hash=? AND " + column(r.kind) + "=?", String.class, gate, r.id)) {
+            refunded.addAll(Ledger.lines(jdbc, gate, "refund:" + old));
+        }
+        long credited = Math.max(((Number) sums.get("amount")).longValue(), sum(refunded, line -> client.equals(line.credit())));
+        long taken = Math.max(((Number) sums.get("taken")).longValue(), sum(refunded, line -> driver.equals(line.debit())));
+        var released = Ledger.lines(jdbc, gate, "release:" + hold);
+        long cancelled = Math.max(r.refundXaf == null ? 0 : r.refundXaf, sum(released, line -> client.equals(line.credit())));
+        long earned = released.isEmpty() ? r.driverShareXaf() : Math.min(r.driverShareXaf(), sum(released, line -> driver.equals(line.credit())));
+        long paid = Math.min(r.paidXaf(), Ledger.entered(jdbc, gate, hold, PromotionService.ACCOUNT));
+        return new Amounts(paid, cancelled + credited, Math.max(0, earned - taken));
+    }
+    /**
+     * Ended, and its money shared out: every real end empties the hold in the same transaction. A row marked ended by hand
+     * still holds what was paid, which a cancellation would give back a second time after a refund.
+     */
+    private boolean over(Reservation r) { return r.ended() && Ledger.held(jdbc, gate, Ledger.hold(r.kind, r.id)) <= 0; }
+    /** The beginning of the names of this reservation's refunds in the ledger. */
+    private static String refunds(Reservation r) { return "refund:" + r.kind + ":" + r.id + ":"; }
+    private static long sum(List<Ledger.Line> lines, java.util.function.Predicate<Ledger.Line> which) {
+        return lines.stream().filter(which).mapToLong(Ledger.Line::amountXaf).sum();
     }
 
     /** Review R3: what the other incidents of this reservation still ask FINANCE to credit. */

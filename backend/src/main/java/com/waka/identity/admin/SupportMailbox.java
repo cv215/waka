@@ -413,8 +413,7 @@ public final class SupportMailbox {
             else {
                 grantId = UUID.randomUUID().toString();
                 mine = true;
-                jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
-                        gate, grantId, target, AdminFunction.SUPPORT_MAIL.name(), sql(now), actor, superAdmin ? FOUNDER_REASON : CHIEF_REASON);
+                admin.insertGrant(grantId, target, AdminFunction.SUPPORT_MAIL, actor, superAdmin ? FOUNDER_REASON : CHIEF_REASON, now);
                 admin.auditEvent(now, "SUPPORT_MAIL_ACCESS_GIVEN", actor, superAdmin ? "HABILITATIONS" : "SERVICE_CLIENT_CHEF", "admin_grant",
                         grantId, superAdmin ? FOUNDER_REASON : CHIEF_REASON, context.adminSessionId().toString());
             }
@@ -442,8 +441,7 @@ public final class SupportMailbox {
             if (PersistentAdminService.SUPER_ADMIN_ALL.equals(row[2])) return denied(now, context, grantId.toString(), "SUPER_ADMIN");
             if (!superAdmin && !(CHIEF_REASON.equals(row[2]) && actor.equals(row[1]))) return denied(now, context, grantId.toString(), "NOT_GIVEN_BY_YOU");
             if (row[3] != null) return new Outcome<>(Boolean.TRUE);
-            jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
-                    sql(now), actor, "FIN_DE_MISSION", gate, grantId.toString());
+            admin.endGrant(grantId.toString(), actor, "FIN_DE_MISSION", now);
             admin.auditEvent(now, "SUPPORT_MAIL_ACCESS_WITHDRAWN", actor, superAdmin ? "HABILITATIONS" : "SERVICE_CLIENT_CHEF", "admin_grant",
                     grantId.toString(), "FIN_DE_MISSION", context.adminSessionId().toString());
             // A chief who loses the mailbox no longer stands behind those he gave it to.
@@ -458,7 +456,8 @@ public final class SupportMailbox {
         if (!context.allows(AdminFunction.SUPPORT_MAIL)) return false;
         var post = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, context.accountId().toString());
-        return !post.isEmpty() && StaffPost.SERVICE_CLIENT.name().equals(post.getFirst()[0]) && StaffPost.Level.CHEF.name().equals(post.getFirst()[1]);
+        return !post.isEmpty() && com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, context.accountId().toString())
+                && StaffPost.SERVICE_CLIENT.name().equals(post.getFirst()[0]) && StaffPost.Level.CHEF.name().equals(post.getFirst()[1]);
     }
 
     /** A refusal kept in the journal (once a minute for the same person and reason), then « not allowed ». */

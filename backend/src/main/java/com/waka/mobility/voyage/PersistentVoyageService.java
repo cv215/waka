@@ -175,6 +175,7 @@ public final class PersistentVoyageService {
             jdbc.update("INSERT INTO voyage (gate_hash,id,driver_account_id,application_id,category,seats,state,departure_at,request_mac,payload_mac,created_at,short_breaks,meal_breaks) VALUES (?,?,?,?,?,?,'published',?,?,?,?,?,?)",
                     gate, id.toString(), actor, basis.applicationId().toString(), basis.category(), seats, sql(departure), request, payload, sql(now),
                     shortBreaks, mealBreaks);
+            com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.VOYAGE, id.toString());
             for (int i = 0; i < stops.size(); i++) {
                 jdbc.update("INSERT INTO voyage_stop (gate_hash,voyage_id,stop_index,place,planned_at) VALUES (?,?,?,?,?)",
                         gate, id.toString(), i, stops.get(i).place, sql(stops.get(i).plannedAt));
@@ -358,6 +359,7 @@ public final class PersistentVoyageService {
             jdbc.update("INSERT INTO voyage_reservation (gate_hash,id,voyage_id,client_account_id,from_index,to_index,seats,seat_price_xaf,total_xaf,state,request_mac,payload_mac,created_at,hold_expires_at,boarding_code_mac,boarding_code_cipher,key_id) VALUES (?,?,?,?,?,?,?,?,?,'awaiting_payment',?,?,?,?,?,?,?)",
                     gate, id.toString(), voyageId.toString(), actor, fromIndex, toIndex, seats, seatPrice, seatPrice * seats,
                     request, payload, sql(now), sql(now.plus(PAYMENT_WINDOW)), codeMac, codeCipher, crypto.keyId());
+            com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.SEAT, id.toString());
             return new Out<>(reservationView(reservations("id", id.toString()).getFirst(), now, false), null);
         }));
     }
@@ -669,7 +671,13 @@ public final class PersistentVoyageService {
     private void settle(String id, String driver, String payer, Instant now, VoyageRules.Settlement settlement) {
         com.waka.finance.Ledger.release(jdbc, gate, com.waka.finance.Ledger.hold("voyage", id), now, com.waka.finance.Ledger.parts(
                 com.waka.finance.Ledger.account(payer), settlement.refundXaf(), com.waka.finance.Ledger.earnings(driver), settlement.driverXaf(),
-                com.waka.finance.Ledger.REVENUE, settlement.wakaXaf()));
+                com.waka.finance.Ledger.REVENUE, settlement.wakaXaf()), genuine(id));
+    }
+    /** Whether the seat, its price and its two people are those the server wrote. */
+    private boolean genuine(String reservation) {
+        var voyage = jdbc.queryForList("SELECT voyage_id FROM voyage_reservation WHERE gate_hash=? AND id=?", String.class, gate, reservation);
+        return !voyage.isEmpty() && com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.SEAT, reservation)
+                && com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.VOYAGE, voyage.getFirst());
     }
     private ReservationView reservationView(Reservation r, Instant now, boolean replay) {
         String state = "awaiting_payment".equals(r.state) && !now.isBefore(r.holdExpiresAt) ? "expired" : r.state;

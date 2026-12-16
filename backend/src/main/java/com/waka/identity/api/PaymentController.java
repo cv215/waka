@@ -161,7 +161,7 @@ public final class PaymentController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT -> HttpStatus.CONFLICT;
+                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED -> HttpStatus.CONFLICT;
                 case PHONE_NOT_ACCOUNT -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_AUTHENTIC -> HttpStatus.UNAUTHORIZED;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

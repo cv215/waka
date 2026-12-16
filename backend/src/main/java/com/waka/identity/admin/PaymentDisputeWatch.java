@@ -74,7 +74,7 @@ public final class PaymentDisputeWatch {
         if (claimed != 1) return new Check(overdue, false);
         String text = (overdue == 1 ? "1 contestation de paiement attend une décision depuis plus de 24 h."
                 : overdue + " contestations de paiement attendent une décision depuis plus de 24 h.")
-                + "\n\nPour les traiter : administration Ouimoon, sections « Assistance » et « Finance ».";
+                + "\n\nPour les traiter : administration Ouimoon, sections « Assistance » et « Argent ».";
         boolean sent = send("Contestations de paiement en attente", text);
         // Review 7, L4: nothing left, so the claim is given back (only if it is still this one).
         if (!sent) {
