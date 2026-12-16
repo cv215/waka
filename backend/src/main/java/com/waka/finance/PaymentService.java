@@ -33,7 +33,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public final class PaymentService {
     public static final int TOPUP_MIN = 500, TOPUP_MAX = 200_000, CREDIT_MAX = 300_000;
-    /** Founder, 3 December 2026: at least 2 000 F, so the fixed part of the fee stays a small share (7.5 % at most from earnings). */
+    /**
+     * Founder, 3 December 2026: at least 2 000 F, so the fixed part of the fee stays a small share. Founder, 15 December
+     * 2026: that sum is what leaves the pocket, fee included (the older copies of the app still ask for the sum received).
+     */
     public static final int WITHDRAW_MIN = 2_000, WITHDRAW_MAX = 200_000;
     /**
      * Founder's rule (30 October 2026): WAKA bears the provider's collection fee, so a client never sees it in
@@ -84,6 +87,8 @@ public final class PaymentService {
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final String gate;
+    /** Told the provider's short code of each withdrawal it did not send; see {@link #onRefusedWithdrawal}. */
+    private volatile java.util.function.Consumer<String> refusedWithdrawal = code -> { };
 
     public PaymentService(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager manager,
             PaymentProvider provider, ProfileCrypto crypto, Clock clock) {
@@ -96,6 +101,12 @@ public final class PaymentService {
         if (!sessions.usesDataSource(jdbc.getDataSource()) || !sessions.usesClock(clock)) throw new IllegalArgumentException("PAYMENT_MISMATCH");
         gate = sessions.identityGateHash();
     }
+
+    /**
+     * 15 December 2026: {@code told} receives the short code of each withdrawal the provider did not send (« unknown »
+     * without one, « failed_later » when it had first accepted it), once the money is back. It must only take note.
+     */
+    public void onRefusedWithdrawal(java.util.function.Consumer<String> told) { refusedWithdrawal = Objects.requireNonNull(told); }
 
     // ---- Paying ----
 
@@ -359,11 +370,30 @@ public final class PaymentService {
     }
 
     /**
-     * Sends money from a pocket to the account's own verified number. The fee (see {@link #withdrawalFee}, it
-     * depends on the pocket) is taken from the same pocket on top of the amount sent. Same key, same withdrawal.
+     * Founder, 15 December 2026 (« il faut aussi que les frais soit compris dans la sommes à retiré et non ajouté »): takes
+     * exactly {@code totalXaf} from a pocket and sends what is left of it once the fee is paid to the account's own
+     * verified number. Same key, same withdrawal.
+     */
+    public WithdrawalView withdrawTotal(char[] token, String client, UUID key, String pocketName, int totalXaf, String method, String phone) {
+        checkWithdrawal(key, pocketName, totalXaf, method);
+        int amount = receivedXaf(pocketName, method, totalXaf);
+        return withdraw(token, client, key, pocketName, amount, totalXaf - amount, method, phone);
+    }
+
+    /**
+     * The same from a copy of the app installed before 15 December 2026: {@code amountXaf} is what the person receives,
+     * and the fee it showed them (see {@link #withdrawalFee}) is taken from the same pocket on top of it.
      */
     public WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, String method, String phone) {
-        if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || amountXaf < WITHDRAW_MIN || amountXaf > WITHDRAW_MAX) throw invalid();
+        checkWithdrawal(key, pocketName, amountXaf, method);
+        return withdraw(token, client, key, pocketName, amountXaf, withdrawalFee(pocketName, method, amountXaf), method, phone);
+    }
+
+    private static void checkWithdrawal(UUID key, String pocketName, int xaf, String method) {
+        if (key == null || !POCKETS.contains(pocketName) || !CHANNELS.contains(method) || xaf < WITHDRAW_MIN || xaf > WITHDRAW_MAX) throw invalid();
+    }
+
+    private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, int fee, String method, String phone) {
         String number = phone(phone);
         Object[] first = sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
@@ -373,7 +403,9 @@ public final class PaymentService {
             if (!sessions.isAccountPhone(session.accountId(), number)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
-            int fee = withdrawalFee(pocketName, method, amountXaf);
+            // The same request at the same moment: the second one finds the first once the account is free.
+            previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, request);
+            if (!previous.isEmpty()) return new Object[] { withdrawalView(previous.getFirst(), true), null };
             String pocket = pocket(pocketName, actor);
             if (Ledger.balance(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
             String id = UUID.randomUUID().toString();
@@ -407,6 +439,7 @@ public final class PaymentService {
                 jdbc.update("UPDATE withdrawal SET state='sent',provider_reference=? WHERE gate_hash=? AND id=? AND state='pending'", reference, gate, id);
             }
         });
+        if (reference == null) refusedWithdrawal.accept(started.refusal() == null ? "unknown" : started.refusal());
         return withdrawalView(id, false);
     }
 
@@ -428,18 +461,22 @@ public final class PaymentService {
         try { status = provider.transfer(rows.getFirst()[1]); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
         if (status.state() == PaymentProvider.State.PENDING) return;
+        boolean[] givenBack = { false };
         settle(() -> {
+            givenBack[0] = false;
             var locked = jdbc.query("SELECT state,amount_xaf FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2) }, gate, id).getFirst();
             if (!"sent".equals(locked[0])) return;
             Instant now = now();
             if (status.state() == PaymentProvider.State.FAILED) {
                 reverse(id, now);
+                givenBack[0] = true;
             } else {
                 Ledger.post(jdbc, gate, "payout:" + id, now, List.of(new Ledger.Line("payout:" + id, "provider:" + provider.name(), (Long) locked[1])));
                 jdbc.update("UPDATE withdrawal SET state='succeeded',settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
             }
         });
+        if (givenBack[0]) refusedWithdrawal.accept("failed_later");
     }
 
     // ---- Provider notifications ----
@@ -617,32 +654,37 @@ public final class PaymentService {
     }
 
     /**
-     * The fee taken from the pocket on top of the amount sent, computed exactly and rounded up once. Earnings: the
-     * operator's payout price plus 1 % (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F,
-     * Orange 8 % + 55 F, which also pays back the collection fee of the money deposited.
+     * The fee on the amount sent, computed exactly and rounded up once. Earnings: the operator's payout price plus 1 %
+     * (MTN 2.5 % + 100 F, Orange 4.2 % + 50 F). Credit: MTN 6.5 % + 105 F, Orange 8 % + 55 F, which also pays back the
+     * collection fee of the money deposited.
      */
-    /**
-     * The smallest balance that can be withdrawn from a pocket: the minimum amount plus its cheapest fee. Below it the
-     * money cannot leave the pocket (account deletion lets the person give it up instead).
-     */
-    public static long smallestWithdrawalXaf(String pocket) {
-        long cheapest = Long.MAX_VALUE;
-        for (String method : CHANNELS) cheapest = Math.min(cheapest, withdrawalFee(pocket, method, WITHDRAW_MIN));
-        return WITHDRAW_MIN + cheapest;
+    static int withdrawalFee(String pocket, String method, long amount) {
+        Price price = price(pocket, method);
+        return perMilleUp(amount, price.perMille) + price.fixedXaf;
     }
 
-    static int withdrawalFee(String pocket, String method, long amount) {
+    /**
+     * What the person receives when {@code total} leaves the pocket: the largest amount whose own fee fits in what is
+     * left. The fee is the rest, to the franc (at most 1 F above {@link #withdrawalFee}, from its rounding up).
+     */
+    static int receivedXaf(String pocket, String method, long total) {
+        Price price = price(pocket, method);
+        return (int) ((total - price.fixedXaf) * 1000 / (1000 + price.perMille));
+    }
+
+    private record Price(int perMille, int fixedXaf) { }
+    private static Price price(String pocket, String method) {
         if ("credit".equals(pocket)) {
             return switch (method) {
-                case "cm.mtn" -> perMilleUp(amount, MTN_CREDIT_WITHDRAW_PER_MILLE) + MTN_CREDIT_WITHDRAW_FIXED_XAF;
-                case "cm.orange" -> perMilleUp(amount, ORANGE_CREDIT_WITHDRAW_PER_MILLE) + ORANGE_CREDIT_WITHDRAW_FIXED_XAF;
+                case "cm.mtn" -> new Price(MTN_CREDIT_WITHDRAW_PER_MILLE, MTN_CREDIT_WITHDRAW_FIXED_XAF);
+                case "cm.orange" -> new Price(ORANGE_CREDIT_WITHDRAW_PER_MILLE, ORANGE_CREDIT_WITHDRAW_FIXED_XAF);
                 default -> throw new IllegalArgumentException("METHOD");
             };
         }
         if (!"earnings".equals(pocket)) throw new IllegalArgumentException("POCKET");
         return switch (method) {
-            case "cm.mtn" -> perMilleUp(amount, MTN_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE) + MTN_PAYOUT_FIXED_XAF;
-            case "cm.orange" -> perMilleUp(amount, ORANGE_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE) + ORANGE_PAYOUT_FIXED_XAF;
+            case "cm.mtn" -> new Price(MTN_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE, MTN_PAYOUT_FIXED_XAF);
+            case "cm.orange" -> new Price(ORANGE_PAYOUT_PER_MILLE + WITHDRAW_MARGIN_PER_MILLE, ORANGE_PAYOUT_FIXED_XAF);
             default -> throw new IllegalArgumentException("METHOD");
         };
     }

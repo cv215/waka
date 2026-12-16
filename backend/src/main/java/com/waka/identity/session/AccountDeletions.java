@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>Refused while something is under way (a ride, a voyage just before or after its departure, a payment or a
  *   withdrawal, a dispute of the payment of one of a driver's rides or seats), for a member of the team, while a pocket
  *   is below zero (a debt, settled first), and while a pocket can
- *   still be withdrawn (2 000 F plus the smallest fee):
+ *   still be withdrawn (2 000 F, fee included):
  *   that money is withdrawn first. A smaller balance cannot be withdrawn, so the person may give up that exact amount
  *   in writing; it then stays in the accounts under its own journal, and never more than the amount accepted.</li>
  *   <li>Closed at once: every session ends, a driver goes offline and their position is forgotten, phones stop receiving
@@ -59,7 +59,7 @@ public final class AccountDeletions {
          * settled first (a driver's next rides fill it), never erased with the account (review R2, 6 December 2026).
          */
         DEBT_TO_SETTLE,
-        /** A pocket can still be withdrawn: 2 000 F plus the smallest fee, or more. */
+        /** A pocket can still be withdrawn: 2 000 F or more (the fee is part of the sum, founder, 15 December 2026). */
         MONEY_TO_WITHDRAW,
         /** A deletion asked to an agent, while money is left: only the person can give it up. */
         MONEY_LEFT,
@@ -113,7 +113,7 @@ public final class AccountDeletions {
     public long renounceOffer(UUID accountId) {
         String account = accountId.toString();
         long credit = Ledger.balance(jdbc, gate, Ledger.account(account)), earnings = Ledger.balance(jdbc, gate, Ledger.earnings(account));
-        if (credit >= PaymentService.smallestWithdrawalXaf("credit") || earnings >= PaymentService.smallestWithdrawalXaf("earnings")) return 0;
+        if (credit >= WITHDRAW_FIRST_XAF || earnings >= WITHDRAW_FIRST_XAF) return 0;
         return Math.max(credit, 0) + Math.max(earnings, 0);
     }
 
@@ -153,7 +153,7 @@ public final class AccountDeletions {
         } else if (credit < 0 || earnings < 0) {
             // A debt is never netted against the other pocket nor dropped by the erasure.
             blocker = Blocker.DEBT_TO_SETTLE;
-        } else if (credit >= PaymentService.smallestWithdrawalXaf("credit") || earnings >= PaymentService.smallestWithdrawalXaf("earnings")) {
+        } else if (credit >= WITHDRAW_FIRST_XAF || earnings >= WITHDRAW_FIRST_XAF) {
             blocker = Blocker.MONEY_TO_WITHDRAW;
         }
         return new Eligibility(Math.max(credit, 0), Math.max(earnings, 0), blocker);

@@ -11,9 +11,13 @@ public interface PaymentProvider {
     /**
      * The provider's reference, or null when the call failed before anything was created. {@code checkoutUrl} is the
      * provider's own payment page when the payer confirms there instead of on a push to the phone (MoneyFusion).
+     * {@code refusal} is the provider's own short code when it refused at once (« ip_not_whitelisted »), never a
+     * sentence, a number or a name; null when it gave none.
      */
-    record Started(String reference, String checkoutUrl) {
-        public Started(String reference) { this(reference, null); }
+    record Started(String reference, String checkoutUrl, String refusal) {
+        public Started(String reference) { this(reference, null, null); }
+        public Started(String reference, String checkoutUrl) { this(reference, checkoutUrl, null); }
+        static Started refused(String code) { return new Started(null, null, code); }
     }
 
     String name();

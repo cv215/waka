@@ -601,8 +601,8 @@ const english = <String, String>{
       'This number is added in Account, then “Sign-in methods”.',
   'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F. Ils s’affichent avant que tu confirmes.':
       'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F. They are shown before you confirm.',
-  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 350 F.':
-      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 350 F.',
+  'Un gros retrait coûte moins cher en proportion : retirer 10 000 F par MTN coûte 342 F.':
+      'A large withdrawal costs proportionally less: withdrawing 10,000 F by MTN costs 342 F.',
   'Ton accès de particulier':
       'Your access as a private driver',
   'Après l’approbation, un accès provisoire te permet de faire ta première course.':
@@ -1429,10 +1429,14 @@ const english = <String, String>{
       'Your credit is negative: a top-up brings it back to zero.',
   'Recharger mon crédit':
       'Top up my credit',
-  'Retrait de {amountXaf} F en cours (frais {feeXaf} F). Il arrive en général en quelques minutes.':
-      'Withdrawal of {amountXaf} F in progress (fee {feeXaf} F). It usually arrives within a few minutes.',
-  'Retrait de {amountXaf} F envoyé.':
-      'Withdrawal of {amountXaf} F sent.',
+  'Retrait de {total} F en cours : tu reçois {amountXaf} F ({feeXaf} F de frais). Il arrive en général en quelques minutes.':
+      'Withdrawal of {total} F in progress: you receive {amountXaf} F ({feeXaf} F fee). It usually arrives within a few minutes.',
+  'Retrait envoyé : {amountXaf} F sur ton numéro.':
+      'Withdrawal sent: {amountXaf} F to your number.',
+  'Retrait non envoyé': 'Withdrawal not sent',
+  'Le service de paiement n’a pas envoyé l’argent. Tes {total} F sont revenus dans Ouimoon, frais compris : tu n’as rien perdu.\n\nNotre équipe est prévenue. Vérifie que ton numéro est bien un compte {operator}, puis réessaie plus tard.':
+      'The payment service did not send the money. Your {total} F are back in Ouimoon, fee included: you have lost nothing.\n\nOur team has been told. Check that your number really is a {operator} account, then try again later.',
+  'J’ai compris': 'Got it',
   'Le retrait a échoué : {v1} F ont été rendus, frais compris.':
       'The withdrawal failed: {v1} F have been returned, fee included.',
   'Crédit Ouimoon':
@@ -1467,22 +1471,28 @@ const english = <String, String>{
       'My earnings ({earningsXaf} F)',
   'Mon crédit ({creditXaf} F)':
       'My credit ({creditXaf} F)',
-  'Montant à recevoir ({withdrawMin} à {withdrawMax} F)':
-      'Amount to receive ({withdrawMin} to {withdrawMax} F)',
-  'Frais : {fee} F · retiré de la poche : {v1} F':
-      'Fee: {fee} F · taken from the pocket: {v1} F',
-  'Frais des gains : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.':
-      'Fees on earnings: MTN 2.5% + 100 F · Orange 4.2% + 50 F.',
-  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte : MTN 6,5 % + 105 F · Orange 8 % + 55 F.':
-      'Credit pays your rides with no fee at all. Withdrawing it costs: MTN 6.5% + 105 F · Orange 8% + 55 F.',
+  'Somme à retirer ({withdrawMin} à {withdrawMax} F)':
+      'Sum to withdraw ({withdrawMin} to {withdrawMax} F)',
+  'Tu reçois {received} F · frais compris : {fee} F':
+      'You receive {received} F · fee included: {fee} F',
+  'Frais des gains, sur la somme reçue : MTN 2,5 % + 100 F · Orange 4,2 % + 50 F.':
+      'Fees on earnings, on the sum received: MTN 2.5% + 100 F · Orange 4.2% + 50 F.',
+  'Le crédit sert à payer tes courses sans aucun frais. Le retirer coûte, sur la somme reçue : MTN 6,5 % + 105 F · Orange 8 % + 55 F.':
+      'Credit pays your rides with no fee at all. Withdrawing it costs, on the sum received: MTN 6.5% + 105 F · Orange 8% + 55 F.',
   'Mon numéro de retrait':
       'My withdrawal number',
   'Celui enregistré dans Compte > Moyens de connexion.':
       'The one saved in Account > Sign-in methods.',
-  'Entre {withdrawMin} et {withdrawMax} F.':
-      'Between {withdrawMin} and {withdrawMax} F.',
-  'Cette poche ne contient pas {v1} F.':
-      'This pocket does not hold {v1} F.',
+  'Un retrait commence à {withdrawMin} F et cette poche contient {available} F.':
+      'A withdrawal starts at {withdrawMin} F and this pocket holds {available} F.',
+  'Écris la somme à retirer, entre {withdrawMin} et {withdrawMax} F.':
+      'Enter the sum to withdraw, between {withdrawMin} and {withdrawMax} F.',
+  'Le minimum est de {withdrawMin} F : écris une somme plus grande.':
+      'The minimum is {withdrawMin} F: enter a larger sum.',
+  'Le maximum est de {withdrawMax} F par retrait.':
+      'The maximum is {withdrawMax} F per withdrawal.',
+  'Cette poche contient {available} F : écris une somme plus petite.':
+      'This pocket holds {available} F: enter a smaller sum.',
   'Numéro attendu : 9 chiffres commençant par 6.':
       'Number expected: 9 digits starting with 6.',
   'Tu fais partie de l’équipe Ouimoon. Demande au fondateur de retirer tes accès à l’administration, puis reviens ici.':
@@ -1499,8 +1509,8 @@ const english = <String, String>{
       'Your Ouimoon balance is negative: it must first come back to zero. A top-up brings your credit back to zero; if you are a driver, your next rides pay back your earnings. The details are in “My money”.',
   'Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.':
       'A client is disputing the payment for one of your journeys: wait for customer service’s decision, then come back here.',
-  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, plus les frais), puis reviens ici.':
-      'You still have {v1} on your account. Withdraw it first from your wallet ({v2} minimum, plus fees), then come back here.',
+  'Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, frais compris), puis reviens ici.':
+      'You still have {v1} on your account. Withdraw it first from your wallet ({v2} minimum, fees included), then come back here.',
   'Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.':
       'Your account has no e-mail address to receive the confirmation code. Ask the Ouimoon team below to close it.',
   'Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.':
@@ -2311,8 +2321,8 @@ const english = <String, String>{
       'Without your name or your e-mail address: payments and accounting records, your rides and trips (dates, pickup and arrival places) and the messages of your reports. If you are a driver, your driver application (documents and photos) stays in a private space and is no longer used.',
   'Demande envoyée à l’équipe Ouimoon. Ton compte sera fermé dès qu’elle l’aura traitée.':
       'Request sent to the Ouimoon team. Your account will be closed as soon as they have handled it.',
-  'Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, plus les frais) : pour supprimer ton compte, tu dois y renoncer.':
-      'You still have {left} ({detail}). That is too little for a withdrawal ({minimum} minimum, plus fees): to delete your account, you must give it up.',
+  'Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, frais compris) : pour supprimer ton compte, tu dois y renoncer.':
+      'You still have {left} ({detail}). That is too little for a withdrawal ({minimum} minimum, fees included): to delete your account, you must give it up.',
   'crédit {v1}':
       'credit {v1}',
   'gains {v1}':
@@ -2559,10 +2569,10 @@ const english = <String, String>{
       'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you. If you cancel, everyone is refunded in full.',
   'Ton argent':
       'Your money',
-  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
-      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, to your withdrawal number (Account, “Sign-in methods”).',
-  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 350 F.':
-      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 350 F.',
+  'Dans « Mon argent », touche « Retirer vers mon numéro » : de 2 000 à 200 000 F, frais compris, vers ton numéro de retrait (Compte, « Moyens de connexion »).':
+      'In “My money”, tap “Withdraw to my number”: from 2,000 to 200,000 F, fee included, to your withdrawal number (Account, “Sign-in methods”).',
+  'Frais sur les gains : MTN 2,5 % + 100 F, Orange 4,2 % + 50 F, affichés avant que tu confirmes. Exemple : retirer 10 000 F par MTN coûte 342 F.':
+      'Fees on earnings: MTN 2.5% + 100 F, Orange 4.2% + 50 F, shown before you confirm. Example: withdrawing 10,000 F by MTN costs 342 F.',
   'Changer le point de rendez-vous':
       'Change the meeting point',
   'Tu as proposé un autre point de rendez-vous ({metres} m) : ton chauffeur doit répondre.':

@@ -31,6 +31,38 @@ class WithdrawalFeeTest {
         assertThrows(IllegalArgumentException.class, () -> PaymentService.withdrawalFee("hold", "cm.mtn", 500));
     }
 
+    /** Founder, 15 December 2026: the sum asked leaves the pocket, fee included. */
+    @Test void theFeeIsPartOfTheSumWithdrawn() {
+        assertEquals(1_800, PaymentService.receivedXaf("credit", "cm.orange", 2_000), "8 % of 1 800 = 144, + 55 = 199: 1 F left for the fee");
+        assertEquals(1_779, PaymentService.receivedXaf("credit", "cm.mtn", 2_000));
+        assertEquals(1_871, PaymentService.receivedXaf("earnings", "cm.orange", 2_000));
+        assertEquals(1_853, PaymentService.receivedXaf("earnings", "cm.mtn", 2_000));
+        assertEquals(9_208, PaymentService.receivedXaf("credit", "cm.orange", 10_000));
+        assertThrows(IllegalArgumentException.class, () -> PaymentService.receivedXaf("hold", "cm.mtn", 2_000));
+        assertThrows(IllegalArgumentException.class, () -> PaymentService.receivedXaf("credit", "cm.other", 2_000));
+    }
+
+    /** For every sum allowed: nobody could receive 1 F more, the fee covers its price, and Ouimoon never loses. */
+    @Test void everySumWithdrawnPaysItsFeeAndNeverCostsWakaMoney() {
+        for (String pocket : new String[] { "credit", "earnings" }) {
+            for (String method : new String[] { "cm.mtn", "cm.orange" }) {
+                for (int total = PaymentService.WITHDRAW_MIN; total <= PaymentService.WITHDRAW_MAX; total++) {
+                    int received = PaymentService.receivedXaf(pocket, method, total), fee = total - received;
+                    String which = pocket + " " + method + " " + total;
+                    assertTrue(received > 0 && received < total, which);
+                    int rule = PaymentService.withdrawalFee(pocket, method, received);
+                    assertTrue(fee == rule || fee == rule + 1, which);
+                    assertTrue(received + 1 + PaymentService.withdrawalFee(pocket, method, received + 1) > total, which);
+                    int kept = fee - PaymentService.payoutCost(method, received);
+                    // Earnings: the 1 % is in a fee rounded up once, so it is only checked never to become a loss.
+                    if ("earnings".equals(pocket)) { assertTrue(kept > 0, which); continue; }
+                    kept -= PaymentService.perMilleUp(total, PaymentService.PROVIDER_COLLECT_PER_MILLE);
+                    assertTrue(kept >= PaymentService.perMilleUp(received, PaymentService.WITHDRAW_MARGIN_PER_MILLE), which);
+                }
+            }
+        }
+    }
+
     @Test void providerCostsAreTheSasPayPricesRoundedUp() {
         assertEquals(108, PaymentService.payoutCost("cm.mtn", 500));
         assertEquals(66, PaymentService.payoutCost("cm.orange", 500));
