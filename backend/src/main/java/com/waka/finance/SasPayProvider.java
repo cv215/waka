@@ -173,7 +173,7 @@ public final class SasPayProvider implements PaymentProvider {
 
     // ---- Requests ----
 
-    /** A 4xx at the first attempt (unknown network, bad number, no route...) created nothing. */
+    /** A 4xx at the first attempt (unknown network, bad number, no route...) created nothing, except the two that do not say so. */
     private Started start(String path, String reference, Map<String, Object> body) throws ProviderUnavailable {
         Reply reply;
         try {
@@ -182,7 +182,17 @@ public final class SasPayProvider implements PaymentProvider {
             lostAnswers.put(reference, body);
             throw lost;
         }
-        if (reply.status >= 400 && reply.status < 500) return new Started(null);
+        if (reply.status >= 400 && reply.status < 500) {
+            // 15 December 2026: a real withdrawal was refused and nothing said why. The reason is written down.
+            var refusal = ProviderHttp.refusal(reply);
+            OperationalEvents.providerRefused(path.startsWith("payouts/") ? "payout" : "payment", reply.status, refusal.code(), refusal.detail());
+            if (reply.status == 408 || reply.status == 409) {
+                // Too slow, or still busy with this very request: it may be created, so nothing is given back yet.
+                lostAnswers.put(reference, body);
+                throw new ProviderUnavailable("SASPAY_UNDECIDED");
+            }
+            return Started.refused(refusal.code());
+        }
         Started started = reply.ok() ? started(data(reply)) : null;
         if (started == null) {
             lostAnswers.put(reference, body);

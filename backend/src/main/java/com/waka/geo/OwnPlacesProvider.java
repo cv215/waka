@@ -119,6 +119,9 @@ public final class OwnPlacesProvider implements PlacesProvider {
         if (typed.stream().anyMatch(w -> !LINKS.contains(w))) typed.removeIf(LINKS::contains);
         typed.removeIf(String::isEmpty);
         if (typed.isEmpty()) return List.of();
+        // One letter alone matches a large part of the list: the last one typed is enough (« marché b »).
+        String last = typed.getLast();
+        typed.removeIf(w -> w.length() == 1 && w != last && !Character.isDigit(w.charAt(0)));
         if (typed.size() > 8) typed = typed.subList(0, 8);
         List<Found> found = search(typed, plain, near, false);
         // « bona moussadi », « ekunu »: only when the right spelling gives little.

@@ -106,7 +106,7 @@ class MapboxRoutesProviderTest {
         assertThrows(RouteUnavailableException.class, () -> limited.roadDistanceMetres(AKWA, BONAPRISO));
         assertEquals(5, seen.size(), "the sixth call never left");
         assertEquals(MapsUsage.Kind.ROUTE_REFUSED, counted.getLast());
-        assertTrue(31 * MapboxRoutesProvider.DAILY_LIMIT <= 10_000);
+        assertTrue(31 * MapboxRoutesProvider.DAILY_LIMIT <= 100_000, "Mapbox bills nothing up to 100 000 calls a month");
     }
 
     @Test void onlyMapboxOrALocalStandInAndAPublicTokenThatIsNeverPrinted() {

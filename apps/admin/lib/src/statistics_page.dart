@@ -273,15 +273,15 @@ class MapsCallsSection extends StatelessWidget {
     final rides = view.totals['ridesFinished']!;
     final perRide = rides == 0 ? '–' : (routes / rides).toStringAsFixed(1).replaceAll('.', ',');
     final tiles = [
-      _Figure(label: 'Itinéraires', foot: 'appels Google Routes', value: grouped(routes)),
+      _Figure(label: 'Itinéraires', foot: 'Google et Mapbox', value: grouped(routes)),
       _Figure(label: 'Par course terminée', foot: 'itinéraires pour une course', value: perRide),
       _Figure(label: 'Adresses', foot: 'recherches et choix', value: grouped(places)),
       _Figure(label: 'Refusés', foot: 'plafond du jour atteint', value: grouped(m['placeRefused']! + m['routeRefused']!)),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Semantics(header: true, child: Text('Appels Google (cartes)', style: text.titleLarge)),
+      Semantics(header: true, child: Text('Appels de cartes', style: text.titleLarge)),
       const SizedBox(height: 6),
-      Text('Chaque appel payant envoyé à Google, compté par jour. Itinéraires : ${grouped(m['routeQuote']!)} pour des prix, '
+      Text('Chaque appel envoyé à Google ou à Mapbox, compté par jour. Itinéraires : ${grouped(m['routeQuote']!)} pour des prix, '
           '${grouped(m['routeTime']!)} pour des temps d’approche, ${grouped(m['routePath']!)} pour des trajets dessinés. '
           'Un appel refusé n’est pas payé, mais le client n’a pas eu de réponse.',
           style: text.bodyMedium?.copyWith(color: AdminColors.mute)),

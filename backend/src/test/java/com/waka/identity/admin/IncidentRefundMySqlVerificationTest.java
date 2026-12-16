@@ -733,6 +733,104 @@ class IncidentRefundMySqlVerificationTest {
         assertEquals(clock.instant(), queued(open.incidentId()).decisionDueAt());
     }
 
+    /**
+     * Founder, 15 December 2026 (« verifie que tu as rendu impossible une trafication des chiffres sur le comptes des
+     * personnes »): a FINANCE agent cannot create money by settling a payment or a withdrawal against what the provider
+     * says. What it does not confirm waits for the founder, and the journal keeps every amount.
+     */
+    @Test void financeNeverSettlesAgainstTheProvider() {
+        Login aminata = login(phone(20));
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        var provider = new FakeProvider();
+        var money = new PaymentService(sessions, jdbc, manager, provider, new ProfileCrypto(keys[13], keys[14], "cle-1", new SecureRandom()), clock);
+        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, provider);
+        java.util.function.BiFunction<Login, org.junit.jupiter.api.function.Executable, AdminException.Code> refused =
+                (who, action) -> assertThrows(AdminException.class, action).code();
+        String why = "PROVIDER_DASHBOARD_CHECKED";
+
+        // Never paid: the provider says failed, or says nothing.
+        UUID never = money.pay(aminata.token, aminata.client, UUID.randomUUID(), "topup", null, "cm.mtn", phone(20), 200_000).paymentId();
+        UUID short_ = money.pay(aminata.token, aminata.client, UUID.randomUUID(), "topup", null, "cm.mtn", phone(20), 5_000).paymentId();
+        clock.advance(3_601);
+        Login again = login(phone(20));
+        char[] financeAdmin = openSession(marcelle = login(phone(2)));
+        Login agent = marcelle;
+        assertEquals(AdminException.Code.PROVIDER_UNCONFIRMED, refused.apply(agent,
+                () -> finance.resolvePayment(agent.token, agent.client, financeAdmin, never, "received", 200_000, why)), "still waiting at the provider");
+        assertEquals(AdminException.Code.PROVIDER_UNCONFIRMED, refused.apply(agent,
+                () -> finance.resolvePayment(agent.token, agent.client, financeAdmin, never, "not_received", 0, why)), "it may still arrive");
+        provider.statuses.put("fk-" + never, new com.waka.finance.PaymentProvider.Status(com.waka.finance.PaymentProvider.State.FAILED, null, "XAF"));
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(agent,
+                () -> finance.resolvePayment(agent.token, agent.client, financeAdmin, never, "received", 200_000, why)));
+        Login boss = odile = login(phone(1));
+        char[] bossAdmin = odileAdmin = openSession(odile);
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(boss,
+                () -> finance.resolvePayment(boss.token, boss.client, bossAdmin, never, "received", 1, why)), "not even the founder");
+        assertEquals(0, credit(aminata));
+
+        // Received, but the provider's amount cannot be read: an agent does not choose it.
+        provider.statuses.put("fk-" + short_, new com.waka.finance.PaymentProvider.Status(com.waka.finance.PaymentProvider.State.SUCCEEDED, null, "XAF"));
+        assertEquals("review", money.read(again.token, again.client, short_).state());
+        assertEquals(AdminException.Code.PROVIDER_UNCONFIRMED, refused.apply(agent,
+                () -> finance.resolvePayment(agent.token, agent.client, financeAdmin, short_, "received", 5_000, why)));
+        assertEquals(0, credit(aminata));
+        // Paid less than asked: only what arrived, and an agent does not close it as never received.
+        provider.statuses.put("fk-" + short_, new com.waka.finance.PaymentProvider.Status(com.waka.finance.PaymentProvider.State.SUCCEEDED, 3_000L, "XAF"));
+        assertEquals("review", money.read(again.token, again.client, short_).state());
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(agent,
+                () -> finance.resolvePayment(agent.token, agent.client, financeAdmin, short_, "received", 5_000, why)));
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(agent,
+                () -> finance.resolvePayment(agent.token, agent.client, financeAdmin, short_, "not_received", 0, why)));
+        assertEquals("succeeded", finance.resolvePayment(agent.token, agent.client, financeAdmin, short_, "received", 3_000, why).state());
+        assertEquals(3_000, credit(aminata));
+        assertEquals("failed", finance.resolvePayment(agent.token, agent.client, financeAdmin, never, "not_received", 0, why).state());
+
+        // A withdrawal that arrived is never given back; one that failed is never closed as sent.
+        fund(aminata, 20_000);
+        UUID arrived = money.withdrawTotal(again.token, again.client, UUID.randomUUID(), "credit", 2_000, "cm.mtn", phone(20)).withdrawalId();
+        UUID lost = money.withdrawTotal(again.token, again.client, UUID.randomUUID(), "credit", 3_000, "cm.mtn", phone(20)).withdrawalId();
+        UUID silent = money.withdrawTotal(again.token, again.client, UUID.randomUUID(), "credit", 4_000, "cm.mtn", phone(20)).withdrawalId();
+        assertEquals(14_000, credit(aminata));
+        jdbc.update("UPDATE withdrawal SET created_at=? WHERE gate_hash=?", sql(clock.instant().minusSeconds(3_601)), gate);
+        provider.statuses.put("fk-" + arrived, new com.waka.finance.PaymentProvider.Status(com.waka.finance.PaymentProvider.State.SUCCEEDED, null, "XAF"));
+        provider.statuses.put("fk-" + lost, new com.waka.finance.PaymentProvider.Status(com.waka.finance.PaymentProvider.State.FAILED, null, "XAF"));
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(agent,
+                () -> finance.resolveWithdrawal(agent.token, agent.client, financeAdmin, arrived, "not_sent", why)), "paid twice otherwise");
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(boss,
+                () -> finance.resolveWithdrawal(boss.token, boss.client, bossAdmin, arrived, "not_sent", why)));
+        assertEquals(AdminException.Code.PROVIDER_DISAGREES, refused.apply(agent,
+                () -> finance.resolveWithdrawal(agent.token, agent.client, financeAdmin, lost, "sent", why)));
+        assertEquals(AdminException.Code.PROVIDER_UNCONFIRMED, refused.apply(agent,
+                () -> finance.resolveWithdrawal(agent.token, agent.client, financeAdmin, silent, "not_sent", why)));
+        assertEquals(14_000, credit(aminata), "nothing moved");
+        assertEquals("succeeded", finance.resolveWithdrawal(agent.token, agent.client, financeAdmin, arrived, "sent", why).state());
+        assertEquals("failed", finance.resolveWithdrawal(agent.token, agent.client, financeAdmin, lost, "not_sent", why).state());
+        assertEquals(17_000, credit(aminata), "the whole sum, fee included");
+        assertEquals("failed", finance.resolveWithdrawal(boss.token, boss.client, bossAdmin, silent, "not_sent", why).state(), "the founder decides");
+        assertEquals(21_000, credit(aminata), "3 000 F paid and 20 000 F, less the 2 000 F that left");
+        assertEquals(AdminException.Code.NOT_FOUND, refused.apply(boss,
+                () -> finance.resolveWithdrawal(boss.token, boss.client, bossAdmin, silent, "not_sent", why)), "once");
+        assertEquals(List.of("NOT_RECEIVED_200000", "NOT_SENT_3000", "NOT_SENT_4000", "RECEIVED_3000", "SENT_2000"), jdbc.queryForList(
+                "SELECT outcome FROM audit_event WHERE event_type IN ('PAYMENT_RESOLVED','WITHDRAWAL_RESOLVED') AND correlation_ref IN "
+                        + "(SELECT id FROM admin_session WHERE gate_hash=?) ORDER BY outcome", String.class, gate), "every amount in the journal");
+
+        // An agent never settles their own money, whatever the provider says.
+        Login self = login(phone(2));
+        char[] selfAdmin = openSession(self);
+        UUID own = money.pay(self.token, self.client, UUID.randomUUID(), "topup", null, "cm.mtn", phone(2), 1_000).paymentId();
+        provider.statuses.put("fk-" + own, new com.waka.finance.PaymentProvider.Status(com.waka.finance.PaymentProvider.State.SUCCEEDED, 500L, "XAF"));
+        assertEquals("review", money.read(self.token, self.client, own).state());
+        assertEquals(AdminException.Code.NOT_FOUND, refused.apply(self,
+                () -> finance.resolvePayment(self.token, self.client, selfAdmin, own, "received", 500, why)));
+        // Somebody else's payment or withdrawal is unknown to a stranger (IDOR).
+        Login brice = login(phone(30));
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_FOUND, assertThrows(com.waka.finance.PaymentException.class,
+                () -> money.read(brice.token, brice.client, short_)).code());
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_FOUND, assertThrows(com.waka.finance.PaymentException.class,
+                () -> money.readWithdrawal(brice.token, brice.client, arrived)).code());
+    }
+
     // ---- E1: problems on a city ride ----
 
     @Test void eitherPartyReportsAProblemOnAPaidRideOnceAndAStrangerIsRefused() {

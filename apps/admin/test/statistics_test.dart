@@ -93,7 +93,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: StatisticsPage(session: s))));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
-    expect(find.text('Appels Google (cartes)'), findsOneWidget);
+    expect(find.text('Appels de cartes'), findsOneWidget);
     expect(find.text(grouped(15 + rides * 3)), findsOneWidget, reason: 'tous les itinéraires');
     expect(find.text((((15 + rides * 3) / rides)).toStringAsFixed(1).replaceAll('.', ',')), findsOneWidget, reason: 'par course terminée');
     expect(find.text('52'), findsOneWidget, reason: 'adresses : recherches et choix');

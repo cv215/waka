@@ -1042,6 +1042,11 @@ class AdmissionReviewMySqlVerificationTest {
         assertTrue(offered.apply(com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED));
         var p1 = rides.proposals(driver.token, client).getFirst();
         assertEquals(120, p1.detourSeconds());
+        // The clients' roads come from another service than the drivers': the trip is then drawn with the drivers' own.
+        assertNull(p1.route(), "this quote kept no shape");
+        rides.driverRoadsApart(true);
+        assertNotNull(rides.proposals(driver.token, client).getFirst().route(), "blue: asked once, then kept");
+        rides.driverRoadsApart(false);
         var shapes = rides.proposalPaths(driver.token, client, p1.proposalId());
         assertNotNull(shapes.normal(), "green: his own route to his direction");
         assertNotNull(shapes.client(), "blue: the client's trip");
@@ -1326,7 +1331,7 @@ class AdmissionReviewMySqlVerificationTest {
                 "no money left in a hold");
 
         // FINANCE: the totals match the money at the provider; a mismatched payment is settled by a person, once.
-        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc);
+        var finance = new com.waka.finance.FinanceAdminService(sessions, admin, jdbc, fake);
         var overview = finance.overview(agent.token, client, adminToken);
         assertEquals(atProvider, overview.expectedAtProviderXaf());
         assertEquals(revenue, overview.revenueXaf());

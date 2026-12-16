@@ -163,8 +163,8 @@ Refaites une course pour chaque ligne. Notez ce que vous voyez.
 | Personne de disponible | Ton ami passe **hors ligne** avant ta demande | Après 2 minutes, un message clair dit qu'aucun chauffeur n'est trouvé |
 | Paiement refusé | Payer avec un numéro qui échoue dans le bac à sable Fapshi | Un message d'échec, et le bouton **Réessayer** |
 | Client qui annule | **Annuler la course** après le paiement | Remboursement indiqué ; la course disparaît chez le chauffeur |
-| Chauffeur qui annule | **Annuler cette course (client remboursé)** | Tu vois l'annulation et le remboursement |
-| Client absent | Ton ami arrive, attend 5 minutes, puis **Client absent (après 5 min)** | La course se ferme selon la règle d'absence |
+| Chauffeur qui annule | **Annuler cette course (client remboursé)**, puis **Annuler la course** dans la fenêtre de confirmation (**Garder** ne change rien) | Tu vois l'annulation et le remboursement |
+| Client absent | Ton ami arrive, attend 5 minutes, puis **Client absent (après 5 min)** et **Déclarer absent** dans la fenêtre de confirmation (**Retour** ne change rien) | La course se ferme selon la règle d'absence |
 | Réseau lent | Ton ami coupe la 4G une seconde pendant une action | Une barre de chargement, puis après 3 s « Ça prend un peu de temps… », puis un message d'erreur clair si rien ne revient |
 | Mauvaise valeur dans un formulaire | Une plaque d'un seul caractère, 8 places… | Message rouge sous le champ, rien n'est envoyé |
 
@@ -196,7 +196,7 @@ Essayez aussi **Annuler la réservation** : elle est gratuite jusqu'à 12 h avan
 |---|---|---|
 | Toi | **Compte**, **Mon argent**, **Recharger mon crédit** (670000000) | Aucun frais ; le crédit augmente exactement du montant |
 | Toi | Payer une course avec **Mon crédit Ouimoon** | Le crédit baisse du prix de la course |
-| Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont affichés avant de confirmer ; le retrait part seulement vers le numéro de son compte |
+| Ton ami | **Mon argent**, **Retirer vers mon numéro** | Les frais sont compris dans la somme écrite, et la somme reçue est affichée avant de confirmer ; sous 2 000 F, la raison s'affiche en rouge en haut de la fenêtre ; le retrait part seulement vers le numéro de son compte |
 | Toi | Administration, **Argent** | **Attendu chez le prestataire** suit les paiements et retraits ; **À régler** liste ce qui reste à traiter, ou « Rien à régler. » |
 
 ---

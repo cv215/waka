@@ -58,6 +58,9 @@ String messageFor(Object error) {
     'EMAIL_INVALID' => 'Vérifie ton adresse e-mail, par exemple paul.etoa@gmail.com.',
     'SELF_GRANT_FORBIDDEN' => 'Tu ne peux ni te donner ni te retirer un accès toi-même.',
     'LAST_HABILITATIONS_HOLDER' => 'Impossible : il doit toujours rester un super administrateur.',
+    'PROVIDER_DISAGREES' => 'Refusé : le prestataire de paiement dit le contraire. Relis l’opération dans son tableau de bord.',
+    'PROVIDER_UNCONFIRMED' => 'Le prestataire ne confirme pas encore cette opération. Attends sa réponse, ou demande au '
+        'super administrateur de décider.',
     'CODE_TAKEN' => 'Ce code promo existe déjà. Choisis-en un autre.',
     'ACCOUNT_BUSY' => 'Ce compte ne peut pas être fermé maintenant : une course, un voyage ou un paiement est en cours, '
         'il reste de l’argent (seule la personne peut y renoncer, depuis l’application) ou le compte est suspendu. '

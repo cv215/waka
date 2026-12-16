@@ -46,6 +46,22 @@
     };
   }
 
+  // Google's roads and places may not be shown on a Mapbox map: the clients see Mapbox only when the server works with it
+  // too (our own names then answer), and only on a phone able to draw it. In every other case they keep Google's map.
+  var mapChosen = Promise.resolve();
+  if (window.WAKA_MAPBOX_TOKEN && !location.hostname.startsWith('chauffeur.')) {
+    var keepGoogle = function (why) {
+      window.WAKA_MAPBOX_TOKEN = '';
+      console.info('Ouimoon: Google map (' + why + ')');
+    };
+    var drawn = false;
+    try { drawn = !!document.createElement('canvas').getContext('webgl2'); } catch (e) { /* not drawn */ }
+    if (!drawn) keepGoogle('no WebGL 2');
+    else mapChosen = fetch('/api/v1/public/map-places/14/8716/8014', { signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined })
+        // Only the server's own « no »: a slow network changes nothing.
+        .then(function (answer) { if (answer.status === 404) keepGoogle('server'); }, function () { });
+  }
+
   var key = window.WAKA_MAPS_KEY || '';
   var startMaps;
   window.ouimoonMapsReady = /^AIza[0-9A-Za-z_-]{35}$/.test(key)
@@ -80,6 +96,7 @@
   _flutter.loader.load({
     onEntrypointLoaded: async function (engineInitializer) {
       var appRunner = await engineInitializer.initializeEngine();
+      await mapChosen;
       await appRunner.runApp();
       // Should the first-frame signal never come, the map script still starts a little later.
       if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 12000);

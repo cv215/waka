@@ -9,4 +9,24 @@ import java.util.UUID;
 public interface ClientAlerts {
     void driverNear(UUID client, int minutes);
     void driverArrived(UUID client);
+
+    // Founder, 15 December 2026 (« Oui, corrige »): what one of the two does, the other is told. All without a sound (the list
+    // of what rings is PushSender.RINGING); each amount is the person's own, a refund or the driver's share.
+
+    /** The driver cancelled before boarding; {@code refundXaf} is back in the client's credit, 0 when he had not paid. */
+    default void driverCancelled(UUID client, long refundXaf) { }
+    /** The driver waited, then declared him absent; {@code refundXaf} is back in his credit. */
+    default void declaredAbsent(UUID client, long refundXaf) { }
+    /** The client paid: the driver may go and fetch him. */
+    default void ridePaid(UUID driver, long driverXaf) { }
+    /** The client cancelled before boarding. */
+    default void clientCancelled(UUID driver) { }
+    /** Paid a few minutes ago, the client's code still not entered: without it the driver is not paid. */
+    default void codeReminder(UUID driver, long driverXaf) { }
+    /** The trip should be over and the ride is still open. */
+    default void finishReminder(UUID driver, long driverXaf) { }
+    /** Nobody ended the ride two hours after its expected end: it counts as carried out, the driver is paid. */
+    default void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) { }
+    /** Nobody boarded two hours after the payment: cancelled, the client refunded. */
+    default void rideNeverStarted(UUID client, UUID driver, long refundXaf) { }
 }

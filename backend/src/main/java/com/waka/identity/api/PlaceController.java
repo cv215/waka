@@ -2,6 +2,7 @@ package com.waka.identity.api;
 
 import com.waka.geo.PlacesProvider;
 import com.waka.identity.session.PersistentSessionService;
+import com.waka.identity.session.RateWindows;
 import com.waka.identity.session.SessionException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -9,6 +10,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -36,6 +39,9 @@ public final class PlaceController {
     private static final JsonFactory JSON = new JsonFactory();
     private final ObjectProvider<PersistentSessionService> sessions;
     private final ObjectProvider<PlacesProvider> places;
+    /** Far above what fingers can type, so one account cannot keep the server busy. */
+    private final RateWindows searches = new RateWindows(Clock.systemUTC()::millis,
+            new RateWindows.Window(120, Duration.ofMinutes(1)), new RateWindows.Window(3000, Duration.ofDays(1)));
 
     public PlaceController(ObjectProvider<PersistentSessionService> sessions, ObjectProvider<PlacesProvider> places) {
         this.sessions = sessions;
@@ -87,7 +93,8 @@ public final class PlaceController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            service.withAuthenticatedSession(token, client, session -> Boolean.TRUE);
+            String account = service.withAuthenticatedSession(token, client, session -> session.accountId().toString());
+            if (searches.acquire(account) != 0) throw new ProfileHttpException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED");
             return provider;
         } catch (SessionException error) {
             throw new ResponseStatusException(error.code() == SessionException.Code.SERVICE_UNAVAILABLE

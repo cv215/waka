@@ -33,6 +33,11 @@ void main() {
     expect(mark['properties'], {'image': 'depart', 'cap': 90});
   });
 
+  test('Mapbox’s name stays above « Urgence » during a ride', () {
+    expect(mapboxNameRoom(riding: false), 8);
+    expect(mapboxNameRoom(riding: true), greaterThan(50));
+  });
+
   test('our places come from our own server only, the main ones first, with a colour for each kind by day and by night', () {
     final source = placesSource(Uri.parse('https://ouimoon.com'));
     expect(source['tiles'], ['https://ouimoon.com/api/v1/public/map-places/{z}/{x}/{y}']);

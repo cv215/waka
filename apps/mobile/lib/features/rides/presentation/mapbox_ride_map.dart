@@ -18,6 +18,9 @@ Widget clientRideMap(BuildContext context, RidePoint? origin, RidePoint? destina
         : _MapboxRideMap(origin: origin, destination: destination, onTap: onTap, driver: driver, paths: paths ?? const [],
             carColour: carColour, onCentre: onCentre);
 
+/// The space between the page's panel and Mapbox's name. [riding]: « Urgence » may float there, up to 50 pixels high.
+double mapboxNameRoom({required bool riding}) => riding ? 60 : 8;
+
 /// Mapbox counts its zoom levels on tiles twice as wide as Google's: the same view is one level lower.
 double mapboxZoom(double google) => google - 1;
 
@@ -99,6 +102,8 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
   bool _tracking = true;
   // How much of the bottom of the map the page's panel hides: Mapbox's name and its sources stay above it.
   double _covered = 0;
+  double? _width;
+  Timer? _turning;
   // Google's way of writing a camera, for the sums both maps share.
   late CameraPosition _camera;
 
@@ -116,6 +121,7 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
 
   @override
   void dispose() {
+    _turning?.cancel();
     _pans?.cancel();
     _zooms?.cancel();
     _glide.dispose();
@@ -140,7 +146,6 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     final map = _map;
     if (map == null || !mounted) return;
     await _light();
-    await _namePlaces(map);
     for (final source in [_linesSource, _endsSource, _carSource]) {
       await map.addStyleSource(source, jsonEncode({'type': 'geojson', 'data': {'type': 'FeatureCollection', 'features': <Object>[]}}));
     }
@@ -151,6 +156,8 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     _ready = true;
     _draw();
     _afterLayout(() { _panelMoved(); _open(); });
+    // Last: without our names the trip and the car are there all the same.
+    await _namePlaces(map);
   }
 
   /// Mapbox's own day or night, with the theme of the app.
@@ -371,8 +378,13 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     final hidden = coveredBottom(context, box, box.size.width / 2);
     if (hidden == null || (hidden - _covered).abs() < 1) return;
     setState(() => _covered = hidden);
-    _map?.logo.updateSettings(mb.LogoSettings(marginBottom: hidden + 8));
-    _map?.attribution.updateSettings(mb.AttributionSettings(marginBottom: hidden + 8));
+    _placeNames();
+  }
+
+  /// Mapbox asks that its name stays readable: during a ride it goes above « Urgence », which floats in the same corner.
+  void _placeNames() {
+    _map?.logo.updateSettings(mb.LogoSettings(marginBottom: _covered + mapboxNameRoom(riding: widget.driver != null)));
+    _map?.attribution.updateSettings(mb.AttributionSettings(marginBottom: _covered + mapboxNameRoom(riding: false)));
   }
 
   @override
@@ -390,9 +402,26 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     final look = car != old.driver || _goal(widget) != _goal(old);
     final trip = car == null && (o != old.origin || d != old.destination ||
         _GoogleRideMapState._signature(widget.paths) != _GoogleRideMapState._signature(old.paths));
+    final covered = _covered;
     _afterLayout(() {
       _panelMoved();
-      if (car != null) { if (look) _keepInView(); } else if (trip) { _open(now: false); }
+      if ((car == null) != (old.driver == null)) _placeNames();
+      // The panel grows once the ride is paid: the car must not end up under it, even standing still.
+      // The width only: the keyboard also changes the height.
+      final width = context.size?.width, turned = _width != null && _width != width;
+      _width = width;
+      if (turned) {
+        // The phone was turned: the whole view is chosen again once the panel and the map have taken their new size,
+        // unless the person moved the map himself.
+        _turning?.cancel();
+        _turning = Timer(const Duration(milliseconds: 700), () {
+          if (!mounted) return;
+          _panelMoved();
+          if (widget.driver == null || _tracking) _open(now: false);
+        });
+      } else if (car != null) {
+        if (look || _covered != covered) _keepInView();
+      } else if (trip) { _open(now: false); }
     });
   }
 

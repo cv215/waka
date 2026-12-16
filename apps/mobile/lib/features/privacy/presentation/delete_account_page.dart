@@ -35,7 +35,7 @@ String blockerText(String blocker, AccountDeletionCheck? check) => switch (block
   'DEBT_TO_SETTLE' => tr('Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».'),
   // A driver only: a client who deletes during a dispute simply gives it up.
   'PAYMENT_DISPUTE_OPEN' => tr('Un client conteste le paiement d’un de tes trajets : attends la décision du service client, puis reviens ici.'),
-  'MONEY_TO_WITHDRAW' => tr('Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, plus les frais), puis reviens ici.', {'v1': _francs(check?.leftXaf ?? 0), 'v2': _francs(check?.withdrawFirstXaf ?? 2000)}),
+  'MONEY_TO_WITHDRAW' => tr('Il te reste {v1} sur ton compte. Retire-les d’abord depuis ton portefeuille ({v2} minimum, frais compris), puis reviens ici.', {'v1': _francs(check?.leftXaf ?? 0), 'v2': _francs(check?.withdrawFirstXaf ?? 2000)}),
   'NO_EMAIL' => tr('Ton compte n’a pas d’adresse e-mail pour recevoir le code de confirmation. Demande la fermeture à l’équipe Ouimoon ci-dessous.'),
   'RENOUNCE_REQUIRED' => tr('Ton solde a changé. Vérifie le nouveau montant, coche la case si tu y renonces, puis confirme de nouveau.'),
   // A blocker a newer server added: the page keeps working and says it in general words.
@@ -206,7 +206,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         ],
         if (check != null && !blocked) ...[
           if (needsRenounce) ...[
-            Text(tr('Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, plus les frais) : pour supprimer ton compte, tu dois y renoncer.', {
+            Text(tr('Il te reste {left} ({detail}). C’est trop peu pour un retrait ({minimum} minimum, frais compris) : pour supprimer ton compte, tu dois y renoncer.', {
               'left': _francs(check.leftXaf),
               'detail': [
                 if (check.creditXaf > 0) tr('crédit {v1}', {'v1': _francs(check.creditXaf)}),

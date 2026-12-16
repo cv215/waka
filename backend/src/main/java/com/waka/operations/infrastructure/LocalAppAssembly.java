@@ -428,7 +428,8 @@ public class LocalAppAssembly {
      */
     @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
         GeoPoint centre = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
-        if (System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN") != null) return new com.waka.geo.OwnPlacesProvider(centre);
+        String mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
+        if (mapbox != null && !mapbox.isBlank()) return new com.waka.geo.OwnPlacesProvider(centre);
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
         if (key == null) return null;
         GooglePlacesProvider places = new GooglePlacesProvider(key, centre, 20_000);
@@ -529,6 +530,10 @@ public class LocalAppAssembly {
     /** Founder, 6 December 2026 (« Alertes, puis toi »): the payment disputes waiting more than 24 hours, told to him. */
     @Bean com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {
         return new com.waka.identity.admin.PaymentDisputeWatch(admin, emailAccounts, clock);
+    }
+    /** Founder, 15 December 2026: the withdrawals SasPay refuses, told to him with the reason (see paymentFollowUp). */
+    @Bean com.waka.identity.admin.RefusedWithdrawalAlert refusedWithdrawalAlert(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {
+        return new com.waka.identity.admin.RefusedWithdrawalAlert(admin, emailAccounts, clock);
     }
     /** Every 5 minutes: at most one summary an hour reaches the founder (claimed in the database). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentDisputeAlerts(com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch) {
@@ -702,12 +707,37 @@ public class LocalAppAssembly {
      */
     @Bean DriverAlerts driverAlerts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
             PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
-            PersistentVoyageService voyages) {
+            PersistentVoyageService voyages, PaymentService payments) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
+        // Founder, 15 December 2026: the driver learns that his client paid, for a ride as for a booking on his voyage.
+        payments.useServicePaid((purpose, id) -> {
+            if ("ride".equals(purpose)) rides.paid(id);
+            else if ("voyage".equals(purpose)) voyages.paid(id);
+        });
         return alerts;
+    }
+    /** Every minute: the rides nobody ended, two hours later (founder, 15 December 2026). Built after the alerts, which it uses. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService forgottenRides(PersistentRideService rides, DriverAlerts alerts, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-forgotten-rides");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = rides.closeForgotten(clock.instant());
+                if (round.reminded() + round.finished() + round.refunded() + round.busy() > 0) {
+                    OperationalEvents.forgottenRides(round.reminded(), round.finished(), round.refunded(), round.busy());
+                }
+                round.blocked().forEach(ride -> OperationalEvents.forgottenRideBlocked(ride.ride(), ride.reason()));
+            } catch (RuntimeException failure) {
+                OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName()); // the next minute tries again
+            }
+        }, 1, 1, TimeUnit.MINUTES);
+        return executor;
     }
     /** Two threads (kept only while there is work) and a bounded queue: a full queue drops the alert. */
     private static ThreadPoolExecutor alertThreads(String name, int waiting) {
@@ -882,7 +912,9 @@ public class LocalAppAssembly {
     }
 
     /** Fapshi never repeats a lost notification, and this computer cannot receive any: pending items are looked up every 30 s. */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments) {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService paymentFollowUp(PaymentService payments,
+            com.waka.identity.admin.RefusedWithdrawalAlert refusedWithdrawalAlert) {
+        payments.onRefusedWithdrawal(refusedWithdrawalAlert::refused);
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-payment-follow-up");
             thread.setDaemon(true);
@@ -893,6 +925,12 @@ public class LocalAppAssembly {
                 var round = payments.refreshPending(50);
                 if (round.failed() > 0) OperationalEvents.paymentFollowUpFailed(round.failed(), round.failure());
             } catch (RuntimeException ignored) { /* retried at the next round */ }
+            try {
+                var told = refusedWithdrawalAlert.tell();
+                if (told.refused() > 0) OperationalEvents.refusedWithdrawals(told.refused(), told.sent());
+            } catch (RuntimeException failure) {
+                OperationalEvents.refusedWithdrawalsFailed(failure.getClass().getSimpleName()); // tried again 5 minutes later
+            }
         }, 30, 30, TimeUnit.SECONDS);
         return executor;
     }
