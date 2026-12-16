@@ -93,7 +93,7 @@ void main() {
 
     await tester.tap(find.text('Arrêter'));
     await tester.pumpAndSettle();
-    expect(find.text('Arrêter cette offre ?'), findsOneWidget);
+    expect(find.text('Arrêter cette offre\u00a0?'), findsOneWidget);
     await tester.tap(find.text('Arrêter l’offre'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
@@ -142,6 +142,27 @@ void main() {
     expect(find.text('Refusée'), findsOneWidget);
     expect(find.text('Accorder'), findsNothing);
     expect(server.requests.where((r) => r.url.path.endsWith('/decisions')).map((r) => jsonDecode(r.body)['decision']).toList(), ['accept', 'refuse']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('petit téléphone : le code d’une offre reste entier, sur une seule ligne', (tester) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['PROMOTION_APPROVAL'])))!;
+    server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [{...promotion(state: 'pending', kind: 'code', code: 'NOEL2026', mayDecide: true),
+          'startsAt': '2100-01-01T11:00:00Z', 'endsAt': '2100-02-01T11:00:00Z'}]));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PromotionsPage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.text('Code NOEL2026')).height, lessThan(30));
+    // Une offre prévue pour plus tard ne commence pas « tout de suite » : la date est dite avant d’accorder.
+    await tester.ensureVisible(find.text('Accorder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Accorder'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('commencera le 01/01/2100.'), findsOneWidget);
+    expect(find.textContaining('tout de suite'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

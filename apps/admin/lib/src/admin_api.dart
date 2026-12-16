@@ -402,13 +402,13 @@ class AdminApi {
       MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/controls/runs', 200, session: session, clientRef: clientRef, admin: admin,
           body: const {}, maxBytes: 131072));
 
-  /// [lines]: undo cancels the money added outside the application, keep leaves it. [forgedXaf]: the amount read before
-  /// deciding; the server refuses (AMOUNT_CHANGED) when another one waits. Super administrator, audited.
-  Future<MoneyControls> reopenWithdrawals(ClientSession session, String clientRef, AdminSession admin, String lines, int forgedXaf,
+  /// [lines]: undo cancels the money added outside the application, keep leaves it. [read]: what was on the screen when
+  /// deciding; the server refuses (AMOUNT_CHANGED) when another amount or another alarm waits. Super administrator, audited.
+  Future<MoneyControls> reopenWithdrawals(ClientSession session, String clientRef, AdminSession admin, String lines, MoneyControls read,
       String reasonCode) async {
-    if (!reasonPattern.hasMatch(reasonCode) || !{'undo', 'keep'}.contains(lines) || forgedXaf < 0) throw const ApiProblem(400, null);
+    if (!reasonPattern.hasMatch(reasonCode) || !{'undo', 'keep'}.contains(lines)) throw const ApiProblem(400, null);
     return MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/controls/reopenings', 200, session: session, clientRef: clientRef,
-        admin: admin, body: {'lines': lines, 'forgedXaf': '$forgedXaf', 'reasonCode': reasonCode}, maxBytes: 131072));
+        admin: admin, body: {'lines': lines, 'forgedXaf': '${read.forgedXaf}', 'lastAlarm': read.lastAlarm, 'reasonCode': reasonCode}, maxBytes: 131072));
   }
 
   Future<MoneyControls> closeProviderGap(ClientSession session, String clientRef, AdminSession admin, String gapId, String reasonCode) async {

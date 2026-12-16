@@ -69,9 +69,9 @@ class _PromotionsPageState extends State<PromotionsPage> {
 
   Future<void> _decide(PromotionView offer, bool accept) async {
     final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(accept ? 'Accorder cette offre ?' : 'Refuser cette offre ?'),
+      title: Text(accept ? 'Accorder cette offre\u00a0?' : 'Refuser cette offre\u00a0?'),
       content: Text(accept
-          ? '« ${offer.label} » commencera tout de suite. Ouimoon paiera les réductions, ${francs(offer.budgetXaf)} au plus.'
+          ? '« ${offer.label} » commencera ${offer.startsAt.isAfter(DateTime.now()) ? 'le ${_date(offer.startsAt)}' : 'tout de suite'}. Ouimoon paiera les réductions, ${francs(offer.budgetXaf)} au plus.'
           : '« ${offer.label} » ne commencera pas. Pour changer d’avis, il faudra en créer une nouvelle.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
@@ -89,7 +89,7 @@ class _PromotionsPageState extends State<PromotionsPage> {
   Future<void> _change(PromotionView offer, String action) async {
     if (action == 'end' && offer.state != 'pending') {
       final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-        title: const Text('Arrêter cette offre ?'),
+        title: const Text('Arrêter cette offre\u00a0?'),
         content: Text('« ${offer.label} » ne donnera plus aucune réduction et ne pourra pas être relancée. Les réductions déjà '
             'réservées sur des courses en cours restent honorées.'),
         actions: [
@@ -167,23 +167,21 @@ class _PromotionsPageState extends State<PromotionsPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: AdminColors.paper, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(o.label, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Row(children: [
-              Flexible(child: Text(who, style: text.bodyMedium?.copyWith(color: AdminColors.mute))),
-              if (o.code != null) IconButton(
-                tooltip: 'Copier le code', visualDensity: VisualDensity.compact, icon: const Icon(Icons.copy, size: 18),
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: o.code!));
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié.')));
-                },
-              ),
-            ]),
-          ])),
-          const SizedBox(width: 8),
+        // The state goes under a long name, and the code has the whole width: on a small phone it was cut in two.
+        SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, runSpacing: 6, children: [
+          Text(o.label, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           UrgencyPill(word, urgency),
+        ])),
+        const SizedBox(height: 2),
+        Row(children: [
+          Flexible(child: Text(who, style: text.bodyMedium?.copyWith(color: AdminColors.mute))),
+          if (o.code != null) IconButton(
+            tooltip: 'Copier le code', visualDensity: VisualDensity.compact, icon: const Icon(Icons.copy, size: 18),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: o.code!));
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié.')));
+            },
+          ),
         ]),
         const SizedBox(height: 10),
         Text(amount, style: text.titleSmall),
