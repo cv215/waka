@@ -1,7 +1,7 @@
 package com.waka.identity.api;
 
 import com.waka.geo.GeoPoint;
-import com.waka.geo.GooglePlacesProvider;
+import com.waka.geo.PlacesProvider;
 import com.waka.mobility.quote.PersistentQuoteService;
 import com.waka.mobility.quote.QuoteException;
 import com.waka.operations.api.ApiExceptionHandler;
@@ -99,12 +99,12 @@ class PublicPreviewControllerTest {
     }
 
     @Test void addressSearchWorksWithoutAccountAndIsCounted() throws Exception {
-        var places = mock(GooglePlacesProvider.class);
-        when(places.suggestions(eq("Poste centrale"), any(), isNull())).thenReturn(List.of(new GooglePlacesProvider.Suggestion("pl-1", "Poste centrale", "Yaoundé")));
+        var places = mock(PlacesProvider.class);
+        when(places.suggestions(eq("Poste centrale"), any(), isNull())).thenReturn(List.of(new PlacesProvider.Suggestion("pl-1", "Poste centrale", "Yaoundé")));
         var typing = new AddressLimiter(1, Duration.ofMinutes(15), 1, Duration.ofDays(1), Clock.systemUTC());
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("places", places);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(GooglePlacesProvider.class),
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(PlacesProvider.class),
                 new DefaultListableBeanFactory().getBeanProvider(PersistentQuoteService.class), typing, wide(),
                 new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC()), new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC())))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
@@ -118,12 +118,12 @@ class PublicPreviewControllerTest {
 
     /** Founder, 11 December 2026: every city of Cameroon; the phone's point guides the search, never outside Cameroon. */
     @Test void addressSearchIsGuidedByThePhonePointInCameroonOnly() throws Exception {
-        var places = mock(GooglePlacesProvider.class);
+        var places = mock(PlacesProvider.class);
         when(places.suggestions(any(), any(), any())).thenReturn(List.of());
         var typing = new AddressLimiter(5, Duration.ofMinutes(15), 5, Duration.ofDays(1), Clock.systemUTC());
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("places", places);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(GooglePlacesProvider.class),
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(PlacesProvider.class),
                 new DefaultListableBeanFactory().getBeanProvider(PersistentQuoteService.class), typing, wide(),
                 new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC()), new PublicPreviewController.Ceiling(10, 10, Clock.systemUTC())))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
@@ -160,12 +160,12 @@ class PublicPreviewControllerTest {
         return new AddressLimiter(1000, Duration.ofMinutes(15), 1000, Duration.ofDays(1), Clock.systemUTC());
     }
 
-    private static MockMvc mvc(GooglePlacesProvider places, PersistentQuoteService quotes, AddressLimiter typing, AddressLimiter choosing,
+    private static MockMvc mvc(PlacesProvider places, PersistentQuoteService quotes, AddressLimiter typing, AddressLimiter choosing,
             PublicPreviewController.Ceiling ceiling) {
         var beans = new DefaultListableBeanFactory();
         if (places != null) beans.registerSingleton("places", places);
         if (quotes != null) beans.registerSingleton("quotes", quotes);
-        return MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(GooglePlacesProvider.class),
+        return MockMvcBuilders.standaloneSetup(new PublicPreviewController(beans.getBeanProvider(PlacesProvider.class),
                 beans.getBeanProvider(PersistentQuoteService.class), typing, choosing, ceiling, ceiling))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
     }

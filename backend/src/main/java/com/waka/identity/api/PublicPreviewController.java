@@ -1,7 +1,7 @@
 package com.waka.identity.api;
 
 import com.waka.geo.GeoPoint;
-import com.waka.geo.GooglePlacesProvider;
+import com.waka.geo.PlacesProvider;
 import com.waka.mobility.quote.PersistentQuoteService;
 import com.waka.mobility.quote.QuoteException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,20 +40,20 @@ import tools.jackson.core.json.JsonFactory;
 @RestController
 public final class PublicPreviewController {
     private static final JsonFactory JSON = new JsonFactory();
-    private final ObjectProvider<GooglePlacesProvider> places;
+    private final ObjectProvider<PlacesProvider> places;
     private final ObjectProvider<PersistentQuoteService> quotes;
     private final AddressLimiter typing, choosing;
     private final Ceiling suggestionsCeiling, choicesCeiling;
 
     @Autowired
-    public PublicPreviewController(ObjectProvider<GooglePlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes) {
+    public PublicPreviewController(ObjectProvider<PlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes) {
         this(places, quotes,
                 new AddressLimiter(40, Duration.ofMinutes(15), 200, Duration.ofDays(1), Clock.systemUTC()),
                 new AddressLimiter(20, Duration.ofMinutes(15), 100, Duration.ofDays(1), Clock.systemUTC()),
                 new Ceiling(600, 3000, Clock.systemUTC()), new Ceiling(100, 500, Clock.systemUTC()));
     }
 
-    PublicPreviewController(ObjectProvider<GooglePlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes,
+    PublicPreviewController(ObjectProvider<PlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes,
             AddressLimiter typing, AddressLimiter choosing, Ceiling suggestionsCeiling, Ceiling choicesCeiling) {
         this.places = places;
         this.quotes = quotes;
@@ -69,7 +69,7 @@ public final class PublicPreviewController {
     public ResponseEntity<List<PlaceController.SuggestionView>> suggestions(HttpServletRequest request) throws IOException {
         Map<String, String> body = PlaceController.read(request, Set.of("query", "sessionToken"), Set.of("near"));
         var near = PlaceController.near(body.get("near"));
-        GooglePlacesProvider provider = provider();
+        PlacesProvider provider = provider();
         allow(typing, suggestionsCeiling, request);
         try {
             var list = provider.suggestions(body.get("query"), body.get("sessionToken"), near);
@@ -77,7 +77,7 @@ public final class PublicPreviewController {
                     .body(list.stream().map(s -> new PlaceController.SuggestionView(s.placeId(), s.mainText(), s.secondaryText())).toList());
         } catch (IllegalArgumentException invalid) {
             throw LoginRequestReader.invalid();
-        } catch (GooglePlacesProvider.PlacesUnavailableException unavailable) {
+        } catch (PlacesProvider.PlacesUnavailableException unavailable) {
             throw new ProfileHttpException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
         }
     }
@@ -87,7 +87,7 @@ public final class PublicPreviewController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PlaceController.LocationView> location(HttpServletRequest request) throws IOException {
         Map<String, String> body = PlaceController.read(request, Set.of("placeId", "sessionToken"));
-        GooglePlacesProvider provider = provider();
+        PlacesProvider provider = provider();
         allow(choosing, choicesCeiling, request);
         try {
             var point = provider.location(body.get("placeId"), body.get("sessionToken"));
@@ -96,7 +96,7 @@ public final class PublicPreviewController {
                     .body(new PlaceController.LocationView(body.get("placeId"), point.latitude(), point.longitude()));
         } catch (IllegalArgumentException invalid) {
             throw LoginRequestReader.invalid();
-        } catch (GooglePlacesProvider.PlacesUnavailableException unavailable) {
+        } catch (PlacesProvider.PlacesUnavailableException unavailable) {
             throw new ProfileHttpException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
         }
     }
@@ -124,7 +124,7 @@ public final class PublicPreviewController {
         }
     }
 
-    private GooglePlacesProvider provider() {
+    private PlacesProvider provider() {
         var provider = places.getIfAvailable();
         if (provider == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         return provider;

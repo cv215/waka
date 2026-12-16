@@ -11,6 +11,7 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../data/recent_places.dart';
 import 'city_ride_page.dart';
+import 'place_sources.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// K44, « Voir, puis compte rapide » (founder, 4 December 2026): before any account, where from, where to, and the two
@@ -205,6 +206,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
             subtitle: place.secondaryText.isEmpty ? null : Text(place.secondaryText),
             onTap: _busy ? null : () => _choose(place),
           ),
+        if (PlaceSources.due(_suggestions)) const PlaceSources(),
         if (_suggestions.isEmpty && _destination == null && _recents.isNotEmpty) ...[
           const SizedBox(height: 8),
           for (final recent in _recents)

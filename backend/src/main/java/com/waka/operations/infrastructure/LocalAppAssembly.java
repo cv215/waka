@@ -5,6 +5,7 @@ import com.waka.drivers.SubscriptionService;
 import com.waka.finance.CamPayProvider;
 import com.waka.finance.FapshiProvider;
 import com.waka.geo.GooglePlacesProvider;
+import com.waka.geo.PlacesProvider;
 import com.waka.geo.GoogleRoutesProvider;
 import com.waka.geo.RoadProvider;
 import com.waka.finance.FinanceAdminService;
@@ -418,11 +419,16 @@ public class LocalAppAssembly {
         return executor;
     }
 
-    /** Address search (K35) around the launch city when the Google server key is given; otherwise none (503). */
-    @Bean GooglePlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
+    /**
+     * Address search (K35) around the launch city: our own list of places with the Mapbox map (Google's addresses may not
+     * be shown there), else Google when its server key is given; otherwise none (503).
+     */
+    @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
+        GeoPoint centre = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
+        if (System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN") != null) return new com.waka.geo.OwnPlacesProvider(centre);
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
         if (key == null) return null;
-        GooglePlacesProvider places = new GooglePlacesProvider(key, new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502")), 20_000);
+        GooglePlacesProvider places = new GooglePlacesProvider(key, centre, 20_000);
         places.countInto(mapsCalls);
         return places;
     }

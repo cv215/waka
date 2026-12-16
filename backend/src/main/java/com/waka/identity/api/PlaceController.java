@@ -1,6 +1,6 @@
 package com.waka.identity.api;
 
-import com.waka.geo.GooglePlacesProvider;
+import com.waka.geo.PlacesProvider;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.identity.session.SessionException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,9 +35,9 @@ import tools.jackson.core.json.JsonFactory;
 public final class PlaceController {
     private static final JsonFactory JSON = new JsonFactory();
     private final ObjectProvider<PersistentSessionService> sessions;
-    private final ObjectProvider<GooglePlacesProvider> places;
+    private final ObjectProvider<PlacesProvider> places;
 
-    public PlaceController(ObjectProvider<PersistentSessionService> sessions, ObjectProvider<GooglePlacesProvider> places) {
+    public PlaceController(ObjectProvider<PersistentSessionService> sessions, ObjectProvider<PlacesProvider> places) {
         this.sessions = sessions;
         this.places = places;
     }
@@ -50,23 +50,23 @@ public final class PlaceController {
     public ResponseEntity<List<SuggestionView>> suggestions(HttpServletRequest request) throws IOException {
         Map<String, String> body = read(request, Set.of("query", "sessionToken"), Set.of("near"));
         var near = near(body.get("near"));
-        GooglePlacesProvider provider = signedIn(request);
+        PlacesProvider provider = signedIn(request);
         try {
             var list = provider.suggestions(body.get("query"), body.get("sessionToken"), near);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                     .body(list.stream().map(s -> new SuggestionView(s.placeId(), s.mainText(), s.secondaryText())).toList());
         } catch (IllegalArgumentException invalid) {
             throw LoginRequestReader.invalid();
-        } catch (GooglePlacesProvider.PlacesUnavailableException unavailable) {
+        } catch (PlacesProvider.PlacesUnavailableException unavailable) {
             throw new ProfileHttpException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
         }
     }
 
-    /** Body {placeId, sessionToken}: the place's point (six decimals). 404 when Google has no position for it. */
+    /** Body {placeId, sessionToken}: the place's point (six decimals). 404 when no position is known for it. */
     @PostMapping(path = "/api/v1/places/locations", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<LocationView> location(HttpServletRequest request) throws IOException {
         Map<String, String> body = read(request, Set.of("placeId", "sessionToken"));
-        GooglePlacesProvider provider = signedIn(request);
+        PlacesProvider provider = signedIn(request);
         try {
             var point = provider.location(body.get("placeId"), body.get("sessionToken"));
             if (point == null) throw new ProfileHttpException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND");
@@ -74,13 +74,13 @@ public final class PlaceController {
                     .body(new LocationView(body.get("placeId"), point.latitude(), point.longitude()));
         } catch (IllegalArgumentException invalid) {
             throw LoginRequestReader.invalid();
-        } catch (GooglePlacesProvider.PlacesUnavailableException unavailable) {
+        } catch (PlacesProvider.PlacesUnavailableException unavailable) {
             throw new ProfileHttpException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
         }
     }
 
-    /** The session is checked before anything is sent to Google. */
-    private GooglePlacesProvider signedIn(HttpServletRequest request) {
+    /** The session is checked before anything is searched. */
+    private PlacesProvider signedIn(HttpServletRequest request) {
         var service = sessions.getIfAvailable();
         var provider = places.getIfAvailable();
         if (service == null || provider == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);

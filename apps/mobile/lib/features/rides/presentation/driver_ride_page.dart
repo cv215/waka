@@ -19,6 +19,7 @@ import '../../notifications/presentation/notifications_page.dart' show websiteRi
 import 'city_ride_page.dart';
 import 'driving_bar.dart';
 import 'driving_view.dart';
+import 'place_sources.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
@@ -782,6 +783,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           subtitle: place.secondaryText.isEmpty ? null : Text(place.secondaryText),
           onTap: _busy ? null : () => _choosePlace(place),
         ),
+    if (_spot == spot && PlaceSources.due(_places)) const PlaceSources(),
   ];
 
   /// One ride: what to do next, one main button, the way there.

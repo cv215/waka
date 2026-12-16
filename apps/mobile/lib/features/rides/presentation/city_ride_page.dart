@@ -36,6 +36,7 @@ import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
 import '../data/recent_places.dart';
 import 'driving_view.dart';
 import 'meeting_point.dart';
+import 'place_sources.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -332,8 +333,7 @@ class _CityRidePageState extends State<CityRidePage> {
       _quotes = const {};
       if (text.trim().length < 3) _suggestions = const [];
     });
-    // Google's address search may not be shown with another map: the point is then chosen on the map.
-    if (text.trim().length < 3 || clientsSeeMapbox) return;
+    if (text.trim().length < 3) return;
     _typing = Timer(widget.typingDelay, () => _run(() async {
       final (session, client) = _context();
       final list = await _gateway.placeSuggestions(session, client, text.trim(), _placeSession, near: near);
@@ -1095,6 +1095,7 @@ class _CityRidePageState extends State<CityRidePage> {
                   subtitle: place.secondaryText.isEmpty ? null : Text(place.secondaryText, maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: _busy ? null : () => _choose(place),
                 ),
+              if (PlaceSources.due(_suggestions)) const PlaceSources(),
               if (_suggestions.isEmpty && !editingOrigin)
                 for (final recent in _recents)
                   ListTile(
@@ -1114,7 +1115,6 @@ class _CityRidePageState extends State<CityRidePage> {
                 contentPadding: EdgeInsets.zero,
                 leading: _roundIcon(Icons.location_on),
                 title: Text(tr('Choisir sur la carte'), style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: clientsSeeMapbox ? Text(tr('La recherche par nom n’est pas encore prête avec cette carte.')) : null,
                 onTap: _busy ? null : _startPin,
               ),
             ]),

@@ -7,6 +7,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' show MapWidget;
 import 'package:waka_mobile/core/platform/mapbox_token.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
+import 'package:waka_mobile/features/rides/presentation/place_sources.dart';
 
 /// The choice between the two maps. Without a Mapbox token (the live app, and these tests) nothing changes: Google's map
 /// stays, for the clients as for the drivers.
@@ -30,6 +31,15 @@ void main() {
     final mark = (marks['features'] as List).single as Map<String, dynamic>;
     expect(mark['geometry'], {'type': 'Point', 'coordinates': [11.5167, 3.8667]});
     expect(mark['properties'], {'image': 'depart', 'cap': 90});
+  });
+
+  testWidgets('our own places name their sources, Google’s do not', (tester) async {
+    const ours = PlaceSuggestion('ouimoon-osmn401736801', 'Akwa', 'Douala'), google = PlaceSuggestion('ChIJ-exemple-12', 'Akwa', 'Douala');
+    expect(PlaceSources.due(const []), isFalse);
+    expect(PlaceSources.due(const [google]), isFalse);
+    expect(PlaceSources.due(const [google, ours]), isTrue);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: PlaceSources())));
+    expect(find.textContaining('OpenStreetMap'), findsOneWidget);
   });
 
   testWidgets('without a Mapbox token the clients keep Google', (tester) async {

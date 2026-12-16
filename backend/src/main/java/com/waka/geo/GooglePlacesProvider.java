@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * (Essentials tier). The phone's session token groups the typing and the final choice into one billed session.
  * The key stays on the server; queries and points are never logged; at most {@link #DAILY_LIMIT} calls a day.
  */
-public final class GooglePlacesProvider {
+public final class GooglePlacesProvider implements PlacesProvider {
     public static final URI GOOGLE = URI.create("https://places.googleapis.com");
     public static final int DAILY_LIMIT = 300;
     /**
@@ -35,15 +35,6 @@ public final class GooglePlacesProvider {
     public static final int MAX_SUGGESTION_METRES = 40_000;
     private static final int MAX_RESPONSE = 65536;
     private static final JsonMapper JSON = JsonMapper.builder().build();
-
-    public record Suggestion(String placeId, String mainText, String secondaryText) {
-        @Override public String toString() { return "Suggestion[REDACTED]"; }
-    }
-
-    /** Google could not answer reliably, or today's allowance is spent. */
-    public static final class PlacesUnavailableException extends Exception {
-        public PlacesUnavailableException() { super("PLACES_UNAVAILABLE", null, false, false); }
-    }
 
     private final HttpClient http;
     private final URI base;
@@ -89,7 +80,7 @@ public final class GooglePlacesProvider {
      * the places closest to that point come first. Still limited to Cameroon; without a point, the launch city.
      * With a point, a place Google puts more than {@link #MAX_SUGGESTION_METRES} away is left out (no distance: kept).
      */
-    public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) throws PlacesUnavailableException {
+    @Override public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) throws PlacesUnavailableException {
         GeoPoint around = near == null ? centre : near;
         if (query == null || query.strip().length() < 2 || query.length() > 100 || !token(sessionToken)) {
             throw new IllegalArgumentException("INVALID_QUERY");
@@ -129,7 +120,7 @@ public final class GooglePlacesProvider {
     }
 
     /** The chosen place's point, six decimals; null when Google has no position for it. */
-    public GeoPoint location(String placeId, String sessionToken) throws PlacesUnavailableException {
+    @Override public GeoPoint location(String placeId, String sessionToken) throws PlacesUnavailableException {
         if (placeId == null || !placeId.matches("[A-Za-z0-9_-]{10,300}") || !token(sessionToken)) {
             throw new IllegalArgumentException("INVALID_PLACE");
         }
