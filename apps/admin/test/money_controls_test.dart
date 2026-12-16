@@ -78,7 +78,7 @@ void main() {
     }
     expect((await board(controls())).tasks, isEmpty);
     final stopped = (await board(controls(paused: true, alarms: [alarm()], gaps: [gap('UNKNOWN_OUT', theirs: 70000), gap('UNKNOWN_IN', theirs: 500)]))).tasks!;
-    expect(stopped.map((t) => t.title), ['Retraits arrêtés : historique de l’argent modifié', '2 écarts entre Ouimoon et SasPay']);
+    expect(stopped.map((t) => t.title), ['Retraits arrêtés par sécurité', '2 écarts entre Ouimoon et SasPay']);
     expect(stopped.map((t) => t.urgency), [Urgency.urgent, Urgency.soon]);
     expect(stopped.map((t) => t.section).toSet(), {AdminSection.finance});
     final agent = (await board(controls(paused: true, alarms: [alarm()], mayDecide: false), functions: ['FINANCE'])).tasks!;

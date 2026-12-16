@@ -194,9 +194,9 @@ class TaskBoard extends ChangeNotifier {
         final c = await api.moneyControls(client, ref, admin);
         if (c.withdrawalsPaused) {
           found.add(AdminTask(key: 'withdrawals-paused', section: AdminSection.finance, icon: Icons.gpp_maybe_outlined,
-              title: 'Retraits arrêtés : historique de l’argent modifié',
-              detail: c.mayDecide ? 'À regarder tout de suite · les courses et les paiements continuent'
-                  : 'Seul le super administrateur peut les rouvrir · les courses et les paiements continuent',
+              title: 'Retraits arrêtés par sécurité',
+              detail: c.mayDecide ? 'Historique de l’argent modifié · à regarder vite'
+                  : 'Historique de l’argent modifié · le fondateur décide',
               pill: 'Urgent', urgency: Urgency.urgent, at: c.alarms.isEmpty ? now : c.alarms.map((a) => a.raisedAt).reduce((a, b) => a.isBefore(b) ? a : b),
               first: true));
         }
