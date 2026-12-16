@@ -6,6 +6,7 @@ import com.waka.geo.GeoPoint;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
@@ -720,7 +721,7 @@ class ForgottenRidesMySqlVerificationTest {
         reviews.decide(agent.token, agent.client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
                 detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+                        .map(r -> EndDates.accepted(r)).toList(), waivers);
         assertEquals("approved", applications.read(driver.token, driver.client, app).state());
         return driver;
     }

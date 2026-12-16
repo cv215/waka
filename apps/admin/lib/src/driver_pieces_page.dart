@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'agent_session.dart';
 import 'admin_api.dart';
 import 'driver_withdrawals.dart';
+import 'end_date.dart';
 import 'models.dart';
 import 'pages.dart' show ReviewPage;
 import 'review_reasons.dart';
@@ -102,12 +103,13 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
   Uint8List? _image;
   late String _action = item.expired ? 'request_correction' : 'accept';
   late String _reason = defaultItemReason(_kind, item.code, expired: item.expired);
+  final _read = EndDateEntry();
   String? _error, _key, _keyFor;
   bool _busy = false, _reading = false;
   AgentSession get s => widget.session;
   DriverPieceItem get item => widget.item;
   ItemKind get _kind => item.isPhoto ? ItemKind.photo
-      : const {'IDENTITY', 'DRIVING_LICENCE'}.contains(item.code) ? ItemKind.personDocument : ItemKind.vehicleDocument;
+      : item.asksEndDate ? ItemKind.personDocument : ItemKind.vehicleDocument;
 
   /// Loaded only on request: each read is written to the journal.
   Future<void> _show() async {
@@ -130,12 +132,13 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
 
   Future<void> _decide() async {
     final reason = _action == 'accept' ? null : _reason;
+    final read = _action == 'accept' && item.asksEndDate ? _read.wire : null;
     // The same decision as the last attempt keeps its key: a lost answer is never applied twice.
-    final what = '$_action/$reason';
+    final what = '$_action/$reason/$read';
     if (what != _keyFor) { _keyFor = what; _key = randomKey(); }
     setState(() { _busy = true; _error = null; });
     try {
-      await s.api.decideDriverPiece(s.client!, s.clientRef, s.admin!, _key!, item, _action, reason);
+      await s.api.decideDriverPiece(s.client!, s.clientRef, s.admin!, _key!, item, _action, reason, endDate: read);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_action == 'accept'
           ? 'Pièce acceptée.' : 'Correction demandée : le chauffeur lit le motif dans « Mes pièces ».')));
@@ -151,7 +154,6 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
   static String _message(Object problem) => switch (problem is ApiProblem ? problem.code : null) {
     'ALREADY_DECIDED' || 'VERSION_CONFLICT' => 'Cette pièce a déjà reçu une décision, ou le chauffeur en a envoyé une autre. Reviens à la '
         'liste et actualise-la.',
-    'PIECE_EXPIRED' => 'La date de fin de validité est passée : demande une correction avec le motif « Expirée ».',
     'NOT_APPROVED' => 'Ce chauffeur n’est plus approuvé : rien à décider.',
     'RESOURCE_NOT_FOUND' => 'Cette pièce n’existe plus ou son compte est fermé : rien à décider.',
     'CONFLICT_OF_INTEREST' => 'Tu ne peux pas décider de tes propres pièces.',
@@ -196,10 +198,13 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 4, children: [
           ChoiceChip(label: const Text('Accepter'), selected: _action == 'accept',
-              onSelected: item.expired ? null : (_) => setState(() => _action = 'accept')),
+              onSelected: item.expired && !item.asksEndDate ? null : (_) => setState(() => _action = 'accept')),
           ChoiceChip(label: const Text('Demander une correction'), selected: _action == 'request_correction',
               onSelected: (_) => setState(() => _action = 'request_correction')),
         ]),
+        // Read on the image: the field comes with it.
+        if (_action == 'accept' && item.asksEndDate && image != null)
+          EndDateField(entry: _read, driver: until, onChanged: () => setState(() {})),
         if (_action == 'request_correction') ...[
           const SizedBox(height: 8),
           const Text('Motif, lu par le chauffeur :'),
@@ -221,14 +226,14 @@ class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
         Text('Le chauffeur continue de rouler quelle que soit ta décision, sauf si son identité ou son permis déjà accepté a expiré : il '
             'reprend alors dès que tu acceptes le nouveau. Ta décision, sa date et son motif restent au journal.', style: text.bodySmall),
         const SizedBox(height: 12),
-        FilledButton(onPressed: _busy || (_action == 'accept' && image == null) ? null : _decide, child: const Text('Enregistrer la décision')),
+        FilledButton(onPressed: _busy || (_action == 'accept' && (image == null || item.asksEndDate && _read.wire == null)) ? null : _decide, child: const Text('Enregistrer la décision')),
         if (_action == 'accept' && image == null)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Text('Affiche d’abord la pièce pour pouvoir l’accepter.', style: text.bodySmall)),
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text('Affiche d’abord la pièce pour pouvoir l’accepter.', style: text.bodySmall))
+        else if (_action == 'accept' && item.asksEndDate && _read.wire == null)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text('Écris la date de fin lue sur la pièce, ou coche « Aucune date de fin ».',
+              style: text.bodySmall)),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
       ]),
     );
   }
 }
-
-/// « 31/01/2030 ».
-String frenchDay(DateTime day) => '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}';

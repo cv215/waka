@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:waka_admin/src/admin_api.dart';
 import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/driver_pieces_page.dart';
+import 'package:waka_admin/src/end_date.dart';
 import 'package:waka_admin/src/models.dart';
 import 'package:waka_admin/src/pages.dart';
 import 'package:waka_admin/src/review_reasons.dart';
@@ -102,6 +103,68 @@ void main() {
     expect(jsonDecode(post.body), {'action': 'accept', 'reasonCode': ''});
     expect(post.headers['X-Waka-Admin-Session'], g.adminToken);
     expect(find.text('Attestation d’assurance · Paul'), findsNothing, reason: 'back on the list, read again');
+    expect(tester.takeException(), isNull);
+  });
+
+  test('date de fin : seulement une vraie date, pas passée, ou « aucune »', () {
+    final now = DateTime.now().toUtc().add(const Duration(hours: 1)), year = now.year;
+    String? wire(String text) => (EndDateEntry()..text = text).wire;
+    expect(wire('12/05/${year + 4}'), '${year + 4}-05-12');
+    expect(wire(frenchDay(now)), '$year-${'${now.month}'.padLeft(2, '0')}-${'${now.day}'.padLeft(2, '0')}', reason: 'valable jusqu’à ce soir');
+    for (final bad in ['', '12/05', '12/05/31', '31/02/${year + 4}', '12/13/${year + 4}', '00/01/${year + 4}', '12/05/${year - 1}', '12/05/${year + 60}']) {
+      expect(wire(bad), isNull, reason: bad);
+    }
+    expect((EndDateEntry()..text = '12/05/${year - 1}'..none = true).wire, 'none');
+  });
+
+  testWidgets('permis : la date lue est demandée une fois la pièce affichée, même expirée d’après le chauffeur', (tester) async {
+    size(tester, const Size(320, 2600));
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ADMISSION'])))!;
+    final year = DateTime.now().year;
+    final item = DriverPieceItem.parsePage(page([piece(code: 'DRIVING_LICENCE', until: '${year - 1}-06-30', expired: true)])).$1.single;
+    final decisions = '/api/v1/admin/driver-pieces/${item.pieceId}/decisions', before = server.requests.length;
+    for (final (action, reason, date) in [('accept', null, null), ('request_correction', 'DOCUMENT_EXPIRED', 'none')]) {
+      await tester.runAsync(() => expectLater(s.api.decideDriverPiece(s.client!, s.clientRef, s.admin!, g.id(), item, action, reason, endDate: date),
+          throwsA(isA<ApiProblem>())));
+    }
+    expect(server.requests.length, before, reason: 'nothing sent');
+    server.on('GET /api/v1/admin/driver-documents/${item.fileId}/content', (_) => http.Response.bytes(jpeg, 200,
+        headers: {'content-type': 'image/jpeg', 'cache-control': 'no-store'}));
+    server.on('POST $decisions', (_) => g.problem(503, 'SERVICE_UNAVAILABLE'));
+    server.on('POST $decisions', (_) => g.json(200, {'pieceId': item.pieceId, 'state': 'accepted', 'reasonCode': null, 'decidedAt': g.now(),
+      'idempotentReplay': false}));
+    await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: DriverPieceReviewPage(session: s, item: item)));
+    await settle(tester);
+    final save = find.widgetWithText(FilledButton, 'Enregistrer la décision'), field = find.widgetWithText(TextField, 'Date de fin lue sur la pièce');
+    expect(find.text('Motif, lu par le chauffeur :'), findsOneWidget, reason: 'expirée : correction proposée');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Accepter'));
+    await settle(tester);
+    expect(field, findsNothing, reason: 'd’abord l’image');
+    await tester.tap(find.text('Afficher la pièce (lecture tracée)'));
+    await settle(tester);
+    expect(find.text('Le chauffeur a écrit 30/06/${year - 1}.'), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty, reason: 'jamais recopiée');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    await tester.enterText(field, '3102${year + 2}');
+    await settle(tester);
+    expect(find.text('Cette date n’existe pas.'), findsOneWidget);
+    await tester.enterText(field, '3006${year + 2}');
+    await settle(tester);
+    expect(find.text('Différente de celle du chauffeur : c’est la tienne qui sera gardée.'), findsOneWidget);
+    await tester.tap(save);
+    await settle(tester);
+    // « Aucune » is another decision: another key.
+    await tester.tap(find.text('Aucune date de fin sur la pièce'));
+    await settle(tester);
+    expect(find.text('Le chauffeur avait écrit 30/06/${year - 1} : elle sera effacée.'), findsOneWidget);
+    await tester.tap(save);
+    await settle(tester);
+    final posts = server.requests.where((r) => r.method == 'POST' && r.url.path == decisions).toList();
+    expect([for (final p in posts) jsonDecode(p.body)], [
+      {'action': 'accept', 'reasonCode': '', 'endDate': '${year + 2}-06-30'},
+      {'action': 'accept', 'reasonCode': '', 'endDate': 'none'},
+    ]);
+    expect(posts.first.headers['Idempotency-Key'], isNot(posts.last.headers['Idempotency-Key']));
     expect(tester.takeException(), isNull);
   });
 

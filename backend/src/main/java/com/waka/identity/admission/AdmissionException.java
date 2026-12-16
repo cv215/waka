@@ -19,6 +19,8 @@ public final class AdmissionException extends RuntimeException {
         ALREADY_DECIDED,
         /** Founder, 16 December 2026: a piece sent after the approval and expired meanwhile is never accepted. */
         PIECE_EXPIRED,
+        /** Founder, 16 December 2026: an identity document or a licence is accepted with the end date read on it. */
+        END_DATE_REQUIRED,
         /** Security review, 13 December 2026: twenty requests waiting per examiner, so the shared list stays readable. */
         TOO_MANY_PENDING }
     private final Code code;

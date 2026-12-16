@@ -395,8 +395,37 @@ class Detail {
 }
 
 /// One element the agent judged: a photo view or a document.
+/// Founder, 16 December 2026: identity and licence are accepted only with the end date read on them.
+const endDateCodes = {'IDENTITY', 'DRIVING_LICENCE'};
+
+/// What the examiner typed: a day, « none », or nothing complete yet. The server checks it again.
+class EndDateEntry {
+  String text = '';
+  bool none = false;
+
+  DateTime? get day {
+    final m = RegExp(r'^([0-9]{2})/([0-9]{2})/([0-9]{4})$').firstMatch(text);
+    if (m == null) return null;
+    final d = int.parse(m[1]!), month = int.parse(m[2]!), year = int.parse(m[3]!), day = DateTime.utc(year, month, d);
+    return day.year == year && day.month == month && day.day == d ? day : null;
+  }
+
+  /// Null while it is being typed, and when it is right.
+  String? get problem {
+    if (none || text.length < 10) return null;
+    // The day in Cameroon (UTC+1 all year), like the server.
+    final read = day, now = DateTime.now().toUtc().add(const Duration(hours: 1)), today = DateTime.utc(now.year, now.month, now.day);
+    if (read == null) return 'Cette date n’existe pas.';
+    if (read.isBefore(today)) return 'Cette date est passée : demande une correction, motif « Expirée ».';
+    return read.isAfter(DateTime.utc(now.year + 50, now.month, now.day)) ? 'Vérifie l’année.' : null;
+  }
+
+  /// As the server reads it, or null when it is not complete and right.
+  String? get wire => none ? 'none' : day == null || problem != null ? null : day!.toIso8601String().substring(0, 10);
+}
+
 class Review {
-  Review({required this.label, required this.id, required this.isPhoto, this.view});
+  Review({required this.label, required this.id, required this.isPhoto, this.view, this.asksEndDate = false});
   final String label, id;
   final bool isPhoto;
   final String? view;
@@ -404,11 +433,17 @@ class Review {
   String reason = '';
   /// The examiner typed this reason themself (« Autre code… ») instead of choosing it in the list.
   bool customReason = false;
+  final bool asksEndDate;
+  final EndDateEntry endDate = EndDateEntry();
 
-  bool get valid => result == 'acceptable' || (result == 'to_correct' && reasonPattern.hasMatch(reason));
+  bool get endDateMissing => asksEndDate && result == 'acceptable' && endDate.wire == null;
+  /// The date just read replaces the driver's: the piece is no longer expired.
+  bool get readValid => asksEndDate && result == 'acceptable' && endDate.wire != null;
+  bool get valid => (result == 'acceptable' && !endDateMissing) || (result == 'to_correct' && reasonPattern.hasMatch(reason));
   Map<String, Object?> toJson() => isPhoto
       ? {'view': view, 'fileId': id, 'result': result, 'reasonCode': result == 'to_correct' ? reason : null}
-      : {'documentId': id, 'result': result, 'reasonCode': result == 'to_correct' ? reason : null};
+      : {'documentId': id, 'result': result, 'reasonCode': result == 'to_correct' ? reason : null,
+          if (asksEndDate && result == 'acceptable') 'endDate': endDate.wire};
 }
 
 DateTime? optionalInstant(Object? value) => value == null ? null : instant(value);
@@ -1460,6 +1495,7 @@ class DriverPieceItem {
   final DateTime sentAt;
 
   String get car => [brand, model, color, if (year != null) '$year'].whereType<String>().join(' · ');
+  bool get asksEndDate => !isPhoto && endDateCodes.contains(code);
   String get name => isPhoto ? 'Photo « ${photoLabels[code]} »' : documentNames[code] ?? document ?? code;
 
   static (List<DriverPieceItem>, String?) parsePage(Object? value) {

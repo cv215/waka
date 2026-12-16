@@ -453,7 +453,7 @@ Réutilisation :
 
 Envoi A29 : il exige, en plus des champs et des photos, une pièce présente, valide et non « à corriger » pour chaque exigence **établie**. Les pièces des exigences **à confirmer** sont facultatives.
 
-Décision A38 : elle accepte `documentDecisions: [{documentId, result, reasonCode?}]`. Le type de pièce est fixé par le serveur ; l'agent ne peut pas l'envoyer.
+Décision A38 : elle accepte `documentDecisions: [{documentId, result, reasonCode?, endDate?}]`. Le type de pièce est fixé par le serveur ; l'agent ne peut pas l'envoyer. `endDate` est obligatoire pour une identité ou un permis jugé `acceptable`, et refusé partout ailleurs (K59).
 - `request_correction` ne fait corriger que les pièces marquées `to_correct` ; les autres restent acceptées.
 - `approve` est refusé en 409 `APPROVAL_NOT_AVAILABLE` tant qu'une exigence applicable est **à confirmer**.
 - `approve` est refusé en 409 `INCOMPLETE` si une pièce n'est pas acceptée et valide, si les six photos ne sont pas jugées acceptables dans la décision, ou s'il manque un champ du véhicule.
@@ -1165,7 +1165,7 @@ Serveur : `DriverPieces`, `PieceReviews`, `DriverPiecesController` ; table `driv
 - **À l'approbation** : ce qui a été envoyé sans être jugé entre dans la file ; ce qui attendait d'un dossier précédent du même compte est refermé.
 - **Pendant un changement de situation** : une pièce acceptée et valable, avec laquelle il roule, ne peut pas être remplacée depuis le nouveau dossier.
 - **Examen** : fonction `ADMISSION` avec la session d'administration. Personne ne voit ni ne décide ses propres pièces (403 `CONFLICT_OF_INTEREST`), sauf le super administrateur. Seuls les comptes ouverts et encore approuvés apparaissent.
-- **Une seule décision** : compte, dossier puis pièce sont verrouillés dans cet ordre. Déjà décidée ou remplacée : 409 `ALREADY_DECIDED`. Date passée : 409 `PIECE_EXPIRED`, seule une correction est possible. Même agent, même décision, même clé : même réponse (`idempotentReplay: true`).
+- **Une seule décision** : compte, dossier puis pièce sont verrouillés dans cet ordre. Déjà décidée ou remplacée : 409 `ALREADY_DECIDED`. Date passée : 409 `PIECE_EXPIRED`, seule une correction est possible ; pour une identité ou un permis, c'est la date lue par l'agent qui compte (K59). Même agent, même décision, même clé : même réponse (`idempotentReplay: true`).
 - **Motifs d'une correction** (listes fermées, aucun texte libre), les mêmes que pour un dossier :
   - photo : `PLATE_UNREADABLE`, `PHOTO_UNUSABLE`, `PHOTO_FRAMING`, `PHOTO_VEHICLE_MISMATCH`, `VEHICLE_NOT_ELIGIBLE` ;
   - identité et permis : `DOCUMENT_UNREADABLE`, `DOCUMENT_INCOMPLETE`, `DOCUMENT_EXPIRED`, `DOCUMENT_WRONG_TYPE`, `NAME_MISMATCH`, `LICENCE_CATEGORY_WRONG`, `DOCUMENT_FALSIFIED` ;
@@ -1177,7 +1177,7 @@ Serveur : `DriverPieces`, `PieceReviews`, `DriverPiecesController` ; table `driv
 |---|---|---|
 | `GET /api/v1/driver-applications/{applicationId}/pieces` | Aucun paramètre, aucun corps. | 200, les pièces de ce dossier approuvé. Dossier d'un autre ou inconnu : 404 ; pas approuvé : 409 `NOT_APPROVED`. |
 | `GET /api/v1/admin/driver-pieces` | Rien, ou `after` avec le curseur de la page précédente. | 200, `{"items", "next"}`, la plus ancienne en tête, 50 par page. |
-| `POST /api/v1/admin/driver-pieces/{pieceId}/decisions` | `Idempotency-Key` ; exactement `{"action": "accept"\|"request_correction", "reasonCode": ""\|motif}`. | 200, `{"pieceId", "state": "accepted"\|"to_correct", "reasonCode", "decidedAt", "idempotentReplay"}`. |
+| `POST /api/v1/admin/driver-pieces/{pieceId}/decisions` | `Idempotency-Key` ; exactement `{"action": "accept"\|"request_correction", "reasonCode": ""\|motif}`, et `"endDate": "AAAA-MM-JJ"\|"none"` pour accepter une identité ou un permis (K59). | 200, `{"pieceId", "state": "accepted"\|"to_correct", "reasonCode", "decidedAt", "idempotentReplay"}`. |
 
 Réponse du chauffeur, exactement : `{"applicationId", "category", "pieces", "serverTime"}`. Chaque pièce, exactement : `{"kind": "document"\|"photo", "code", "document", "explanation", "state": "missing"\|"received"\|"to_correct"\|"expired"\|"accepted", "reasonCode", "validUntil", "sentAt", "waiting", "sendable", "blocking", "needsRegistration"}`. `sendable` dit si l'envoi est possible, `blocking` si les nouvelles courses attendent cette pièce, `needsRegistration` si l'immatriculation doit d'abord être déclarée.
 
@@ -1185,6 +1185,21 @@ Ligne de la file, exactement : `{"pieceId", "kind", "code", "document", "fileId"
 
 - **Application chauffeur** : « Mes pièces » dans « Mon profil chauffeur » et, quand une pièce bloque, dans « Mon accès chauffeur » ; en français et en anglais. **Administration** : « Pièces à examiner » depuis « Candidatures à examiner », et une ligne dans « À traiter » ; l'écran exige d'afficher l'image avant d'accepter (le serveur, lui, ne le vérifie pas ; le journal dit qui l'a lue). Le message d'approbation invite à envoyer les pièces depuis « Mes pièces ».
 - **Suppression du compte** : les lignes de cette table sont effacées avec le compte.
-- **Limites connues** : une pièce encore valable ne se renouvelle pas à l'avance ; un mauvais fichier envoyé attend la décision d'un agent avant d'être refait ; le chauffeur lit la décision dans l'application, sans notification ; une pièce acceptée sans date de fin ne s'arrête jamais et ne se remplace plus.
+- **Limites connues** : une pièce encore valable ne se renouvelle pas à l'avance ; un mauvais fichier envoyé attend la décision d'un agent avant d'être refait ; le chauffeur lit la décision dans l'application, sans notification ; une identité ou un permis accepté sans date avant K59 garde cette absence de date.
 
 Preuves : `DriverPiecesMySqlVerificationTest` sur MySQL (envoi et accès gardé, autre chauffeur, dossier non approuvé, pièce encore valable ou en examen, double envoi simultané, fichier ou date invalide, refus sans coupure, identité et permis expirés, file et pages, propres pièces, agent sans la fonction, deux examinateurs en même temps, changement de situation, pièce expirée jugée ailleurs, retour d'un ancien serveur), `DriverPiecesControllerTest`, `AccountDeletionMySqlVerificationTest`, `driver_pieces_test.dart` dans les deux applications, `review_reasons_test.dart`.
+
+### K59 - Date de fin lue par l'agent (décision du fondateur du 16 décembre 2026)
+
+« L'agent saisit la date lue. » Avant, une identité ou un permis envoyé sans date et accepté n'expirait jamais et ne pouvait plus être remplacé.
+
+- **Quand** : chaque fois qu'un agent accepte une identité (`IDENTITY`) ou un permis (`DRIVING_LICENCE`), dans l'examen d'un dossier (A38) comme dans « Pièces à examiner » (K58), même si le chauffeur avait écrit une date.
+- **Champ** : `endDate`, soit `"AAAA-MM-JJ"`, soit `"none"` quand aucune date n'est imprimée sur la pièce. Autre écriture : 400.
+- **Refus** : 409 `END_DATE_REQUIRED` sans ce champ ; 409 `PIECE_EXPIRED` si la date est passée au Cameroun ; 400 `INVALID_REQUEST` à plus de 50 ans, ou avec une photo, une pièce du véhicule ou une demande de correction. Un refus n'écrit rien.
+- **Effet** : la date lue remplace celle du chauffeur dans `driver_document.valid_until`. Elle décide de l'accès (A32) et du moment où la pièce peut être remplacée. Une pièce que le chauffeur avait datée par erreur d'un jour passé peut donc être acceptée avec la vraie date.
+- **Journal** : `DRIVER_DOCUMENT_END_DATE` sur la pièce, avec l'agent et ce qu'il a changé, jamais la date elle-même : `DATE_CONFIRMED`, `DATE_ADDED`, `DATE_CHANGED`, `DATE_REMOVED`, `NO_DATE_CONFIRMED`.
+- **Même clé, autre date** : 409 `IDEMPOTENCY_KEY_REUSED`.
+- **Réponses** : inchangées. `endDate` n'apparaît dans aucune ; le chauffeur lit sa date dans `validUntil`.
+- **Écran** : le champ est vide (dans « Pièces à examiner », il n'apparaît qu'une fois l'image affichée) ; la date du chauffeur est affichée pour comparer, jamais recopiée. Aucune migration : les pièces acceptées avant gardent leur date ou leur absence de date, et sont relues seulement si elles sont jugées de nouveau.
+
+Preuves : `DriverPiecesMySqlVerificationTest`, `AdmissionReviewMySqlVerificationTest`, `DriverPiecesControllerTest`, `AdmissionReviewControllerTest`, `driver_pieces_test.dart` et `admin_test.dart` (administration).
