@@ -318,7 +318,7 @@ class StolenDatabaseMySqlVerificationTest {
 
         jdbc.update("UPDATE identity_session SET account_id=? WHERE gate_hash=? AND id=?", paul.account.toString(), gate, thief.session.toString());
         assertNoSession(thief.token, thiefClient);
-        LedgerGuard.open(jdbc, manager, gate, sealKey, clock, LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        sealAgain();
         assertNoSession(thief.token, thiefClient);
         assertEquals(paul.account, sessions.authenticate(paul.token, client).accountId());
         try (SessionGrant grant = emails.signIn(PAUL, PASSWORD, client)) { assertEquals(paul.account, grant.accountId()); }
@@ -335,7 +335,7 @@ class StolenDatabaseMySqlVerificationTest {
         // Erased in the database before the day everything is sealed again: this day does not make it look lost.
         assertEquals(1, jdbc.update("DELETE FROM admin_totp WHERE gate_hash=?", gate));
         clock.advance(60);
-        LedgerGuard.open(jdbc, manager, gate, sealKey, clock, now());
+        sealAgain();
         assertAdmin(AdminException.Code.ALREADY_ENROLLED, () -> admin.enroll(founder.token, client));
 
         clock.advance(60);
@@ -362,7 +362,12 @@ class StolenDatabaseMySqlVerificationTest {
         Person founder = signUp(FOUNDER, client), thief = signUp(THIEF, thiefClient);
         assertAdmin(AdminException.Code.ENROLLMENT_REQUIRED, () -> admin.open(founder.token, client, "123456"));
         var guard = LedgerGuard.open(jdbc, manager, gate, sealKey, clock);
-        assertEquals(List.of("ARGENT lignes=0 sans_sceau=0 montant_xaf=0 comptes=0"), guard.look());
+        var first = guard.beginning().told();
+        assertTrue(first.stream().filter(line -> line.startsWith("GRANT sans_sceau ")).anyMatch(line -> line.contains(" HABILITATIONS "
+                + founder.account.toString().substring(0, 8))), "what the first day takes for true is told: " + first);
+        assertTrue(first.contains("PASSWORD lignes=2 sans_sceau=2"), first::toString);
+        assertNull(LedgerGuard.open(jdbc, manager, gate, sealKey, clock).beginning(), "once");
+        assertEquals(List.of("ARGENT lignes=0 sans_sceau=0 montant_xaf=0 comptes=0"), guard.look().told());
 
         String grant = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,'FINANCE',?,'bootstrap','bootstrap')",
@@ -370,19 +375,61 @@ class StolenDatabaseMySqlVerificationTest {
         jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,'waka:revenue',?,900000,?)",
                 gate, "referral-bonus:" + UUID.randomUUID(), "acct:" + thief.account, now());
         jdbc.update("UPDATE identity_account SET password_hash=REVERSE(password_hash) WHERE gate_hash=? AND id=?", gate, founder.account.toString());
-        var told = guard.look();
+        var look = guard.look();
+        var told = look.told();
         assertEquals("ARGENT lignes=1 sans_sceau=1 montant_xaf=900000 comptes=1", told.getFirst());
         assertTrue(told.contains("GRANT sans_sceau " + grant.substring(0, 8) + " FINANCE " + thief.account.toString().substring(0, 8) + " bootstrap bootstrap"), told::toString);
-        assertTrue(told.contains("PASSWORD lignes=2 sans_sceau=1"), told::toString);
+        assertTrue(told.contains("PASSWORD lignes=2 sans_sceau=1 laisses=1"), told::toString);
         assertTrue(told.stream().noneMatch(line -> line.contains("@") || line.contains("$") || line.length() > 160), told::toString);
-        assertEquals(told, guard.look(), "and nothing was changed");
-        assertEquals(List.of("ARGENT lignes=1 sans_sceau=0 montant_xaf=0 comptes=0"), LedgerGuard.open(jdbc, manager, gate, sealKey, clock, now()).look());
+        assertEquals(look, guard.look(), "and nothing was changed");
+        // A right added once it has been read: nothing is sealed.
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,'HABILITATIONS',?,'bootstrap','bootstrap')",
+                gate, UUID.randomUUID().toString(), thief.account.toString(), now());
+        guard = LedgerGuard.open(jdbc, manager, gate, sealKey, clock, new LedgerGuard.Reseal(now(), look.mark()));
+        assertTrue(guard.resealRefused());
+        assertTrue(guard.look().told().contains("GRANT lignes=" + jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate)
+                + " sans_sceau=2"), () -> "still told, not sealed");
+        assertEquals(List.of("ARGENT lignes=1 sans_sceau=0 montant_xaf=0 comptes=0", "PASSWORD lignes=2 sans_sceau=1 laisses=1"), sealAgain().look().told());
+    }
+
+    /**
+     * Everything is sealed again after a version without seals has worked: what opens the accounts the server already knew is
+     * not taken for true. The person changes it with a code by e-mail; an account opened in the meantime works as it is.
+     */
+    @Test void sealingAgainOpensNobodysAccountToTheThief() {
+        Person paul = signUp(PAUL, client), amina = signUp(AMINA, client);
+        seal();
+        signUp(THIEF, thiefClient);
+        // Amina came while the version without seals was working.
+        jdbc.update("DELETE FROM money_seal WHERE gate_hash=? AND item_id=?", gate, amina.account.toString());
+        jdbc.update("UPDATE identity_account p JOIN identity_account t ON t.gate_hash=p.gate_hash SET p.password_hash=t.password_hash "
+                + "WHERE p.gate_hash=? AND p.id=? AND t.id=?", gate, paul.account.toString(), amina.account.toString());
+        jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=? WHERE gate_hash=? AND id=?", "f".repeat(64), now(), gate, paul.account.toString());
+        String address = column("email_lookup_mac", paul.account);
+        assertTrue(LedgerGuard.open(jdbc, manager, gate, sealKey, clock).look().told().containsAll(
+                List.of("PHONE lignes=1 sans_sceau=1 laisses=1", "PASSWORD lignes=3 sans_sceau=2 laisses=1", "EMAIL lignes=3 sans_sceau=1")));
+        sealAgain();
+        assertFalse(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PASSWORD, paul.account.toString()));
+        assertFalse(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, paul.account.toString()), "no withdrawal to that number");
+        assertEmail(EmailException.Code.INVALID_CREDENTIALS, () -> emails.signIn(PAUL, PASSWORD, thiefClient));
+        try (SessionGrant grant = emails.signIn(AMINA, PASSWORD, client)) { assertEquals(amina.account, grant.accountId()); }
+        assertEquals(address, column("email_lookup_mac", paul.account));
+        UUID reset = emails.startReset(PAUL, client);
+        try (SessionGrant grant = emails.confirmReset(reset, mailbox.code(), OTHER, client)) { assertEquals(paul.account, grant.accountId()); }
+        try (SessionGrant grant = emails.signIn(PAUL, OTHER, client)) { assertEquals(paul.account, grant.accountId()); }
     }
 
     // ---- Helpers ----
 
     private LocalDateTime now() { return LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC); }
     private void seal() { LedgerGuard.open(jdbc, manager, gate, sealKey, clock); }
+    /** The person who holds the server reads what has no seal, then has exactly that sealed. */
+    private LedgerGuard sealAgain() {
+        String mark = LedgerGuard.open(jdbc, manager, gate, sealKey, clock).look().mark();
+        var guard = LedgerGuard.open(jdbc, manager, gate, sealKey, clock, new LedgerGuard.Reseal(now(), mark));
+        assertFalse(guard.resealRefused());
+        return guard;
+    }
     private Person signUp(String email, String from) { return signUp(email, from, PASSWORD); }
     private Person signUp(String email, String from, char[] password) {
         UUID signup = emails.startSignup(email, password, from);

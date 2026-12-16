@@ -197,20 +197,36 @@ public class LocalAppAssembly {
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
         openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock,
-                lookAsked() ? null : asked("WAKA_RESEAL"));
+                lookAsked() ? null : resealAsked());
+        // The very first time, what the base already held and is taken for true from now on: to be read once.
+        if (openedGuard.beginning() != null) {
+            openedGuard.beginning().told().forEach(line -> com.waka.operations.infrastructure.OperationalEvents.withoutSeal("DEPART " + line));
+        }
+        if (openedGuard.resealRefused()) com.waka.operations.infrastructure.OperationalEvents.withoutSeal("CHANGE");
         if (lookAsked()) {
-            try { openedGuard.look().forEach(com.waka.operations.infrastructure.OperationalEvents::withoutSeal); }
+            try {
+                var look = openedGuard.look();
+                look.told().forEach(com.waka.operations.infrastructure.OperationalEvents::withoutSeal);
+                com.waka.operations.infrastructure.OperationalEvents.withoutSeal("EMPREINTE " + look.mark());
+            }
             catch (RuntimeException failed) { com.waka.operations.infrastructure.OperationalEvents.withoutSeal("ECHEC " + failed.getClass().getSimpleName()); }
             com.waka.operations.infrastructure.OperationalEvents.withoutSeal("FIN");
         }
         return sessions;
     }
     /**
-     * WAKA_RESEAL=2026-12-20T14:30, written by the person who holds the server: the figures are sealed again as they stand
-     * (a backup was put back, an older version has worked for a while). Good once, within a day. WAKA_RESEAL=look only
-     * writes to the journal what that would take for true (tools/serveur/resceller-argent.sh does one, then the other).
+     * WAKA_RESEAL=look, written by the person who holds the server (a backup was put back, an older version has worked for a
+     * while): writes to the journal what has no seal, and one mark for all of it. WAKA_RESEAL=2026-12-20T14:30/that mark: the
+     * same things, and only those, are sealed. Good once, within a day. tools/serveur/resceller-argent.sh does one, then the
+     * other.
      */
     private static boolean lookAsked() { return "look".equals(System.getenv("WAKA_RESEAL")); }
+    private static LedgerGuard.Reseal resealAsked() {
+        String asked = System.getenv("WAKA_RESEAL");
+        if (asked == null || asked.isBlank()) return null;
+        try { return LedgerGuard.Reseal.parse(asked.strip()); }
+        catch (IllegalArgumentException | java.time.DateTimeException wrong) { throw new IllegalStateException("WAKA_RESEAL_FORMAT"); }
+    }
     private static java.time.LocalDateTime asked(String setting) {
         String asked = System.getenv(setting);
         if (asked == null || asked.isBlank()) return null;

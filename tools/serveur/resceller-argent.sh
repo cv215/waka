@@ -4,8 +4,8 @@
 # En root, seulement dans ces cas :
 #   - un programme d'avant les sceaux (avant V84) a ete remis en service un moment, puis le nouveau est revenu ;
 #   - une ancienne sauvegarde de la base a ete remise en place.
-# Il montre d'abord tout ce qui serait tenu pour vrai. Jamais apres une alerte dont la cause n'est pas connue : de l'argent
-# invente deviendrait vrai.
+# Il montre d'abord tout ce qui serait tenu pour vrai, puis ne fait sceller que cela : si quelque chose a change entre-temps,
+# rien n'est scelle. Jamais apres une alerte dont la cause n'est pas connue : de l'argent invente deviendrait vrai.
 #   sudo bash /opt/waka/resceller-argent.sh
 # L'authentificateur du fondateur est perdu (rien n'est scelle, rien d'autre ne change) :
 #   sudo bash /opt/waka/resceller-argent.sh --authentificateur
@@ -59,19 +59,27 @@ echo "Le service redemarre et relit tout, sans rien changer..."
 regler "WAKA_RESEAL=look"
 redemarrer
 vu="$(lignes | sed -n 's/.*SCEAUX //p')"
-if [[ "$(tail -n 1 <<<"$vu")" != FIN || -n "$(grep '^ECHEC' <<<"$vu")" ]]; then
+empreinte="$(sed -n 's/^EMPREINTE \([0-9a-f]\{32\}\)$/\1/p' <<<"$vu")"
+if [[ "$(tail -n 1 <<<"$vu")" != FIN || -n "$(grep '^ECHEC' <<<"$vu")" || ${#empreinte} -ne 32 ]]; then
   echo "La lecture n'est pas allee jusqu'au bout : rien n'a ete scelle. sudo journalctl -u waka -n 40 --no-pager" >&2
   exit 1
 fi
 echo
 echo "Ce qui n'a pas de sceau (les 20 premiers de chaque sorte, puis le nombre) :"
-grep -v '^FIN$' <<<"$vu" | sed 's/^/  /'
+grep -vE '^(FIN|EMPREINTE .*|DEPART .*)$' <<<"$vu" | sed 's/^/  /'
 echo
-echo "A verifier un par un : montant_xaf, et chaque ligne GRANT (droit), POST (poste), INVITATION, OFFER (offre), PAYMENT, REFUND."
-echo "Tout cela sera tenu pour vrai, et les retraits rouvriront. Au moindre doute, ne pas continuer."
+echo "A verifier un par un : chaque montant_xaf, et chaque ligne GRANT (droit), POST (poste), INVITATION, OFFER (offre), PAYMENT,"
+echo "REFUND, BONUS (parrainage), FACTOR (authentificateur). Tout cela sera tenu pour vrai, et les retraits rouvriront."
+echo "\"laisses\" : mots de passe, numeros et adresses changes sans le serveur. Ils ne sont pas scelles : ces personnes refont"
+echo "leur mot de passe ou leur numero avec un code recu par e-mail."
+echo "Au moindre doute, ne pas continuer."
 read -r -p "Ecrire SCELLER pour continuer : " reponse
 [[ "$reponse" == SCELLER ]] || { echo "Rien n'a ete scelle."; exit 1; }
-regler "WAKA_RESEAL=$(date -u +%Y-%m-%dT%H:%M)"
+regler "WAKA_RESEAL=$(date -u +%Y-%m-%dT%H:%M)/$empreinte"
 redemarrer
+if [[ -n "$(lignes | grep 'SCEAUX CHANGE')" ]]; then
+  echo "Quelque chose a change depuis la lecture : rien n'a ete scelle. Relancer ce script et relire." >&2
+  exit 1
+fi
 echo "Base scellee a nouveau. Derniers points de controle :"
 sql "SELECT seq,kind,line_count,created_at FROM ledger_checkpoint ORDER BY seq DESC LIMIT 2"

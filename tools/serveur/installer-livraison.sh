@@ -9,19 +9,32 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PROGRAMME=/opt/waka/waka-backend.jar
 # L'empreinte du dernier programme vu en marche par ce script.
 DEMARRE=/opt/waka/.programme-demarre
+PROTEGEE=/etc/systemd/system/waka.service.d/10-base-protegee.conf
 empreinte() { sha256sum "$1" | cut -d' ' -f1; }
+# Les sceaux de l'argent (a partir de V84) ne valent que si le compte du service ne peut rien effacer dans la base.
+if [[ ! -f "$PROTEGEE" && -f "$SRC/waka-backend.jar" ]]; then
+  echo "La base n'est pas encore protegee : lancer d'abord sudo bash $HERE/proteger-base.sh, puis relancer ce script." >&2
+  echo "Rien n'a ete change." >&2
+  exit 1
+fi
 # La protection de la base suit le programme (proteger-base.sh l'a installee) : sa liste de tables change avec les migrations.
-if [[ -f "$HERE/preparer-base.sh" && -f /etc/systemd/system/waka.service.d/10-base-protegee.conf ]]; then
+if [[ -f "$HERE/preparer-base.sh" && -f "$PROTEGEE" ]]; then
   install -o root -g root -m 0755 "$HERE/preparer-base.sh" /opt/waka/preparer-base.sh
   if [[ -f "$HERE/resceller-argent.sh" ]]; then install -o root -g root -m 0750 "$HERE/resceller-argent.sh" /opt/waka/resceller-argent.sh; fi
-elif [[ ! -f /etc/systemd/system/waka.service.d/10-base-protegee.conf ]]; then
-  echo "Attention : l'historique de l'argent n'est pas encore protege dans la base (sudo bash proteger-base.sh)." >&2
 fi
 if [[ -f "$SRC/waka-backend.jar" ]]; then
   # Une livraison qui n'a pas demarre, lancee deux fois ou suivie d'une autre, ne prend jamais la place de la bonne version.
   if [[ -f "$PROGRAMME" ]]; then
     [[ -s "$DEMARRE" ]] || empreinte "$PROGRAMME" > "$DEMARRE"
-    if [[ "$(empreinte "$PROGRAMME")" == "$(cat "$DEMARRE")" ]]; then
+    # Un demarrage plus long que l'attente de ce script (beaucoup a migrer) compte aussi, si le service marche maintenant
+    # avec ce programme : parti apres que le fichier a ete pose, sinon c'est encore celui d'avant qui tourne.
+    depuis="$(systemctl show waka -p ActiveEnterTimestamp --value 2>/dev/null || true)"
+    parti="$([[ -n "$depuis" ]] && date -d "$depuis" +%s 2>/dev/null || echo 0)"
+    if (( parti > $(stat -c %Z "$PROGRAMME") )) && systemctl is-active --quiet waka \
+        && [[ "$(journalctl -u waka --since "$depuis" --no-pager -o cat)" == *APPLICATION_READY* ]]; then empreinte "$PROGRAMME" > "$DEMARRE"; fi
+    if [[ "$(empreinte "$PROGRAMME")" == "$(empreinte "$SRC/waka-backend.jar")" ]]; then
+      echo "Cette version est deja en place : la version d'avant reste gardee dans $PROGRAMME.precedent."
+    elif [[ "$(empreinte "$PROGRAMME")" == "$(cat "$DEMARRE")" ]]; then
       cp -p "$PROGRAMME" "$PROGRAMME.precedent"
     else
       echo "La version en place n'avait pas demarre : la version d'avant reste gardee dans $PROGRAMME.precedent." >&2

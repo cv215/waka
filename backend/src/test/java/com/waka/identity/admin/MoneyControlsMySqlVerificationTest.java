@@ -357,11 +357,16 @@ class MoneyControlsMySqlVerificationTest {
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> reopen(boss, "erase", "VERIFIE_FONDATEUR"));
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> reopen(boss, "undo", null));
         for (String read : Arrays.asList(null, "", "-1", "01", "900 000", "9".repeat(19))) {
-            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> controls.reopen(boss.person.token, client, boss.adminToken, "undo", read, "VERIFIE_FONDATEUR"), read);
+            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> controls.reopen(boss.person.token, client, boss.adminToken, "undo", read, seen.lastAlarm(),
+                    "VERIFIE_FONDATEUR"), read);
+            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> controls.reopen(boss.person.token, client, boss.adminToken, "undo", "900000", read,
+                    "VERIFIE_FONDATEUR"), read);
         }
         assertEquals(900_000L, seen.forgedXaf());
-        assertAdmin(AdminException.Code.AMOUNT_CHANGED, () -> controls.reopen(boss.person.token, client, boss.adminToken, "keep", "5", "VERIFIE_FONDATEUR"),
+        assertAdmin(AdminException.Code.AMOUNT_CHANGED, () -> controls.reopen(boss.person.token, client, boss.adminToken, "keep", "5", seen.lastAlarm(), "VERIFIE_FONDATEUR"),
                 "what they read is no longer what waits");
+        assertAdmin(AdminException.Code.AMOUNT_CHANGED, () -> controls.reopen(boss.person.token, client, boss.adminToken, "keep", "900000", "0",
+                "VERIFIE_FONDATEUR"), "nor are the alarms");
         assertTrue(guard.paused());
         assertFalse(reopen(boss, "undo", "VERIFIE_FONDATEUR").withdrawalsPaused());
         assertEquals(5_000, Ledger.balance(jdbc, gate, Ledger.account(person.toString())));
@@ -564,7 +569,7 @@ class MoneyControlsMySqlVerificationTest {
     private int checkpoints() { return jdbc.queryForObject("SELECT COUNT(*) FROM ledger_checkpoint WHERE gate_hash=?", Integer.class, gate); }
     private MoneyControls.Controls close(Staff by, UUID gap, String reason) { return controls.closeGap(by.person.token, client, by.adminToken, gap, reason); }
     private MoneyControls.Controls reopen(Staff by, String lines, String reason) {
-        return controls.reopen(by.person.token, client, by.adminToken, lines, String.valueOf(guard.state().forgedXaf()), reason);
+        return controls.reopen(by.person.token, client, by.adminToken, lines, String.valueOf(guard.state().forgedXaf()), String.valueOf(guard.state().lastAlarm()), reason);
     }
     /** The same person hours later: signed in again, second factor again. */
     private Staff again(Staff before) {

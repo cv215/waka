@@ -56,8 +56,12 @@ public final class LedgerGuard {
     public record Check(long lines, int suspicions, Integer checkpoint) { }
     /** An alarm not answered yet. {@code pocket}: credit, earnings or other; amounts and dates only, never a person. */
     public record Alarm(long id, Reason reason, Instant raisedAt, Long entryId, Long amountXaf, String pocket, Instant entryAt) { }
-    /** {@code forgedXaf} and {@code forgedPockets}: what the lines without a seal bring, and to how many accounts. */
-    public record State(boolean paused, Instant lastCheckedAt, Long linesChecked, List<Alarm> alarms, long forgedXaf, int forgedPockets) { }
+    /**
+     * {@code forgedXaf} and {@code forgedPockets}: what the lines without a seal bring, and to how many accounts.
+     * {@code lastAlarm}: the number of the last alarm raised, given back to {@link #reopen} with the amount.
+     */
+    public record State(boolean paused, Instant lastCheckedAt, Long linesChecked, List<Alarm> alarms, long forgedXaf, int forgedPockets,
+            long lastAlarm) { }
     /** A line of one journal, and whether the server wrote it. */
     record Written(int lineNo, Ledger.Line line, boolean genuine) { }
 
@@ -66,7 +70,7 @@ public final class LedgerGuard {
     private record Checkpoint(int seq, String kind, long upTo, long lines, byte[] digest, long alarmId, int strangers, String by, LocalDateTime at, byte[] seal) { }
     private record Block(byte[] digest, long lines) { }
     private record Doubtful(long xaf, int pockets) { }
-    /** CHANGED: the doubtful amount is not the one the person has read; nothing was done, the new one is ready to be read. */
+    /** CHANGED: the amount or the alarms are not those the person has read; nothing was done, the new ones are ready to be read. */
     public enum Reopening { DONE, NOTHING_WAITS, CHANGED }
     private static final RowMapper<Entry> ENTRY = (rs, n) -> new Entry(rs.getLong("id"), rs.getString("journal"), rs.getInt("line_no"),
             rs.getString("debit_account"), rs.getString("credit_account"), rs.getLong("amount_xaf"), rs.getObject("created_at", LocalDateTime.class),
@@ -81,6 +85,8 @@ public final class LedgerGuard {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate own;
+    /** One picture of the database from its first reading to its last: what is sealed is what was read, not what came since. */
+    private final TransactionTemplate whole;
     private final String gate;
     private final LedgerSeal seal;
     private final Clock clock;
@@ -98,12 +104,17 @@ public final class LedgerGuard {
     /** The last reading that found nothing, with or without a checkpoint. */
     private volatile Check verified;
     private volatile Instant verifiedAt;
+    private Look beginning;
+    private boolean resealRefused;
 
     private LedgerGuard(JdbcTemplate jdbc, PlatformTransactionManager manager, String gate, byte[] key, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.own = new TransactionTemplate(Objects.requireNonNull(manager));
         this.own.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.own.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.whole = new TransactionTemplate(manager);
+        this.whole.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.whole.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.gate = Objects.requireNonNull(gate);
         this.seal = new LedgerSeal(key, gate);
         this.clock = Objects.requireNonNull(clock);
@@ -119,30 +130,51 @@ public final class LedgerGuard {
     }
 
     /**
-     * {@code reseal}: a date and hour (2026-12-20T14:30) written in the server's own settings by the person who holds the
-     * server, after a version without seals has worked for a while or a backup was put back. Everything is then sealed as it
-     * stands, as the very first time, and the withdrawals open. Good once, and only within a day of that hour.
+     * {@code reseal}: asked in the server's own settings by the person who holds the server, after a version without seals
+     * has worked for a while or a backup was put back. What they have read ({@link #look}) is then sealed, and the
+     * withdrawals open. Good once, only within a day of that hour, and only while there is nothing else to read.
      */
-    public static LedgerGuard open(JdbcTemplate jdbc, PlatformTransactionManager manager, String gate, byte[] key, Clock clock, LocalDateTime reseal) {
+    public static LedgerGuard open(JdbcTemplate jdbc, PlatformTransactionManager manager, String gate, byte[] key, Clock clock, Reseal reseal) {
         var guard = new LedgerGuard(jdbc, manager, gate, key, clock);
         guard.start(reseal);
         OPEN.put(gate, guard);
         return guard;
     }
 
-    private void start(LocalDateTime reseal) {
+    /** {@code at}: when it was asked; {@code mark}: the {@link Look#mark} of what was read. */
+    public record Reseal(LocalDateTime at, String mark) {
+        /** As written in the settings: 2026-12-20T14:30/the mark. */
+        public static Reseal parse(String text) {
+            int slash = text.indexOf('/');
+            String mark = slash < 0 ? "" : text.substring(slash + 1);
+            if (!mark.matches("[0-9a-f]{32}")) throw new IllegalArgumentException("RESEAL_FORMAT");
+            return new Reseal(LocalDateTime.parse(text.substring(0, slash)), mark);
+        }
+    }
+    /** {@code told}: what the server did not write, line by line; {@code mark}: one value for all of it. */
+    public record Look(List<String> told, String mark) { }
+    /** What the base held the very first time, told once by the caller; null on any other start. */
+    public Look beginning() { return beginning; }
+    /** Asked for, and not done: something has changed since it was read. */
+    public boolean resealRefused() { return resealRefused; }
+
+    private void start(Reseal reseal) {
         var missing = new boolean[1];
-        own.executeWithoutResult(status -> {
+        whole.executeWithoutResult(status -> {
             var genuine = checkpoints().stream().filter(this::genuine).toList();
             if (!genuine.isEmpty()) lastSeq = genuine.getLast().seq;
-            String by = reseal == null || Duration.between(reseal, now()).abs().compareTo(Duration.ofDays(1)) > 0 ? null
-                    : ROOT + reseal.truncatedTo(ChronoUnit.MINUTES);
-            if (by != null && genuine.stream().noneMatch(one -> by.equals(one.by))) { sealAll("reviewed", highestAlarm(), by); return; }
+            String by = reseal == null || Duration.between(reseal.at, now()).abs().compareTo(Duration.ofDays(1)) > 0 ? null
+                    : ROOT + reseal.at.truncatedTo(ChronoUnit.MINUTES);
+            if (by != null && genuine.stream().noneMatch(one -> by.equals(one.by))) {
+                if (look().mark.equals(reseal.mark)) { sealAll("reviewed", highestAlarm(), by); return; }
+                resealRefused = true;
+            }
             if (!genuine.isEmpty()) return;
             Integer sealed = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM ledger_entry WHERE gate_hash=? AND seal IS NOT NULL) "
                     + "+ (SELECT COUNT(*) FROM ledger_late_seal WHERE gate_hash=?) + (SELECT COUNT(*) FROM money_seal WHERE gate_hash=?) "
                     + "+ (SELECT COUNT(*) FROM ledger_checkpoint WHERE gate_hash=?)", Integer.class, gate, gate, gate, gate);
             if (sealed != null && sealed > 0) { missing[0] = true; return; }
+            beginning = look(true);
             sealAll("start", 0, null);
         });
         if (missing[0]) raise(List.of(new Suspicion(Reason.CHECKPOINT_MISSING, null)));
@@ -194,12 +226,7 @@ public final class LedgerGuard {
         var blocks = scan.finish();
         doubtful = scan.doubtful();
         for (Entry forged : scan.forged) found.add(new Suspicion(Reason.LINE_FORGED, forged.id));
-        for (int i = 0; i < chain.size(); i++) {
-            if (!Arrays.equals(blocks.get(i).digest, chain.get(i).digest) || blocks.get(i).lines != chain.get(i).lines) {
-                found.add(new Suspicion(Reason.HISTORY_CHANGED, null));
-                break;
-            }
-        }
+        compare(chain, blocks, found);
         if (!found.isEmpty()) raise(found);
         // Nothing found, or found and written as an alarm: the doubt is over, unless its transaction may still be open.
         if (doubted != 0 && started >= doubted + DOUBT.toMillis()) doubt.compareAndSet(doubted, 0);
@@ -210,6 +237,15 @@ public final class LedgerGuard {
         var block = blocks.getLast();
         Integer seq = own.execute(status -> write("check", ends.getLast(), block, chain.getLast().alarmId, null));
         return new Check(scan.lines, 0, seq);
+    }
+
+    /** The history up to each checkpoint must still be the one it was written on. */
+    private static void compare(List<Checkpoint> chain, List<Block> blocks, List<Suspicion> found) {
+        for (int i = 0; i < chain.size(); i++) {
+            if (Arrays.equals(blocks.get(i).digest, chain.get(i).digest) && blocks.get(i).lines == chain.get(i).lines) continue;
+            found.add(new Suspicion(Reason.HISTORY_CHANGED, null));
+            return;
+        }
     }
 
     private List<Checkpoint> checkpoints() {
@@ -267,6 +303,16 @@ public final class LedgerGuard {
                 .stream().filter(line -> !line.debit.equals(except)).mapToLong(Entry::amount).sum();
     }
 
+    /**
+     * What the server itself left on this account: a line added by hand neither fills nor empties it. Once the super
+     * administrator has undone one, it counts together with its opposite, sealed in the same transaction: nothing.
+     */
+    long held(String account) {
+        return genuine(jdbc.query("SELECT * FROM ledger_entry WHERE gate_hash=? AND credit_account=? UNION ALL "
+                + "SELECT * FROM ledger_entry WHERE gate_hash=? AND debit_account=?", ENTRY, gate, account, gate, account)).stream()
+                .mapToLong(line -> line.credit.equals(account) ? line.amount : -line.amount).sum();
+    }
+
     /** The lines of one journal, in order. */
     List<Written> journal(String journal) {
         var lines = jdbc.query("SELECT * FROM ledger_entry WHERE gate_hash=? AND journal=? ORDER BY line_no", ENTRY, gate, journal);
@@ -304,15 +350,19 @@ public final class LedgerGuard {
             int written = 0;
             for (Suspicion one : waiting) {
                 if (written >= MAX_ALARMS) break;
-                Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM ledger_alarm WHERE gate_hash=? AND id>? AND reason=? AND entry_id<=>?",
-                        Integer.class, gate, answered, one.reason.name(), one.entryId);
-                if (known != null && known > 0) continue;
+                if (told(one, answered)) continue;
                 jdbc.update("INSERT INTO ledger_alarm (gate_hash,reason,entry_id,raised_at) VALUES (?,?,?,?)", gate, one.reason.name(), one.entryId, now());
                 written++;
             }
         });
         lastAlarm = Math.max(lastAlarm, highestAlarm());
         unsaid.removeAll(waiting);
+    }
+
+    private boolean told(Suspicion one, long answered) {
+        Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM ledger_alarm WHERE gate_hash=? AND id>? AND reason=? AND entry_id<=>?",
+                Integer.class, gate, answered, one.reason.name(), one.entryId);
+        return known != null && known > 0;
     }
 
     /** For the administration, whose caller has checked the right to read it. */
@@ -332,7 +382,8 @@ public final class LedgerGuard {
         Instant at = last.map(one -> instant(one.at)).orElse(null), later = verifiedAt;
         Long lines = last.map(Checkpoint::lines).orElse(null);
         boolean newer = later != null && (at == null || later.isAfter(at));
-        return new State(paused, newer ? later : at, newer ? (Long) verified.lines : lines, alarms, forged[0], (int) forged[1]);
+        return new State(paused, newer ? later : at, newer ? (Long) verified.lines : lines, alarms, forged[0], (int) forged[1],
+                Math.max(lastAlarm, highestAlarm()));
     }
 
     /** When the server's last checkpoint was written; null when there is none. One put by hand counts for nothing. */
@@ -349,35 +400,47 @@ public final class LedgerGuard {
     /**
      * The super administrator has looked: the withdrawals open again. The lines without a genuine seal are either undone by
      * an opposite line ({@code undo}: an amount added by hand is worth nothing any more) or kept as they are. Nothing is
-     * ever erased. {@code read}: the amount of those lines the person has in front of them; lines added since then are not
-     * decided for them. {@code afterwards} runs in the same transaction (the administration's journal).
+     * ever erased. {@code read} and {@code alarm}: the amount of those lines and the last alarm the person has in front of
+     * them; what came since then is not decided for them. {@code afterwards} runs in the same transaction (the
+     * administration's journal).
      */
-    public Reopening reopen(String actor, boolean undo, long read, Consumer<Integer> afterwards) {
+    public Reopening reopen(String actor, boolean undo, long read, long alarm, Consumer<Integer> afterwards) {
         Objects.requireNonNull(actor);
         if (!paused()) return Reopening.NOTHING_WAITS;
+        var found = new ArrayList<Suspicion>();
         Reopening done = own.execute(status -> {
             // Two clicks at once: both write the same number below, and the second one is cancelled whole. No lock here: the
             // server's own database account may only read this table and add to it.
             long answers = Math.max(lastAlarm, highestAlarm());
-            if (answers <= answered()) return Reopening.NOTHING_WAITS;
+            long answered = answered();
+            if (answers <= answered) return Reopening.NOTHING_WAITS;
+            if (answers != alarm) return Reopening.CHANGED;
             // A new start: the history as it stands now. Only settled lines, as for any checkpoint.
             long last = lastId();
             long previous = checkpoints().stream().filter(this::genuine).mapToLong(Checkpoint::upTo).max().orElse(0);
-            var scan = new Scan(List.of(Math.min(Math.max(settled(), previous), last)), Integer.MAX_VALUE);
+            var chain = chain(found);
+            var ends = new ArrayList<Long>(chain.stream().map(Checkpoint::upTo).toList());
+            ends.add(Math.min(Math.max(settled(), previous), last));
+            var scan = new Scan(ends, Integer.MAX_VALUE);
             pages(last, scan);
+            var blocks = scan.finish();
             doubtful = scan.doubtful();
-            if (scan.doubtful().xaf != read) return Reopening.CHANGED;
+            // Something erased or changed that no alarm has told yet: it is told first, never taken with the rest.
+            compare(chain, blocks, found);
+            found.removeIf(one -> told(one, answered));
+            if (!found.isEmpty() || scan.doubtful().xaf != read) return Reopening.CHANGED;
             // The corrections first, the late seals after: a line put by hand under the name of a correction never takes its place.
             if (undo) for (Entry line : scan.forged) {
                 if (!Ledger.post(jdbc, gate, CORRECTION_JOURNAL + line.id, clock.instant(),
                         List.of(new Ledger.Line(line.credit, line.debit, line.amount)))) throw new IllegalStateException("LEDGER_CORRECTION");
             }
             sealLate(scan.forged);
-            write("reviewed", scan.ends.getFirst(), scan.finish().getFirst(), answers, actor);
+            write("reviewed", ends.getLast(), blocks.getLast(), answers, actor);
             afterwards.accept(scan.forged.size());
             return Reopening.DONE;
         });
         if (done == Reopening.DONE) doubtful = null;
+        else if (!found.isEmpty()) raise(found);
         return done;
     }
 
@@ -385,13 +448,15 @@ public final class LedgerGuard {
      * For the person who holds the server, before everything is sealed again ({@link #open}): what would be taken for true
      * although the server did not write it. Nothing is changed.
      */
-    public List<String> look() {
+    public Look look() { return look(false); }
+    /** {@code first}: nothing has ever been sealed. */
+    private Look look(boolean first) {
         var scan = new Scan(List.of(0L), 0);
         pages(lastId(), scan);
         var told = new ArrayList<String>();
         told.add("ARGENT lignes=" + scan.lines + " sans_sceau=" + scan.more + " montant_xaf=" + scan.doubtful().xaf + " comptes=" + scan.doubtful().pockets);
-        told.addAll(MoneySeals.look(jdbc, gate, this));
-        return told;
+        told.addAll(MoneySeals.look(jdbc, gate, this, first, scan.strange::update));
+        return new Look(List.copyOf(told), java.util.HexFormat.of().formatHex(scan.strange.digest(), 0, 16));
     }
 
     // ---- Reading, sealing ----
@@ -466,7 +531,7 @@ public final class LedgerGuard {
         private final int limit;
         private final List<Block> blocks = new ArrayList<>();
         private final List<Entry> forged = new ArrayList<>();
-        private final MessageDigest digest = sha256();
+        private final MessageDigest digest = sha256(), strange = sha256();
         private final java.util.Set<String> pockets = new java.util.HashSet<>();
         private long lines, xaf;
         private int more;
@@ -479,6 +544,7 @@ public final class LedgerGuard {
                 count(line);
                 if (genuine(line, late)) continue;
                 xaf += line.amount;
+                feed(strange, line);
                 if (pockets.size() < MAX_POCKETS) pockets.add(line.credit);
                 if (forged.size() < limit) forged.add(line); else more++;
             }

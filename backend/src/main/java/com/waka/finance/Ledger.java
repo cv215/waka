@@ -86,6 +86,12 @@ public final class Ledger {
         return guard.received(account, null) - out;
     }
 
+    /** What is still kept for a ride or a seat, as the server wrote it: a line added by hand does not make it look shared out. */
+    public static long held(JdbcTemplate jdbc, String gate, String account) {
+        LedgerGuard guard = LedgerGuard.of(gate);
+        return guard == null ? balance(jdbc, gate, account) : guard.held(account);
+    }
+
     /** What an account received since the beginning, without what came from {@code except}. */
     public static long entered(JdbcTemplate jdbc, String gate, String account, String except) {
         LedgerGuard guard = LedgerGuard.of(gate);

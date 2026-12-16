@@ -39,11 +39,12 @@ public final class MoneyControls {
 
     /**
      * {@code historyCheckedAt}: the last reading that found nothing. {@code alarms}: not answered yet, fifty at most.
-     * {@code forgedXaf} and {@code forgedPockets}: what the lines added by hand bring, to how many accounts. {@code comparable}
+     * {@code forgedXaf} and {@code forgedPockets}: what the lines added by hand bring, to how many accounts. {@code lastAlarm}:
+     * the last one raised, given back with a decision (as text: a number written by hand may be very long). {@code comparable}
      * is false when the provider does not list its operations. {@code running}: a control somebody asked for is under way.
      */
     public record Controls(boolean withdrawalsPaused, Instant historyCheckedAt, Long historyLines, List<LedgerGuard.Alarm> alarms,
-            long forgedXaf, int forgedPockets,
+            long forgedXaf, int forgedPockets, String lastAlarm,
             boolean comparable, Instant comparedAt, Integer comparedOperations, boolean comparisonLate, List<Gap> gaps, int openGaps,
             boolean running, boolean mayDecide) { }
     public record Gap(UUID id, String kind, String itemKind, UUID itemId, String reference, Long oursXaf, Long theirsXaf, Instant occurredAt,
@@ -167,18 +168,19 @@ public final class MoneyControls {
 
     /**
      * HABILITATIONS: the withdrawals open again. {@code undo} cancels the doubtful lines by an opposite line, {@code keep}
-     * leaves them as they are. Nothing is erased; the decision is written to the journal with it. {@code read}: the amount
-     * of those lines as the person has read it (AMOUNT_CHANGED when others were added since: they read it again).
+     * leaves them as they are. Nothing is erased; the decision is written to the journal with it. {@code read} and
+     * {@code alarm}: the amount of those lines and the last alarm as the person has read them (AMOUNT_CHANGED when something
+     * came since: they read it again).
      */
-    public Controls reopen(char[] token, String client, char[] adminToken, String lines, String read, String reasonCode) {
-        if (lines == null || !Set.of("undo", "keep").contains(lines) || read == null || !read.matches("0|[1-9][0-9]{0,17}")
+    public Controls reopen(char[] token, String client, char[] adminToken, String lines, String read, String alarm, String reasonCode) {
+        if (lines == null || !Set.of("undo", "keep").contains(lines) || whole(read) < 0 || whole(alarm) < 0
                 || reasonCode == null || !reasonCode.matches(REASON)) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
         var context = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, allowed) -> new Out<>(allowed, null),
                 code -> new Out<PersistentAdminService.AdminContext>(null, code)));
         // Outside the transaction of the checks above: reading the whole history again takes a moment.
-        switch (guard.reopen(context.accountId().toString(), "undo".equals(lines), Long.parseLong(read), doubtful -> audit(context,
+        switch (guard.reopen(context.accountId().toString(), "undo".equals(lines), whole(read), whole(alarm), doubtful -> audit(context,
                 "WITHDRAWALS_REOPENED", "ledger", lines.toUpperCase(Locale.ROOT) + "_" + doubtful, reasonCode))) {
             case NOTHING_WAITS -> throw new AdminException(AdminException.Code.NOT_FOUND);
             case CHANGED -> throw new AdminException(AdminException.Code.AMOUNT_CHANGED);
@@ -191,6 +193,12 @@ public final class MoneyControls {
                 + "\n\nSi ce n’est pas toi, change tout de suite ton mot de passe et fais arrêter le serveur.");
         historyDue = Instant.EPOCH;
         return controls(token, client, adminToken);
+    }
+
+    /** The number, or -1. */
+    private static long whole(String text) {
+        if (text == null || !text.matches("0|[1-9][0-9]{0,18}")) return -1;
+        try { return Long.parseLong(text); } catch (NumberFormatException tooLong) { return -1; }
     }
 
     /** HABILITATIONS: a difference was looked at; it leaves the list for good. The money itself is not touched. */
@@ -213,7 +221,7 @@ public final class MoneyControls {
         var last = reconciliation.past("ok", false);
         var open = openGaps();
         return new Controls(history.paused(), history.lastCheckedAt(), history.linesChecked(), history.alarms(), history.forgedXaf(),
-                history.forgedPockets(), comparable, last == null ? null : last.finishedAt(), last == null ? null : last.operations(),
+                history.forgedPockets(), String.valueOf(history.lastAlarm()), comparable, last == null ? null : last.finishedAt(), last == null ? null : last.operations(),
                 comparable && late(clock.instant()), open.stream().limit(100).toList(), open.size(), historyAsked || comparisonAsked, mayDecide);
     }
 

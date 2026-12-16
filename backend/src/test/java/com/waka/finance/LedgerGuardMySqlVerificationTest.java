@@ -190,7 +190,7 @@ class LedgerGuardMySqlVerificationTest {
         assertEquals("pending", withdraw(thief, 3_000).state());
         assertEquals("pending", withdraw(honest, 2_000).state());
         assertNotNull(guard.check(true).checkpoint());
-        assertEquals(LedgerGuard.Reopening.NOTHING_WAITS, guard.reopen(UUID.randomUUID().toString(), true, 0, count -> fail()), "nothing waits any more");
+        assertEquals(LedgerGuard.Reopening.NOTHING_WAITS, guard.reopen(UUID.randomUUID().toString(), true, 0, guard.state().lastAlarm(), count -> fail()), "nothing waits any more");
     }
 
     /** The same money paid to an accomplice, whose own lines are all genuine: the withdrawals are already stopped. */
@@ -389,7 +389,8 @@ class LedgerGuardMySqlVerificationTest {
         assertEquals(PaymentException.Code.WITHDRAWALS_PAUSED, refused(() -> withdraw(thief, 2_000)));
         assertEquals(500, guard.state().forgedXaf());
         byHand("referral-bonus:" + UUID.randomUUID(), Ledger.REVENUE, credit(thief), 1_000_000, null);
-        assertEquals(LedgerGuard.Reopening.CHANGED, guard.reopen(UUID.randomUUID().toString(), false, 500, count -> fail()));
+        long alarm = guard.state().lastAlarm();
+        assertEquals(LedgerGuard.Reopening.CHANGED, guard.reopen(UUID.randomUUID().toString(), false, 500, alarm, count -> fail()));
         assertTrue(guard.paused());
         assertEquals(1_000_500, guard.state().forgedXaf(), "the whole amount, whether each line was already told or not");
         assertEquals(1, guard.state().forgedPockets());
@@ -464,21 +465,110 @@ class LedgerGuardMySqlVerificationTest {
         topUp(person, 5_000);
         byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(person), 3_000, null); // as the older version wrote them
         assertEquals(1, guard.check(false).suspicions());
-        LocalDateTime asked = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
-        guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock, asked.minusDays(2));
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        var read = guard.look();
+        assertEquals("ARGENT lignes=2 sans_sceau=1 montant_xaf=3000 comptes=1", read.told().getFirst());
+        guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock, new LedgerGuard.Reseal(now.minusDays(2), read.mark()));
         assertTrue(guard.paused(), "a date too old is no longer good");
+        assertFalse(guard.resealRefused());
+        // One more line since it was read: nothing is sealed, it is read again.
+        byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(person), 1, null);
+        guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock, new LedgerGuard.Reseal(now, read.mark()));
+        assertTrue(guard.paused());
+        assertTrue(guard.resealRefused());
+        assertEquals(2, guard.check(false).suspicions());
+        var asked = new LedgerGuard.Reseal(now, guard.look().mark());
         guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock, asked);
+        assertFalse(guard.resealRefused());
         payments.guardedBy(guard);
         assertFalse(guard.paused());
         assertEquals(0, guard.check(false).suspicions());
-        assertEquals(8_000, payments.wallet(person.token, client).creditXaf());
+        assertEquals(8_001, payments.wallet(person.token, client).creditXaf());
         // The setting left in place: the next start seals nothing.
         byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(person), 9_000, null);
         guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock, asked);
         assertEquals(1, guard.check(false).suspicions());
         assertTrue(guard.paused());
+        for (String wrong : List.of("", "look", "2026-12-20T14:30", "2026-12-20T14:30/", "/" + "a".repeat(32), "2026-12-20T14:30/" + "A".repeat(32))) {
+            assertThrows(RuntimeException.class, () -> LedgerGuard.Reseal.parse(wrong), wrong);
+        }
+        assertEquals(asked, LedgerGuard.Reseal.parse(asked.at() + "/" + asked.mark()));
     }
 
+    /** Added by somebody else once everything was read, and before it is sealed: it is not taken with the rest. */
+    @Test void whatArrivesWhileEverythingIsSealedIsNotSealedWithIt() {
+        open();
+        Login thief = login("+2376" + "9".repeat(8));
+        byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(thief), 3_000, null);
+        var asked = new LedgerGuard.Reseal(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), guard.look().mark());
+        var readings = new java.util.concurrent.atomic.AtomicInteger();
+        var watched = new JdbcTemplate(jdbc.getDataSource()) {
+            @Override public <T> T queryForObject(String sql, Class<T> type, Object... arguments) {
+                // The first one is for what is read, the second one for what is sealed. Another thread: another connection.
+                if (sql.contains("MAX(id),0) FROM ledger_entry") && readings.incrementAndGet() == 2) {
+                    java.util.concurrent.CompletableFuture.runAsync(() -> byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(thief), 900_000, null)).join();
+                }
+                return super.queryForObject(sql, type, arguments);
+            }
+        };
+        guard = LedgerGuard.open(watched, plain, gate, keys[5], clock, asked);
+        assertEquals(2, readings.get());
+        assertFalse(guard.resealRefused());
+        payments.guardedBy(guard);
+        assertEquals(1, guard.check(false).suspicions());
+        assertEquals(900_000, guard.state().forgedXaf());
+        assertEquals(3_000, payments.wallet(thief.token, client).creditXaf());
+        assertEquals(PaymentException.Code.WITHDRAWALS_PAUSED, refused(() -> withdraw(thief, 2_000)));
+    }
+
+    /**
+     * Everything is sealed again: the provider's number of a deposit already counted, or of a withdrawal it refused, written
+     * on one still waiting, is not taken for true. The one of an item already settled is.
+     */
+    @Test void sealingAgainCountsNoOperationOfTheProviderTwice() {
+        open();
+        Login thief = login("+2376" + "9".repeat(8));
+        topUp(thief, 10_000);
+        UUID paid = deposit(thief), kept = deposit(thief);
+        for (UUID one : List.of(paid, kept)) {
+            provider.settle(one, PaymentProvider.State.SUCCEEDED, 1_000L);
+            payments.refreshPayment(one.toString());
+        }
+        UUID refused = withdraw(thief, 2_000).withdrawalId();
+        provider.settle(refused, PaymentProvider.State.FAILED, null);
+        payments.refreshWithdrawal(refused.toString());
+        assertEquals(12_000, Ledger.balance(jdbc, gate, credit(thief)));
+        UUID never = deposit(thief), left = withdraw(thief, 2_000).withdrawalId();
+        change("UPDATE payment SET provider_reference=NULL WHERE gate_hash=? AND id=?", gate, paid.toString());
+        change("UPDATE payment SET provider_reference=? WHERE gate_hash=? AND id=?", "fk-" + paid, gate, never.toString());
+        change("UPDATE withdrawal SET provider_reference=NULL WHERE gate_hash=? AND id=?", gate, refused.toString());
+        change("UPDATE withdrawal SET provider_reference=? WHERE gate_hash=? AND id=?", "fk-" + refused, gate, left.toString());
+        // Settled while the version without seals was working.
+        change("DELETE FROM money_seal WHERE gate_hash=? AND kind='PAYMENT_REFERENCE' AND item_id=?", gate, kept.toString());
+        var look = guard.look();
+        assertTrue(look.told().containsAll(List.of("PAYMENT_REFERENCE lignes=2 sans_sceau=2 laisses=1", "WITHDRAWAL_REFERENCE lignes=1 sans_sceau=1 laisses=1")),
+                look.told()::toString);
+
+        guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock, new LedgerGuard.Reseal(LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC), look.mark()));
+        assertFalse(guard.resealRefused());
+        payments.guardedBy(guard);
+        assertTrue(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, kept.toString()));
+        payments.refreshPayment(never.toString());
+        payments.refreshWithdrawal(left.toString());
+        assertEquals("pending", state(never));
+        assertEquals("sent", jdbc.queryForObject("SELECT state FROM withdrawal WHERE gate_hash=? AND id=?", String.class, gate, left.toString()));
+        assertEquals(10_000, Ledger.balance(jdbc, gate, credit(thief)));
+        // Our own number still works: the provider's answer about these very ones is taken.
+        provider.statuses.put(never.toString(), new PaymentProvider.Status(PaymentProvider.State.SUCCEEDED, 1_000L, "XAF"));
+        payments.refreshPayment(never.toString());
+        assertEquals("succeeded", state(never));
+        assertEquals(11_000, Ledger.balance(jdbc, gate, credit(thief)));
+        assertEquals(0, guard.check(false).suspicions());
+    }
+
+    private UUID deposit(Login person) {
+        return payments.pay(person.token, client, UUID.randomUUID(), "topup", null, "cm.mtn", numbers.get(person.account), 1_000).paymentId();
+    }
     private void change(String sql, Object... arguments) { assertEquals(1, jdbc.update(sql, arguments), sql); }
 
     /** Another key (another server, a stolen copy of the database) seals nothing here. */
@@ -494,13 +584,39 @@ class LedgerGuardMySqlVerificationTest {
         assertEquals(PaymentException.Code.WITHDRAWALS_PAUSED, refused(() -> withdraw(person, 2_000)));
     }
 
+    /** What is erased while the person reads a small alarm is told first: never taken with the decision on the other one. */
+    @Test void whatWasErasedSinceTheAlarmWasReadIsNotTakenWithIt() {
+        open();
+        Login thief = login("+2376" + "9".repeat(8));
+        topUp(thief, 3_000);
+        withdraw(thief, 2_000);
+        night();
+        byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(thief), 1, null);
+        guard.check(false);
+        var read = guard.state();
+        assertEquals(List.of(1L, 1), List.of(read.forgedXaf(), read.forgedPockets()));
+        // With a full access to the base only: the service's own account may not erase anything here.
+        assertTrue(jdbc.update("DELETE FROM ledger_entry WHERE gate_hash=? AND debit_account=?", gate, credit(thief)) > 0);
+        assertEquals(LedgerGuard.Reopening.CHANGED, guard.reopen(UUID.randomUUID().toString(), false, 1, read.lastAlarm(), count -> fail()));
+        assertTrue(guard.paused());
+        assertEquals(Set.of(LedgerGuard.Reason.LINE_FORGED, LedgerGuard.Reason.HISTORY_CHANGED),
+                guard.state().alarms().stream().map(LedgerGuard.Alarm::reason).collect(java.util.stream.Collectors.toSet()));
+        // The alarm it has just raised was not read either.
+        assertEquals(LedgerGuard.Reopening.CHANGED, guard.reopen(UUID.randomUUID().toString(), false, 1, read.lastAlarm(), count -> fail()));
+        // Once read, the decision is theirs.
+        reopened(true, 1);
+        assertFalse(guard.paused());
+        night();
+        assertFalse(guard.paused());
+    }
+
     private void open() {
         guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock);
         payments.guardedBy(guard);
     }
     /** The super administrator decides on the amount in front of them; {@code lines}: how many there were. */
     private void reopened(boolean undo, int lines) {
-        assertEquals(LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), undo, guard.state().forgedXaf(), count -> assertEquals(lines, count)));
+        assertEquals(LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), undo, guard.state().forgedXaf(), guard.state().lastAlarm(), count -> assertEquals(lines, count)));
     }
     /** Ten minutes after the last lines, as at 03:30. */
     private void night() {

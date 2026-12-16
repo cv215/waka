@@ -7,11 +7,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -76,6 +78,8 @@ public final class MoneySeals {
         private final List<String> figures;
         /** The figures told to the person who holds the server ({@link #look}); null: counted only. */
         private final int[] shown;
+        /** The one of them that is money, added up; -1: none. */
+        private final int money;
         Kind(String table, String key, String when, String... figures) {
             this.table = table;
             this.key = key;
@@ -88,6 +92,22 @@ public final class MoneySeals {
                 case "OFFER" -> new int[] { 0, 2, 3, 7, 9 };
                 case "PAYMENT" -> new int[] { 1, 4 };
                 case "REFUND" -> new int[] { 6 };
+                case "BONUS" -> new int[] { 1, 2 };
+                default -> null;
+            };
+            this.money = switch (name()) { case "PAYMENT" -> 5; case "REFUND" -> 6; case "BONUS" -> 2; default -> -1; };
+        }
+        /**
+         * What may be sealed again after the first day. A reference, only once the money of its item has moved: on an item
+         * still waiting it could be the one of another operation, and count its money a second time or give back money that
+         * has left. The others of this kind are settled by FINANCE. An account is told apart by {@link #met}.
+         */
+        private String again() {
+            return switch (this) {
+                case PAYMENT_REFERENCE -> "EXISTS (SELECT 1 FROM ledger_entry l WHERE l.gate_hash=payment.gate_hash AND l.journal=CONCAT('payment:',payment.id))";
+                case WITHDRAWAL_REFERENCE -> "(SELECT COALESCE(SUM(l.amount_xaf),0) FROM ledger_entry l WHERE l.gate_hash=withdrawal.gate_hash "
+                        + "AND l.credit_account=CONCAT('payout:',withdrawal.id))<=(SELECT COALESCE(SUM(l.amount_xaf),0) FROM ledger_entry l "
+                        + "WHERE l.gate_hash=withdrawal.gate_hash AND l.debit_account=CONCAT('payout:',withdrawal.id))";
                 default -> null;
             };
         }
@@ -100,6 +120,8 @@ public final class MoneySeals {
         }
     }
 
+    /** What opens an account, or says where its money goes. */
+    private static final Set<Kind> OPENING = EnumSet.of(Kind.PHONE, Kind.PASSWORD, Kind.GOOGLE, Kind.EMAIL, Kind.EMAIL_PROVEN);
     private static final int PAGE = 500, LOOKED = 20;
     private record Row(String id, Object[] figures) {
         Row with(int turn) {
@@ -281,15 +303,18 @@ public final class MoneySeals {
     /**
      * Seals every row as it stands: the very first time the server starts with seals ({@code first}), or when the person
      * who holds the server itself asks for it ({@link LedgerGuard#open}). The second time, the sessions without a seal stay
-     * without one: the people concerned sign in again. Inside the caller's transaction.
+     * without one: the people concerned sign in again. So do the accounts the server already knew: a password, a number or
+     * an address changed since without it stays worth nothing, and the person asks for a new code by e-mail. So do the
+     * provider's references of the payments and withdrawals still waiting. Inside the caller's transaction.
      */
     static void everything(JdbcTemplate jdbc, String gate, LedgerGuard guard, boolean first) {
         if (first) sessions(jdbc, gate, guard);
+        accounts(jdbc, gate, guard);
         for (Kind kind : Kind.values()) {
-            if (kind.table == null) continue;
-            String after = "";
+            if (kind.table == null || OPENING.contains(kind)) continue;
+            String which = first || kind.again() == null ? kind.when : kind.when + " AND " + kind.again(), after = "";
             while (true) {
-                var page = jdbc.query(kind.select(kind.when + " AND " + kind.key + ">? ORDER BY " + kind.key + " LIMIT " + PAGE),
+                var page = jdbc.query(kind.select(which + " AND " + kind.key + ">? ORDER BY " + kind.key + " LIMIT " + PAGE),
                         (rs, n) -> row(rs, kind), gate, after);
                 if (kind.turns() == null) insert(jdbc, gate, guard, kind, page); else lastOnes(jdbc, gate, guard, kind, page);
                 if (page.size() < PAGE) break;
@@ -298,38 +323,78 @@ public final class MoneySeals {
         }
         // An authenticator in the database is taken as set up. One missing stays missing: it may have been erased by somebody who
         // wants to set up their own (a lost one has its own way, PersistentAdminService.forgetFounderFactor).
-        for (String account : jdbc.queryForList("SELECT account_id FROM admin_totp WHERE gate_hash=? AND state='active'", String.class, gate)) {
-            int used = count(jdbc, gate, guard, Kind.FACTOR, account);
-            if (used == count(jdbc, gate, guard, Kind.FACTOR_RESET, account)) mark(jdbc, gate, guard, Kind.FACTOR, account, used);
+        for (String account : newFactors(jdbc, gate, guard)) mark(jdbc, gate, guard, Kind.FACTOR, account, count(jdbc, gate, guard, Kind.FACTOR, account));
+    }
+    private static List<String> newFactors(JdbcTemplate jdbc, String gate, LedgerGuard guard) {
+        return jdbc.queryForList("SELECT account_id FROM admin_totp WHERE gate_hash=? AND state='active' ORDER BY account_id", String.class, gate).stream()
+                .filter(account -> count(jdbc, gate, guard, Kind.FACTOR, account) == count(jdbc, gate, guard, Kind.FACTOR_RESET, account)).toList();
+    }
+
+    /** The accounts the server never sealed anything for, account by account. */
+    private static void accounts(JdbcTemplate jdbc, String gate, LedgerGuard guard) {
+        String after = "";
+        while (true) {
+            var page = jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id>? ORDER BY id LIMIT " + PAGE, String.class, gate, after);
+            var met = met(jdbc, gate, page);
+            var unknown = page.stream().filter(id -> !met.contains(id)).toList();
+            for (Kind kind : unknown.isEmpty() ? Set.<Kind>of() : OPENING) {
+                var rows = jdbc.query(kind.select(kind.when + " AND " + kind.key + " IN (" + marks(unknown.size()) + ")"), (rs, n) -> row(rs, kind),
+                        arguments(gate, unknown));
+                if (kind.turns() == null) insert(jdbc, gate, guard, kind, rows); else lastOnes(jdbc, gate, guard, kind, rows);
+            }
+            if (page.size() < PAGE) return;
+            after = page.getLast();
         }
+    }
+    /** Of these accounts, those that have any seal, even one put by hand: at worst the person asks for a new code. */
+    private static Set<String> met(JdbcTemplate jdbc, String gate, List<String> accounts) {
+        return accounts.isEmpty() ? Set.of() : new HashSet<>(jdbc.queryForList("SELECT DISTINCT item_id FROM money_seal WHERE gate_hash=? AND kind IN "
+                + "('PHONE','PHONE_TURN','PASSWORD','PASSWORD_TURN','GOOGLE','EMAIL','EMAIL_PROVEN') AND item_id IN (" + marks(accounts.size()) + ")",
+                String.class, arguments(gate, accounts)));
     }
 
     /**
      * What {@link #everything} would take for true although the server did not write it: for the person who holds the server,
-     * before they decide. Counts, and for what gives rights or spends money the rows themselves; never a name nor an address.
+     * before they decide. Counts, and for what gives rights or money the rows themselves; never a name nor an address.
+     * {@code each} receives every row that would be sealed, shown or not: a second reading must find the very same ones.
      */
-    static List<String> look(JdbcTemplate jdbc, String gate, LedgerGuard guard) {
+    static List<String> look(JdbcTemplate jdbc, String gate, LedgerGuard guard, boolean first, Consumer<byte[]> each) {
         var told = new ArrayList<String>();
         for (Kind kind : Kind.values()) {
             if (kind.table == null) continue;
             String after = "";
-            int all = 0, without = 0;
+            int all = 0, without = 0, left = 0;
+            long money = 0;
             while (true) {
                 var page = jdbc.query(kind.select(kind.when + " AND " + kind.key + ">? ORDER BY " + kind.key + " LIMIT " + PAGE),
                         (rs, n) -> row(rs, kind), gate, after);
                 var ids = page.stream().map(Row::id).toList();
                 var known = ids.isEmpty() ? Map.<String, List<byte[]>>of() : seals(jdbc, gate, kind, ids, false);
                 var turns = ids.isEmpty() || kind.turns() == null ? Map.<String, List<byte[]>>of() : seals(jdbc, gate, kind.turns(), ids, false);
+                var stays = OPENING.contains(kind) ? met(jdbc, gate, ids) : new HashSet<String>();
+                if (!first && kind.again() != null && !ids.isEmpty()) {
+                    stays.addAll(ids);
+                    jdbc.query(kind.select(kind.key + " IN (" + marks(ids.size()) + ") AND " + kind.again()), (rs, n) -> rs.getString(1),
+                            arguments(gate, ids)).forEach(stays::remove);
+                }
                 for (Row row : page) {
                     all++;
                     Row asSealed = kind.turns() == null ? row : row.with(count(guard, kind.turns(), row.id, turns.getOrDefault(row.id, List.of())));
                     if (sealed(guard, kind, asSealed, known)) continue;
-                    if (++without <= LOOKED && kind.shown != null) told.add(kind.name() + " sans_sceau " + shown(kind, row));
+                    without++;
+                    if (stays.contains(row.id)) left++; else each.accept(guard.seal().row(kind.name(), row.id, row.figures));
+                    if (kind.money >= 0) money += Long.parseLong((String) row.figures[kind.money]);
+                    if (without <= LOOKED && kind.shown != null) told.add(kind.name() + " sans_sceau " + shown(kind, row));
                 }
                 if (page.size() < PAGE) break;
                 after = page.getLast().id;
             }
-            if (without > 0) told.add(kind.name() + " lignes=" + all + " sans_sceau=" + without);
+            if (without > 0) told.add(kind.name() + " lignes=" + all + " sans_sceau=" + without + (left > 0 ? " laisses=" + left : "")
+                    + (kind.money >= 0 ? " montant_xaf=" + money : ""));
+        }
+        for (String account : newFactors(jdbc, gate, guard)) {
+            told.add("FACTOR sans_sceau " + account.substring(0, 8));
+            each.accept(guard.seal().row("FACTOR", account));
         }
         return told;
     }

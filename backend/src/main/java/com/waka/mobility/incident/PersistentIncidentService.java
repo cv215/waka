@@ -403,7 +403,7 @@ public final class PersistentIncidentService {
                         String.class, gate, incident.id);
                 // An ended reservation cannot be refunded again by a later cancellation: the bound below stays true.
                 Reservation reservation = reservation(incident.kind, incident.reservation, true);
-                if (!reservation.ended()) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+                if (!over(reservation)) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
                 // Review R3: what the other incidents of this reservation still ask FINANCE is not available either.
                 if (refundXaf > amounts(reservation).refundableXaf() - waitingXaf(reservation, incident.id)) {
                     return new Out<IncidentView>(null, IncidentException.Code.REFUND_TOO_HIGH);
@@ -515,7 +515,7 @@ public final class PersistentIncidentService {
                 return new Out<RefundOutcome>(null, IncidentException.Code.NOT_FOUND);
             }
             Reservation reservation = reservation(refund.kind, refund.reservation, true);
-            if (!reservation.ended()) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+            if (!over(reservation)) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
             // Another refund on this reservation may have been credited since the decision.
             Amounts amounts = amounts(reservation);
             if (refund.amount > amounts.refundableXaf()) return new Out<RefundOutcome>(null, IncidentException.Code.REFUND_TOO_HIGH);
@@ -700,6 +700,11 @@ public final class PersistentIncidentService {
         long paid = Math.min(r.paidXaf(), Ledger.entered(jdbc, gate, hold, PromotionService.ACCOUNT));
         return new Amounts(paid, cancelled + credited, Math.max(0, earned - taken));
     }
+    /**
+     * Ended, and its money shared out: every real end empties the hold in the same transaction. A row marked ended by hand
+     * still holds what was paid, which a cancellation would give back a second time after a refund.
+     */
+    private boolean over(Reservation r) { return r.ended() && Ledger.held(jdbc, gate, Ledger.hold(r.kind, r.id)) <= 0; }
     /** The beginning of the names of this reservation's refunds in the ledger. */
     private static String refunds(Reservation r) { return "refund:" + r.kind + ":" + r.id + ":"; }
     private static long sum(List<Ledger.Line> lines, java.util.function.Predicate<Ledger.Line> which) {

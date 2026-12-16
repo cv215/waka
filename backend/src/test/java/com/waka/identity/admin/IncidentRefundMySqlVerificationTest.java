@@ -1730,6 +1730,9 @@ class IncidentRefundMySqlVerificationTest {
         String hold = Ledger.hold("voyage", seat.toString());
         Ledger.post(jdbc, gate, "apply:" + UUID.randomUUID(), clock.instant(), List.of(
                 new Ledger.Line(Ledger.account(paul.account.toString()), hold, 3000), new Ledger.Line(PromotionService.ACCOUNT, hold, 2000)));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 1L, "none")), "its money has not been shared out");
+        Ledger.post(jdbc, gate, "release:" + UUID.randomUUID(), clock.instant(), List.of(
+                new Ledger.Line(hold, Ledger.earnings(joseph.account.toString()), 4500), new Ledger.Line(hold, "waka:revenue", 500)));
         assertEquals(3000L, queued(dispute.incidentId()).paidXaf());
         assertEquals(IncidentException.Code.REFUND_TOO_HIGH, refusal(() -> decide(dispute, 1, 3001L, "none")));
         assertEquals("decided", decide(dispute, 1, 3000L, "none").state());
@@ -1896,6 +1899,10 @@ class IncidentRefundMySqlVerificationTest {
                 + "beneficiary_account_id=?", UUID.randomUUID().toString(), thief.account.toString(), gate, ride.toString(), brice.account.toString());
         change("UPDATE referral_bonus SET amount_xaf=140 WHERE gate_hash=? AND ride_id=? AND beneficiary_account_id=?", gate, ride.toString(), chantal.account.toString());
         change("UPDATE referral_link SET referrer_account_id=? WHERE gate_hash=? AND account_id=?", thief.account.toString(), gate, aminata.account.toString());
+        var told = guard.look().told();
+        assertTrue(told.contains("BONUS lignes=3 sans_sceau=2 montant_xaf=290"), told::toString);
+        assertTrue(told.stream().anyMatch(line -> line.startsWith("BONUS sans_sceau ") && line.endsWith(" " + thief.account.toString().substring(0, 8) + " 150")),
+                told::toString);
         UUID next = finished(aminata, jean, Mode.SHARED, 1);
         assertEquals("none", bonus(next, thief), "a referrer put by hand is owed nothing");
         assertEquals("none", bonus(next, brice));
@@ -1909,7 +1916,7 @@ class IncidentRefundMySqlVerificationTest {
         clock.advance(200);
         guard.check(false);
         assertEquals(1 + 1, guard.state().forgedPockets());
-        assertEquals(com.waka.finance.LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), true, guard.state().forgedXaf(),
+        assertEquals(com.waka.finance.LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), true, guard.state().forgedXaf(), guard.state().lastAlarm(),
                 count -> assertTrue(count >= 2)));
         assertEquals(List.of(0L, 5L, 10L), List.of(earnings(thief), earnings(chantal), earnings(brice)));
     }
@@ -2013,6 +2020,43 @@ class IncidentRefundMySqlVerificationTest {
         assertEquals(0, earnings(jean));
         assertEquals(before + 3938, credit(aminata));
         assertFalse(guard.paused());
+    }
+
+    /**
+     * The price is still held, and the rows say the ride, or the place, is over: a refund now and a cancellation afterwards
+     * would give the price back twice.
+     */
+    @Test void aReservationMarkedEndedByHandIsNotRefundedWhileItsMoneyIsHeld() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        var guard = watch();
+        UUID ride = boarded(aminata, jean, Mode.VIP, 1);
+        long before = credit(aminata);
+        change("UPDATE ride_reservation SET state='finished',ended_at=created_at WHERE gate_hash=? AND id=?", gate, ride.toString());
+        IncidentView dispute = report(aminata, "ride", ride, "payment", DISPUTE, true);
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 3000L, "driver")));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 1L, "none")));
+        assertEquals(before, credit(aminata));
+        assertEquals(0, earnings(jean));
+        assertFalse(guard.paused());
+
+        // The money of the ride « shared out » by hand too: what the server did not write does not empty the hold.
+        String hold = Ledger.hold("ride", ride.toString());
+        long held = Ledger.balance(jdbc, gate, hold);
+        assertTrue(held > 0);
+        change("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,?,?)",
+                gate, "release:" + UUID.randomUUID(), hold, Ledger.earnings(jean.account.toString()), held,
+                java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+        assertEquals(0, Ledger.balance(jdbc, gate, hold));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 3000L, "none")));
+        assertEquals(1, guard.check(false).suspicions());
+        var state = guard.state();
+        assertEquals(com.waka.finance.LedgerGuard.Reopening.DONE,
+                guard.reopen(UUID.randomUUID().toString(), true, state.forgedXaf(), state.lastAlarm(), count -> { }));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 3000L, "none")));
+        assertEquals(before, credit(aminata));
     }
 
     /** A refund credited before 16 December 2026, under its own number only: it counts like the others. */
