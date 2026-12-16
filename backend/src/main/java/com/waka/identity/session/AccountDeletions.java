@@ -42,6 +42,8 @@ public final class AccountDeletions {
      * account open until it is settled, however long: the assistance may still give him the money back (15 December 2026).
      */
     static final Duration VOYAGE_SETTLING = Duration.ofDays(2), PAYMENT_WAITING = Duration.ofDays(1);
+    /** K61: what the team's notices keep of one person, each line with its account. */
+    private static final List<String> STAFF_NOTICES = List.of("staff_notice_recipient", "staff_notice_mute", "staff_push_device");
 
     public enum Blocker {
         /** A member of the team: the founder removes their functions first. */
@@ -185,6 +187,8 @@ public final class AccountDeletions {
         for (String table : List.of("voyage_route_interest", "activity_notification_sent", "activity_optout_day")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
+        // K61 (founder, 16 December 2026): what a member of the team was told about the work, and the phones it was told on.
+        for (String table : STAFF_NOTICES) jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         // Identity video (founder, 6 December 2026; security review of 7 December, point 3): its content goes at the
         // closing, by the next hourly sweep and unseen until then; a video never examined leaves the examiners' list. The
         // decisions stay. A person who comes back films again if their video had not been accepted.
@@ -346,6 +350,7 @@ public final class AccountDeletions {
                 "connection_city", "activity_notification_sent", "voyage_route_interest", "activity_optout_day")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
+        for (String table : STAFF_NOTICES) jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE m FROM voyage_request_match m JOIN voyage_request r ON r.gate_hash=m.gate_hash AND r.id=m.request_id "
                 + "WHERE m.gate_hash=? AND r.client_account_id=?", gate, account);
         jdbc.update("DELETE FROM voyage_request WHERE gate_hash=? AND client_account_id=?", gate, account);

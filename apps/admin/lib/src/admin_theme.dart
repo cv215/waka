@@ -138,7 +138,7 @@ ThemeData buildAdminTheme({bool dark = true}) {
     popupMenuTheme: PopupMenuThemeData(color: paper, surfaceTintColor: Colors.transparent, textStyle: text.bodyMedium,
         shape: const RoundedRectangleBorder(borderRadius: AdminRadii.tile)),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: ink, linearTrackColor: AdminColors.chip),
-    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink,
+    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: ink, actionTextColor: paper, closeIconColor: paper,
         shape: RoundedRectangleBorder(borderRadius: AdminRadii.control)),
   );
 }

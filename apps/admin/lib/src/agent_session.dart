@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'admin_api.dart';
 import 'device_memory_none.dart' if (dart.library.js_interop) 'device_memory_web.dart' as memory;
 import 'models.dart';
+import 'staff_push.dart';
+import 'staff_push_none.dart' if (dart.library.js_interop) 'staff_push_web.dart' as push_of;
 
 /// [signIn]: e-mail address and password, or Google. [reset]: « Mot de passe oublié », the address then the code with a
 /// new password. Then the authenticator steps, unchanged.
@@ -91,10 +93,13 @@ String messageFor(Object error) {
 class AgentSession extends ChangeNotifier {
   /// [readTrustedAccount] and [writeTrustedAccount]: where this page remembers which account trusted the browser
   /// (tests give their own).
-  AgentSession(this.api, {String? Function()? readTrustedAccount, void Function(String?)? writeTrustedAccount})
+  AgentSession(this.api, {String? Function()? readTrustedAccount, void Function(String?)? writeTrustedAccount, StaffPush? push})
       : _readAccount = readTrustedAccount ?? memory.readTrustedAccount,
-        _writeAccount = writeTrustedAccount ?? memory.writeTrustedAccount;
+        _writeAccount = writeTrustedAccount ?? memory.writeTrustedAccount,
+        push = push ?? push_of.staffPush();
   final AdminApi api;
+  /// This browser's notifications (K61).
+  final StaffPush push;
   final String? Function() _readAccount;
   final void Function(String?) _writeAccount;
   final String clientRef = randomKey().replaceAll('-', '');
@@ -387,7 +392,20 @@ class AgentSession extends ChangeNotifier {
         // Unreachable server: the device still ends after 30 days unused; « Mes appareils » ends it from elsewhere.
       }
     }
+    // K61: nothing more about the work reaches a browser somebody signed out of, even when the server cannot be told.
+    // Always: the browser's memory may have been emptied while its subscription lives on.
+    final owner = push.owner, phone = push.device;
+    push.remember(null, null);
+    if (owner != null) push.stopped = owner;
+    await push.unsubscribe();
     if (client != null && admin != null) {
+      if (owner == client.accountId && phone != null) {
+        try {
+          await api.removeNoticeDevice(client, clientRef, admin, phone);
+        } on ApiProblem {
+          // This browser no longer takes them: the server forgets it at its next notification.
+        }
+      }
       try {
         await api.closeAdmin(client, clientRef, admin);
       } on ApiProblem {

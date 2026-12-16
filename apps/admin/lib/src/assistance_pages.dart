@@ -410,7 +410,10 @@ class _AssistancePageState extends State<AssistancePage> {
     String who(String role) => switch (role) {
       'client' => 'Client', 'driver' => 'Chauffeur', 'finance' => 'Finance', _ => 'Assistance' };
     return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Incidents', style: theme.textTheme.headlineSmall),
+      Row(children: [
+        Expanded(child: Text('Incidents', style: theme.textTheme.headlineSmall)),
+        IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true), icon: const Icon(Icons.refresh)),
+      ]),
       const Text('Les identités des parties ne sont jamais affichées. Une décision ne déplace aucun argent : un remboursement '
           'passe par la finance.'),
       if (_incidentMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
