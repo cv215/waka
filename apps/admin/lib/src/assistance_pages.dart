@@ -9,6 +9,7 @@ import 'email_budget_page.dart' show doualaMoment;
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+import 'unsettled_seats.dart';
 
 /// Founder, 6 December 2026: a payment dispute is decided within 24 hours. « À décider avant le … » at Douala's time, in
 /// red with the words « délai dépassé » once the deadline has passed (the colour never carries it alone).
@@ -172,7 +173,8 @@ class _EmailDeletionCardState extends State<EmailDeletionCard> {
   static String _blockerText(String blocker, int? left) => switch (blocker) {
     'STAFF' => 'Cette personne fait partie de l’équipe Ouimoon : le fondateur retire d’abord ses accès à l’administration.',
     'RIDE_IN_PROGRESS' => 'Une course est en cours ou en recherche sur ce compte. Elle doit d’abord se terminer ou être annulée.',
-    'VOYAGE_AHEAD' => 'Un voyage est à venir sur ce compte, réservé ou publié. Il doit d’abord être annulé ou passé.',
+    'VOYAGE_AHEAD' => 'Un voyage est à venir sur ce compte, réservé ou publié, ou une place payée n’est pas encore réglée. Il doit '
+        'd’abord être annulé, ou passé et réglé (voir « Voyages à régler »).',
     'PAYMENT_IN_PROGRESS' => 'Un paiement ou un retrait est en cours sur ce compte. Réessaie dans quelques minutes avec le même code.',
     'MONEY_TO_WITHDRAW' => 'Il reste ${francs(left ?? 0)} sur ce compte, assez pour un retrait. Demande à la personne de les retirer '
         'depuis l’application, puis réessaie avec le même code.',
@@ -436,6 +438,8 @@ class _AssistancePageState extends State<AssistancePage> {
               ),
           ]),
         ]))),
+      const Divider(height: 32),
+      UnsettledSeats(key: const ValueKey('voyages-a-regler'), session: s),
       const Divider(height: 32),
       Text('Voyages bloqués', style: Theme.of(context).textTheme.headlineSmall),
       const Text('Après 10 codes d’embarquement faux, un voyage est bloqué. Vérifie la situation avec le chauffeur, '

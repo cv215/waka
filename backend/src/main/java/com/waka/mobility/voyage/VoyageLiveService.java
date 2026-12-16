@@ -205,6 +205,24 @@ public final class VoyageLiveService {
         }));
     }
 
+    /** {@code disputeUntil}: the last moment to contest the payment of a seat, null when it cannot be contested. */
+    public record DisputeDeadline(Instant disputeUntil) { }
+
+    /**
+     * Founder, 15 December 2026: a seat nobody settled counts as travelled a day after the arrival, and its passenger has 48
+     * hours from then. The app knows only the planned boarding time: it asks here. Someone else's seat is not found.
+     */
+    public DisputeDeadline disputeDeadline(char[] token, String client, UUID reservationId) {
+        if (reservationId == null) throw invalid();
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            var rows = jdbc.query("SELECT state,boarded_at FROM voyage_reservation WHERE gate_hash=? AND id=? AND client_account_id=?",
+                    (rs, n) -> new DisputeDeadline("boarded".equals(rs.getString(1))
+                            ? instant(rs.getObject(2, LocalDateTime.class)).plus(com.waka.mobility.incident.DisputeWindow.VOYAGE) : null),
+                    gate, reservationId.toString(), session.accountId().toString());
+            return rows.isEmpty() ? new Out<DisputeDeadline>(null, VoyageException.Code.NOT_FOUND) : new Out<>(rows.getFirst(), null);
+        }));
+    }
+
     /** Erases the positions nobody needs any more; returns how many. Run every few minutes. */
     public int sweep() {
         Instant now = clock.instant();
@@ -244,6 +262,45 @@ public final class VoyageLiveService {
             if (waiting) return before;
         }
         return before;
+    }
+
+    /**
+     * The car has left this boarding stop: a paid seat there is no longer cancelled. The first stop is left at the departure.
+     * A later one is left at its planned time (sooner by as much as the car left early, {@link #EARLY} at most), or before it
+     * once the car has entered its town; but never more than 3 hours before, while cancelling still costs less than an
+     * absence: neither a false position nor a voyage ended too soon takes that from a passenger. The planned time counts
+     * alone for a town the car's phone did not tell (location off, place outside the list, town passed twice).
+     */
+    static boolean gone(Integer reached, int from, Instant plannedAt, Duration early, Instant now) {
+        return from == 0 || !now.isBefore(early.isNegative() ? plannedAt : plannedAt.minus(early))
+                || reached != null && reached >= from && now.isAfter(plannedAt.minus(VoyageRules.REDUCED_FEE));
+    }
+
+    /** {@link #gone} from the database, false before the departure. */
+    public static boolean gone(JdbcTemplate jdbc, String gate, String voyageId, int from, Instant now) {
+        return onRoad(jdbc, gate, voyageId, from, now).stream().anyMatch(Road::gone);
+    }
+
+    /** No seat is sold any more from this stop: the car has left it, or the driver has ended his voyage. */
+    public static boolean closed(JdbcTemplate jdbc, String gate, String voyageId, int from, Instant now) {
+        return onRoad(jdbc, gate, voyageId, from, now).stream().anyMatch(r -> r.gone() || r.ended());
+    }
+
+    /** The driver has started this voyage, whenever: a locking read too, behind the lock of the voyage row. */
+    static boolean started(JdbcTemplate jdbc, String gate, String voyageId) {
+        return !jdbc.query("SELECT voyage_id FROM voyage_live WHERE gate_hash=? AND voyage_id=? FOR SHARE", (rs, n) -> rs.getString(1),
+                gate, voyageId).isEmpty();
+    }
+
+    private record Road(boolean gone, boolean ended) { }
+    /** A locking read: behind the lock of the voyage row it sees a departure committed just now, whatever the caller's isolation. */
+    private static List<Road> onRoad(JdbcTemplate jdbc, String gate, String voyageId, int from, Instant now) {
+        return jdbc.query("SELECT l.reached_index,s.planned_at,f.planned_at,l.started_at,l.ended_at FROM voyage_live l JOIN voyage_stop s "
+                + "ON s.gate_hash=l.gate_hash AND s.voyage_id=l.voyage_id AND s.stop_index=? JOIN voyage_stop f ON f.gate_hash=l.gate_hash "
+                + "AND f.voyage_id=l.voyage_id AND f.stop_index=0 WHERE l.gate_hash=? AND l.voyage_id=? FOR SHARE OF l",
+                (rs, n) -> new Road(gone((Integer) rs.getObject(1), from, instant(rs.getObject(2, LocalDateTime.class)),
+                        Duration.between(instant(rs.getObject(4, LocalDateTime.class)), instant(rs.getObject(3, LocalDateTime.class))), now),
+                        rs.getObject(5) != null), from, gate, voyageId);
     }
 
     /** Over for everyone: closed, at the last stop for a while, or long after the announced end. */

@@ -284,6 +284,12 @@ abstract interface class VoyageRequestGateway {
   Future<VoyageRequestView> cancelVoyageRequest(LoginSession session, String client, String requestId);
 }
 
+/// Founder, 15 December 2026: a paid seat nobody settled counts as travelled a day after the arrival, and its passenger has
+/// 48 hours from then: only the server knows the moment. Null when the payment of this seat cannot be contested.
+abstract interface class VoyageDisputeGateway {
+  Future<DateTime?> voyageDisputeDeadline(LoginSession session, String client, String reservationId);
+}
+
 /// Founder, 15 December 2026: the road time of the voyages (with the driver's breaks), and the arrival in real time for the
 /// passengers who paid. The car is moved by its driver alone.
 abstract interface class VoyageLiveGateway {

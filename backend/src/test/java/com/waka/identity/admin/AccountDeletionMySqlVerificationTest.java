@@ -370,7 +370,8 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals(AccountDeletions.Blocker.VOYAGE_AHEAD, emails.deletionCheck(amina.token, client).blocker());
         clock.advance(Duration.ofDays(3).toSeconds());
         Login paulAgain = signIn(PAUL);
-        assertNull(emails.deletionCheck(paulAgain.token, client).blocker(), "two days after the departure, the passenger is free");
+        assertEquals(AccountDeletions.Blocker.VOYAGE_AHEAD, emails.deletionCheck(paulAgain.token, client).blocker(),
+                "his money is still held: the assistance may give it back to him");
         Login aminaAgain = signIn(AMINA);
         assertEquals(AccountDeletions.Blocker.VOYAGE_AHEAD, emails.deletionCheck(aminaAgain.token, client).blocker(),
                 "the driver settles their passengers first");

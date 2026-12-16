@@ -4,6 +4,7 @@ import com.waka.drivers.SubscriptionService;
 import com.waka.identity.application.CameroonMobilePhoneFormat;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
+import com.waka.mobility.voyage.VoyageLiveService;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -445,17 +446,29 @@ public final class PaymentService {
             // K43: the client pays the price less his launch offer; Ouimoon pays the rest when it is applied.
             case "ride" -> first(jdbc.query("SELECT price_xaf-discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? "
                     + "AND state='awaiting_payment' AND hold_expires_at>? FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
-            // Founder, 13 December 2026: a seat held with a driver withdrawn since is no longer paid; a payment arriving
-            // then stays in the client's credit.
-            case "voyage" -> first(jdbc.query("SELECT r.total_xaf FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                    + "WHERE r.gate_hash=? AND r.id=? AND r.client_account_id=? AND r.state='awaiting_payment' AND r.hold_expires_at>? "
-                    + "AND EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=v.gate_hash AND a.account_id=v.driver_account_id "
-                    + "AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1)) FOR UPDATE OF r",
-                    (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
+            case "voyage" -> seatPayable(target, payer, now);
             case "subscription" -> first(jdbc.query("SELECT price_xaf FROM subscription_period WHERE gate_hash=? AND id=? AND account_id=? "
                     + "AND state='awaiting_payment' FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer));
             default -> null;
         };
+    }
+
+    /**
+     * Founder, 13 December 2026: a seat held with a driver withdrawn since is no longer paid; a payment arriving then stays
+     * in the client's credit. The same once the car has left his stop or the voyage is ended (15 December 2026): a seat
+     * paid after that could be neither taken nor cancelled.
+     */
+    private Long seatPayable(String target, String payer, Instant now) {
+        record Seat(long price, String voyage, int from) { }
+        // The voyage before the seat, as a departure or a cancellation by the driver does: one waits for the other.
+        jdbc.query("SELECT id FROM voyage WHERE gate_hash=? AND id=(SELECT voyage_id FROM voyage_reservation WHERE gate_hash=? AND id=? "
+                + "AND client_account_id=?) FOR UPDATE", (rs, n) -> rs.getString(1), gate, gate, target, payer);
+        Seat seat = first(jdbc.query("SELECT r.total_xaf,r.voyage_id,r.from_index FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
+                + "WHERE r.gate_hash=? AND r.id=? AND r.client_account_id=? AND r.state='awaiting_payment' AND r.hold_expires_at>? "
+                + "AND EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=v.gate_hash AND a.account_id=v.driver_account_id "
+                + "AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1)) FOR UPDATE OF r",
+                (rs, n) -> new Seat(rs.getLong(1), rs.getString(2), rs.getInt(3)), gate, target, payer, sql(now)));
+        return seat == null || VoyageLiveService.closed(jdbc, gate, seat.voyage, seat.from, now) ? null : seat.price;
     }
 
     /** Moves money from the payer's pocket to the service and confirms it, with the row locked by {@link #payable}. */

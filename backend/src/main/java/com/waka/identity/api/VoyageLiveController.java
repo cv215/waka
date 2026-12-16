@@ -95,6 +95,15 @@ public final class VoyageLiveController {
         return call(request, (token, client) -> service().follow(token, client, id));
     }
 
+    /** Until when the passenger may contest the payment of his own seat. */
+    @GetMapping(path = "/api/v1/voyage-reservations/{reservationId}/dispute-deadline", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<VoyageLiveService.DisputeDeadline> disputeDeadline(@PathVariable String reservationId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(reservationId);
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().disputeDeadline(token, client, id));
+    }
+
     private static GeoPoint point(HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         String encoding = request.getHeader("Content-Encoding");

@@ -569,6 +569,8 @@ const english = <String, String>{
       'At departure, ask each passenger for their 6-digit code. Only a passenger who has paid can board.',
   'Tu es payé à l’embarquement de chaque passager.':
       'You are paid when each passenger boards.',
+  'Au départ, touche « Démarrer le voyage ». Sinon, 1 h après l’heure prévue, un passager peut annuler et tout récupérer, et tu ne peux pas déclarer un absent.':
+      'When you leave, tap “Start the trip”. Otherwise, 1 h after the planned time, a passenger can cancel and get everything back, and you cannot declare an absence.',
   'Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.':
       'An absent passenger can be reported after the scheduled time at their stop: 30% of the price is kept, half of it for you.',
   'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi.':
@@ -1487,8 +1489,10 @@ const english = <String, String>{
       'You are part of the Ouimoon team. Ask the founder to remove your administration access, then come back here.',
   'Une course est en cours ou en recherche. Termine-la ou annule-la d’abord.':
       'A ride is in progress or being searched for. Finish it or cancel it first.',
-  'Tu as un voyage à venir, réservé ou publié. Annule-le ou attends qu’il soit passé.':
-      'You have an upcoming trip, booked or published. Cancel it or wait until it has passed.',
+  'Tu as un voyage à venir, réservé ou publié, ou une place payée pas encore réglée. Annule-le, ou attends qu’il soit passé et réglé.':
+      'You have an upcoming trip, booked or published, or a paid seat not settled yet. Cancel it, or wait until it has passed and is settled.',
+  'Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».':
+      'This absence cannot be declared here: Ouimoon support settles this seat. If the car has not left yet, tap “Start the trip” first.',
   'Un paiement ou un retrait est en cours. Attends qu’il soit terminé (quelques minutes), puis reviens ici.':
       'A payment or a withdrawal is in progress. Wait until it is finished (a few minutes), then come back here.',
   'Ton solde Ouimoon est négatif : il doit d’abord revenir à zéro. Une recharge remet ton crédit à zéro ; si tu es chauffeur, tes prochaines courses remboursent tes gains. Le détail est dans « Mon argent ».':
@@ -2045,8 +2049,10 @@ const english = <String, String>{
       'No incidents.',
   'Annuler cette réservation ?':
       'Cancel this booking?',
-  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h.':
-      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h.',
+  'Gratuit jusqu’à 12 h avant le départ. Ensuite, 15 % du prix sont retenus, et 30 % à moins de 3 h. Une fois la voiture partie, tu ne peux plus annuler. Si le chauffeur n’a pas démarré 1 h après l’heure prévue, tout t’est rendu.':
+      'Free up to 12 h before departure. After that, 15% of the price is kept, and 30% under 3 h. Once the car has left, you can no longer cancel. If the driver has not started 1 h after the planned time, you get everything back.',
+  'Le voyage a commencé : cette réservation ne s’annule plus. En cas de problème, touche « Signaler ».':
+      'The trip has started: this booking can no longer be cancelled. If there is a problem, tap “Report”.',
   'Garder':
       'Keep',
   'Annuler la réservation':
@@ -2765,6 +2771,10 @@ const english = <String, String>{
   'Arrivée en temps réel': 'Arrival in real time',
   'Au départ, touche « Démarrer le voyage » : tes passagers qui ont payé voient ta voiture et l’heure d’arrivée. Garde Ouimoon ouvert pendant la route.': 'When you leave, tap “Start the trip”: your passengers who have paid see your car and the arrival time. Keep Ouimoon open on the road.',
   'Démarrer le voyage': 'Start the trip',
+  'Des passagers n’ont pas donné leur code': 'Some passengers have not given their code',
+  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Déclare-le absent après l’heure prévue.': '{seats} paid seat(s) without a code. Ask for it before you leave: you are paid at boarding. A passenger did not come? Mark them absent after the planned time.',
+  'Partir quand même': 'Leave anyway',
+  'Demander les codes': 'Ask for the codes',
   'Possible 30 minutes avant le départ ({hour}).': 'Possible 30 minutes before departure ({hour}).',
   'Tu es en route': 'You are on the road',
   '{place} dans environ {time} (vers {hour})': '{place} in about {time} (around {hour})',
