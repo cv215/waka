@@ -31,7 +31,8 @@ if (Test-Path -LiteralPath $carnet -PathType Leaf) {
     if ($LASTEXITCODE -ne 0) { throw 'Envoi du carnet du fondateur impossible.' }
 }
 # Le modele Caddy suit la livraison : les en-tetes de securite du site (CSP) restent a jour.
-& scp -q (Join-Path $serveur 'installer-livraison.sh') (Join-Path $serveur 'Caddyfile.modele') ($Server + ':/tmp/waka-scripts/')
+# La protection de la base aussi, installee seulement si proteger-base.sh l'a deja ete.
+& scp -q (Join-Path $serveur 'installer-livraison.sh') (Join-Path $serveur 'Caddyfile.modele') (Join-Path $serveur 'preparer-base.sh') (Join-Path $serveur 'proteger-base.sh') (Join-Path $serveur 'resceller-argent.sh') ($Server + ':/tmp/waka-scripts/')
 if ($LASTEXITCODE -ne 0) { throw 'Envoi du script impossible.' }
 & ssh -t $Server 'sudo bash /tmp/waka-scripts/installer-livraison.sh'
 if ($LASTEXITCODE -ne 0) { throw 'WAKA n a pas demarre sur le serveur : voir les lignes ci-dessus.' }

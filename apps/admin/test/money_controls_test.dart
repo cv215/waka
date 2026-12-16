@@ -11,8 +11,9 @@ import 'governance_test.dart' as g;
 
 /// Founder, 16 December 2026 (« Alerte, blocage si fraude »): the controls of the money in the Finance page.
 Map<String, Object?> controls({bool paused = false, List<Object?> alarms = const [], List<Object?> gaps = const [], int? open, bool mayDecide = true,
-    bool running = false, bool late = false, bool comparable = true, bool compared = true}) => {
-  'withdrawalsPaused': paused, 'historyCheckedAt': g.now(), 'historyLines': 1240, 'alarms': alarms, 'comparable': comparable,
+    bool running = false, bool late = false, bool comparable = true, bool compared = true, int? forged}) => {
+  'withdrawalsPaused': paused, 'historyCheckedAt': g.now(), 'historyLines': 1240, 'alarms': alarms,
+  'forgedXaf': forged ?? alarms.length * 900000, 'forgedPockets': (forged ?? alarms.length) == 0 ? 0 : 1, 'comparable': comparable,
   'comparedAt': compared ? g.now() : null, 'comparedOperations': compared ? 37 : null, 'comparisonLate': late, 'gaps': gaps, 'openGaps': open ?? gaps.length,
   'running': running, 'mayDecide': mayDecide,
 };
@@ -21,7 +22,7 @@ Map<String, Object?> gap(String kind, {String? id, int? ours, int? theirs, Strin
   'occurredAt': g.now(), 'foundAt': g.now(),
 };
 Map<String, Object?> alarm() => {
-  'id': 1, 'reason': 'LINE_FORGED', 'raisedAt': g.now(), 'entryId': 4711, 'amountXaf': 900000, 'pocket': 'acct:${g.id()}', 'entryAt': g.now(),
+  'id': 1, 'reason': 'LINE_FORGED', 'raisedAt': g.now(), 'entryId': 4711, 'amountXaf': 900000, 'pocket': 'credit', 'entryAt': g.now(),
 };
 
 Future<void> _settle(WidgetTester tester) async {
@@ -48,6 +49,9 @@ void main() {
     for (final bad in [
       {...controls(), 'openGaps': 3},
       {...controls(), 'alarms': [alarm()]},
+      {...controls(), 'forgedXaf': 500, 'forgedPockets': 1},
+      {...controls(paused: true, alarms: [alarm()]), 'forgedPockets': 0},
+      controls(paused: true, alarms: [{...alarm(), 'pocket': 'acct:${g.id()}'}]),
       {...controls(), 'comparedOperations': null},
       {...controls(), 'historyLines': -1},
       {...controls(), 'withdrawalsPaused': 'false'},
@@ -97,14 +101,15 @@ void main() {
     await _settle(tester);
     double top(String text) => tester.getTopLeft(find.text(text)).dy;
     expect(top('Contrôles'), lessThan(top('Crédits des clients')));
-    expect(find.textContaining('crédit du compte '), findsOneWidget, reason: 'le nom de la poche, pas son code');
-    expect(find.textContaining('acct:'), findsNothing);
+    expect(find.textContaining('crédit d’une personne'), findsOneWidget, reason: 'le nom de la poche, pas son code');
     server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Le garder'));
     await tester.tap(find.text('Rouvrir'));
     await _settle(tester);
     await _settle(tester);
+    expect(jsonDecode(server.requests.firstWhere((r) => r.url.path.endsWith('/reopenings')).body)['lines'], 'keep');
     expect(top('Contrôles'), greaterThan(top('Crédits des clients')));
     expect(find.textContaining('Les retraits sont rouverts'), findsOneWidget, reason: 'la réponse reste affichée');
   });
@@ -132,6 +137,7 @@ void main() {
     server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
+    expect(find.text('Argent ajouté sans passer par l’application : 900\u202f000 F, sur 1 compte.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'vérifié');
     await tester.tap(find.text('Rouvrir'));
     await tester.pumpAndSettle();
@@ -139,11 +145,27 @@ void main() {
     expect(server.requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/reopenings')), isEmpty);
     await tester.enterText(find.byType(TextField), 'HISTORIQUE_VERIFIE');
     await tester.tap(find.text('Rouvrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choisis d’abord : l’annuler ou le garder.'), findsOneWidget, reason: 'aucun choix fait d’avance');
+    expect(server.requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/reopenings')), isEmpty);
+    await tester.tap(find.text('L’annuler'));
+    await tester.tap(find.text('Rouvrir'));
     await _settle(tester);
-    expect(jsonDecode(server.requests.last.body), {'lines': 'undo', 'reasonCode': 'HISTORIQUE_VERIFIE'}, reason: 'annuler est le choix proposé');
+    expect(jsonDecode(server.requests.last.body), {'lines': 'undo', 'reasonCode': 'HISTORIQUE_VERIFIE'});
     expect(server.requests.last.headers['X-Waka-Admin-Session'], g.adminToken);
     expect(find.textContaining('Les retraits sont rouverts'), findsOneWidget);
     expect(changed, 1, reason: 'les totaux sont relus');
+  });
+
+  testWidgets('cinquante lignes d’un coup : le total est un minimum, et le serveur passe avant la fraude', (tester) async {
+    await _open(tester, [controls(paused: true, alarms: [for (var i = 1; i <= 50; i++) {...alarm(), 'id': i}])], width: 320);
+    await tester.ensureVisible(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('au moins 45\u202f000\u202f000 F'), findsOneWidget);
+    expect(find.textContaining('Fais vérifier le serveur avant de choisir.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('un comptable voit l’alerte et les écarts, sans pouvoir décider', (tester) async {

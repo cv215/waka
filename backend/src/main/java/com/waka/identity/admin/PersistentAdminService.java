@@ -1,7 +1,9 @@
 package com.waka.identity.admin;
 
+import com.waka.finance.MoneySeals;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.identity.session.PersistentSessionService.AuthenticatedSession;
+import com.waka.identity.session.RateWindows;
 import java.net.URLEncoder;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -58,6 +60,7 @@ public final class PersistentAdminService {
     static final String SUPER_ADMIN_ALL = "SUPER_ADMIN_ALL";
     /** Prefix of the reason of every grant that comes from a post, so leaving the post removes exactly those. */
     static final String POST_REASON = "POST_";
+    static final int WRONG_CODES_PER_HOUR = 30, WRONG_CODES_PER_DAY = 60;
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
     private final AdminCrypto crypto;
@@ -65,6 +68,12 @@ public final class PersistentAdminService {
     private final Clock clock;
     private final String gate;
     private final TransactionTemplate maintenance;
+
+    /**
+     * The wrong codes of each account, counted here too, above the lock kept in the database: erasing that lock by hand
+     * does not allow trying every code.
+     */
+    private final RateWindows wrongCodes;
 
     /** The founder's e-mail address (K41), from the server's private configuration; null when none is configured. */
     private final String founderEmail;
@@ -88,6 +97,8 @@ public final class PersistentAdminService {
         this.crypto = Objects.requireNonNull(crypto);
         this.policy = Objects.requireNonNull(policy);
         this.clock = Objects.requireNonNull(clock);
+        this.wrongCodes = new RateWindows(clock::millis, new RateWindows.Window(WRONG_CODES_PER_HOUR, java.time.Duration.ofHours(1)),
+                new RateWindows.Window(WRONG_CODES_PER_DAY, java.time.Duration.ofDays(1)));
         if (jdbc.getDataSource() == null || jdbc.getDataSource() != Objects.requireNonNull(manager).getDataSource()
                 || !sessions.usesDataSource(jdbc.getDataSource()) || !sessions.usesClock(clock))
             throw new IllegalArgumentException("ADMIN_DEPENDENCIES_MISMATCH");
@@ -110,8 +121,7 @@ public final class PersistentAdminService {
             if (existing != null && existing > 0) return new Outcome<>(null, AdminException.Code.BOOTSTRAP_ALREADY_DONE);
             Instant now = now();
             for (AdminFunction function : EnumSet.copyOf(functions)) {
-                jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
-                        gate, UUID.randomUUID().toString(), accountId.toString(), function.name(), sql(now), FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP);
+                insertGrant(UUID.randomUUID().toString(), accountId.toString(), function, FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP, now);
             }
             return new Outcome<>(Boolean.TRUE, null);
         }));
@@ -122,13 +132,12 @@ public final class PersistentAdminService {
      * account, or any later request once a grant has ever existed, changes nothing.
      */
     private void bootstrapByFounderEmail(UUID accountId, Instant now) {
-        if (founderEmail == null || !sessions.hasVerifiedEmail(accountId, founderEmail)) return;
+        if (founderEmail == null || !sessions.hasVerifiedEmail(accountId, founderEmail) || !proven(accountId)) return;
         lockGate();
         Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate);
         if (existing != null && existing > 0) return;
         for (AdminFunction function : AdminFunction.values()) {
-            jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
-                    gate, UUID.randomUUID().toString(), accountId.toString(), function.name(), sql(now), FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP);
+            insertGrant(UUID.randomUUID().toString(), accountId.toString(), function, FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP, now);
         }
     }
 
@@ -140,13 +149,15 @@ public final class PersistentAdminService {
     private void acceptInvitation(UUID accountId, Instant now) {
         var macs = jdbc.query("SELECT email_lookup_mac FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' AND email_verified_at IS NOT NULL AND email_lookup_mac IS NOT NULL",
                 (rs, n) -> rs.getString(1), gate, accountId.toString());
-        if (macs.isEmpty()) return;
+        if (macs.isEmpty() || !proven(accountId)) return;
         lockGate();
         record Pending(String id, StaffPost post, StaffPost.Level level, String invitedBy, Instant expires) { }
         var rows = jdbc.query("SELECT id,post,post_level,invited_by,expires_at FROM admin_invitation WHERE gate_hash=? AND email_mac=? AND state='pending' FOR UPDATE",
                 (rs, n) -> new Pending(rs.getString(1), StaffPost.parse(rs.getString(2)), StaffPost.parseLevel(rs.getString(3)),
                         rs.getString(4), instant(rs.getObject(5, LocalDateTime.class))), gate, macs.getFirst());
-        if (rows.isEmpty()) return;
+        // An invitation nobody sent from the administration, or closed since, gives nothing.
+        if (rows.isEmpty() || MoneySeals.standing(jdbc, gate, MoneySeals.Kind.INVITATION, MoneySeals.Kind.INVITATION_CLOSED,
+                List.of(rows.getFirst().id)).isEmpty()) return;
         Pending invitation = rows.getFirst();
         if (!now.isBefore(invitation.expires) || invitation.post == null || invitation.level == null) {
             jdbc.update("UPDATE admin_invitation SET state='expired',open_marker=NULL,closed_at=?,closed_by='EXPIRED' WHERE gate_hash=? AND id=? AND state='pending'",
@@ -165,11 +176,13 @@ public final class PersistentAdminService {
         jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, actor);
         jdbc.update("INSERT INTO admin_staff_post (gate_hash,account_id,post,post_level,invitation_id,assigned_at,assigned_by) VALUES (?,?,?,?,?,?,?)",
                 gate, actor, invitation.post.name(), invitation.level.name(), invitation.id, sql(now), invitation.invitedBy);
+        MoneySeals.seal(jdbc, gate, MoneySeals.Kind.POST, actor);
         for (AdminFunction function : invitation.post.functions(invitation.level)) {
             insertGrantIfMissing(actor, function, invitation.invitedBy, reason, now);
         }
         jdbc.update("UPDATE admin_invitation SET state='accepted',open_marker=NULL,closed_at=?,closed_by=?,accepted_account=? WHERE gate_hash=? AND id=?",
                 sql(now), actor, actor, gate, invitation.id);
+        MoneySeals.seal(jdbc, gate, MoneySeals.Kind.INVITATION_CLOSED, invitation.id);
         auditEvent(now, "ADMIN_INVITATION_ACCEPTED", actor, "TEAM", "admin_invitation", invitation.id, reason, null);
     }
 
@@ -193,12 +206,14 @@ public final class PersistentAdminService {
         if (!functions.contains(AdminFunction.TEAM)) return false;
         var rows = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
                 (rs, n) -> new Object[] { StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)) }, gate, inviter);
-        return !rows.isEmpty() && StaffPost.mayManage((StaffPost) rows.getFirst()[0], (StaffPost.Level) rows.getFirst()[1], post, level);
+        return !rows.isEmpty() && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, inviter) && StaffPost.mayManage((StaffPost) rows.getFirst()[0], (StaffPost.Level) rows.getFirst()[1], post, level);
     }
 
     // ---- Shared with AdminTeam (same package), always inside a transaction opened here ----
 
     JdbcTemplate jdbc() { return jdbc; }
+    /** The founder's address in the server's own settings; null when there is none. */
+    String founderEmail() { return founderEmail; }
     String gate() { return gate; }
     AdminCrypto crypto() { return crypto; }
     PersistentSessionService sessions() { return sessions; }
@@ -209,13 +224,31 @@ public final class PersistentAdminService {
 
     /** An identical active grant is kept as it is; otherwise one is added. */
     void insertGrantIfMissing(String account, AdminFunction function, String grantedBy, String reason, Instant now) {
-        Integer active = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL",
-                Integer.class, gate, account, function.name());
-        if (active != null && active > 0) return;
-        String id = UUID.randomUUID().toString();
+        var active = jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL",
+                String.class, gate, account, function.name());
+        if (standing(active).isEmpty()) insertGrant(UUID.randomUUID().toString(), account, function, grantedBy, reason, now);
+    }
+
+    /**
+     * The only two places that give and take back a right. Founder, 16 December 2026 (« verifie que tu as rendu impossible
+     * une trafication ») : each carries a seal only the server can make, so a right written by hand in the database, or one
+     * that was taken back and put again, opens nothing.
+     */
+    void insertGrant(String id, String account, AdminFunction function, String grantedBy, String reason, Instant now) {
         jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
                 gate, id, account, function.name(), sql(now), grantedBy, reason);
+        MoneySeals.seal(jdbc, gate, MoneySeals.Kind.GRANT, id);
     }
+    void endGrant(String id, String actor, String reason, Instant now) {
+        jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
+                sql(now), actor, reason, gate, id);
+        MoneySeals.seal(jdbc, gate, MoneySeals.Kind.GRANT_ENDED, id);
+    }
+    private Set<String> standing(java.util.Collection<String> grants) {
+        return MoneySeals.standing(jdbc, gate, MoneySeals.Kind.GRANT, MoneySeals.Kind.GRANT_ENDED, grants);
+    }
+    /** Whether the account's address was proven to the server, not only marked so in the database. */
+    private boolean proven(UUID account) { return MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.EMAIL_PROVEN, account.toString()); }
 
     /** Opaque references and codes only, never an address or content. */
     void auditEvent(Instant now, String event, String actor, String scope, String objectType, String objectRef, String reason,
@@ -231,6 +264,7 @@ public final class PersistentAdminService {
             lockGate();
             Instant now = now();
             jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
+            MoneySeals.factorTaken(jdbc, gate, accountId.toString());
             jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
                     sql(now), gate, accountId.toString());
             return jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
@@ -298,6 +332,7 @@ public final class PersistentAdminService {
             Instant absolute = now.plus(DEVICE_ABSOLUTE);
             jdbc.update("INSERT INTO admin_trusted_device (gate_hash,id,account_id,token_hash,previous_token_hash,label,created_at,last_used_at,idle_expires_at,absolute_expires_at) VALUES (?,?,?,?,NULL,?,?,?,?,?)",
                     gate, id, actor, crypto.deviceHash(deviceToken), name, sql(now), sql(now), sql(now.plus(DEVICE_IDLE)), sql(absolute));
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.DEVICE, id);
             auditEvent(now, "ADMIN_DEVICE_TRUSTED", actor, "ADMIN_SESSION", "admin_trusted_device", id, "AGENT_CHOICE", null);
             return new Outcome<>(deviceToken, null);
         }, code -> new Outcome<char[]>(null, code)));
@@ -338,7 +373,8 @@ public final class PersistentAdminService {
                 graced = true;
             }
             Row row = rows.getFirst();
-            if (row.ended || !graced && !AdminCrypto.equal(hash, row.tokenHash)) return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
+            if (row.ended || !graced && !AdminCrypto.equal(hash, row.tokenHash)
+                    || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.DEVICE, row.id)) return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
             if (!now.isBefore(row.idle) || !now.isBefore(row.absolute)) {
                 endDevice(row.id, now, "EXPIRED");
                 return new Outcome<Resumption>(null, AdminException.Code.INVALID_ADMIN_SESSION);
@@ -362,12 +398,14 @@ public final class PersistentAdminService {
             jdbc.update("INSERT INTO admin_session (gate_hash,id,account_id,base_session_id,token_hash,created_at,last_seen_at,idle_expires_at,absolute_expires_at,trusted_device_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     gate, adminId, row.account, clientGrant.sessionId().toString(), crypto.tokenHash(adminToken),
                     sql(now), sql(now), sql(adminIdle), sql(adminAbsolute), row.id);
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.ADMIN_SESSION, adminId);
             char[] next = crypto.newToken();
             // After a graced token, the one handed out just before stays the accepted previous one: whichever answer
             // the browser keeps last still works.
             jdbc.update("UPDATE admin_trusted_device SET token_hash=?,previous_token_hash=?,last_used_at=?,idle_expires_at=? WHERE gate_hash=? AND id=?",
                     crypto.deviceHash(next), graced ? row.tokenHash : hash, sql(now),
                     sql(earliest(now.plus(DEVICE_IDLE), row.absolute)), gate, row.id);
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.DEVICE, row.id);
             auditEvent(now, "ADMIN_DEVICE_RESUMED", row.account, "ADMIN_SESSION", "admin_trusted_device", row.id, "TRUSTED_DEVICE", null);
             var admin = new AdminGrant(adminToken, new AdminContext(UUID.fromString(row.account), UUID.fromString(adminId), functions,
                     adminIdle, adminAbsolute, now));
@@ -467,7 +505,10 @@ public final class PersistentAdminService {
             if (activeFunctions(actor).isEmpty()) acceptInvitation(session.accountId(), session.serverTime());
             if (activeFunctions(actor).isEmpty()) return new Outcome<Enrollment>(null, noAccess(actor));
             TotpRow row = totp(actor);
-            if (row != null && "active".equals(row.state)) return new Outcome<Enrollment>(null, AdminException.Code.ALREADY_ENROLLED);
+            // Nor once one was set up: the row removed from the database does not let somebody else set up another.
+            if (row != null && "active".equals(row.state) || !MoneySeals.factorAllowed(jdbc, gate, actor)) {
+                return new Outcome<Enrollment>(null, AdminException.Code.ALREADY_ENROLLED);
+            }
             Instant now = session.serverTime();
             byte[] secret = crypto.newSecret();
             try {
@@ -491,11 +532,12 @@ public final class PersistentAdminService {
             if (activeFunctions(actor).isEmpty()) return new Outcome<>(null, AdminException.Code.NOT_AUTHORIZED);
             TotpRow row = totp(actor);
             if (row == null) return new Outcome<>(null, AdminException.Code.ENROLLMENT_REQUIRED);
-            if ("active".equals(row.state)) return new Outcome<>(null, AdminException.Code.ALREADY_ENROLLED);
+            if ("active".equals(row.state) || !MoneySeals.factorAllowed(jdbc, gate, actor)) return new Outcome<>(null, AdminException.Code.ALREADY_ENROLLED);
             Instant now = session.serverTime();
             AdminException.Code refusal = checkCode(actor, row, code, now);
             if (refusal != null) return new Outcome<>(null, refusal);
             jdbc.update("UPDATE admin_totp SET state='active',confirmed_at=? WHERE gate_hash=? AND account_id=?", sql(now), gate, actor);
+            MoneySeals.factorConfirmed(jdbc, gate, actor);
             return new Outcome<>(Boolean.TRUE, null);
         }));
     }
@@ -536,6 +578,7 @@ public final class PersistentAdminService {
             jdbc.update("INSERT INTO admin_session (gate_hash,id,account_id,base_session_id,token_hash,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
                     gate, id.toString(), actor, session.sessionId().toString(), crypto.tokenHash(adminToken),
                     sql(now), sql(now), sql(idle), sql(absolute));
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.ADMIN_SESSION, id.toString());
             return new Outcome<>(new AdminGrant(adminToken, new AdminContext(session.accountId(), id, functions, idle, absolute, now)), null);
         }));
     }
@@ -568,7 +611,8 @@ public final class PersistentAdminService {
             String id = (String) row[0];
             Instant now = session.serverTime(), idle = (Instant) row[4], absolute = (Instant) row[5];
             if (!actor.equals(row[1]) || !session.sessionId().toString().equals(row[2])
-                    || !AdminCrypto.equal(hash, (String) row[3]) || row[6] != null) {
+                    || !AdminCrypto.equal(hash, (String) row[3]) || row[6] != null
+                    || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.ADMIN_SESSION, id)) {
                 return refused.apply(AdminException.Code.INVALID_ADMIN_SESSION);
             }
             if (!now.isBefore(idle) || !now.isBefore(absolute)) {
@@ -619,11 +663,12 @@ public final class PersistentAdminService {
             if (!"ACTIVE".equals(accountStatus(accountId))) return new Outcome<GrantView>(null, AdminException.Code.NOT_FOUND);
             var existing = jdbc.query("SELECT * FROM admin_grant WHERE gate_hash=? AND account_id=? AND admin_function=? AND revoked_at IS NULL FOR UPDATE",
                     (rs, n) -> grantView(rs, true), gate, accountId.toString(), function.name());
+            var standing = standing(existing.stream().map(one -> one.grantId().toString()).toList());
+            existing.removeIf(one -> !standing.contains(one.grantId().toString()));
             if (!existing.isEmpty()) return new Outcome<>(existing.getFirst(), null);
             UUID id = UUID.randomUUID();
             Instant now = session.serverTime();
-            jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,?,?,?)",
-                    gate, id.toString(), accountId.toString(), function.name(), sql(now), context.accountId().toString(), reasonCode);
+            insertGrant(id.toString(), accountId.toString(), function, context.accountId().toString(), reasonCode, now);
             audit(now, "ADMIN_GRANT", context, id, reasonCode);
             return new Outcome<>(new GrantView(id, accountId, function, now, context.accountId().toString(), reasonCode,
                     null, null, null, false), null);
@@ -649,8 +694,7 @@ public final class PersistentAdminService {
                 if (holders == null || holders <= 1) return new Outcome<GrantView>(null, AdminException.Code.LAST_HABILITATIONS_HOLDER);
             }
             Instant now = session.serverTime();
-            jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
-                    sql(now), context.accountId().toString(), reasonCode, gate, grantId.toString());
+            endGrant(grantId.toString(), context.accountId().toString(), reasonCode, now);
             audit(now, "ADMIN_REVOKE", context, grantId, reasonCode);
             if (grant.function() == AdminFunction.SUPPORT_MAIL) {
                 revokeSupportMailGivenBy(grant.accountId().toString(), context.accountId().toString(), "GRANTOR_LOST_ACCESS", now,
@@ -669,8 +713,7 @@ public final class PersistentAdminService {
         var ids = jdbc.query("SELECT id FROM admin_grant WHERE gate_hash=? AND admin_function='SUPPORT_MAIL' AND granted_by=? AND reason_code=? "
                 + "AND revoked_at IS NULL FOR UPDATE", (rs, n) -> rs.getString(1), gate, grantor, SupportMailbox.CHIEF_REASON);
         for (String id : ids) {
-            jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by=?,revoke_reason=? WHERE gate_hash=? AND id=? AND revoked_at IS NULL",
-                    sql(now), actor, reason, gate, id);
+            endGrant(id, actor, reason, now);
             auditEvent(now, "SUPPORT_MAIL_ACCESS_WITHDRAWN", actor, "CASCADE", "admin_grant", id, reason, correlation);
         }
         return ids.size();
@@ -724,7 +767,7 @@ public final class PersistentAdminService {
 
     /** Single-use code with drift of one step, failure window and temporary lock; state changes are committed. */
     private AdminException.Code checkCode(String actor, TotpRow row, String code, Instant now) {
-        if (row.lockedUntil != null && now.isBefore(row.lockedUntil)) return AdminException.Code.LOCKED;
+        if (row.lockedUntil != null && now.isBefore(row.lockedUntil) || wrongCodes.waitSeconds(actor) > 0) return AdminException.Code.LOCKED;
         if (!crypto.keyId().equals(row.keyId)) throw new AdminException(AdminException.Code.SERVICE_UNAVAILABLE);
         byte[] secret = crypto.decrypt(row.cipher, secretAad(actor, row.createdAt, row.keyId));
         long step;
@@ -735,6 +778,7 @@ public final class PersistentAdminService {
                     step, gate, actor);
             return null;
         }
+        wrongCodes.take(actor);
         boolean fresh = row.windowStart == null || !now.isBefore(row.windowStart.plus(policy.failureWindow()));
         int failures = fresh ? 1 : row.failures + 1;
         Instant windowStart = fresh ? now : row.windowStart;
@@ -749,8 +793,11 @@ public final class PersistentAdminService {
     }
 
     private List<AdminFunction> activeFunctions(String actor) {
-        return jdbc.query("SELECT DISTINCT admin_function FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL ORDER BY admin_function",
-                (rs, n) -> AdminFunction.valueOf(rs.getString(1)), gate, actor).stream().sorted().toList();
+        record Held(String id, AdminFunction function) { }
+        var held = jdbc.query("SELECT id,admin_function FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL",
+                (rs, n) -> new Held(rs.getString(1), AdminFunction.valueOf(rs.getString(2))), gate, actor);
+        var standing = standing(held.stream().map(Held::id).toList());
+        return held.stream().filter(one -> standing.contains(one.id)).map(Held::function).distinct().sorted().toList();
     }
     private TotpRow totp(String actor) {
         var rows = jdbc.query("SELECT state,key_id,secret_cipher,created_at,last_step,failures,failure_window_start,locked_until FROM admin_totp WHERE gate_hash=? AND account_id=? FOR UPDATE",

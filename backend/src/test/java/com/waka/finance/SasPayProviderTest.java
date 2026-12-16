@@ -344,9 +344,14 @@ class SasPayProviderTest {
         assertNull(last.next());
         assertNull(last.operations().getFirst().amountXaf(), "another currency is never francs CFA");
 
+        // A word SasPay would add one day: this operation waits, the others are still compared.
+        answers.put(route, "{\"next\":null,\"results\":[" + in.replace("SUCCESS", "ON_HOLD") + "," + out + "]}");
+        assertEquals(List.of(PaymentProvider.State.PENDING, PaymentProvider.State.FAILED), provider.operations(from, to, null).operations().stream()
+                .map(PaymentProvider.Operation::state).toList());
+
         for (String bad : new String[] { "{}", "{\"results\":{}}", "{\"next\":\"https://api.saspay.me/api/v1/transactions/\",\"results\":[]}", "{\"next\":7,\"results\":[]}",
                 "{\"results\":[" + in.replace(theirs, "TXN-1") + "]}", "{\"results\":[" + in.replace("INBOUND", "SIDEWAYS") + "]}",
-                "{\"results\":[" + in.replace("SUCCESS", "MAYBE") + "]}", "{\"results\":[" + in.replace("2026-11-22T09:58:11Z", "hier") + "]}" }) {
+                "{\"results\":[" + in.replace("\"status\":\"SUCCESS\",", "") + "]}", "{\"results\":[" + in.replace("2026-11-22T09:58:11Z", "hier") + "]}" }) {
             answers.put(route, bad);
             assertThrows(PaymentProvider.ProviderUnavailable.class, () -> provider.operations(from, to, null), bad);
         }

@@ -36,8 +36,19 @@ final class LedgerSeal {
         return mac(bytes("ledger-late-v1", gate, id, journal, lineNo, debit, credit, amountXaf, at));
     }
 
-    byte[] checkpoint(int seq, String kind, long upToId, long lineCount, byte[] digest, long alarmId, String createdBy, LocalDateTime at) {
-        return mac(bytes("ledger-checkpoint-v1", gate, seq, kind, upToId, lineCount, digest, alarmId, createdBy == null ? "" : createdBy, at));
+    byte[] checkpoint(int seq, String kind, long upToId, long lineCount, byte[] digest, long alarmId, int strangers, String createdBy, LocalDateTime at) {
+        return mac(bytes("ledger-checkpoint-v1", gate, seq, kind, upToId, lineCount, digest, alarmId, strangers, createdBy == null ? "" : createdBy, at));
+    }
+
+    /** A row of another table from which the server writes a line or grants a right ({@link MoneySeals}). */
+    byte[] row(String kind, String id, Object... figures) {
+        Object[] content = new Object[figures.length + 4];
+        content[0] = "row-v1";
+        content[1] = gate;
+        content[2] = kind;
+        content[3] = id;
+        System.arraycopy(figures, 0, content, 4, figures.length);
+        return mac(bytes(content));
     }
 
     static boolean same(byte[] expected, byte[] found) { return found != null && MessageDigest.isEqual(expected, found); }
@@ -47,6 +58,7 @@ final class LedgerSeal {
         try (var out = new DataOutputStream(buffer)) {
             for (Object field : fields) {
                 switch (field) {
+                    case null -> out.writeByte('z');
                     case String text -> { out.writeByte('s'); out.writeUTF(text); }
                     case Integer number -> { out.writeByte('n'); out.writeLong(number); }
                     case Long number -> { out.writeByte('n'); out.writeLong(number); }

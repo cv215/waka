@@ -58,6 +58,7 @@ public final class SasPayProvider implements PaymentProvider {
     private static final int MAX_RESPONSE = 262144;
     private static final String UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private static final long SIGNATURE_WINDOW_SECONDS = 300;
+    private static final Set<String> WORDS = Set.of("SUCCESS", "FAILED", "CANCELLED", "PENDING");
     private static final Pattern CURSOR = Pattern.compile("[?&]cursor=([^&#]{1,600})");
 
     private final HttpClient http = ProviderHttp.client();
@@ -323,7 +324,9 @@ public final class SasPayProvider implements PaymentProvider {
             String id = text(row, "id"), flow = text(row, "flow_direction"), created = text(row, "created_at");
             if (id == null || !id.matches(UUID) || flow == null || !flow.matches("INBOUND|OUTBOUND") || created == null) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
             boolean incoming = "INBOUND".equals(flow);
-            Status status = status(row, !incoming);
+            if (text(row, "status") == null) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+            // A word SasPay adds one day speaks of one operation, never of the whole comparison: it waits, as a pending one.
+            Status status = WORDS.contains(text(row, "status")) ? status(row, !incoming) : new Status(State.PENDING, null, null);
             try {
                 operations.add(new Operation(id, incoming, status.state(), "XAF".equals(status.currency()) ? status.amountXaf() : null,
                         OffsetDateTime.parse(created).toInstant()));

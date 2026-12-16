@@ -3,6 +3,7 @@ package com.waka.identity.admin;
 import com.waka.finance.Ledger;
 import com.waka.finance.LedgerGuard;
 import com.waka.finance.MoneyControls;
+import com.waka.finance.MoneySeals;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.ProviderReconciliation;
 import com.waka.identity.email.EmailSender;
@@ -123,7 +124,7 @@ class MoneyControlsMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM provider_gap WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("provider_gap", "provider_check", "founder_notice", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal",
+                for (String table : List.of("money_seal", "provider_gap", "provider_check", "founder_notice", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal",
                         "ledger_entry", "payment", "withdrawal", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "identity_account", "identity_google_token_use", "identity_session_gate")) {
@@ -148,7 +149,7 @@ class MoneyControlsMySqlVerificationTest {
         saspay.add(UUID.randomUUID().toString(), true, PaymentProvider.State.PENDING, 700L, 70);
         saspay.add(UUID.randomUUID().toString(), false, FAILED, 700L, 70);
 
-        assertEquals(new ProviderReconciliation.Result(10, 0), controls.compareWithProvider());
+        assertEquals(new ProviderReconciliation.Result(10, 0, true), controls.compareWithProvider());
         assertTrue(saspay.pages > 1, "read to its last page");
         assertNull(controls.compareWithProvider(), "once a night");
         var view = controls.controls(founder.person.token, client, founder.adminToken);
@@ -248,7 +249,7 @@ class MoneyControlsMySqlVerificationTest {
         saspay.truth.put(late, new PaymentProvider.Status(SUCCEEDED, 5_000L, "XAF"));
         saspay.truth.put(missing, new PaymentProvider.Status(SUCCEEDED, 6_000L, "XAF"));
         saspay.truth.put(sent, new PaymentProvider.Status(SUCCEEDED, 2_000L, "XAF"));
-        assertEquals(new ProviderReconciliation.Result(3, 0), controls.compareWithProvider());
+        assertEquals(new ProviderReconciliation.Result(3, 0, true), controls.compareWithProvider());
     }
 
     /** Half a list, or a list of something else, accuses nobody; two nights of silence are told. */
@@ -366,6 +367,136 @@ class MoneyControlsMySqlVerificationTest {
         assertEquals(3, checkpoints());
     }
 
+    // ---- Somebody who holds the access to the database, and nothing else, gives themself the administration ----
+
+    /** Rights written by hand, taken back ones put again, an accomplice's post: none opens anything. */
+    @Test void aRightWrittenByHandOpensNothing() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff finances = member(founder, BRUNO, StaffPost.FINANCES, CHEF), marketing = member(founder, AMINA, StaffPost.MARKETING, MEMBRE);
+        for (String function : List.of("HABILITATIONS", "FINANCE")) {
+            change("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,UUID(),?,?,?,'bootstrap','bootstrap')",
+                    gate, marketing.person.account.toString(), function, sql(clock.instant()));
+        }
+        // Their own genuine right, with another function and another person: the seal covers both.
+        change("UPDATE admin_grant SET admin_function='HABILITATIONS' WHERE gate_hash=? AND account_id=? AND admin_function='FINANCE'", gate,
+                finances.person.account.toString());
+        change("UPDATE admin_staff_post SET post='SUPPLEANT',post_level='CHEF' WHERE gate_hash=? AND account_id=?", gate, marketing.person.account.toString());
+        jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,900000,?)", gate,
+                "referral-bonus:" + UUID.randomUUID(), Ledger.REVENUE, Ledger.account(marketing.person.account.toString()), sql(clock.instant()));
+        clock.advance(3600);
+        assertTrue(controls.watchHistory().paused());
+        Staff seller = again(marketing);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> reopen(seller, "keep", "VERIFIE_FONDATEUR"));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> controls.controls(seller.person.token, client, seller.adminToken));
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> team.invite(seller.person.token, client, seller.adminToken, DENIS, StaffPost.FINANCES, MEMBRE));
+        Staff accountant = again(finances);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> reopen(accountant, "keep", "VERIFIE_FONDATEUR"));
+
+        // Removed from the team by the founder, then put back by hand.
+        Staff boss = again(founder);
+        team.remove(boss.person.token, client, boss.adminToken, finances.person.account);
+        assertTrue(jdbc.update("UPDATE admin_grant SET revoked_at=NULL,revoked_by=NULL,revoke_reason=NULL WHERE gate_hash=? AND account_id=?", gate,
+                finances.person.account.toString()) > 0);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(accountant.person.token, client));
+        assertTrue(guard.paused());
+        assertFalse(reopen(boss, "undo", "VERIFIE_FONDATEUR").withdrawalsPaused());
+        assertEquals("Les retraits sont rouverts", mailbox.last().subject(), "and the founder is told, whoever did it");
+        assertEquals(FOUNDER, mailbox.last().to());
+    }
+
+    /** The founder's address, an invitation, the authenticator, a session: each one copied or replaced in the database. */
+    @Test void nobodyBecomesTheFounderThroughTheDatabase() {
+        Person thief = signUp(PAUL);
+        // Before the founder has an account, or after: the address must have been proven to the server.
+        String founderMac = admin.sessions().emailLookupHash(FOUNDER);
+        String own = jdbc.queryForObject("SELECT email_lookup_mac FROM identity_account WHERE gate_hash=? AND id=?", String.class, gate, thief.account.toString());
+        change("UPDATE identity_account SET email_lookup_mac=? WHERE gate_hash=? AND id=?", founderMac, gate, thief.account.toString());
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(thief.token, client));
+        change("UPDATE identity_account SET email_lookup_mac=? WHERE gate_hash=? AND id=?", own, gate, thief.account.toString());
+
+        // An invitation nobody sent, in the name of the founder.
+        Staff founder = staff(signUp(FOUNDER));
+        team.invite(founder.person.token, client, founder.adminToken, CARINE, StaffPost.SUPPLEANT, CHEF);
+        change("INSERT INTO admin_invitation (gate_hash,id,email_mac,email_cipher,key_id,post,post_level,invited_by,created_at,expires_at,state,open_marker) "
+                + "SELECT gate_hash,UUID(),?,email_cipher,key_id,post,post_level,invited_by,created_at,expires_at,state,open_marker FROM admin_invitation WHERE gate_hash=?",
+                own, gate);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(thief.token, client));
+        // The real one, sent to somebody else.
+        change("DELETE FROM admin_invitation WHERE gate_hash=? AND email_mac=?", gate, own);
+        change("UPDATE admin_invitation SET email_mac=? WHERE gate_hash=? AND email_mac<>?", own, gate, own);
+        assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(thief.token, client));
+
+        // Signed in as the founder, whatever the way (their password can be replaced too): still without the authenticator.
+        Staff seller = member(founder, DENIS, StaffPost.MARKETING, MEMBRE);
+        change("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, founder.person.account.toString());
+        assertAdmin(AdminException.Code.ALREADY_ENROLLED, () -> admin.enroll(founder.person.token, client), "no second authenticator without the server");
+
+        // A real administrative session of their own, given to the founder's account.
+        assertNotNull(admin.authenticate(seller.person.token, client, seller.adminToken));
+        change("UPDATE admin_session s JOIN admin_session f ON f.gate_hash=s.gate_hash AND f.account_id=? AND f.ended_at IS NULL "
+                + "SET s.account_id=f.account_id,s.base_session_id=f.base_session_id WHERE s.gate_hash=? AND s.account_id=? AND s.ended_at IS NULL",
+                founder.person.account.toString(), gate, seller.person.account.toString());
+        assertAdmin(AdminException.Code.INVALID_ADMIN_SESSION, () -> controls.controls(founder.person.token, client, seller.adminToken));
+
+        // The person who holds the server gives a new start: one new authenticator, once.
+        admin.resetSecondFactor(founder.person.account);
+        clock.advance(31);
+        try (SessionGrant grant = emails.signIn(FOUNDER, PASSWORD, client)) {
+            Staff back = staff(new Person(grant.token().clone(), grant.accountId()));
+            assertNotNull(controls.controls(back.person.token, client, back.adminToken));
+            assertAdmin(AdminException.Code.ALREADY_ENROLLED, () -> admin.enroll(back.person.token, client));
+        }
+    }
+
+    /** The lock of the authenticator erased after each series of wrong codes: thirty an hour, whatever the database says. */
+    @Test void wrongCodesAreCountedByTheServerToo() {
+        Staff founder = staff(signUp(FOUNDER));
+        int tried = 0;
+        AdminException.Code answer = AdminException.Code.INVALID_SECOND_FACTOR;
+        while (answer == AdminException.Code.INVALID_SECOND_FACTOR && tried < 100) {
+            clock.advance(1);
+            jdbc.update("UPDATE admin_totp SET failures=0,failure_window_start=NULL,locked_until=NULL,last_step=0 WHERE gate_hash=?", gate);
+            answer = assertThrows(AdminException.class, () -> admin.open(founder.person.token, client, "000000")).code();
+            tried++;
+        }
+        assertEquals(AdminException.Code.LOCKED, answer);
+        assertEquals(31, tried);
+        jdbc.update("UPDATE admin_totp SET failures=0,failure_window_start=NULL,locked_until=NULL,last_step=0 WHERE gate_hash=?", gate);
+        assertAdmin(AdminException.Code.LOCKED, () -> admin.open(founder.person.token, client, current(founder.secret)), "not even the right one");
+        clock.advance(3600);
+        try (var grant = admin.open(founder.person.token, client, current(founder.secret))) { assertNotNull(grant); }
+    }
+
+    /** The messages to the founder pushed back to 2100, his rights taken away, a difference closed in advance. */
+    @Test void theFounderIsToldWhateverTheDatabaseSays() throws Exception {
+        staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        mailbox.sent.clear();
+        for (int i = 0; i < 3; i++) saspay.add(deposit(person, 1_000, "succeeded", 200), true, SUCCEEDED, 1_000L, 200);
+        jdbc.update("UPDATE admin_grant SET revoked_at=?,revoked_by='x',revoke_reason='X' WHERE gate_hash=?", sql(clock.instant()), gate);
+        for (String kind : List.of("LEDGER_ALARM", "PROVIDER_GAPS")) {
+            change("INSERT INTO founder_notice (gate_hash,kind,last_sent_at) VALUES (?,?,'2100-01-01')", gate, kind);
+        }
+        // Money never received, whose difference is already there and closed; and a comparison said to be done until 2100.
+        String invented = deposit(person, 300_000, "succeeded", 100);
+        change("INSERT INTO provider_gap (gate_hash,id,provider,kind,reference,item_kind,item_id,ours_xaf,occurred_at,found_at,closed_at,closed_by,close_reason) "
+                + "SELECT gate_hash,UUID(),'saspay','CREDITED_NOT_RECEIVED',provider_reference,'payment',id,charged_xaf,created_at,?,?,'x','VU' FROM payment "
+                + "WHERE gate_hash=? AND provider_reference=?", sql(clock.instant()), sql(clock.instant()), gate, invented);
+        change("INSERT INTO provider_check (gate_hash,provider,from_at,to_at,state,operations,new_gaps,finished_at) VALUES (?,'saspay','2026-01-01','2100-01-01','ok',9,0,'2100-01-01')",
+                gate);
+        assertNotNull(controls.compareWithProvider(), "the comparison is made all the same");
+        assertEquals(1, mailbox.sent.size());
+        assertEquals(FOUNDER, mailbox.last().to());
+        assertEquals("1 écart avec SasPay à regarder", mailbox.last().subject());
+
+        jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,900000,?)", gate,
+                "referral-bonus:" + UUID.randomUUID(), Ledger.REVENUE, Ledger.account(person.toString()), sql(clock.instant()));
+        assertTrue(controls.watchHistory().told());
+        assertEquals("Alerte : l’historique de l’argent a été modifié", mailbox.last().subject());
+    }
+
+    private void change(String sql, Object... arguments) { assertEquals(1, jdbc.update(sql, arguments), sql); }
+
     // ---- Money ----
 
     private static final PaymentProvider.State SUCCEEDED = PaymentProvider.State.SUCCEEDED, FAILED = PaymentProvider.State.FAILED;
@@ -377,6 +508,8 @@ class MoneyControlsMySqlVerificationTest {
         jdbc.update("INSERT INTO payment (gate_hash,id,account_id,purpose,method,charged_xaf,credited_xaf,fee_xaf,expected_provider_cost_xaf,state,provider,"
                 + "provider_reference,request_mac,created_at) VALUES (?,?,?,'topup','cm.mtn',?,?,0,0,?,'saspay',?,?,?)", gate, id, account.toString(), amount, amount,
                 state, reference, (id + id).replace("-", ""), sql(ago(minutesAgo)));
+        seal(MoneySeals.Kind.PAYMENT, id);
+        seal(MoneySeals.Kind.PAYMENT_REFERENCE, id);
         if ("succeeded".equals(state)) Ledger.post(jdbc, gate, "payment:" + id, ago(minutesAgo - 1),
                 List.of(new Ledger.Line("provider:saspay", Ledger.account(account.toString()), amount)));
         return reference;
@@ -386,8 +519,10 @@ class MoneyControlsMySqlVerificationTest {
         jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,amount_xaf,fee_xaf,state,provider,provider_reference,phone_cipher,key_id,request_mac,"
                 + "created_at) VALUES (?,?,?,'cm.mtn',?,100,?,'saspay',?,?,'local-1',?,?)", gate, id, account.toString(), amount, state, reference, new byte[40],
                 (id + id).replace("-", ""), sql(ago(minutesAgo)));
+        seal(MoneySeals.Kind.WITHDRAWAL_REFERENCE, id);
         return reference;
     }
+    private void seal(MoneySeals.Kind kind, String id) { MoneySeals.seal(jdbc, gate, kind, id); }
     private long days(String state) {
         return jdbc.queryForObject("SELECT TIMESTAMPDIFF(DAY,from_at,to_at) FROM provider_check WHERE gate_hash=? AND state=? ORDER BY id DESC LIMIT 1", Long.class, gate, state);
     }

@@ -196,8 +196,18 @@ public class LocalAppAssembly {
         var sessions = new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
-        openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock);
+        openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock, resealAsked());
         return sessions;
+    }
+    /**
+     * WAKA_RESEAL=2026-12-20T14:30, written by the person who holds the server: the figures are sealed again as they stand
+     * (a backup was put back, an older version has worked for a while, an authenticator is lost). Good once, within a day.
+     */
+    private static java.time.LocalDateTime resealAsked() {
+        String asked = System.getenv("WAKA_RESEAL");
+        if (asked == null || asked.isBlank()) return null;
+        try { return java.time.LocalDateTime.parse(asked.strip()); }
+        catch (java.time.format.DateTimeParseException wrong) { throw new IllegalStateException("WAKA_RESEAL_FORMAT"); }
     }
     /** K41: no sign-in by number any more, unless WAKA_PHONE_SIGN_IN=on on this computer (never in production). */
     @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) {
@@ -568,9 +578,12 @@ public class LocalAppAssembly {
         return new MoneyControls(sessions, admin, jdbc, ledgerGuard, new ProviderReconciliation(jdbc, sessions.identityGateHash(), paymentProvider, clock),
                 new com.waka.identity.admin.FounderNotices(admin, emailAccounts, clock), clock);
     }
-    /** Every 30 seconds; each control has its own hour (see MoneyControls), and one that fails never stops the other. */
+    /**
+     * Every 30 seconds; each control has its own hour (see MoneyControls) and its own thread: a provider that answers
+     * slowly never delays the reading of the history, and one that fails never stops the other.
+     */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService moneyControlRuns(MoneyControls moneyControls) {
-        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2, r -> {
             Thread thread = new Thread(r, "waka-money-controls");
             thread.setDaemon(true);
             return thread;
@@ -583,6 +596,8 @@ public class LocalAppAssembly {
             } catch (RuntimeException failure) {
                 OperationalEvents.ledgerCheckFailed(failure.getClass().getSimpleName()); // the next round tries again
             }
+        }, 20, 30, TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(() -> {
             try {
                 var compared = moneyControls.compareWithProvider();
                 if (compared != null) OperationalEvents.providerCompared(compared.operations(), compared.gaps());
@@ -591,7 +606,7 @@ public class LocalAppAssembly {
             } catch (RuntimeException failure) {
                 OperationalEvents.providerComparisonFailed(failure.getClass().getSimpleName());
             }
-        }, 20, 30, TimeUnit.SECONDS);
+        }, 35, 30, TimeUnit.SECONDS);
         return executor;
     }
     @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,

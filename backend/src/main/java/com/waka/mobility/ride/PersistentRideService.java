@@ -782,6 +782,7 @@ public final class PersistentRideService {
                     quote.passengerCount(), fare.priceXaf(), fare.commissionXaf(), fare.driverXaf(), offer == null ? 0 : offer.discountXaf(),
                     fare.fareVersion(), sql(now.plus(PAYMENT_WINDOW)),
                     crypto.keyId(), codeMac(id, code), crypto.encrypt(code.getBytes(StandardCharsets.US_ASCII), codeAad(id, crypto.keyId())), sql(now));
+            com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.RIDE, id);
             jdbc.update("UPDATE ride_proposal SET state='accepted',responded_at=? WHERE gate_hash=? AND id=?", sql(now), gate, proposalId.toString());
             jdbc.update("UPDATE ride_search SET state='matched',reservation_id=? WHERE gate_hash=? AND id=?", id, gate, searchId);
             return new Out<>(ride(id, actor), null);
@@ -1289,10 +1290,14 @@ public final class PersistentRideService {
         long held = (clientReferrer != null ? fare.payerReferrerXaf() : 0) + (driverReferrer != null ? fare.driverReferrerXaf() : 0);
         // The commission stays whole with Ouimoon until the bonuses are paid from it.
         com.waka.finance.Ledger.release(jdbc, gate, hold, now, com.waka.finance.Ledger.parts(com.waka.finance.Ledger.earnings(driver), fare.driverXaf(),
-                com.waka.finance.Ledger.REVENUE, fare.wakaBeforeCostsXaf() + held));
+                com.waka.finance.Ledger.REVENUE, fare.wakaBeforeCostsXaf() + held), genuine(id));
         // One person who referred both the client and the driver is owed both parts, in one bonus.
         com.waka.referrals.ReferralBonuses.hold(jdbc, gate, id, clientReferrer, fare.payerReferrerXaf(), driverReferrer, fare.driverReferrerXaf(),
                 now, deadline);
+    }
+    /** Whether the price, the parts and the two people of the ride are those the server wrote when the driver accepted. */
+    private boolean genuine(String id) {
+        return com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.RIDE, id);
     }
     /**
      * Ends a ride that was not carried out. {@code refund} is its full price when it was paid: the client gets back what
@@ -1309,7 +1314,8 @@ public final class PersistentRideService {
         if (paid != null) {
             // R08/R14: the refund lands in the client's WAKA credit at once.
             com.waka.finance.Ledger.release(jdbc, gate, com.waka.finance.Ledger.hold("ride", id), now,
-                    com.waka.finance.Ledger.parts(com.waka.finance.Ledger.account(payer), paid, com.waka.finance.PromotionService.ACCOUNT, discount));
+                    com.waka.finance.Ledger.parts(com.waka.finance.Ledger.account(payer), paid, com.waka.finance.PromotionService.ACCOUNT, discount),
+                    genuine(id));
         }
         com.waka.finance.PromotionService.releaseLocked(jdbc, gate, id, now);
         return paid == null ? 0 : paid;

@@ -421,6 +421,7 @@ public final class PersistentIncidentService {
                         gate, refundId, incident.id, incident.kind, "voyage".equals(incident.kind) ? incident.reservation : null,
                         "ride".equals(incident.kind) ? incident.reservation : null, incident.client, incident.driver, refundXaf, fault,
                         message, agent, reasonCode, sql(now));
+                com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.REFUND, refundId);
                 audit(now, "REFUND_REQUESTED", agent, "ASSISTANCE", refundId, reasonCode, "FAULT_" + fault.toUpperCase(), adminSession);
             }
             jdbc.update("UPDATE incident SET state='decided',decision_final=?,version=version+1,updated_at=? WHERE gate_hash=? AND id=?",
@@ -509,6 +510,10 @@ public final class PersistentIncidentService {
             // Review R2 (6 December 2026): no credit to a closed or suspended account, nothing taken from an inactive driver.
             IncidentException.Code inactive = inactive(statuses, refund.client, "driver".equals(refund.fault) ? refund.driver : null);
             if (inactive != null) return new Out<RefundOutcome>(null, inactive);
+            // A request the assistance did not make, or changed by hand since: it can only be refused.
+            if (!com.waka.finance.MoneySeals.genuine(jdbc, gate, com.waka.finance.MoneySeals.Kind.REFUND, refund.id)) {
+                return new Out<RefundOutcome>(null, IncidentException.Code.NOT_FOUND);
+            }
             Reservation reservation = reservation(refund.kind, refund.reservation, true);
             if (!reservation.ended()) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
             // Another refund on this reservation may have been credited since the decision.
@@ -679,9 +684,7 @@ public final class PersistentIncidentService {
         var sums = jdbc.queryForMap("SELECT COALESCE(SUM(amount_xaf),0) AS amount,COALESCE(SUM(driver_taken_xaf),0) AS taken FROM refund_request "
                 + "WHERE gate_hash=? AND " + column(r.kind) + "=? AND state='approved'", gate, r.id);
         long credited = ((Number) sums.get("amount")).longValue(), taken = ((Number) sums.get("taken")).longValue();
-        Long entered = jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0) FROM ledger_entry WHERE gate_hash=? AND credit_account=? "
-                + "AND debit_account<>?", Long.class, gate, Ledger.hold(r.kind, r.id), PromotionService.ACCOUNT);
-        long paid = Math.min(r.paidXaf(), entered == null ? 0 : entered);
+        long paid = Math.min(r.paidXaf(), Ledger.entered(jdbc, gate, Ledger.hold(r.kind, r.id), PromotionService.ACCOUNT));
         return new Amounts(paid, (r.refundXaf == null ? 0 : r.refundXaf) + credited, Math.max(0, r.driverShareXaf() - taken));
     }
 

@@ -8,20 +8,27 @@ import 'models.dart';
 /// Founder, 16 December 2026: what the nightly controls of the money found. An answer whose parts contradict each other
 /// is refused, like the other figures of this page.
 class MoneyControls {
-  const MoneyControls(this.withdrawalsPaused, this.historyCheckedAt, this.historyLines, this.alarms, this.comparable, this.comparedAt,
-      this.comparedOperations, this.comparisonLate, this.gaps, this.openGaps, this.running, this.mayDecide);
+  const MoneyControls(this.withdrawalsPaused, this.historyCheckedAt, this.historyLines, this.alarms, this.forgedXaf, this.forgedPockets,
+      this.comparable, this.comparedAt, this.comparedOperations, this.comparisonLate, this.gaps, this.openGaps, this.running, this.mayDecide);
   final bool withdrawalsPaused, comparable, comparisonLate, running, mayDecide;
   final DateTime? historyCheckedAt, comparedAt;
   final int? historyLines, comparedOperations;
+  /// What the lines written without the application bring, and to how many accounts.
+  final int forgedXaf, forgedPockets;
   final int openGaps;
   final List<LedgerAlarm> alarms;
   final List<ProviderGap> gaps;
 
+  /// The server writes no more alarms than this at once: the figures above are then the least there is.
+  static const mostAlarms = 50;
+  bool get many => alarms.length == mostAlarms;
+
   factory MoneyControls.parse(Object? value) {
-    final m = exact(value, {'withdrawalsPaused', 'historyCheckedAt', 'historyLines', 'alarms', 'comparable', 'comparedAt', 'comparedOperations',
+    final m = exact(value, {'withdrawalsPaused', 'historyCheckedAt', 'historyLines', 'alarms', 'forgedXaf', 'forgedPockets',
+      'comparable', 'comparedAt', 'comparedOperations',
       'comparisonLate', 'gaps', 'openGaps', 'running', 'mayDecide'});
-    final alarms = m['alarms'], gaps = m['gaps'], open = m['openGaps'];
-    if (alarms is! List<Object?> || alarms.length > 50 || gaps is! List<Object?> || gaps.length > 100 || open is! int || open < gaps.length
+    final alarms = m['alarms'], gaps = m['gaps'], open = m['openGaps'], forged = m['forgedXaf'], pockets = m['forgedPockets'];
+    if (alarms is! List<Object?> || alarms.length > mostAlarms || forged is! int || pockets is! int || forged < 0 || pockets < 0 || (forged == 0) != (pockets == 0) || gaps is! List<Object?> || gaps.length > 100 || open is! int || open < gaps.length
         || gaps.length < 100 && open != gaps.length) {
       throw const ResponseShapeError();
     }
@@ -29,9 +36,9 @@ class MoneyControls {
       if (m[k] is! bool) throw const ResponseShapeError();
     }
     final result = MoneyControls(m['withdrawalsPaused'] as bool, optionalInstant(m['historyCheckedAt']), _count(m['historyLines']),
-        alarms.map(LedgerAlarm.parse).toList(), m['comparable'] as bool, optionalInstant(m['comparedAt']), _count(m['comparedOperations']),
+        alarms.map(LedgerAlarm.parse).toList(), forged, pockets, m['comparable'] as bool, optionalInstant(m['comparedAt']), _count(m['comparedOperations']),
         m['comparisonLate'] as bool, gaps.map(ProviderGap.parse).toList(), open, m['running'] as bool, m['mayDecide'] as bool);
-    if (!result.withdrawalsPaused && result.alarms.isNotEmpty || (result.historyCheckedAt == null) != (result.historyLines == null)
+    if (!result.withdrawalsPaused && (result.alarms.isNotEmpty || forged > 0) || (result.historyCheckedAt == null) != (result.historyLines == null)
         || (result.comparedAt == null) != (result.comparedOperations == null)) {
       throw const ResponseShapeError();
     }
@@ -60,12 +67,11 @@ class LedgerAlarm {
     'CHECKPOINT_CHANGED': 'Un contrôle déjà enregistré a été modifié',
     'CHECKPOINT_MISSING': 'Un contrôle déjà enregistré a disparu',
   };
-  static String pocketLabel(String pocket) => pocket.startsWith('acct:') ? 'crédit du compte ${pocket.substring(5)}'
-      : pocket.startsWith('earn:') ? 'gains du compte ${pocket.substring(5)}' : 'compte $pocket';
+  static const pockets = {'credit': 'crédit d’une personne', 'earnings': 'gains d’une personne', 'other': 'autre compte'};
   factory LedgerAlarm.parse(Object? value) {
     final m = exact(value, {'id', 'reason', 'raisedAt', 'entryId', 'amountXaf', 'pocket', 'entryAt'});
     final id = m['id'], reason = m['reason'], entry = m['entryId'], amount = m['amountXaf'], pocket = m['pocket'];
-    if (id is! int || id < 1 || !reasons.containsKey(reason) || entry is! int? || amount is! int? || pocket is! String? || (pocket?.length ?? 0) > 80) {
+    if (id is! int || id < 1 || !reasons.containsKey(reason) || entry is! int? || amount is! int? || pocket is! String? || pocket != null && !pockets.containsKey(pocket)) {
       throw const ResponseShapeError();
     }
     return LedgerAlarm(id, reason as String, instant(m['raisedAt']), entry, amount, pocket, optionalInstant(m['entryAt']));
@@ -146,7 +152,7 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
   }
 
   Future<void> _reopen() async {
-    final answer = await showDialog<(String, String)>(context: context, builder: (_) => const _ReopenDialog());
+    final answer = await showDialog<(String, String)>(context: context, builder: (_) => _ReopenDialog(_controls!));
     if (answer == null) return;
     final done = await _run(() => s.api.reopenWithdrawals(s.client!, s.clientRef, s.admin!, answer.$1, answer.$2),
         'Les retraits sont rouverts. Ta décision est inscrite au journal.');
@@ -210,7 +216,7 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
         for (final a in c.alarms) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText([
           LedgerAlarm.reasons[a.reason]!,
           if (a.amountXaf != null) francs(a.amountXaf!),
-          if (a.pocket != null) LedgerAlarm.pocketLabel(a.pocket!),
+          if (a.pocket != null) LedgerAlarm.pockets[a.pocket!]!,
           if (a.entryAt != null) 'ligne du ${shortDate(a.entryAt!)}',
           'trouvé le ${shortDate(a.raisedAt)}',
         ].join(' · '), style: ink)),
@@ -240,26 +246,36 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
 }
 
 class _ReopenDialog extends StatefulWidget {
-  const _ReopenDialog();
+  const _ReopenDialog(this.controls);
+  final MoneyControls controls;
   @override
   State<_ReopenDialog> createState() => _ReopenDialogState();
 }
 
 class _ReopenDialogState extends State<_ReopenDialog> {
   final _reason = TextEditingController(text: 'HISTORIQUE_VERIFIE');
-  String _lines = 'undo';
+  /// No choice made in advance: undoing a true line takes real money away from somebody.
+  String? _lines;
   String? _error;
 
   @override
   void dispose() { _reason.dispose(); super.dispose(); }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) {
+    final c = widget.controls;
+    return AlertDialog(
     title: const Text('Rouvrir les retraits'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('Que faire de l’argent ajouté sans passer par l’application ? Rien n’est effacé, tout reste au journal.'),
-      RadioGroup<String>(groupValue: _lines, onChanged: (v) => setState(() => _lines = v!), child: const Column(children: [
-        RadioListTile<String>(value: 'undo', title: Text('L’annuler'), subtitle: Text('Les comptes reviennent à leur vrai solde.')),
+      Text('Argent ajouté sans passer par l’application : ${c.many ? 'au moins ' : ''}${francs(c.forgedXaf)}'
+          '${c.forgedPockets == 0 ? '' : ', sur ${c.forgedPockets} ${c.forgedPockets == 1 ? 'compte' : 'comptes'}'}.',
+          style: const TextStyle(fontWeight: FontWeight.w600)),
+      if (c.many) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Autant de lignes d’un coup viennent plutôt d’une ancienne version du '
+          'serveur que d’une fraude. Fais vérifier le serveur avant de choisir.')),
+      const SizedBox(height: 8),
+      const Text('Que faire de cet argent ? Rien n’est effacé, tout reste au journal.'),
+      RadioGroup<String>(groupValue: _lines, onChanged: (v) => setState(() { _lines = v; _error = null; }), child: const Column(children: [
+        RadioListTile<String>(value: 'undo', title: Text('L’annuler'), subtitle: Text('Personne n’a fait ces opérations. Les comptes reviennent à leur vrai solde.')),
         RadioListTile<String>(value: 'keep', title: Text('Le garder'), subtitle: Text('Seulement si tu sais d’où il vient.')),
       ])),
       const SizedBox(height: 8),
@@ -272,12 +288,15 @@ class _ReopenDialogState extends State<_ReopenDialog> {
         final reason = _reason.text.trim();
         if (!reasonPattern.hasMatch(reason)) {
           setState(() => _error = 'Motif en majuscules, par exemple HISTORIQUE_VERIFIE.');
+        } else if (_lines case final String lines) {
+          Navigator.of(context).pop((lines, reason));
         } else {
-          Navigator.of(context).pop((_lines, reason));
+          setState(() => _error = 'Choisis d’abord : l’annuler ou le garder.');
         }
       }, child: const Text('Rouvrir')),
     ],
-  );
+    );
+  }
 }
 
 class _CloseDialog extends StatefulWidget {

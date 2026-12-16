@@ -5,6 +5,11 @@ set -euo pipefail
 SRC=/tmp/waka-livraison
 [[ $EUID -eq 0 ]] || { echo "A lancer avec sudo." >&2; exit 1; }
 [[ -d "$SRC" ]] || { echo "Aucune livraison dans $SRC." >&2; exit 1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# La protection de la base suit le programme (proteger-base.sh l'a installee) : sa liste de tables change avec les migrations.
+if [[ -f "$HERE/preparer-base.sh" && -f /etc/systemd/system/waka.service.d/10-base-protegee.conf ]]; then
+  install -o root -g root -m 0755 "$HERE/preparer-base.sh" /opt/waka/preparer-base.sh
+fi
 if [[ -f "$SRC/waka-backend.jar" ]]; then
   [[ -f /opt/waka/waka-backend.jar ]] && cp -p /opt/waka/waka-backend.jar /opt/waka/waka-backend.jar.precedent
   install -o root -g root -m 0644 "$SRC/waka-backend.jar" /opt/waka/waka-backend.jar
@@ -32,7 +37,6 @@ fi
 rm -rf "$SRC"
 # Front end (Caddy): the site's security headers follow the template shipped with the delivery, for the domain already
 # served. The previous file is kept; a template Caddy rejects, or a failed reload, leaves the site as it was.
-HERE="$(cd "$(dirname "$0")" && pwd)"
 if [[ -f "$HERE/Caddyfile.modele" && -f /etc/caddy/Caddyfile ]]; then
   DOMAIN="$(sed -n 's/^admin\.\([a-z0-9.-]*\) {$/\1/p' /etc/caddy/Caddyfile | head -1)"
   if [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$ ]]; then

@@ -13,6 +13,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -37,10 +38,12 @@ public final class MoneyControls {
     private static final String REASON = "[A-Z][A-Z0-9_]{2,47}";
 
     /**
-     * {@code historyCheckedAt}: the last reading that found nothing. {@code alarms}: not answered yet. {@code comparable}
+     * {@code historyCheckedAt}: the last reading that found nothing. {@code alarms}: not answered yet, fifty at most.
+     * {@code forgedXaf} and {@code forgedPockets}: what the lines added by hand bring, to how many accounts. {@code comparable}
      * is false when the provider does not list its operations. {@code running}: a control somebody asked for is under way.
      */
     public record Controls(boolean withdrawalsPaused, Instant historyCheckedAt, Long historyLines, List<LedgerGuard.Alarm> alarms,
+            long forgedXaf, int forgedPockets,
             boolean comparable, Instant comparedAt, Integer comparedOperations, boolean comparisonLate, List<Gap> gaps, int openGaps,
             boolean running, boolean mayDecide) { }
     public record Gap(UUID id, String kind, String itemKind, UUID itemId, String reference, Long oursXaf, Long theirsXaf, Instant occurredAt,
@@ -79,7 +82,7 @@ public final class MoneyControls {
         Instant now = clock.instant(), written = guard.checkpointAt();
         boolean night = guard.watching() && (written == null || written.isBefore(lastNight(now))) && !guard.paused();
         LedgerGuard.Check check = null;
-        if (historyAsked || night || !now.isBefore(historyDue)) {
+        if (historyAsked || night || guard.doubted() || !now.isBefore(historyDue)) {
             historyAsked = false;
             check = guard.check(night);
             historyDue = now.plus(HISTORY_EVERY);
@@ -96,7 +99,7 @@ public final class MoneyControls {
     /** Compares with the provider when it is time; null when nothing was due. Differences and delays are told to the founder. */
     public ProviderReconciliation.Result compareWithProvider() throws PaymentProvider.ProviderUnavailable {
         if (!comparable) return null;
-        Instant now = clock.instant(), last = compared("MAX(finished_at)", "ok");
+        Instant now = clock.instant(), last = compared();
         ProviderReconciliation.Result result = null;
         try {
             if (comparisonAsked || (last == null || last.isBefore(lastNight(now))) && !now.isBefore(comparisonDue)) {
@@ -112,9 +115,9 @@ public final class MoneyControls {
     }
 
     private void tell(Instant now) {
-        Integer fresh = jdbc.queryForObject("SELECT COUNT(*) FROM provider_gap WHERE gate_hash=? AND closed_at IS NULL AND found_at>?", Integer.class,
-                gate, sql(notices.lastTold(FounderNotices.Kind.PROVIDER_GAPS)));
-        if (fresh != null && fresh > 0) {
+        Instant told = notices.lastTold(FounderNotices.Kind.PROVIDER_GAPS);
+        long fresh = openGaps().stream().filter(gap -> gap.foundAt.isAfter(told)).count();
+        if (fresh > 0) {
             boolean one = fresh == 1;
             notices.tell(FounderNotices.Kind.PROVIDER_GAPS, Duration.ofHours(1), fresh + (one ? " écart" : " écarts") + " avec SasPay à regarder",
                     "Chaque nuit, Ouimoon compare ses comptes avec ceux de SasPay. "
@@ -129,13 +132,16 @@ public final class MoneyControls {
         }
     }
     private boolean late(Instant now) {
-        Instant last = compared("MAX(finished_at)", "ok");
-        if (last == null) last = compared("MIN(finished_at)", "failed");
+        Instant last = compared();
+        if (last == null) {
+            var failed = reconciliation.past("failed", true);
+            last = failed == null ? null : failed.finishedAt();
+        }
         return last != null && last.isBefore(now.minus(LATE));
     }
-    private Instant compared(String which, String state) {
-        return instant(jdbc.queryForObject("SELECT " + which + " FROM provider_check WHERE gate_hash=? AND provider=? AND state=?", LocalDateTime.class,
-                gate, reconciliation.provider(), state));
+    private Instant compared() {
+        var last = reconciliation.past("ok", false);
+        return last == null ? null : last.finishedAt();
     }
     /** The last 03:30 in Douala, today's or yesterday's. */
     static Instant lastNight(Instant now) {
@@ -173,6 +179,10 @@ public final class MoneyControls {
         if (!guard.reopen(context.accountId().toString(), "undo".equals(lines), doubtful -> audit(context, "WITHDRAWALS_REOPENED", "ledger",
                 lines.toUpperCase(Locale.ROOT) + "_" + doubtful, reasonCode))) throw new AdminException(AdminException.Code.NOT_FOUND);
         notices.over(FounderNotices.Kind.LEDGER_ALARM);
+        notices.tell(FounderNotices.Kind.WITHDRAWALS_REOPENED, Duration.ZERO, "Les retraits sont rouverts",
+                "Les retraits d’Ouimoon viennent d’être rouverts depuis l’administration, après une alerte sur l’historique de l’argent.\n\n"
+                + ("undo".equals(lines) ? "Les lignes sans sceau ont été annulées." : "Les lignes sans sceau ont été gardées telles quelles.")
+                + "\n\nSi ce n’est pas toi, change tout de suite ton mot de passe et fais arrêter le serveur.");
         historyDue = Instant.EPOCH;
         return controls(token, client, adminToken);
     }
@@ -181,10 +191,12 @@ public final class MoneyControls {
     public Controls closeGap(char[] token, String client, char[] adminToken, UUID gapId, String reasonCode) {
         if (gapId == null || reasonCode == null || !reasonCode.matches(REASON)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
-            if (jdbc.update("UPDATE provider_gap SET closed_at=?,closed_by=?,close_reason=? WHERE gate_hash=? AND id=? AND closed_at IS NULL",
+            if (openGaps().stream().noneMatch(gap -> gap.id.equals(gapId))
+                    || jdbc.update("UPDATE provider_gap SET closed_at=?,closed_by=?,close_reason=? WHERE gate_hash=? AND id=?",
                     sql(session.serverTime().truncatedTo(ChronoUnit.MICROS)), context.accountId().toString(), reasonCode, gate, gapId.toString()) != 1) {
                 return new Out<Controls>(null, AdminException.Code.NOT_FOUND);
             }
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.GAP_CLOSED, gapId.toString());
             audit(context, "PROVIDER_GAP_CLOSED", "provider_gap", gapId.toString(), reasonCode);
             return new Out<>(view(true), null);
         }, code -> new Out<Controls>(null, code)));
@@ -192,18 +204,26 @@ public final class MoneyControls {
 
     private Controls view(boolean mayDecide) {
         var history = guard.state();
-        var last = jdbc.query("SELECT operations FROM provider_check WHERE gate_hash=? AND provider=? AND state='ok' ORDER BY id DESC LIMIT 1",
-                (rs, n) -> rs.getInt(1), gate, reconciliation.provider());
-        var gaps = jdbc.query("SELECT * FROM provider_gap WHERE gate_hash=? AND closed_at IS NULL ORDER BY found_at DESC,occurred_at DESC LIMIT 100", (rs, n) -> {
+        var last = reconciliation.past("ok", false);
+        var open = openGaps();
+        return new Controls(history.paused(), history.lastCheckedAt(), history.linesChecked(), history.alarms(), history.forgedXaf(),
+                history.forgedPockets(), comparable, last == null ? null : last.finishedAt(), last == null ? null : last.operations(),
+                comparable && late(clock.instant()), open.stream().limit(100).toList(), open.size(), historyAsked || comparisonAsked, mayDecide);
+    }
+
+    /** The differences nobody has looked at, newest first. One closed by hand in the database, not from here, is still open. */
+    private List<Gap> openGaps() {
+        var closed = new HashSet<UUID>();
+        var gaps = jdbc.query("SELECT * FROM provider_gap WHERE gate_hash=? ORDER BY found_at DESC,occurred_at DESC", (rs, n) -> {
             String item = rs.getString("item_id");
-            return new Gap(UUID.fromString(rs.getString("id")), rs.getString("kind"), rs.getString("item_kind"), item == null ? null : UUID.fromString(item),
+            UUID id = UUID.fromString(rs.getString("id"));
+            if (rs.getObject("closed_at") != null) closed.add(id);
+            return new Gap(id, rs.getString("kind"), rs.getString("item_kind"), item == null ? null : UUID.fromString(item),
                     rs.getString("reference"), rs.getObject("ours_xaf", Long.class), rs.getObject("theirs_xaf", Long.class),
                     instant(rs.getObject("occurred_at", LocalDateTime.class)), instant(rs.getObject("found_at", LocalDateTime.class)));
         }, gate);
-        Integer open = jdbc.queryForObject("SELECT COUNT(*) FROM provider_gap WHERE gate_hash=? AND closed_at IS NULL", Integer.class, gate);
-        return new Controls(history.paused(), history.lastCheckedAt(), history.linesChecked(), history.alarms(), comparable,
-                compared("MAX(finished_at)", "ok"), last.isEmpty() ? null : last.getFirst(), comparable && late(clock.instant()), gaps, open == null ? 0 : open,
-                historyAsked || comparisonAsked, mayDecide);
+        var answered = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.GAP_CLOSED, closed.stream().map(UUID::toString).toList());
+        return gaps.stream().filter(gap -> !closed.contains(gap.id) || !answered.contains(gap.id.toString())).toList();
     }
 
     private void audit(PersistentAdminService.AdminContext context, String event, String objectType, String object, String reason) {

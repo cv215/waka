@@ -42,7 +42,8 @@ CREATE TABLE ledger_late_seal (
 ) ENGINE=InnoDB;
 
 -- One row a night: the running digest of every line up to up_to_id, sealed too. 'start' is the first, 'reviewed' the one
--- the super administrator asks for after having looked at an alarm (alarm_id: the last alarm it answers). Never changed.
+-- the super administrator asks for after having looked at an alarm (alarm_id: the last alarm it answers; strangers: the rows
+-- of this table without a genuine seal already seen then). Never changed.
 CREATE TABLE ledger_checkpoint (
     gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     seq INT NOT NULL,
@@ -51,12 +52,13 @@ CREATE TABLE ledger_checkpoint (
     line_count BIGINT NOT NULL,
     digest BINARY(32) NOT NULL,
     alarm_id BIGINT NOT NULL,
+    strangers INT NOT NULL,
     created_by CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
     created_at DATETIME(6) NOT NULL,
     seal BINARY(32) NOT NULL,
     PRIMARY KEY (gate_hash, seq),
     CONSTRAINT ck_ledger_checkpoint_kind CHECK (kind IN ('start', 'check', 'reviewed')),
-    CONSTRAINT ck_ledger_checkpoint_values CHECK (seq >= 1 AND up_to_id >= 0 AND line_count >= 0 AND alarm_id >= 0),
+    CONSTRAINT ck_ledger_checkpoint_values CHECK (seq >= 1 AND up_to_id >= 0 AND line_count >= 0 AND alarm_id >= 0 AND strangers >= 0),
     CONSTRAINT ck_ledger_checkpoint_author CHECK ((kind = 'reviewed') = (created_by IS NOT NULL))
 ) ENGINE=InnoDB;
 
@@ -72,6 +74,17 @@ CREATE TABLE ledger_alarm (
     INDEX ix_ledger_alarm_gate (gate_hash, id)
 ) ENGINE=InnoDB;
 
+-- The server writes its lines from figures kept in other tables. Each of those rows has a seal too, made with the same key
+-- when the server writes it and checked before any money moves or any right is used. Rows are only ever added.
+CREATE TABLE money_seal (
+    gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    kind VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    item_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    seal BINARY(32) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (gate_hash, kind, item_id, seal)
+) ENGINE=InnoDB;
+
 -- 3. One row for each nightly comparison with the provider.
 CREATE TABLE provider_check (
     id BIGINT NOT NULL AUTO_INCREMENT,
@@ -84,7 +97,7 @@ CREATE TABLE provider_check (
     new_gaps INT NOT NULL,
     finished_at DATETIME(6) NOT NULL,
     PRIMARY KEY (id),
-    CONSTRAINT ck_provider_check_state CHECK (state IN ('ok', 'failed')),
+    CONSTRAINT ck_provider_check_state CHECK (state IN ('ok', 'partial', 'failed')),
     CONSTRAINT ck_provider_check_values CHECK (to_at > from_at AND operations >= 0 AND new_gaps >= 0),
     INDEX ix_provider_check_gate (gate_hash, provider, state, id)
 ) ENGINE=InnoDB;
@@ -120,4 +133,5 @@ ALTER TABLE withdrawal ADD INDEX ix_withdrawal_created (gate_hash, created_at);
 
 ALTER TABLE founder_notice
     DROP CHECK ck_founder_notice_kind,
-    ADD CONSTRAINT ck_founder_notice_kind CHECK (kind IN ('PAYMENT_DISPUTES_OVERDUE', 'LEDGER_ALARM', 'PROVIDER_GAPS', 'PROVIDER_CHECK_LATE'));
+    ADD CONSTRAINT ck_founder_notice_kind CHECK (kind IN ('PAYMENT_DISPUTES_OVERDUE', 'LEDGER_ALARM', 'PROVIDER_GAPS', 'PROVIDER_CHECK_LATE',
+        'WITHDRAWALS_REOPENED'));

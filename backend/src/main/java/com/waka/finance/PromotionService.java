@@ -169,6 +169,7 @@ public final class PromotionService {
                     gate, d.id().toString(), d.kind(), d.code(), d.label(), d.discountKind(), d.discountValue(), cap, d.ridesPerClient(),
                     d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), alone ? "active" : "pending", actor, sql(now), sql(now),
                     alone ? actor : null, alone ? sql(now) : null);
+            if (alone) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER, d.id().toString());
             audit(now, context, "PROMOTION_CREATED", d.id(), d.kind().toUpperCase(Locale.ROOT) + (alone ? "" : "_PENDING"));
             if (!alone) waiting[0] = context.accountId();
             return new Out<>(view(d.id().toString(), context), null);
@@ -202,6 +203,7 @@ public final class PromotionService {
             }
             jdbc.update("UPDATE promotion SET state=?,decided_by=?,decided_at=?,updated_at=? WHERE gate_hash=? AND id=? AND state='pending'",
                     next, actor, sql(now), sql(now), gate, id.toString());
+            if (accept) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER, id.toString());
             audit(now, context, accept ? "PROMOTION_ACCEPTED" : "PROMOTION_REFUSED", id, accept ? "ACCEPT" : "REFUSE");
             told[0] = UUID.fromString((String) row[1]);
             told[1] = context.accountId();
@@ -293,13 +295,26 @@ public final class PromotionService {
         // Under the lock, the offer is read again: another ride may have spent its budget meanwhile.
         String id = best.id;
         Candidate locked = jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> candidate(rs), gate, id).getFirst();
-        if (!usable(jdbc, gate, locked, clientAccount, now, false)) return null;
+        if (!usable(jdbc, gate, locked, clientAccount, now, false) || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, id)) return null;
         long discount = discount(locked, priceXaf);
         if (discount <= 0) return null;
         jdbc.update("INSERT INTO promotion_use (gate_hash,ride_id,promotion_id,account_id,discount_xaf,state,created_at,updated_at) VALUES (?,?,?,?,?,'reserved',?,?)",
                 gate, rideId, id, clientAccount, discount, sql(now), sql(now));
         jdbc.update("UPDATE promotion SET spent_xaf=spent_xaf+? WHERE gate_hash=? AND id=?", discount, gate, id);
         return new Applied(UUID.fromString(id), discount);
+    }
+
+    /**
+     * Whether Ouimoon may pay this discount: all the offers together never cost more than the budgets decided by the team,
+     * whatever the counters of the offers say. What was spent is read in the ledger.
+     */
+    static boolean covers(JdbcTemplate jdbc, String gate, long discount) {
+        if (discount <= 0) return true;
+        var budgets = new java.util.HashMap<String, Long>();
+        jdbc.query("SELECT id,budget_xaf FROM promotion WHERE gate_hash=? AND state NOT IN ('pending','refused')",
+                rs -> { budgets.put(rs.getString(1), rs.getLong(2)); }, gate);
+        long allowed = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, budgets.keySet()).stream().mapToLong(budgets::get).sum();
+        return discount - Ledger.spendable(jdbc, gate, ACCOUNT) <= allowed;
     }
 
     /** The ride is finished: its discount is spent for good. */
@@ -331,9 +346,13 @@ public final class PromotionService {
 
     /** Active offers this account may use now; with {@code typing}, codes not yet claimed count too. */
     private static List<Candidate> candidates(JdbcTemplate jdbc, String gate, String account, Instant now, boolean typing) {
-        return jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND state='active' AND starts_at<=? AND ends_at>? AND spent_xaf<budget_xaf "
+        var found = jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND state='active' AND starts_at<=? AND ends_at>? AND spent_xaf<budget_xaf "
                 + "ORDER BY created_at LIMIT 50", (rs, n) -> candidate(rs), gate, sql(now), sql(now))
                 .stream().filter(c -> usable(jdbc, gate, c, account, now, typing)).toList();
+        if (found.isEmpty()) return found;
+        // An offer added or changed by hand in the database is no offer.
+        var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, found.stream().map(Candidate::id).toList());
+        return found.stream().filter(c -> genuine.contains(c.id)).toList();
     }
 
     private static boolean usable(JdbcTemplate jdbc, String gate, Candidate c, String account, Instant now, boolean typing) {

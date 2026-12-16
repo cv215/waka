@@ -175,7 +175,7 @@ class IncidentRefundMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
                         "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference",
                         "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment",
                         "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
@@ -1863,6 +1863,122 @@ class IncidentRefundMySqlVerificationTest {
         rides.presence(jean.token, jean.client, false, null);
         assertNull(rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh), "offline");
         assertNull(rides.freshDriverPositionLocked(UUID.randomUUID(), clock.instant(), fresh), "someone else");
+    }
+
+    // ---- Founder, 16 December 2026 (« verifie que tu as rendu impossible une trafication des chiffres »): somebody who holds
+    // the access to the database, and nothing else, writes the figures the server is going to pay from ----
+
+    /** From here the server seals what it writes, as when it starts on ouimoon.com. */
+    private com.waka.finance.LedgerGuard watch() {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        var guard = com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock);
+        pay.guardedBy(guard);
+        return guard;
+    }
+    private void change(String sql, Object... arguments) { assertEquals(1, jdbc.update(sql, arguments), sql); }
+    private long worth(String account) { return Ledger.spendable(jdbc, gate, account); }
+    private long worthEarned(Login who) { return worth(Ledger.earnings(who.account.toString())); }
+
+    @Test void aReferralBonusWrittenByHandIsWorthNothing() {
+        var guard = watch();
+        Login jean = driver(phone(10), "CE 655-AB");
+        Login aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(40)), thief = login(phone(50));
+        attach(aminata, brice);
+        attach(jean, chantal);
+        fund(aminata, 20_000);
+        UUID ride = finished(aminata, jean, Mode.SHARED, 1);
+        assertEquals(List.of("10:HELD", "5:HELD"), List.of(bonus(ride, brice), bonus(ride, chantal)));
+        assertFalse(guard.paused());
+        // One added on a real ride, one whose amount is raised, and a person made the referrer of a passenger.
+        change("INSERT INTO referral_bonus (gate_hash,id,ride_id,beneficiary_account_id,amount_xaf,state,ride_ended_at,dispute_until,held_at) "
+                + "SELECT gate_hash,?,ride_id,?,150,state,ride_ended_at,dispute_until,held_at FROM referral_bonus WHERE gate_hash=? AND ride_id=? AND "
+                + "beneficiary_account_id=?", UUID.randomUUID().toString(), thief.account.toString(), gate, ride.toString(), brice.account.toString());
+        change("UPDATE referral_bonus SET amount_xaf=140 WHERE gate_hash=? AND ride_id=? AND beneficiary_account_id=?", gate, ride.toString(), chantal.account.toString());
+        change("UPDATE referral_link SET referrer_account_id=? WHERE gate_hash=? AND account_id=?", thief.account.toString(), gate, aminata.account.toString());
+        UUID next = finished(aminata, jean, Mode.SHARED, 1);
+        assertEquals("none", bonus(next, thief), "a referrer put by hand is owed nothing");
+        assertEquals("none", bonus(next, brice));
+
+        payAt(payout());
+        assertEquals(10, worthEarned(brice), "the real one is paid");
+        assertEquals(0, worthEarned(thief));
+        assertEquals(5, worthEarned(chantal), "the second ride's, as it should be; nobody can tell any more what the first one was");
+        assertEquals(com.waka.finance.PaymentException.Code.WITHDRAWALS_PAUSED, assertThrows(com.waka.finance.PaymentException.class, () -> pay.withdrawTotal(aminata.token, aminata.client,
+                UUID.randomUUID(), "credit", 2_000, "cm.mtn", phone(20))).code(), "seen at once: nobody withdraws before the founder has looked");
+        clock.advance(200);
+        guard.check(false);
+        assertEquals(1 + 1, guard.state().forgedPockets());
+        assertTrue(guard.reopen(UUID.randomUUID().toString(), true, count -> assertTrue(count >= 2)));
+        assertEquals(List.of(0L, 5L, 10L), List.of(earnings(thief), earnings(chantal), earnings(brice)));
+    }
+
+    @Test void aRideGivenToAnotherDriverOrPricedByHandPaysNobody() {
+        var guard = watch();
+        Login jean = driver(phone(10), "CE 655-AB"), thief = driver(phone(11), "CE 656-AB");
+        Login aminata = login(phone(20)), paul = login(phone(21));
+        fund(aminata, 20_000);
+        fund(paul, 20_000);
+        // Paid by the client, then given to somebody else in the database.
+        UUID stolen = boarded(aminata, jean, Mode.SHARED, 1);
+        change("UPDATE ride_reservation SET driver_account_id=? WHERE gate_hash=? AND id=?", thief.account.toString(), gate, stolen.toString());
+        assertEquals("finished", rides.driverAction(thief.token, thief.client, stolen, "finish", null).state());
+        assertEquals(274, earnings(thief), "the line is there, for the founder to see");
+        assertEquals(0, worthEarned(thief));
+        assertTrue(guard.paused());
+
+        // A price lowered, or a discount nobody gave, before the payment: nothing to pay.
+        UUID cheap = accepted(paul, jean, Mode.VIP, 1);
+        change("UPDATE ride_reservation SET discount_xaf=price_xaf-1 WHERE gate_hash=? AND id=?", gate, cheap.toString());
+        long before = credit(paul);
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_PAYABLE, assertThrows(com.waka.finance.PaymentException.class, () -> pay.pay(paul.token, paul.client, UUID.randomUUID(), "ride", cheap,
+                "credit", null, null)).code());
+        assertEquals(before, credit(paul));
+        assertEquals("awaiting_payment", rides.ride(paul.token, paul.client, cheap).state());
+    }
+
+    /** The money of a service put in its hold by hand, then taken out by the server: at the boarding, or by a cancellation. */
+    @Test void aPlaceOrItsMoneyAddedByHandIsNeverRefundedNorPaid() {
+        var guard = watch();
+        Login thief = driver(phone(11), "CE 656-AB"), accomplice = login(phone(21));
+        Instant start = clock.instant().plus(Duration.ofDays(2));
+        UUID voyage = voyages.publish(thief.token, thief.client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),
+                new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4, Map.of("0-1", 6_000)).voyageId();
+        // Really booked, never paid; the payment is written by hand, twenty times over.
+        var booked = voyages.reserve(accomplice.token, accomplice.client, UUID.randomUUID(), voyage, 0, 1, 1);
+        String hold = Ledger.hold("voyage", booked.reservationId().toString());
+        jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,?,?)", gate,
+                "apply:" + UUID.randomUUID(), "provider:fake", hold, 6_000, sql(clock.instant()));
+        change("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, booked.reservationId().toString());
+        voyages.cancelReservation(accomplice.token, accomplice.client, booked.reservationId());
+        assertEquals(0, worth(Ledger.account(accomplice.account.toString())));
+        assertEquals(0, worthEarned(thief));
+        assertTrue(guard.paused());
+
+        // A whole place added by hand.
+        UUID added = seat(voyage, accomplice.account, "awaiting_payment");
+        fund(accomplice, 5_000);
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_PAYABLE, assertThrows(com.waka.finance.PaymentException.class, () -> pay.pay(accomplice.token, accomplice.client, UUID.randomUUID(),
+                "voyage", added, "credit", null, null)).code());
+    }
+
+    /** FINANCE approves only what the assistance asked for, within what the client really paid. */
+    @Test void aRefundAskedByHandIsRefusedToFinance() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20)), thief = login(phone(50));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        var guard = watch();
+        UUID ride = finished(aminata, jean, Mode.VIP, 1);
+        IncidentView dispute = report(aminata, "ride", ride, "payment", DISPUTE, true);
+        decide(dispute, 1, 500L, "none");
+        RefundItem item = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        change("UPDATE refund_request SET amount_xaf=3000,client_account_id=? WHERE gate_hash=? AND id=?", thief.account.toString(), gate, item.refundId().toString());
+        assertEquals(IncidentException.Code.NOT_FOUND, refusal(() -> incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), item.refundId(), 1)));
+        assertEquals(0, credit(thief));
+        change("UPDATE refund_request SET amount_xaf=500,client_account_id=? WHERE gate_hash=? AND id=?", aminata.account.toString(), gate, item.refundId().toString());
+        assertEquals("approved", incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), item.refundId(), 1).state());
+        assertFalse(guard.paused());
     }
 
     // ---- Helpers: rides, voyages, money ----

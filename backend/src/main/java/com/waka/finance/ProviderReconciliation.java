@@ -22,6 +22,7 @@ import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
 
 /**
  * Founder, 16 December 2026: every night, what Ouimoon wrote down is compared with what the provider really did, in both
@@ -53,8 +54,10 @@ public final class ProviderReconciliation {
         /** A line of the ledger says money came from the provider, and no payment says so. */
         LEDGER_WITHOUT_OPERATION
     }
-    /** {@code operations} compared, {@code gaps} written now. */
-    public record Result(int operations, int gaps) { }
+    /** {@code operations} compared, {@code gaps} written now; {@code complete} is false when some are left for the next one. */
+    public record Result(int operations, int gaps, boolean complete) { }
+    /** A comparison as this server wrote it down. */
+    record Past(Instant to, Instant finishedAt, int operations) { }
 
     private record Gap(Kind kind, String reference, String itemKind, String itemId, Long ours, Long theirs, Instant at) { }
     private record Item(boolean payment, String id, String reference, String state, String provider, long amount, Instant at) { }
@@ -87,16 +90,25 @@ public final class ProviderReconciliation {
             remember(from, to, "failed", 0, 0);
             throw failure;
         }
-        if (result != null) remember(from, to, "ok", result.operations, result.gaps);
+        if (result != null) remember(from, to, result.complete ? "ok" : "partial", result.operations, result.gaps);
         return result;
     }
 
+    /** The latest comparison in this state, or the oldest one; null when there is none. One put by hand counts for nothing. */
+    Past past(String state, boolean oldest) {
+        record Row(String id, Past past) { }
+        var rows = jdbc.query("SELECT id,to_at,finished_at,operations FROM provider_check WHERE gate_hash=? AND provider=? AND state=? ORDER BY id "
+                + (oldest ? "" : "DESC ") + "LIMIT 200", (rs, n) -> new Row(rs.getString(1), new Past(instant(rs.getObject(2, LocalDateTime.class)),
+                instant(rs.getObject(3, LocalDateTime.class)), rs.getInt(4))), gate, provider.name(), state);
+        var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.COMPARISON, rows.stream().map(Row::id).toList());
+        return rows.stream().filter(row -> genuine.contains(row.id)).map(Row::past).findFirst().orElse(null);
+    }
+
     private Instant from(Instant to) {
-        LocalDateTime last = jdbc.queryForObject("SELECT MAX(to_at) FROM provider_check WHERE gate_hash=? AND provider=? AND state='ok'",
-                LocalDateTime.class, gate, provider.name());
+        Past last = past("ok", false);
         Instant usual = to.minus(REACH), first = to.minus(FIRST_REACH);
         if (last == null) return first;
-        Instant resumed = instant(last).minus(Duration.ofDays(1));
+        Instant resumed = last.to.minus(Duration.ofDays(1));
         return resumed.isBefore(first) ? first : resumed.isBefore(usual) ? resumed : usual;
     }
 
@@ -131,7 +143,7 @@ public final class ProviderReconciliation {
             if (journal.startsWith(LedgerGuard.CORRECTION_JOURNAL)) continue;
             String id = journal.startsWith("payment:") ? journal.substring("payment:".length()) : null;
             if (id != null && compared.contains(id)) continue;
-            Item ours = id == null ? null : first(jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND id=?", PAYMENT, gate, id));
+            Item ours = id == null ? null : first(trusted(jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND id=?", PAYMENT, gate, id)));
             if (ours == null || !"succeeded".equals(ours.state) || !provider.name().equals(ours.provider)) {
                 add(gaps, new Gap(Kind.LEDGER_WITHOUT_OPERATION, journal.length() > 100 ? journal.substring(0, 100) : journal,
                         ours == null ? null : "payment", ours == null ? null : ours.id, credited.get(journal), null, to));
@@ -141,10 +153,11 @@ public final class ProviderReconciliation {
         }
         int written = 0;
         for (Gap gap : gaps.values()) {
-            if (written >= MAX_GAPS) break;
+            // The others are written by the next comparison, which starts from the same day.
+            if (written >= MAX_GAPS) return new Result(theirs.size(), written, false);
             if (write(gap)) written++;
         }
-        return new Result(theirs.size(), written);
+        return new Result(theirs.size(), written, true);
     }
 
     /** The provider's whole list for the period, by reference, or null when it has none. */
@@ -166,8 +179,10 @@ public final class ProviderReconciliation {
     /** What the ledger says came from the provider during the period, by journal. */
     private Map<String, Long> credited(Instant from, Instant to) {
         var credited = new HashMap<String, Long>();
-        jdbc.query("SELECT journal,SUM(amount_xaf) FROM ledger_entry WHERE gate_hash=? AND debit_account=? AND created_at BETWEEN ? AND ? GROUP BY journal",
-                rs -> { credited.put(rs.getString(1), rs.getLong(2)); }, gate, "provider:" + provider.name(), sql(from), sql(to));
+        LedgerGuard guard = LedgerGuard.of(gate);
+        jdbc.query("SELECT journal,SUM(amount_xaf) FROM ledger_entry WHERE gate_hash=? AND debit_account=? AND id>? AND created_at BETWEEN ? AND ? GROUP BY journal",
+                rs -> { credited.put(rs.getString(1), rs.getLong(2)); }, gate, "provider:" + provider.name(), guard == null ? 0 : guard.before(from),
+                sql(from), sql(to));
         return credited;
     }
 
@@ -176,18 +191,30 @@ public final class ProviderReconciliation {
                 PAYMENT, gate, provider.name(), sql(from), sql(to)));
         items.addAll(jdbc.query("SELECT * FROM withdrawal WHERE gate_hash=? AND provider=? AND created_at BETWEEN ? AND ?",
                 WITHDRAWAL, gate, provider.name(), sql(from), sql(to)));
-        return items;
+        return trusted(items);
     }
+    /** The operation belongs to the one item the provider gave this reference for: the same one is never counted twice. */
     private Item byReference(Operation operation) {
-        return first(operation.incoming()
+        return first(trusted(operation.incoming()
                 ? jdbc.query("SELECT * FROM payment WHERE gate_hash=? AND provider_reference=?", PAYMENT, gate, operation.reference())
-                : jdbc.query("SELECT * FROM withdrawal WHERE gate_hash=? AND provider_reference=?", WITHDRAWAL, gate, operation.reference()));
+                : jdbc.query("SELECT * FROM withdrawal WHERE gate_hash=? AND provider_reference=?", WITHDRAWAL, gate, operation.reference()))
+                .stream().filter(item -> operation.reference().equals(item.reference)).toList());
+    }
+    /** A reference the provider did not give for the item is replaced by our own. */
+    private List<Item> trusted(List<Item> items) {
+        var genuine = new HashSet<String>();
+        for (boolean payment : new boolean[] { true, false }) {
+            genuine.addAll(MoneySeals.genuine(jdbc, gate, payment ? MoneySeals.Kind.PAYMENT_REFERENCE : MoneySeals.Kind.WITHDRAWAL_REFERENCE,
+                    items.stream().filter(item -> item.payment == payment && item.reference != null).map(Item::id).toList()));
+        }
+        return items.stream().map(item -> item.reference == null || genuine.contains(item.id) ? item
+                : new Item(item.payment, item.id, item.id, item.state, item.provider, item.amount, item.at)).toList();
     }
 
     /** The difference, if it is still there once our row is read again and the provider asked about this one alone. */
     private Gap confirm(Item before, Operation listed) throws ProviderUnavailable {
-        Item ours = before == null ? byReference(listed) : first(jdbc.query("SELECT * FROM " + (before.payment ? "payment" : "withdrawal")
-                + " WHERE gate_hash=? AND id=?", before.payment ? PAYMENT : WITHDRAWAL, gate, before.id));
+        Item ours = before == null ? byReference(listed) : first(trusted(jdbc.query("SELECT * FROM " + (before.payment ? "payment" : "withdrawal")
+                + " WHERE gate_hash=? AND id=?", before.payment ? PAYMENT : WITHDRAWAL, gate, before.id)));
         String reference = listed != null ? listed.reference() : ours == null ? null : ours.reference;
         boolean incoming = listed != null ? listed.incoming() : ours != null && ours.payment;
         State state = listed == null ? State.PENDING : listed.state();
@@ -250,8 +277,15 @@ public final class ProviderReconciliation {
         } catch (DuplicateKeyException known) { return false; }
     }
     private void remember(Instant from, Instant to, String state, int operations, int gaps) {
-        jdbc.update("INSERT INTO provider_check (gate_hash,provider,from_at,to_at,state,operations,new_gaps,finished_at) VALUES (?,?,?,?,?,?,?,?)",
-                gate, provider.name(), sql(from), sql(to), state, operations, gaps, sql(clock.instant().truncatedTo(ChronoUnit.MICROS)));
+        var id = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var insert = connection.prepareStatement("INSERT INTO provider_check (gate_hash,provider,from_at,to_at,state,operations,new_gaps,finished_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?)", java.sql.Statement.RETURN_GENERATED_KEYS);
+            Object[] values = { gate, provider.name(), sql(from), sql(to), state, operations, gaps, sql(clock.instant().truncatedTo(ChronoUnit.MICROS)) };
+            for (int i = 0; i < values.length; i++) insert.setObject(i + 1, values[i]);
+            return insert;
+        }, id);
+        MoneySeals.seal(jdbc, gate, MoneySeals.Kind.COMPARISON, String.valueOf(Objects.requireNonNull(id.getKey()).longValue()));
     }
     private static <T> T first(List<T> rows) { return rows.isEmpty() ? null : rows.getFirst(); }
     private static LocalDateTime sql(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC); }

@@ -244,6 +244,7 @@ public final class PersistentSessionService {
             if (currentPhone.isEmpty() || (currentPhone.getFirst() != null && owners.isEmpty())) throw failure(SessionException.Code.ALREADY_LINKED);
             jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=? WHERE gate_hash=? AND id=?",
                     phoneHash, sql(current), gate, session.accountId().toString());
+            com.waka.finance.MoneySeals.sealFirst(jdbc, gate, com.waka.finance.MoneySeals.Kind.PHONE, session.accountId().toString());
             // A closed session records the proof as used, with the same unique markers as a sign-in.
             char[] unused = crypto.newToken();
             String unusedHash;
@@ -622,6 +623,7 @@ public final class PersistentSessionService {
             accountId = UUID.randomUUID();
             jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,status,created_at,phone_verified_at) VALUES (?,?,?,'ACTIVE',?,?)",
                     accountId.toString(), gate, phoneHash, sql(current), sql(current));
+            com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.PHONE, accountId.toString());
         } else {
             Account account = accounts.getFirst();
             if (!"ACTIVE".equals(account.status)) throw failure(SessionException.Code.INVALID_SESSION);

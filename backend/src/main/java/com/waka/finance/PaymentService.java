@@ -192,8 +192,8 @@ public final class PaymentService {
             long charged = credited + fee;
             if (internal) {
                 String pocket = pocket(method, actor);
-                if (Ledger.balance(jdbc, gate, pocket) < credited) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
                 if (watched != null) forged.addAll(watched.forgedLines(pocket));
+                if (Ledger.spendable(jdbc, gate, pocket) < credited) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
                 insert(id, actor, purpose, target, method, charged, credited, fee, 0, "succeeded", null, request, now);
                 apply(id, purpose, target.toString(), pocket, credited, now);
                 jdbc.update("UPDATE payment SET applied=1,settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
@@ -202,8 +202,7 @@ public final class PaymentService {
             insert(id, actor, purpose, target, method, charged, credited, fee, perMilleUp(charged, PROVIDER_COLLECT_PER_MILLE), "pending", number, request, now);
             return new Object[] { id, null };
         });
-        // Paid with money added by hand: the ride goes on as the founder decided, but the withdrawals stop at once, so
-        // that the same money cannot leave through the person who was paid with it.
+        // Money added by hand in this pocket paid nothing (it is never spendable); it is told at once, and the withdrawals stop.
         if (!forged.isEmpty()) watched.alarm(forged);
         return started;
     }
@@ -225,6 +224,7 @@ public final class PaymentService {
             } else {
                 jdbc.update("UPDATE payment SET provider=?,provider_reference=?,checkout_url=? WHERE gate_hash=? AND id=?",
                         provider.name(), reference, page, gate, id);
+                MoneySeals.seal(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id);
             }
         });
         return view(id, false);
@@ -255,15 +255,19 @@ public final class PaymentService {
         Row r = row(id);
         if (r == null || !"pending".equals(r.state) || r.reference == null) return;
         PaymentProvider.Status status;
-        try { status = provider.payment(r.reference); }
+        // A reference the provider did not give for this very payment may be the one of another deposit, already counted:
+        // it is then looked up by our own reference, which the provider received from us.
+        String reference = reference(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id, r.reference);
+        try { status = provider.payment(reference); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
         // A payment whose first answer was lost and found since: its page, opened by the payer's next check, and the
         // provider's own reference, by which the nightly comparison recognises it.
-        String page = status.state() == PaymentProvider.State.PENDING && r.checkoutUrl == null ? provider.foundPage(r.reference) : null;
-        String real = provider.foundReference(r.reference);
+        String page = status.state() == PaymentProvider.State.PENDING && r.checkoutUrl == null ? provider.foundPage(reference) : null;
+        String real = provider.foundReference(reference);
         if (page != null || real != null) {
             jdbc.update("UPDATE payment SET checkout_url=COALESCE(checkout_url,?),provider_reference=COALESCE(?,provider_reference) "
                     + "WHERE gate_hash=? AND id=? AND state='pending'", page, real, gate, id);
+            if (real != null) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id);
         }
         if (status.state() == PaymentProvider.State.PENDING) return;
         // Told once this transaction is over, and only when it is the one that paid for the service.
@@ -284,11 +288,13 @@ public final class PaymentService {
                 return;
             }
             String from = "provider:" + provider.name();
-            Ledger.post(jdbc, gate, "payment:" + id, now, List.of(
+            boolean genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PAYMENT, id);
+            boolean posted = Ledger.post(jdbc, gate, "payment:" + id, now, List.of(
                     new Ledger.Line(from, Ledger.account(locked.account), locked.credited),
-                    new Ledger.Line(from, Ledger.REVENUE, locked.fee)));
+                    new Ledger.Line(from, Ledger.REVENUE, locked.fee)), genuine);
             boolean applied = false;
-            if (!"topup".equals(locked.purpose) && payable(locked.purpose, locked.target, locked.account, now) != null) {
+            // Only money received just now pays a service: never a payment made to look pending again.
+            if (genuine && posted && !"topup".equals(locked.purpose) && payable(locked.purpose, locked.target, locked.account, now) != null) {
                 apply(id, locked.purpose, locked.target, Ledger.account(locked.account), locked.credited, now);
                 applied = true;
             }
@@ -377,7 +383,8 @@ public final class PaymentService {
                         mine.startsWith("earn:") ? "earnings" : "credit", in ? rs.getLong("amount_xaf") : -rs.getLong("amount_xaf"),
                         bonus ? "referral_bonus" : takenBack ? "referral_bonus_reversal" : kind(rs.getString("journal"), in));
             }, gate, credit, earnings, credit, earnings);
-            return new WalletView(Ledger.balance(jdbc, gate, credit), Ledger.balance(jdbc, gate, earnings), lines);
+            // What can really be spent: an amount added by hand in the database is not shown as a balance.
+            return new WalletView(Ledger.spendable(jdbc, gate, credit), Ledger.spendable(jdbc, gate, earnings), lines);
         });
     }
 
@@ -414,18 +421,18 @@ public final class PaymentService {
             String request = crypto.requestMac(actor, "withdrawal-v1", key.toString());
             var previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
             if (!previous.isEmpty()) return new Object[] { withdrawalView(previous.getFirst(), true), null };
-            if (!sessions.isAccountPhone(session.accountId(), number)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
+            if (!sessions.isAccountPhone(session.accountId(), number)
+                    || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, actor)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
             // The same request at the same moment: the second one finds the first once the account is free.
             previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, request);
             if (!previous.isEmpty()) return new Object[] { withdrawalView(previous.getFirst(), true), null };
             String pocket = pocket(pocketName, actor);
-            if (Ledger.balance(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
-            if (watched != null) {
-                forged.addAll(watched.forgedLines(pocket));
-                if (!forged.isEmpty() || watched.paused()) return new Object[] { null, PaymentException.Code.WITHDRAWALS_PAUSED };
-            }
+            if (watched != null) forged.addAll(watched.forgedLines(pocket));
+            if (!forged.isEmpty()) return new Object[] { null, PaymentException.Code.WITHDRAWALS_PAUSED };
+            if (Ledger.spendable(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
+            if (watched != null && watched.paused()) return new Object[] { null, PaymentException.Code.WITHDRAWALS_PAUSED };
             String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,pocket,amount_xaf,fee_xaf,expected_provider_cost_xaf,state,provider,"
                     + "phone_cipher,key_id,request_mac,created_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)",
@@ -456,6 +463,7 @@ public final class PaymentService {
                 reverse(id, now());
             } else {
                 jdbc.update("UPDATE withdrawal SET state='sent',provider_reference=? WHERE gate_hash=? AND id=? AND state='pending'", reference, gate, id);
+                MoneySeals.seal(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id);
             }
         });
         if (reference == null) refusedWithdrawal.accept(started.refusal() == null ? "unknown" : started.refusal());
@@ -477,23 +485,26 @@ public final class PaymentService {
                 (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, id);
         if (rows.isEmpty() || !"sent".equals(rows.getFirst()[0])) return;
         PaymentProvider.Status status;
-        try { status = provider.transfer(rows.getFirst()[1]); }
+        String reference = reference(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id, rows.getFirst()[1]);
+        try { status = provider.transfer(reference); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
-        String real = provider.foundReference(rows.getFirst()[1]);
-        if (real != null) jdbc.update("UPDATE withdrawal SET provider_reference=? WHERE gate_hash=? AND id=? AND state='sent'", real, gate, id);
+        String real = provider.foundReference(reference);
+        if (real != null) {
+            jdbc.update("UPDATE withdrawal SET provider_reference=? WHERE gate_hash=? AND id=? AND state='sent'", real, gate, id);
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id);
+        }
         if (status.state() == PaymentProvider.State.PENDING) return;
         boolean[] givenBack = { false };
         settle(() -> {
             givenBack[0] = false;
-            var locked = jdbc.query("SELECT state,amount_xaf FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE",
-                    (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2) }, gate, id).getFirst();
-            if (!"sent".equals(locked[0])) return;
+            String state = jdbc.queryForObject("SELECT state FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, id);
+            if (!"sent".equals(state)) return;
             Instant now = now();
             if (status.state() == PaymentProvider.State.FAILED) {
                 reverse(id, now);
                 givenBack[0] = true;
             } else {
-                Ledger.post(jdbc, gate, "payout:" + id, now, List.of(new Ledger.Line("payout:" + id, "provider:" + provider.name(), (Long) locked[1])));
+                sent(jdbc, gate, id, provider.name(), now);
                 jdbc.update("UPDATE withdrawal SET state='succeeded',settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
             }
         });
@@ -519,8 +530,14 @@ public final class PaymentService {
     private Long payable(String purpose, String target, String payer, Instant now) {
         return switch (purpose) {
             // K43: the client pays the price less his launch offer; Ouimoon pays the rest when it is applied.
-            case "ride" -> first(jdbc.query("SELECT price_xaf-discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? "
-                    + "AND state='awaiting_payment' AND hold_expires_at>? FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer, sql(now)));
+            // Nothing is paid for a ride, a seat or an offer that is not as the server wrote it: the money stays in the credit.
+            case "ride" -> {
+                long[] ride = first(jdbc.query("SELECT price_xaf-discount_xaf,discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=? "
+                        + "AND state='awaiting_payment' AND hold_expires_at>? FOR UPDATE", (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2) },
+                        gate, target, payer, sql(now)));
+                yield ride == null || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.RIDE, target)
+                        || !PromotionService.covers(jdbc, gate, ride[1]) ? null : ride[0];
+            }
             case "voyage" -> seatPayable(target, payer, now);
             case "subscription" -> first(jdbc.query("SELECT price_xaf FROM subscription_period WHERE gate_hash=? AND id=? AND account_id=? "
                     + "AND state='awaiting_payment' FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer));
@@ -543,7 +560,8 @@ public final class PaymentService {
                 + "AND EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=v.gate_hash AND a.account_id=v.driver_account_id "
                 + "AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1)) FOR UPDATE OF r",
                 (rs, n) -> new Seat(rs.getLong(1), rs.getString(2), rs.getInt(3)), gate, target, payer, sql(now)));
-        return seat == null || VoyageLiveService.closed(jdbc, gate, seat.voyage, seat.from, now) ? null : seat.price;
+        return seat == null || VoyageLiveService.closed(jdbc, gate, seat.voyage, seat.from, now)
+                || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.SEAT, target) ? null : seat.price;
     }
 
     /** Moves money from the payer's pocket to the service and confirms it, with the row locked by {@link #payable}. */
@@ -564,13 +582,33 @@ public final class PaymentService {
     // ---- Helpers ----
 
     private void reverse(String id, Instant now) {
-        var w = jdbc.query("SELECT account_id,amount_xaf,fee_xaf,pocket FROM withdrawal WHERE gate_hash=? AND id=?",
-                (rs, n) -> new Object[] { rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getString(4) }, gate, id).getFirst();
-        String pocket = pocket((String) w[3], (String) w[0]);
-        Ledger.post(jdbc, gate, "reversal:" + id, now, List.of(
-                new Ledger.Line("payout:" + id, pocket, (Long) w[1]),
-                new Ledger.Line(Ledger.REVENUE, pocket, (Long) w[2])));
+        giveBack(jdbc, gate, id, now);
         jdbc.update("UPDATE withdrawal SET state='failed',settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
+    }
+
+    /**
+     * What a withdrawal moves comes from the ledger, where it was taken from the pocket, never from the withdrawal's own row:
+     * one added or changed by hand gives nothing back. Both do nothing once the money has left or come back.
+     */
+    static long giveBack(JdbcTemplate jdbc, String gate, String id, Instant now) {
+        var taken = onItsWay(jdbc, gate, id);
+        return Ledger.post(jdbc, gate, "reversal:" + id, now, taken.stream().map(line -> new Ledger.Line(line.credit(), line.debit(), line.amountXaf())).toList())
+                ? taken.stream().mapToLong(Ledger.Line::amountXaf).sum() : 0;
+    }
+    static long sent(JdbcTemplate jdbc, String gate, String id, String provider, Instant now) {
+        String payout = "payout:" + id;
+        long amount = onItsWay(jdbc, gate, id).stream().filter(line -> payout.equals(line.credit())).mapToLong(Ledger.Line::amountXaf).sum();
+        return Ledger.post(jdbc, gate, payout, now, List.of(new Ledger.Line(payout, "provider:" + provider, amount))) ? amount : 0;
+    }
+    private static List<Ledger.Line> onItsWay(JdbcTemplate jdbc, String gate, String id) {
+        var taken = Ledger.lines(jdbc, gate, "withdrawal:" + id);
+        long amount = taken.stream().filter(line -> ("payout:" + id).equals(line.credit())).mapToLong(Ledger.Line::amountXaf).sum();
+        return amount > 0 && Ledger.spendable(jdbc, gate, "payout:" + id) >= amount ? taken : List.of();
+    }
+
+    /** The provider's reference when the provider gave it for this item, otherwise our own. */
+    static String reference(JdbcTemplate jdbc, String gate, MoneySeals.Kind kind, String id, String written) {
+        return written == null || MoneySeals.genuine(jdbc, gate, kind, id) ? written : id;
     }
 
     private static String pocket(String name, String account) {
@@ -612,6 +650,7 @@ public final class PaymentService {
                 gate, id, actor, purpose, target == null ? null : target.toString(), method, charged, credited, fee, providerCost, state,
                 "pending".equals(state) ? provider.name() : null, phone == null ? null : crypto.encrypt(phone.getBytes(StandardCharsets.US_ASCII), phoneAad("payment", id)),
                 phone == null ? null : crypto.keyId(), request, sql(now), "succeeded".equals(state) ? sql(now) : null);
+        MoneySeals.seal(jdbc, gate, MoneySeals.Kind.PAYMENT, id);
     }
 
     private record Row(String id, String account, String purpose, String target, long charged, long credited, long fee,

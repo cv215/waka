@@ -1,6 +1,7 @@
 package com.waka.referrals;
 
 import com.waka.finance.Ledger;
+import com.waka.finance.MoneySeals;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -130,7 +131,9 @@ public final class ReferralBonuses {
     /** The referee's referrer, or null; team choice: never a party to this ride (no part for one's own ride). */
     private static String referrer(JdbcTemplate jdbc, String gate, String referee, Set<String> parties) {
         var links = jdbc.queryForList("SELECT referrer_account_id FROM referral_link WHERE gate_hash=? AND account_id=?", String.class, gate, referee);
-        return links.isEmpty() || parties.contains(links.getFirst()) ? null : links.getFirst();
+        // A link put by hand in the database gives no bonus.
+        return links.isEmpty() || parties.contains(links.getFirst()) || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.REFERRER, referee) ? null
+                : links.getFirst();
     }
 
     /** The referrer when his account is ACTIVE and the ride ends strictly before the end of the referee's window. */
@@ -162,10 +165,14 @@ public final class ReferralBonuses {
         Map<String, Long> owed = new TreeMap<>();
         if (clientReferrer != null && clientPartXaf > 0) owed.merge(clientReferrer, clientPartXaf, Long::sum);
         if (driverReferrer != null && driverPartXaf > 0) owed.merge(driverReferrer, driverPartXaf, Long::sum);
+        if (owed.isEmpty()) return;
+        boolean genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.RIDE, rideId);
         for (var bonus : owed.entrySet()) {
+            String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO referral_bonus (gate_hash,id,ride_id,beneficiary_account_id,amount_xaf,state,ride_ended_at,dispute_until,held_at) "
-                    + "VALUES (?,?,?,?,?,'HELD',?,?,?)", gate, UUID.randomUUID().toString(), rideId, bonus.getKey(), bonus.getValue(),
+                    + "VALUES (?,?,?,?,?,'HELD',?,?,?)", gate, id, rideId, bonus.getKey(), bonus.getValue(),
                     sql(endedAt), sql(disputeUntil), sql(endedAt));
+            if (genuine) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.BONUS, id);
         }
     }
 
@@ -247,7 +254,7 @@ public final class ReferralBonuses {
             if ("HELD".equals(bonus.state())) {
                 jdbc.update("UPDATE referral_bonus SET state='CANCELLED',cancelled_at=?,cancel_reason='FULL_REFUND' WHERE gate_hash=? AND id=? "
                         + "AND state='HELD'", sql(now), gate, bonus.id());
-            } else if ("PAID".equals(bonus.state()) && !bonus.takenBack()) {
+            } else if ("PAID".equals(bonus.state()) && !bonus.takenBack() && MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.BONUS, bonus.id())) {
                 long balance = earningsLocked(jdbc, gate, bonus.beneficiary());
                 long back = Math.min(bonus.amountXaf(), Math.max(0, balance));
                 lines.add(new Ledger.Line(Ledger.earnings(bonus.beneficiary()), Ledger.REVENUE, back));
