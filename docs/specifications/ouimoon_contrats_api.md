@@ -426,7 +426,7 @@ Règles de décision :
 - `reasonCode` respecte `[A-Z][A-Z0-9_]{2,47}` ; `details` fait au plus 500 caractères et est chiffré ;
 - `photoDecisions` est lié à l'identifiant exact de chaque photo courante ;
 - une décision ne s'ajoute qu'une fois par version examinée ;
-- 403 `CONFLICT_OF_INTEREST` si l'agent examine son propre dossier.
+- 403 `CONFLICT_OF_INTEREST` si l'agent examine son propre dossier (sauf le super administrateur depuis le 16 décembre 2026, voir K57).
 
 États : `draft` → `submitted` → `correction_requested` (modifiable, renvoi possible) ou `refused` (fermé, nouveau dossier possible). La réponse du dossier garde ses onze champs ; seule la liste des états grandit.
 ### K18 - Pièces justificatives et approbation (catalogue v1)
@@ -488,7 +488,7 @@ Règles :
 `POST /api/v1/quotes`, réservé au client connecté, exige `Idempotency-Key`. Corps exact : `{mode, passengerCount, origin:{latitude, longitude}, destination:{latitude, longitude}}`.
 
 - `mode` vaut `shared` ou `vip`.
-- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé à partir de trois places.
+- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé : à partir de trois places dans la plupart des tranches.
 - Les coordonnées sont des nombres décimaux simples, avec six décimales au plus. Une notation exponentielle, une chaîne de caractères, une valeur hors bornes ou deux points identiques sont refusées (400).
 - **Aucun prix, aucune distance, aucune version de grille ni aucune tranche n'est accepté du client** : un champ en plus est refusé (400).
 
@@ -506,7 +506,7 @@ Même clé, même demande : le même devis est rendu en 200, même s'il a expir�
 Refus :
 - 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026), sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
-- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` depuis le 15 décembre 2026 ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
+- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` et `launch-v4` ensuite ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
 - 429 `TOO_MANY_REQUESTS` : plus de 10 nouveaux trajets mesurés en 10 minutes, ou 30 en 24 heures, par compte ; un trajet déjà mesuré depuis moins de 5 minutes ne compte pas ;
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
 - 503 : service non assemblé.
@@ -558,7 +558,7 @@ Refus :
 Un seul niveau : le parrain est gardé tel quel, sans chaîne. Le rattachement ne crée aucun bonus ; les bonus naissent à la fin d'une course en ville payée (R03, R05).
 
 **Bonus à la fin d'une course en ville payée** (depuis le 5 décembre 2026) :
-- **Montants** : le moteur de prix R03 les calcule avec les vrais droits : Bclient = 10 × r pour le parrain du client, Bchauffeur = 5 × r pour celui du chauffeur (r = nombre de places en partagé ; en VIP, 2 depuis `launch-v3`, 10 pour une course faite sur une grille précédente). Ouimoon garde W = C − Bclient − Bchauffeur. Exemple VIP à 3 938 F (`launch-v2`) : chauffeur 3 425 F, bonus 100 F et 50 F, Ouimoon 363 F. Jusqu'au 6 décembre 2026, ils étaient versés dans le même journal que la part du chauffeur ; depuis la décision M4 ci-dessous, ils sont retenus à la fin de la course et versés le lendemain à 4 h.
+- **Montants** : le moteur de prix R03 les calcule avec les vrais droits : Bclient = 10 × r pour le parrain du client, Bchauffeur = 5 × r pour celui du chauffeur, ou 5 × r et 2 × r en partagé depuis `launch-v4` (r = nombre de places en partagé ; en VIP, 2 depuis `launch-v3`, 10 pour une course faite sur une grille précédente). Ouimoon garde W = C − Bclient − Bchauffeur. Exemple VIP à 3 938 F (`launch-v2`) : chauffeur 3 425 F, bonus 100 F et 50 F, Ouimoon 363 F. Jusqu'au 6 décembre 2026, ils étaient versés dans le même journal que la part du chauffeur ; depuis la décision M4 ci-dessous, ils sont retenus à la fin de la course et versés le lendemain à 4 h.
 - **Commission inchangée** : la commission C reste celle de la course, avec ou sans bonus, et avec une offre de lancement (le compte de promotion complète le paiement jusqu'au prix plein). Si le moteur ne retrouve pas le prix, la commission et la part enregistrés à l'acceptation, la fin de course est refusée (503) et rien ne bouge.
 - **Parrain admissible pour un filleul X** : X a un parrain rattaché ; le compte du parrain est actif (en cours de suppression, supprimé ou désactivé, il ne reçoit rien) ; le parrain n'est ni le client ni le chauffeur de cette course ; la course se termine strictement avant la fin de la fenêtre de X.
 - **Fenêtre de X** : elle commence à sa première prestation terminée et payée, dans n'importe quel rôle : une course en ville terminée (client ou chauffeur) ou un voyage embarqué (client ou chauffeur du voyage). La course qui se termine peut être cette première prestation. Elle dure 12 mois calendaires sur le calendrier de Douala ; un jour absent du mois d'arrivée devient le dernier jour valable (29 février 2028, puis 28 février 2029). Une course terminée exactement à l'échéance ne donne rien.
@@ -1119,3 +1119,22 @@ Ligne de la file, exactement : `{"declarationId", "level", "declaredAt", "firstN
 - **Suppression du compte** : les déclarations et décisions du chauffeur sont effacées avec son compte (`AccountDeletions`).
 - **Application chauffeur** : « État de ma voiture » sur « Devenir chauffeur » pour un chauffeur approuvé ; les trois niveaux avec leur phrase, l'état validé, en vérification ou refusé avec son motif, la mention qu'un agent vérifie sur les photos et que cela ne change rien à ce qu'il gagne. **Administration** : « États des voitures » depuis « Candidatures à examiner » ; photos sur demande, Valider ou Refuser avec un motif, même clé de requête quand l'agent réessaie.
 - **Vérifié par** : `VehicleConditionControllerTest` (corps exacts, 400, 401, 403, 404, 409, 413, 429 avec `Retry-After`, 503 sans service, aucun compte dans les réponses, refus des valeurs avant toute session), `VehicleConditionMySqlVerificationTest` sur MySQL (non-chauffeur refusé, niveau hors de 1 à 3 refusé, remplacement de la déclaration en attente, 5 par 24 heures, seul le niveau validé de cette voiture visible, agent sans la fonction refusé, déclaration de l'agent lui-même ni listée ni décidable, double décision refusée, y compris deux examinateurs en même temps, journal d'audit), `AdmissionReviewMySqlVerificationTest` (carte du chauffeur vue par le client : rien, puis en attente invisible, autre voiture invisible, niveau validé visible, part du chauffeur inchangée), `AccountDeletionMySqlVerificationTest` (effacement avec le compte) ; `vehicle_condition_test.dart`, `city_ride_test.dart` (application) et `vehicle_conditions_test.dart` (administration).
+
+### K57 - Approuver sans toutes les pièces (décision du fondateur du 16 décembre 2026)
+
+« Ce niveau de dérogation, permets-le à moi seul ; le reste, il leur incombe au moins la pièce d'identité et le permis. » et « Voir et valider, moi seul ».
+
+Le niveau est calculé par le serveur à chaque appel (habilitations et poste de l'équipe), jamais transmis par l'écran.
+
+| `approvalLevel` | Qui | Approbation |
+|---|---|---|
+| `founder` | Porteur de `HABILITATIONS` (super administrateur) | Tout dossier, même vide, sans dérogation à motiver ; le chauffeur peut travailler aussitôt. Il lit et décide aussi **son propre dossier**. |
+| `chief` | Suppléant, chef examinateur | Tout dossier dont l'identité **et** le permis sont présents, en cours de validité et jugés acceptables ; sinon 409 `INCOMPLETE`. Jamais son propre dossier. |
+| `examiner` | Tout autre agent ADMISSION | Inchangé : K24, six photos, huit champs, vidéo d'identité acceptée. |
+
+- **A37 et détail** : `GET /api/v1/admin/driver-applications/{id}` renvoie en plus `approvalLevel` et `own` (dossier du lecteur). La file et la lecture des photos et des pièces ne montrent son propre dossier qu'au super administrateur.
+- **Trace** : le serveur ajoute lui-même une ligne `admission_waiver` (motif `RESPONSIBLE_DECISION`) par pièce du véhicule manquante. Cette table refuse toujours l'identité et le permis : une approbation sans eux est portée par la décision, avec un motif réservé (`APPROVED_WITHOUT_IDENTITY`, `APPROVED_WITHOUT_LICENCE`, `APPROVED_WITHOUT_ID_AND_LICENCE`), refusé en 400 dans toute requête et rendu sous la forme `APPROVED_WITH_WAIVER` avec la liste `waivers`. Journal : `DRIVER_APPROVED_INCOMPLETE` et `DRIVER_OWN_FILE_DECIDED`.
+- **A32** : ce que cette approbation a laissé de côté ne bloque pas l'accès ; une identité acceptée puis expirée le bloque toujours.
+- **A28** : un dossier `approved` auquel il manque des informations de la voiture accepte encore `PATCH /api/v1/driver-applications/{id}`, seulement pour remplir les champs vides. Un champ déjà déclaré ne change plus (409 `NOT_EDITABLE`). Sans `offeredPassengerSeats`, aucune demande de course n'arrive et aucun voyage ne peut être publié.
+
+Preuves : `AdmissionReviewMySqlVerificationTest` (dossier vide du fondateur, le sien compris ; permis seul manquant ; suppléant et chef avec et sans permis ; examinateur ordinaire ; propre dossier refusé au suppléant et au chef ; motif réservé refusé ; double envoi ; voiture complétée après coup), `admin_test.dart`, `own_application_test.dart` et `driver_hub_test.dart`.

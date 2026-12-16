@@ -175,10 +175,12 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 
 **Revenir en arrière après le passage à la grille `launch-v3` (migration V80).** Un serveur d'avant cette grille lit mal ses prix VIP : il compte 12,5 places (4 000 F au lieu de 800 F à 4,5 km). Il refuse alors de terminer une course VIP déjà payée, et le chauffeur n'est pas payé tant que le nouveau serveur n'est pas revenu. Aucun argent n'est perdu, et le partagé n'est pas touché. Donc :
 
-- pour revenir seulement aux anciens prix, garder le nouveau serveur et remettre `launch-v2` dans `LocalAppAssembly` (devis), puis livrer cette version ;
-- pour remettre l'ancien serveur, vérifier d'abord qu'aucun devis VIP `launch-v3` n'est encore valable (5 minutes) et qu'aucune course VIP `launch-v3` n'est en cours.
+- pour revenir seulement aux anciens prix, garder le nouveau serveur et remettre la version de grille voulue dans `LocalAppAssembly` (`launch-v3` pour la grille du 15 décembre, `launch-v2` pour celle du 6), puis livrer cette version ;
+- pour remettre l'ancien serveur, vérifier d'abord qu'aucun devis VIP `launch-v3` ou `launch-v4` n'est encore valable (5 minutes) et qu'aucune course VIP de ces grilles n'est en cours.
 
-Le serveur et le site se livrent ensemble : une page restée ouverte avec l'ancienne application refuse l'aperçu des prix sans compte à partir de 3 personnes, jusqu'à son rechargement.
+**Grille `launch-v4` (migration V83, VIP proche de Yango).** Les prix sont dans le serveur ; le site se livre avec lui pour l'exemple du guide du chauffeur (VIP à 950 F, part de 827 F). Un serveur qui connaît `launch-v3` lit aussi les prix de `launch-v4` et termine ses courses : le retour en arrière remet le VIP à son prix d'avant pour les nouveaux devis. Il ne connaît pas les bonus de 5 F et 2 F : une course partagée finie par lui donne 10 F et 5 F par place aux parrains, pris sur la part d'Ouimoon. Le client et le chauffeur ne voient aucune différence.
+
+Pour `launch-v3`, le serveur et le site se livrent ensemble : une page restée ouverte avec l'ancienne application refuse l'aperçu des prix sans compte à partir de 3 personnes, jusqu'à son rechargement.
 
 Ne garde pas de copie des sauvegardes sur un PC partagé : elles contiennent des données personnelles, chiffrées par la clé maîtresse.
 

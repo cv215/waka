@@ -7,12 +7,19 @@ import java.util.List;
 import java.util.Set;
 
 /** Instantane immuable : aucune modification de grille ne change un calcul deja rendu. */
-public record FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits) {
+public record FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits,
+        int seatPayerReferralXaf, int seatDriverReferralXaf) {
     /** Bonus VIP d'origine (launch-v1, launch-v2) : celui de dix places, 100/50 F. */
     public static final int ORIGINAL_VIP_REFERRAL_UNITS = 10;
+    /** Bonus d'origine par place partagee (jusqu'a launch-v3) ; launch-v4 les ramene a 5 F et 2 F. */
+    public static final int ORIGINAL_PAYER_REFERRAL_XAF = 10, ORIGINAL_DRIVER_REFERRAL_XAF = 5;
 
     public FareSchedule(String version, String currency, List<FareBand> bands) {
         this(version, currency, bands, ORIGINAL_VIP_REFERRAL_UNITS);
+    }
+
+    public FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits) {
+        this(version, currency, bands, vipReferralUnits, ORIGINAL_PAYER_REFERRAL_XAF, ORIGINAL_DRIVER_REFERRAL_XAF);
     }
 
     /**
@@ -26,7 +33,9 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
         if (version == null || !version.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
                 || !"XAF".equals(currency) || bands == null || bands.isEmpty()
                 || bands.stream().anyMatch(java.util.Objects::isNull)
-                || vipReferralUnits < 0 || vipReferralUnits > ORIGINAL_VIP_REFERRAL_UNITS) {
+                || vipReferralUnits < 0 || vipReferralUnits > ORIGINAL_VIP_REFERRAL_UNITS
+                || seatPayerReferralXaf < 0 || seatPayerReferralXaf > ORIGINAL_PAYER_REFERRAL_XAF
+                || seatDriverReferralXaf < 0 || seatDriverReferralXaf > ORIGINAL_DRIVER_REFERRAL_XAF) {
             throw invalid();
         }
         bands = List.copyOf(bands);

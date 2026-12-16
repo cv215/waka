@@ -47,6 +47,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('le fondateur voit le sien, l’ouvre et le retrouve marqué dans la file', (tester) async {
+    final file = own('submitted');
+    final app = file['applicationId'] as String;
+    final server = await open(tester, functions: ['ADMISSION', 'HABILITATIONS'],
+        routes: (s) => s
+          ..on('GET /api/v1/me/driver-application', (_) => g.json(200, file))
+          ..on('GET /api/v1/admin/driver-applications/$app', (_) => g.problem(503, 'UNAVAILABLE')),
+        queue: [{'applicationId': app, 'requestedCategory': 'private', 'version': 1, 'submittedAt': '2026-12-15T23:27:00Z'}]);
+    expect(find.text('Ton propre dossier'), findsOneWidget);
+    expect(find.textContaining('n’apparaît jamais ici'), findsNothing);
+    await reach(tester, find.text('Ton dossier voiture personnelle'));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(notice));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await tester.pumpAndSettle();
+    expect(server.requests.where((r) => r.url.path == '/api/v1/admin/driver-applications/$app'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('un brouillon, un dossier à corriger ou approuvé n’attend personne : aucun message', (tester) async {
     for (final state in ['draft', 'correction_requested', 'approved']) {
       await open(tester, routes: (s) => s.on('GET /api/v1/me/driver-application', (_) => g.json(200, own(state))));

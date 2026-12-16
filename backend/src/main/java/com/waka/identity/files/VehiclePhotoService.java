@@ -151,7 +151,8 @@ public final class VehiclePhotoService {
         Outcome<UUID> outcome = admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             var rows = jdbc.query("SELECT p.account_id FROM vehicle_photo p JOIN driver_application a ON a.gate_hash=p.gate_hash AND a.id=p.application_id "
                     + "WHERE p.gate_hash=? AND p.id=? AND a.state<>'draft'", (rs, n) -> rs.getString(1), gate, fileId.toString());
-            if (rows.isEmpty() || rows.getFirst().equals(context.accountId().toString())) {
+            // The founder alone reads his own file as an examiner (16 December 2026); the reading is written like any other.
+            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !context.allows(AdminFunction.HABILITATIONS))) {
                 return new Outcome<UUID>(null, FileException.Code.NOT_FOUND);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",

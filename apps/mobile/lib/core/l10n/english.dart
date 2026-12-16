@@ -335,6 +335,14 @@ const english = <String, String>{
       'Application replaced',
   'Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.':
       'Thank you, your application has been sent. The Ouimoon team will review it and contact you.',
+  'Complète ta voiture': 'Complete your car',
+  'Sans ton nombre de places, aucune demande ne peut t’arriver.': 'Without your number of seats, no request can reach you.',
+  'Quelques informations manquent encore.': 'A few details are still missing.',
+  'Sans ton nombre de places, aucune demande ne peut t’arriver. Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.':
+      'Without your number of seats, no request can reach you. Fill in what is missing; what is already saved no longer changes.',
+  'Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.':
+      'Fill in what is missing; what is already saved no longer changes.',
+  'Enregistrer ma voiture': 'Save my car',
   'Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.':
       'You can switch to driver mode. Access also depends on the validity of your documents and, for a private driver, on the subscription.',
   'Dernière décision':
@@ -589,8 +597,8 @@ const english = <String, String>{
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 800 F, elle est de 697 F.':
-      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for an 800 F VIP ride, it is 697 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 950 F, elle est de 827 F.':
+      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for a 950 F VIP ride, it is 827 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':

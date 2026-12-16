@@ -43,6 +43,15 @@ public record VehicleFields(String brand, String model, Integer year, String col
         return List.copyOf(missing);
     }
 
+    /** True when something is still missing here and every value already known is the same in the other one. */
+    boolean completedBy(VehicleFields other) {
+        Object[] known = { brand, model, year, color, registration, authorizedTotalCapacity, offeredPassengerSeats, usageRight };
+        Object[] next = { other.brand, other.model, other.year, other.color, other.registration, other.authorizedTotalCapacity,
+                other.offeredPassengerSeats, other.usageRight };
+        for (int i = 0; i < known.length; i++) if (known[i] != null && !known[i].equals(next[i])) return false;
+        return !missing().isEmpty();
+    }
+
     void write(DataOutputStream output) throws IOException {
         for (String value : new String[] { brand, model, color, registration, usageRight }) {
             output.writeBoolean(value != null); if (value != null) output.writeUTF(value);

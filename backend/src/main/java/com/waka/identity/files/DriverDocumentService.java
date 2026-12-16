@@ -133,7 +133,8 @@ public final class DriverDocumentService {
             var rows = jdbc.query("SELECT d.account_id FROM driver_document d WHERE d.gate_hash=? AND d.id=? AND EXISTS "
                     + "(SELECT 1 FROM driver_application a WHERE a.gate_hash=d.gate_hash AND a.account_id=d.account_id AND a.state<>'draft')",
                     (rs, n) -> rs.getString(1), gate, documentId.toString());
-            if (rows.isEmpty() || rows.getFirst().equals(context.accountId().toString())) {
+            // The founder alone reads his own file as an examiner (16 December 2026); the reading is written like any other.
+            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !context.allows(AdminFunction.HABILITATIONS))) {
                 return new Outcome<UUID>(null, FileException.Code.NOT_FOUND);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
