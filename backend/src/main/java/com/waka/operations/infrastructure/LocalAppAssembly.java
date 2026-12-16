@@ -556,8 +556,11 @@ public class LocalAppAssembly {
         return new FinanceAdminService(sessions, admin, jdbc, paymentProvider);
     }
     /** K43: launch offers, managed by PROMOTIONS and paid by Ouimoon. */
-    @Bean PromotionService promotions(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
-        return new PromotionService(sessions, admin, jdbc);
+    @Bean PromotionService promotions(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, AdminTeam team,
+            EmailAccounts emailAccounts, Clock clock) {
+        // Founder, 16 December 2026: an offer waits for a second person, told by e-mail on their own threads.
+        return new PromotionService(sessions, admin, jdbc, team, new com.waka.identity.admin.PromotionNotices(admin, emailAccounts, clock,
+                alertThreads("waka-promotion-notices", 50)));
     }
     /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }

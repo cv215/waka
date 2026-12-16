@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'admin_api.dart' show ApiProblem;
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'finance_page.dart' show francs;
 import 'models.dart';
 import 'tasks.dart' show Urgency, UrgencyPill;
 
+/// The most one offer may cost (founder, 16 December 2026); the server refuses more.
+const maxPromotionBudgetXaf = 500000;
+
 /// K43, « Offres de lancement »: PROMOTIONS creates, pauses, resumes and ends the launch offers. Ouimoon pays every
 /// discount from the offer's budget; the driver always earns his normal price. The server checks every bound again.
+/// Founder, 16 December 2026: an offer created by anyone but him waits here until he, the chief of finances or the deputy
+/// (PROMOTION_APPROVAL) accepts it; none costs more than 500 000 F.
 class PromotionsPage extends StatefulWidget {
   const PromotionsPage({super.key, required this.session});
   final AgentSession session;
@@ -40,24 +46,48 @@ class _PromotionsPageState extends State<PromotionsPage> {
       await action();
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
-      if (mounted) setState(() => _message = messageFor(problem));
+      if (mounted) {
+        setState(() => _message = problem is ApiProblem && problem.code == 'TOO_MANY_REQUESTS'
+            ? 'Tu as déjà 5 offres qui attendent un accord. Attends une réponse, ou retires-en une.' : messageFor(problem));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _create() async {
-    final draft = await showDialog<Map<String, String>>(context: context, builder: (_) => const _NewOfferDialog());
+    final draft = await showDialog<Map<String, String>>(context: context, builder: (_) => _NewOfferDialog(alone: s.canManageGrants));
     if (draft == null) return;
     await _run(() async {
       final created = await s.api.createPromotion(s.client!, s.clientRef, s.admin!, draft);
-      _message = '« ${created.label} » est en ligne et inscrite au journal.';
+      _message = created.state == 'pending'
+          ? '« ${created.label} » attend l’accord d’une deuxième personne. Elle ne donne aucune réduction d’ici là.'
+          : '« ${created.label} » est en ligne et inscrite au journal.';
+      await _load();
+    });
+  }
+
+  Future<void> _decide(PromotionView offer, bool accept) async {
+    final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(accept ? 'Accorder cette offre ?' : 'Refuser cette offre ?'),
+      content: Text(accept
+          ? '« ${offer.label} » commencera tout de suite. Ouimoon paiera les réductions, ${francs(offer.budgetXaf)} au plus.'
+          : '« ${offer.label} » ne commencera pas. Pour changer d’avis, il faudra en créer une nouvelle.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(accept ? 'Accorder l’offre' : 'Refuser l’offre')),
+      ],
+    ));
+    if (sure != true) return;
+    await _run(() async {
+      await s.api.decidePromotion(s.client!, s.clientRef, s.admin!, offer.id, accept: accept);
+      _message = accept ? 'Offre accordée.' : 'Offre refusée.';
       await _load();
     });
   }
 
   Future<void> _change(PromotionView offer, String action) async {
-    if (action == 'end') {
+    if (action == 'end' && offer.state != 'pending') {
       final sure = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('Arrêter cette offre ?'),
         content: Text('« ${offer.label} » ne donnera plus aucune réduction et ne pourra pas être relancée. Les réductions déjà '
@@ -88,11 +118,13 @@ class _PromotionsPageState extends State<PromotionsPage> {
       children: [
         Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
           Text('Offres de lancement', style: text.headlineSmall),
-          FilledButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.add), label: const Text('Nouvelle offre')),
+          if (s.canManagePromotions) FilledButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.add),
+              label: const Text('Nouvelle offre')),
         ]),
         const SizedBox(height: 6),
         Text('Ouimoon paie chaque réduction dans le budget de l’offre : le chauffeur reçoit toujours son prix normal. '
-            'Une réduction annulée ou non payée revient au budget.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
+            'Une réduction annulée ou non payée revient au budget. Une offre créée par l’équipe attend l’accord d’une deuxième '
+            'personne : le fondateur, le responsable des Finances ou l’administrateur suppléant.', style: text.bodyMedium?.copyWith(color: AdminColors.mute)),
         if (offers != null && offers.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
             child: Text('Engagé à ce jour : ${francs(spent)}', style: text.titleSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
@@ -100,7 +132,7 @@ class _PromotionsPageState extends State<PromotionsPage> {
         const SizedBox(height: 16),
         if (offers == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
         if (offers == null && !_busy) OutlinedButton(onPressed: () => _run(_load), child: const Text('Réessayer')),
-        if (offers != null && offers.isEmpty) _Empty(onCreate: _busy ? null : _create),
+        if (offers != null && offers.isEmpty) _Empty(onCreate: _busy ? null : _create, mayCreate: s.canManagePromotions),
         for (final offer in offers ?? const <PromotionView>[]) ...[_card(offer), const SizedBox(height: 12)],
       ],
     ));
@@ -109,7 +141,15 @@ class _PromotionsPageState extends State<PromotionsPage> {
   Widget _card(PromotionView o) {
     final text = Theme.of(context).textTheme;
     final now = DateTime.now().toUtc();
+    final pending = o.state == 'pending', manages = s.canManagePromotions;
+    final people = [
+      if (o.createdBy != null) 'Créée par : ${o.createdBy}',
+      if (o.decidedBy != null && o.decidedBy != o.createdBy) '${o.state == 'refused' ? 'refusée' : 'accordée'} par : ${o.decidedBy}',
+    ].join(' · ');
     final (word, urgency) = switch (o.state) {
+      'pending' when !o.endsAt.isAfter(now) => ('Trop tard', Urgency.normal),
+      'pending' => ('En attente d’accord', Urgency.soon),
+      'refused' => ('Refusée', Urgency.normal),
       'active' when !o.endsAt.isAfter(now) => ('Terminée', Urgency.normal),
       'active' when o.spentXaf >= o.budgetXaf => ('Budget épuisé', Urgency.soon),
       'active' when o.startsAt.isAfter(now) => ('Programmée', Urgency.normal),
@@ -148,8 +188,11 @@ class _PromotionsPageState extends State<PromotionsPage> {
         const SizedBox(height: 10),
         Text(amount, style: text.titleSmall),
         Text([rides, ?limit, _period(o)].join(' · '), style: text.bodySmall?.copyWith(color: AdminColors.mute)),
+        if (people.isNotEmpty) Text(people, style: text.bodySmall?.copyWith(color: AdminColors.mute)),
         const SizedBox(height: 12),
-        Semantics(
+        if (pending || o.state == 'refused') Text('Budget demandé : ${francs(o.budgetXaf)} au plus', style: text.titleSmall?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()]))
+        else Semantics(
           label: 'Budget utilisé : ${francs(o.spentXaf)} sur ${francs(o.budgetXaf)}',
           child: ExcludeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ClipRRect(borderRadius: BorderRadius.circular(999), child: LinearProgressIndicator(
@@ -159,7 +202,16 @@ class _PromotionsPageState extends State<PromotionsPage> {
                 style: text.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
           ])),
         ),
-        if (o.state != 'ended') ...[
+        if (pending && o.mayDecide) ...[
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (o.endsAt.isAfter(now)) FilledButton(onPressed: _busy ? null : () => _decide(o, true), child: const Text('Accorder')),
+            OutlinedButton(onPressed: _busy ? null : () => _decide(o, false), child: const Text('Refuser')),
+          ]),
+        ] else if (pending && manages) ...[
+          const SizedBox(height: 8),
+          TextButton(onPressed: _busy ? null : () => _change(o, 'end'), child: const Text('Retirer')),
+        ] else if (manages && !pending && !{'ended', 'refused'}.contains(o.state)) ...[
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             if (o.state == 'active') OutlinedButton(onPressed: _busy ? null : () => _change(o, 'pause'), child: const Text('Suspendre')),
@@ -180,8 +232,9 @@ class _PromotionsPageState extends State<PromotionsPage> {
 }
 
 class _Empty extends StatelessWidget {
-  const _Empty({required this.onCreate});
+  const _Empty({required this.onCreate, required this.mayCreate});
   final VoidCallback? onCreate;
+  final bool mayCreate;
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(20),
@@ -191,15 +244,19 @@ class _Empty extends StatelessWidget {
       const SizedBox(height: 4),
       const Text('Par exemple : −50 % sur la première course des nouveaux clients, jusqu’à 1 000 F, avec un budget de 200 000 F ; '
           'ou un code à partager comme LANCEMENT.'),
-      const SizedBox(height: 12),
-      FilledButton(onPressed: onCreate, child: const Text('Créer la première offre')),
+      if (mayCreate) ...[
+        const SizedBox(height: 12),
+        FilledButton(onPressed: onCreate, child: const Text('Créer la première offre')),
+      ],
     ]),
   );
 }
 
 /// The new offer, with its bounds checked here for the agent's comfort and again on the server.
 class _NewOfferDialog extends StatefulWidget {
-  const _NewOfferDialog();
+  const _NewOfferDialog({required this.alone});
+  /// The super administrator's offer starts at once; anyone else's asks for a second person.
+  final bool alone;
   @override
   State<_NewOfferDialog> createState() => _NewOfferDialogState();
 }
@@ -239,7 +296,7 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
         : cap == null || cap < 50 || cap > 50000 ? 'Le plafond par course va de 50 à 50 000 F.'
         : rides == null || rides < 1 || rides > 10 ? 'De 1 à 10 courses par client.'
         : _uses.text.trim().isNotEmpty && (uses == null || uses < 1) ? 'Le nombre d’utilisations est un nombre entier, ou vide.'
-        : budget == null || budget < 1000 || budget > 100000000 ? 'Le budget va de 1 000 à 100 000 000 F.'
+        : budget == null || budget < 1000 || budget > maxPromotionBudgetXaf ? 'Le budget va de 1 000 à 500 000 F.'
         : null;
     if (error != null) { setState(() => _error = error); return; }
     final end = DateTime(_end.year, _end.month, _end.day, 23, 59).toUtc();
@@ -298,16 +355,18 @@ class _NewOfferDialogState extends State<_NewOfferDialog> {
         if (_discount == 'percent') field(_cap, 'Plafond par course', suffix: 'F'),
         field(_rides, 'Courses par client', helper: 'De 1 à 10'),
         field(_uses, 'Nombre total d’utilisations (facultatif)', helper: 'Vide : sans limite autre que le budget'),
-        field(_budget, 'Budget total payé par Ouimoon', suffix: 'F', helper: 'L’offre s’arrête toute seule quand il est atteint'),
+        field(_budget, 'Budget total payé par Ouimoon', suffix: 'F', helper: '500 000 F au plus. L’offre s’arrête toute seule quand il est atteint'),
         const SizedBox(height: 12),
         OutlinedButton.icon(onPressed: _pickEnd, icon: const Icon(Icons.event_outlined),
             label: Text('Jusqu’au ${_end.day.toString().padLeft(2, '0')}/${_end.month.toString().padLeft(2, '0')}/${_end.year}')),
+        if (!widget.alone) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Une deuxième personne devra l’accorder avant '
+            'qu’elle commence.', style: text.bodySmall?.copyWith(color: AdminColors.mute))),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Text(_error!, style: TextStyle(color: AdminColors.red))),
       ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
-        FilledButton(onPressed: _submit, child: const Text('Mettre en ligne')),
+        FilledButton(onPressed: _submit, child: Text(widget.alone ? 'Mettre en ligne' : 'Demander l’accord')),
       ],
     );
   }

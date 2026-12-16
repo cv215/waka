@@ -64,7 +64,7 @@ const _groups = [
 /// seen on arrival; with that page alone, the page itself shows the alert.
 List<AdminSection> sectionsFor(AgentSession s) {
   final kindsOfWork = [s.canExamine, s.canAssist, s.canFinance, s.canHandlePrivacy].where((held) => held).length;
-  final tools = [s.canExamine, s.canAssist, s.canFinance, s.canManagePromotions, s.canHandlePrivacy, s.canSeeStatistics,
+  final tools = [s.canExamine, s.canAssist, s.canFinance, s.canSeePromotions, s.canHandlePrivacy, s.canSeeStatistics,
     s.canManageMedia, s.canManageTeam, s.canReadAudit, s.canSeeConnectionZones, s.canUseSupportMail].where((held) => held).length;
   final held = {
     if (s.canManageGrants) AdminSection.today,
@@ -73,7 +73,7 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canAssist) AdminSection.assistance,
     if (s.canUseSupportMail) AdminSection.supportMail,
     if (s.canFinance) AdminSection.finance,
-    if (s.canManagePromotions) AdminSection.promotions,
+    if (s.canSeePromotions) AdminSection.promotions,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canSeeStatistics) AdminSection.statistics,
     if (s.canSeeConnectionZones) AdminSection.zones,

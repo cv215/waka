@@ -1528,6 +1528,14 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(300, launch.maxDiscountXaf(), "an amount is its own ceiling");
         assertEquals(AdminException.Code.CODE_TAKEN, adminRefused.apply(() -> offers.create(agent.token, client, promoToken,
                 new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", "LANCEMENT", "Autre", "amount", 300, 300, 1, null, 2000, null, inAMonth))));
+        // 16 December 2026: both wait for a second person and give nothing yet; PromotionApprovalMySqlVerificationTest
+        // proves who may accept them, here they are simply accepted by somebody else.
+        assertEquals("pending", welcome.state());
+        assertTrue(offers.offers(rider.token, client).isEmpty(), "an offer that waits is offered to nobody");
+        assertEquals(com.waka.finance.PromotionException.Code.CODE_NOT_RECOGNIZED, clientRefused.apply(() -> offers.claim(rider.token, client, "LANCEMENT")));
+        jdbc.update("DELETE FROM promotion_code_failure WHERE gate_hash=?", gate);
+        assertEquals(2, jdbc.update("UPDATE promotion SET state='active',decided_by=?,decided_at=created_at WHERE gate_hash=? AND state='pending'",
+                UUID.randomUUID().toString(), gate));
         assertEquals(2, offers.list(agent.token, client, promoToken).size());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PROMOTION_CREATED' AND correlation_ref IN "
                 + "(SELECT id FROM admin_session WHERE gate_hash=?)", Integer.class, gate));

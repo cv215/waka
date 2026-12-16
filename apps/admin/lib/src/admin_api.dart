@@ -428,6 +428,11 @@ class AdminApi {
         clientRef: clientRef, admin: admin, body: {'action': action}));
   }
 
+  /// The second person's answer to an offer that waits (PROMOTION_APPROVAL), never its author's.
+  Future<PromotionView> decidePromotion(ClientSession session, String clientRef, AdminSession admin, String id, {required bool accept}) async =>
+      PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/decisions', 200, session: session,
+          clientRef: clientRef, admin: admin, body: {'decision': accept ? 'accept' : 'refuse'}));
+
   /// Review 7, H1: the server's worst cases (bilan-H1-tailles.md, 6 December 2026) × 1.25, rounded up. One assistance view
   /// of an incident is at most 136 110 bytes (40 party messages filling the 32 000 bytes of text with escaped quotes, 20
   /// decisions, 20 refunds with their two fixed sentences, 20 contests outside the total); the list holds 100 of them.

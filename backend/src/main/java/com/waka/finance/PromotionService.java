@@ -2,6 +2,7 @@ package com.waka.finance;
 
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
+import com.waka.identity.admin.AdminTeam;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.session.PersistentSessionService;
 import java.time.Duration;
@@ -28,6 +29,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * A discount is reserved when the driver accepts (the budget is counted at once, under the offer's lock), used when
  * the ride is finished and released by any other ending (cancelled, expired, client absent), which gives it back to
  * the budget. At most one offer per ride: the largest discount the client is entitled to.
+ *
+ * Founder, 16 December 2026 (« moi ou le chef des finance ou l'admin adjoint »): an offer created by anyone but the super
+ * administrator stays « pending », usable by nobody, until a second person who holds PROMOTION_APPROVAL accepts it. Nobody
+ * accepts their own, and nothing of an offer can be changed after it was accepted: only paused, resumed or ended.
  */
 public final class PromotionService {
     /** Ledger account that pays the discounts; its balance is minus what the offers cost so far. */
@@ -36,15 +41,32 @@ public final class PromotionService {
     public static final long MIN_TO_PAY_XAF = 100;
     public static final Pattern CODE = Pattern.compile("[A-Z0-9]{4,20}");
     public static final int MAX_FAILED_CODES = 5;
+    /** The most one offer may cost Ouimoon (founder, 16 December 2026: 500 000 F; it was 100 million). */
+    public static final long MAX_BUDGET_XAF = 500_000;
+    /** The offers one person may have waiting for an agreement, so that the approvers are never flooded. */
+    static final int MAX_PENDING = 5;
     static final Duration CODE_WINDOW = Duration.ofHours(24);
     static final Duration LONGEST = Duration.ofDays(366);
     private static final Set<String> KINDS = Set.of("code", "first_rides"), DISCOUNTS = Set.of("percent", "amount");
     private static final Pattern LABEL = Pattern.compile("[\\p{L}\\p{N} '’,.!%+()-]{3,80}");
 
-    /** What the administration sees of an offer. {@code uses} counts the discounts reserved or used. */
+    /**
+     * What the administration sees of an offer. {@code uses} counts the discounts reserved or used. {@code createdBy} and
+     * {@code decidedBy} are posts (« Marketing », « Fondateur »), never a name; {@code mayDecide} is true for a person who
+     * may accept or refuse it now.
+     */
     public record PromotionView(UUID id, String kind, String code, String label, String discountKind, int discountValue,
             int maxDiscountXaf, int ridesPerClient, Integer maxUses, long budgetXaf, long spentXaf, int uses, Instant startsAt,
-            Instant endsAt, String state, Instant createdAt) { }
+            Instant endsAt, String state, Instant createdAt, String createdBy, String decidedBy, Instant decidedAt, boolean mayDecide) { }
+    /** Told after the commit: an offer waits for an agreement, or somebody accepted or refused it. */
+    public interface Notices {
+        void waiting(PromotionView offer, UUID creator);
+        void decided(PromotionView offer, UUID creator, UUID decider);
+        Notices NONE = new Notices() {
+            @Override public void waiting(PromotionView offer, UUID creator) { }
+            @Override public void decided(PromotionView offer, UUID creator, UUID decider) { }
+        };
+    }
     /** A new offer, as typed in the administration; {@code id} is chosen by the page so that a repeat creates nothing. */
     public record Draft(UUID id, String kind, String code, String label, String discountKind, int discountValue,
             int maxDiscountXaf, int ridesPerClient, Integer maxUses, long budgetXaf, Instant startsAt, Instant endsAt) { }
@@ -62,8 +84,17 @@ public final class PromotionService {
     private final PersistentAdminService admin;
     private final JdbcTemplate jdbc;
     private final String gate;
+    private final AdminTeam team;
+    private final Notices notices;
 
     public PromotionService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
+        this(sessions, admin, jdbc, null, Notices.NONE);
+    }
+
+    /** {@code team} names the posts of those who created or decided (null: not named); {@code notices} tells them by e-mail. */
+    public PromotionService(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, AdminTeam team, Notices notices) {
+        this.team = team;
+        this.notices = Objects.requireNonNull(notices);
         this.sessions = Objects.requireNonNull(sessions);
         this.admin = Objects.requireNonNull(admin);
         this.jdbc = Objects.requireNonNull(jdbc);
@@ -71,29 +102,56 @@ public final class PromotionService {
         gate = sessions.identityGateHash();
     }
 
-    // ---- Administration (PROMOTIONS) ----
+    // ---- Administration (PROMOTIONS, and PROMOTION_APPROVAL to accept or refuse) ----
 
-    /** The 100 latest offers, newest first. */
+    /** The 100 latest offers, those waiting for an agreement first, then newest first. */
     public List<PromotionView> list(char[] token, String client, char[] adminToken) {
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) ->
-                new Out<>(jdbc.query("SELECT id FROM promotion WHERE gate_hash=? ORDER BY created_at DESC LIMIT 100",
-                        (rs, n) -> rs.getString(1), gate).stream().map(this::view).toList(), null),
+        return unwrap(admin.withAdmin(token, client, adminToken, null, (session, context) -> !sees(context)
+                ? new Out<List<PromotionView>>(null, AdminException.Code.NOT_AUTHORIZED)
+                : new Out<>(latest(context), null),
                 code -> new Out<List<PromotionView>>(null, code)));
     }
 
+    private List<PromotionView> latest(PersistentAdminService.AdminContext context) {
+        record Row(String id, String creator, String decider) { }
+        var rows = jdbc.query("SELECT id,created_by,decided_by FROM promotion WHERE gate_hash=? ORDER BY state='pending' DESC,created_at DESC LIMIT 100",
+                (rs, n) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3)), gate);
+        var people = new java.util.HashSet<String>();
+        rows.forEach(row -> { people.add(row.creator); if (row.decider != null) people.add(row.decider); });
+        var posts = posts(people);
+        return rows.stream().map(row -> view(row.id, context, posts)).toList();
+    }
+
+    private java.util.Map<String, String> posts(java.util.Collection<String> people) {
+        return team == null ? java.util.Map.of() : team.postLabels(people);
+    }
+
+    private static boolean sees(PersistentAdminService.AdminContext context) {
+        return context.allows(AdminFunction.PROMOTIONS) || context.allows(AdminFunction.PROMOTION_APPROVAL);
+    }
+
     /**
-     * Creates an offer, active at once (or at its start). Every bound is checked here: a percentage of 1 to 100, an
-     * amount of 50 to 50 000 F, a ceiling per ride, 1 to 10 rides per client, a budget of 1 000 to 100 000 000 F and a
-     * period of at most a year ending in the future. The same {@code id} again returns the offer already created.
+     * Creates an offer. The super administrator's is active at once (or at its start); anyone else's waits for a second
+     * person. Every bound is checked here: a percentage of 1 to 100, an amount of 50 to 50 000 F, a ceiling per ride, 1 to
+     * 10 rides per client, a budget of 1 000 to {@value #MAX_BUDGET_XAF} F and a period of at most a year ending in the
+     * future. The same {@code id} again returns the offer already created.
      */
     public PromotionView create(char[] token, String client, char[] adminToken, Draft draft) {
         Draft d = valid(draft);
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) -> {
+        UUID[] waiting = { null };
+        PromotionView created = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) -> {
             Instant now = micros(session.serverTime());
+            String actor = context.accountId().toString();
+            boolean alone = context.allows(AdminFunction.HABILITATIONS);
             var existing = jdbc.query("SELECT created_by FROM promotion WHERE gate_hash=? AND id=?", (rs, n) -> rs.getString(1), gate, d.id().toString());
             if (!existing.isEmpty()) {
-                return existing.getFirst().equals(context.accountId().toString()) ? new Out<>(view(d.id().toString()), null)
+                return existing.getFirst().equals(actor) ? new Out<>(view(d.id().toString(), context), null)
                         : new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            }
+            if (!alone) {
+                Integer pending = jdbc.queryForObject("SELECT COUNT(*) FROM promotion WHERE gate_hash=? AND created_by=? AND state='pending'",
+                        Integer.class, gate, actor);
+                if (pending != null && pending >= MAX_PENDING) return new Out<PromotionView>(null, AdminException.Code.TOO_MANY_REQUESTS);
             }
             Instant starts = d.startsAt() == null || d.startsAt().isBefore(now) ? now : micros(d.startsAt());
             Instant ends = micros(d.endsAt());
@@ -106,17 +164,57 @@ public final class PromotionService {
             }
             int cap = "amount".equals(d.discountKind()) ? d.discountValue() : d.maxDiscountXaf();
             jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,"
-                    + "max_uses,budget_xaf,spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,'active',?,?,?)",
+                    + "max_uses,budget_xaf,spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at,decided_by,decided_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)",
                     gate, d.id().toString(), d.kind(), d.code(), d.label(), d.discountKind(), d.discountValue(), cap, d.ridesPerClient(),
-                    d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), context.accountId().toString(), sql(now), sql(now));
-            audit(now, context, "PROMOTION_CREATED", d.id(), d.kind().toUpperCase(Locale.ROOT));
-            return new Out<>(view(d.id().toString()), null);
+                    d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), alone ? "active" : "pending", actor, sql(now), sql(now),
+                    alone ? actor : null, alone ? sql(now) : null);
+            audit(now, context, "PROMOTION_CREATED", d.id(), d.kind().toUpperCase(Locale.ROOT) + (alone ? "" : "_PENDING"));
+            if (!alone) waiting[0] = context.accountId();
+            return new Out<>(view(d.id().toString(), context), null);
         }, code -> new Out<PromotionView>(null, code)));
+        if (waiting[0] != null) notices.waiting(created, waiting[0]);
+        return created;
+    }
+
+    /**
+     * The second person's answer to an offer that waits: the super administrator, the chief of finances or the deputy
+     * (PROMOTION_APPROVAL), never the person who created it. An accepted offer starts at once, or at its start; a refused
+     * one is closed for good. The same answer again changes nothing.
+     */
+    public PromotionView decide(char[] token, String client, char[] adminToken, UUID id, boolean accept) {
+        if (id == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        UUID[] told = { null, null };
+        PromotionView decided = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTION_APPROVAL, (session, context) -> {
+            var rows = jdbc.query("SELECT state,created_by,decided_by,ends_at,budget_xaf FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE",
+                    (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)), rs.getLong(5) },
+                    gate, id.toString());
+            if (rows.isEmpty()) return new Out<PromotionView>(null, AdminException.Code.NOT_FOUND);
+            Object[] row = rows.getFirst();
+            String actor = context.accountId().toString(), next = accept ? "active" : "refused";
+            if (actor.equals(row[1])) return new Out<PromotionView>(null, AdminException.Code.SELF_GRANT_FORBIDDEN);
+            if (next.equals(row[0]) && actor.equals(row[2])) return new Out<>(view(id.toString(), context), null);
+            Instant now = micros(session.serverTime());
+            if (!"pending".equals(row[0])) return new Out<PromotionView>(null, AdminException.Code.ALREADY_DECIDED);
+            // Too late, or a budget no longer allowed: it can only be refused.
+            if (accept && (!((Instant) row[3]).isAfter(now) || (Long) row[4] > MAX_BUDGET_XAF)) {
+                return new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            }
+            jdbc.update("UPDATE promotion SET state=?,decided_by=?,decided_at=?,updated_at=? WHERE gate_hash=? AND id=? AND state='pending'",
+                    next, actor, sql(now), sql(now), gate, id.toString());
+            audit(now, context, accept ? "PROMOTION_ACCEPTED" : "PROMOTION_REFUSED", id, accept ? "ACCEPT" : "REFUSE");
+            told[0] = UUID.fromString((String) row[1]);
+            told[1] = context.accountId();
+            return new Out<>(view(id.toString(), context), null);
+        }, code -> new Out<PromotionView>(null, code)));
+        if (told[0] != null) notices.decided(decided, told[0], told[1]);
+        return decided;
     }
 
     /**
      * {@code pause} stops new discounts (those already reserved stay), {@code resume} starts them again, {@code end}
-     * closes the offer for good. Asking for the state it is already in changes nothing.
+     * closes the offer for good. Asking for the state it is already in changes nothing. An offer that waits for an
+     * agreement can only be ended (withdrawn): never resumed, which would start it without a second person.
      */
     public PromotionView change(char[] token, String client, char[] adminToken, UUID id, String action) {
         if (id == null || !Set.of("pause", "resume", "end").contains(action)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
@@ -124,12 +222,15 @@ public final class PromotionService {
             var rows = jdbc.query("SELECT state FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
             if (rows.isEmpty()) return new Out<PromotionView>(null, AdminException.Code.NOT_FOUND);
             String state = rows.getFirst(), next = switch (action) { case "pause" -> "paused"; case "resume" -> "active"; default -> "ended"; };
-            if (state.equals(next)) return new Out<>(view(id.toString()), null);
-            if ("ended".equals(state)) return new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            if (state.equals(next)) return new Out<>(view(id.toString(), context), null);
+            String from = switch (action) { case "pause" -> "active"; case "resume" -> "paused"; default -> null; };
+            if (from != null ? !from.equals(state) : !Set.of("pending", "active", "paused").contains(state)) {
+                return new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
+            }
             Instant now = micros(session.serverTime());
             jdbc.update("UPDATE promotion SET state=?,updated_at=? WHERE gate_hash=? AND id=?", next, sql(now), gate, id.toString());
             audit(now, context, "PROMOTION_" + next.toUpperCase(Locale.ROOT), id, action.toUpperCase(Locale.ROOT));
-            return new Out<>(view(id.toString()), null);
+            return new Out<>(view(id.toString(), context), null);
         }, code -> new Out<PromotionView>(null, code)));
     }
 
@@ -287,7 +388,7 @@ public final class PromotionService {
                 || d.label() == null || !LABEL.matcher(d.label().strip()).matches()
                 || d.ridesPerClient() < 1 || d.ridesPerClient() > 10
                 || (d.maxUses() != null && (d.maxUses() < 1 || d.maxUses() > 1_000_000))
-                || d.budgetXaf() < 1000 || d.budgetXaf() > 100_000_000) {
+                || d.budgetXaf() < 1000 || d.budgetXaf() > MAX_BUDGET_XAF) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
         String code = d.code() == null ? null : d.code().trim().toUpperCase(Locale.ROOT);
@@ -301,13 +402,23 @@ public final class PromotionService {
                 d.maxUses(), d.budgetXaf(), d.startsAt(), d.endsAt());
     }
 
-    private PromotionView view(String id) {
-        return jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=?", (rs, n) -> new PromotionView(UUID.fromString(rs.getString("id")),
+    private PromotionView view(String id, PersistentAdminService.AdminContext context) {
+        return view(id, context, null);
+    }
+
+    private PromotionView view(String id, PersistentAdminService.AdminContext context, java.util.Map<String, String> known) {
+        return jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=?", (rs, n) -> {
+            String creator = rs.getString("created_by"), decider = rs.getString("decided_by"), state = rs.getString("state");
+            var posts = known != null ? known : posts(decider == null ? List.of(creator) : List.of(creator, decider));
+            LocalDateTime decided = rs.getObject("decided_at", LocalDateTime.class);
+            return new PromotionView(UUID.fromString(rs.getString("id")),
                 rs.getString("kind"), rs.getString("code"), rs.getString("label"), rs.getString("discount_kind"), rs.getInt("discount_value"),
                 rs.getInt("max_discount_xaf"), rs.getInt("rides_per_client"), rs.getObject("max_uses", Integer.class), rs.getLong("budget_xaf"),
                 rs.getLong("spent_xaf"), uses(jdbc, gate, id, null), instant(rs.getObject("starts_at", LocalDateTime.class)),
-                instant(rs.getObject("ends_at", LocalDateTime.class)), rs.getString("state"), instant(rs.getObject("created_at", LocalDateTime.class))),
-                gate, id).getFirst();
+                instant(rs.getObject("ends_at", LocalDateTime.class)), state, instant(rs.getObject("created_at", LocalDateTime.class)),
+                posts.get(creator), decider == null ? null : posts.get(decider), decided == null ? null : instant(decided),
+                "pending".equals(state) && context.allows(AdminFunction.PROMOTION_APPROVAL) && !creator.equals(context.accountId().toString()));
+        }, gate, id).getFirst();
     }
 
     private void audit(Instant now, PersistentAdminService.AdminContext context, String event, UUID id, String outcome) {
