@@ -37,13 +37,13 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// The prices of 15 December 2026 (launch-v3) for 4.5 km: the whole car costs less than three places.
+/// The prices of 16 December 2026 (launch-v4) for 4.5 km: the whole car costs less than three places.
 class GroupFixture extends PreviewFixture {
   @override
   Future<PricePreview> previewPrices(int passengerCount, RidePoint origin, RidePoint destination) async {
     asked.add(passengerCount);
     return PricePreview.parse({'distanceMetres': 4500, 'passengerCount': passengerCount, 'sharedXaf': 320 * passengerCount,
-      'vipXaf': 800, 'currency': 'XAF', 'fareVersion': 'launch-v3'}, passengerCount);
+      'vipXaf': 950, 'currency': 'XAF', 'fareVersion': 'launch-v4'}, passengerCount);
   }
 }
 
@@ -62,7 +62,7 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
     expect(find.text('320 F'), findsOneWidget);
-    expect(find.text('800 F'), findsOneWidget);
+    expect(find.text('950 F'), findsOneWidget);
     await tester.tap(find.byTooltip('Une personne de plus'));
     await settle(tester);
     expect(find.textContaining('Moins cher pour ton groupe'), findsNothing);
