@@ -335,6 +335,14 @@ const english = <String, String>{
       'Application replaced',
   'Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.':
       'Thank you, your application has been sent. The Ouimoon team will review it and contact you.',
+  'Complète ta voiture': 'Complete your car',
+  'Sans ton nombre de places, aucune demande ne peut t’arriver.': 'Without your number of seats, no request can reach you.',
+  'Quelques informations manquent encore.': 'A few details are still missing.',
+  'Sans ton nombre de places, aucune demande ne peut t’arriver. Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.':
+      'Without your number of seats, no request can reach you. Fill in what is missing; what is already saved no longer changes.',
+  'Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.':
+      'Fill in what is missing; what is already saved no longer changes.',
+  'Enregistrer ma voiture': 'Save my car',
   'Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.':
       'You can switch to driver mode. Access also depends on the validity of your documents and, for a private driver, on the subscription.',
   'Dernière décision':

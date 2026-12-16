@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -23,14 +24,17 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
   Map<String, Object?>? withdrawal;
   final created = <String>[];
   final switched = <String>[];
+  /// The car as the server holds it, and each version a driver sent of it.
+  VehicleData car = const VehicleData(usageRight: 'holder', registration: 'AB 12');
+  final saved = <VehicleData>[];
 
   @override
   Future<DriverApplicationSnapshot?> currentApplication(LoginSession s, String client) async => fileCategory == null
       ? null
       : DriverApplicationSnapshot.parse({
           'applicationId': applicationId, 'accountId': s.accountId, 'requestedCategory': fileCategory, 'state': fileState,
-          'version': 2, 'vehicleFields': VehicleData(usageRight: 'holder', registration: 'AB 12').toJson(),
-          'missingVehicleFields': VehicleData(usageRight: 'holder', registration: 'AB 12').missing,
+          'version': 2 + saved.length, 'vehicleFields': car.toJson(),
+          'missingVehicleFields': car.missing,
           'createdAt': fixture.now(), 'updatedAt': fixture.now(), 'serverTime': fixture.now(), 'idempotentReplay': false,
         }, s);
 
@@ -45,6 +49,11 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
         'missingVehicleFields': VehicleData(usageRight: 'holder', registration: 'AB 12').missing,
         'createdAt': fixture.now(), 'updatedAt': fixture.now(), 'serverTime': fixture.now(), 'idempotentReplay': false,
       }, s, command: c);
+    }
+    if (c is VehicleApplicationCommand) {
+      saved.add(c.vehicle);
+      car = c.vehicle;
+      return (await currentApplication(s, client))!;
     }
     final category = (c as CreateApplicationCommand).requestedCategory;
     created.add(category);
@@ -160,6 +169,47 @@ void main() {
     expect(find.text('Changement de situation'), findsOneWidget);
     expect(find.text('Chauffeur particulier'), findsOneWidget);
     expect(find.text('À compléter'), findsOneWidget);
+  });
+
+  testWidgets('approuvé sans les informations de la voiture : il complète ce qui manque, sans toucher au reste', (tester) async {
+    final (login, server, opened) = await _open(tester, (s) {
+      s.fileCategory = 'private';
+      s.fileState = 'approved';
+      s.access = 'active';
+      s.accessCategory = 'private';
+    });
+    expect(find.textContaining('Sans ton nombre de places, aucune demande'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('complete-car')));
+    await settle(tester);
+    expect(opened, ['private']);
+    tester.view.physicalSize = const Size(360, 3000);
+    await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login)));
+    await settle(tester);
+    TextField field(String label) => tester.widget<TextField>(find.widgetWithText(TextField, label));
+    expect(field('Immatriculation').readOnly, isTrue, reason: 'déclarée avant la validation : elle ne change plus');
+    expect(field('Marque').readOnly, isFalse);
+    await tester.enterText(find.widgetWithText(TextField, 'Capacité totale autorisée (chauffeur compris)'), '5');
+    await tester.enterText(find.widgetWithText(TextField, 'Places passagers proposées (5 au maximum)'), '4');
+    await tester.tap(find.byKey(const Key('complete-vehicle')));
+    await settle(tester);
+    expect(server.saved.single.offeredPassengerSeats, 4);
+    expect(server.saved.single.registration, 'AB 12');
+    expect(field('Places passagers proposées (5 au maximum)').readOnly, isTrue);
+    expect(find.textContaining('Sans ton nombre de places'), findsNothing);
+    expect(find.text('Complète ta voiture'), findsOneWidget, reason: 'la marque manque encore');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('approuvé avec une voiture complète : rien à compléter', (tester) async {
+    await _open(tester, (s) {
+      s.fileCategory = 'taxi';
+      s.fileState = 'approved';
+      s.access = 'active';
+      s.accessCategory = 'taxi';
+      s.car = const VehicleData(brand: 'Toyota', model: 'Corolla', year: 2015, color: 'Blanc', registration: 'CE 123 AB',
+          authorizedTotalCapacity: 5, offeredPassengerSeats: 4, usageRight: 'holder');
+    });
+    expect(find.byKey(const Key('complete-car')), findsNothing);
   });
 
   testWidgets('de particulier à taxi : le message dit que les jours payés ne sont pas remboursés', (tester) async {

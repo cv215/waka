@@ -426,7 +426,7 @@ Règles de décision :
 - `reasonCode` respecte `[A-Z][A-Z0-9_]{2,47}` ; `details` fait au plus 500 caractères et est chiffré ;
 - `photoDecisions` est lié à l'identifiant exact de chaque photo courante ;
 - une décision ne s'ajoute qu'une fois par version examinée ;
-- 403 `CONFLICT_OF_INTEREST` si l'agent examine son propre dossier.
+- 403 `CONFLICT_OF_INTEREST` si l'agent examine son propre dossier (sauf le super administrateur depuis le 16 décembre 2026, voir K57).
 
 États : `draft` → `submitted` → `correction_requested` (modifiable, renvoi possible) ou `refused` (fermé, nouveau dossier possible). La réponse du dossier garde ses onze champs ; seule la liste des états grandit.
 ### K18 - Pièces justificatives et approbation (catalogue v1)
@@ -1118,3 +1118,22 @@ Ligne de la file, exactement : `{"declarationId", "level", "declaredAt", "firstN
 - **Suppression du compte** : les déclarations et décisions du chauffeur sont effacées avec son compte (`AccountDeletions`).
 - **Application chauffeur** : « État de ma voiture » sur « Devenir chauffeur » pour un chauffeur approuvé ; les trois niveaux avec leur phrase, l'état validé, en vérification ou refusé avec son motif, la mention qu'un agent vérifie sur les photos et que cela ne change rien à ce qu'il gagne. **Administration** : « États des voitures » depuis « Candidatures à examiner » ; photos sur demande, Valider ou Refuser avec un motif, même clé de requête quand l'agent réessaie.
 - **Vérifié par** : `VehicleConditionControllerTest` (corps exacts, 400, 401, 403, 404, 409, 413, 429 avec `Retry-After`, 503 sans service, aucun compte dans les réponses, refus des valeurs avant toute session), `VehicleConditionMySqlVerificationTest` sur MySQL (non-chauffeur refusé, niveau hors de 1 à 3 refusé, remplacement de la déclaration en attente, 5 par 24 heures, seul le niveau validé de cette voiture visible, agent sans la fonction refusé, déclaration de l'agent lui-même ni listée ni décidable, double décision refusée, y compris deux examinateurs en même temps, journal d'audit), `AdmissionReviewMySqlVerificationTest` (carte du chauffeur vue par le client : rien, puis en attente invisible, autre voiture invisible, niveau validé visible, part du chauffeur inchangée), `AccountDeletionMySqlVerificationTest` (effacement avec le compte) ; `vehicle_condition_test.dart`, `city_ride_test.dart` (application) et `vehicle_conditions_test.dart` (administration).
+
+### K57 - Approuver sans toutes les pièces (décision du fondateur du 16 décembre 2026)
+
+« Ce niveau de dérogation, permets-le à moi seul ; le reste, il leur incombe au moins la pièce d'identité et le permis. » et « Voir et valider, moi seul ».
+
+Le niveau est calculé par le serveur à chaque appel (habilitations et poste de l'équipe), jamais transmis par l'écran.
+
+| `approvalLevel` | Qui | Approbation |
+|---|---|---|
+| `founder` | Porteur de `HABILITATIONS` (super administrateur) | Tout dossier, même vide, sans dérogation à motiver ; le chauffeur peut travailler aussitôt. Il lit et décide aussi **son propre dossier**. |
+| `chief` | Suppléant, chef examinateur | Tout dossier dont l'identité **et** le permis sont présents, en cours de validité et jugés acceptables ; sinon 409 `INCOMPLETE`. Jamais son propre dossier. |
+| `examiner` | Tout autre agent ADMISSION | Inchangé : K24, six photos, huit champs, vidéo d'identité acceptée. |
+
+- **A37 et détail** : `GET /api/v1/admin/driver-applications/{id}` renvoie en plus `approvalLevel` et `own` (dossier du lecteur). La file et la lecture des photos et des pièces ne montrent son propre dossier qu'au super administrateur.
+- **Trace** : le serveur ajoute lui-même une ligne `admission_waiver` (motif `RESPONSIBLE_DECISION`) par pièce du véhicule manquante. Cette table refuse toujours l'identité et le permis : une approbation sans eux est portée par la décision, avec un motif réservé (`APPROVED_WITHOUT_IDENTITY`, `APPROVED_WITHOUT_LICENCE`, `APPROVED_WITHOUT_ID_AND_LICENCE`), refusé en 400 dans toute requête et rendu sous la forme `APPROVED_WITH_WAIVER` avec la liste `waivers`. Journal : `DRIVER_APPROVED_INCOMPLETE` et `DRIVER_OWN_FILE_DECIDED`.
+- **A32** : ce que cette approbation a laissé de côté ne bloque pas l'accès ; une identité acceptée puis expirée le bloque toujours.
+- **A28** : un dossier `approved` auquel il manque des informations de la voiture accepte encore `PATCH /api/v1/driver-applications/{id}`, seulement pour remplir les champs vides. Un champ déjà déclaré ne change plus (409 `NOT_EDITABLE`). Sans `offeredPassengerSeats`, aucune demande de course n'arrive et aucun voyage ne peut être publié.
+
+Preuves : `AdmissionReviewMySqlVerificationTest` (dossier vide du fondateur, le sien compris ; permis seul manquant ; suppléant et chef avec et sans permis ; examinateur ordinaire ; propre dossier refusé au suppléant et au chef ; motif réservé refusé ; double envoi ; voiture complétée après coup), `admin_test.dart`, `own_application_test.dart` et `driver_hub_test.dart`.

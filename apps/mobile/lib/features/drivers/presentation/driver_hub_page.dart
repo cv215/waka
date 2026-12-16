@@ -178,6 +178,19 @@ class _DriverHubPageState extends State<DriverHubPage> {
         if (approved) ...[
           _profileCard(theme, _name(access.category!), changing ? tr('Actif pendant le changement') : tr('Approuvé'), selected: true),
           const SizedBox(height: 8),
+          // Founder, 16 December 2026: approved before the car was described, he completes it here.
+          if (!changing && _login.canCompleteVehicle) ...[
+            Card(key: const Key('complete-car'), margin: EdgeInsets.zero, child: ListTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: Text(tr('Complète ta voiture')),
+              subtitle: Text(file!.missing.contains('offeredPassengerSeats')
+                  ? tr('Sans ton nombre de places, aucune demande ne peut t’arriver.')
+                  : tr('Quelques informations manquent encore.')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _login.busy ? null : _openFile,
+            )),
+            const SizedBox(height: 8),
+          ],
           if (_login.gateway is DriverRideGateway)
             FilledButton.icon(onPressed: () => _open(DriverRidePage(login: _login)), icon: const Icon(Icons.drive_eta_outlined),
                 label: Text(tr('Mode chauffeur'))),

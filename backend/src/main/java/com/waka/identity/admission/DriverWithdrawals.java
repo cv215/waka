@@ -3,7 +3,6 @@ package com.waka.identity.admission;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
-import com.waka.identity.admin.StaffPost;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -232,13 +231,7 @@ public final class DriverWithdrawals {
 
     /** The chief examiner, the deputy and the super administrator decide; their post is read on every call. */
     private boolean decider(PersistentAdminService.AdminContext context) {
-        if (context.allows(AdminFunction.HABILITATIONS)) return true;
-        var posts = jdbc.query("SELECT post,post_level FROM admin_staff_post WHERE gate_hash=? AND account_id=?",
-                (rs, n) -> new Object[] { StaffPost.parse(rs.getString(1)), StaffPost.parseLevel(rs.getString(2)) },
-                gate, context.accountId().toString());
-        if (posts.isEmpty()) return false;
-        StaffPost post = (StaffPost) posts.getFirst()[0];
-        return post == StaffPost.SUPPLEANT || (post == StaffPost.EXAMINATEUR && posts.getFirst()[1] == StaffPost.Level.CHEF);
+        return ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.EXAMINER;
     }
 
     private Withdrawal view(Request r, String reader, boolean decider, Instant now, boolean replay) {

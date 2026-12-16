@@ -27,6 +27,7 @@ L'enregistrement communal des taxis à Yaoundé (QR code, numéro de portière) 
 **Dérogation par l'agent (décision du fondateur).** Un agent ADMISSION peut approuver un dossier incomplet.
 - Il déroge pièce par pièce, avec un motif codé inscrit dans la décision (table `admission_waiver`).
 - **L'identité et le permis de conduire ne sont jamais dérogeables.**
+- Depuis le 16 décembre 2026, le suppléant et le chef examinateur approuvent sans motif, l'identité et le permis restant obligatoires ; le super administrateur seul approuve sans aucune pièce (K57).
 - La pièce dérogée reste « à fournir » pour le chauffeur et ne bloque pas son accès.
 - Le candidat peut donc envoyer son dossier avec seulement son identité, son permis, les huit champs et les six photos. Une pièce que l'agent a demandé de corriger doit toutefois être remplacée avant le nouvel envoi.
 

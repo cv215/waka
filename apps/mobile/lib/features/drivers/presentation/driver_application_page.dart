@@ -373,7 +373,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                 ),
               ],
               if (current != null && current.editable) ..._wizard(current, busy),
-              if (current != null && !current.editable) ..._status(current),
+              if (current != null && !current.editable) ..._status(current, busy),
             ],
             if (_error != null)
               Padding(
@@ -545,7 +545,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   );
 
   /// Once sent: where the file stands and the last decision.
-  List<Widget> _status(DriverApplicationSnapshot current) {
+  List<Widget> _status(DriverApplicationSnapshot current, bool busy) {
     final theme = Theme.of(context);
     final decisions = _documents?.decisions ?? const <DecisionView>[];
     return [
@@ -566,11 +566,36 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
         const SizedBox(height: 16),
         LastDecision(decisions.last),
       ],
+      if (current.state == 'approved' && current.missing.isNotEmpty) ...[
+        const SizedBox(height: 24),
+        Text(tr('Complète ta voiture'), style: theme.textTheme.titleLarge),
+        const SizedBox(height: 6),
+        Text(current.missing.contains('offeredPassengerSeats')
+            ? tr('Sans ton nombre de places, aucune demande ne peut t’arriver. Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.')
+            : tr('Remplis ce qui manque ; ce qui est déjà enregistré ne change plus.')),
+        const SizedBox(height: 16),
+        ..._vehicle(current, busy),
+        const SizedBox(height: 20),
+        FilledButton(
+          key: const Key('complete-vehicle'),
+          onPressed: busy || !_flow.canCompleteVehicle ? null : () async {
+            final errors = _check(), vehicle = _typed;
+            setState(() => _fieldErrors = errors);
+            // Nothing new typed: nothing to send.
+            if (errors.isNotEmpty || vehicle.normalized() == current.vehicle) return;
+            await _save(vehicle);
+          },
+          child: Text(tr('Enregistrer ma voiture')),
+        ),
+      ],
     ];
   }
 
   List<Widget> _vehicle(DriverApplicationSnapshot current, bool busy) {
-    final editable = !busy && _flow.canEditVehicle;
+    final completing = !busy && _flow.canCompleteVehicle;
+    // After the approval, only what is still empty opens.
+    bool open(Object? known) => (!busy && _flow.canEditVehicle) || (completing && known == null);
+    final v = current.vehicle;
     // Each field shows its rule underneath at all times (grey); a wrong value turns it into the red message.
     // The character counters are hidden: the length limits stay, the rule says what matters.
     InputDecoration label(String text, String field, String rule) => InputDecoration(labelText: text,
@@ -580,39 +605,40 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     void changed(String _) => _recheck();
     final nextYear = DateTime.now().year + 1;
     return [
-      TextField(controller: _brand, readOnly: !editable, maxLength: 40, onChanged: changed,
+      TextField(controller: _brand, readOnly: !open(v.brand), maxLength: 40, onChanged: changed,
           decoration: label(tr('Marque'), 'brand', tr('Le fabricant, par exemple Toyota.'))),
       gap(),
-      TextField(controller: _model, readOnly: !editable, maxLength: 40, onChanged: changed,
+      TextField(controller: _model, readOnly: !open(v.model), maxLength: 40, onChanged: changed,
           decoration: label(tr('Modèle'), 'model', tr('Par exemple Corolla.'))),
       gap(),
-      TextField(controller: _year, readOnly: !editable, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 4,
+      TextField(controller: _year, readOnly: !open(v.year), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 4,
           onChanged: changed, decoration: label(tr('Année'), 'year', tr('4 chiffres, entre 1900 et {nextYear}.', {'nextYear': nextYear}))),
       gap(),
-      TextField(controller: _color, readOnly: !editable, maxLength: 40, onChanged: changed,
+      TextField(controller: _color, readOnly: !open(v.color), maxLength: 40, onChanged: changed,
           decoration: label(tr('Couleur'), 'color', tr('Celle que le client verra, par exemple blanc.'))),
       gap(),
-      TextField(controller: _plate, readOnly: !editable, maxLength: 16, textCapitalization: TextCapitalization.characters,
+      TextField(controller: _plate, readOnly: !open(v.registration), maxLength: 16, textCapitalization: TextCapitalization.characters,
           onChanged: changed, decoration: label(tr('Immatriculation'), 'plate',
               tr('Lettres et chiffres, espaces ou tirets au milieu, 2 à 16 caractères (par exemple CE 123 AB).'))),
       gap(),
-      TextField(controller: _total, readOnly: !editable, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 2,
+      TextField(controller: _total, readOnly: !open(v.authorizedTotalCapacity), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 2,
           onChanged: changed, decoration: label(tr('Capacité totale autorisée (chauffeur compris)'), 'total',
               tr('Nombre de personnes inscrit sur la carte grise, chauffeur compris : de 2 à 99.'))),
       gap(),
-      TextField(controller: _seats, readOnly: !editable, keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 1,
+      TextField(controller: _seats, readOnly: !open(v.offeredPassengerSeats), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 1,
           onChanged: changed, decoration: label(tr('Places passagers proposées (5 au maximum)'), 'seats',
               tr('De 1 à 5, et pas plus que la capacité moins le chauffeur.'))),
       gap(),
       DropdownButtonFormField<String>(
         initialValue: _usageRight,
+        isExpanded: true,
         decoration: label(tr('Droit d’utiliser le véhicule'), 'usage',
             tr('Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.')),
         items: [
           DropdownMenuItem(value: 'holder', child: Text(tr('Je suis titulaire'))),
           DropdownMenuItem(value: 'authorized_use', child: Text(tr('J’ai un droit d’utilisation'))),
         ],
-        onChanged: editable ? (value) { setState(() => _usageRight = value); _recheck(); } : null,
+        onChanged: open(v.usageRight) ? (value) { setState(() => _usageRight = value); _recheck(); } : null,
       ),
       gap(),
       Text(tr('Une déclaration : la capacité et le droit réels sont vérifiés avec les pièces.')),
