@@ -41,7 +41,7 @@ public final class AdmissionReviewService {
     public record Detail(PersistentDriverApplicationService.ApplicationView application, Instant submittedAt,
             List<PhotoRef> photos, List<PersistentDriverApplicationService.RequirementStatus> requirements,
             List<Decision> decisions, List<PersistentDriverApplicationService.Declaration> declarations,
-            com.waka.identity.files.IdentityVideoService.ForFile identityVideo) {
+            com.waka.identity.files.IdentityVideoService.ForFile identityVideo, String approvalLevel, boolean own) {
         @Override public String toString() { return "AdmissionDetail[REDACTED]"; }
     }
     private record Out<T>(T value, AdmissionException.Code refusal) { }
@@ -63,7 +63,7 @@ public final class AdmissionReviewService {
         this.gate = sessions.identityGateHash();
     }
 
-    /** A37 limited to admission: submitted files waiting for a decision, never the agent's own; the first page. */
+    /** A37 limited to admission: submitted files waiting for a decision, never the agent's own (except the founder's); the first page. */
     public List<WorkItem> workItems(char[] token, String client, char[] adminToken) {
         return workItems(token, client, adminToken, null).items();
     }
@@ -75,10 +75,12 @@ public final class AdmissionReviewService {
     public DriverWithdrawals.Page<WorkItem> workItems(char[] token, String client, char[] adminToken, String cursor) {
         Object[] after = DriverWithdrawals.cursor(cursor);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
-            List<Object> args = new ArrayList<>(List.of(gate, context.accountId().toString()));
+            List<Object> args = new ArrayList<>(List.of(gate));
             String from = "";
-            if (after != null) { from = " AND (submitted_at>? OR (submitted_at=? AND id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
-            var rows = jdbc.query("SELECT id,requested_category,version,submitted_at FROM driver_application WHERE gate_hash=? AND state='submitted' AND account_id<>?"
+            // Founder, 16 December 2026 (« fais moi voir mon propre dossier », « Voir et valider, moi seul »).
+            if (ExaminerLevel.of(jdbc, gate, context) != ExaminerLevel.FOUNDER) { from = " AND account_id<>?"; args.add(context.accountId().toString()); }
+            if (after != null) { from += " AND (submitted_at>? OR (submitted_at=? AND id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
+            var rows = jdbc.query("SELECT id,requested_category,version,submitted_at FROM driver_application WHERE gate_hash=? AND state='submitted'"
                     + from + " ORDER BY submitted_at,id LIMIT " + (DriverWithdrawals.PAGE + 1),
                     (rs, n) -> new WorkItem(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3),
                             instant(rs.getObject(4, LocalDateTime.class))), args.toArray());
@@ -92,13 +94,15 @@ public final class AdmissionReviewService {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             var examined = applications.examinedLocked(applicationId, session.serverTime());
             if (examined == null || examined.submittedAt() == null) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
-            if (examined.candidate().equals(context.accountId())) return new Out<Detail>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
+            var level = ExaminerLevel.of(jdbc, gate, context);
+            boolean own = examined.candidate().equals(context.accountId());
+            if (own && level != ExaminerLevel.FOUNDER) return new Out<Detail>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
             List<PhotoRef> photos = currentPhotos(applicationId).entrySet().stream()
                     .map(e -> new PhotoRef(e.getKey(), e.getValue())).sorted((a, b) -> a.view.compareTo(b.view)).toList();
             return new Out<>(new Detail(examined.view(), examined.submittedAt(), photos,
                     applications.requirementsLocked(examined.candidate(), applicationId, session.serverTime()),
                     decisions(applicationId), applications.declarationsLocked(applicationId),
-                    com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, examined.candidate())), null);
+                    com.waka.identity.files.IdentityVideoService.forFile(jdbc, gate, examined.candidate()), level.wire(), own), null);
         }, AdmissionReviewService::refusedByAdmin));
     }
 
@@ -106,7 +110,9 @@ public final class AdmissionReviewService {
      * A38. request_correction targets only the pieces marked to_correct; refuse closes the file; approve
      * requires that every applicable requirement is ESTABLISHED, every document accepted and valid
      * (earlier or in this decision) unless waived, the eight vehicle fields complete, all six photos acceptable and the
-     * person's identity video accepted (founder, 6 December 2026).
+     * person's identity video accepted (founder, 6 December 2026). Since 16 December 2026 the founder approves any file
+     * and the chief examiner or the deputy any file with identity and licence accepted, without a reason: what was
+     * missing is recorded by the server ({@link ExaminerLevel}).
      */
     public Decision decide(char[] token, String client, char[] adminToken, UUID applicationId, UUID key,
             long expectedVersion, String action, String reasonCode, String details, List<PhotoReview> reviews,
@@ -121,7 +127,7 @@ public final class AdmissionReviewService {
             List<DocumentReview> documents, List<Waiver> waiverList) {
         if (applicationId == null || key == null || expectedVersion < 1) throw invalid();
         if (!"request_correction".equals(action) && !"refuse".equals(action) && !"approve".equals(action)) throw invalid();
-        if (reasonCode == null || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) throw invalid();
+        if (reasonCode == null || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}") || ExaminerLevel.reserved(reasonCode)) throw invalid();
         String text = details(details);
         List<PhotoReview> photoReviews = reviews == null ? List.of() : List.copyOf(reviews);
         List<DocumentReview> documentReviews = documents == null ? List.of() : List.copyOf(documents);
@@ -161,7 +167,11 @@ public final class AdmissionReviewService {
             Instant now = session.serverTime();
             var examined = applications.examinedLocked(applicationId, now);
             if (examined == null || examined.submittedAt() == null) return new Out<Decision>(null, AdmissionException.Code.NOT_FOUND);
-            if (examined.candidate().equals(context.accountId())) return new Out<Decision>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
+            var level = ExaminerLevel.of(jdbc, gate, context);
+            boolean own = examined.candidate().equals(context.accountId()), incomplete = false;
+            if (own && level != ExaminerLevel.FOUNDER) return new Out<Decision>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
+            List<Waiver> applied = new ArrayList<>(waivers);
+            String recorded = reasonCode;
             Map<String, UUID> current = currentPhotos(applicationId);
             for (PhotoReview review : photoReviews) {
                 if (!review.fileId.equals(current.get(review.view))) return new Out<Decision>(null, AdmissionException.Code.VERSION_CONFLICT);
@@ -190,12 +200,29 @@ public final class AdmissionReviewService {
                         && requirements.stream().allMatch(r -> waivedCodes.contains(r.code()) || r.documentId() != null && !r.expired()
                                 && ("accepted".equals(r.reviewState()) || documentReviews.stream()
                                         .anyMatch(d -> d.documentId.equals(r.documentId()))));
-                if (!photosAcceptable || !documentsAcceptable || !examined.view().missingVehicleFields().isEmpty()) {
-                    return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
-                }
+                boolean everything = photosAcceptable && documentsAcceptable && examined.view().missingVehicleFields().isEmpty();
                 // Founder, 6 December 2026: the identity video is required in a driver's file, examined on its own.
-                if (!com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate())) {
-                    return new Out<Decision>(null, AdmissionException.Code.IDENTITY_VIDEO_REQUIRED);
+                boolean video = com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate());
+                if (level == ExaminerLevel.EXAMINER) {
+                    if (!everything) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
+                    if (!video) return new Out<Decision>(null, AdmissionException.Code.IDENTITY_VIDEO_REQUIRED);
+                } else {
+                    incomplete = !everything || !video;
+                    var person = new HashSet<String>();
+                    for (var r : requirements) {
+                        if (waivedCodes.contains(r.code()) || covered(r, documentReviews)) continue;
+                        if (applications.requirement(r.code()).waivable()) applied.add(new Waiver(r.code(), ExaminerLevel.WAIVER_REASON));
+                        else person.add(r.code());
+                    }
+                    // The right of use may be completed after the approval: its document was waived with the rest.
+                    if (examined.view().vehicleFields().usageRight() == null) {
+                        for (var r : applications.requirementsOfAuthorizedUse(examined.view().requestedCategory())) {
+                            if (!waivedCodes.contains(r.code())) applied.add(new Waiver(r.code(), ExaminerLevel.WAIVER_REASON));
+                        }
+                    }
+                    // Founder, 16 December 2026: the others need « au moins la pièce d'identité et le permis ».
+                    if (!person.isEmpty() && level != ExaminerLevel.FOUNDER) return new Out<Decision>(null, AdmissionException.Code.INCOMPLETE);
+                    if (!person.isEmpty()) recorded = ExaminerLevel.reasonWithout(person);
                 }
             }
             String target = switch (action) { case "refuse" -> "refused"; case "approve" -> "approved"; default -> "correction_requested"; };
@@ -209,7 +236,7 @@ public final class AdmissionReviewService {
                 finally { Arrays.fill(plain, (byte) 0); }
             }
             jdbc.update("INSERT INTO admission_decision (gate_hash,id,application_id,examined_version,agent_account_id,admin_function,action,reason_code,key_id,details_cipher,request_mac,payload_mac,decided_at,catalogue_version) VALUES (?,?,?,?,?,'ADMISSION',?,?,?,?,?,?,?,?)",
-                    gate, id.toString(), applicationId.toString(), expectedVersion, agent, action, reasonCode, crypto.keyId(),
+                    gate, id.toString(), applicationId.toString(), expectedVersion, agent, action, recorded, crypto.keyId(),
                     cipher, request, payload, sql(now), applications.catalogueVersion());
             for (PhotoReview review : photoReviews) {
                 jdbc.update("INSERT INTO admission_photo_review (gate_hash,decision_id,photo_view,file_id,result,reason_code) VALUES (?,?,?,?,?,?)",
@@ -222,14 +249,31 @@ public final class AdmissionReviewService {
                 jdbc.update("UPDATE driver_document SET review_state=?,reviewed_at=? WHERE gate_hash=? AND id=? AND current_marker=1",
                         "acceptable".equals(review.result) ? "accepted" : "to_correct", sql(now), gate, review.documentId.toString());
             }
-            for (Waiver waiver : waivers) {
+            for (Waiver waiver : applied) {
                 jdbc.update("INSERT INTO admission_waiver (gate_hash,decision_id,requirement_code,reason_code) VALUES (?,?,?,?)",
                         gate, id.toString(), waiver.code, waiver.reasonCode);
             }
-            return new Out<>(new Decision(id, applicationId, expectedVersion, action, reasonCode, text,
-                    sortedReviews(photoReviews), documentReviewsOf(id), waiversOf(id), now, false), null);
+            // Both acts stay visible in the journal: a file approved incomplete, and the founder deciding his own.
+            if (incomplete) audit(now, context, "DRIVER_APPROVED_INCOMPLETE", id, recorded);
+            if (own) audit(now, context, "DRIVER_OWN_FILE_DECIDED", id, "approve".equals(action) ? "APPROVED" : "refuse".equals(action) ? "REFUSED" : "CORRECTION");
+            return new Out<>(new Decision(id, applicationId, expectedVersion, action, shownReason(recorded), text,
+                    sortedReviews(photoReviews), documentReviewsOf(id), waiversOf(id, recorded), now, false), null);
         }, AdmissionReviewService::refusedByAdmin));
     }
+
+    /** Present, still valid and judged acceptable now, or accepted earlier and not judged again. */
+    private static boolean covered(PersistentDriverApplicationService.RequirementStatus r, List<DocumentReview> reviews) {
+        if (r.documentId() == null || r.expired()) return false;
+        return reviews.stream().filter(d -> d.documentId.equals(r.documentId())).findFirst()
+                .map(d -> "acceptable".equals(d.result)).orElse("accepted".equals(r.reviewState()));
+    }
+    private void audit(Instant now, PersistentAdminService.AdminContext context, String event, UUID decision, String reason) {
+        jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                sql(now), event, context.accountId().toString(), context.allows(AdminFunction.HABILITATIONS) ? "HABILITATIONS" : "ADMISSION",
+                "admission_decision", decision.toString(), reason, "APPLIED", context.adminSessionId().toString());
+    }
+    /** The reason people read: the founder's reserved ones are an approval with pieces still to send, listed in the waivers. */
+    private static String shownReason(String recorded) { return ExaminerLevel.reserved(recorded) ? "APPROVED_WITH_WAIVER" : recorded; }
 
     private static boolean invalidResult(String result, String reason) {
         return !("acceptable".equals(result) || "to_correct".equals(result))
@@ -245,9 +289,13 @@ public final class AdmissionReviewService {
         return waivers.stream().sorted((a, b) -> a.code.compareTo(b.code)).map(w -> w.code + ":" + w.reasonCode)
                 .collect(Collectors.joining(";"));
     }
-    private List<Waiver> waiversOf(UUID decision) {
-        return jdbc.query("SELECT requirement_code,reason_code FROM admission_waiver WHERE gate_hash=? AND decision_id=? ORDER BY requirement_code",
-                (rs, n) -> new Waiver(rs.getString(1), rs.getString(2)), gate, decision.toString());
+    private List<Waiver> waiversOf(UUID decision, String recorded) {
+        List<Waiver> all = new ArrayList<>();
+        for (String code : ExaminerLevel.personWaived(recorded)) all.add(new Waiver(code, ExaminerLevel.WAIVER_REASON));
+        all.sort((a, b) -> a.code.compareTo(b.code));
+        all.addAll(jdbc.query("SELECT requirement_code,reason_code FROM admission_waiver WHERE gate_hash=? AND decision_id=? ORDER BY requirement_code",
+                (rs, n) -> new Waiver(rs.getString(1), rs.getString(2)), gate, decision.toString()));
+        return List.copyOf(all);
     }
     private List<DocumentReview> documentReviewsOf(UUID decision) {
         return jdbc.query("SELECT document_id,document_type,result,reason_code FROM admission_document_review WHERE gate_hash=? AND decision_id=? ORDER BY document_type",
@@ -287,7 +335,7 @@ public final class AdmissionReviewService {
                 (rs, n) -> new PhotoReview(rs.getString(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getString(4)),
                 gate, id.toString());
         return new Decision(id, applicationId, ((Number) row.get("examined_version")).longValue(), (String) row.get("action"),
-                (String) row.get("reason_code"), details, reviews, documentReviewsOf(id), waiversOf(id),
+                shownReason((String) row.get("reason_code")), details, reviews, documentReviewsOf(id), waiversOf(id, (String) row.get("reason_code")),
                 instant((LocalDateTime) row.get("decided_at")), false);
     }
     private Map<String, UUID> currentPhotos(UUID applicationId) {

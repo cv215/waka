@@ -260,15 +260,15 @@ class WorkItem {
 /// The agent's own driver file, read as any candidate reads his (never through the administration). Only its state and
 /// category are kept: the vehicle's fields are not for this page.
 class OwnApplication {
-  const OwnApplication(this.category, this.state);
-  final String category, state;
-  /// Sent, and waiting for another examiner: the server hides it from his own queue.
+  const OwnApplication(this.applicationId, this.category, this.state);
+  final String applicationId, category, state;
+  /// Sent, and waiting for a decision: the server hides it from its owner's queue, the founder excepted.
   bool get waiting => state == 'submitted';
   static OwnApplication parse(Object? value) {
     final m = exact(value, {'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields',
       'missingVehicleFields', 'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay'});
     if (!{'taxi', 'private'}.contains(m['requestedCategory']) || m['state'] is! String) throw const ResponseShapeError();
-    return OwnApplication(m['requestedCategory'] as String, m['state'] as String);
+    return OwnApplication(uuid(m['applicationId']), m['requestedCategory'] as String, m['state'] as String);
   }
 }
 
@@ -296,8 +296,16 @@ class Detail {
     required this.decisionCount,
     this.declarations = const {},
     this.identityVideo,
+    this.approvalLevel = 'examiner',
+    this.own = false,
   });
   final String applicationId, category, state;
+  /// How far this reader may approve an incomplete file (founder, 16 December 2026), as the server computed it:
+  /// 'founder' (anything), 'chief' (anything but identity and licence) or 'examiner' (a reason for each missing piece).
+  final String approvalLevel;
+  /// The reader's own file: only the founder ever gets it.
+  final bool own;
+  bool get freeApproval => approvalLevel != 'examiner';
   final int version;
   final Map<String, Object?> vehicle;
   final List<String> missingVehicleFields;
@@ -317,7 +325,12 @@ class Detail {
     final m = exact(value, {'application', 'submittedAt', 'photos', 'requirements', 'decisions',
         if (value is Map && value.containsKey('declarations')) 'declarations',
         // 'identityVideo' arrived on 6 December 2026 (null when none was sent); an older answer without it is still read.
-        if (value is Map && value.containsKey('identityVideo')) 'identityVideo'});
+        if (value is Map && value.containsKey('identityVideo')) 'identityVideo',
+        // Both arrived on 16 December 2026; an older answer without them gives the ordinary examiner's page.
+        if (value is Map && value.containsKey('approvalLevel')) 'approvalLevel',
+        if (value is Map && value.containsKey('own')) 'own'});
+    final level = m['approvalLevel'] ?? 'examiner', own = m['own'] ?? false;
+    if (!{'founder', 'chief', 'examiner'}.contains(level) || own is! bool) throw const ResponseShapeError();
     final a = exact(m['application'], {
       'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields', 'missingVehicleFields',
       'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay',
@@ -373,6 +386,8 @@ class Detail {
       decisionCount: (m['decisions'] as List).length,
       declarations: Map.unmodifiable(declarations),
       identityVideo: m['identityVideo'] == null ? null : FileIdentityVideo.parse(m['identityVideo']),
+      approvalLevel: level as String,
+      own: own,
     );
   }
 }
