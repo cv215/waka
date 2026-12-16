@@ -451,6 +451,11 @@ class OnePaymentPerServiceMySqlVerificationTest {
         assertEquals("soon", payments.withdrawalOpening(other.token, client).state());
         assertSoon(() -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "655555555"));
         assertEquals(4, provider.sent.size());
+        // The assistance read at the provider's that this one was paid: the withdrawals are open.
+        jdbc.update("UPDATE withdrawal SET state='succeeded' WHERE id=?", unknown.withdrawalId().toString());
+        assertEquals("open", payments.withdrawalOpening(other.token, client).state());
+        jdbc.update("UPDATE withdrawal SET state='sent' WHERE id=?", unknown.withdrawalId().toString());
+        assertEquals("soon", payments.withdrawalOpening(other.token, client).state());
         provider.silent = false;
 
         // Activated: the next one that goes to the provider opens them for everybody.

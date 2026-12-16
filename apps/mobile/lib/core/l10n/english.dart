@@ -1469,8 +1469,10 @@ const english = <String, String>{
       'Withdrawals opening soon',
   'Ton argent reste sur ton compte Ouimoon. Tu pourras le retirer dès que notre service de paiement aura ouvert les retraits.':
       'Your money stays on your Ouimoon account. You can withdraw it as soon as our payment service opens withdrawals.',
-  'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard : un essai ne coûte rien.':
-      'Our payment service has not opened withdrawals yet. Nothing was taken: your money is still on your Ouimoon account.\n\nYou can try again later: trying costs nothing.',
+  'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard.':
+      'Our payment service has not opened withdrawals yet. Nothing was taken: your money is still on your Ouimoon account.\n\nYou can try again later.',
+  'Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.':
+      'Your account could not be read: check your connection, then tap Refresh.',
   'Le solde affiché n’est pas encore à jour : touche Actualiser.':
       'The balance shown is not up to date yet: tap Refresh.',
   'Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.':

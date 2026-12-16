@@ -80,6 +80,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
 
   /// The next readings of the wallet that get no answer.
   int lostWallets = 0;
+  WithdrawalView? lastWithdrawal;
 
   @override
   Future<WalletView> wallet(LoginSession s, String c) async {
@@ -106,12 +107,15 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
         'state': 'failed', 'createdAt': iso(departure), 'settledAt': iso(departure), 'idempotentReplay': false});
     }
     if (pocket == 'earnings') { earnings -= total; } else { credit -= total; }
-    return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
+    return lastWithdrawal = WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
       'state': 'pending', 'createdAt': iso(departure), 'settledAt': null, 'idempotentReplay': false});
   }
 
   @override
-  Future<WithdrawalView> withdrawal(LoginSession s, String c, String id) async => throw UnimplementedError();
+  Future<WithdrawalView> withdrawal(LoginSession s, String c, String id) async {
+    if (lostWallets > 0) { lostWallets--; throw const PhotoProblem(PhotoFailure.uncertain); }
+    return lastWithdrawal!;
+  }
   @override
   Future<SubscriptionPeriodView> buySubscription(LoginSession s, String c, String key) async => throw UnimplementedError();
   @override
@@ -561,6 +565,13 @@ void main() {
       gateway.soon = false;
       tester.view.physicalSize = const Size(900, 2400);
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Retirer'));
+      await tester.pumpAndSettle();
+      for (final written in ['2000', '+237600000000']) {
+        expect(find.widgetWithText(TextField, written), findsOneWidget, reason: 'nothing has to be written again');
+      }
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
       await tryWithdrawal(tester);
       expect(gateway.earnings, 3000);
       expect(gateway.withdrawalKeys.toSet(), hasLength(2));
@@ -578,6 +589,14 @@ void main() {
     expect(find.textContaining('Le solde affiché n’est pas encore à jour : touche Actualiser.'), findsOneWidget);
     expect(find.textContaining('sans double paiement'), findsNothing, reason: 'a new try would be a second withdrawal');
     expect(find.text('5000 F'), findsOneWidget);
+    // Still no network: the withdrawal stays said, and nothing speaks of sending it again.
+    for (final again in [find.byTooltip('Actualiser'), find.text('Vérifier le retrait')]) {
+      gateway.lostWallets = 1;
+      await tester.tap(again);
+      await settle(tester);
+      expect(find.textContaining('Retrait de 2000 F en cours'), findsOneWidget);
+      expect(find.textContaining('sans double paiement'), findsNothing);
+    }
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
     expect(find.text('3000 F'), findsOneWidget);

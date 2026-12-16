@@ -504,12 +504,12 @@ public final class PaymentService {
     }
 
     /**
-     * The provider said that the withdrawals are not activated, and has taken none since. One it took carries its own reference; our
-     * own identifier there means that it did not answer, which like any other refusal says nothing about it.
+     * The provider said that the withdrawals are not activated, and has taken none since. One it took carries its own reference, or
+     * was paid; our own identifier there means that it did not answer, which like any other refusal says nothing about it.
      */
     private boolean notOpen() {
         return PaymentProvider.PAYOUTS_NOT_OPEN.equals(first(jdbc.query("SELECT COALESCE(refusal_code,'') FROM withdrawal WHERE gate_hash=? AND provider=? "
-                + "AND (refusal_code=? OR provider_reference<>id) ORDER BY created_at DESC LIMIT 1", (rs, n) -> rs.getString(1),
+                + "AND (refusal_code=? OR provider_reference<>id OR state='succeeded') ORDER BY created_at DESC LIMIT 1", (rs, n) -> rs.getString(1),
                 gate, provider.name(), PaymentProvider.PAYOUTS_NOT_OPEN)));
     }
     private boolean askedSince(Instant time) {

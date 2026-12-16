@@ -65,7 +65,7 @@ class _WalletPageState extends State<WalletPage> {
   @override
   void initState() {
     super.initState();
-    _run(_load);
+    _run(_load, reads: true);
   }
 
   (LoginSession, String) _context() {
@@ -74,16 +74,22 @@ class _WalletPageState extends State<WalletPage> {
     return (session, client);
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (_busy) return;
+  /// [reads]: nothing is sent, so a lost answer never speaks of a payment nor asks for one again.
+  Future<void> _run(Future<void> Function() action, {bool reads = false}) async {
+    if (_busy || !mounted) return;
     setState(() { _busy = true; _message = null; _needsNumber = false; _refused = false; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
       if (mounted) {
         setState(() {
-          _message = paymentMessage(problem.failure);
-          _refused = true;
+          final w = _withdrawal, unread = reads && problem.failure != PhotoFailure.denied;
+          final still = unread && w?.state == 'pending';
+          _message = [
+            if (still) _withdrawalText(w!),
+            unread ? tr('Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.') : paymentMessage(problem.failure),
+          ].join(' ');
+          _refused = !still;
           _needsNumber = problem.failure == PhotoFailure.phoneNotAccount;
         });
       }
@@ -120,7 +126,7 @@ class _WalletPageState extends State<WalletPage> {
     if (amount == null || !mounted) return;
     await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
         login: widget.login, purpose: 'topup', amountXaf: amount, title: tr('Recharger mon crédit'), pollEvery: widget.pollEvery));
-    await _run(_load);
+    await _run(_load, reads: true);
   }
 
   _WithdrawRequest? _refusedWithdrawal;
@@ -163,7 +169,7 @@ class _WalletPageState extends State<WalletPage> {
       icon: const Icon(Icons.schedule),
       title: Text(tr('Retraits bientôt ouverts')),
       content: SingleChildScrollView(child: Text(tr(
-          'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard : un essai ne coûte rien.'))),
+          'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard.'))),
       actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('J’ai compris')))],
     ));
   }
@@ -173,7 +179,7 @@ class _WalletPageState extends State<WalletPage> {
       final (session, client) = _context();
       _told(await _gateway.withdrawal(session, client, _withdrawal!.withdrawalId));
       await _reload();
-    });
+    }, reads: true);
     await _notSent();
   }
 
@@ -222,7 +228,7 @@ class _WalletPageState extends State<WalletPage> {
     return WakaPage(
         busy: _busy,
       title: tr('Mon argent'),
-      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh))],
+      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_load, reads: true), icon: const Icon(Icons.refresh))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (wallet == null && _message == null) const WakaLoading(),
         if (wallet != null) ...[
