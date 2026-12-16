@@ -295,6 +295,8 @@ class _QueuePageState extends State<QueuePage> {
   /// The cursor of the next page (founder, 13 December 2026: more than a million files), or null at the end.
   String? _error, _next;
   bool _loading = false;
+  /// His own driver file, when it waits for another examiner.
+  OwnApplication? _own;
   AgentSession get s => widget.session;
 
   @override
@@ -303,8 +305,21 @@ class _QueuePageState extends State<QueuePage> {
     _load();
   }
 
+  /// Founder, 16 December 2026: his own file seemed lost, since nobody examines his own. Only a help: without a file, or
+  /// if it cannot be read, the queue shows as before.
+  Future<void> _loadOwn() async {
+    OwnApplication? own;
+    try {
+      own = await s.api.ownApplication(s.client!, s.clientRef);
+    } on Object catch (_) {
+      own = null;
+    }
+    if (mounted) setState(() => _own = own != null && own.waiting ? own : null);
+  }
+
   Future<void> _load({bool more = false}) async {
     if (!s.canExamine) return;
+    if (!more) _loadOwn();
     setState(() { _loading = true; _error = null; });
     try {
       final (items, next) = await s.api.workItemsPage(s.client!, s.clientRef, s.admin!, after: more ? _next : null);
@@ -332,6 +347,12 @@ class _QueuePageState extends State<QueuePage> {
       ]),
       Text('La plus ancienne en tête, 50 par page. Ton propre dossier n’apparaît jamais ici.', style: text.bodySmall),
       const SizedBox(height: 12),
+      if (_own case final own?) Card(key: const Key('own-application-waiting'), child: ListTile(
+        leading: const Icon(Icons.hourglass_top_outlined),
+        title: const Text('Ton dossier est en attente'),
+        subtitle: Text('Ton dossier ${own.category == 'taxi' ? 'taxi' : 'voiture personnelle'} est bien arrivé. Personne '
+            'n’examine le sien : un autre membre de l’équipe, avec l’accès aux candidatures, doit le décider.'),
+      )),
       // Founder, 6 December 2026: the identity videos (drivers' and clients') wait in a list of their own.
       Card(child: ListTile(
         leading: const Icon(Icons.video_camera_front_outlined),
@@ -375,8 +396,8 @@ class _QueuePageState extends State<QueuePage> {
       )),
       const SizedBox(height: 12),
       if (_error != null) Text(_error!),
-      if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
-          child: Text('Aucun dossier en attente.', textAlign: TextAlign.center)),
+      if (items != null && items.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(_own == null ? 'Aucun dossier en attente.' : 'Aucun autre dossier en attente.', textAlign: TextAlign.center)),
       for (final (i, item) in ([...?items]..sort((a, b) => a.submittedAt.compareTo(b.submittedAt))).indexed) ...[
         if (i > 0) const Divider(indent: 66),
         TaskRow(

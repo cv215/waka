@@ -256,6 +256,21 @@ class WorkItem {
   }
 }
 
+/// The agent's own driver file, read as any candidate reads his (never through the administration). Only its state and
+/// category are kept: the vehicle's fields are not for this page.
+class OwnApplication {
+  const OwnApplication(this.category, this.state);
+  final String category, state;
+  /// Sent, and waiting for another examiner: the server hides it from his own queue.
+  bool get waiting => state == 'submitted';
+  static OwnApplication parse(Object? value) {
+    final m = exact(value, {'applicationId', 'accountId', 'requestedCategory', 'state', 'version', 'vehicleFields',
+      'missingVehicleFields', 'createdAt', 'updatedAt', 'serverTime', 'idempotentReplay'});
+    if (!{'taxi', 'private'}.contains(m['requestedCategory']) || m['state'] is! String) throw const ResponseShapeError();
+    return OwnApplication(m['requestedCategory'] as String, m['state'] as String);
+  }
+}
+
 class Requirement {
   const Requirement(this.code, this.document, this.established, this.documentId, this.reviewState, this.validUntil,
       this.expired, {this.requiredForSubmission = false});
