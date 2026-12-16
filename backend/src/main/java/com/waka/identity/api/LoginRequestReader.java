@@ -28,6 +28,11 @@ final class LoginRequestReader {
         return body(request, expected, MAX_BODY, 128);
     }
 
+    /** The same strict reading, where a few of the fields may be left out. */
+    static Map<String, String> body(HttpServletRequest request, Set<String> expected, Set<String> optional) throws IOException {
+        return body(request, expected, optional, MAX_BODY, 128);
+    }
+
     /** A Google ID token is much longer than the other fields: its own bounds, the same strict reading. */
     static Map<String, String> googleBody(HttpServletRequest request, Set<String> expected) throws IOException {
         return body(request, expected, 8192, 4096);
@@ -49,6 +54,11 @@ final class LoginRequestReader {
     }
 
     private static Map<String, String> body(HttpServletRequest request, Set<String> expected, int maxBody, int maxValue) throws IOException {
+        return body(request, expected, Set.of(), maxBody, maxValue);
+    }
+
+    private static Map<String, String> body(HttpServletRequest request, Set<String> expected, Set<String> optional, int maxBody, int maxValue)
+            throws IOException {
         requireNoQuery(request);
         String encoding = request.getHeader("Content-Encoding");
         if (encoding != null && !"identity".equalsIgnoreCase(encoding)) throw invalid();
@@ -66,13 +76,13 @@ final class LoginRequestReader {
                 while (parser.nextToken() != JsonToken.END_OBJECT) {
                     if (parser.currentToken() != JsonToken.PROPERTY_NAME) throw invalid();
                     String name = parser.getString();
-                    if (!expected.contains(name) || fields.containsKey(name)
+                    if (!(expected.contains(name) || optional.contains(name)) || fields.containsKey(name)
                             || parser.nextToken() != JsonToken.VALUE_STRING) throw invalid();
                     String value = parser.getString();
                     if (value.length() > maxValue) throw invalid();
                     fields.put(name, value);
                 }
-                if (!fields.keySet().equals(expected) || parser.nextToken() != null) throw invalid();
+                if (!fields.keySet().containsAll(expected) || parser.nextToken() != null) throw invalid();
                 return fields;
             } catch (JacksonException | IllegalArgumentException | IOException ignored) { throw invalid(); }
         } finally { Arrays.fill(bytes, (byte) 0); }

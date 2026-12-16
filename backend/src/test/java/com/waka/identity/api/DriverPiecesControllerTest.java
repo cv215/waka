@@ -3,6 +3,7 @@ package com.waka.identity.api;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.DriverPieces;
 import com.waka.identity.admission.DriverWithdrawals;
+import com.waka.identity.admission.EndDate;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.files.FileException;
@@ -133,14 +134,14 @@ class DriverPiecesControllerTest {
     }
 
     @Test void aDecisionIsAcceptOrACorrectionWithAFixedReason() throws Exception {
-        when(service.decide(any(), eq(client), any(), eq(piece), any(), any(), any()))
+        when(service.decide(any(), eq(client), any(), eq(piece), any(), any(), any(), any()))
                 .thenReturn(new DriverPieces.Decision(piece, "accepted", null, at, false))
                 .thenReturn(new DriverPieces.Decision(piece, "to_correct", "DOCUMENT_UNREADABLE", at, false));
         decide("accept", "").andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.*", hasSize(5))).andExpect(jsonPath("$.state").value("accepted"));
         decide("request_correction", "DOCUMENT_UNREADABLE").andExpect(status().isOk()).andExpect(jsonPath("$.reasonCode").value("DOCUMENT_UNREADABLE"));
-        verify(service).decide(any(), eq(client), any(), eq(piece), any(), eq("accept"), isNull());
-        verify(service).decide(any(), eq(client), any(), eq(piece), any(), eq("request_correction"), eq("DOCUMENT_UNREADABLE"));
+        verify(service).decide(any(), eq(client), any(), eq(piece), any(), eq("accept"), isNull(), isNull());
+        verify(service).decide(any(), eq(client), any(), eq(piece), any(), eq("request_correction"), eq("DOCUMENT_UNREADABLE"), isNull());
 
         // Refused before the service: an acceptance with a reason, a correction without one or with another text, any other action.
         for (String[] wrong : new String[][] { { "accept", "DOCUMENT_UNREADABLE" }, { "request_correction", "" },
@@ -158,16 +159,28 @@ class DriverPiecesControllerTest {
                 .contentType(MediaType.APPLICATION_JSON).content(accept)).andExpect(status().isBadRequest());
         mvc.perform(driver(post(url)).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
                 .content(accept)).andExpect(status().isUnauthorized());
-        verify(service, times(2)).decide(any(), any(), any(), any(), any(), any(), any());
+        verify(service, times(2)).decide(any(), any(), any(), any(), any(), any(), any(), any());
+
+        // The end date read on an identity document or a licence, or that none is printed on it; whose piece it is: the service.
+        for (String read : new String[] { "2031-05-12", "none" }) {
+            send("{\"action\":\"accept\",\"reasonCode\":\"\",\"endDate\":\"" + read + "\"}").andExpect(status().isOk());
+            verify(service).decide(any(), eq(client), any(), eq(piece), any(), eq("accept"), isNull(), eq(EndDate.parse(read)));
+        }
+        for (String wrong : new String[] { "\"\"", "null", "\"NONE\"", "\"12/05/2031\"", "\"2031-02-30\"", "\"2031-5-1\"", "\"2031-05-12T00:00\"", "20310512",
+                "\"none\",\"endDate\":\"none\"" }) {
+            send("{\"action\":\"accept\",\"reasonCode\":\"\",\"endDate\":" + wrong + "}").andExpect(status().isBadRequest());
+        }
+        verify(service, times(4)).decide(any(), any(), any(), any(), any(), any(), any(), any());
 
         var refusals = new Object[][] { { AdmissionException.Code.CONFLICT_OF_INTEREST, 403, "CONFLICT_OF_INTEREST" },
                 { AdmissionException.Code.ALREADY_DECIDED, 409, "ALREADY_DECIDED" }, { AdmissionException.Code.PIECE_EXPIRED, 409, "PIECE_EXPIRED" },
+                { AdmissionException.Code.END_DATE_REQUIRED, 409, "END_DATE_REQUIRED" },
                 { AdmissionException.Code.NOT_APPROVED, 409, "NOT_APPROVED" }, { AdmissionException.Code.NOT_FOUND, 404, "RESOURCE_NOT_FOUND" },
                 { AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, 409, "IDEMPOTENCY_KEY_REUSED" },
                 { AdmissionException.Code.NOT_AUTHORIZED, 403, "ACTION_NOT_ALLOWED" } };
         for (Object[] refusal : refusals) {
             reset(service);
-            when(service.decide(any(), any(), any(), any(), any(), any(), any())).thenThrow(new AdmissionException((AdmissionException.Code) refusal[0]));
+            when(service.decide(any(), any(), any(), any(), any(), any(), any(), any())).thenThrow(new AdmissionException((AdmissionException.Code) refusal[0]));
             decide("accept", "").andExpect(status().is((int) refusal[1])).andExpect(jsonPath("$.code").value(refusal[2]));
         }
     }
@@ -194,7 +207,7 @@ class DriverPiecesControllerTest {
         char[] t = token.toCharArray(), a = adminToken.toCharArray();
         for (String[] wrong : new String[][] { { "accept", "DOCUMENT_UNREADABLE" }, { "request_correction", null }, { "refuse", "DOCUMENT_UNREADABLE" }, { null, null } }) {
             assertEquals(AdmissionException.Code.INVALID_REQUEST, assertThrows(AdmissionException.class,
-                    () -> real.decide(t, client, a, piece, UUID.randomUUID(), wrong[0], wrong[1])).code());
+                    () -> real.decide(t, client, a, piece, UUID.randomUUID(), wrong[0], wrong[1], null)).code());
         }
         assertEquals(AdmissionException.Code.INVALID_REQUEST, assertThrows(AdmissionException.class, () -> real.pieces(t, client, null)).code());
         assertThrows(AdmissionException.class, () -> real.queue(t, client, a, "pas-un-curseur"));

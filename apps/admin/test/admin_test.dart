@@ -589,10 +589,23 @@ void main() {
           reason: 'le permis envoyé n’est pas encore jugé');
       await tester.tap(find.widgetWithText(ChoiceChip, 'Acceptable').last);
       await tester.pumpAndSettle();
+      // Founder, 16 December 2026: the end date read on the licence, or the box saying there is none.
+      final button = find.widgetWithText(FilledButton, 'Enregistrer la décision'), field = find.widgetWithText(TextField, 'Date de fin lue sur la pièce');
+      expect(field, findsOneWidget);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(find.textContaining('Écris la date de fin lue sur chaque pièce'), findsOneWidget);
+      await tester.enterText(field, '01012020');
+      await tester.pumpAndSettle();
+      expect(find.text('01/01/2020'), findsOneWidget, reason: 'les barres s’écrivent seules');
+      expect(find.textContaining('Cette date est passée'), findsOneWidget);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      final year = DateTime.now().year + 3;
+      await tester.enterText(field, '1205$year');
+      await tester.pumpAndSettle();
       expect(find.textContaining('prendra des clients sans'), findsNothing);
       final body = await send(tester, server, app);
       expect(body['reasonCode'], 'APPROVED_WITH_WAIVER');
-      expect(body['documentDecisions'], hasLength(1));
+      expect((body['documentDecisions'] as List).single, allOf(containsPair('result', 'acceptable'), containsPair('endDate', '$year-05-12')));
     });
 
     testWidgets('un examinateur ordinaire garde l’ancienne règle ; un niveau inconnu est refusé', (tester) async {

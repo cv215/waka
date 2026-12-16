@@ -6,6 +6,8 @@ import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
 import com.waka.identity.admission.DriverPieces;
+import com.waka.identity.admission.EndDate;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
@@ -41,6 +43,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -355,7 +358,7 @@ class DriverPiecesMySqlVerificationTest {
                 "ALL_CONDITIONS_MET", null,
                 detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(),
+                        .map(r -> EndDates.accepted(r)).toList(),
                 WAIVED.stream().map(code -> new AdmissionReviewService.Waiver(code, "TO_PROVIDE_AFTER_START")).toList());
         assertEquals(0, count("SELECT COUNT(*) FROM driver_piece_review WHERE gate_hash=?"), "everything was judged: nothing waits");
         for (String code : List.of("IDENTITY", "DRIVING_LICENCE")) {
@@ -474,8 +477,8 @@ class DriverPiecesMySqlVerificationTest {
         var all = queue(founder, founderToken);
         assertEquals(2, all.size());
         assertEquals(List.of(founders), all.stream().filter(DriverPieces.QueueItem::own).map(DriverPieces.QueueItem::pieceId).toList());
-        assertEquals("accepted", pieces.decide(founder.token, client, founderToken, founders, UUID.randomUUID(), "accept", null).state());
-        assertEquals("accepted", pieces.decide(founder.token, client, founderToken, examiners, UUID.randomUUID(), "accept", null).state());
+        assertEquals("accepted", pieces.decide(founder.token, client, founderToken, founders, UUID.randomUUID(), "accept", null, read(founders)).state());
+        assertEquals("accepted", pieces.decide(founder.token, client, founderToken, examiners, UUID.randomUUID(), "accept", null, read(examiners)).state());
         assertEquals(List.of("DRIVER_OWN_PIECE_DECIDED:ACCEPTED"), audited(founders));
         assertTrue(audited(examiners).contains("DRIVER_PIECE_DECIDED:ACCEPTED"));
     }
@@ -485,13 +488,13 @@ class DriverPiecesMySqlVerificationTest {
         UUID waiting = waiting("IDENTITY").pieceId();
         char[] unknown = "X".repeat(43).toCharArray();
         assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> pieces.queue(amina.token, client, unknown, null));
-        assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> pieces.decide(paul.token, client, unknown, waiting, UUID.randomUUID(), "accept", null));
+        assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> pieces.decide(paul.token, client, unknown, waiting, UUID.randomUUID(), "accept", null, read(waiting)));
         // The administrative session of another person never serves.
-        assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> pieces.decide(paul.token, client, examinerToken, waiting, UUID.randomUUID(), "accept", null));
+        assertPieces(AdmissionException.Code.INVALID_ADMIN_SESSION, () -> pieces.decide(paul.token, client, examinerToken, waiting, UUID.randomUUID(), "accept", null, read(waiting)));
         admin.grant(founder.token, client, founderToken, amina.account, AdminFunction.AUDIT, "STAFFING");
         char[] auditToken = openSession(amina);
         assertPieces(AdmissionException.Code.NOT_AUTHORIZED, () -> pieces.queue(amina.token, client, auditToken, null));
-        assertPieces(AdmissionException.Code.NOT_AUTHORIZED, () -> pieces.decide(amina.token, client, auditToken, waiting, UUID.randomUUID(), "accept", null));
+        assertPieces(AdmissionException.Code.NOT_AUTHORIZED, () -> pieces.decide(amina.token, client, auditToken, waiting, UUID.randomUUID(), "accept", null, read(waiting)));
         assertFile(FileException.Code.NOT_AUTHORIZED, () -> documents.examinationContent(amina.token, client, auditToken, document));
         assertEquals("waiting", state(waiting));
         // The examiner reads the piece, and the reading is written in the journal.
@@ -596,6 +599,67 @@ class DriverPiecesMySqlVerificationTest {
         assertTrue(piece("PH01").sendable());
     }
 
+    /** Founder, 16 December 2026: « L'agent saisit la date lue », or says that the piece carries none. */
+    @Test void anIdentityOrALicenceIsAcceptedOnlyWithTheEndDateReadOnIt() {
+        UUID identity = send(paul, paulsFile, "document", "IDENTITY", UUID.randomUUID(), null);
+        UUID id = waiting("IDENTITY").pieceId(), key = UUID.randomUUID();
+        LocalDate end = today().plusYears(5);
+        assertPieces(AdmissionException.Code.END_DATE_REQUIRED, () -> acceptRead(id, key, null));
+        assertPieces(AdmissionException.Code.PIECE_EXPIRED, () -> acceptRead(id, key, new EndDate(today().minusDays(1))));
+        assertPieces(AdmissionException.Code.INVALID_REQUEST, () -> acceptRead(id, key, new EndDate(today().plusYears(50).plusDays(1))));
+        assertPieces(AdmissionException.Code.INVALID_REQUEST, () -> pieces.decide(examiner.token, client, examinerToken, id, key,
+                "request_correction", "NAME_MISMATCH", new EndDate(end)));
+        assertEquals("waiting", state(id));
+        assertNull(piece("IDENTITY").validUntil());
+        assertTrue(dates(identity).isEmpty(), "a refusal writes nothing");
+        assertFalse(acceptRead(id, key, new EndDate(end)).idempotentReplay());
+        assertEquals(end, piece("IDENTITY").validUntil());
+        assertEquals(List.of("DATE_ADDED"), dates(identity));
+        assertTrue(acceptRead(id, key, new EndDate(end)).idempotentReplay());
+        assertPieces(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> acceptRead(id, key, new EndDate(end.plusDays(1))));
+        assertPieces(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> acceptRead(id, key, EndDate.NONE));
+        assertPieces(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> acceptRead(id, key, null));
+        assertEquals(1, dates(identity).size());
+
+        // The date of the examiner counts, not the one the driver typed: here a passed one, typed by mistake.
+        LocalDate typed = today().plusDays(1);
+        UUID licence = send(paul, paulsFile, "document", "DRIVING_LICENCE", UUID.randomUUID(), typed);
+        clock.advance(2 * 24 * 3600);
+        reconnect();
+        assertTrue(waiting("DRIVING_LICENCE").expired());
+        LocalDate read = today().plusDays(3);
+        acceptRead(waiting("DRIVING_LICENCE").pieceId(), UUID.randomUUID(), new EndDate(read));
+        assertEquals(List.of("DATE_CHANGED"), dates(licence));
+        assertEquals("active", driving(paul));
+        assertFalse(piece("DRIVING_LICENCE").sendable());
+        // The day after it, his access stops and he may send another one; an old licence without any end date never stops.
+        clock.advance(4 * 24 * 3600);
+        reconnect();
+        assertEquals("new_reservations_blocked", driving(paul));
+        UUID old = send(paul, paulsFile, "document", "DRIVING_LICENCE", UUID.randomUUID(), typed.plusYears(1));
+        acceptRead(waiting("DRIVING_LICENCE").pieceId(), UUID.randomUUID(), EndDate.NONE);
+        assertNull(piece("DRIVING_LICENCE").validUntil());
+        assertEquals(List.of("DATE_REMOVED"), dates(old));
+        assertEquals("active", driving(paul));
+
+        // Nothing of the kind with a paper of the vehicle or a photo.
+        send(paul, paulsFile, "document", "INSURANCE");
+        send(paul, paulsFile, "photo", "PH01");
+        for (String code : List.of("INSURANCE", "PH01")) {
+            UUID other = waiting(code).pieceId();
+            assertPieces(AdmissionException.Code.INVALID_REQUEST, () -> acceptRead(other, UUID.randomUUID(), new EndDate(end)));
+            assertPieces(AdmissionException.Code.INVALID_REQUEST, () -> acceptRead(other, UUID.randomUUID(), EndDate.NONE));
+            assertEquals("waiting", state(other));
+        }
+    }
+    private DriverPieces.Decision acceptRead(UUID piece, UUID key, EndDate read) {
+        return pieces.decide(examiner.token, client, examinerToken, piece, key, "accept", null, read);
+    }
+    private List<String> dates(UUID document) {
+        return jdbc.queryForList("SELECT reason_code FROM audit_event WHERE event_type='DRIVER_DOCUMENT_END_DATE' AND object_type='driver_document' "
+                + "AND object_ref=? AND actor_ref=?", String.class, document.toString(), examiner.account.toString());
+    }
+
     @Test void anAcceptedPhotoNeverCarriesAReason() {
         send(paul, paulsFile, "photo", "PH01");
         correct(waiting("PH01").pieceId(), "PHOTO_UNUSABLE");
@@ -646,12 +710,18 @@ class DriverPiecesMySqlVerificationTest {
         return jdbc.queryForObject("SELECT state FROM driver_piece_review WHERE gate_hash=? AND id=?", String.class, gate, piece.toString());
     }
     private DriverPieces.Decision examine(UUID piece, UUID key, String action, String reason) {
-        return pieces.decide(examiner.token, client, examinerToken, piece, key, action, reason);
+        return pieces.decide(examiner.token, client, examinerToken, piece, key, action, reason, "accept".equals(action) ? read(piece) : null);
+    }
+    /** What the examiner reads on an identity document or a licence: here the date the driver typed. */
+    private EndDate read(UUID piece) {
+        return jdbc.query("SELECT r.piece_code,d.valid_until FROM driver_piece_review r JOIN driver_document d ON d.gate_hash=r.gate_hash AND d.id=r.document_id WHERE r.gate_hash=? AND r.id=?",
+                (rs, n) -> EndDates.asked(rs.getString(1)) ? new EndDate(rs.getObject(2, LocalDate.class)) : null, gate, piece.toString())
+                .stream().filter(Objects::nonNull).findFirst().orElse(null);
     }
     private DriverPieces.Decision accept(UUID piece) { return examine(piece, UUID.randomUUID(), "accept", null); }
     private DriverPieces.Decision correct(UUID piece, String reason) { return examine(piece, UUID.randomUUID(), "request_correction", reason); }
     private String attempt(Login who, char[] token, UUID piece, String action, String reason) {
-        try { return pieces.decide(who.token, client, token, piece, UUID.randomUUID(), action, reason).state(); }
+        try { return pieces.decide(who.token, client, token, piece, UUID.randomUUID(), action, reason, "accept".equals(action) ? read(piece) : null).state(); }
         catch (AdmissionException refused) { return refused.code().name(); }
     }
     private List<String> audited(UUID piece) {

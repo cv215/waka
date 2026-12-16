@@ -1,5 +1,6 @@
 package com.waka.identity.admission;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.waka.identity.admin.AdminException;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
@@ -7,6 +8,7 @@ import com.waka.identity.session.PersistentSessionService;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -29,8 +31,15 @@ public final class AdmissionReviewService {
     public record WorkItem(UUID applicationId, String requestedCategory, long version, Instant submittedAt) { }
     public record PhotoRef(String view, UUID fileId) { }
     public record PhotoReview(String view, UUID fileId, String result, String reasonCode) { }
-    /** {@code documentType} is filled by the server from the catalogue; it is ignored on input. */
-    public record DocumentReview(UUID documentId, String documentType, String result, String reasonCode) { }
+    /**
+     * {@code documentType} is filled by the server from the catalogue; it is ignored on input. {@code endDate} is only
+     * received, with an accepted identity document or licence ({@link EndDate}); it never appears in an answer.
+     */
+    public record DocumentReview(UUID documentId, String documentType, String result, String reasonCode, @JsonIgnore EndDate endDate) {
+        public DocumentReview(UUID documentId, String documentType, String result, String reasonCode) {
+            this(documentId, documentType, result, reasonCode, null);
+        }
+    }
     /** Catalogue v2: approval without this vehicle document, with a traced reason; never identity or licence. */
     public record Waiver(String code, String reasonCode) { }
     public record Decision(UUID decisionId, UUID applicationId, long examinedVersion, String action, String reasonCode,
@@ -181,6 +190,9 @@ public final class AdmissionReviewService {
             for (var requirement : requirements) if (requirement.documentId() != null) currentDocuments.put(requirement.documentId(), requirement.code());
             for (DocumentReview review : documentReviews) {
                 if (!currentDocuments.containsKey(review.documentId)) return new Out<Decision>(null, AdmissionException.Code.VERSION_CONFLICT);
+                var refusal = EndDate.refusal(applications.requirement(currentDocuments.get(review.documentId)), "acceptable".equals(review.result),
+                        review.endDate, LocalDate.ofInstant(now, PersistentDriverApplicationService.CAMEROON));
+                if (refusal != null) return new Out<Decision>(null, refusal);
             }
             if ("approve".equals(action)) {
                 // A requirement still to be confirmed is never satisfied: no approval while one applies.
@@ -197,9 +209,7 @@ public final class AdmissionReviewService {
                     }
                 }
                 boolean documentsAcceptable = documentReviews.stream().allMatch(r -> "acceptable".equals(r.result))
-                        && requirements.stream().allMatch(r -> waivedCodes.contains(r.code()) || r.documentId() != null && !r.expired()
-                                && ("accepted".equals(r.reviewState()) || documentReviews.stream()
-                                        .anyMatch(d -> d.documentId.equals(r.documentId()))));
+                        && requirements.stream().allMatch(r -> waivedCodes.contains(r.code()) || covered(r, documentReviews));
                 boolean everything = photosAcceptable && documentsAcceptable && examined.view().missingVehicleFields().isEmpty();
                 // Founder, 6 December 2026: the identity video is required in a driver's file, examined on its own.
                 boolean video = com.waka.identity.files.IdentityVideoService.accepted(jdbc, gate, examined.candidate());
@@ -248,6 +258,7 @@ public final class AdmissionReviewService {
                 // The piece keeps this examination for later files while it stays current and valid.
                 jdbc.update("UPDATE driver_document SET review_state=?,reviewed_at=? WHERE gate_hash=? AND id=? AND current_marker=1",
                         "acceptable".equals(review.result) ? "accepted" : "to_correct", sql(now), gate, review.documentId.toString());
+                if (review.endDate != null) review.endDate.record(jdbc, gate, review.documentId, context, now);
                 PieceReviews.documentJudged(jdbc, gate, review.documentId, now);
             }
             // Founder, 16 December 2026: what was received and judged by nobody waits for an examiner once the driver works.
@@ -267,11 +278,15 @@ public final class AdmissionReviewService {
         }, AdmissionReviewService::refusedByAdmin));
     }
 
-    /** Present, still valid and judged acceptable now, or accepted earlier and not judged again. */
+    /**
+     * Present, still valid and judged acceptable now, or accepted earlier and not judged again. The end date read now by
+     * the examiner, already checked, replaces the one the driver had typed.
+     */
     private static boolean covered(PersistentDriverApplicationService.RequirementStatus r, List<DocumentReview> reviews) {
-        if (r.documentId() == null || r.expired()) return false;
+        if (r.documentId() == null) return false;
         return reviews.stream().filter(d -> d.documentId.equals(r.documentId())).findFirst()
-                .map(d -> "acceptable".equals(d.result)).orElse("accepted".equals(r.reviewState()));
+                .map(d -> "acceptable".equals(d.result) && (!r.expired() || d.endDate != null))
+                .orElse("accepted".equals(r.reviewState()) && !r.expired());
     }
     private void audit(Instant now, PersistentAdminService.AdminContext context, String event, UUID decision, String reason) {
         jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -288,7 +303,8 @@ public final class AdmissionReviewService {
     }
     private static String canonicalDocuments(List<DocumentReview> reviews) {
         return reviews.stream().sorted((a, b) -> a.documentId.compareTo(b.documentId))
-                .map(r -> r.documentId + ":" + r.result + ":" + (r.reasonCode == null ? "" : r.reasonCode))
+                .map(r -> r.documentId + ":" + r.result + ":" + (r.reasonCode == null ? "" : r.reasonCode)
+                        + (r.endDate == null ? "" : ":" + r.endDate.wire()))
                 .collect(Collectors.joining(";"));
     }
     private static String canonicalWaivers(List<Waiver> waivers) {
