@@ -294,7 +294,7 @@ void main() {
       phone(tester, height: 1600);
       final (login, gateway) = await signedIn(tester);
       before?.call(gateway);
-      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null, mapBuilder: plainMap,
           readPosition: () async => null)));
       await settle(tester);
       return (login, gateway);
@@ -510,7 +510,7 @@ void main() {
         'feePercent': null, 'boardingCode': '482913', 'idempotentReplay': false,
       };
       gateway.reservations.addAll([seat('confirmed', soon), seat('awaiting_payment', soon), seat('confirmed', soon.subtract(const Duration(days: 3)))]);
-      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null, mapBuilder: plainMap,
           readPosition: () async => null)));
       await settle(tester);
       await tester.tap(find.text('Mes réservations'));
@@ -618,7 +618,7 @@ void main() {
       phone(tester, height: 1400);
       final (login, gateway) = await signedIn(tester);
       gateway.mine = [DateTime.now().add(const Duration(minutes: 10)), DateTime.now().add(const Duration(days: 2))];
-      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null, mapBuilder: plainMap,
+      await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null, mapBuilder: plainMap,
           readPosition: () async => null)));
       await settle(tester);
       await tester.ensureVisible(find.text('Mes voyages'));
@@ -696,7 +696,7 @@ void main() {
       var calls = 0;
       final (login, gateway) = await signedIn(tester);
       await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, mapBuilder: plainMap, readPosition: () async => null,
-          pickDateTime: (_) async => DateTime(2026, 12, 16, 6 + 4 * calls++))));
+          pickDateTime: (_, {initial, earliest}) async => DateTime.now().add(Duration(hours: 2 + 4 * calls++)))));
       await settle(tester);
       await tester.tap(find.text('Mes voyages'));
       await tester.pumpAndSettle();

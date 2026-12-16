@@ -437,6 +437,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   void _typedPlace(_Spot spot, String text) {
     _spot = spot;
     _typing?.cancel();
+    // What is written no longer is the place chosen before: the point goes, the list gives the new one.
+    setState(() { if (spot == _Spot.here) { _position = null; } else { _destination = null; } });
     if (text.trim().length < 3) {
       setState(() => _places = const []);
       return;
@@ -469,6 +471,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Future<void> _goOnline() => _run(() async {
     // At the touch itself: a browser may refuse to ask later.
     unawaited(widget.rideAlerts(widget.login));
+    if (_whereTo.text.trim().isNotEmpty && _destination == null) {
+      setState(() => _message = tr('Choisis ta direction dans la liste qui s’affiche, ou efface-la.'));
+      return;
+    }
     await _sendPresence(true);
     if (_online) _startTimers();
     // Rides found again on opening: back online, the map goes straight to navigation.
@@ -848,9 +854,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
               icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
         if (ride.state == 'driver_arrived') ...[
           // Founder, 12 December 2026: scanning the client's QR code boards him at once; the code stays for the others.
-          FilledButton.icon(onPressed: _busy ? null : () => _scan(ride), icon: const Icon(Icons.qr_code_scanner),
-              label: Text(tr('Scanner le QR code du client'))),
-          const SizedBox(height: 8),
+          if (canScanQr) ...[
+            FilledButton.icon(onPressed: _busy ? null : () => _scan(ride), icon: const Icon(Icons.qr_code_scanner),
+                label: Text(tr('Scanner le QR code du client'))),
+            const SizedBox(height: 8),
+          ],
           TextField(controller: _code(ride.reservationId), keyboardType: TextInputType.number, maxLength: 6,
               decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
           OutlinedButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
@@ -1145,9 +1153,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
       actions: short || ride == null ? const [] : switch (ride.state) {
         'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
         'driver_arrived' => [
-          _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride)),
+          if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
+          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _openPanel(true)),
           // The six digits are typed in the panel.
-          OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
+          if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
               child: Text(tr('Code'))),
         ],
         'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _act(ride, 'finish'))],
@@ -1170,6 +1179,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
           child: IconButton(tooltip: tr('Réduire le panneau de conduite'), onPressed: () => _openPanel(false),
               constraints: const BoxConstraints(minHeight: 48), icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30)),
         ),
+      // Above the list, always in view: a wrong code or a refusal is read where the driver is, however long the list.
+      if (_message != null) Padding(padding: EdgeInsets.fromLTRB(20, _following ? 0 : 14, 20, 8),
+          child: Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600)))),
       Flexible(child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, _following ? 0 : 10, 20, offer == null ? 16 : 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -1255,10 +1267,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
           TextButton(onPressed: _busy ? null : _goOffline, child: Text(tr('Passer hors ligne'))),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
         BusyNotice(busy: _busy),
-        if (_message != null) Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Text(_message!, style: TextStyle(color: scheme.error)),
-        ),
       ]),
       )),
       if (offer != null) _fixedOffer(theme, offer),

@@ -3,7 +3,9 @@ part of 'voyages_page.dart';
 
 /// A client's request: two towns, a day within 60 days, 1 to 5 seats. Returns them, or nothing if the client goes back.
 class VoyageRequestPage extends StatefulWidget {
-  const VoyageRequestPage({super.key, this.fromPlace = '', this.toPlace = '', this.today});
+  const VoyageRequestPage({super.key, this.fromPlace = '', this.toPlace = '', this.today, this.onSend});
+  /// Sends the request; its refusal (a PhotoProblem) is shown here and the form stays filled.
+  final Future<VoyageRequestView> Function(String from, String to, DateTime day, int seats)? onSend;
   final String fromPlace, toPlace;
   /// Tests fix the day; otherwise the phone's.
   final DateTime? today;
@@ -26,6 +28,27 @@ class _VoyageRequestPageState extends State<VoyageRequestPage> {
 
   bool get _sameTown => _from.text.trim().toLowerCase() == _to.text.trim().toLowerCase();
   bool get _ready => validTown(_from.text) && validTown(_to.text) && !_sameTown;
+
+  bool _sending = false;
+  String? _refusal;
+
+  Future<void> _send() async {
+    final send = widget.onSend;
+    if (send == null || _sending) return;
+    setState(() { _sending = true; _refusal = null; });
+    try {
+      final made = await send(_from.text.trim(), _to.text.trim(), _day, _seats);
+      if (mounted) Navigator.pop(context, made);
+    } on PhotoProblem catch (problem) {
+      if (mounted) {
+        setState(() => _refusal = problem.failure == PhotoFailure.tooManyAttempts
+            ? tr('Tu as déjà trop de demandes en cours (5 au plus) ou publiées aujourd’hui (10 au plus). Annule une demande, ou réessaie demain.')
+            : voyageMessage(problem.failure));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
 
   Future<void> _otherDay() async {
     final picked = await showDatePicker(context: context, firstDate: _today, lastDate: _today.add(const Duration(days: 60)),
@@ -71,8 +94,12 @@ class _VoyageRequestPageState extends State<VoyageRequestPage> {
               icon: const Icon(Icons.add_circle_outline)),
         ]),
         const SizedBox(height: 20),
-        FilledButton(onPressed: _ready ? () => Navigator.pop(context, (_from.text.trim(), _to.text.trim(), _day, _seats)) : null,
-            child: Text(tr('Publier ma demande'))),
+        if (!_ready && !_sameTown) Padding(padding: const EdgeInsets.only(bottom: 8),
+            child: Text(tr('Écris la ville de départ et la ville d’arrivée.'), style: theme.textTheme.bodySmall)),
+        if (_refusal != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Semantics(liveRegion: true,
+            child: Text(_refusal!, style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)))),
+        FilledButton(onPressed: _ready && !_sending ? _send : null,
+            child: Text(_sending ? tr('Publication en cours…') : tr('Publier ma demande'))),
         const SizedBox(height: 8),
         Text(tr('Ta demande reste visible jusqu’au jour du voyage. Tu peux l’annuler à tout moment.'), style: theme.textTheme.bodySmall),
       ])),

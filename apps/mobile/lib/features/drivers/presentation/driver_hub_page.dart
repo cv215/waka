@@ -100,7 +100,9 @@ class _DriverHubPageState extends State<DriverHubPage> {
 
   Future<void> _start(String category) async {
     await _login.startApplication(category);
-    if (mounted && _login.application != null) _openFile();
+    if (!mounted) return;
+    if (_login.applicationFailure != null) return tellApplicationFailure(context, _login);
+    if (_login.application != null) _openFile();
   }
 
   Future<void> _change(String category) async {
