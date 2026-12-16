@@ -367,7 +367,9 @@ class ArrivalQuestionMySqlVerificationTest {
         incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), said.incidentId(), 1, "no_action", "REVIEWED", null);
         incidents.message(aminata.token, aminata.client, UUID.randomUUID(), said.incidentId(), "contest", "Je suis descendue au marché, pas chez moi.");
         assertEquals(new PersistentRideService.Arrived(0, 0, List.of()), rides.settleArrivals(clock.instant()));
+        assertEquals(one("ride", ride, 320, "disputed"), kept(aminata));
         incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), said.incidentId(), 3, "no_action", "REVIEWED", null);
+        assertEquals(one("ride", ride, 320, "leaving"), kept(aminata), "decided: the assistance no longer has it");
         pushes.clear();
         assertEquals(new PersistentRideService.Arrived(1, 0, List.of()), rides.settleArrivals(clock.instant()));
         assertEquals(279, earnings(paul));
@@ -393,6 +395,7 @@ class ArrivalQuestionMySqlVerificationTest {
                     "a refund waits for the finance: the driver is not paid meanwhile");
             assertEquals(320, held(ride));
             assertEquals("disputed", arrivals(paul).getFirst().state());
+            assertEquals(one("ride", ride, 320, "disputed"), kept(aminata), "a refund waits for the finance");
             var refund = incidents.refunds(marcelle.token, marcelle.client, marcelleAdmin, "pending").getFirst();
             UUID key = UUID.randomUUID();
             if (agreed) {
@@ -662,6 +665,116 @@ class ArrivalQuestionMySqlVerificationTest {
         }
         answer(aminata, ride, true);
         assertNull(emails.deletionCheck(aminata.token, aminata.client).blocker());
+    }
+
+    // ---- What the client reads about the money he paid (founder, 16 December 2026: « un espace visible par le client mais pas sur son solde ») ----
+
+    @Test void whatTheClientPaidStaysInSightUntilTheDriverIsPaid() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), sandrine = login(phone(21));
+        fund(aminata, 10_000);
+        UUID ride = accepted(aminata, paul);
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata), "nothing paid yet");
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        assertEquals(9_680, pay.wallet(aminata.token, aminata.client).creditXaf(), "no longer in the credit");
+        assertEquals(one("ride", ride, 320, "paid"), kept(aminata));
+        rides.driverAction(paul.token, paul.client, ride, "arrive", null);
+        assertEquals(one("ride", ride, 320, "paid"), kept(aminata));
+        rides.driverAction(paul.token, paul.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
+        assertEquals(one("ride", ride, 320, "riding"), kept(aminata));
+        // Neither the driver nor anybody else learns what a client paid.
+        for (Login other : List.of(paul, sandrine)) assertEquals(new PaymentService.HeldView(0, List.of()), kept(other));
+        end(paul, ride, THERE);
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata), "the driver has it");
+
+        UUID far = boarded(aminata, paul);
+        end(paul, far, CENTRE);
+        assertEquals(one("ride", far, 320, "asked"), kept(aminata));
+        answer(aminata, far, true);
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata));
+
+        UUID refused = boarded(aminata, paul);
+        end(paul, refused, CENTRE);
+        answer(aminata, refused, false);
+        assertEquals(one("ride", refused, 320, "disputed"), kept(aminata));
+        // Another ride beside it: both are there, the newest first, and the total is theirs.
+        clock.advance(60);
+        UUID next = paid(aminata, paul);
+        assertEquals(new PaymentService.HeldView(640, List.of(item("ride", next, 320, "paid"), item("ride", refused, 320, "disputed"))), kept(aminata));
+        rides.cancelByClient(aminata.token, aminata.client, next);
+        assertEquals(one("ride", refused, 320, "disputed"), kept(aminata));
+        assertEquals(10_000 - 3 * 320, credit(aminata), "the cancelled one is back in the credit");
+    }
+
+    /** The minute between the client's last second and the round that pays: neither lost from sight nor still asked. */
+    @Test void afterTheTimeToAnswerItIsSaidToBeLeavingForTheDriver() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, CENTRE);
+        Instant until = instant("dispute_until", ride);
+        clock.set(until.plusSeconds(1));
+        Login later = login(phone(20));
+        assertEquals(one("ride", ride, 320, "leaving"), kept(later));
+        rides.settleArrivals(until.plusSeconds(1));
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(later));
+    }
+
+    /** Disputed from Activity and refused before the end of the time to answer: a « yes » would be refused, so it is not asked. */
+    @Test void aDisputeAlreadyDecidedIsNeverAskedAgain() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        UUID ride = boarded(aminata, paul);
+        end(paul, ride, CENTRE);
+        incidents.report(paul.token, paul.client, UUID.randomUUID(), "ride", ride, "payment", "La cliente est descendue avant, à sa demande.", true);
+        assertEquals(one("ride", ride, 320, "asked"), kept(aminata), "the driver's own dispute is not hers");
+        UUID dispute = incidents.report(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "payment", "Je suis descendue au marché, loin de chez moi.", true).incidentId();
+        assertEquals(one("ride", ride, 320, "disputed"), kept(aminata));
+        incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), dispute, 1, "no_action", "REVIEWED", null);
+        assertEquals(one("ride", ride, 320, "leaving"), kept(aminata));
+    }
+
+    /** Only what left his own pocket, never Ouimoon's part, and never more than the ledger received whatever a row says. */
+    @Test void theSumIsWhatTheClientHimselfPaid() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        firstRideOffer(50);
+        UUID ride = paid(aminata, paul);
+        long his = 10_000 - credit(aminata);
+        assertTrue(his > 0 && his < 320);
+        assertEquals(one("ride", ride, his, "paid"), kept(aminata));
+        jdbc.update("UPDATE ride_reservation SET price_xaf=90000,driver_xaf=90000-commission_xaf WHERE gate_hash=? AND id=?", gate, ride.toString());
+        assertEquals(one("ride", ride, his, "paid"), kept(aminata));
+        // Given back, then its row put back by hand: the money is in the credit, nothing is kept.
+        Login samuel = driver(phone(11), "CE 802-CD"), marthe = login(phone(22));
+        fund(marthe, 10_000);
+        UUID back = paid(marthe, samuel);
+        rides.cancelByClient(marthe.token, marthe.client, back);
+        jdbc.update("UPDATE ride_reservation SET state='confirmed',refund_xaf=NULL,ended_at=NULL WHERE gate_hash=? AND id=?", gate, back.toString());
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(marthe));
+    }
+
+    @Test void aPaidSeatIsKeptUntilTheDeparture() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        fund(aminata, 10_000);
+        Instant start = clock.instant().plus(Duration.ofHours(30));
+        UUID voyage = voyages.publish(paul.token, paul.client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),
+                new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4, Map.of("0-1", 6000), 0, 0).voyageId();
+        UUID seat = voyages.reserve(aminata.token, aminata.client, UUID.randomUUID(), voyage, 0, 1, 1).reservationId();
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata));
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "voyage", seat, "credit", null, null).applied());
+        assertEquals(one("voyage", seat, 6_000, "paid"), kept(aminata));
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(paul));
+        voyages.cancelReservation(aminata.token, aminata.client, seat);
+        assertEquals(new PaymentService.HeldView(0, List.of()), kept(aminata));
+        assertEquals(10_000, credit(aminata));
+    }
+
+    private PaymentService.HeldView kept(Login who) { return pay.held(who.token, who.client); }
+    private PaymentService.HeldView one(String kind, UUID id, long xaf, String state) { return new PaymentService.HeldView(xaf, List.of(item(kind, id, xaf, state))); }
+    private PaymentService.HeldItem item(String kind, UUID id, long xaf, String state) {
+        Instant at = jdbc.queryForObject("SELECT created_at FROM " + kind.replace("ride", "ride_reservation").replace("voyage", "voyage_reservation")
+                + " WHERE gate_hash=? AND id=?", LocalDateTime.class, gate, id.toString()).toInstant(ZoneOffset.UTC);
+        return new PaymentService.HeldItem(kind, id, at, xaf, state);
     }
 
     // ---- Arrivals ----

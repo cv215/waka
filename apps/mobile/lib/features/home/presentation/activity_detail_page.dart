@@ -125,7 +125,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
   }
 
   Future<void> _answerArrival() async {
-    await askArrival(context, widget.login, rideId: widget.item.reservationId);
+    await askArrival(context, widget.login, rideId: widget.item.reservationId, touched: true);
     if (!mounted) return;
     await Future.wait([_loadArrival(), _loadFollowUp()]);
   }

@@ -13,6 +13,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../rides/presentation/arrival_question.dart';
+import 'held_money.dart';
 import 'pay_dialog.dart';
 import '../../../core/presentation/language_choice.dart';
 
@@ -75,6 +76,8 @@ class _WalletPageState extends State<WalletPage> {
   bool _soon = false;
   /// The shares of his rides that wait for the client's answer (founder, 16 December 2026): not in his earnings yet.
   List<ArrivalQuestionView> _waiting = const [];
+  /// What he paid as a client and nobody has received yet: shown apart, never in his credit. Null: not read.
+  HeldMoneyView? _held = noHeldMoney;
   /// The last withdrawal was refused for want of a withdrawal number: the way to add it is shown.
   bool _needsNumber = false;
   /// [_message] says that something was refused: in the error colour, never mistaken for a detail.
@@ -126,8 +129,9 @@ class _WalletPageState extends State<WalletPage> {
     unawaited(readArrivals(widget.login).then((found) {
       if (mounted && found != null) setState(() => _waiting = [for (final a in found) if (a.viewerRole == 'driver' && a.driverXaf > 0) a]);
     }));
-    final wallet = await _gateway.wallet(session, client);
-    if (mounted) setState(() => _wallet = wallet);
+    await readWithHeldMoney(widget.login, () => _gateway.wallet(session, client), shown: (_held?.totalXaf ?? 0) > 0, show: (wallet, held) {
+      if (mounted) setState(() { _wallet = wallet; _held = held; });
+    });
   }
 
   /// After the answer about a withdrawal: a wallet that cannot be read again never hides it, nor asks for the withdrawal a
@@ -140,6 +144,11 @@ class _WalletPageState extends State<WalletPage> {
       final message = _message;
       if (message != null) _message = '$message ${tr('Le solde affiché n’est pas encore à jour : touche Actualiser.')}';
     }
+  }
+
+  Future<void> _answer(String rideId) async {
+    await askArrival(context, widget.login, rideId: rideId, touched: true);
+    await _run(_load, reads: true);
   }
 
   Future<void> _topup() async {
@@ -263,6 +272,10 @@ class _WalletPageState extends State<WalletPage> {
               pocket(tr('Mes gains'), wallet.earningsXaf, tr('Chauffeur, parrainage · frais au retrait')),
             ]),
           ),
+          if (_held case final held? when held.totalXaf > 0)
+            Padding(padding: const EdgeInsets.only(top: 12), child: HeldMoneyCard(held: held, onAnswer: _answer)),
+          if (_held == null)
+            Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr('Argent gardé : pas pu être lu. Touche Actualiser.'))),
           for (final text in waitingShareTexts(_waiting))
             Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [
               Icon(Icons.schedule, size: 18, color: scheme.onSurfaceVariant),

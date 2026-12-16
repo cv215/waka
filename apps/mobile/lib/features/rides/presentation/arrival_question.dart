@@ -49,12 +49,17 @@ Future<bool> _rideRunning(LoginFlow login) async {
 /// Asks the client about the ride that waits for their answer ([rideId]: that one only), if there is one; one question on
 /// the screen at a time. Not read now, it is asked again at the next opening, and the notification says it too.
 /// Without [rideId], it never covers a ride being ordered or under way (three minutes to pay, the code to show).
-Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId}) async {
+Future<void> askArrival(BuildContext context, LoginFlow login, {String? rideId, bool touched = false}) async {
   if (_reading || _shown != null) return;
   _reading = true;
   ArrivalQuestionView? asked;
   try {
-    asked = (await readArrivals(login))?.where((a) => arrivalAsked(a) && (rideId == null || a.reservationId == rideId)).firstOrNull;
+    final waiting = await readArrivals(login);
+    if (waiting == null && touched && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(tr('Le service est momentanément indisponible. Réessaie plus tard.'))));
+    }
+    asked = waiting?.where((a) => arrivalAsked(a) && (rideId == null || a.reservationId == rideId)).firstOrNull;
     if (asked != null && rideId == null && await _rideRunning(login)) asked = null;
   } finally {
     _reading = false;

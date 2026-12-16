@@ -215,6 +215,11 @@ abstract interface class MeetingPointGateway {
   Future<CityRideView> answerMeetingPoint(LoginSession session, String client, String rideId, bool accept, RidePoint point);
 }
 
+/// Founder, 16 December 2026 (« un espace visible par le client mais pas sur son solde »).
+abstract interface class HeldMoneyGateway {
+  Future<HeldMoneyView> heldMoney(LoginSession session, String client);
+}
+
 /// Founder, 16 December 2026 (« Demander au client »): a ride ended far from its arrival waits for the client's answer.
 abstract interface class ArrivalGateway {
   /// The finished rides of this account whose money still waits, as client or as driver.

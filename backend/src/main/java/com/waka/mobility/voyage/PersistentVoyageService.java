@@ -472,11 +472,19 @@ public final class PersistentVoyageService {
      */
     private static final String BY_ITSELF = "(l.started_at IS NOT NULL AND l.started_at<t.planned_at AND NOT " + REPORTED + ")";
 
-    private static final String UNSETTLED_SEATS = " FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
+    private static final String SEATS = " FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
             + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
             + "JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
             + "LEFT JOIN voyage_live l ON l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id "
-            + "WHERE r.gate_hash=? AND r.state='confirmed' AND v.state='published' AND t.planned_at<=? AND ";
+            + "WHERE r.gate_hash=? AND r.state='confirmed' ";
+    private static final String UNSETTLED_SEATS = SEATS + "AND v.state='published' AND t.planned_at<=? AND ";
+    /**
+     * The paid seats of a passenger whose money waits: id, reservation time, price, and what it waits for. Reported once the
+     * car was to leave: the assistance. After the planned arrival: the driver, who will have it by himself ({@link #BY_ITSELF}),
+     * or the assistance. Four values: now twice, the gate, the passenger.
+     */
+    public static final String KEPT_FOR_CLIENT = "SELECT r.id,r.created_at,r.total_xaf,CASE WHEN f.planned_at<=? AND " + REPORTED + " THEN 'disputed' "
+            + "WHEN t.planned_at>? THEN 'paid' WHEN " + BY_ITSELF + " THEN 'leaving' ELSE 'disputed' END" + SEATS + "AND r.client_account_id=?";
     /**
      * The seats of {@link #waitingForAssistance} for the notices of the team: the seat, its planned arrival, its driver and
      * its passenger. Two values: the gate, and {@link #UNSETTLED} before now.

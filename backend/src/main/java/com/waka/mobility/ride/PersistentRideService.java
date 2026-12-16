@@ -1295,15 +1295,25 @@ public final class PersistentRideService {
     /** A report of one of the two that the assistance has not answered yet: nothing moves by itself meanwhile. */
     private static final String NOT_REPORTED = " AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
             + "AND i.ride_reservation_id=r.id AND i.state<>'decided')";
+    private static final String DISPUTED = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.category='payment' "
+            + "AND i.reporter_role='client' AND i.state<>'decided')";
+    private static final String REFUND_ASKED = "EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='pending')";
     /**
      * The waiting rides nothing holds any more: the client said no and the assistance decided, or the time to dispute is over.
      * Only the client's own payment dispute holds the money. A report about anything else does not: the driver would see his
      * share wait and guess a report he must never learn of (« Assistance seule », 12 December 2026).
      */
     private static final String ARRIVAL_OVER = "r.arrival_held=1 AND r.state='finished' AND (r.arrival_answer='no' OR r.dispute_until<?) "
-            + "AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.category='payment' "
-            + "AND i.reporter_role='client' AND i.state<>'decided')"
-            + " AND NOT EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='pending')";
+            + "AND NOT " + DISPUTED + " AND NOT " + REFUND_ASKED;
+    /**
+     * The rides of a client whose money waits: id, time of the order, what he had to pay, and what it waits for. A dispute
+     * already decided is never asked again: a « yes » would be refused. Three values: now, the gate, the client.
+     */
+    public static final String KEPT_FOR_CLIENT = "SELECT r.id,r.created_at,r.price_xaf-r.discount_xaf,CASE WHEN r.state='boarded' THEN 'riding' "
+            + "WHEN r.state<>'finished' THEN 'paid' WHEN " + DISPUTED + " OR " + REFUND_ASKED + " THEN 'disputed' "
+            + "WHEN r.arrival_answer IS NULL AND r.dispute_until>=? AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
+            + "AND i.ride_reservation_id=r.id AND i.category='payment' AND i.reporter_role='client') THEN 'asked' ELSE 'leaving' END "
+            + "FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state IN ('confirmed','driver_arrived','boarded') OR r.arrival_held=1)";
 
     /**
      * Founder, 15 December 2026: no ride keeps its money for ever. Run every minute. A boarded ride left open finishes

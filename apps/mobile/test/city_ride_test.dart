@@ -377,7 +377,7 @@ void main() {
     expect(find.text('048213'), findsNothing, reason: 'no code before payment');
     expect(find.text('LT 123 AB'), findsNothing, reason: 'no driver card before payment');
     // Founder, 16 December 2026 (his tester: « est-ce que le chauffeur peut ne plus venir ? »): said just above the button.
-    final promise = find.text('Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit Ouimoon.');
+    final promise = find.text('Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
     expect(promise, findsOneWidget);
     expect(tester.getBottomLeft(promise).dy, lessThanOrEqualTo(tester.getTopLeft(find.widgetWithText(FilledButton, 'Payer 370 F')).dy));
     await tester.tap(find.text('Payer 370 F'));
@@ -658,10 +658,31 @@ void main() {
       });
       await _open(tester, size: size, inShell: true, theme: buildWakaTheme(), before: (server) => server.inProgress = true);
       _fullyVisible(tester, 'Chauffeur trouvé : paie pour confirmer');
-      _fullyVisible(tester, 'Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit Ouimoon.');
+      _fullyVisible(tester, 'Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
       final pay = tester.getRect(find.widgetWithText(FilledButton, 'Payer 370 F'));
       expect(pay.bottom, lessThanOrEqualTo(tester.getRect(find.byType(FloatingTabs)).top), reason: 'the whole button above the tabs');
       _fullyVisible(tester, 'Payer 370 F');
+    });
+  }
+
+  // Founder, 16 December 2026 (« un espace visible par le client »): right after paying is when it must be seen.
+  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 664), Size(430, 932)]) {
+    testWidgets('juste après avoir payé, sur $size : l’argent gardé, le code et la plaque se voient sans faire défiler', (tester) async {
+      await tester.runAsync(() async {
+        final font = FontLoader('Manrope');
+        for (final weight in const [400, 500, 600, 700]) {
+          font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf'));
+        }
+        await font.load();
+      });
+      await _open(tester, size: size, inShell: true, theme: buildWakaTheme(),
+          before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 170; });
+      _fullyVisible(tester, 'Ton chauffeur arrive dans 3 min');
+      _fullyVisible(tester, '370 F gardés par Ouimoon');
+      _fullyVisible(tester, 'Montrer mon QR code');
+      _fullyVisible(tester, 'LT 123 AB');
+      expect(tester.getSize(find.ancestor(of: find.text('370 F gardés par Ouimoon'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(40));
+      expect(tester.takeException(), isNull);
     });
   }
 

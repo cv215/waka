@@ -20,6 +20,7 @@ import '../../identity/data/profile_models.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../payments/presentation/held_money.dart';
 import '../../payments/presentation/wallet_page.dart';
 import '../../privacy/presentation/my_data_page.dart';
 import '../../referrals/presentation/referral_page.dart';
@@ -49,6 +50,8 @@ class _AccountTabState extends State<AccountTab> {
   LoginFlow get login => widget.login;
   DriverAccessView? _access;
   int? _balance;
+  /// Paid as a client and not received by anybody yet: beside the balance, never in it.
+  int _heldXaf = 0;
   NicknameView? _nickname;
 
   @override
@@ -89,8 +92,9 @@ class _AccountTabState extends State<AccountTab> {
     Future<void> balance() async {
       if (gateway is! PaymentGateway) return;
       try {
-        final wallet = await (gateway as PaymentGateway).wallet(session, client);
-        if (mounted) setState(() => _balance = wallet.creditXaf + wallet.earningsXaf);
+        await readWithHeldMoney(login, () => (gateway as PaymentGateway).wallet(session, client), shown: _heldXaf > 0, show: (wallet, held) {
+          if (mounted) setState(() { _balance = wallet.creditXaf + wallet.earningsXaf; _heldXaf = held?.totalXaf ?? 0; });
+        });
       } on PhotoProblem {
         // No balance shown.
       }
@@ -142,7 +146,7 @@ class _AccountTabState extends State<AccountTab> {
           _row(Icons.badge_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
         if (gateway is PaymentGateway)
           _row(Icons.account_balance_wallet_outlined, tr('Mon argent'), () => _open(context, WalletPage(login: login)),
-              detail: _balance == null ? null : '$_balance F'),
+              detail: _balance == null ? null : '$_balance F', beside: _heldXaf == 0 ? null : tr('+ {xaf} F gardés', {'xaf': _heldXaf})),
         // The client app sends drivers to their own app, with the same account (Uber's « Conduire avec Uber »).
         // On ouimoon.com the client side says nothing of drivers (founder, 7 December 2026: « Plus rien côté client »).
         if (appVariant == AppVariant.client && !inviteDrivers)
@@ -191,12 +195,16 @@ class _AccountTabState extends State<AccountTab> {
     );
   });
 
-  Widget _row(IconData icon, String label, VoidCallback onTap, {String? detail}) => ListTile(
+  Widget _row(IconData icon, String label, VoidCallback onTap, {String? detail, String? beside}) => ListTile(
     contentPadding: EdgeInsets.zero,
     leading: Icon(icon),
     title: Text(label),
     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-      if (detail != null) Text(detail, style: Theme.of(context).textTheme.bodyMedium),
+      if (detail != null)
+        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(detail, style: Theme.of(context).textTheme.bodyMedium),
+          if (beside != null) Text(beside, style: Theme.of(context).textTheme.bodySmall),
+        ]),
       const Icon(Icons.chevron_right),
     ]),
     onTap: onTap,

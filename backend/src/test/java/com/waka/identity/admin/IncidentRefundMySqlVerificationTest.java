@@ -1934,6 +1934,7 @@ class IncidentRefundMySqlVerificationTest {
         fund(paul, 20_000);
         // Paid by the client, then given to somebody else in the database.
         UUID stolen = boarded(aminata, jean, Mode.SHARED, 1);
+        assertEquals(20_000 - credit(aminata), pay.held(aminata.token, aminata.client).totalXaf(), "what she paid, as the sealed ledger says");
         change("UPDATE ride_reservation SET driver_account_id=? WHERE gate_hash=? AND id=?", thief.account.toString(), gate, stolen.toString());
         rides.presence(thief.token, thief.client, true, THERE);
         assertEquals("finished", rides.driverAction(thief.token, thief.client, stolen, "finish", null).state());
@@ -1965,6 +1966,7 @@ class IncidentRefundMySqlVerificationTest {
         jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,?,?)", gate,
                 "apply:" + UUID.randomUUID(), "provider:fake", hold, 6_000, sql(clock.instant()));
         change("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, booked.reservationId().toString());
+        assertEquals(new PaymentService.HeldView(0, List.of()), pay.held(accomplice.token, accomplice.client), "never paid: nothing is kept");
         voyages.cancelReservation(accomplice.token, accomplice.client, booked.reservationId());
         assertEquals(0, worth(Ledger.account(accomplice.account.toString())));
         assertEquals(0, worthEarned(thief));

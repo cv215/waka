@@ -595,8 +595,34 @@ const english = <String, String>{
       'Asking a client for cash is forbidden: a report means a warning, then the suspension of your account.',
   'Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.':
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
-  'Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit Ouimoon.':
-      'Your driver is paid only at the end. If you do not get in, everything comes back to your Ouimoon credit.',
+  'Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.':
+      'Your money stays in sight in “My money”. Your driver is paid only at the end. If you do not get in, everything comes back to your credit.',
+  'Argent gardé':
+      'Money kept safe',
+  'Ni dans ton crédit, ni chez ton chauffeur.':
+      'Not in your credit, nor with your driver.',
+  'Voyage réservé le {moment}':
+      'Trip booked on {moment}',
+  'Payé au chauffeur quand tu montes.':
+      'Paid to the driver when you get in.',
+  'Payé à ton chauffeur à la fin de la course.':
+      'Paid to your driver at the end of the ride.',
+  'Attend ta réponse : es-tu bien arrivé ?':
+      'Waits for your answer: did you arrive?',
+  'Bloqué : l’assistance décide.':
+      'Blocked: the support team decides.',
+  'Va être payé à ton chauffeur, sauf si tu signales un problème.':
+      'About to be paid to your driver, unless you report a problem.',
+  'Argent gardé : pas pu être lu. Touche Actualiser.':
+      'Money kept safe: it could not be read. Tap Refresh.',
+  'Va être payé à ton chauffeur.':
+      'About to be paid to your driver.',
+  'Revient dans ton crédit si tu ne montes pas.':
+      'Comes back to your credit if you do not get in.',
+  '{xaf} F gardés par Ouimoon':
+      '{xaf} F kept safe by Ouimoon',
+  '+ {xaf} F gardés':
+      '+ {xaf} F kept safe',
   'Espèces demandées':
       'Cash requested',
   'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 950 F, elle est de 827 F.':

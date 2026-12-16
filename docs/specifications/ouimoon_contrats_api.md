@@ -1287,3 +1287,23 @@ Une course que son chauffeur termine à plus de 500 m de l'arrivée, ou sans pos
 **Retour en arrière.** Un serveur d'avant cette règle ne partage pas les courses qui attendent : leur argent reste bloqué, sans être perdu, jusqu'au retour de la version qui la connaît.
 
 Preuves : `ArrivalQuestionMySqlVerificationTest`, `RideArrivalControllerTest`, `ArrivalDistanceTest`, `arrival_question_test.dart`.
+
+### K63 - « Argent gardé » (demande du fondateur du 16 décembre 2026)
+
+« Je voulais que l'argent reste dans un espace visible par le client mais pas sur son solde » : ce qu'un client a payé et que personne n'a encore reçu se lit à part, jamais dans son crédit.
+
+| Route | Contenu |
+|---|---|
+| `GET /api/v1/wallet/held` | `{totalXaf, items}`. Une ligne : `{kind: ride\|voyage, reservationId, createdAt, amountXaf, state}`, la plus récente d'abord, 50 au plus ; `totalXaf` compte tout |
+
+- `state` d'une course : `paid` (payée, pas encore à bord), `riding` (à bord), `asked` (attend la réponse à « Es-tu bien arrivé ? », K62), `disputed` (l'assistance décide), `leaving` (plus rien ne retient l'argent : délai de réponse passé, ou contestation décidée ; le chauffeur va être payé). Une contestation déjà décidée n'est jamais redemandée au client ; un remboursement qui attend la finance reste `disputed`.
+- `state` d'une place de voyage : `paid` jusqu'à l'arrivée prévue, puis `leaving` (le chauffeur sera payé seul 24 h après, sauf signalement) ou `disputed` (voyage jamais démarré avant cette arrivée, ou problème signalé par le passager une fois l'heure du départ passée : l'assistance décide). Mêmes règles que le partage des places payées (15 décembre 2026).
+- `amountXaf` est ce que le client a payé lui-même, lu dans le registre d'argent : jamais la part offerte par Ouimoon, jamais plus que le prix, même si une ligne de la base est changée à la main.
+- Le compte est celui de la session. Personne d'autre, chauffeur compris, n'apprend ce qu'un client a payé.
+- C'est une lecture : cet argent ne peut être ni dépensé ni retiré, et aucune règle de partage ou de remboursement ne change. Aucune migration.
+- Une route à part, et non un champ de plus dans `GET /api/v1/wallet` : les applications déjà ouvertes refusent une réponse qui a un champ inconnu. Sans cette route (404), l'application n'affiche simplement pas l'espace : le serveur se met donc en ligne avant l'application.
+- Le crédit et l'argent gardé affichés viennent de la même lecture : une somme rendue n'est jamais comptée deux fois. Une lecture perdue se dit à l'écran.
+
+**Écrans.** « Mon argent » : une carte « Argent gardé » sous le crédit, avec ce que chaque somme attend et un bouton « Répondre » quand c'est le client qui est attendu. « Compte » : « + 280 F gardés » sous le solde. Pendant la course payée : « 280 F gardés par Ouimoon », sous le titre pour se voir sans faire défiler même sur un petit téléphone, qui ouvre « Mon argent ». Avant de payer : la phrase dit que l'argent reste visible.
+
+Preuves : `ArrivalQuestionMySqlVerificationTest`, `VoyageLiveMySqlVerificationTest`, `IncidentRefundMySqlVerificationTest`, `PaymentControllerTest`, `held_money_test.dart`, `server_answers_test.dart`.

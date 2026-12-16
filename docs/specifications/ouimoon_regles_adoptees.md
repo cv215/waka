@@ -335,6 +335,8 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 
 **Dire avant de payer** (même jour, « Le dire avant de payer ») : au-dessus de « Payer », le client lit que son chauffeur est payé seulement à la fin et que tout revient dans son crédit s'il ne monte pas. Aucune règle d'argent ne change.
 
+**Argent gardé** (même jour, « je voulais que l'argent reste dans un espace visible par le client mais pas sur son solde ») : ce que le client a payé reste affiché à part dans « Mon argent », jamais compté dans son crédit, jusqu'à ce que son chauffeur le reçoive ou qu'il lui soit rendu. C'est un affichage : aucune règle d'argent ne change.
+
 **Incidents (A23–A25, A39), décidés sur délégation.**
 - **Qui signale** : un incident se rattache aujourd'hui à une **réservation de voyage**. Seules ses deux parties, le client et le chauffeur du voyage, peuvent le déclarer, le lire et y répondre.
 - **Catégories** : absence contestée, sécurité, comportement, paiement, véhicule, autre.
