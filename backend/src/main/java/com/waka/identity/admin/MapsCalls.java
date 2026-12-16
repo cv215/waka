@@ -3,6 +3,7 @@ package com.waka.identity.admin;
 import com.waka.geo.MapsUsage;
 import com.waka.identity.session.LeftToWrite;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,9 +22,12 @@ public final class MapsCalls implements MapsUsage {
     private final String gate;
     private final Clock clock;
     private record Counted(LocalDate day, Kind kind) { }
-    private final LeftToWrite<Counted, Integer> toWrite = new LeftToWrite<>(Kind.values().length * 2, Integer::sum, together -> together.forEach(this::write));
+    private final LeftToWrite<Counted, Integer> toWrite;
 
-    public MapsCalls(JdbcTemplate jdbc, String gate, Clock clock) {
+    public MapsCalls(JdbcTemplate jdbc, String gate, Clock clock) { this(jdbc, gate, clock, Duration.ZERO); }
+    /** {@code pause}: between two writings of the count, at least; what is counted meanwhile is written when it ends. */
+    public MapsCalls(JdbcTemplate jdbc, String gate, Clock clock, Duration pause) {
+        toWrite = new LeftToWrite<>(Kind.values().length * 2, pause, Integer::sum, together -> together.forEach(this::write));
         this.jdbc = Objects.requireNonNull(jdbc);
         this.gate = Objects.requireNonNull(gate);
         this.clock = Objects.requireNonNull(clock);

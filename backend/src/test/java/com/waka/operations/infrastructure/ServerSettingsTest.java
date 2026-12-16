@@ -39,4 +39,9 @@ class ServerSettingsTest {
         assertEquals("250", all.getProperty(DRIVER + "prepStmtCacheSize"));
         assertEquals("4096", all.getProperty(DRIVER + "prepStmtCacheSqlLimit"));
     }
+
+    /** Ten seconds without an answer (measured on 16 December 2026): those who knock meanwhile wait at the door, they are not sent away. */
+    @Test void thoseWhoKnockDuringASlowMomentWait() throws IOException {
+        assertTrue(Integer.parseInt(settings().getProperty("server.tomcat.accept-count", "100")) >= 1_000);
+    }
 }

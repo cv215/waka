@@ -543,7 +543,12 @@ public final class PersistentSessionService {
     /** How many are written together at most: their rows are held only for that moment. */
     private static final int TOGETHER = 32;
     /** One connection for everybody's renewals, and only one person writing them ({@link LeftToWrite}). */
-    private final LeftToWrite<UUID, Renewed> renewals = new LeftToWrite<>(TOGETHER, (kept, later) -> later.at().isAfter(kept.at()) ? later : kept, this::renew);
+    private volatile LeftToWrite<UUID, Renewed> renewals = renewals(Duration.ZERO);
+    private LeftToWrite<UUID, Renewed> renewals(Duration pause) {
+        return new LeftToWrite<>(TOGETHER, pause, (kept, later) -> later.at().isAfter(kept.at()) ? later : kept, this::renew);
+    }
+    /** Before the server answers anybody: two writings of everybody's renewals are at least this far apart. */
+    public void renewalsApart(Duration pause) { renewals = renewals(pause); }
     /** The idle deadline moves on, never back, and never for a session ended meanwhile. */
     private void renew(Row row, Instant current, Instant idle) {
         if (!renewable(row, current)) return;

@@ -263,7 +263,7 @@ class ParallelRequestsMySqlVerificationTest {
         rides.presence(paul.token, paul.client, true, CENTRE, THERE);
         assertEquals(6, counting.nearby(paul.token, paul.client).size());
         assertEquals(forOne, questions.get(), "as many questions for six clients as for one");
-        assertTrue(forOne <= 12, "asked " + forOne);
+        assertTrue(forOne <= 13, "asked " + forOne);
     }
 
     /** The same rules as before for who is shown: nobody already offered to a driver, nobody he refused a moment ago. */
@@ -1027,6 +1027,31 @@ class ParallelRequestsMySqlVerificationTest {
     }
 
     /**
+     * Founder, 16 December 2026 (2 500 people at once): sessions are renewed for everybody twice a second. Signed out during
+     * the half second, a session stays ended, with its own deadline; the others are renewed though nobody comes any more.
+     */
+    @Test void aSessionEndedDuringThePauseIsNotRenewed() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 3; i++) all.add(login(phone(20 + i)));
+        clock.advance(60);
+        var server = server(jdbc);
+        server.renewalsApart(Duration.ofMillis(800));
+        for (Login one : all) server.withAuthenticatedGlance(one.token, one.client, s -> s.accountId());
+        assertEquals(clock.instant(), seen(all.getFirst()), "the first one at once");
+        Instant before = clock.instant().minusSeconds(60);
+        assertEquals(before, seen(all.get(1)), "the others at the end of the pause");
+        sessions.revoke(all.get(1).token, all.get(1).client);
+        Instant left = seen(all.get(1));
+        String idle = "SELECT idle_expires_at FROM identity_session WHERE gate_hash=? AND account_id=?";
+        var deadline = jdbc.queryForObject(idle, LocalDateTime.class, gate, all.get(1).account.toString());
+        for (int i = 0; i < 100 && !clock.instant().equals(seen(all.get(2))); i++) Thread.sleep(50);
+        assertEquals(clock.instant(), seen(all.get(2)));
+        assertEquals(left, seen(all.get(1)));
+        assertEquals(deadline, jdbc.queryForObject(idle, LocalDateTime.class, gate, all.get(1).account.toString()));
+        assertInvalid(() -> server.withAuthenticatedGlance(all.get(1).token, all.get(1).client, s -> s.accountId()), "signed out");
+    }
+
+    /**
      * Measured with 2 500 people on 16 December 2026: while the disk was busy, seven connections out of ten waited for the
      * day's count of Google calls, the same row for everybody, and nothing was left for those who book or pay. One writes
      * the count for the others; nobody else waits, and no call is forgotten.
@@ -1111,7 +1136,7 @@ class ParallelRequestsMySqlVerificationTest {
             asked.clear();
             String state = counting.driverAction(jean.token, jean.client, ride, step, "board".equals(step) ? code : null).state();
             assertEquals(switch (step) { case "arrive" -> "driver_arrived"; case "board" -> "boarded"; default -> "finished"; }, state);
-            assertHeld(held(asked).getFirst(), "finish".equals(step) ? 26 : 6, step);
+            assertHeld(held(asked).getFirst(), "finish".equals(step) ? 27 : 6, step);
         }
         assertEquals(search, rides.pastRides(aminata.token, aminata.client).isEmpty() ? null : search);
     }
@@ -1260,6 +1285,70 @@ class ParallelRequestsMySqlVerificationTest {
         assertEquals("expired", rides.ride(aminata.token, aminata.client, ride).state());
         assertEquals("expired", jdbc.queryForObject("SELECT state FROM ride_reservation WHERE gate_hash=? AND id=?", String.class, gate, ride.toString()));
         assertNotNull(accepted(brice, jean, Mode.SHARED, 1));
+    }
+
+    /**
+     * Founder, 16 December 2026 (2 500 people at once): each screen asked whether a ride had run out of its three minutes to
+     * pay. Asked once a second for everybody, and a ride still ends on the screens at its very time.
+     */
+    @Test void theRidesLeftUnpaidAreReadOnceForAllTheScreens() {
+        Login jean = driver(phone(10), "CE 655-AB"), paul = driver(phone(11), "CE 656-AB");
+        Login aminata = login(phone(20)), brice = login(phone(21));
+        UUID hers = accepted(aminata, jean, Mode.SHARED, 1), his = accepted(brice, paul, Mode.SHARED, 1);
+        fund(brice, 100_000);
+        assertTrue(pay.pay(brice.token, brice.client, UUID.randomUUID(), "ride", his, "credit", null, null).applied());
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.shareReadings(Duration.ZERO, Duration.ofSeconds(3), Duration.ofSeconds(30));
+        for (Login one : List.of(aminata, brice)) counting.activeRide(one.token, one.client);
+        for (Login one : List.of(jean, paul)) counting.driverRides(one.token, one.client);
+        asked.clear();
+        assertEquals("awaiting_payment", counting.ride(aminata.token, aminata.client, hers).state());
+        counting.driverRides(paul.token, paul.client);
+        assertEquals(0, asked.stream().filter(sql -> sql.contains("hold_expires_at<=")).count(), () -> "" + asked);
+        // Who he is, his rides, the ride itself.
+        asked.clear();
+        counting.driverRides(paul.token, paul.client);
+        assertEquals(3, asked.stream().filter(sql -> !sql.equals("commit")).count(), () -> "" + asked);
+        clock.advance(178);
+        assertEquals("awaiting_payment", counting.ride(aminata.token, aminata.client, hers).state());
+        clock.advance(2);
+        assertEquals("expired", counting.ride(aminata.token, aminata.client, hers).state(), "read two seconds ago, and over now");
+        assertEquals(List.of(), counting.driverRides(jean.token, jean.client));
+        assertEquals("confirmed", counting.ride(brice.token, brice.client, his).state(), "paid: nothing ends it");
+    }
+
+    /** Read « to be paid » with everybody's, then paid at the last second: the list kept a moment longer never ends a paid ride. */
+    @Test void aRidePaidAtTheLastSecondStaysPaidWhateverWasReadBefore() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        UUID ride = accepted(aminata, jean, Mode.SHARED, 1);
+        fund(aminata, 100_000);
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var server = service(listened(asked));
+        server.shareReadings(Duration.ZERO, Duration.ofSeconds(3), Duration.ofSeconds(30));
+        clock.advance(178);
+        assertEquals("awaiting_payment", server.ride(aminata.token, aminata.client, ride).state());
+        clock.advance(1);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", ride, "credit", null, null).applied());
+        clock.advance(1);
+        asked.clear();
+        assertEquals("confirmed", server.ride(aminata.token, aminata.client, ride).state());
+        assertEquals(List.of("confirmed"), server.driverRides(jean.token, jean.client).stream().map(one -> one.state()).toList());
+        assertEquals("confirmed", state(ride));
+        assertTrue(asked.stream().noneMatch(sql -> sql.startsWith("SELECT client_account_id,driver_account_id,hold_expires_at")), "the list read before she paid");
+    }
+
+    /** A driver's old rides are not looked through again for each position: only the one he carries. */
+    @Test void aDriversOldRidesAreNotLookedThroughForHisScreens() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        accepted(aminata, jean, Mode.SHARED, 1);
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var counting = service(listened(asked));
+        counting.presence(jean.token, jean.client, true, CENTRE);
+        counting.driverRides(jean.token, jean.client);
+        var his = asked.stream().filter(sql -> sql.contains("FROM ride_reservation") && sql.contains("driver_account_id=?") && sql.contains("state IN (")).toList();
+        assertEquals(2, his.size(), () -> "" + asked);
+        for (String sql : his) assertTrue(sql.contains("active_marker=1"), sql);
     }
 
     // ---- A driver's position ----

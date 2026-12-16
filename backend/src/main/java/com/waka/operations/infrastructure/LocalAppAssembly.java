@@ -190,6 +190,11 @@ public class LocalAppAssembly {
     }
     /** Opened with the sessions, on which everything that moves money depends: no line is ever written without its seal. */
     private LedgerGuard openedGuard;
+    /**
+     * Founder, 16 December 2026 (2 500 people at once): the count of Google calls and the sessions seen a moment ago are
+     * written for everybody at most this often, instead of at each request.
+     */
+    private static final Duration SMALL_WRITES = Duration.ofMillis(500);
     @Bean LedgerGuard ledgerGuard(PersistentSessionService sessions) { return java.util.Objects.requireNonNull(openedGuard); }
 
     @Bean PersistentSessionService sessions(JdbcTemplate jdbc, DataSourceTransactionManager tx, OtpCrypto otp, Clock clock,
@@ -198,6 +203,7 @@ public class LocalAppAssembly {
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
         sessions.readersAtOnce(Math.max(1, connections - 3));
+        sessions.renewalsApart(SMALL_WRITES);
         openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock,
                 lookAsked() ? null : resealAsked());
         // The very first time, what the base already held and is taken for true from now on: to be read once.
@@ -433,7 +439,7 @@ public class LocalAppAssembly {
     @Bean JdbcFareScheduleRepository fares(JdbcTemplate jdbc) { return new JdbcFareScheduleRepository(jdbc); }
     /** Cost audit (11 December 2026): every paid Google call counted per Douala day, read by STATISTICS. */
     @Bean com.waka.identity.admin.MapsCalls mapsCalls(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
-        return new com.waka.identity.admin.MapsCalls(jdbc, sessions.identityGateHash(), clock);
+        return new com.waka.identity.admin.MapsCalls(jdbc, sessions.identityGateHash(), clock, SMALL_WRITES);
     }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {

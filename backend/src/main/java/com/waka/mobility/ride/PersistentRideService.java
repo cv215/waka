@@ -207,6 +207,19 @@ public final class PersistentRideService {
     private volatile SharedReading.Each<String, Rights> rightsOf = new SharedReading.Each<>(Duration.ZERO, 0);
     /** What each car carries now; none for the cars that carry nobody. */
     private volatile SharedReading<Map<String, Load>> carsLoaded = new SharedReading<>(Duration.ZERO);
+    /**
+     * The rides that wait to be paid, and until when: read again every second or two for everybody, instead of by each screen
+     * (founder, 16 December 2026: 2 500 people at once). A ride has three minutes to be paid, so none runs out before it is
+     * seen here; one paid meanwhile is found paid in the queue, which alone ends a ride.
+     */
+    private record Unpaid(String client, String driver, Instant until) {
+        @Override public String toString() { return "Unpaid[REDACTED]"; }
+    }
+    private volatile SharedReading<List<Unpaid>> unpaid = new SharedReading<>(Duration.ZERO);
+    private List<Unpaid> unpaidRides() {
+        return jdbc.query("SELECT client_account_id,driver_account_id,hold_expires_at FROM ride_reservation WHERE gate_hash=? AND state='awaiting_payment'",
+                (rs, n) -> new Unpaid(rs.getString(1), rs.getString(2), instant(rs.getObject(3, LocalDateTime.class))), gate);
+    }
     /** The driver as his client sees him (first name, car, plate). */
     private volatile SharedReading.Each<UUID, DriverCard> cards = new SharedReading.Each<>(Duration.ZERO, 0);
     /** The first name or nickname the client chose, as his driver sees it. */
@@ -221,6 +234,7 @@ public final class PersistentRideService {
         openSearches = new SharedReading<>(searches, WHILE_READ_AGAIN);
         onlineDrivers = new SharedReading<>(drivers, WHILE_READ_AGAIN);
         carsLoaded = new SharedReading<>(drivers, WHILE_READ_AGAIN);
+        unpaid = new SharedReading<>(drivers, WHILE_READ_AGAIN);
         rightsOf = new SharedReading.Each<>(rights, 5_000, Rights::drives);
         cards = new SharedReading.Each<>(rights, 5_000);
         names = new SharedReading.Each<>(rights, 5_000, Optional::isPresent);
@@ -232,6 +246,7 @@ public final class PersistentRideService {
         openSearches.forget(now);
         onlineDrivers.forget(now);
         carsLoaded.forget(now);
+        unpaid.forget(now);
         rightsOf.forget(now);
         cards.forget(now);
         names.forget(now);
@@ -314,7 +329,7 @@ public final class PersistentRideService {
                 // Only what his way needs: neither the prices, nor his clients' names, nor their messages.
                 for (Carried ride : jdbc.query("SELECT r.id,r.client_account_id,r.state,r.near_alert_at IS NULL,r.meeting_cipher,r.key_id,s.quote_id "
                         + "FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash AND s.id=r.search_id WHERE r.gate_hash=? AND r.driver_account_id=? "
-                        + "AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at LIMIT 5",
+                        + "AND r.active_marker=1 AND r.state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY r.created_at LIMIT 5",
                         (rs, n) -> new Carried(rs.getString(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getBoolean(4), rs.getBytes(5),
                                 rs.getString(6), UUID.fromString(rs.getString(7))), gate, actor)) {
                     if (moved) following.add(ride.client());
@@ -542,12 +557,11 @@ public final class PersistentRideService {
     private <T> T readRides(char[] token, String client, Function<AuthenticatedSession, Out<T>> read) {
         Out<T> seen = sessions.withAuthenticatedRead(token, client, session -> {
             String actor = session.accountId().toString();
-            // As the client, then as the driver: each question has its own index (asked together, all the rides waiting were read).
-            LocalDateTime now = sql(micros(session.serverTime()));
-            Integer over = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND client_account_id=? "
-                    + "AND state='awaiting_payment' AND hold_expires_at<=?)+(SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
-                    + "AND active_marker=1 AND state='awaiting_payment' AND hold_expires_at<=?)", Integer.class, gate, actor, now, gate, actor, now);
-            return over != null && over > 0 ? null : read.apply(session);
+            Instant now = micros(session.serverTime());
+            for (Unpaid ride : unpaid.read(now, at -> unpaidRides())) {
+                if (!now.isBefore(ride.until()) && (ride.client().equals(actor) || ride.driver().equals(actor))) return null;
+            }
+            return read.apply(session);
         });
         if (seen != null) return unwrap(seen);
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
@@ -1055,7 +1069,7 @@ public final class PersistentRideService {
         return readRides(token, client, session -> {
             String actor = session.accountId().toString();
             var ids = jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
-                    + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 10",
+                    + "AND active_marker=1 AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 10",
                     String.class, gate, actor);
             return new Out<>(ids.stream().map(id -> ride(id, actor)).toList(), null);
         });
