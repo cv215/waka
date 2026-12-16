@@ -315,6 +315,42 @@ class ReferralBonusMySqlVerificationTest {
         } finally { quotes = before; }
     }
 
+    /**
+     * Founder, 16 December 2026: « 5 F et 2 F » a shared seat, « Garder 20 F et 10 F » in VIP. A ride ordered before the
+     * change keeps its 10 F and 5 F a seat.
+     */
+    @Test void aSharedSeatOwes5And2OnTheLatestGridWhileAnOlderRideKeepsItsTerms() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
+        attach(aminata, brice);
+        attach(paul, chantal);
+        fund(aminata, 50_000);
+        var before = quotes;
+        java.util.function.Function<String, PersistentQuoteService> selling = version -> new PersistentQuoteService(sessions, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()),
+                new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), version,
+                (a, b) -> new BigDecimal("4500"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        try {
+            quotes = selling.apply("launch-v3");
+            UUID older = boarded(aminata, paul, Mode.SHARED, 3);
+            quotes = selling.apply("launch-v4");
+            rides.driverAction(paul.token, paul.client, older, "finish", null);
+            assertEquals(960, price(older));
+            assertArrayEquals(new int[] { 30, 15 }, bonuses(older));
+
+            UUID shared = finished(aminata, paul, Mode.SHARED, 3);
+            assertEquals(960, price(shared), "the same price for the client");
+            assertArrayEquals(new int[] { 15, 6 }, bonuses(shared));
+            assertEquals("15:HELD", bonus(shared, brice));
+            assertEquals("6:HELD", bonus(shared, chantal));
+            UUID vip = finished(aminata, paul, Mode.VIP, 3);
+            assertEquals(950, price(vip));
+            assertArrayEquals(new int[] { 20, 10 }, bonuses(vip));
+            assertEquals(836 + 836 + 827, earnings(paul), "the driver's share does not move with the bonuses");
+            assertEquals(124 + 124 + 123, revenue());
+            assertNoMoneyInHolds();
+        } finally { quotes = before; }
+    }
+
     @Test void aPartWithoutAnEligibleReferrerStaysWithOuimoon() {
         Login joseph = driver(phone(10), "CE 202-CD");        // driver without referrer
         Login clarisse = login(phone(20)), rodrigue = login(phone(21)), mireille = login(phone(22)), ibrahim = login(phone(23));

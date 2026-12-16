@@ -32,6 +32,7 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 | n | Nombre de places payées dans une réservation partagée, de 1 à 5 dans la capacité disponible |
 | m | Coefficient de prix et de commission : n en partagé ; en VIP, prix VIP de la tranche divisé par p (12,5 jusqu’à launch-v2) |
 | r | Coefficient des bonus : n en partagé ; en VIP, 2 (10 jusqu’à launch-v2) |
+| b1 / b2 | Bonus d’une unité : en partagé, 5 F et 2 F depuis launch-v4 (10 F et 5 F avant) ; en VIP, toujours 10 F et 5 F |
 | P | Prix total accepté par le client |
 | C | Commission brute prélevée sur cette réservation, comprenant les bonus |
 | D | Montant dû au chauffeur avant abonnement |
@@ -44,8 +45,8 @@ Sources : dossier §1.1 et §3.1–3.3. Le parcours détaillé d’admission ser
 P = Arrondi(m × p)
 C = Arrondi(m × (p + 300) / 15)
 D = P − C
-Bclient = 10 × r si le parrain du payeur est éligible ; sinon 0
-Bchauffeur = 5 × r si le parrain du chauffeur est éligible ; sinon 0
+Bclient = b1 × r si le parrain du payeur est éligible ; sinon 0
+Bchauffeur = b2 × r si le parrain du chauffeur est éligible ; sinon 0
 W = C − Bclient − Bchauffeur
 
 P = D + Bclient + Bchauffeur + W
@@ -55,14 +56,14 @@ P = D + Bclient + Bchauffeur + W
 
 La commission d’une réservation de plusieurs places se calcule sur l’ensemble avant l’arrondi. À p = 205 F, cinq places donnent C = 168 F ; multiplier la commission unitaire arrondie de 34 F donnerait une somme incorrecte de 170 F.
 
-**Depuis le 16 décembre 2026 (launch-v4)**, seul le prix VIP change : il suit Yango, 100 à 300 F au-dessus au plus, sans dépasser 3,8 places (R04). La formule de la commission et les bonus VIP de 20 F et 10 F restent ceux de launch-v3.
+**Depuis le 16 décembre 2026 (launch-v4)**, deux choses changent. Le prix VIP suit Yango, 100 à 300 F au-dessus au plus, sans dépasser 3,8 places (R04). Les bonus en partagé passent de 10 F et 5 F à **5 F et 2 F par place** (« baisse les sommes pris par les parrains ouimoon doit le plus gagner », puis « 5 F et 2 F » par formulaire). La formule de la commission, la part du chauffeur et les bonus VIP de 20 F et 10 F (« Garder 20 F et 10 F ») restent ceux de launch-v3. Après SasPay et les appels Google, Ouimoon garde ainsi plus que les deux parrains réunis sur toutes les distances.
 
 Exemples de la grille en vente (launch-v4), avec les deux parrains éligibles :
 
 | Trajet et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
 |---|---:|---:|---:|---:|---:|---:|
-| 4,5 km (p = 320 F), partagé 1 place | 320 | 41 | 279 | 10 | 5 | 26 |
-| 4,5 km, partagé 3 places | 960 | 124 | 836 | 30 | 15 | 79 |
+| 4,5 km (p = 320 F), partagé 1 place | 320 | 41 | 279 | 5 | 2 | 34 |
+| 4,5 km, partagé 3 places | 960 | 124 | 836 | 15 | 6 | 103 |
 | 4,5 km, VIP | **950** | **123** | **827** | **20** | **10** | **93** |
 
 Exemples de calcul documentaire des grilles précédentes, avec les deux parrains éligibles :

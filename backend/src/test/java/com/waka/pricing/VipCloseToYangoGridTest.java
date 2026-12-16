@@ -2,6 +2,7 @@ package com.waka.pricing;
 
 import com.waka.pricing.domain.FareSchedule;
 import com.waka.pricing.domain.PricingEngine;
+import com.waka.pricing.domain.PricingException;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,17 @@ class VipCloseToYangoGridTest {
             assertEquals(band, one.band().id());
             assertEquals(seat, one.priceXaf());
             assertEquals(c1, one.commissionXaf());
+            for (int seats = 1; seats <= 5; seats++) {
+                var shared = engine.shared(grid, distance, seats, true, true);
+                assertEquals(5L * seats, shared.payerReferrerXaf());
+                assertEquals(2L * seats, shared.driverReferrerXaf());
+                assertEquals(0, engine.shared(grid, distance, seats, false, true).payerReferrerXaf());
+                assertEquals(0, engine.shared(grid, distance, seats, true, false).driverReferrerXaf());
+                PricingEngineTest.assertConservation(shared);
+                // Founder, 16 December 2026: after SasPay and the maps (about 9 F), Ouimoon earns more than both referrers.
+                long kept = shared.wakaBeforeCostsXaf() - (shared.priceXaf() * 35 + 999) / 1000 - 9;
+                assertTrue(kept > 7L * seats, band + " " + seats + " seats: " + kept);
+            }
             var car = engine.vip(grid, distance, true, true);
             assertEquals(vip, car.priceXaf(), band + " VIP price, as written in the grid");
             assertEquals(vipCommission, car.commissionXaf(), band + " VIP commission");
@@ -33,7 +45,8 @@ class VipCloseToYangoGridTest {
             PricingEngineTest.assertConservation(car);
             for (var fare : List.of(one, car)) {
                 long provider = (fare.priceXaf() * 35 + 999) / 1000;
-                assertTrue(fare.wakaBeforeCostsXaf() - provider > 0, band + " " + fare.mode());
+                assertTrue(fare.wakaBeforeCostsXaf() - provider - 9 > fare.payerReferrerXaf() + fare.driverReferrerXaf(),
+                        band + " " + fare.mode());
             }
             assertEquals(0, vip % 50, band);
             assertTrue(10 * vip <= 38L * seat, band + " 3.8 seats at most");
@@ -50,6 +63,15 @@ class VipCloseToYangoGridTest {
         double yaounde = 450 + Math.max(0, km - 1.3) * 88 + Math.max(0, minutes - 4) * 25;
         double douala = 430 + Math.max(0, km - 1.8) * 90 + Math.max(0, minutes - 5) * 25;
         return 50 * (long) Math.ceil((Math.min(yaounde, douala) - 1e-6) / 50);
+    }
+
+    @Test void seatBonusesOutsideTheAdoptedRangeAreRefused() {
+        for (int[] pair : new int[][] { { -1, 2 }, { 11, 2 }, { 5, -1 }, { 5, 6 } }) {
+            assertThrows(PricingException.class, () -> new FareSchedule("launch-v4", "XAF", grid.bands(), 2, pair[0], pair[1]));
+        }
+        var old = engine.shared(PricingOracle.belowYangoSchedule(), new BigDecimal("4500"), 3, true, true);
+        assertEquals(30, old.payerReferrerXaf(), "a ride of the grid before keeps its bonuses");
+        assertEquals(15, old.driverReferrerXaf());
     }
 
     /** Only the VIP price changes: same bands, same seats as the grid it replaces, and a dearer car everywhere. */

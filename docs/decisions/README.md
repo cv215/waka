@@ -119,7 +119,8 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 
 16 décembre 2026, décisions du fondateur sur **le prix du VIP** :
 - **VIP proche de Yango** (« je penses qu'il faudrai monter le prix des vip à 3,8 fois le prix d'une place », puis « fais en sorte d'etre très proche de yango quand meme », et par formulaire « yango plus 100 frs ou meme plus 300 frs max sur certaines courses ») : version `launch-v4`, migration V83. Le VIP vaut le prix calculé de Yango plus 100 F, jusqu'à 300 F de plus sur les longs trajets, et jamais plus de 3,8 places. À 4,5 km, 950 F au lieu de 800 F ; le chauffeur reçoit 827 F au lieu de 697 F. Cette décision remplace « 50 à 100 F sous Yango » du 15 décembre, plus bas.
-- Sans changement : le prix des places, les bonus VIP de 20 F et 10 F, le choix laissé au client et le conseil « Moins cher pour ton groupe », qui compare les deux prix.
+- **Bonus des parrains en partagé** (« baisse les sommes pris par les parrains ouimoon doit le plus gagner », puis par formulaire « 5 F et 2 F (Recommandé) ») : 5 F par place pour le parrain du client et 2 F pour celui du chauffeur, au lieu de 10 F et 5 F, dans la même version `launch-v4`. En VIP, « Garder 20 F et 10 F ». Le client paie le même prix et le chauffeur reçoit la même part ; la différence reste à Ouimoon.
+- Sans changement : le prix des places, le choix laissé au client et le conseil « Moins cher pour ton groupe », qui compare les deux prix.
 - Choix de l'équipe : les paliers de 100, 150, 200, 250 et 300 F selon la distance, et l'arrondi à 50 F ; un devis ou une course déjà faits gardent leur prix.
 
 15 décembre 2026, décisions du fondateur sur **les prix des courses en ville** (« il faut baisser les prix c'est trop aggressif et pour les courses vip faut baisser comme sur yango et fait meme moin que yango », puis formulaire de questions) :

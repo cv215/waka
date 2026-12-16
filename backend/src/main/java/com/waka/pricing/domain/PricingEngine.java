@@ -10,8 +10,9 @@ public final class PricingEngine {
         if (paidSeats < 1 || paidSeats > 5) {
             throw new PricingException(PricingException.Code.INVALID_SHARED_SEATS);
         }
+        Objects.requireNonNull(schedule, "fareSchedule");
         return calculate(schedule, distanceMetres, FareCalculation.Mode.SHARED, paidSeats, 1,
-                paidSeats, payerReferrerEligible, driverReferrerEligible);
+                paidSeats, schedule.seatPayerReferralXaf(), schedule.seatDriverReferralXaf(), payerReferrerEligible, driverReferrerEligible);
     }
 
     /**
@@ -26,20 +27,21 @@ public final class PricingEngine {
         boolean written = band.vipPriceXaf() != null;
         return calculate(schedule, distanceMetres, FareCalculation.Mode.VIP,
                 written ? band.vipPriceXaf() : 25, written ? band.unitPriceXaf() : 2,
-                schedule.vipReferralUnits(), payerReferrerEligible, driverReferrerEligible);
+                schedule.vipReferralUnits(), FareSchedule.ORIGINAL_PAYER_REFERRAL_XAF,
+                FareSchedule.ORIGINAL_DRIVER_REFERRAL_XAF, payerReferrerEligible, driverReferrerEligible);
     }
 
     private FareCalculation calculate(FareSchedule schedule, BigDecimal rawMetres,
             FareCalculation.Mode mode, int numerator, int denominator, int referrals,
-            boolean payerEligible, boolean driverEligible) {
+            int payerReferralXaf, int driverReferralXaf, boolean payerEligible, boolean driverEligible) {
         Objects.requireNonNull(schedule, "fareSchedule");
         int metres = schedule.roundedDistance(rawMetres);
         FareBand band = schedule.bandAt(metres);
         // p est un int positif ; ces produits longs restent tres inferieurs a Long.MAX_VALUE.
         long price = halfUp((long) numerator * band.unitPriceXaf(), denominator);
         long commission = halfUp((long) numerator * (band.unitPriceXaf() + 300L), denominator * 15L);
-        long payerBonus = payerEligible ? 10L * referrals : 0;
-        long driverBonus = driverEligible ? 5L * referrals : 0;
+        long payerBonus = payerEligible ? (long) payerReferralXaf * referrals : 0;
+        long driverBonus = driverEligible ? (long) driverReferralXaf * referrals : 0;
         return new FareCalculation(schedule.version(), schedule.currency(), metres, band, mode,
                 numerator, denominator, referrals, payerEligible, driverEligible,
                 price, commission, price - commission, payerBonus, driverBonus,

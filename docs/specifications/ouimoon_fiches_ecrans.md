@@ -215,7 +215,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Droits et permissions :** ses gains ; aucune liste publique d'identités filleules ou de trajets privés. Le chauffeur conserve un versement distinct E14.
 
-**Serveur et données :** rattachement unique, éligibilité à la fin payée, montants 10 n/5 n en partagé et 20/10 en VIP (100/50 pour une course faite sur une grille antérieure à `launch-v3`), écritures, solde disponible et versement. Aucun bonus de simple inscription, achat d'abonnement ou annulation intégrale.
+**Serveur et données :** rattachement unique, éligibilité à la fin payée, montants 5 n/2 n en partagé (10 n/5 n pour une course faite sur une grille antérieure à `launch-v4`) et 20/10 en VIP (100/50 avant `launch-v3`), écritures, solde disponible et versement. Aucun bonus de simple inscription, achat d'abonnement ou annulation intégrale.
 
 ### E14 - Gains chauffeur et versements par réservation
 

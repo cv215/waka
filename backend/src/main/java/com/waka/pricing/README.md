@@ -7,8 +7,9 @@ les 18 premieres comme `launch-v1`, puis des tranches de 1 100 m a +65 F la plac
 (15 decembre 2026, grille choisie par le fondateur) ajoute `launch-v3` : memes tranches, prix plus bas,
 et un prix VIP ecrit dans chaque tranche (`fare_band.vip_price_xaf`) au lieu de 12,5 places. Le nombre
 d'unites des bonus VIP vient de la grille (`fare_schedule.vip_referral_units` : 2 pour `launch-v3`,
-10 avant). La migration V83 (16 decembre 2026, decision du fondateur) ajoute `launch-v4` : memes places
-et memes bonus que `launch-v3`, VIP a Yango plus 100 F (300 F au plus sur les longs
+10 avant). La migration V83 (16 decembre 2026, decisions du fondateur) ajoute `launch-v4` : memes places
+que `launch-v3`, bonus de 5 F et 2 F par place partagee (`fare_schedule.seat_payer_referral_xaf` et
+`seat_driver_referral_xaf` : 10 F et 5 F avant), memes bonus VIP de 20 F et 10 F, VIP a Yango plus 100 F (300 F au plus sur les longs
 trajets), jamais plus de 3,8 places. La version en vente
 est `launch-v4` (`LocalAppAssembly`) ; les precedentes restent inchangees pour les devis deja faits.
 La migration V2 ne modifie pas V1,

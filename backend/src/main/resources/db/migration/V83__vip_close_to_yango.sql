@@ -1,9 +1,19 @@
--- R03/R04, decision du fondateur du 16 decembre 2026 : VIP proche de Yango.
+-- R03/R04, decisions du fondateur du 16 decembre 2026 : VIP proche de Yango, bonus des parrains baisses.
 -- Yango plus 100 F, jusqu'a 300 F de plus au maximum sur les longs trajets, jamais plus de 3,8 places.
--- Places et bonus (VIP 20/10 F) comme launch-v3. Les grilles precedentes restent intactes : un devis
+-- Bonus en partage : 5 F par place pour le parrain du client et 2 F pour celui du chauffeur, au lieu de
+-- 10 F et 5 F. Places et bonus VIP (20/10 F) comme launch-v3. Les grilles precedentes restent intactes : un devis
 -- ou une course deja faits gardent leur prix, leur commission et leurs bonus.
 
-INSERT INTO fare_schedule (version, currency, vip_referral_units) VALUES ('launch-v4', 'XAF', 2);
+-- Les grilles deja en base gardent 10 F et 5 F par place (valeurs par defaut). Le VIP garde sa propre regle,
+-- vip_referral_units fois 10 F et 5 F.
+ALTER TABLE fare_schedule
+    ADD COLUMN seat_payer_referral_xaf TINYINT NOT NULL DEFAULT 10,
+    ADD COLUMN seat_driver_referral_xaf TINYINT NOT NULL DEFAULT 5,
+    ADD CONSTRAINT chk_fare_schedule_seat_referral
+        CHECK (seat_payer_referral_xaf BETWEEN 0 AND 10 AND seat_driver_referral_xaf BETWEEN 0 AND 5);
+
+INSERT INTO fare_schedule (version, currency, vip_referral_units, seat_payer_referral_xaf, seat_driver_referral_xaf)
+VALUES ('launch-v4', 'XAF', 2, 5, 2);
 INSERT INTO fare_band
     (schedule_version, band_code, lower_metres, upper_metres, upper_inclusive, unit_price_xaf, vip_price_xaf)
 VALUES

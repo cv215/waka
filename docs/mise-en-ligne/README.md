@@ -178,7 +178,7 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 - pour revenir seulement aux anciens prix, garder le nouveau serveur et remettre `launch-v2` dans `LocalAppAssembly` (devis), puis livrer cette version ;
 - pour remettre l'ancien serveur, vérifier d'abord qu'aucun devis VIP `launch-v3` n'est encore valable (5 minutes) et qu'aucune course VIP `launch-v3` n'est en cours.
 
-**Grille `launch-v4` (migration V83, VIP proche de Yango).** Seul le serveur change. Un serveur qui connaît `launch-v3` lit aussi les prix de `launch-v4` et termine ses courses : le retour en arrière remet seulement le VIP à son prix d'avant pour les nouveaux devis.
+**Grille `launch-v4` (migration V83, VIP proche de Yango).** Seul le serveur change. Un serveur qui connaît `launch-v3` lit aussi les prix de `launch-v4` et termine ses courses : le retour en arrière remet le VIP à son prix d'avant pour les nouveaux devis. Il ne connaît pas les bonus de 5 F et 2 F : une course partagée finie par lui donne 10 F et 5 F par place aux parrains, pris sur la part d'Ouimoon. Le client et le chauffeur ne voient aucune différence.
 
 Pour `launch-v3`, le serveur et le site se livrent ensemble : une page restée ouverte avec l'ancienne application refuse l'aperçu des prix sans compte à partir de 3 personnes, jusqu'à son rechargement.
 
