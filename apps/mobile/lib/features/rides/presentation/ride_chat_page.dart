@@ -87,20 +87,19 @@ class _RideChatPageState extends State<RideChatPage> {
     return (session, client);
   }
 
-  /// False when no answer came.
-  Future<bool> _refresh() async {
+  Future<Reading> _refresh() async {
     try {
       final (session, client) = _context();
       final list = await _gateway.rideMessages(session, client, widget.ride.reservationId);
-      if (!mounted) return true;
+      if (!mounted) return Reading.answered;
       final grew = list.length != _messages.length;
       setState(() => _messages = list);
       widget.onSeen?.call(list.where((m) => !m.mine).length);
       if (grew) _toEnd();
-      return true;
-    } on PhotoProblem {
+      return Reading.answered;
+    } on PhotoProblem catch (problem) {
       // The list stays as it was; the next refresh tries again.
-      return false;
+      return Reading.of(problem.failure);
     }
   }
 

@@ -303,17 +303,16 @@ class _CityRidePageState extends State<CityRidePage> {
 
   String _key(String request) => _keys.putIfAbsent(request, randomLoginId);
 
-  /// False when no answer came (no network, server unavailable).
-  Future<bool> _run(Future<void> Function() action, {bool quiet = false}) async {
-    if (_busy && !quiet) return true;
+  Future<Reading> _run(Future<void> Function() action, {bool quiet = false}) async {
+    if (_busy && !quiet) return Reading.answered;
     if (!quiet) setState(() { _busy = true; _message = null; _failure = null; });
     try {
       await action();
-      return true;
+      return Reading.answered;
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() { _message = rideMessage(problem.failure); _failure = problem.failure; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
-      return problem.failure != PhotoFailure.uncertain && problem.failure != PhotoFailure.unavailable;
+      return Reading.of(problem.failure);
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
     }
@@ -473,12 +472,12 @@ class _CityRidePageState extends State<CityRidePage> {
         read: (_) => _pollOnce())).start();
   }
 
-  Future<bool> _pollOnce() async {
-    if (!mounted) return true;
+  Future<Reading> _pollOnce() async {
+    if (!mounted) return Reading.answered;
     final ride = _ride;
     if (ride != null && !ride.active || ride == null && _search != null && _search!.state != 'searching') {
       _live?.stop();
-      return true;
+      return Reading.answered;
     }
     return _run(_refreshNow, quiet: true);
   }

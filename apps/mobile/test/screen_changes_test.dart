@@ -48,6 +48,14 @@ class DriverChangesFixture extends DriverFixture with _Telling {
     proposalReads++;
     return super.driverProposals(s, c);
   }
+  int nearbyReads = 0;
+  bool full = false;
+  @override
+  Future<List<NearbyClientView>> nearbyClients(LoginSession s, String c) async {
+    nearbyReads++;
+    if (full) throw const PhotoProblem(PhotoFailure.unavailable);
+    return super.nearbyClients(s, c);
+  }
 }
 
 String _mark(int n) => '00112233445566aa.$n';
@@ -78,12 +86,12 @@ Future<void> _wait(WidgetTester tester, int seconds) async {
 void main() {
   /// Every read of the screen: the parts asked, and whether the server answers.
   late List<Set<String>> reads;
-  late bool answered;
-  setUp(() { reads = []; answered = true; });
+  late Reading answer;
+  setUp(() { reads = []; answer = Reading.answered; });
 
   LiveRefresh screen(LoginFlow login, {bool Function()? always}) {
     final live = LiveRefresh(login: login, parts: const {'rides', 'proposals'}, every: const Duration(seconds: 4),
-        quiet: const Duration(seconds: 20), always: always, read: (parts) async { reads.add(parts); return answered; });
+        quiet: const Duration(seconds: 20), always: always, read: (parts) async { reads.add(parts); return answer; });
     addTearDown(live.stop);
     return live;
   }
@@ -164,13 +172,84 @@ void main() {
     server.tell(_mark(0), {'rides', 'proposals'});
     await tester.pump(const Duration(seconds: 1));
     reads.clear();
-    answered = false;
+    answer = Reading.lost;
     for (var s = 0; s < 9; s++) {
       await tester.pump(const Duration(seconds: 4));
     }
     // One at twenty seconds, then every four seconds.
     expect(reads.length, inInclusiveRange(4, 6));
     live.stop();
+  });
+
+  /// 16 December 2026, measured with 2 500 people on four cores: a full server refused some readings, each phone refused took
+  /// its line for dead and read every four seconds again, and the server never got its breath back.
+  testWidgets('serveur plein : l’écran garde sa ligne et revient de moins en moins souvent', (tester) async {
+    final (login, server) = await _login(tester);
+    final live = screen(login)..start();
+    await tester.pump();
+    server.tell(_mark(0), {'rides', 'proposals'});
+    await tester.pump(const Duration(seconds: 1));
+    reads.clear();
+    answer = Reading.refused;
+    final questions = server.asked.length;
+    server.tell(_mark(1), {'proposals'});
+    await _wait(tester, 5);
+    expect(reads, [{'proposals'}, {'rides', 'proposals'}], reason: 'what was told is not forgotten: asked again four seconds later');
+    await _wait(tester, 55);
+    expect(reads.length, inInclusiveRange(4, 5), reason: '4, 8, 16, then every 20 seconds: never the fifteen of a fast reading');
+    expect(server.asked.length, questions + 1, reason: 'the line the server keeps open is still good');
+    answer = Reading.answered;
+    await _wait(tester, 20);
+    reads.clear();
+    await _wait(tester, 40);
+    expect(reads.length, 2, reason: 'the server answers again: the usual pace');
+    live.stop();
+  });
+
+  testWidgets('serveur plein et ligne refusée : il insiste de moins en moins, puis tout repart avec la ligne', (tester) async {
+    final (login, server) = await _login(tester);
+    final live = screen(login)..start();
+    answer = Reading.refused;
+    for (var second = 0; second < 60; second++) {
+      if (!server.answers.last.isCompleted) server.fail(PhotoFailure.unavailable);
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(reads.length, inInclusiveRange(4, 6), reason: 'fifteen before');
+    reads.clear();
+    answer = Reading.answered;
+    for (var second = 0; second < 40 && server.answers.last.isCompleted; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    reads.clear();
+    server.tell(_mark(0), {'rides', 'proposals'});
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(reads, hasLength(1), reason: 'at once');
+    live.stop();
+  });
+
+  testWidgets('serveur plein : une partie refusée est relue avec la suivante, même si le serveur a répondu entre-temps', (tester) async {
+    final (login, server) = await _login(tester);
+    final live = screen(login)..start();
+    await tester.pump();
+    server.tell(_mark(0), {'rides', 'proposals'});
+    await tester.pump(const Duration(seconds: 1));
+    reads.clear();
+    answer = Reading.refused;
+    server.tell(_mark(1), {'proposals'});
+    await tester.pump(const Duration(seconds: 1));
+    answer = Reading.answered;
+    server.tell(_mark(2), {'rides'});
+    await tester.pump();
+    expect(reads, [{'proposals'}, {'rides', 'proposals'}]);
+    live.stop();
+  });
+
+  testWidgets('seul un serveur qui se dit plein fait attendre ; sans réponse du tout, c’est le réseau', (tester) async {
+    expect(Reading.of(PhotoFailure.unavailable), Reading.refused);
+    expect(Reading.of(PhotoFailure.uncertain), Reading.lost);
+    for (final failure in PhotoFailure.values) {
+      if (failure != PhotoFailure.unavailable && failure != PhotoFailure.uncertain) expect(Reading.of(failure), Reading.answered);
+    }
   });
 
   testWidgets('une recherche de chauffeur se lit toujours vite : c’est elle qui la fait avancer', (tester) async {
@@ -185,6 +264,14 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     }
     expect(reads, hasLength(3));
+    answer = Reading.refused;
+    for (var s = 0; s < 3; s++) {
+      await tester.pump(const Duration(seconds: 4));
+    }
+    expect(reads, hasLength(6), reason: 'even refused: it would end without being read');
+    answer = Reading.answered;
+    await tester.pump(const Duration(seconds: 4));
+    reads.length = 3;
     searching = false;
     for (var s = 0; s < 3; s++) {
       await tester.pump(const Duration(seconds: 4));
@@ -213,7 +300,7 @@ void main() {
     final rides = <Set<String>>[];
     final first = screen(login)..start();
     final second = LiveRefresh(login: login, parts: const {'rides'}, every: const Duration(seconds: 4),
-        read: (parts) async { rides.add(parts); return true; })..start();
+        read: (parts) async { rides.add(parts); return Reading.answered; })..start();
     addTearDown(second.stop);
     await tester.pump();
     expect(server.asked, hasLength(1));
@@ -236,9 +323,9 @@ void main() {
 
   testWidgets('changé pendant une lecture : une seule lecture de plus, juste après, avec toutes les parts', (tester) async {
     final (login, server) = await _login(tester);
-    final slow = Completer<bool>();
+    final slow = Completer<Reading>();
     final live = LiveRefresh(login: login, parts: const {'rides', 'proposals'}, every: const Duration(seconds: 4),
-        read: (parts) { reads.add(parts); return reads.length == 1 ? slow.future : Future.value(true); })..start();
+        read: (parts) { reads.add(parts); return reads.length == 1 ? slow.future : Future.value(Reading.answered); })..start();
     addTearDown(live.stop);
     await tester.pump();
     server.tell(_mark(0), {'rides', 'proposals'});
@@ -248,7 +335,7 @@ void main() {
     server.tell(_mark(2), {'proposals'});
     await tester.pump();
     expect(reads, hasLength(1));
-    slow.complete(true);
+    slow.complete(Reading.answered);
     await tester.pump();
     await tester.pump();
     expect(reads, hasLength(2));
@@ -302,6 +389,38 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
     expect(find.textContaining('333'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('serveur plein : les clients proches se redemandent eux aussi de moins en moins souvent', (tester) async {
+    tester.view.physicalSize = const Size(900, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (login, server) = await _open(tester, (session) => DriverChangesFixture(session)..offers = 0);
+    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map,
+        readPosition: () async => const RidePoint(3.8601, 11.5202), newRideAlert: () => true,
+        voice: (_) => true, rideAlerts: (_) async {}, presenceEvery: null)));
+    await settle(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await _wait(tester, 2);
+    server.nearbyReads = 0;
+    await _wait(tester, 20);
+    expect(server.nearbyReads, 5, reason: 'every four seconds, as before');
+    server.full = true;
+    server.nearbyReads = 0;
+    await _wait(tester, 60);
+    expect(server.nearbyReads, inInclusiveRange(4, 6), reason: 'fifteen before');
+    server.full = false;
+    await _wait(tester, 20);
+    server.nearbyReads = 0;
+    await _wait(tester, 20);
+    expect(server.nearbyReads, 5, reason: 'the server answers again');
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -4,6 +4,7 @@ import com.waka.finance.Ledger;
 import com.waka.finance.PaymentService;
 import com.waka.finance.PromotionService;
 import com.waka.geo.GeoPoint;
+import com.waka.geo.MapsUsage;
 import com.waka.geo.RoutePathProvider;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
@@ -178,7 +179,7 @@ class ParallelRequestsMySqlVerificationTest {
                         "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "platform_setting_change",
-                        "platform_setting", "founder_notice", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
+                        "platform_setting", "founder_notice", "maps_usage", "admin_session", "admin_totp", "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
                         "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -724,6 +725,329 @@ class ParallelRequestsMySqlVerificationTest {
             assertEquals(brice.account, first.get(5, TimeUnit.SECONDS));
             assertEquals(brice.account, second.get(5, TimeUnit.SECONDS));
         } finally { slow.countDown(); phones.shutdownNow(); }
+    }
+
+    /**
+     * The same database on a slow disk: each write starting with one of {@code slow} takes {@code millis} more. {@code most}
+     * keeps how many of them were in progress at once, {@code times} how many there were.
+     */
+    private javax.sql.DataSource slowDisk(long millis, java.util.concurrent.atomic.AtomicInteger most, java.util.concurrent.atomic.AtomicInteger times, String... slow) {
+        return slowDisk(jdbc.getDataSource(), millis, most, times, slow);
+    }
+    private static javax.sql.DataSource slowDisk(javax.sql.DataSource base, long millis, java.util.concurrent.atomic.AtomicInteger most,
+            java.util.concurrent.atomic.AtomicInteger times, String... slow) {
+        var atOnce = new java.util.concurrent.atomic.AtomicInteger();
+        return new org.springframework.jdbc.datasource.DelegatingDataSource(base) {
+            @Override public java.sql.Connection getConnection() throws java.sql.SQLException {
+                var real = super.getConnection();
+                var wrote = new boolean[1];
+                return (java.sql.Connection) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { java.sql.Connection.class },
+                        (proxy, method, args) -> {
+                            if (method.getName().equals("prepareStatement") && !wrote[0]
+                                    && java.util.Arrays.stream(slow).anyMatch(((String) args[0])::startsWith)) {
+                                wrote[0] = true;
+                                times.incrementAndGet();
+                                most.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
+                                Thread.sleep(millis);
+                            }
+                            if (method.getName().equals("close") && wrote[0]) { wrote[0] = false; atOnce.decrementAndGet(); }
+                            try { return method.invoke(real, args); }
+                            catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                        });
+            }
+        };
+    }
+
+    /**
+     * Founder, 16 December 2026 (2 500 people at once): on a slow disk, the drivers' positions, sent every five seconds,
+     * took all the connections one by one. Those that come while others are being written are written together.
+     */
+    @Test void thePositionsSentAtOnceAreWrittenTogether() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 7; i++) all.add(driver(phone(10 + i), "CE 65" + i + "-AB"));
+        for (Login one : all) rides.presence(one.token, one.client, true, CENTRE);
+        clock.advance(5);
+        var most = new java.util.concurrent.atomic.AtomicInteger();
+        var times = new java.util.concurrent.atomic.AtomicInteger();
+        var slow = service(slowDisk(400, most, times, "INSERT INTO driver_presence"));
+        ExecutorService phones = Executors.newFixedThreadPool(7);
+        try {
+            List<Future<PersistentRideService.PresenceView>> sent = new ArrayList<>();
+            for (Login one : all) sent.add(phones.submit(() -> slow.presence(one.token, one.client, true, THERE)));
+            for (var one : sent) assertEquals(clock.instant(), one.get(10, TimeUnit.SECONDS).positionAt());
+        } finally { phones.shutdownNow(); }
+        assertTrue(most.get() <= 2, () -> "two connections at most, not " + most);
+        assertTrue(times.get() <= 4, () -> "written together, not in " + times + " times");
+        for (Login one : all) assertEquals(0, THERE.latitude().compareTo(rides.freshDriverPositionLocked(one.account, clock.instant(), Duration.ofSeconds(1)).latitude()));
+    }
+
+    private PersistentSessionService server(JdbcTemplate on) {
+        on.setQueryTimeout(5);
+        return new PersistentSessionService(on, new DataSourceTransactionManager(on.getDataSource()), new PersistedOtpProofVerifier(on,
+                new OtpCrypto(keys[0], keys[1], new SecureRandom()), clock), new SessionCrypto(keys[2], new SecureRandom()),
+                new SessionPolicy(Duration.ofSeconds(7200), Duration.ofSeconds(1800)), clock);
+    }
+    private void sends(PersistentSessionService server, PersistentSessionService.AuthenticatedSession who) {
+        server.writeOwnRow(who, "driver_presence", "gate_hash,account_id,online,key_id,updated_at", "ON DUPLICATE KEY UPDATE updated_at=VALUES(updated_at)",
+                gate, who.accountId().toString(), 0, "cle-1", sql(clock.instant()));
+    }
+    /** How many of these are told « try again » while the disk is still stopped. */
+    private int toldAtOnce(PersistentSessionService server, List<PersistentSessionService.AuthenticatedSession> all, int expected) throws Exception {
+        var told = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch together = new CountDownLatch(1), answered = new CountDownLatch(expected);
+        ExecutorService phones = Executors.newFixedThreadPool(all.size());
+        try {
+            for (var who : all) phones.submit(() -> {
+                together.await();
+                try { sends(server, who); }
+                catch (SessionException refused) {
+                    if (refused.code() == SessionException.Code.SERVICE_UNAVAILABLE) { told.incrementAndGet(); answered.countDown(); }
+                }
+                return null;
+            });
+            together.countDown();
+            assertTrue(answered.await(2_500, TimeUnit.MILLISECONDS), "told while the disk is still stopped");
+            return told.get();
+        } finally { together.countDown(); phones.shutdownNow(); assertTrue(phones.awaitTermination(20, TimeUnit.SECONDS)); }
+    }
+
+    /** Too many positions for a disk that has stopped: the next one is told at once, and takes no thread from those who book. */
+    @Test void tooManyPositionsAreToldAtOnce() throws Exception {
+        Login jean = driver(phone(10), "CE 655-AB");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        var none = new java.util.concurrent.atomic.AtomicInteger();
+        var server = server(new JdbcTemplate(slowDisk(3_000, none, none, "INSERT INTO driver_presence")));
+        var his = sessions.withAuthenticatedRead(jean.token, jean.client, s -> s);
+        // Other people's, whose sessions are only looked for once their turn has come.
+        List<PersistentSessionService.AuthenticatedSession> all = new ArrayList<>();
+        for (int i = 0; i < PersistentSessionService.MOST_SENDING + 10; i++) {
+            all.add(new PersistentSessionService.AuthenticatedSession(UUID.randomUUID(), UUID.randomUUID(), his.absoluteExpiresAt(), his.idleExpiresAt(), his.serverTime()));
+        }
+        assertEquals(10, toldAtOnce(server, all, 10));
+        clock.advance(5);
+        assertEquals(clock.instant(), rides.presence(jean.token, jean.client, true, THERE).positionAt(), "and the next one is kept");
+    }
+
+    /** One account sending many positions at once never takes the other drivers' room. */
+    @Test void oneAccountNeverTakesTheRoomOfTheOthers() throws Exception {
+        Login jean = driver(phone(10), "CE 655-AB"), paul = driver(phone(11), "CE 656-AB");
+        rides.presence(jean.token, jean.client, true, CENTRE);
+        rides.presence(paul.token, paul.client, true, CENTRE);
+        var none = new java.util.concurrent.atomic.AtomicInteger();
+        var server = server(new JdbcTemplate(slowDisk(3_000, none, none, "INSERT INTO driver_presence")));
+        var his = sessions.withAuthenticatedRead(jean.token, jean.client, s -> s);
+        assertEquals(17, toldAtOnce(server, java.util.Collections.nCopies(20, his), 17));
+        clock.advance(5);
+        sends(server, his);
+        sends(server, sessions.withAuthenticatedRead(paul.token, paul.client, s -> s));
+        assertEquals(2, count("SELECT COUNT(*) FROM driver_presence WHERE gate_hash=? AND updated_at='" + sql(clock.instant()) + "'"));
+    }
+
+    /** One position MySQL refuses, among the others: he is the only one refused. */
+    @Test void aPositionRefusedDoesNotUndoTheOthers() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 5; i++) all.add(driver(phone(10 + i), "CE 65" + i + "-AB"));
+        for (Login one : all) rides.presence(one.token, one.client, true, CENTRE);
+        clock.advance(5);
+        var times = new java.util.concurrent.atomic.AtomicInteger();
+        var server = server(new JdbcTemplate(slowDisk(900, new java.util.concurrent.atomic.AtomicInteger(), times, "INSERT INTO driver_presence")));
+        ExecutorService phones = Executors.newFixedThreadPool(5);
+        try {
+            List<Future<?>> sent = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                var who = sessions.withAuthenticatedRead(all.get(i).token, all.get(i).client, s -> s);
+                boolean wrong = i == 3;
+                sent.add(phones.submit(() -> {
+                    if (!wrong) { sends(server, who); return; }
+                    server.writeOwnRow(who, "driver_presence", "gate_hash,account_id,online,key_id,updated_at", "ON DUPLICATE KEY UPDATE online=VALUES(online)",
+                            gate, who.accountId().toString(), 7, "cle-1", sql(clock.instant()));
+                }));
+                Thread.sleep(60);
+            }
+            for (int i = 0; i < 5; i++) {
+                Future<?> one = sent.get(i);
+                if (i == 3) assertThrows(java.util.concurrent.ExecutionException.class, () -> one.get(10, TimeUnit.SECONDS)); else one.get(10, TimeUnit.SECONDS);
+            }
+        } finally { phones.shutdownNow(); }
+        assertEquals(4, times.get(), "two alone, three together, and the refused one again by himself");
+        assertEquals(4, count("SELECT COUNT(*) FROM driver_presence WHERE gate_hash=? AND updated_at='" + sql(clock.instant()) + "'"));
+    }
+
+    /** The base no longer answers in the middle of a group: it is not asked again for each of the others, their place would be held for minutes. */
+    @Test void aBaseThatStopsIsNotAskedAgainForEachOfTheGroup() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 6; i++) all.add(driver(phone(10 + i), "CE 65" + i + "-AB"));
+        for (Login one : all) rides.presence(one.token, one.client, true, CENTRE);
+        clock.advance(5);
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var none = new java.util.concurrent.atomic.AtomicInteger();
+        var server = server(new JdbcTemplate(slowDisk(900, none, none, "INSERT INTO driver_presence")) {
+            @Override public int update(String sql, Object... args) {
+                if (sql.startsWith("INSERT INTO driver_presence") && org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                    asked.incrementAndGet();
+                    throw new org.springframework.dao.QueryTimeoutException("the disk has stopped");
+                }
+                return super.update(sql, args);
+            }
+        });
+        ExecutorService phones = Executors.newFixedThreadPool(6);
+        try {
+            List<Future<?>> sent = new ArrayList<>();
+            for (Login one : all) {
+                var who = sessions.withAuthenticatedRead(one.token, one.client, s -> s);
+                sent.add(phones.submit(() -> sends(server, who)));
+                Thread.sleep(60);
+            }
+            for (var one : sent) one.get(15, TimeUnit.SECONDS);
+        } finally { phones.shutdownNow(); }
+        assertEquals(1, asked.get(), "the four waiting were one group, given up at once");
+        assertEquals(6, count("SELECT COUNT(*) FROM driver_presence WHERE gate_hash=? AND updated_at='" + sql(clock.instant()) + "'"), "each kept alone");
+    }
+
+    /** One driver's account is held by another request: the others' positions are kept meanwhile, and his after that. */
+    @Test void aDriverHeldElsewhereDoesNotMakeTheOthersWait() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 6; i++) all.add(driver(phone(10 + i), "CE 65" + i + "-AB"));
+        for (Login one : all) rides.presence(one.token, one.client, true, CENTRE);
+        clock.advance(5);
+        ExecutorService phones = Executors.newFixedThreadPool(6);
+        try (Held closing = new Held("SELECT id FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE", gate, all.getFirst().account.toString())) {
+            Future<?> held = phones.submit(() -> rides.presence(all.getFirst().token, all.getFirst().client, true, THERE));
+            Thread.sleep(300);
+            List<Future<?>> others = new ArrayList<>();
+            for (Login one : all.subList(1, 6)) others.add(phones.submit(() -> rides.presence(one.token, one.client, true, THERE)));
+            for (Future<?> one : others) one.get(2, TimeUnit.SECONDS);
+            assertFalse(held.isDone(), "his own still waits");
+            closing.close();
+            held.get(10, TimeUnit.SECONDS);
+        } finally { phones.shutdownNow(); }
+        for (Login one : all) assertEquals(0, THERE.latitude().compareTo(rides.freshDriverPositionLocked(one.account, clock.instant(), Duration.ofSeconds(1)).latitude()));
+    }
+
+    /** Written with the others or alone, the same refusal: nothing is kept for a session ended or an account closed meanwhile. */
+    @Test void nothingIsWrittenAmongTheOthersForASessionEndedMeanwhile() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 6; i++) all.add(driver(phone(10 + i), "CE 65" + i + "-AB"));
+        for (Login one : all) rides.presence(one.token, one.client, true, CENTRE);
+        clock.advance(5);
+        var writing = new java.util.concurrent.atomic.AtomicInteger();
+        var slow = service(slowDisk(900, new java.util.concurrent.atomic.AtomicInteger(), writing, "INSERT INTO driver_presence"));
+        ExecutorService phones = Executors.newFixedThreadPool(6);
+        try {
+            List<Future<?>> sent = new ArrayList<>();
+            for (Login one : all) {
+                sent.add(phones.submit(() -> slow.presence(one.token, one.client, true, THERE)));
+                Thread.sleep(60);
+            }
+            assertEquals(2, writing.get(), "the first two are being written, the others wait");
+            jdbc.update("UPDATE identity_session SET ended_at=?,end_reason='REVOKED' WHERE gate_hash=? AND account_id=?", sql(clock.instant()), gate, all.get(3).account.toString());
+            jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, all.get(4).account.toString());
+            for (int i = 0; i < 6; i++) {
+                Future<?> one = sent.get(i);
+                if (i != 3 && i != 4) { one.get(10, TimeUnit.SECONDS); continue; }
+                var refused = assertThrows(java.util.concurrent.ExecutionException.class, () -> one.get(10, TimeUnit.SECONDS));
+                assertEquals(SessionException.Code.INVALID_SESSION, assertInstanceOf(SessionException.class, refused.getCause()).code());
+            }
+        } finally { phones.shutdownNow(); }
+        for (int i = 0; i < 6; i++) {
+            var kept = rides.freshDriverPositionLocked(all.get(i).account, clock.instant(), Duration.ofMinutes(1));
+            assertEquals(0, (i == 3 || i == 4 ? CENTRE : THERE).latitude().compareTo(kept.latitude()), "driver " + i);
+        }
+    }
+
+    /**
+     * Each phone that reads renews its session once a minute. On a slow disk these took the connections kept for those who
+     * book: one person now writes it for the others, who go on at once.
+     */
+    @Test void theSessionsSeenAtOnceAreRenewedOverOneConnection() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 8; i++) all.add(login(phone(20 + i)));
+        clock.advance(60);
+        var most = new java.util.concurrent.atomic.AtomicInteger();
+        var times = new java.util.concurrent.atomic.AtomicInteger();
+        var server = server(new JdbcTemplate(slowDisk(500, most, times, "UPDATE identity_session SET last_seen_at")));
+        ExecutorService phones = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<Long>> read = new ArrayList<>();
+            for (Login one : all) read.add(phones.submit(() -> {
+                long start = System.nanoTime();
+                assertEquals(one.account, server.withAuthenticatedGlance(one.token, one.client, s -> s.accountId()));
+                return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            }));
+            int waited = 0;
+            for (Future<Long> one : read) if (one.get(10, TimeUnit.SECONDS) >= 500) waited++;
+            assertEquals(1, waited, "only the one who writes");
+        } finally { phones.shutdownNow(); }
+        assertEquals(1, most.get());
+        assertTrue(times.get() <= 3, () -> "written together, not in " + times + " times");
+        for (Login one : all) assertEquals(clock.instant(), seen(one));
+    }
+
+    /** Somebody's session is held by his own booking: it is left for his next read, and the others are renewed. */
+    @Test void aSessionHeldElsewhereIsRenewedLater() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 4; i++) all.add(login(phone(20 + i)));
+        clock.advance(60);
+        var times = new java.util.concurrent.atomic.AtomicInteger();
+        var server = server(new JdbcTemplate(slowDisk(700, new java.util.concurrent.atomic.AtomicInteger(), times, "UPDATE identity_session SET last_seen_at")));
+        ExecutorService phones = Executors.newFixedThreadPool(4);
+        try (Held booking = new Held("SELECT id FROM identity_session WHERE gate_hash=? AND account_id=? FOR UPDATE", gate, all.get(1).account.toString())) {
+            Future<?> first = phones.submit(() -> server.withAuthenticatedGlance(all.getFirst().token, all.getFirst().client, s -> s.accountId()));
+            Thread.sleep(300);
+            assertEquals(1, times.get(), "the first one writes");
+            for (Login one : all.subList(1, 4)) assertEquals(one.account, server.withAuthenticatedGlance(one.token, one.client, s -> s.accountId()));
+            first.get(3, TimeUnit.SECONDS);
+            assertEquals(clock.instant().minusSeconds(60), seen(all.get(1)), "not his, held");
+            for (int i : new int[] { 0, 2, 3 }) assertEquals(clock.instant(), seen(all.get(i)));
+        } finally { phones.shutdownNow(); }
+        server.withAuthenticatedGlance(all.get(1).token, all.get(1).client, s -> s.accountId());
+        assertEquals(clock.instant(), seen(all.get(1)));
+    }
+
+    /** Signed out between his read and the moment it is written with the others: his session stays ended, as it was. */
+    @Test void aSessionEndedMeanwhileIsNotRenewedAmongTheOthers() throws Exception {
+        List<Login> all = new ArrayList<>();
+        for (int i = 0; i < 3; i++) all.add(login(phone(20 + i)));
+        clock.advance(60);
+        var server = server(new JdbcTemplate(slowDisk(700, new java.util.concurrent.atomic.AtomicInteger(), new java.util.concurrent.atomic.AtomicInteger(),
+                "UPDATE identity_session SET last_seen_at")));
+        ExecutorService phones = Executors.newFixedThreadPool(3);
+        try {
+            Future<?> first = phones.submit(() -> server.withAuthenticatedGlance(all.getFirst().token, all.getFirst().client, s -> s.accountId()));
+            Thread.sleep(200);
+            for (Login one : all.subList(1, 3)) server.withAuthenticatedGlance(one.token, one.client, s -> s.accountId());
+            sessions.revoke(all.get(1).token, all.get(1).client);
+            Instant left = seen(all.get(1));
+            first.get(5, TimeUnit.SECONDS);
+            assertEquals(left, seen(all.get(1)));
+            assertEquals(clock.instant(), seen(all.get(2)));
+            assertInvalid(() -> server.withAuthenticatedGlance(all.get(1).token, all.get(1).client, s -> s.accountId()), "signed out");
+        } finally { phones.shutdownNow(); }
+    }
+
+    /**
+     * Measured with 2 500 people on 16 December 2026: while the disk was busy, seven connections out of ten waited for the
+     * day's count of Google calls, the same row for everybody, and nothing was left for those who book or pay. One writes
+     * the count for the others; nobody else waits, and no call is forgotten.
+     */
+    @Test void theCountOfGoogleCallsTakesOneConnectionAtMost() throws Exception {
+        var calls = new MapsCalls(jdbc, gate, clock);
+        calls.counted(MapsUsage.Kind.ROUTE_TIME);
+        ExecutorService searches = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<?>> counts = new ArrayList<>();
+            try (Held somebodyElse = new Held("SELECT calls FROM maps_usage WHERE gate_hash=? FOR UPDATE", gate)) {
+                for (int call = 0; call < 8; call++) {
+                    var kind = call == 7 ? MapsUsage.Kind.ROUTE_PATH : MapsUsage.Kind.ROUTE_TIME;
+                    counts.add(searches.submit(() -> calls.counted(kind)));
+                }
+                Thread.sleep(1000);
+                assertEquals(1, counts.stream().filter(count -> !count.isDone()).count(), "one writes for the others");
+            }
+            for (Future<?> count : counts) count.get(5, TimeUnit.SECONDS);
+        } finally { searches.shutdownNow(); }
+        assertEquals(8, jdbc.queryForObject("SELECT calls FROM maps_usage WHERE gate_hash=? AND kind='route_time'", Integer.class, gate));
+        assertEquals(1, jdbc.queryForObject("SELECT calls FROM maps_usage WHERE gate_hash=? AND kind='route_path'", Integer.class, gate));
     }
 
     /** The database cuts a connection in the middle of a reading: that screen is refused, the next one finds a clean connection. */

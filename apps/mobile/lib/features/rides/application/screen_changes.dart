@@ -104,16 +104,32 @@ class ScreenChanges {
       Duration(milliseconds: math.min(30000, 5000 * failures) + _random.nextInt(5000));
 }
 
+/// What became of a reading.
+enum Reading {
+  answered,
+  /// The server said that it cannot for now: it is full, or starting again.
+  refused,
+  /// No answer at all: no network.
+  lost;
+
+  static Reading of(PhotoFailure failure) => switch (failure) {
+    PhotoFailure.unavailable => refused,
+    PhotoFailure.uncertain => lost,
+    _ => answered,
+  };
+}
+
 /// One screen kept up to date: read as soon as the server tells it, and every [quiet] in any case. While the server says
-/// nothing (no network, places taken, older server), every [every], as before 15 December 2026.
+/// nothing (no network, places taken, older server), every [every], as before 15 December 2026. A full server is asked
+/// again less and less often: phones that insist would keep it full.
 class LiveRefresh {
   LiveRefresh({required LoginFlow login, required this.parts, required this.read, required this.every,
       this.quiet = const Duration(seconds: 20), this.always}) : _changes = ScreenChanges.of(login);
 
   /// What this screen shows: {'rides'}, {'proposals'} or both.
   final Set<String> parts;
-  /// Reads these parts again; false when no answer came.
-  final Future<bool> Function(Set<String> parts) read;
+  /// Reads these parts again.
+  final Future<Reading> Function(Set<String> parts) read;
   final Duration every, quiet;
   /// True while the screen is to be read every [every] even if the server speaks (a search goes on because it is read).
   final bool Function()? always;
@@ -123,14 +139,17 @@ class LiveRefresh {
   final _waiting = <String>{};
   Timer? _tick, _moment;
   int _ticks = 0;
+  /// Readings refused one after the other.
+  int _refused = 0;
   AppLifecycleListener? _lifecycle;
 
   void start() {
     if (_tick != null) return;
-    _ticks = 0;
+    _ticks = _refused = 0;
     _tick = Timer.periodic(every, (_) {
       _ticks++;
-      if (_changes.telling && !(always?.call() ?? false) && every * _ticks < quiet) return;
+      final wait = _refused > 0 ? afterRefusals(_refused, every, quiet) : _changes.telling ? quiet : every;
+      if (!(always?.call() ?? false) && every * _ticks < wait) return;
       _again(parts);
     });
     _lifecycle = AppLifecycleListener(onResume: () { _changes.wake(); _again(parts); });
@@ -146,6 +165,12 @@ class LiveRefresh {
     _lifecycle?.dispose();
     _flight.cancel();
     _waiting.clear();
+  }
+
+  /// Once [every], then twice as long each time, [most] at most.
+  static Duration afterRefusals(int refusals, Duration every, Duration most) {
+    final wait = every * (1 << math.min(math.max(refusals - 1, 0), 10));
+    return wait < most ? wait : most;
   }
 
   /// Also reads once in [delay]: something shown runs out then.
@@ -167,7 +192,18 @@ class LiveRefresh {
       if (_tick == null || _waiting.isEmpty) return;
       final now = {..._waiting};
       _waiting.clear();
-      if (!await read(now)) _changes.lost();
+      switch (await read(now)) {
+        case Reading.answered:
+          _refused = 0;
+        case Reading.refused:
+          // The line the server keeps open is still good. What it refused is read with the next reading, whatever it is for.
+          _refused++;
+          _ticks = 0;
+          _waiting.addAll(now);
+        case Reading.lost:
+          _refused = 0;
+          _changes.lost();
+      }
     });
   }
 }

@@ -227,20 +227,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
     return (session, client);
   }
 
-  /// False when no answer came (no network, server unavailable).
-  Future<bool> _run(Future<void> Function() action, {bool quiet = false}) async {
-    if (_busy && !quiet) return true;
+  Future<Reading> _run(Future<void> Function() action, {bool quiet = false}) async {
+    if (_busy && !quiet) return Reading.answered;
     if (!quiet) setState(() { _busy = true; _message = null; });
     try {
       await action();
       // A background refresh that works again clears the message its earlier failure left (a server restarting).
       if (quiet && mounted && _message != null && _message == _quietFailure) setState(() => _message = null);
-      return true;
+      return Reading.answered;
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() => _message = driverRideMessage(problem.failure));
       if (quiet) _quietFailure = _message;
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
-      return problem.failure != PhotoFailure.uncertain && problem.failure != PhotoFailure.unavailable;
+      return Reading.of(problem.failure);
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
     }
@@ -498,9 +497,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
     if (every != null) {
       (_live ??= LiveRefresh(login: widget.login, parts: const {'rides', 'proposals'}, every: every,
-          read: (parts) async => !mounted || await _run(() => _refreshTold(parts), quiet: true))).start();
+          read: (parts) async => mounted ? await _run(() => _refreshTold(parts), quiet: true) : Reading.answered)).start();
       // The clients off his way come and go all around: no word of the server for them, the usual reading.
-      _nearbyTimer = Timer.periodic(every, (_) => _nearbyFlight.run(() async { if (mounted) await _refreshNearby(); }));
+      var turns = 0;
+      _nearbyTimer = Timer.periodic(every, (_) {
+        if (every * ++turns < LiveRefresh.afterRefusals(_nearbyRefused, every, const Duration(seconds: 20))) return;
+        turns = 0;
+        _nearbyFlight.run(() async { if (mounted) await _refreshNearby(); });
+      });
     }
     // The server forgets a position older than 60 seconds.
     if (presence != null) {
@@ -570,13 +574,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _live?.readIn(left < every ? every : left > const Duration(seconds: 30) ? const Duration(seconds: 30) : left + const Duration(milliseconds: 300));
   }
 
+  /// Refused one after the other by a full server: asked less and less often, like the rest ([LiveRefresh]).
+  int _nearbyRefused = 0;
   Future<void> _refreshNearby() async {
     if (!_canReceive || _destination == null) return;
     try {
       final (session, client) = _context();
       final nearby = await _gateway.nearbyClients(session, client);
+      _nearbyRefused = 0;
       if (mounted) setState(() => _nearby = nearby);
-    } on PhotoProblem {
+    } on PhotoProblem catch (problem) {
+      _nearbyRefused = Reading.of(problem.failure) == Reading.refused ? _nearbyRefused + 1 : 0;
       // The red lines are only an aid: the proposals stay, and so does what their own reading has to say.
     }
   }

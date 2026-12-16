@@ -22,7 +22,7 @@ class ServerSettingsTest {
         int threads = Integer.parseInt(settings().getProperty("server.tomcat.threads.max"));
         assertTrue(threads - PersistentSessionService.MOST_WAITING >= 40, "threads kept for reading");
         // And the other way round: when every screen waits for a slow database, somebody still books and pays.
-        assertTrue(threads - PersistentSessionService.MOST_WAITING - PersistentSessionService.MOST_LOOKING >= 20, "threads kept whoever waits");
+        assertTrue(threads - PersistentSessionService.MOST_WAITING - PersistentSessionService.MOST_LOOKING - PersistentSessionService.MOST_SENDING >= 20, "threads kept whoever waits");
     }
 
     /** « One state » and « held until it is kept » are only true at this level: never left to the database's own settings. */
