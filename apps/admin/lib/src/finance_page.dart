@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'agent_session.dart';
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+import 'money_controls.dart';
 import 'refund_queue.dart';
 
 const _methods = {'cm.mtn': 'MTN', 'cm.orange': 'Orange', 'credit': 'crédit', 'earnings': 'gains'};
@@ -111,6 +112,8 @@ class _FinancePageState extends State<FinancePage> {
       ],
       const SizedBox(height: 16),
       _gauge(theme, o),
+      const SizedBox(height: 16),
+      MoneyControlsCard(key: const ValueKey('money-controls'), session: s, onMoneyChanged: () => _run(_load)),
       if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const Divider(height: 32),

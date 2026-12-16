@@ -108,6 +108,10 @@ public final class PaymentService {
      */
     public void onRefusedWithdrawal(java.util.function.Consumer<String> told) { refusedWithdrawal = Objects.requireNonNull(told); }
 
+    /** Founder, 16 December 2026: the history of the money, checked before a withdrawal leaves; without it, nothing is checked. */
+    private volatile LedgerGuard guard;
+    public void guardedBy(LedgerGuard ledgerGuard) { guard = Objects.requireNonNull(ledgerGuard); }
+
     // ---- Paying ----
 
     /**
@@ -152,7 +156,9 @@ public final class PaymentService {
     /** Phase 1, in one transaction: the payment row, or the payment already made with this key or for this service. */
     private Object[] start(char[] token, String client, UUID key, String purpose, UUID target, String method, String number,
             Integer amountXaf, boolean topup, boolean internal) {
-        return sessions.withAuthenticatedSession(token, client, session -> {
+        var watched = guard;
+        List<Long> forged = new java.util.ArrayList<>();
+        Object[] started = sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "payment-v1", key.toString());
             var previous = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
@@ -187,6 +193,7 @@ public final class PaymentService {
             if (internal) {
                 String pocket = pocket(method, actor);
                 if (Ledger.balance(jdbc, gate, pocket) < credited) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
+                if (watched != null) forged.addAll(watched.forgedLines(pocket));
                 insert(id, actor, purpose, target, method, charged, credited, fee, 0, "succeeded", null, request, now);
                 apply(id, purpose, target.toString(), pocket, credited, now);
                 jdbc.update("UPDATE payment SET applied=1,settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
@@ -195,6 +202,10 @@ public final class PaymentService {
             insert(id, actor, purpose, target, method, charged, credited, fee, perMilleUp(charged, PROVIDER_COLLECT_PER_MILLE), "pending", number, request, now);
             return new Object[] { id, null };
         });
+        // Paid with money added by hand: the ride goes on as the founder decided, but the withdrawals stop at once, so
+        // that the same money cannot leave through the person who was paid with it.
+        if (!forged.isEmpty()) watched.alarm(forged);
+        return started;
     }
 
     /** Phase 2, outside any transaction: ask the provider to push the confirmation to the payer's phone. */
@@ -246,14 +257,15 @@ public final class PaymentService {
         PaymentProvider.Status status;
         try { status = provider.payment(r.reference); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
-        if (status.state() == PaymentProvider.State.PENDING) {
-            // The page of a payment whose first answer was lost: the payer's next check opens it.
-            String page = r.checkoutUrl == null ? provider.foundPage(r.reference) : null;
-            if (page != null) {
-                jdbc.update("UPDATE payment SET checkout_url=? WHERE gate_hash=? AND id=? AND state='pending' AND checkout_url IS NULL", page, gate, id);
-            }
-            return;
+        // A payment whose first answer was lost and found since: its page, opened by the payer's next check, and the
+        // provider's own reference, by which the nightly comparison recognises it.
+        String page = status.state() == PaymentProvider.State.PENDING && r.checkoutUrl == null ? provider.foundPage(r.reference) : null;
+        String real = provider.foundReference(r.reference);
+        if (page != null || real != null) {
+            jdbc.update("UPDATE payment SET checkout_url=COALESCE(checkout_url,?),provider_reference=COALESCE(?,provider_reference) "
+                    + "WHERE gate_hash=? AND id=? AND state='pending'", page, real, gate, id);
         }
+        if (status.state() == PaymentProvider.State.PENDING) return;
         // Told once this transaction is over, and only when it is the one that paid for the service.
         boolean[] paid = new boolean[1];
         settle(() -> {
@@ -395,6 +407,8 @@ public final class PaymentService {
 
     private WithdrawalView withdraw(char[] token, String client, UUID key, String pocketName, int amountXaf, int fee, String method, String phone) {
         String number = phone(phone);
+        var watched = guard;
+        List<Long> forged = new java.util.ArrayList<>();
         Object[] first = sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "withdrawal-v1", key.toString());
@@ -408,6 +422,10 @@ public final class PaymentService {
             if (!previous.isEmpty()) return new Object[] { withdrawalView(previous.getFirst(), true), null };
             String pocket = pocket(pocketName, actor);
             if (Ledger.balance(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
+            if (watched != null) {
+                forged.addAll(watched.forgedLines(pocket));
+                if (!forged.isEmpty() || watched.paused()) return new Object[] { null, PaymentException.Code.WITHDRAWALS_PAUSED };
+            }
             String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,pocket,amount_xaf,fee_xaf,expected_provider_cost_xaf,state,provider,"
                     + "phone_cipher,key_id,request_mac,created_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)",
@@ -418,6 +436,7 @@ public final class PaymentService {
                     new Ledger.Line(pocket, Ledger.REVENUE, fee)));
             return new Object[] { id, null };
         });
+        if (!forged.isEmpty()) watched.alarm(forged);
         if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
         if (first[0] instanceof WithdrawalView done) return done;
         String id = (String) first[0];
@@ -460,6 +479,8 @@ public final class PaymentService {
         PaymentProvider.Status status;
         try { status = provider.transfer(rows.getFirst()[1]); }
         catch (PaymentProvider.ProviderUnavailable unknown) { return; }
+        String real = provider.foundReference(rows.getFirst()[1]);
+        if (real != null) jdbc.update("UPDATE withdrawal SET provider_reference=? WHERE gate_hash=? AND id=? AND state='sent'", real, gate, id);
         if (status.state() == PaymentProvider.State.PENDING) return;
         boolean[] givenBack = { false };
         settle(() -> {

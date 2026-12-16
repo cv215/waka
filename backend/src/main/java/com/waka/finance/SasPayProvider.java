@@ -3,6 +3,8 @@ package com.waka.finance;
 import com.waka.finance.ProviderHttp.Reply;
 import com.waka.operations.infrastructure.OperationalEvents;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +12,11 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,6 +24,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import tools.jackson.core.JacksonException;
@@ -49,6 +58,7 @@ public final class SasPayProvider implements PaymentProvider {
     private static final int MAX_RESPONSE = 262144;
     private static final String UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private static final long SIGNATURE_WINDOW_SECONDS = 300;
+    private static final Pattern CURSOR = Pattern.compile("[?&]cursor=([^&#]{1,600})");
 
     private final HttpClient http = ProviderHttp.client();
     private final URI base;
@@ -123,6 +133,8 @@ public final class SasPayProvider implements PaymentProvider {
     @Override public Status payment(String reference) throws ProviderUnavailable { return lookup(reference, "payments/softpay/", "payments/"); }
 
     @Override public String foundPage(String reference) { return reference == null ? null : pages.get(reference); }
+
+    @Override public String foundReference(String reference) { return reference == null ? null : found.get(reference); }
 
     @Override
     public Started send(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable {
@@ -294,6 +306,37 @@ public final class SasPayProvider implements PaymentProvider {
         }
         throw new ProviderUnavailable("SASPAY_BALANCE_MISSING");
     }
+
+    /**
+     * {@code GET transactions/} (read on 16 December 2026): payments and payouts together, newest first, by cursor. Only the
+     * cursor of the {@code next} address is used, never the address itself. A row that cannot be read stops everything: a
+     * comparison made on half a list would say nothing.
+     */
+    @Override public Operations operations(Instant from, Instant to, String cursor) throws ProviderUnavailable {
+        Reply reply = get("transactions/?page_size=100&created_at__gte=" + query(from.truncatedTo(ChronoUnit.SECONDS).toString())
+                + "&created_at__lte=" + query(to.truncatedTo(ChronoUnit.SECONDS).toString()) + (cursor == null ? "" : "&cursor=" + query(cursor)));
+        if (!reply.ok()) throw new ProviderUnavailable("SASPAY_LIST");
+        JsonNode page = data(reply), rows = page.path("results");
+        if (!rows.isArray()) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+        var operations = new ArrayList<Operation>();
+        for (JsonNode row : rows) {
+            String id = text(row, "id"), flow = text(row, "flow_direction"), created = text(row, "created_at");
+            if (id == null || !id.matches(UUID) || flow == null || !flow.matches("INBOUND|OUTBOUND") || created == null) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+            boolean incoming = "INBOUND".equals(flow);
+            Status status = status(row, !incoming);
+            try {
+                operations.add(new Operation(id, incoming, status.state(), "XAF".equals(status.currency()) ? status.amountXaf() : null,
+                        OffsetDateTime.parse(created).toInstant()));
+            } catch (DateTimeParseException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
+        }
+        JsonNode next = page.path("next");
+        if (next.isMissingNode() || next.isNull() || next.isString() && next.asString().isEmpty()) return new Operations(operations, null);
+        Matcher following = CURSOR.matcher(next.isString() ? next.asString() : "");
+        if (!following.find()) throw new ProviderUnavailable("SASPAY_LIST_SHAPE");
+        try { return new Operations(operations, URLDecoder.decode(following.group(1), StandardCharsets.UTF_8)); }
+        catch (IllegalArgumentException unreadable) { throw new ProviderUnavailable("SASPAY_LIST_SHAPE"); }
+    }
+    private static String query(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
     private static String text(JsonNode row, String field) { return row.path(field).isString() ? row.path(field).asString() : null; }
     /** "1450300.00" or a number, zero allowed; the fraction is dropped (francs have none). Anything else: null. */
     static Long francs(JsonNode amount) {

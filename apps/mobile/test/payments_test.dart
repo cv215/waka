@@ -61,6 +61,8 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   /// The account is closed or signed out elsewhere: the server refuses the session everywhere.
   bool sessionRefused = false;
 
+  /// Founder, 16 December 2026: the history of the money was touched, the server lets no withdrawal leave.
+  bool withdrawalsPaused = false;
   /// The provider refuses to send the next withdrawals: the whole sum is back at once.
   bool refusesWithdrawals = false;
 
@@ -81,6 +83,7 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   @override
   Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int total, String method, String phone) async {
     calls.add('withdraw:$pocket:$total:$method:$phone');
+    if (withdrawalsPaused) throw const PhotoProblem(PhotoFailure.withdrawalsPaused);
     final received = withdrawalReceived(pocket, method, total);
     if (refusesWithdrawals) {
       return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
@@ -479,6 +482,23 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Confirme le paiement de 5000 F'), findsOneWidget);
     expect(gateway.payments.length, 2, reason: 'a new key: the refused payment is not found again');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('retraits suspendus par la sécurité : la raison est dite, l’argent reste dans la poche', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
+    gateway.withdrawalsPaused = true;
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await settle(tester);
+    expect(find.textContaining('Les retraits sont suspendus le temps d’une vérification'), findsOneWidget);
+    expect(find.textContaining('Ton argent reste sur ton compte'), findsOneWidget);
+    expect(gateway.earnings, 5000);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

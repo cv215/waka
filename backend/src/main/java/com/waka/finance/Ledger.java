@@ -18,10 +18,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * {@code earn:<account>} the earnings of a driver or sponsor (withdrawn at a lower fee);
  * {@code hold:<kind>:<id>} money paid for a service not yet delivered; {@code payout:<id>} a withdrawal
  * on its way; {@code provider:<name>} money held at the payment provider; {@code waka:revenue}.
+ *
+ * Since 16 December 2026 each line carries a seal only the server can make ({@link LedgerSeal}); {@link LedgerGuard}
+ * checks them every night and before each withdrawal.
  */
 public final class Ledger {
     public static final String REVENUE = "waka:revenue";
     public record Line(String debit, String credit, long amountXaf) { }
+
+    /** The seal of each namespace, set once when the server starts ({@link LedgerGuard#open}); without one, no seal is written. */
+    private static final Map<String, LedgerSeal> SEALS = new java.util.concurrent.ConcurrentHashMap<>();
+    static void sealWith(String gate, LedgerSeal seal) { SEALS.put(gate, seal); }
 
     private Ledger() { }
 
@@ -34,11 +41,16 @@ public final class Ledger {
         Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE gate_hash=? AND journal=?", Integer.class, gate, journal);
         if (existing != null && existing > 0) return false;
         int lineNo = 0;
+        LedgerSeal seal = SEALS.get(gate);
+        // Whole microseconds, as the column keeps them: the seal covers the date exactly as it will be read back.
+        LocalDateTime at = LocalDateTime.ofInstant(now.truncatedTo(java.time.temporal.ChronoUnit.MICROS), ZoneOffset.UTC);
         for (Line line : lines) {
             if (line.amountXaf() < 0) throw new IllegalArgumentException("LEDGER_NEGATIVE");
             if (line.amountXaf() == 0) continue;
-            jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,?,?,?,?,?)",
-                    gate, journal, ++lineNo, line.debit(), line.credit(), line.amountXaf(), LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+            lineNo++;
+            jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at,seal) VALUES (?,?,?,?,?,?,?,?)",
+                    gate, journal, lineNo, line.debit(), line.credit(), line.amountXaf(), at,
+                    seal == null ? null : seal.line(journal, lineNo, line.debit(), line.credit(), line.amountXaf(), at));
         }
         return true;
     }

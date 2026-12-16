@@ -140,6 +140,30 @@ public final class OperationalEvents {
         LOG.info("REFUSED_WITHDRAWALS refused={} told={}", refused, told);
     }
 
+    /** Founder, 16 December 2026: the history of the money was read again. Counts only; suspicions stop the withdrawals. */
+    public static void ledgerChecked(long lines, int suspicions, Integer checkpoint) {
+        if (suspicions > 0) LOG.error("LEDGER_SUSPICIOUS lines={} suspicions={}", lines, suspicions);
+        else LOG.info("LEDGER_CHECKED lines={} checkpoint={}", lines, checkpoint);
+    }
+
+    /** The withdrawals are stopped, and the founder's e-mail left now. */
+    public static void withdrawalsPausedTold() {
+        LOG.error("WITHDRAWALS_PAUSED told=true");
+    }
+
+    public static void ledgerCheckFailed(String failureClass) {
+        LOG.warn("LEDGER_CHECK_FAILED failure={}", failureClass);
+    }
+
+    /** The nightly comparison with the Mobile Money provider: counts only. */
+    public static void providerCompared(int operations, int gaps) {
+        LOG.info("PROVIDER_COMPARED operations={} gaps={}", operations, gaps);
+    }
+
+    public static void providerComparisonFailed(String failure) {
+        LOG.warn("PROVIDER_COMPARISON_FAILED failure={}", failure);
+    }
+
     public static void refusedWithdrawalsFailed(String failureClass) {
         LOG.info("REFUSED_WITHDRAWALS_FAILED failure={}", failureClass);
     }

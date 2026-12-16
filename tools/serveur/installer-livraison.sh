@@ -61,7 +61,11 @@ fi
 # Only what the service writes after this restart: it may have been retrying on its own before.
 since="$(date '+%Y-%m-%d %H:%M:%S')"
 sleep 1
-systemctl restart waka
+if ! systemctl restart waka; then
+  echo "WAKA n'a pas demarre. Les dernieres lignes :" >&2
+  journalctl -u waka -n 15 --no-pager -o cat >&2
+  exit 1
+fi
 for i in $(seq 1 60); do
   if journalctl -u waka --since "$since" --no-pager -o cat | grep -q APPLICATION_READY; then echo "WAKA est en ligne."; exit 0; fi
   if journalctl -u waka --since "$since" --no-pager -o cat | grep -qE "APPLICATION_STARTUP_REJECTED|PRODUCTION_[A-Z_]+_REQUIRED"; then break; fi

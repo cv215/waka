@@ -1,0 +1,142 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_admin/src/models.dart';
+import 'package:waka_admin/src/money_controls.dart';
+
+import 'governance_test.dart' as g;
+
+/// Founder, 16 December 2026 (« Alerte, blocage si fraude »): the controls of the money in the Finance page.
+Map<String, Object?> controls({bool paused = false, List<Object?> alarms = const [], List<Object?> gaps = const [], int? open, bool mayDecide = true,
+    bool running = false, bool late = false, bool comparable = true, bool compared = true}) => {
+  'withdrawalsPaused': paused, 'historyCheckedAt': g.now(), 'historyLines': 1240, 'alarms': alarms, 'comparable': comparable,
+  'comparedAt': compared ? g.now() : null, 'comparedOperations': compared ? 37 : null, 'comparisonLate': late, 'gaps': gaps, 'openGaps': open ?? gaps.length,
+  'running': running, 'mayDecide': mayDecide,
+};
+Map<String, Object?> gap(String kind, {String? id, int? ours, int? theirs, String? item}) => {
+  'id': id ?? g.id(), 'kind': kind, 'itemKind': item, 'itemId': item == null ? null : g.id(), 'reference': g.id(), 'oursXaf': ours, 'theirsXaf': theirs,
+  'occurredAt': g.now(), 'foundAt': g.now(),
+};
+Map<String, Object?> alarm() => {
+  'id': 1, 'reason': 'LINE_FORGED', 'raisedAt': g.now(), 'entryId': 4711, 'amountXaf': 900000, 'pocket': 'acct:${g.id()}', 'entryAt': g.now(),
+};
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await tester.pumpAndSettle();
+}
+
+Future<g.Server> _open(WidgetTester tester, List<Map<String, Object?>> answers, {double width = 1000, VoidCallback? changed}) async {
+  tester.view.physicalSize = Size(width, 2000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final (server, s, _) = (await tester.runAsync(() => g.ready(['FINANCE', 'HABILITATIONS'])))!;
+  for (final answer in answers) {
+    server.on('GET /api/v1/admin/finance/controls', (_) => g.json(200, answer));
+  }
+  await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListView(children: [MoneyControlsCard(session: s, onMoneyChanged: changed)]))));
+  await _settle(tester);
+  return server;
+}
+
+void main() {
+  test('lecture stricte : une réponse qui se contredit est refusée', () {
+    expect(MoneyControls.parse(controls(gaps: [gap('UNKNOWN_IN', theirs: 500)])).openGaps, 1);
+    for (final bad in [
+      {...controls(), 'openGaps': 3},
+      {...controls(), 'alarms': [alarm()]},
+      {...controls(), 'comparedOperations': null},
+      {...controls(), 'historyLines': -1},
+      {...controls(), 'withdrawalsPaused': 'false'},
+      controls(gaps: [gap('SOMETHING_ELSE')]),
+      controls(gaps: [{...gap('UNKNOWN_IN'), 'itemKind': 'payment'}]),
+      controls(gaps: [{...gap('UNKNOWN_IN'), 'phone': '+237670000000'}]),
+      controls(paused: true, alarms: [{...alarm(), 'reason': 'SOMETHING_ELSE'}]),
+      {...controls()}..remove('running'),
+    ]) {
+      expect(() => MoneyControls.parse(bad), throwsA(isA<ResponseShapeError>()), reason: jsonEncode(bad));
+    }
+  });
+
+  testWidgets('tout va bien : c’est dit, et un contrôle peut être demandé', (tester) async {
+    final server = await _open(tester, [controls()]);
+    expect(find.textContaining('Historique de l’argent intact : 1240 lignes'), findsOneWidget);
+    expect(find.textContaining('37 opérations'), findsOneWidget);
+    expect(find.text('Aucun écart à regarder.'), findsOneWidget);
+    expect(find.text('Rouvrir les retraits'), findsNothing);
+    server.on('POST /api/v1/admin/finance/controls/runs', (_) => g.json(200, controls(running: true)));
+    await tester.tap(find.text('Contrôler maintenant'));
+    await _settle(tester);
+    expect(jsonDecode(server.requests.last.body), <String, Object?>{});
+    expect(find.textContaining('Contrôle demandé'), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Contrôler maintenant')).onPressed, isNull, reason: 'déjà demandé');
+  });
+
+  testWidgets('historique modifié : retraits arrêtés, rouverts par le super administrateur avec un motif', (tester) async {
+    var changed = 0;
+    final server = await _open(tester, [controls(paused: true, alarms: [alarm()])], changed: () => changed++);
+    expect(find.text('Retraits arrêtés : l’historique de l’argent a été modifié'), findsOneWidget);
+    expect(find.textContaining('900\u202f000 F'), findsOneWidget);
+    expect(find.textContaining('Historique de l’argent intact'), findsNothing);
+    server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
+    await tester.tap(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'vérifié');
+    await tester.tap(find.text('Rouvrir'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Motif en majuscules'), findsOneWidget);
+    expect(server.requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/reopenings')), isEmpty);
+    await tester.enterText(find.byType(TextField), 'HISTORIQUE_VERIFIE');
+    await tester.tap(find.text('Rouvrir'));
+    await _settle(tester);
+    expect(jsonDecode(server.requests.last.body), {'lines': 'undo', 'reasonCode': 'HISTORIQUE_VERIFIE'}, reason: 'annuler est le choix proposé');
+    expect(server.requests.last.headers['X-Waka-Admin-Session'], g.adminToken);
+    expect(find.textContaining('Les retraits sont rouverts'), findsOneWidget);
+    expect(changed, 1, reason: 'les totaux sont relus');
+  });
+
+  testWidgets('un comptable voit l’alerte et les écarts, sans pouvoir décider', (tester) async {
+    await _open(tester, [controls(paused: true, alarms: [alarm()], gaps: [gap('UNKNOWN_OUT', theirs: 70000)], mayDecide: false)]);
+    expect(find.textContaining('Seul le super administrateur peut rouvrir'), findsOneWidget);
+    expect(find.text('Rouvrir les retraits'), findsNothing);
+    expect(find.text('Argent sorti de SasPay, inconnu d’Ouimoon'), findsOneWidget);
+    expect(find.textContaining('SasPay : 70\u202f000 F'), findsOneWidget);
+    expect(find.text('Vérifié, classer'), findsNothing);
+  });
+
+  testWidgets('un écart vérifié est classé avec un motif ; sur un petit téléphone rien ne déborde', (tester) async {
+    final id = g.id();
+    final server = await _open(tester, [controls(gaps: [for (final k in ProviderGap.kinds.keys)
+      gap(k, id: k == 'AMOUNT_DIFFERS' ? id : null, ours: 5000, theirs: 500, item: 'payment')])], width: 320);
+    expect(find.text('8 écarts à regarder. Rien n’a été bloqué ni changé.'), findsOneWidget);
+    server.on('POST /api/v1/admin/finance/gaps/$id/closings', (_) => g.json(200, controls()));
+    final button = find.descendant(of: find.ancestor(of: find.text('Le montant n’est pas le même'), matching: find.byType(Column)).first,
+        matching: find.text('Vérifié, classer'));
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Classer'));
+    await _settle(tester);
+    expect(jsonDecode(server.requests.last.body), {'reasonCode': 'VERIFIE_DANS_SASPAY'});
+    expect(find.text('Écart classé et inscrit au journal.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('comparaison muette depuis deux jours, pas encore faite, ou impossible : chaque cas est dit', (tester) async {
+    await _open(tester, [controls(late: true, compared: false), controls(comparable: false, compared: false)]);
+    expect(find.textContaining('depuis plus de deux jours'), findsOneWidget);
+    expect(find.text('Comparaison avec SasPay : pas encore faite.'), findsOneWidget);
+    expect(find.text('Aucun écart à regarder.'), findsNothing, reason: 'rien n’a été comparé');
+    await tester.tap(find.text('Actualiser'));
+    await _settle(tester);
+    expect(find.textContaining('pas de comparaison possible'), findsOneWidget);
+  });
+
+  testWidgets('un serveur qui ne répond pas laisse la page utilisable', (tester) async {
+    await _open(tester, []);
+    expect(find.text('Contrôles'), findsOneWidget);
+    expect(find.text('Actualiser'), findsOneWidget);
+  });
+}

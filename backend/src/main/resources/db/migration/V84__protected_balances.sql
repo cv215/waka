@@ -28,9 +28,18 @@ ALTER TABLE promotion
         AND (state <> 'pending' OR decided_at IS NULL) AND (state <> 'refused' OR decided_at IS NOT NULL)),
     ADD CONSTRAINT ck_promotion_budget_cap CHECK (budget_xaf <= 500000 OR (decided_at IS NULL AND state <> 'pending'));
 
--- 2. The seal of a line: HMAC-SHA256 of its content with a key only the server holds, never in the database. The lines
--- written before this date have none; the first checkpoint covers them.
+-- 2. The seal of a line: HMAC-SHA256 of its content with a key only the server holds, never in the database.
 ALTER TABLE ledger_entry ADD COLUMN seal BINARY(32) NULL;
+
+-- The seal of a line that has none of its own: those written before this date, sealed once at the first start, and those
+-- the super administrator keeps after having looked at an alarm. Rows are only ever added.
+CREATE TABLE ledger_late_seal (
+    gate_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    entry_id BIGINT NOT NULL,
+    seal BINARY(32) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (gate_hash, entry_id, seal)
+) ENGINE=InnoDB;
 
 -- One row a night: the running digest of every line up to up_to_id, sealed too. 'start' is the first, 'reviewed' the one
 -- the super administrator asks for after having looked at an alarm (alarm_id: the last alarm it answers). Never changed.
@@ -46,7 +55,7 @@ CREATE TABLE ledger_checkpoint (
     created_at DATETIME(6) NOT NULL,
     seal BINARY(32) NOT NULL,
     PRIMARY KEY (gate_hash, seq),
-    CONSTRAINT ck_ledger_checkpoint_kind CHECK (kind IN ('start', 'night', 'reviewed')),
+    CONSTRAINT ck_ledger_checkpoint_kind CHECK (kind IN ('start', 'check', 'reviewed')),
     CONSTRAINT ck_ledger_checkpoint_values CHECK (seq >= 1 AND up_to_id >= 0 AND line_count >= 0 AND alarm_id >= 0),
     CONSTRAINT ck_ledger_checkpoint_author CHECK ((kind = 'reviewed') = (created_by IS NOT NULL))
 ) ENGINE=InnoDB;

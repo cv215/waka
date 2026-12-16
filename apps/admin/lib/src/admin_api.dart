@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
 import 'models.dart';
+import 'money_controls.dart' show MoneyControls;
 import 'support_mail.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
@@ -390,6 +391,28 @@ class AdminApi {
     if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
     return ProviderBalance.parse(await _json('POST', '/api/v1/admin/finance/provider-balance/resets', 200,
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
+  }
+
+  /// Founder, 16 December 2026: the history of the money and the comparison with the provider.
+  Future<MoneyControls> moneyControls(ClientSession session, String clientRef, AdminSession admin) async =>
+      MoneyControls.parse(await _json('GET', '/api/v1/admin/finance/controls', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 131072));
+
+  Future<MoneyControls> runMoneyControls(ClientSession session, String clientRef, AdminSession admin) async =>
+      MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/controls/runs', 200, session: session, clientRef: clientRef, admin: admin,
+          body: const {}, maxBytes: 131072));
+
+  /// [lines]: undo cancels the money added outside the application, keep leaves it. Super administrator, audited.
+  Future<MoneyControls> reopenWithdrawals(ClientSession session, String clientRef, AdminSession admin, String lines, String reasonCode) async {
+    if (!reasonPattern.hasMatch(reasonCode) || !{'undo', 'keep'}.contains(lines)) throw const ApiProblem(400, null);
+    return MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/controls/reopenings', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'lines': lines, 'reasonCode': reasonCode}, maxBytes: 131072));
+  }
+
+  Future<MoneyControls> closeProviderGap(ClientSession session, String clientRef, AdminSession admin, String gapId, String reasonCode) async {
+    if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
+    return MoneyControls.parse(await _json('POST', '/api/v1/admin/finance/gaps/${uuid(gapId)}/closings', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'reasonCode': reasonCode}, maxBytes: 131072));
   }
 
   Future<List<FinanceCase>> financeCases(ClientSession session, String clientRef, AdminSession admin) async =>

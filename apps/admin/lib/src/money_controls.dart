@@ -1,0 +1,310 @@
+import 'package:flutter/material.dart';
+
+import 'agent_session.dart';
+import 'finance_page.dart' show francs;
+import 'governance_pages.dart' show shortDate;
+import 'models.dart';
+
+/// Founder, 16 December 2026: what the nightly controls of the money found. An answer whose parts contradict each other
+/// is refused, like the other figures of this page.
+class MoneyControls {
+  const MoneyControls(this.withdrawalsPaused, this.historyCheckedAt, this.historyLines, this.alarms, this.comparable, this.comparedAt,
+      this.comparedOperations, this.comparisonLate, this.gaps, this.openGaps, this.running, this.mayDecide);
+  final bool withdrawalsPaused, comparable, comparisonLate, running, mayDecide;
+  final DateTime? historyCheckedAt, comparedAt;
+  final int? historyLines, comparedOperations;
+  final int openGaps;
+  final List<LedgerAlarm> alarms;
+  final List<ProviderGap> gaps;
+
+  factory MoneyControls.parse(Object? value) {
+    final m = exact(value, {'withdrawalsPaused', 'historyCheckedAt', 'historyLines', 'alarms', 'comparable', 'comparedAt', 'comparedOperations',
+      'comparisonLate', 'gaps', 'openGaps', 'running', 'mayDecide'});
+    final alarms = m['alarms'], gaps = m['gaps'], open = m['openGaps'];
+    if (alarms is! List<Object?> || alarms.length > 50 || gaps is! List<Object?> || gaps.length > 100 || open is! int || open < gaps.length
+        || gaps.length < 100 && open != gaps.length) {
+      throw const ResponseShapeError();
+    }
+    for (final k in const ['withdrawalsPaused', 'comparable', 'comparisonLate', 'running', 'mayDecide']) {
+      if (m[k] is! bool) throw const ResponseShapeError();
+    }
+    final result = MoneyControls(m['withdrawalsPaused'] as bool, optionalInstant(m['historyCheckedAt']), _count(m['historyLines']),
+        alarms.map(LedgerAlarm.parse).toList(), m['comparable'] as bool, optionalInstant(m['comparedAt']), _count(m['comparedOperations']),
+        m['comparisonLate'] as bool, gaps.map(ProviderGap.parse).toList(), open, m['running'] as bool, m['mayDecide'] as bool);
+    if (!result.withdrawalsPaused && result.alarms.isNotEmpty || (result.historyCheckedAt == null) != (result.historyLines == null)
+        || (result.comparedAt == null) != (result.comparedOperations == null)) {
+      throw const ResponseShapeError();
+    }
+    return result;
+  }
+}
+
+int? _count(Object? value) {
+  if (value == null) return null;
+  if (value is! int || value < 0) throw const ResponseShapeError();
+  return value;
+}
+
+/// One thing found in the history of the money: a line without a genuine seal, or a history that is no longer the same.
+class LedgerAlarm {
+  const LedgerAlarm(this.id, this.reason, this.raisedAt, this.entryId, this.amountXaf, this.pocket, this.entryAt);
+  final int id;
+  final String reason;
+  final DateTime raisedAt;
+  final int? entryId, amountXaf;
+  final String? pocket;
+  final DateTime? entryAt;
+  static const reasons = {
+    'LINE_FORGED': 'Ligne écrite ou modifiée sans passer par l’application',
+    'HISTORY_CHANGED': 'Des lignes déjà vérifiées ont été modifiées ou effacées',
+    'CHECKPOINT_CHANGED': 'Un contrôle déjà enregistré a été modifié',
+    'CHECKPOINT_MISSING': 'Un contrôle déjà enregistré a disparu',
+  };
+  factory LedgerAlarm.parse(Object? value) {
+    final m = exact(value, {'id', 'reason', 'raisedAt', 'entryId', 'amountXaf', 'pocket', 'entryAt'});
+    final id = m['id'], reason = m['reason'], entry = m['entryId'], amount = m['amountXaf'], pocket = m['pocket'];
+    if (id is! int || id < 1 || !reasons.containsKey(reason) || entry is! int? || amount is! int? || pocket is! String? || (pocket?.length ?? 0) > 80) {
+      throw const ResponseShapeError();
+    }
+    return LedgerAlarm(id, reason as String, instant(m['raisedAt']), entry, amount, pocket, optionalInstant(m['entryAt']));
+  }
+}
+
+/// An operation that Ouimoon and the provider do not tell in the same way.
+class ProviderGap {
+  const ProviderGap(this.id, this.kind, this.itemKind, this.itemId, this.reference, this.oursXaf, this.theirsXaf, this.occurredAt, this.foundAt);
+  final String id, kind, reference;
+  final String? itemKind, itemId;
+  final int? oursXaf, theirsXaf;
+  final DateTime occurredAt, foundAt;
+  static const kinds = {
+    'UNKNOWN_IN': 'Argent reçu chez SasPay, inconnu d’Ouimoon',
+    'UNKNOWN_OUT': 'Argent sorti de SasPay, inconnu d’Ouimoon',
+    'RECEIVED_NOT_CREDITED': 'Paiement reçu chez SasPay, pas compté dans Ouimoon',
+    'CREDITED_NOT_RECEIVED': 'Compté dans Ouimoon, jamais reçu chez SasPay',
+    'SENT_AND_GIVEN_BACK': 'Retrait payé par SasPay et aussi rendu dans Ouimoon',
+    'MARKED_SENT_NOT_SENT': 'Retrait marqué envoyé, pas payé par SasPay',
+    'AMOUNT_DIFFERS': 'Le montant n’est pas le même',
+    'LEDGER_WITHOUT_OPERATION': 'Argent ajouté à l’historique sans aucun paiement',
+  };
+  factory ProviderGap.parse(Object? value) {
+    final m = exact(value, {'id', 'kind', 'itemKind', 'itemId', 'reference', 'oursXaf', 'theirsXaf', 'occurredAt', 'foundAt'});
+    final kind = m['kind'], item = m['itemKind'], itemId = m['itemId'], reference = m['reference'];
+    if (!kinds.containsKey(kind) || !const {null, 'payment', 'withdrawal'}.contains(item) || (item == null) != (itemId == null)
+        || reference is! String || reference.isEmpty || reference.length > 100) {
+      throw const ResponseShapeError();
+    }
+    return ProviderGap(uuid(m['id']), kind as String, item as String?, itemId == null ? null : uuid(itemId), reference, _count(m['oursXaf']),
+        _count(m['theirsXaf']), instant(m['occurredAt']), instant(m['foundAt']));
+  }
+}
+
+/// « Contrôles », in the Finance page. FINANCE reads it and may ask for a control now; only the super administrator
+/// reopens the withdrawals or closes a difference, each time with a reason written to the journal.
+class MoneyControlsCard extends StatefulWidget {
+  const MoneyControlsCard({super.key, required this.session, this.onMoneyChanged});
+  final AgentSession session;
+  /// Undoing forged lines changes the totals shown above.
+  final VoidCallback? onMoneyChanged;
+  @override
+  State<MoneyControlsCard> createState() => _MoneyControlsCardState();
+}
+
+class _MoneyControlsCardState extends State<MoneyControlsCard> {
+  MoneyControls? _controls;
+  String? _message;
+  bool _busy = false;
+  AgentSession get s => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    _run(() => s.api.moneyControls(s.client!, s.clientRef, s.admin!));
+  }
+
+  Future<bool> _run(Future<MoneyControls> Function() action, [String? done]) async {
+    if (_busy) return false;
+    setState(() { _busy = true; _message = null; });
+    try {
+      final controls = await action();
+      if (mounted) setState(() { _controls = controls; _message = done; });
+      return true;
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _message = messageFor(problem));
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _reopen() async {
+    final answer = await showDialog<(String, String)>(context: context, builder: (_) => const _ReopenDialog());
+    if (answer == null) return;
+    final done = await _run(() => s.api.reopenWithdrawals(s.client!, s.clientRef, s.admin!, answer.$1, answer.$2),
+        'Les retraits sont rouverts. Ta décision est inscrite au journal.');
+    if (done) widget.onMoneyChanged?.call();
+  }
+
+  Future<void> _close(ProviderGap gap) async {
+    final reason = await showDialog<String>(context: context, builder: (_) => const _CloseDialog());
+    if (reason == null) return;
+    await _run(() => s.api.closeProviderGap(s.client!, s.clientRef, s.admin!, gap.id, reason), 'Écart classé et inscrit au journal.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context), colors = theme.colorScheme, c = _controls;
+    Widget line(bool good, String text) => Padding(padding: const EdgeInsets.only(top: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(good ? Icons.check_circle_outline : Icons.warning_amber_rounded, size: 20, color: good ? colors.primary : colors.error),
+      const SizedBox(width: 8),
+      Expanded(child: Text(text)),
+    ]));
+    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Contrôles', style: theme.textTheme.titleLarge),
+      const Text('Chaque nuit à 3 h 30, Ouimoon relit tout l’historique de l’argent et le compare avec les opérations de SasPay.'),
+      if (c != null) ...[
+        if (c.withdrawalsPaused) _paused(theme, c)
+        else line(true, c.historyCheckedAt == null ? 'Historique de l’argent : première vérification dans quelques minutes.'
+            : 'Historique de l’argent intact : ${c.historyLines} lignes vérifiées le ${shortDate(c.historyCheckedAt!)}.'),
+        if (!c.comparable) line(true, 'Ce prestataire ne donne pas la liste de ses opérations : pas de comparaison possible.')
+        else if (c.comparedAt == null) line(!c.comparisonLate, 'Comparaison avec SasPay : pas encore faite.')
+        else line(!c.comparisonLate, 'Comparé avec SasPay le ${shortDate(c.comparedAt!)} : ${c.comparedOperations} opérations.'),
+        if (c.comparisonLate) line(false, 'SasPay ne donne plus sa liste depuis plus de deux jours. Les paiements et les retraits continuent.'),
+        if (c.comparedAt != null && c.openGaps == 0) line(true, 'Aucun écart à regarder.'),
+        if (c.openGaps > 0) ...[
+          line(false, c.openGaps == 1 ? '1 écart à regarder. Rien n’a été bloqué ni changé.'
+              : '${c.openGaps} écarts à regarder. Rien n’a été bloqué ni changé.'),
+          for (final gap in c.gaps) _gap(gap, c.mayDecide),
+          if (c.openGaps > c.gaps.length) Text('Les ${c.gaps.length} plus récents sont affichés.', style: theme.textTheme.bodySmall),
+        ],
+      ],
+      if (_message != null) Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true, child: Text(_message!))),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        OutlinedButton(
+          onPressed: _busy || (c?.running ?? false) ? null : () => _run(() => s.api.runMoneyControls(s.client!, s.clientRef, s.admin!),
+              'Contrôle demandé : il commence dans moins d’une minute. Touche « Actualiser » pour voir le résultat.'),
+          child: const Text('Contrôler maintenant'),
+        ),
+        TextButton(onPressed: _busy ? null : () => _run(() => s.api.moneyControls(s.client!, s.clientRef, s.admin!)), child: const Text('Actualiser')),
+      ]),
+    ])));
+  }
+
+  Widget _paused(ThemeData theme, MoneyControls c) {
+    final ink = TextStyle(color: theme.colorScheme.onErrorContainer);
+    return Semantics(liveRegion: true, child: Container(
+      margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(8)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Retraits arrêtés : l’historique de l’argent a été modifié', style: theme.textTheme.titleMedium!.merge(ink)),
+        Text('Les courses et les paiements continuent.', style: ink),
+        for (final a in c.alarms) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText([
+          LedgerAlarm.reasons[a.reason]!,
+          if (a.amountXaf != null) francs(a.amountXaf!),
+          if (a.pocket != null) 'compte ${a.pocket}',
+          if (a.entryAt != null) 'ligne du ${shortDate(a.entryAt!)}',
+          'trouvé le ${shortDate(a.raisedAt)}',
+        ].join(' · '), style: ink)),
+        const SizedBox(height: 12),
+        if (c.mayDecide) Align(alignment: Alignment.centerLeft,
+            child: FilledButton(onPressed: _busy ? null : _reopen, child: const Text('Rouvrir les retraits')))
+        else Text('Seul le super administrateur peut rouvrir les retraits. Il a été prévenu par e-mail.', style: ink),
+      ]),
+    ));
+  }
+
+  Widget _gap(ProviderGap gap, bool mayDecide) => Padding(padding: const EdgeInsets.only(top: 12), child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(ProviderGap.kinds[gap.kind]!, style: Theme.of(context).textTheme.titleSmall),
+      Text([
+        if (gap.oursXaf != null) 'Ouimoon : ${francs(gap.oursXaf!)}',
+        if (gap.theirsXaf != null) 'SasPay : ${francs(gap.theirsXaf!)}',
+        shortDate(gap.occurredAt),
+      ].join(' · ')),
+      SelectableText('${switch (gap.itemKind) { 'payment' => 'Paiement', 'withdrawal' => 'Retrait', _ => 'Référence' }} ${gap.itemId ?? gap.reference}'
+          '${gap.itemId == null || gap.itemId == gap.reference ? '' : '\nRéférence SasPay ${gap.reference}'}',
+          style: Theme.of(context).textTheme.bodySmall),
+      if (mayDecide) TextButton(onPressed: _busy ? null : () => _close(gap), child: const Text('Vérifié, classer')),
+    ],
+  ));
+}
+
+class _ReopenDialog extends StatefulWidget {
+  const _ReopenDialog();
+  @override
+  State<_ReopenDialog> createState() => _ReopenDialogState();
+}
+
+class _ReopenDialogState extends State<_ReopenDialog> {
+  final _reason = TextEditingController(text: 'HISTORIQUE_VERIFIE');
+  String _lines = 'undo';
+  String? _error;
+
+  @override
+  void dispose() { _reason.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Rouvrir les retraits'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Que faire de l’argent ajouté sans passer par l’application ? Rien n’est effacé, tout reste au journal.'),
+      RadioGroup<String>(groupValue: _lines, onChanged: (v) => setState(() => _lines = v!), child: const Column(children: [
+        RadioListTile<String>(value: 'undo', title: Text('L’annuler'), subtitle: Text('Les comptes reviennent à leur vrai solde.')),
+        RadioListTile<String>(value: 'keep', title: Text('Le garder'), subtitle: Text('Seulement si tu sais d’où il vient.')),
+      ])),
+      const SizedBox(height: 8),
+      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
+      if (_error != null) Text(_error!),
+    ])),
+    actions: [
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+      FilledButton(onPressed: () {
+        final reason = _reason.text.trim();
+        if (!reasonPattern.hasMatch(reason)) {
+          setState(() => _error = 'Motif en majuscules, par exemple HISTORIQUE_VERIFIE.');
+        } else {
+          Navigator.of(context).pop((_lines, reason));
+        }
+      }, child: const Text('Rouvrir')),
+    ],
+  );
+}
+
+class _CloseDialog extends StatefulWidget {
+  const _CloseDialog();
+  @override
+  State<_CloseDialog> createState() => _CloseDialogState();
+}
+
+class _CloseDialogState extends State<_CloseDialog> {
+  final _reason = TextEditingController(text: 'VERIFIE_DANS_SASPAY');
+  String? _error;
+
+  @override
+  void dispose() { _reason.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Classer cet écart'),
+    content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Vérifie d’abord l’opération dans le tableau de bord de SasPay. L’écart quitte la liste ; aucun solde ne change.'),
+      const SizedBox(height: 8),
+      TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
+      if (_error != null) Text(_error!),
+    ]),
+    actions: [
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+      FilledButton(onPressed: () {
+        final reason = _reason.text.trim();
+        if (!reasonPattern.hasMatch(reason)) {
+          setState(() => _error = 'Motif en majuscules, par exemple VERIFIE_DANS_SASPAY.');
+        } else {
+          Navigator.of(context).pop(reason);
+        }
+      }, child: const Text('Classer')),
+    ],
+  );
+}
