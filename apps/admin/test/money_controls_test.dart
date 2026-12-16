@@ -82,7 +82,7 @@ void main() {
     expect(stopped.map((t) => t.urgency), [Urgency.urgent, Urgency.soon]);
     expect(stopped.map((t) => t.section).toSet(), {AdminSection.finance});
     final agent = (await board(controls(paused: true, alarms: [alarm()], mayDecide: false), functions: ['FINANCE'])).tasks!;
-    expect(agent.single.detail, startsWith('Seul le super administrateur peut les rouvrir'));
+    expect(agent.single.detail, 'Historique de l’argent modifié · le fondateur décide');
     expect((await board(controls(late: true))).tasks!.single.title, 'Comparaison avec SasPay en retard');
   });
 
@@ -151,19 +151,44 @@ void main() {
     await tester.tap(find.text('Retirer cet argent'));
     await tester.tap(find.text('Rouvrir'));
     await _settle(tester);
-    expect(jsonDecode(server.requests.last.body), {'lines': 'undo', 'reasonCode': 'HISTORIQUE_VERIFIE'});
+    expect(jsonDecode(server.requests.last.body), {'lines': 'undo', 'forgedXaf': '900000', 'reasonCode': 'HISTORIQUE_VERIFIE'}, reason: 'la somme lue est envoyée');
     expect(server.requests.last.headers['X-Waka-Admin-Session'], g.adminToken);
     expect(find.textContaining('Les retraits sont rouverts'), findsOneWidget);
     expect(changed, 1, reason: 'les totaux sont relus');
   });
 
-  testWidgets('cinquante lignes d’un coup : le total est un minimum, et le serveur passe avant la fraude', (tester) async {
+  testWidgets('la somme a changé entre la lecture et la décision : rien n’est décidé, la nouvelle somme est montrée', (tester) async {
+    var changed = 0;
+    final server = await _open(tester, [controls(paused: true, alarms: [alarm()]), controls(paused: true, alarms: [alarm(), {...alarm(), 'id': 2}])],
+        changed: () => changed++);
+    server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.problem(409, 'AMOUNT_CHANGED'));
+    server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
+    await tester.tap(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retirer cet argent'));
+    await tester.tap(find.text('Rouvrir'));
+    await _settle(tester);
+    await _settle(tester);
+    expect(find.textContaining('Rien n’a été décidé'), findsOneWidget);
+    expect(changed, 0);
+    await tester.tap(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1\u202f800\u202f000 F'), findsOneWidget);
+    await tester.tap(find.text('Retirer cet argent'));
+    await tester.tap(find.text('Rouvrir'));
+    await _settle(tester);
+    expect(jsonDecode(server.requests.last.body)['forgedXaf'], '1800000');
+    expect(find.textContaining('Les retraits sont rouverts'), findsOneWidget);
+    expect(changed, 1);
+  });
+
+  testWidgets('cinquante lignes d’un coup : le serveur passe avant la fraude', (tester) async {
     await _open(tester, [controls(paused: true, alarms: [for (var i = 1; i <= 50; i++) {...alarm(), 'id': i}])], width: 320);
     await tester.ensureVisible(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('au moins 45\u202f000\u202f000 F'), findsOneWidget);
+    expect(find.textContaining('45\u202f000\u202f000 F'), findsOneWidget);
     expect(find.textContaining('Fais vérifier le serveur avant de choisir.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

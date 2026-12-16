@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'admin_api.dart' show ApiProblem;
 import 'agent_session.dart';
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
@@ -123,7 +124,7 @@ class MoneyControlsCard extends StatefulWidget {
 class _MoneyControlsCardState extends State<MoneyControlsCard> {
   MoneyControls? _controls;
   String? _message;
-  bool _busy = false;
+  bool _busy = false, _changed = false;
   AgentSession get s => widget.session;
 
   @override
@@ -134,7 +135,7 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
 
   Future<bool> _run(Future<MoneyControls> Function() action, [String? done]) async {
     if (_busy) return false;
-    setState(() { _busy = true; _message = null; });
+    setState(() { _busy = true; _message = null; _changed = false; });
     try {
       final controls = await action();
       if (mounted) {
@@ -145,6 +146,7 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
     } on Object catch (problem) {
       s.handleSessionLoss(problem);
       if (mounted) setState(() => _message = messageFor(problem));
+      _changed = problem is ApiProblem && problem.code == 'AMOUNT_CHANGED';
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -152,11 +154,17 @@ class _MoneyControlsCardState extends State<MoneyControlsCard> {
   }
 
   Future<void> _reopen() async {
-    final answer = await showDialog<(String, String)>(context: context, builder: (_) => _ReopenDialog(_controls!));
+    final read = _controls!;
+    final answer = await showDialog<(String, String)>(context: context, builder: (_) => _ReopenDialog(read));
     if (answer == null) return;
-    final done = await _run(() => s.api.reopenWithdrawals(s.client!, s.clientRef, s.admin!, answer.$1, answer.$2),
+    final done = await _run(() => s.api.reopenWithdrawals(s.client!, s.clientRef, s.admin!, answer.$1, read.forgedXaf, answer.$2),
         'Les retraits sont rouverts. Ta décision est inscrite au journal.');
     if (done) widget.onMoneyChanged?.call();
+    // Other lines were found since: the amount is read again, and the decision made again in front of it.
+    if (_changed && mounted) {
+      await _run(() => s.api.moneyControls(s.client!, s.clientRef, s.admin!),
+          'Rien n’a été décidé : la somme trouvée a changé depuis ta lecture. La voici à jour, relis-la avant de choisir.');
+    }
   }
 
   Future<void> _close(ProviderGap gap) async {
@@ -268,7 +276,7 @@ class _ReopenDialogState extends State<_ReopenDialog> {
     return AlertDialog(
     title: const Text('Rouvrir les retraits'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(_added ? 'Argent ajouté sans passer par l’application : ${c.many ? 'au moins ' : ''}${francs(c.forgedXaf)}, '
+      Text(_added ? 'Argent ajouté sans passer par l’application : ${francs(c.forgedXaf)}, '
           'sur ${c.forgedPockets} ${c.forgedPockets == 1 ? 'compte' : 'comptes'}.'
           : 'Aucune somme ajoutée : des lignes ont été changées ou effacées.', style: const TextStyle(fontWeight: FontWeight.w600)),
       if (c.many) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Autant de lignes d’un coup viennent plutôt d’une ancienne version du '

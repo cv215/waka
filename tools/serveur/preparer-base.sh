@@ -49,7 +49,8 @@ nouveau=non
 if grep -q 'infrastructure/MigrationsOnly.class' "$JAR"; then nouveau=oui; fi
 if [[ "$nouveau" == oui ]]; then
   # MySQL ne sait pas annuler une migration arretee au milieu : la base telle qu'elle est, service arrete, est gardee.
-  # Le nom sans date est celui d'un essai non termine : il n'est jamais remplace par une base a moitie changee.
+  # Le nom sans date est celui d'un essai non termine : il n'est jamais remplace par une base a moitie changee. Sans cette
+  # copie (disque plein...), rien n'est change : une migration arretee au milieu ne pourrait pas etre reprise.
   copie="$SAUVEGARDES/waka_prod-avant-${empreinte:0:12}.sql.gz"
   install -d -o root -g root -m 0700 "$SAUVEGARDES"
   if [[ ! -s "$copie" ]]; then
@@ -58,7 +59,8 @@ if [[ "$nouveau" == oui ]]; then
       dire "copie d'avant migration : $copie"
     else
       rm -f "$copie.cours"
-      dire "ATTENTION copie d'avant migration impossible (place sur le disque ?)"
+      echo "BASE copie d'avant migration impossible (place sur le disque ?) : rien n'est change, le service ne demarre pas" >&2
+      exit 1
     fi
   fi
   id waka-migration >/dev/null 2>&1 || useradd --system --no-create-home --home /nonexistent --shell /usr/sbin/nologin waka-migration
@@ -93,8 +95,9 @@ if [[ -n "$manquantes" ]]; then
   # Ancien programme sur une ancienne base : le site ne reste pas coupe pour autant.
   dire "ATTENTION ancien programme : tables pas encore creees, non protegees :$manquantes"
 fi
-# Les colonnes que le service remplit lui-meme : toutes, sauf le numero donne par MySQL.
-numerotees=" $(sql -e "SELECT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$BASE' AND EXTRA LIKE '%auto_increment%'" | tr '\n' ' ') "
+# Les colonnes que le service remplit lui-meme : toutes, sauf le numero donne par MySQL (table.colonne).
+numeros="$(sql -e "SELECT CONCAT(TABLE_NAME,'.',COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$BASE' AND EXTRA LIKE '%auto_increment%'" | tr '\n' ' ')"
+numerotees=" $(sed 's/\.[^ ]*//g' <<<"$numeros") "
 ajouter() {
   if [[ "$numerotees" != *" $1 "* ]]; then echo INSERT; return; fi
   local colonnes
@@ -121,15 +124,19 @@ rm -f "$ETAT.sql"
 # Relu dans la base : rien de plus large, l'historique en ajout seulement, sans choix du numero.
 liste() { tr -s ' ' '\n' <<<"$1" | sed -n "s/..*/'&'/p" | paste -sd, -; }
 trop="$(sql -e "SELECT (SELECT COUNT(*) FROM mysql.db WHERE User='waka_prod') + (SELECT COUNT(*) FROM information_schema.USER_PRIVILEGES WHERE GRANTEE=\"$COMPTE\" AND PRIVILEGE_TYPE<>'USAGE')
-  + (SELECT COUNT(*) FROM information_schema.TABLE_PRIVILEGES p WHERE GRANTEE=\"$COMPTE\" AND (PRIVILEGE_TYPE NOT IN ('SELECT','INSERT','UPDATE','DELETE') OR IS_GRANTABLE='YES'
+  + (SELECT COUNT(*) FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE=\"$COMPTE\" AND (PRIVILEGE_TYPE NOT IN ('SELECT','INSERT','UPDATE','DELETE') OR IS_GRANTABLE='YES'
       OR TABLE_NAME IN ($(liste "$AJOUT_SEUL$ECARTS")) AND PRIVILEGE_TYPE<>'SELECT'
-        AND NOT (PRIVILEGE_TYPE='INSERT' AND NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS c WHERE c.TABLE_SCHEMA='$BASE' AND c.TABLE_NAME=p.TABLE_NAME AND c.EXTRA LIKE '%auto_increment%'))
+        AND NOT (PRIVILEGE_TYPE='INSERT' AND TABLE_NAME NOT IN ($(liste "$numerotees")))
       OR TABLE_NAME='flyway_schema_history' AND PRIVILEGE_TYPE<>'SELECT'))
-  + (SELECT COUNT(*) FROM information_schema.COLUMN_PRIVILEGES p WHERE GRANTEE=\"$COMPTE\" AND NOT (PRIVILEGE_TYPE='INSERT' AND TABLE_NAME IN ($(liste "$AJOUT_SEUL$ECARTS"))
-        AND NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS c WHERE c.TABLE_SCHEMA='$BASE' AND c.TABLE_NAME=p.TABLE_NAME AND c.COLUMN_NAME=p.COLUMN_NAME AND c.EXTRA LIKE '%auto_increment%')
+  + (SELECT COUNT(*) FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE=\"$COMPTE\" AND NOT (PRIVILEGE_TYPE='INSERT' AND TABLE_NAME IN ($(liste "$AJOUT_SEUL$ECARTS"))
+        AND CONCAT(TABLE_NAME,'.',COLUMN_NAME) NOT IN ($(liste "$numeros"))
       OR PRIVILEGE_TYPE='UPDATE' AND TABLE_NAME IN ($(liste "$ECARTS")) AND COLUMN_NAME IN ($(liste "${FERMETURE//,/}"))))")"
 [[ "$trop" == 0 ]] || { echo "BASE droits trop larges : $trop" >&2; exit 1; }
 echo "$empreinte $(rang)" > "$ETAT"
-# L'essai est termine : la copie prend la date, et la suivante ne la remplacera pas (gardee 14 jours, comme les autres).
-if [[ "$nouveau" == oui && -s "$copie" ]]; then mv "$copie" "${copie%.sql.gz}-$(date +%Y%m%d-%H%M).sql.gz"; fi
+# Tous les essais sont termines, meme celui d'un autre programme : chaque copie prend la date et la version de la base. Sans
+# cela, une copie ancienne serait reprise plus tard pour celle d'avant la migration. (Gardee 14 jours, comme les autres.)
+for copie in "$SAUVEGARDES"/waka_prod-avant-????????????.sql.gz; do
+  [[ -f "$copie" ]] || continue
+  mv "$copie" "${copie%.sql.gz}-$(date +%Y%m%d-%H%M%S)-v$(rang).sql.gz"
+done
 dire "protegee : $(wc -l <<<"$tables") tables, historique de l'argent en ajout seulement"

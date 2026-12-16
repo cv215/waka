@@ -1,19 +1,33 @@
 #!/usr/bin/env bash
 # Met en place une livraison deposee par tools\deployer.ps1 dans /tmp/waka-livraison, puis redemarre WAKA. En root.
-# Garde la version precedente du serveur (/opt/waka/waka-backend.jar.precedent) pour revenir en arriere.
+# Garde la derniere version du serveur qui a demarre (/opt/waka/waka-backend.jar.precedent) pour revenir en arriere.
 set -euo pipefail
 SRC=/tmp/waka-livraison
 [[ $EUID -eq 0 ]] || { echo "A lancer avec sudo." >&2; exit 1; }
 [[ -d "$SRC" ]] || { echo "Aucune livraison dans $SRC." >&2; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
+PROGRAMME=/opt/waka/waka-backend.jar
+# L'empreinte du dernier programme vu en marche par ce script.
+DEMARRE=/opt/waka/.programme-demarre
+empreinte() { sha256sum "$1" | cut -d' ' -f1; }
 # La protection de la base suit le programme (proteger-base.sh l'a installee) : sa liste de tables change avec les migrations.
 if [[ -f "$HERE/preparer-base.sh" && -f /etc/systemd/system/waka.service.d/10-base-protegee.conf ]]; then
   install -o root -g root -m 0755 "$HERE/preparer-base.sh" /opt/waka/preparer-base.sh
   if [[ -f "$HERE/resceller-argent.sh" ]]; then install -o root -g root -m 0750 "$HERE/resceller-argent.sh" /opt/waka/resceller-argent.sh; fi
+elif [[ ! -f /etc/systemd/system/waka.service.d/10-base-protegee.conf ]]; then
+  echo "Attention : l'historique de l'argent n'est pas encore protege dans la base (sudo bash proteger-base.sh)." >&2
 fi
 if [[ -f "$SRC/waka-backend.jar" ]]; then
-  [[ -f /opt/waka/waka-backend.jar ]] && cp -p /opt/waka/waka-backend.jar /opt/waka/waka-backend.jar.precedent
-  install -o root -g root -m 0644 "$SRC/waka-backend.jar" /opt/waka/waka-backend.jar
+  # Une livraison qui n'a pas demarre, lancee deux fois ou suivie d'une autre, ne prend jamais la place de la bonne version.
+  if [[ -f "$PROGRAMME" ]]; then
+    [[ -s "$DEMARRE" ]] || empreinte "$PROGRAMME" > "$DEMARRE"
+    if [[ "$(empreinte "$PROGRAMME")" == "$(cat "$DEMARRE")" ]]; then
+      cp -p "$PROGRAMME" "$PROGRAMME.precedent"
+    else
+      echo "La version en place n'avait pas demarre : la version d'avant reste gardee dans $PROGRAMME.precedent." >&2
+    fi
+  fi
+  install -o root -g root -m 0644 "$SRC/waka-backend.jar" "$PROGRAMME"
 fi
 for part in web admin; do
   if [[ -d "$SRC/$part" ]]; then
@@ -72,8 +86,9 @@ if ! systemctl restart waka; then
   exit 1
 fi
 for i in $(seq 1 60); do
-  if journalctl -u waka --since "$since" --no-pager -o cat | grep -q APPLICATION_READY; then echo "WAKA est en ligne."; exit 0; fi
-  if journalctl -u waka --since "$since" --no-pager -o cat | grep -qE "APPLICATION_STARTUP_REJECTED|PRODUCTION_[A-Z_]+_REQUIRED"; then break; fi
+  journal="$(journalctl -u waka --since "$since" --no-pager -o cat)"
+  if [[ "$journal" == *APPLICATION_READY* ]]; then empreinte "$PROGRAMME" > "$DEMARRE"; echo "WAKA est en ligne."; exit 0; fi
+  if grep -qE "APPLICATION_STARTUP_REJECTED|PRODUCTION_[A-Z_]+_REQUIRED" <<<"$journal"; then break; fi
   sleep 2
 done
 echo "WAKA n'a pas demarre. Les dernieres lignes :" >&2
