@@ -640,6 +640,34 @@ public class LocalAppAssembly {
         }, 35, 30, TimeUnit.SECONDS);
         return executor;
     }
+    /**
+     * K61. Founder, 16 December 2026 (« je veux etre notifié par mon compte admin et que les autres membre le soit aussi sur
+     * ce qui concerne leur travail »): the bell of the administration and the phones of the team. Without a working key
+     * for the notifications (see webPush), the bell works alone.
+     */
+    @Bean com.waka.identity.admin.StaffNotices staffNotices(PersistentAdminService admin, DataSourceTransactionManager tx, LedgerGuard ledgerGuard,
+            ObjectProvider<com.waka.notifications.WebPushSender> webPushes, Clock clock) {
+        return new com.waka.identity.admin.StaffNotices(admin, tx, profileCrypto("staff-push"), key("staff-notices:mac"), webPushes.getIfAvailable(),
+                ledgerGuard::paused, clock);
+    }
+    /** Twice a minute, on its own thread: a slow push service delays nothing else. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService staffNoticeRounds(com.waka.identity.admin.StaffNotices staffNotices, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-staff-notices");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = staffNotices.run(clock.instant());
+                if (round.created() + round.ended() + round.sent() > 0) OperationalEvents.staffNotices(round.created(), round.ended(), round.sent());
+                if (round.failed() > 0) OperationalEvents.staffNoticesFailed(round.failed(), round.failure());
+            } catch (RuntimeException failure) {
+                OperationalEvents.staffNoticesFailed(1, failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 45, 30, TimeUnit.SECONDS);
+        return executor;
+    }
     @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
             PaymentProvider paymentProvider) {
         return new FinanceAdminService(sessions, admin, jdbc, paymentProvider);

@@ -1034,7 +1034,8 @@ class _DevicesDialogState extends State<DevicesDialog> {
     return AlertDialog(
       title: const Text('Mes appareils de confiance'),
       content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Ces navigateurs rouvrent l’administration sans mot de passe ni code.'),
+        const Text('Ces navigateurs rouvrent l’administration sans mot de passe ni code. Les notifications se retirent à part : '
+            'la cloche, puis ses réglages.'),
         const SizedBox(height: 12),
         if (devices == null && _error == null) const Center(child: CircularProgressIndicator()),
         if (devices != null && devices.isEmpty) const Text('Aucun appareil de confiance.'),

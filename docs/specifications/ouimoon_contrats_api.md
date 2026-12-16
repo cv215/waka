@@ -1217,3 +1217,45 @@ Le 16 décembre 2026, SasPay refuse encore tous les retraits d'Ouimoon avec le c
 - La même demande répétée (`Idempotency-Key`) n'est jamais envoyée deux fois. Elle reçoit la même réponse, puis un retrait `failed` une fois les retraits ouverts. L'application prend une nouvelle clé à l'essai suivant.
 - « Mon argent » affiche l'annonce avant tout essai. Si cette lecture échoue, la page s'affiche quand même, sans l'annonce.
 - Le super administrateur reste prévenu par e-mail de chaque motif de refus (une fois par heure au plus).
+
+### K61 - Notifications de l'équipe dans l'administration (demande du fondateur du 16 décembre 2026)
+
+« Je veux être notifié par mon compte admin et que les autres membres le soient aussi sur ce qui concerne leur travail. » Choix du fondateur : il reçoit tout, réglable sujet par sujet ; téléphone et cloche ; urgences jour et nuit ; un son seulement pour les urgences.
+
+| Route (`/api/v1/admin/notices`) | Contenu |
+|---|---|
+| `GET /unread` | `{count, urgent}` : le chiffre de la cloche |
+| `GET` | `{notices, asOf}` : 100 lignes au plus, d'abord ce qui attend encore (les urgences en tête), puis ce qui est traité. Une ligne : `id, kind, text, many, section, urgent, since, read, done` |
+| `POST /read` | exactement `{"asOf"}` : marque comme lues les lignes que la liste a montrées à ce moment, pas les autres. 204 |
+| `GET /settings` | `{subjects: [{code, label, on, always}], devices: [{id, label, since, refusedSince}], publicKey, maxDevices}` |
+| `PUT /subjects/{code}` | exactement `{"state": "on"\|"off"}`. 404 pour le sujet d'un autre poste, 400 pour un sujet urgent |
+| `POST /devices` | exactement `{"token", "confirm": "yes"\|"no"}` : ce navigateur, pour la personne connectée ; avec `yes`, une notification tout de suite (10 par heure) |
+| `DELETE /devices/{id}` | 204 ; 404 pour l'appareil d'un autre |
+
+Session et code de l'administration exigés partout ; réponses jamais gardées en cache.
+
+**Qui reçoit quoi.** La liste part des droits en vigueur, relus à chaque lecture et à chaque envoi :
+
+- Examinateur : dossier de chauffeur, pièce, vidéo d'identité, état d'un véhicule ; au responsable seulement, un retrait de chauffeur à décider.
+- Service client : danger signalé (urgent), signalement, litige de paiement, voyage bloqué ou place à régler, e-mail sans réponse si la boîte lui est ouverte.
+- Finances : paiement ou retrait à régler, remboursement à accorder, écart avec SasPay, retraits arrêtés (urgent) ; au responsable, une offre à accorder.
+- Marketing : son offre accordée ou refusée. Ressources humaines et responsables : une personne invitée est arrivée.
+- Suppléant : dossiers, assistance, données personnelles, offres et équipe, jamais l'argent. Fondateur : tout.
+- Jamais ce qui concerne la personne elle-même : son dossier, sa course, son argent, sa demande, son offre. Le fondateur examine seul son propre dossier.
+
+**Règles.**
+
+- Une notification par chose qui attend (`staff_notice`, une seule ligne ouverte par sujet) ; elle se ferme quand la chose est traitée, par qui que ce soit. Deux serveurs en même temps n'en font qu'une.
+- Une personne qui arrive, change de poste ou rallume un sujet reçoit dans les cinq minutes ce qui attend déjà, en une seule notification. Une nouvelle (offre décidée, arrivée) n'est pas redite.
+- De 7 h à 21 h à Douala, dix minutes au moins entre deux notifications ordinaires ; la nuit, tout est gardé pour une seule notification à 7 h. Ce qui est lu ou traité entre-temps ne part pas.
+- Danger signalé et retraits arrêtés : à toute heure, avec un son court, une fois. Ces deux sujets ne se coupent pas. « Retraits arrêtés » n'est annoncé qu'après trois minutes, parce qu'un doute passager du contrôle d'argent se lève seul en deux à trois minutes.
+- Cinq appareils au plus par personne. Un appareil en panne est réessayé seul, vite puis toutes les dix minutes, tant que la chose attend et n'est pas lue ; celui qui a déjà reçu ne sonne pas deux fois. Un appareil disparu est oublié ; un appareil qui refuse est signalé dans les réglages, avec « Réactiver ».
+- Lignes gardées 30 jours après la fin.
+
+**Vie privée et sécurité.** La notification dit le genre de travail et un nombre : jamais un nom, un montant, un numéro ni une référence. L'adresse d'un appareil est chiffrée et n'est acceptée que chez les services de notification connus. Elle est effacée à la déconnexion, au retrait de l'équipe, au remplacement du double code, au changement de mot de passe et à la suppression du compte. Les clients et les chauffeurs ne reçoivent rien de tout cela : la règle « seules les courses sonnent » ne change pas pour eux.
+
+**Écran.** Cloche en haut de l'administration. Sur iPhone, l'administration doit d'abord être ajoutée à l'écran d'accueil. Toucher une notification ouvre la page relue ; si quelque chose est en cours (texte, fenêtre, examen), une question propose « Rester ici » ou « Ouvrir ». Quand un appareil ne reçoit plus rien (déconnexion, nouveau mot de passe, retrait depuis un autre appareil, refus du navigateur), l'administration le dit à l'ouverture suivante, avec « Réactiver ».
+
+**Limites connues.** « Comparaison avec SasPay en retard » et « Budget d'e-mails atteint » restent dans « À traiter », sans notification. Un deuxième e-mail dans une conversation déjà sans réponse n'est pas annoncé de nouveau.
+
+Preuves : `StaffNoticesMySqlVerificationTest`, `StaffNoticesControllerTest`, `AccountDeletionMySqlVerificationTest` ; `staff_notices_test.dart` et `web_test/push_sw.test.mjs` (administration).

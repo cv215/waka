@@ -254,3 +254,11 @@ Détail : K58 des contrats d'API.
 - toute autre raison de refus reste dite comme un échec, argent rendu.
 
 Détail : K60 des contrats d'API.
+
+16 décembre 2026, demande du fondateur sur **les notifications de l'équipe** (« je veux être notifié par mon compte admin et que les autres membres le soient aussi sur ce qui concerne leur travail ») :
+
+- le fondateur reçoit tout ce qui attend quelqu'un ; chacun reçoit seulement ce que son poste lui permet de traiter, et règle ses sujets un par un ;
+- sur le téléphone, même verrouillé, et dans une cloche de l'administration ; pas de nouvel e-mail ;
+- un danger signalé ou des retraits arrêtés passent à toute heure avec un son court ; le reste est silencieux, de 7 h à 21 h, et ce qui tombe la nuit est regroupé le matin.
+
+Choix de l'équipe : les deux sujets urgents ne se coupent pas ; la notification ne contient ni nom, ni montant, ni numéro. Détail : K61 des contrats d'API.

@@ -126,6 +126,12 @@ public final class PieceReviews {
     static final String STILL_WAITING = "r.waiting_marker=1 AND ((r.photo_id IS NOT NULL AND ph.current_marker=1) OR (d.current_marker=1 AND d.review_state='received'))";
     static final String PIECES = "driver_piece_review r LEFT JOIN driver_document d ON d.gate_hash=r.gate_hash AND d.id=r.document_id "
             + "LEFT JOIN vehicle_photo ph ON ph.gate_hash=r.gate_hash AND ph.id=r.photo_id ";
+    /** The pieces {@link DriverPieces} lists for the examiners: open accounts still approved only. */
+    static final String WAITING = PIECES + "JOIN driver_application a ON a.gate_hash=r.gate_hash AND a.id=r.application_id "
+            + "JOIN identity_account acc ON acc.gate_hash=r.gate_hash AND acc.id=r.account_id "
+            + "WHERE r.gate_hash=? AND " + STILL_WAITING + " AND a.state='approved' AND (a.serving_marker=1 OR a.open_marker=1) AND acc.status='ACTIVE'";
+    /** The same list for the notices of the team: the piece, since when, and its driver. One value: the gate. */
+    public static final String FOR_NOTICES = "SELECT r.id AS ref,r.sent_at AS since,r.account_id AS a FROM " + WAITING;
 
     /** What waits for an examiner for this account, by document or photo, with the moment it was sent. */
     static Map<String, Instant> waitingOf(JdbcTemplate jdbc, String gate, UUID account) {

@@ -277,6 +277,8 @@ public final class PersistentAdminService {
                 sql(now), gate, accountId.toString());
         jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
                 sql(now), gate, accountId.toString());
+        // K61: a lost phone no longer says what waits in the team's work; turned on again from the new one.
+        jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
     }
 
     /**

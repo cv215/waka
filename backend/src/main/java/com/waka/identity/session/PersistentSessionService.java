@@ -316,6 +316,8 @@ public final class PersistentSessionService {
         // Trusted administration devices too: after a new password, each one signs in fully again.
         jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='PASSWORD_CHANGED' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
                 sql(current), gate, accountId.toString());
+        // And their notifications (K61): a password is often changed after a lost phone.
+        jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
         jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=? AND r.token_cipher IS NOT NULL",
                 gate, accountId.toString());
         jdbc.update("UPDATE identity_session SET ended_at=?,end_reason='REVOKED' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
