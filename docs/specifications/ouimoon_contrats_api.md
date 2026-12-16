@@ -488,7 +488,7 @@ Règles :
 `POST /api/v1/quotes`, réservé au client connecté, exige `Idempotency-Key`. Corps exact : `{mode, passengerCount, origin:{latitude, longitude}, destination:{latitude, longitude}}`.
 
 - `mode` vaut `shared` ou `vip`.
-- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé à partir de trois places.
+- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé : à partir de trois places dans la plupart des tranches.
 - Les coordonnées sont des nombres décimaux simples, avec six décimales au plus. Une notation exponentielle, une chaîne de caractères, une valeur hors bornes ou deux points identiques sont refusées (400).
 - **Aucun prix, aucune distance, aucune version de grille ni aucune tranche n'est accepté du client** : un champ en plus est refusé (400).
 
@@ -506,7 +506,7 @@ Même clé, même demande : le même devis est rendu en 200, même s'il a expir�
 Refus :
 - 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026), sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
-- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` depuis le 15 décembre 2026 ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
+- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` et `launch-v4` ensuite ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
 - 429 `TOO_MANY_REQUESTS` : plus de 10 nouveaux trajets mesurés en 10 minutes, ou 30 en 24 heures, par compte ; un trajet déjà mesuré depuis moins de 5 minutes ne compte pas ;
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
 - 503 : service non assemblé.
@@ -558,7 +558,7 @@ Refus :
 Un seul niveau : le parrain est gardé tel quel, sans chaîne. Le rattachement ne crée aucun bonus ; les bonus naissent à la fin d'une course en ville payée (R03, R05).
 
 **Bonus à la fin d'une course en ville payée** (depuis le 5 décembre 2026) :
-- **Montants** : le moteur de prix R03 les calcule avec les vrais droits : Bclient = 10 × r pour le parrain du client, Bchauffeur = 5 × r pour celui du chauffeur (r = nombre de places en partagé ; en VIP, 2 depuis `launch-v3`, 10 pour une course faite sur une grille précédente). Ouimoon garde W = C − Bclient − Bchauffeur. Exemple VIP à 3 938 F (`launch-v2`) : chauffeur 3 425 F, bonus 100 F et 50 F, Ouimoon 363 F. Jusqu'au 6 décembre 2026, ils étaient versés dans le même journal que la part du chauffeur ; depuis la décision M4 ci-dessous, ils sont retenus à la fin de la course et versés le lendemain à 4 h.
+- **Montants** : le moteur de prix R03 les calcule avec les vrais droits : Bclient = 10 × r pour le parrain du client, Bchauffeur = 5 × r pour celui du chauffeur, ou 5 × r et 2 × r en partagé depuis `launch-v4` (r = nombre de places en partagé ; en VIP, 2 depuis `launch-v3`, 10 pour une course faite sur une grille précédente). Ouimoon garde W = C − Bclient − Bchauffeur. Exemple VIP à 3 938 F (`launch-v2`) : chauffeur 3 425 F, bonus 100 F et 50 F, Ouimoon 363 F. Jusqu'au 6 décembre 2026, ils étaient versés dans le même journal que la part du chauffeur ; depuis la décision M4 ci-dessous, ils sont retenus à la fin de la course et versés le lendemain à 4 h.
 - **Commission inchangée** : la commission C reste celle de la course, avec ou sans bonus, et avec une offre de lancement (le compte de promotion complète le paiement jusqu'au prix plein). Si le moteur ne retrouve pas le prix, la commission et la part enregistrés à l'acceptation, la fin de course est refusée (503) et rien ne bouge.
 - **Parrain admissible pour un filleul X** : X a un parrain rattaché ; le compte du parrain est actif (en cours de suppression, supprimé ou désactivé, il ne reçoit rien) ; le parrain n'est ni le client ni le chauffeur de cette course ; la course se termine strictement avant la fin de la fenêtre de X.
 - **Fenêtre de X** : elle commence à sa première prestation terminée et payée, dans n'importe quel rôle : une course en ville terminée (client ou chauffeur) ou un voyage embarqué (client ou chauffeur du voyage). La course qui se termine peut être cette première prestation. Elle dure 12 mois calendaires sur le calendrier de Douala ; un jour absent du mois d'arrivée devient le dernier jour valable (29 février 2028, puis 28 février 2029). Une course terminée exactement à l'échéance ne donne rien.
