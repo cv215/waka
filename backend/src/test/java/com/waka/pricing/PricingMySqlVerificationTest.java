@@ -91,15 +91,16 @@ class PricingMySqlVerificationTest {
         assertEquals(PricingOracle.schedule(), repository.findByVersion("launch-v1"), "launch-v1 is unchanged");
     }
 
-    /** V80: launch-v3 as read from MySQL is the grid of 15 December 2026; the older grids have not moved. */
+    /** V83: launch-v4 as read from MySQL is the grid of 16 December 2026; the older grids have not moved. */
     @Test
-    void realMigratedMySqlHasTheGridBelowYangoAndKeepsTheOlderOnes() {
+    void realMigratedMySqlHasTheLatestGridAndKeepsTheOlderOnes() {
         var datasource = new DriverManagerDataSource();
         datasource.setUrl(required("WAKA_DB_URL"));
         datasource.setUsername(required("WAKA_DB_USER"));
         datasource.setPassword(required("WAKA_DB_PASSWORD"));
         var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
-        assertEquals(PricingOracle.belowYangoSchedule(), repository.findByVersion("launch-v3"));
+        assertEquals(PricingOracle.vipCloseToYango(), repository.findByVersion("launch-v4"));
+        assertEquals(PricingOracle.belowYangoSchedule(), repository.findByVersion("launch-v3"), "launch-v3 is unchanged");
         assertEquals(PricingOracle.thirtyKmSchedule(), repository.findByVersion("launch-v2"), "launch-v2 is unchanged");
         assertEquals(PricingOracle.schedule(), repository.findByVersion("launch-v1"), "launch-v1 is unchanged");
     }

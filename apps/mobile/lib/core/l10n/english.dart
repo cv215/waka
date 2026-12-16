@@ -597,8 +597,8 @@ const english = <String, String>{
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 800 F, elle est de 697 F.':
-      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for an 800 F VIP ride, it is 697 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 950 F, elle est de 827 F.':
+      'Your share is shown before you accept. For example: for a 320 F seat, your share is 279 F; for a 950 F VIP ride, it is 827 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
