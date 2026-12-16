@@ -255,7 +255,8 @@ class _ReopenDialog extends StatefulWidget {
 class _ReopenDialogState extends State<_ReopenDialog> {
   final _reason = TextEditingController(text: 'HISTORIQUE_VERIFIE');
   /// No choice made in advance: undoing a true line takes real money away from somebody.
-  String? _lines;
+  late String? _lines = _added ? null : 'undo';
+  bool get _added => widget.controls.forgedXaf > 0;
   String? _error;
 
   @override
@@ -267,23 +268,24 @@ class _ReopenDialogState extends State<_ReopenDialog> {
     return AlertDialog(
     title: const Text('Rouvrir les retraits'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Argent ajouté sans passer par l’application : ${c.many ? 'au moins ' : ''}${francs(c.forgedXaf)}'
-          '${c.forgedPockets == 0 ? '' : ', sur ${c.forgedPockets} ${c.forgedPockets == 1 ? 'compte' : 'comptes'}'}.',
-          style: const TextStyle(fontWeight: FontWeight.w600)),
+      Text(_added ? 'Argent ajouté sans passer par l’application : ${c.many ? 'au moins ' : ''}${francs(c.forgedXaf)}, '
+          'sur ${c.forgedPockets} ${c.forgedPockets == 1 ? 'compte' : 'comptes'}.'
+          : 'Aucune somme ajoutée : des lignes ont été changées ou effacées.', style: const TextStyle(fontWeight: FontWeight.w600)),
       if (c.many) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Autant de lignes d’un coup viennent plutôt d’une ancienne version du '
           'serveur que d’une fraude. Fais vérifier le serveur avant de choisir.')),
       const SizedBox(height: 8),
-      const Text('Que faire de cet argent ? Rien n’est effacé, tout reste au journal.'),
-      RadioGroup<String>(groupValue: _lines, onChanged: (v) => setState(() { _lines = v; _error = null; }), child: const Column(children: [
-        RadioListTile<String>(value: 'undo', title: Text('L’annuler'), subtitle: Text('Personne n’a fait ces opérations. Les comptes reviennent à leur vrai solde.')),
-        RadioListTile<String>(value: 'keep', title: Text('Le garder'), subtitle: Text('Seulement si tu sais d’où il vient.')),
+      Text(_added ? 'Que faire de cet argent ? Rien n’est effacé, tout reste au journal.'
+          : 'Fais d’abord chercher ce qui a changé. Ensuite, l’historique repart de ce qu’il contient aujourd’hui.'),
+      if (_added) RadioGroup<String>(groupValue: _lines, onChanged: (v) => setState(() { _lines = v; _error = null; }), child: const Column(children: [
+        RadioListTile<String>(value: 'undo', title: Text('Retirer cet argent'), subtitle: Text('Personne n’a fait ces opérations. Les comptes reviennent à leur vrai solde.')),
+        RadioListTile<String>(value: 'keep', title: Text('Garder cet argent'), subtitle: Text('Seulement si tu sais d’où il vient.')),
       ])),
       const SizedBox(height: 8),
       TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Motif (code en majuscules)')),
       if (_error != null) Text(_error!),
     ])),
     actions: [
-      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fermer')),
       FilledButton(onPressed: () {
         final reason = _reason.text.trim();
         if (!reasonPattern.hasMatch(reason)) {
@@ -291,7 +293,7 @@ class _ReopenDialogState extends State<_ReopenDialog> {
         } else if (_lines case final String lines) {
           Navigator.of(context).pop((lines, reason));
         } else {
-          setState(() => _error = 'Choisis d’abord : l’annuler ou le garder.');
+          setState(() => _error = 'Choisis d’abord : retirer ou garder cet argent.');
         }
       }, child: const Text('Rouvrir')),
     ],
@@ -322,7 +324,7 @@ class _CloseDialogState extends State<_CloseDialog> {
       if (_error != null) Text(_error!),
     ]),
     actions: [
-      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+      TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fermer')),
       FilledButton(onPressed: () {
         final reason = _reason.text.trim();
         if (!reasonPattern.hasMatch(reason)) {

@@ -28,7 +28,7 @@ MySQL ne sait pas annuler une migration commencée. Le service reste arrêté, e
 
 ## Revenir à un programme d'avant les sceaux (avant V84)
 
-Le programme précédent démarre sur la base protégée. Il écrit ses lignes d'argent sans sceau, car il ne connaît pas les sceaux. Quand le programme récent revient, il tient donc ces lignes pour fausses : les retraits s'arrêtent et le fondateur reçoit une alerte. **Ne pas choisir « Annuler » dans l'administration** : cela retirerait de vrais dépôts et de vrais gains. Lancer plutôt, sur le serveur :
+Le programme précédent démarre sur la base protégée. Il écrit ses lignes d'argent sans sceau, car il ne connaît pas les sceaux. Quand le programme récent revient, il tient donc ces lignes pour fausses : les retraits s'arrêtent et le fondateur reçoit une alerte. **Ne pas choisir « Retirer cet argent » dans l'administration** : cela retirerait de vrais dépôts et de vrais gains. Lancer plutôt, sur le serveur :
 
 `sudo bash /opt/waka/resceller-argent.sh`
 

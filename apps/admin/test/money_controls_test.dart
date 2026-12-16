@@ -105,7 +105,7 @@ void main() {
     server.on('POST /api/v1/admin/finance/controls/reopenings', (_) => g.json(200, controls()));
     await tester.tap(find.text('Rouvrir les retraits'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Le garder'));
+    await tester.tap(find.text('Garder cet argent'));
     await tester.tap(find.text('Rouvrir'));
     await _settle(tester);
     await _settle(tester);
@@ -146,9 +146,9 @@ void main() {
     await tester.enterText(find.byType(TextField), 'HISTORIQUE_VERIFIE');
     await tester.tap(find.text('Rouvrir'));
     await tester.pumpAndSettle();
-    expect(find.text('Choisis d’abord : l’annuler ou le garder.'), findsOneWidget, reason: 'aucun choix fait d’avance');
+    expect(find.text('Choisis d’abord : retirer ou garder cet argent.'), findsOneWidget, reason: 'aucun choix fait d’avance');
     expect(server.requests.where((r) => r.method == 'POST' && r.url.path.endsWith('/reopenings')), isEmpty);
-    await tester.tap(find.text('L’annuler'));
+    await tester.tap(find.text('Retirer cet argent'));
     await tester.tap(find.text('Rouvrir'));
     await _settle(tester);
     expect(jsonDecode(server.requests.last.body), {'lines': 'undo', 'reasonCode': 'HISTORIQUE_VERIFIE'});
@@ -165,6 +165,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('au moins 45\u202f000\u202f000 F'), findsOneWidget);
     expect(find.textContaining('Fais vérifier le serveur avant de choisir.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lignes effacées, aucune somme ajoutée : pas de choix à faire', (tester) async {
+    final server = await _open(tester, [controls(paused: true, alarms: [{...alarm(), 'reason': 'HISTORY_CHANGED', 'entryId': null, 'amountXaf': null,
+      'pocket': null, 'entryAt': null}], forged: 0), controls()], width: 320);
+    await tester.ensureVisible(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rouvrir les retraits'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aucune somme ajoutée : des lignes ont été changées ou effacées.'), findsOneWidget);
+    expect(find.text('Garder cet argent'), findsNothing);
+    await tester.tap(find.text('Rouvrir'));
+    await _settle(tester);
+    expect(jsonDecode(server.requests.firstWhere((r) => r.url.path.endsWith('/reopenings')).body)['lines'], 'undo');
     expect(tester.takeException(), isNull);
   });
 
