@@ -66,6 +66,8 @@ enum PhotoFailure {
   phoneNotAccount,
   /// Founder, 16 December 2026: the history of the money was touched; no withdrawal leaves until he has looked.
   withdrawalsPaused,
+  /// The same day (« oui affiche le »): the payment provider has not activated the withdrawals of Ouimoon yet.
+  withdrawalsSoon,
 }
 
 const vehiclePhotoViews = ['PH01', 'PH02', 'PH03', 'PH04', 'PH05', 'PH06'];

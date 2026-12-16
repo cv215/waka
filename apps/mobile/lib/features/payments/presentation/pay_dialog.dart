@@ -22,6 +22,7 @@ String paymentMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.creditLimit => tr('Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.'),
   PhotoFailure.withdrawalsPaused =>
     tr('Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.'),
+  PhotoFailure.withdrawalsSoon => tr('Les retraits ouvrent bientôt. Ton argent reste sur ton compte.'),
   PhotoFailure.phoneNotAccount =>
     tr('Un retrait part seulement vers ton numéro de retrait. Ajoute-le ou vérifie-le dans Compte > Moyens de connexion : un code est envoyé à ton adresse e-mail.'),
   PhotoFailure.driverNotAllowed => tr('Seul un chauffeur particulier approuvé peut prendre une période d’abonnement.'),

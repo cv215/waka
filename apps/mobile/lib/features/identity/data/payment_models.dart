@@ -133,6 +133,10 @@ class WalletView {
   }
 }
 
+/// Whether the payment provider has still to activate the withdrawals: {state: open|soon}, nothing else.
+bool withdrawalOpeningSoon(Object? value) =>
+    _in(_exact(value, const {'state'})['state'], const {'open', 'soon'}) == 'soon';
+
 /// A private driver's subscription period (K32): awaiting payment until the provider confirms it.
 class SubscriptionPeriodView {
   const SubscriptionPeriodView(this.periodId, this.state, this.priceXaf, this.startsAt, this.endsAt);

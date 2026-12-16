@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../core/presentation/dialog_notice.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -53,6 +55,8 @@ class _WalletPageState extends State<WalletPage> {
   /// The same withdrawal after a lost answer keeps its key: the money is never sent twice.
   final Map<String, String> _keys = {};
   bool _busy = false;
+  /// The payment provider has not activated the withdrawals yet: said before anybody tries one.
+  bool _soon = false;
   /// The last withdrawal was refused for want of a withdrawal number: the way to add it is shown.
   bool _needsNumber = false;
   /// [_message] says that something was refused: in the error colour, never mistaken for a detail.
@@ -61,7 +65,7 @@ class _WalletPageState extends State<WalletPage> {
   @override
   void initState() {
     super.initState();
-    _run(_load);
+    _run(_load, reads: true);
   }
 
   (LoginSession, String) _context() {
@@ -70,16 +74,22 @@ class _WalletPageState extends State<WalletPage> {
     return (session, client);
   }
 
-  Future<void> _run(Future<void> Function() action) async {
-    if (_busy) return;
+  /// [reads]: nothing is sent, so a lost answer never speaks of a payment nor asks for one again.
+  Future<void> _run(Future<void> Function() action, {bool reads = false}) async {
+    if (_busy || !mounted) return;
     setState(() { _busy = true; _message = null; _needsNumber = false; _refused = false; });
     try {
       await action();
     } on PhotoProblem catch (problem) {
       if (mounted) {
         setState(() {
-          _message = paymentMessage(problem.failure);
-          _refused = true;
+          final w = _withdrawal, unread = reads && problem.failure != PhotoFailure.denied;
+          final still = unread && w?.state == 'pending';
+          _message = [
+            if (still) _withdrawalText(w!),
+            unread ? tr('Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.') : paymentMessage(problem.failure),
+          ].join(' ');
+          _refused = !still;
           _needsNumber = problem.failure == PhotoFailure.phoneNotAccount;
         });
       }
@@ -91,8 +101,24 @@ class _WalletPageState extends State<WalletPage> {
 
   Future<void> _load() async {
     final (session, client) = _context();
+    // Beside the wallet, which never waits for it: without this answer, the page keeps what it knew.
+    unawaited(_gateway.withdrawalsSoon(session, client).then((soon) {
+      if (mounted) setState(() => _soon = soon);
+    }, onError: (Object _) {}));
     final wallet = await _gateway.wallet(session, client);
     if (mounted) setState(() => _wallet = wallet);
+  }
+
+  /// After the answer about a withdrawal: a wallet that cannot be read again never hides it, nor asks for the withdrawal a
+  /// second time (« la même demande sera renvoyée »), which would be another one.
+  Future<void> _reload() async {
+    try {
+      await _load();
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.denied) rethrow;
+      final message = _message;
+      if (message != null) _message = '$message ${tr('Le solde affiché n’est pas encore à jour : touche Actualiser.')}';
+    }
   }
 
   Future<void> _topup() async {
@@ -100,7 +126,7 @@ class _WalletPageState extends State<WalletPage> {
     if (amount == null || !mounted) return;
     await showDialog<PaymentView>(context: context, barrierDismissible: false, builder: (_) => PayDialog(
         login: widget.login, purpose: 'topup', amountXaf: amount, title: tr('Recharger mon crédit'), pollEvery: widget.pollEvery));
-    await _run(_load);
+    await _run(_load, reads: true);
   }
 
   _WithdrawRequest? _refusedWithdrawal;
@@ -113,25 +139,47 @@ class _WalletPageState extends State<WalletPage> {
     if (request == null) return;
     // Kept until it leaves: after a refusal, nothing has to be written again.
     _refusedWithdrawal = request;
+    var soon = false, answered = false;
     await _run(() async {
       final (session, client) = _context();
       final signature = '${request.pocket}:${request.total}:${request.method}:${request.phone}';
-      final withdrawal = await _gateway.withdraw(session, client, _keys.putIfAbsent(signature, randomLoginId), request.pocket,
-          request.total, request.method, request.phone);
+      try {
+        final withdrawal = await _gateway.withdraw(session, client, _keys.putIfAbsent(signature, randomLoginId), request.pocket,
+            request.total, request.method, request.phone);
+        _told(withdrawal);
+        answered = true;
+      } on PhotoProblem catch (problem) {
+        if (problem.failure != PhotoFailure.withdrawalsSoon) rethrow;
+        soon = true;
+      }
+      // Answered: the next withdrawal of the same sum is another one.
       _keys.remove(signature);
-      _refusedWithdrawal = null;
-      _told(withdrawal);
-      await _load();
+      if (answered) _refusedWithdrawal = null;
+      if (soon && mounted) setState(() => _soon = true);
+      await _reload();
     });
-    await _notSent();
+    if (soon) return _opensSoon();
+    if (answered) await _notSent();
+  }
+
+  /// Founder, 16 December 2026 (« oui affiche le »): not a failure, nothing left the pocket and nothing is asked of the person.
+  Future<void> _opensSoon() async {
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (context) => AlertDialog(
+      icon: const Icon(Icons.schedule),
+      title: Text(tr('Retraits bientôt ouverts')),
+      content: SingleChildScrollView(child: Text(tr(
+          'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard.'))),
+      actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('J’ai compris')))],
+    ));
   }
 
   Future<void> _checkWithdrawal() async {
     await _run(() async {
       final (session, client) = _context();
       _told(await _gateway.withdrawal(session, client, _withdrawal!.withdrawalId));
-      await _load();
-    });
+      await _reload();
+    }, reads: true);
     await _notSent();
   }
 
@@ -163,6 +211,10 @@ class _WalletPageState extends State<WalletPage> {
     _ => tr('Le retrait a échoué : {v1} F ont été rendus, frais compris.', {'v1': w.amountXaf + w.feeXaf}),
   };
 
+  /// On the narrowest phones a word is made a little smaller, never cut in two.
+  static const narrow = EdgeInsets.symmetric(horizontal: 12, vertical: 16);
+  static Widget _oneLine(String text) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, softWrap: false));
+
   @override
   Widget build(BuildContext context) {
     final wallet = _wallet;
@@ -176,7 +228,7 @@ class _WalletPageState extends State<WalletPage> {
     return WakaPage(
         busy: _busy,
       title: tr('Mon argent'),
-      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh))],
+      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_load, reads: true), icon: const Icon(Icons.refresh))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (wallet == null && _message == null) const WakaLoading(),
         if (wallet != null) ...[
@@ -192,11 +244,27 @@ class _WalletPageState extends State<WalletPage> {
           ),
           const SizedBox(height: 12),
           Row(children: [
-            Expanded(child: FilledButton.icon(onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: Text(tr('Recharger')))),
+            Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(padding: narrow), onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: _oneLine(tr('Recharger')))),
             const SizedBox(width: 10),
-            Expanded(child: OutlinedButton.icon(onPressed: _busy || (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0) ? null : _withdraw,
-                icon: const Icon(Icons.call_made), label: Text(tr('Retirer')))),
+            Expanded(child: OutlinedButton.icon(style: OutlinedButton.styleFrom(padding: narrow),
+                onPressed: _busy || (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0) ? null : _withdraw,
+                icon: const Icon(Icons.call_made), label: _oneLine(tr('Retirer')))),
           ]),
+          if (_soon)
+            Padding(padding: const EdgeInsets.only(top: 12), child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.schedule, size: 22, color: scheme.onSurface),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(tr('Retraits bientôt ouverts'), style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(tr('Ton argent reste sur ton compte Ouimoon. Tu pourras le retirer dès que notre service de paiement aura ouvert les retraits.'),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurface)),
+                ])),
+              ]),
+            )),
           if (wallet.creditXaf < 0 || wallet.earningsXaf < 0)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(walletDebtText(wallet))),
           if (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0 && !(wallet.creditXaf < 0 || wallet.earningsXaf < 0))

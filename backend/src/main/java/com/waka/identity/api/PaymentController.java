@@ -66,6 +66,13 @@ public final class PaymentController {
         return call(request, (token, client) -> service().wallet(token, client));
     }
 
+    /** {state: open|soon}: whether the provider has activated the withdrawals. Beside the wallet, whose older copies of the app accept no new field. */
+    @GetMapping(path = "/api/v1/wallet/withdrawal-opening", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PaymentService.WithdrawalOpening> withdrawalOpening(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().withdrawalOpening(token, client));
+    }
+
     /**
      * Body {pocket: credit|earnings, totalXaf, method, phone}: only to the account's own verified number; Idempotency-Key.
      * {@code totalXaf} leaves the pocket, fee included (founder, 15 December 2026); the copies of the app installed before
@@ -161,7 +168,7 @@ public final class PaymentController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED -> HttpStatus.CONFLICT;
+                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED, WITHDRAWALS_SOON -> HttpStatus.CONFLICT;
                 case PHONE_NOT_ACCOUNT -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_AUTHENTIC -> HttpStatus.UNAUTHORIZED;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

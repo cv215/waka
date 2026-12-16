@@ -245,3 +245,12 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 Détail : K58 des contrats d'API.
 
 16 décembre 2026, décision du fondateur sur **la date de fin des pièces** (« L'agent saisit la date lue ») : avant d'accepter une pièce d'identité ou un permis, l'agent écrit la date de fin qu'il lit sur la pièce, ou coche qu'il n'y en a pas (ancien permis). La pièce expire alors au bon moment. Choix de l'équipe : la date de l'agent remplace celle du chauffeur, et le journal dit qui l'a lue et si elle a changé ; la règle vaut aussi pour le premier examen du dossier ; les pièces du véhicule ne sont pas concernées. Détail : K59 des contrats d'API.
+
+16 décembre 2026, demande du fondateur sur **les retraits que SasPay n'a pas encore activés** (« oui affiche le ») :
+
+- l'application annonce « Retraits bientôt ouverts » et dit que l'argent reste sur le compte, au lieu de montrer un échec ;
+- rien ne quitte la poche pendant ce temps ; une demande toutes les dix minutes au plus va jusqu'à SasPay pour savoir s'il a ouvert ;
+- dès qu'un retrait est accepté, l'annonce disparaît pour tout le monde, sans rien à toucher ;
+- toute autre raison de refus reste dite comme un échec, argent rendu.
+
+Détail : K60 des contrats d'API.

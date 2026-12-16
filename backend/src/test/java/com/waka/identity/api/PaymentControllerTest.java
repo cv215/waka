@@ -1,5 +1,6 @@
 package com.waka.identity.api;
 
+import com.waka.finance.PaymentException;
 import com.waka.finance.PaymentService;
 import com.waka.operations.api.ApiExceptionHandler;
 import java.time.Instant;
@@ -12,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -50,6 +52,16 @@ class PaymentControllerTest {
         send("/api/v1/withdrawals", withdrawal("\"amountXaf\":2500,")).andExpect(status().isCreated());
         verify(payments).withdraw(any(), eq(client), eq(key), eq("credit"), eq(2_500), eq("cm.mtn"), eq("677777777"));
         verifyNoMoreInteractions(payments);
+    }
+
+    @Test void theWithdrawalsThatOpenSoonAreSaidWithTheirOwnCodeAndReadBesideTheWallet() throws Exception {
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
+                .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWALS_SOON));
+        send("/api/v1/withdrawals", withdrawal("\"totalXaf\":2000,")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WITHDRAWALS_SOON"));
+        when(payments.withdrawalOpening(any(), eq(client))).thenReturn(new PaymentService.WithdrawalOpening("soon"));
+        mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("Authorization", bearer).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isOk()).andExpect(content().json("{\"state\":\"soon\"}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
     }
 
     @Test void aPhoneNeverDecidesAFeeABalanceOrSomebodyElsesAccount() throws Exception {

@@ -63,6 +63,9 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
 
   /// Founder, 16 December 2026: the history of the money was touched, the server lets no withdrawal leave.
   bool withdrawalsPaused = false;
+  /// The same day: the provider has not activated the withdrawals yet. Null: this server does not say it.
+  bool? soon = false;
+  bool refusedAsSoon = false;
   /// The provider refuses to send the next withdrawals: the whole sum is back at once.
   bool refusesWithdrawals = false;
 
@@ -75,27 +78,44 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   /// The recent movements the server lists.
   List<Map<String, Object?>> lines = [{'at': iso(departure), 'pocket': 'earnings', 'amountXaf': 1200, 'kind': 'settlement'}];
 
+  /// The next readings of the wallet that get no answer.
+  int lostWallets = 0;
+  WithdrawalView? lastWithdrawal;
+
   @override
-  Future<WalletView> wallet(LoginSession s, String c) async => WalletView.parse({
-    'creditXaf': credit, 'earningsXaf': earnings, 'lines': lines,
-  });
+  Future<WalletView> wallet(LoginSession s, String c) async {
+    if (lostWallets > 0) { lostWallets--; throw const PhotoProblem(PhotoFailure.uncertain); }
+    return WalletView.parse({'creditXaf': credit, 'earningsXaf': earnings, 'lines': lines});
+  }
+
+  @override
+  Future<bool> withdrawalsSoon(LoginSession s, String c) async {
+    return soon ?? (throw const PhotoProblem(PhotoFailure.notFound));
+  }
+
+  final withdrawalKeys = <String>[];
 
   @override
   Future<WithdrawalView> withdraw(LoginSession s, String c, String key, String pocket, int total, String method, String phone) async {
     calls.add('withdraw:$pocket:$total:$method:$phone');
+    withdrawalKeys.add(key);
     if (withdrawalsPaused) throw const PhotoProblem(PhotoFailure.withdrawalsPaused);
+    if (refusedAsSoon) { soon = true; throw const PhotoProblem(PhotoFailure.withdrawalsSoon); }
     final received = withdrawalReceived(pocket, method, total);
     if (refusesWithdrawals) {
       return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
         'state': 'failed', 'createdAt': iso(departure), 'settledAt': iso(departure), 'idempotentReplay': false});
     }
     if (pocket == 'earnings') { earnings -= total; } else { credit -= total; }
-    return WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
+    return lastWithdrawal = WithdrawalView.parse({'withdrawalId': key, 'pocket': pocket, 'method': method, 'amountXaf': received, 'feeXaf': total - received,
       'state': 'pending', 'createdAt': iso(departure), 'settledAt': null, 'idempotentReplay': false});
   }
 
   @override
-  Future<WithdrawalView> withdrawal(LoginSession s, String c, String id) async => throw UnimplementedError();
+  Future<WithdrawalView> withdrawal(LoginSession s, String c, String id) async {
+    if (lostWallets > 0) { lostWallets--; throw const PhotoProblem(PhotoFailure.uncertain); }
+    return lastWithdrawal!;
+  }
   @override
   Future<SubscriptionPeriodView> buySubscription(LoginSession s, String c, String key) async => throw UnimplementedError();
   @override
@@ -499,6 +519,106 @@ void main() {
     expect(find.textContaining('Les retraits sont suspendus le temps d’une vérification'), findsOneWidget);
     expect(find.textContaining('Ton argent reste sur ton compte'), findsOneWidget);
     expect(gateway.earnings, 5000);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  test('ouverture des retraits : lecture stricte', () {
+    expect(withdrawalOpeningSoon({'state': 'soon'}), isTrue);
+    expect(withdrawalOpeningSoon({'state': 'open'}), isFalse);
+    for (final wrong in [null, <String, Object?>{}, {'state': true}, {'state': 'closed'}, {'state': 'soon', 'phone': '+237600000000'}]) {
+      expect(() => withdrawalOpeningSoon(wrong), throwsA(isA<PhotoProblem>()), reason: '$wrong');
+    }
+  });
+
+  // Founder, 16 December 2026: « oui affiche le ».
+  Future<void> tryWithdrawal(WidgetTester tester, [Size? size]) async {
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
+    await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
+    await tester.pump();
+    if (size != null) { tester.view.physicalSize = size; await tester.pumpAndSettle(); }
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer'));
+    await settle(tester);
+    await tester.pumpAndSettle();
+  }
+  for (final size in const [Size(280, 653), Size(360, 640), Size(800, 360)]) {
+    testWidgets('retraits pas encore activés : annoncés bientôt ouverts, jamais comme un échec (${size.width.toInt()} de large)', (tester) async {
+      final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
+      expect(find.text('Retraits bientôt ouverts'), findsNothing);
+      gateway.refusedAsSoon = true;
+      await tryWithdrawal(tester, size);
+      final window = find.byType(AlertDialog);
+      expect(find.descendant(of: window, matching: find.text('Retraits bientôt ouverts')).hitTestable(), findsOneWidget);
+      expect(find.descendant(of: window, matching: find.textContaining('ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'nothing overflows');
+      await tester.tap(find.text('J’ai compris'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retraits bientôt ouverts', skipOffstage: false), findsOneWidget, reason: 'the page keeps it, before the next try');
+      for (final wrong in ['Retrait non envoyé', 'Vérifie que ton numéro', 'a échoué', 'n’a pas pu être vérifiée']) {
+        expect(find.textContaining(wrong, skipOffstage: false), findsNothing, reason: wrong);
+      }
+      expect(gateway.earnings, 5000);
+      // The provider takes one: the notice goes away by itself, and the new request is not the refused one again.
+      gateway.refusedAsSoon = false;
+      gateway.soon = false;
+      tester.view.physicalSize = const Size(900, 2400);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retirer'));
+      await tester.pumpAndSettle();
+      for (final written in ['2000', '+237600000000']) {
+        expect(find.widgetWithText(TextField, written), findsOneWidget, reason: 'nothing has to be written again');
+      }
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      await tryWithdrawal(tester);
+      expect(gateway.earnings, 3000);
+      expect(gateway.withdrawalKeys.toSet(), hasLength(2));
+      expect(find.text('Retraits bientôt ouverts'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      login.dispose();
+    });
+  }
+
+  testWidgets('retrait parti, solde illisible juste après : le retrait est dit, jamais « réessaie »', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
+    gateway.lostWallets = 1;
+    await tryWithdrawal(tester);
+    expect(find.textContaining('Retrait de 2000 F en cours'), findsOneWidget);
+    expect(find.textContaining('Le solde affiché n’est pas encore à jour : touche Actualiser.'), findsOneWidget);
+    expect(find.textContaining('sans double paiement'), findsNothing, reason: 'a new try would be a second withdrawal');
+    expect(find.text('5000 F'), findsOneWidget);
+    // Still no network: the withdrawal stays said, and nothing speaks of sending it again.
+    for (final again in [find.byTooltip('Actualiser'), find.text('Vérifier le retrait')]) {
+      gateway.lostWallets = 1;
+      await tester.tap(again);
+      await settle(tester);
+      expect(find.textContaining('Retrait de 2000 F en cours'), findsOneWidget);
+      expect(find.textContaining('sans double paiement'), findsNothing);
+    }
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('3000 F'), findsOneWidget);
+    expect(gateway.withdrawalKeys, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('retraits pas encore activés : dit avant tout essai ; un serveur qui ne le dit pas ne gêne pas la page', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
+    gateway.soon = true;
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('Retraits bientôt ouverts'), findsOneWidget);
+    expect(find.textContaining('Ton argent reste sur ton compte Ouimoon.'), findsOneWidget);
+    expect(gateway.calls.where((c) => c.startsWith('withdraw:')), isEmpty);
+    gateway.soon = null;
+    await tester.pumpWidget(MaterialApp(home: WalletPage(key: UniqueKey(), login: login, pollEvery: null)));
+    await settle(tester);
+    expect(find.text('5000 F'), findsOneWidget);
+    expect(find.text('Retraits bientôt ouverts'), findsNothing);
+    expect(find.textContaining('n’a pas pu'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

@@ -182,6 +182,8 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 
 **Date de fin lue par l'agent (K59, sans migration).** Serveur et administration dans la même livraison : le nouveau serveur refuse d'accepter une identité ou un permis sans date (409 `END_DATE_REQUIRED`), donc un onglet d'administration ouvert avant doit être rechargé ; l'ancien serveur refuse le nouveau champ (400).
 
+**Retraits bientôt ouverts (migration V86, K60).** Le serveur d'abord, puis le site. La migration ajoute une colonne vide à la table des retraits et ne change aucune donnée ; un retour à la version précédente la laisse sans effet. Juste après la mise en ligne, l'annonce n'apparaît pas encore : le serveur l'apprend au premier retrait refusé par SasPay.
+
 **Grille `launch-v4` (migration V83, VIP proche de Yango).** Les prix sont dans le serveur ; le site se livre avec lui pour l'exemple du guide du chauffeur (VIP à 950 F, part de 827 F). Un serveur qui connaît `launch-v3` lit aussi les prix de `launch-v4` et termine ses courses : le retour en arrière remet le VIP à son prix d'avant pour les nouveaux devis. Il ne connaît pas les bonus de 5 F et 2 F : une course partagée finie par lui donne 10 F et 5 F par place aux parrains, pris sur la part d'Ouimoon. Le client et le chauffeur ne voient aucune différence.
 
 Pour `launch-v3`, le serveur et le site se livrent ensemble : une page restée ouverte avec l'ancienne application refuse l'aperçu des prix sans compte à partir de 3 personnes, jusqu'à son rechargement.
