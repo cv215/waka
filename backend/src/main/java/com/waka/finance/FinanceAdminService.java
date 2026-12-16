@@ -101,6 +101,10 @@ public final class FinanceAdminService {
             if (!open("payment", (String) p[1], (LocalDateTime) p[3], now)) return new Out<Case>(null, AdminException.Code.NOT_FOUND);
             boolean superAdmin = context.allows(AdminFunction.HABILITATIONS);
             if (said == null && !superAdmin) return new Out<Case>(null, AdminException.Code.PROVIDER_UNCONFIRMED);
+            // A payment changed by hand credits nobody, whoever asks for it.
+            if ("received".equals(outcome) && !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PAYMENT, paymentId.toString())) {
+                return new Out<Case>(null, AdminException.Code.PROVIDER_DISAGREES);
+            }
             if ("received".equals(outcome)) {
                 if (receivedXaf > (Long) p[2] || p[4] == null) return new Out<Case>(null, AdminException.Code.INVALID_REQUEST);
                 if (said != null && (said.state() == PaymentProvider.State.FAILED || said.amountXaf() != null && receivedXaf > said.amountXaf())) {
@@ -142,14 +146,9 @@ public final class FinanceAdminService {
                 return new Out<Case>(null, AdminException.Code.PROVIDER_DISAGREES);
             }
             if (said == null && !context.allows(AdminFunction.HABILITATIONS)) return new Out<Case>(null, AdminException.Code.PROVIDER_UNCONFIRMED);
-            String id = withdrawalId.toString(), payout = "payout:" + id;
-            String pocket = "earnings".equals(w[4]) ? Ledger.earnings((String) w[0]) : Ledger.account((String) w[0]);
-            if ("sent".equals(outcome)) {
-                Ledger.post(jdbc, gate, payout, now, List.of(new Ledger.Line(payout, "provider:" + w[5], (Long) w[2])));
-            } else {
-                Ledger.post(jdbc, gate, "reversal:" + id, now, List.of(new Ledger.Line(payout, pocket, (Long) w[2]),
-                        new Ledger.Line(Ledger.REVENUE, pocket, (Long) w[3])));
-            }
+            String id = withdrawalId.toString();
+            if ("sent".equals(outcome)) PaymentService.sent(jdbc, gate, id, (String) w[5], now);
+            else PaymentService.giveBack(jdbc, gate, id, now);
             jdbc.update("UPDATE withdrawal SET state=?,settled_at=? WHERE gate_hash=? AND id=?",
                     "sent".equals(outcome) ? "succeeded" : "failed", sql(now), gate, id);
             audit(now, context, "WITHDRAWAL_RESOLVED", "withdrawal", withdrawalId, reasonCode,
@@ -171,6 +170,8 @@ public final class FinanceAdminService {
                     ? new Out<String[]>(null, AdminException.Code.NOT_FOUND) : new Out<>(rows.getFirst(), null);
         }, code -> new Out<String[]>(null, code)));
         if (provider == null || item[2] == null || !provider.name().equals(item[1])) return null;
+        // Never the word of the provider about another operation: a reference it did not give for this one is not used.
+        if (!MoneySeals.genuine(jdbc, gate, payment ? MoneySeals.Kind.PAYMENT_REFERENCE : MoneySeals.Kind.WITHDRAWAL_REFERENCE, id.toString())) return null;
         try {
             PaymentProvider.Status status = payment ? provider.payment(item[2]) : provider.transfer(item[2]);
             boolean francs = status.currency() == null || "XAF".equals(status.currency());

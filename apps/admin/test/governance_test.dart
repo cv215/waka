@@ -39,6 +39,11 @@ class Server {
     final answers = routes['${request.method} ${request.url.path}'];
     // Every assistance screen reads this list: empty unless the test says otherwise.
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/unsettled-voyage-seats') return json(200, []);
+    // 16 December 2026: the controls of the money, quiet unless a test says otherwise.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/finance/controls') {
+      return json(200, {'withdrawalsPaused': false, 'historyCheckedAt': now(), 'historyLines': 12, 'alarms': [], 'forgedXaf': 0, 'forgedPockets': 0, 'lastAlarm': '0', 'comparable': true,
+        'comparedAt': now(), 'comparedOperations': 3, 'comparisonLate': false, 'gaps': [], 'openGaps': 0, 'running': false, 'mayDecide': false});
+    }
     if (answers == null || answers.isEmpty) return problem(404, 'RESOURCE_NOT_FOUND');
     return (answers.length > 1 ? answers.removeAt(0) : answers.first)(request);
   });

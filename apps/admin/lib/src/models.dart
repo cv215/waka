@@ -85,9 +85,10 @@ class Enrollment {
 /// only the super administrator holds and gives. The founder's decision of 7 December 2026 adds CONNECTION_ZONES
 /// (« Connexions par ville »), given the same way. The founder's decision of 13 December 2026 adds STATISTICS_RESET
 /// (« Remise à zéro des statistiques »), given the same way, and SUPPORT_MAIL (« Boîte assistance »), given by him or by the
-/// chief of the customer service to the members of his service.
+/// chief of the customer service to the members of his service. The founder's decision of 16 December 2026 adds
+/// PROMOTION_APPROVAL (« Accord des offres »), held by him, the deputy and the chief of finances.
 const adminFunctions = {'ADMISSION', 'ASSISTANCE', 'FINANCE', 'AUDIT', 'HABILITATIONS', 'PRIVACY', 'TEAM', 'STATISTICS', 'MEDIA',
-    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL'};
+    'PROMOTIONS', 'EMAIL_BUDGET', 'CONNECTION_ZONES', 'STATISTICS_RESET', 'SUPPORT_MAIL', 'PROMOTION_APPROVAL'};
 
 /// K42 posts, as the server names them, with the words shown to the team.
 const staffPosts = {
@@ -1098,13 +1099,17 @@ class MediaItem {
 }
 
 /// K43: a launch offer as PROMOTIONS sees it. Ouimoon pays the discounts from [budgetXaf]; [spentXaf] counts those
-/// reserved or used. Every number is checked against the others.
+/// reserved or used. Every number is checked against the others. Since 16 December 2026 an offer created by anyone but the
+/// super administrator is « pending » until a second person accepts it: [createdBy] and [decidedBy] are posts, never names,
+/// and [mayDecide] says whether this session may accept or refuse it. The server decides again on every click.
 class PromotionView {
   const PromotionView(this.id, this.kind, this.code, this.label, this.discountKind, this.discountValue, this.maxDiscountXaf,
       this.ridesPerClient, this.maxUses, this.budgetXaf, this.spentXaf, this.uses, this.startsAt, this.endsAt, this.state,
-      this.createdAt);
+      this.createdAt, this.createdBy, this.decidedBy, this.decidedAt, this.mayDecide);
   final String id, kind, label, discountKind, state;
-  final String? code;
+  final String? code, createdBy, decidedBy;
+  final DateTime? decidedAt;
+  final bool mayDecide;
   final int discountValue, maxDiscountXaf, ridesPerClient, budgetXaf, spentXaf, uses;
   final int? maxUses;
   final DateTime startsAt, endsAt, createdAt;
@@ -1116,16 +1121,27 @@ class PromotionView {
 
   factory PromotionView.parse(Object? value) {
     final m = exact(value, {'id', 'kind', 'code', 'label', 'discountKind', 'discountValue', 'maxDiscountXaf', 'ridesPerClient',
-      'maxUses', 'budgetXaf', 'spentXaf', 'uses', 'startsAt', 'endsAt', 'state', 'createdAt'});
+      'maxUses', 'budgetXaf', 'spentXaf', 'uses', 'startsAt', 'endsAt', 'state', 'createdAt', 'createdBy', 'decidedBy', 'decidedAt',
+      'mayDecide'});
     int n(String k) => m[k] is int ? m[k] as int : throw const ResponseShapeError();
+    String? post(String k) => switch (m[k]) {
+      null => null,
+      final String label when label.isNotEmpty && label.length <= 80 => label,
+      _ => throw const ResponseShapeError(),
+    };
+    final mayDecide = m['mayDecide'];
+    if (mayDecide is! bool) throw const ResponseShapeError();
     final kind = m['kind'], code = m['code'], label = m['label'], discountKind = m['discountKind'], state = m['state'], maxUses = m['maxUses'];
     final p = PromotionView(uuid(m['id']), kind is String ? kind : '', code is String ? code : null, label is String ? label : '',
         discountKind is String ? discountKind : '', n('discountValue'), n('maxDiscountXaf'), n('ridesPerClient'),
         maxUses == null ? null : maxUses is int ? maxUses : throw const ResponseShapeError(), n('budgetXaf'), n('spentXaf'), n('uses'),
-        instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']));
+        instant(m['startsAt']), instant(m['endsAt']), state is String ? state : '', instant(m['createdAt']), post('createdBy'),
+        post('decidedBy'), m['decidedAt'] == null ? null : instant(m['decidedAt']), mayDecide);
     if (!{'code', 'first_rides'}.contains(p.kind) || (p.kind == 'code') != (code is String && RegExp(r'^[A-Z0-9]{4,20}$').hasMatch(code)) ||
         (p.kind != 'code' && code != null) || p.label.isEmpty || p.label.length > 80 || !{'percent', 'amount'}.contains(p.discountKind) ||
-        !{'active', 'paused', 'ended'}.contains(p.state) || p.ridesPerClient < 1 || p.ridesPerClient > 10 || p.spentXaf < 0 ||
+        !{'pending', 'refused', 'active', 'paused', 'ended'}.contains(p.state) || (p.mayDecide && p.state != 'pending') ||
+        (p.state == 'pending' && (p.decidedAt != null || p.spentXaf != 0)) || (p.state == 'refused' && p.decidedAt == null) ||
+        p.ridesPerClient < 1 || p.ridesPerClient > 10 || p.spentXaf < 0 ||
         p.spentXaf > p.budgetXaf || p.uses < 0 || !p.endsAt.isAfter(p.startsAt)) {
       throw const ResponseShapeError();
     }

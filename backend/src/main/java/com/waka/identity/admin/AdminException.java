@@ -28,6 +28,10 @@ public final class AdminException extends RuntimeException {
         PROVIDER_DISAGREES,
         /** 15 December 2026: the provider does not confirm it (waiting, silent); only a super administrator may decide. */
         PROVIDER_UNCONFIRMED,
+        /** Founder, 16 December 2026: someone else already accepted or refused it, or it was withdrawn. */
+        ALREADY_DECIDED,
+        /** 16 December 2026: the doubtful amount is no longer the one read before deciding. */
+        AMOUNT_CHANGED,
         /**
          * Founder, 12 December 2026: an account without any function whose address is not verified yet (opened in the app
          * with an address and a password). An invitation only reaches a verified address, so the person confirms it first.

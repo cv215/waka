@@ -25,7 +25,7 @@ public final class RefusedWithdrawalAlert {
             "ip_not_whitelisted", "l’adresse de notre serveur n’est pas autorisée. Dans SasPay : Développeur, IP Whitelist.",
             "payout_not_enabled", "les retraits ne sont pas activés sur ton compte SasPay. Demande-le à leur service client.",
             "api_key_scope_forbidden", "la clé SasPay n’a pas le droit d’envoyer de l’argent. Il faut une clé « Encaissement et décaissement ».",
-            "insufficient_balance", "le solde disponible chez SasPay ne suffit pas (administration, section « Finance »).",
+            "insufficient_balance", "le solde disponible chez SasPay ne suffit pas (administration, section « Argent »).",
             "wallet_frozen", "SasPay bloque ton compte. Contacte leur service client.",
             "no_route_available", "SasPay n’a pas de chemin ouvert vers cet opérateur. Contacte leur service client.",
             "failed_later", "SasPay avait accepté l’envoi, puis l’a annulé. Regarde l’opération dans SasPay.");

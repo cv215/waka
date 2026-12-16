@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File tools\preparer-serveur.ps1 -Server ubun
 Le script envoie les fichiers de `tools/serveur/` et installe tout :
 - mises à jour de sécurité automatiques et pare-feu (seulement SSH, HTTP et HTTPS) ;
 - Java 21, MySQL (fermé à l'extérieur, connexions chiffrées), Caddy (cadenas HTTPS automatique) ;
-- la base `waka_prod`, avec un compte limité et un mot de passe aléatoire ;
+- la base `waka_prod`, avec un compte limité et un mot de passe aléatoire, et la protection de l'historique de l'argent (pannes et reprise : [la base protégée](base_protegee.md)) ;
 - le service `waka`, qui redémarre tout seul, et une sauvegarde quotidienne de la base (14 jours gardés).
 
 Puis il te demande les clés des services (étape 3).

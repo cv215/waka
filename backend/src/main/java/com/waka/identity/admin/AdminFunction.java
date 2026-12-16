@@ -15,6 +15,8 @@ package com.waka.identity.admin;
  * Founder, 13 December 2026: SUPPORT_MAIL, « Boîte assistance », reads and answers the e-mails of assistance@ouimoon.com
  * (SupportMailbox). No post carries it: the super administrator gives it to anyone in the team, and a chief of the customer
  * service who holds it gives it to the members of that service only; nobody else hands it on.
+ * Founder, 16 December 2026 (« moi ou le chef des finance ou l'admin adjoint »): PROMOTION_APPROVAL, « Accord des offres »,
+ * accepts or refuses a launch offer created by someone else, before it starts. Carried by the deputy and the chief of finances.
  */
 public enum AdminFunction { ADMISSION, ASSISTANCE, FINANCE, AUDIT, HABILITATIONS, PRIVACY, TEAM, STATISTICS, MEDIA, PROMOTIONS,
-    EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET, SUPPORT_MAIL }
+    EMAIL_BUDGET, CONNECTION_ZONES, STATISTICS_RESET, SUPPORT_MAIL, PROMOTION_APPROVAL }

@@ -26,6 +26,17 @@ class StaffPostTest {
         assertFalse(DESIGNER.functions(Level.CHEF).contains(AdminFunction.ASSISTANCE), "no personal data for design");
     }
 
+    /** Founder, 16 December 2026: « moi ou le chef des finance ou l'admin adjoint » accept a launch offer, nobody else. */
+    @Test void onlyTheDeputyAndTheChiefOfFinancesAcceptTheOffersOfOthers() {
+        for (StaffPost post : values()) {
+            for (Level level : Level.values()) {
+                boolean expected = level == Level.CHEF && (post == SUPPLEANT || post == FINANCES);
+                assertEquals(expected, post.functions(level).contains(AdminFunction.PROMOTION_APPROVAL), post + " " + level);
+            }
+        }
+        assertFalse(FINANCES.functions(Level.CHEF).contains(AdminFunction.PROMOTIONS), "the chief of finances accepts, he does not create");
+    }
+
     @Test void deputyFinancesAndAuditAreGivenByTheSuperAdministratorOnly() {
         for (StaffPost actor : values()) {
             for (Level actorLevel : Level.values()) {

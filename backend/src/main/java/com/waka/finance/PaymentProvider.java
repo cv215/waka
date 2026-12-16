@@ -1,5 +1,8 @@
 package com.waka.finance;
 
+import java.time.Instant;
+import java.util.List;
+
 /**
  * A Mobile Money provider (R14). WAKA never trusts a notification body: a notification only says "look
  * again", and the status is read back from the provider with {@link #payment} or {@link #transfer}.
@@ -29,6 +32,9 @@ public interface PaymentProvider {
     /** The provider's payment page, when its first answer was lost and {@link #payment} found it since; otherwise null. */
     default String foundPage(String providerReference) { return null; }
 
+    /** The provider's own reference, when {@link #payment} or {@link #transfer} found it since under ours; otherwise null. */
+    default String foundReference(String reference) { return null; }
+
     /** Sends {@code amountXaf} to a Mobile Money number. {@code reference} is WAKA's withdrawal id. */
     Started send(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable;
     Status transfer(String reference) throws ProviderUnavailable;
@@ -51,6 +57,17 @@ public interface PaymentProvider {
 
     /** The balance, or null when this provider does not give it through its API (read-only, never moves money). */
     default Balance balance() throws ProviderUnavailable { return null; }
+
+    /**
+     * One money movement as the provider lists it. {@code incoming}: from a person to Ouimoon. {@code amountXaf} is what the
+     * payer was charged or what the recipient received; null when it is not whole francs.
+     */
+    record Operation(String reference, boolean incoming, State state, Long amountXaf, Instant createdAt) { }
+    /** A page of them; {@code next} is given back to read the following one, null on the last. */
+    record Operations(List<Operation> operations, String next) { }
+
+    /** What the provider recorded during a period, or null when it does not list it through its API (read-only). */
+    default Operations operations(Instant from, Instant to, String next) throws ProviderUnavailable { return null; }
 
     /** The provider could not be reached or answered something unusable: the outcome is unknown. */
     final class ProviderUnavailable extends Exception {

@@ -25,8 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * K43: launch offers. The administration (PROMOTIONS) lists, creates, pauses, resumes and ends them; a client reads the
- * offers he may use and types a code. The discount itself is decided by the server when a driver accepts the ride.
+ * K43: launch offers. The administration (PROMOTIONS) lists, creates, pauses, resumes and ends them, and a second person
+ * (PROMOTION_APPROVAL) accepts or refuses those that wait; a client reads the offers he may use and types a code. The
+ * discount itself is decided by the server when a driver accepts the ride.
  */
 @RestController
 public final class PromotionController {
@@ -65,6 +66,16 @@ public final class PromotionController {
         UUID id = LoginRequestReader.uuid(promotionId);
         String action = LoginRequestReader.body(request, Set.of("action")).get("action");
         return admin(request, (token, client, adminToken) -> service().change(token, client, adminToken, id, action));
+    }
+
+    /** Body {decision: accept|refuse}: the second person's answer to an offer that waits (PROMOTION_APPROVAL). */
+    @PostMapping(path = "/api/v1/admin/promotions/{promotionId}/decisions", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PromotionService.PromotionView> decide(@PathVariable String promotionId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(promotionId);
+        String decision = LoginRequestReader.body(request, Set.of("decision")).get("decision");
+        if (!Set.of("accept", "refuse").contains(decision)) throw LoginRequestReader.invalid();
+        return admin(request, (token, client, adminToken) -> service().decide(token, client, adminToken, id, "accept".equals(decision)));
     }
 
     // ---- Client ----
