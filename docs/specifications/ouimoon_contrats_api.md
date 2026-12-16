@@ -742,7 +742,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 | `POST /api/v1/rides/{id}/photos` | Les mêmes | Corps : l'image (`image/jpeg` ou `image/png`, 10 Mo au plus), `Idempotency-Key` obligatoire, 201. Réencodée en JPEG sans métadonnées (ni position GPS ni appareil) ; 6 photos par personne et par course (429 au-delà). |
 | `GET /api/v1/rides/{id}/messages/{messageId}/photo` | Les mêmes | Le JPEG, `no-store`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`. |
 
-Une proposition part au chauffeur recevable le plus proche **en temps de route** (au plus 10 minutes), un seul à la fois. Elle expire au plus tôt des trois échéances : 30 secondes, fin de la recherche, fin du devis. Le prix est celui du devis, recalculé par le moteur de prix R03 et contrôlé.
+Une proposition part au chauffeur recevable le plus proche **en temps de route** (au plus 10 minutes, ou 12 min 30 quand les temps viennent de Mapbox), un seul à la fois. Elle expire au plus tôt des trois échéances : 30 secondes, fin de la recherche, fin du devis. Le prix est celui du devis, recalculé par le moteur de prix R03 et contrôlé.
 
 ### K39 - Carte d'un voyage (R16, étape 6)
 
@@ -764,7 +764,7 @@ Une proposition part au chauffeur recevable le plus proche **en temps de route**
 - **Une recherche à la fois** : une nouvelle recherche du client (`POST /api/v1/searches`) annule ses autres recherches encore ouvertes. Leurs propositions en attente ne peuvent plus être acceptées (409 `PROPOSAL_EXPIRED`) : deux chauffeurs ne peuvent jamais accepter la même personne.
 - **`GET /api/v1/driver/rides`** : les courses que le chauffeur porte en ce moment, 10 au plus, les plus anciennes d'abord.
 - **`GET /api/v1/driver/nearby`** : pour un chauffeur en ligne avec une direction, les clients proches (4 km au plus à vol d'oiseau) qui cherchent une voiture, ne lui sont pas proposés et tiennent dans sa voiture, 10 au plus : `{searchId, seats, pickup, dropoff}`, **points arrondis à 0,003° (environ 300 m)**, sans nom ni prix. Tracés en rouge léger.
-- **`POST /api/v1/driver/nearby/{searchId}/takes`** (corps vide) : le chauffeur prend l'un d'eux. Refusé si la prise en charge dépasse 10 minutes de route (409 `TOO_FAR`), si la demande n'est plus libre ou déjà proposée (409 `PROPOSAL_EXPIRED`) ou si la voiture est pleine (409 `CAR_BUSY`) ; après un tel échec, le client est aussitôt rendu aux autres chauffeurs. Sinon une proposition est enregistrée puis acceptée : 201 avec la course, comme une acceptation ordinaire (même prix, paiement, code).
+- **`POST /api/v1/driver/nearby/{searchId}/takes`** (corps vide) : le chauffeur prend l'un d'eux. Refusé si la prise en charge dépasse 10 minutes de route (12 min 30 avec Mapbox) (409 `TOO_FAR`), si la demande n'est plus libre ou déjà proposée (409 `PROPOSAL_EXPIRED`) ou si la voiture est pleine (409 `CAR_BUSY`) ; après un tel échec, le client est aussitôt rendu aux autres chauffeurs. Sinon une proposition est enregistrée puis acceptée : 201 avec la course, comme une acceptation ordinaire (même prix, paiement, code).
 - **`GET /api/v1/proposals/{id}/paths`** : les tracés d'une proposition, réservés au chauffeur qui l'a reçue, pour l'affichage seulement. Chacun est un polyligne encodé au format Google, en forme simplifiée (« overview ») :
   - `normal` : le trajet du chauffeur jusqu'à sa direction, ou `null` sans direction ;
   - `client` : le trajet du client ;

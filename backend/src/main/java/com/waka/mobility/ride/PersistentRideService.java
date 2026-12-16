@@ -51,6 +51,11 @@ public final class PersistentRideService {
             REPROPOSE = Duration.ofSeconds(60);
     public static final int MAX_PICKUP_SECONDS = 600;
     /**
+     * Founder, 16 December 2026 (« 12 min 30 »): Mapbox announces times about 25 % longer than Google on the same trips,
+     * so the same drivers stay within reach when the road times are Mapbox's.
+     */
+    public static final int MAX_PICKUP_SECONDS_MAPBOX = 750;
+    /**
      * R15 (revised by the founder, 31 October 2026): a client "on the way" may leave the driver at most this much
      * farther from his direction than the client's pickup does; the detour itself is shown, not capped.
      */
@@ -580,7 +585,7 @@ public final class PersistentRideService {
             Timing refused = new Timing(c.position, c.destination, null, 0, pending.now());
             try {
                 Integer seconds = pickupTimes.pickupSeconds(c.position, pending.pickup());
-                if (seconds == null || seconds < 0 || seconds > MAX_PICKUP_SECONDS) {
+                if (seconds == null || seconds < 0 || seconds > maxPickupSeconds) {
                     timings.put(timingKey, refused);
                     continue;
                 }
@@ -704,6 +709,14 @@ public final class PersistentRideService {
         Instant now = clock.instant();
         return found.stream().map(v -> new ProposalView(v.proposalId(), v.mode(), v.seats(), v.driverXaf(), v.pickupSeconds(), v.expiresAt(),
                 v.pickup(), v.dropoff(), v.detourSeconds(), driverTrips.of(apart.get(v.proposalId()), v.pickup(), v.dropoff(), now))).toList();
+    }
+
+    private volatile int maxPickupSeconds = MAX_PICKUP_SECONDS;
+
+    /** The longest road time to a client, as the maps service in use counts it. */
+    public void pickupWithin(int seconds) {
+        if (seconds < 60 || seconds > 1800) throw new IllegalArgumentException("PICKUP_LIMIT");
+        maxPickupSeconds = seconds;
     }
 
     private volatile boolean driverRoadsApart;
@@ -879,7 +892,7 @@ public final class PersistentRideService {
         int seconds, detour;
         try {
             Integer pickup = pickupTimes.pickupSeconds(trip.position(), trip.pickup());
-            if (pickup == null || pickup > MAX_PICKUP_SECONDS) throw new RideException(RideException.Code.TOO_FAR);
+            if (pickup == null || pickup > maxPickupSeconds) throw new RideException(RideException.Code.TOO_FAR);
             Integer ride = pickupTimes.pickupSeconds(trip.pickup(), trip.dropoff());
             Integer onward = pickupTimes.pickupSeconds(trip.dropoff(), trip.destination());
             Integer direct = pickupTimes.pickupSeconds(trip.position(), trip.destination());

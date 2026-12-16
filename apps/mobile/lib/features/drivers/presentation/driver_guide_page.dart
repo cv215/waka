@@ -585,7 +585,7 @@ List<GuideChapter> driverGuideFor(String category) {
       ]),
       GuideStep(GuideStepId.online, Icons.power_settings_new, tr('Passe en ligne'), [
         tr('Dans Conduire, touche le gros bouton « En ligne ». Pour t’arrêter : « Passer hors ligne ».'),
-        tr('« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, à 10 minutes au plus, qui vont dans ton sens.'),
+        tr('« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, proches de toi, qui vont dans ton sens.'),
         tr('Sans direction, tu fais une course à la fois, en partagé ou en VIP (la voiture entière pour un seul client).'),
         tr('Hors ligne, « Me prévenir des courses près de moi » t’avertit quand un client cherche près de l’endroit où tu t’es arrêté.'),
       ]),

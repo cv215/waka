@@ -1217,7 +1217,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
             _placeField(_Spot.there, _whereTo, tr('Où vas-tu ? (facultatif)'), Icons.flag_outlined, _destination),
             ..._suggestions(_Spot.there),
             const SizedBox(height: 4),
-            Text(tr('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.'),
+            Text(tr('Avec une direction, tu reçois les clients proches qui vont dans ton sens.'),
                 style: theme.textTheme.bodySmall),
           ],
           if (_gpsMissing && _position == null)

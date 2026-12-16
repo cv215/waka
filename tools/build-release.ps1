@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory = $true)][string]$Domain,
     [Parameter(Mandatory = $true)][string]$JavaHome,
     [string]$PrivateRoot,
-    [string]$Flutter = 'C:\src\flutter\flutter\bin\flutter.bat'
+    [string]$Flutter = 'C:\src\flutter\flutter\bin\flutter.bat',
+    # Le site et l'administration seulement (livraison sans nouvelle application Android, copie de demonstration).
+    [switch]$SansAndroid
 )
 # Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
 if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
@@ -65,7 +67,8 @@ try {
     # tools\save-google-oauth-client-id.ps1. Sans lui, le bouton Google n'apparait pas et le numero suffit.
     $googleDefine = ''
     $googleFile = Join-Path $secrets 'WAKA_GOOGLE_OAUTH_CLIENT_IDS.dpapi'
-    if (Test-Path -LiteralPath $googleFile) {
+    if ($Domain -like 'demo.*') { Write-Host 'Copie de demonstration : sans le bouton Google.' }
+    elseif (Test-Path -LiteralPath $googleFile) {
         $googleId = ((Read-WakaDpapi $googleFile) -split ',')[0].Trim()
         if ($googleId -cmatch '^[0-9]{6,20}-[a-z0-9]{10,64}\.apps\.googleusercontent\.com$') { $googleDefine = " --dart-define=WAKA_GOOGLE_WEB_CLIENT_ID=$googleId" }
         else { Write-Host 'Attention : identifiant Google enregistre illisible ; relancer tools\save-google-oauth-client-id.ps1.' }
@@ -113,6 +116,7 @@ try {
     try {
         foreach ($app in @(@{ Flavor = 'client'; Name = 'Ouimoon'; Firebase = $firebaseDefine },
                            @{ Flavor = 'driver'; Name = 'Ouimoon-Chauffeur'; Firebase = $driverFirebaseDefine })) {
+            if ($SansAndroid) { continue }
             $flavor = $app.Flavor
             Write-Host ('Application Android ' + $app.Name + ' (signee)...')
             # Through cmd: Windows PowerShell 5.1 would stop on Java's harmless warnings written to stderr.
@@ -169,4 +173,4 @@ try {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
 Copy-Item (Join-Path $repo 'backend\target\waka-backend-0.0.1-SNAPSHOT.jar') (Join-Path $output 'waka-backend.jar') -ErrorAction SilentlyContinue
-Write-Host ('Pret dans ' + $output + ' : Ouimoon.apk, Ouimoon-playstore.aab, Ouimoon-Chauffeur.apk, Ouimoon-Chauffeur-playstore.aab, web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))
+Write-Host ('Pret dans ' + $output + ' : ' + $(if ($SansAndroid) { '' } else { 'Ouimoon.apk, Ouimoon-playstore.aab, Ouimoon-Chauffeur.apk, Ouimoon-Chauffeur-playstore.aab, ' }) + 'web, admin' + $(if (Test-Path (Join-Path $output 'waka-backend.jar')) { ', waka-backend.jar' } else { ' (serveur non compile : lancer tools\build-backend.ps1 puis relancer)' }))

@@ -519,8 +519,8 @@ const english = <String, String>{
       'Go online',
   'Touche le gros bouton « En ligne ». Pour t’arrêter, touche « Passer hors ligne ».':
       'Tap the big “Online” button. To stop, tap “Go offline”.',
-  '« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, à 10 minutes au plus, qui vont dans ton sens.':
-      '“Where are you going?” is optional. With a direction, you only receive shared-ride clients, 10 minutes away at most, going your way.',
+  '« Où vas-tu ? » est facultatif. Avec une direction, tu reçois seulement des clients en partagé, proches de toi, qui vont dans ton sens.':
+      '“Where are you going?” is optional. With a direction, you only receive shared-ride clients near you, going your way.',
   'Sans direction, tu fais une course à la fois, en partagé ou en VIP (la voiture entière pour un seul client).':
       'Without a direction, you do one ride at a time, shared or VIP (the whole car for a single client).',
   'Hors ligne, « Me prévenir des courses près de moi » t’envoie une notification quand un client cherche près de l’endroit où tu t’es arrêté.':
@@ -1927,8 +1927,8 @@ const english = <String, String>{
       'Where are you?',
   'Où vas-tu ? (facultatif)':
       'Where are you going? (optional)',
-  'Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.':
-      'With a direction, you receive clients 10 min away at most who are going your way.',
+  'Avec une direction, tu reçois les clients proches qui vont dans ton sens.':
+      'With a direction, you receive nearby clients who are going your way.',
   'Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer':
       'Off your route · swipe right to take, left to ignore',
   'Arrêter le suivi':

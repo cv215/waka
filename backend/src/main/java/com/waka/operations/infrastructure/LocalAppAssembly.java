@@ -403,6 +403,7 @@ public class LocalAppAssembly {
         PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
                 driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
         rides.driverRoadsApart(driven != roads);
+        if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
         return rides;
     }
     /** Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it). */

@@ -1,7 +1,9 @@
 param(
     # Le compte et l'adresse du serveur, par exemple ubuntu@149.202.45.176.
     [Parameter(Mandatory = $true)][string]$Server,
-    [string]$PrivateRoot
+    [string]$PrivateRoot,
+    # La copie de demonstration seulement : elle recoit le jeton Mapbox, jamais les cles de paiement, de SMS ou d'e-mail.
+    [switch]$Demo
 )
 # Windows PowerShell 5.1 (-File, parametre obligatoire) : $PSScriptRoot est vide dans les valeurs par defaut de param.
 if (-not $PrivateRoot) { $PrivateRoot = & (Join-Path $PSScriptRoot 'private-root.ps1') }
@@ -37,6 +39,7 @@ $checks = [ordered]@{
 }
 # Sans le jeton du site, les clients gardent la carte Google : le serveur garde alors aussi ses trajets Google.
 if (-not (Test-Path -LiteralPath (Join-Path $secrets 'WAKA_MAPBOX_WEB_TOKEN.dpapi'))) { $checks.Remove('WAKA_MAPBOX_PUBLIC_TOKEN') }
+if ($Demo) { foreach ($name in @($checks.Keys)) { if ($name -ne 'WAKA_MAPBOX_PUBLIC_TOKEN') { $checks.Remove($name) } } }
 $lines = New-Object System.Collections.Generic.List[string]
 foreach ($name in $checks.Keys) {
     $file = Join-Path $secrets ($name + '.dpapi')
@@ -50,6 +53,6 @@ foreach ($name in $checks.Keys) {
 if ($lines.Count -eq 0) { throw 'Aucune cle a envoyer.' }
 & scp -q (Join-Path $PSScriptRoot 'serveur\recevoir-cles.sh') ($Server + ':~/waka-installation/recevoir-cles.sh')
 if ($LASTEXITCODE -ne 0) { throw 'Connexion au serveur impossible.' }
-($lines -join "`n") + "`n" | & ssh $Server 'sudo bash ~/waka-installation/recevoir-cles.sh'
+($lines -join "`n") + "`n" | & ssh $Server $(if ($Demo) { 'sudo bash ~/waka-installation/recevoir-cles.sh /etc/waka-demo/demo.env && sudo systemctl restart waka-demo' } else { 'sudo bash ~/waka-installation/recevoir-cles.sh' })
 $lines.Clear()
 if ($LASTEXITCODE -ne 0) { throw 'Le serveur a refuse les cles : voir les lignes ci-dessus.' }
