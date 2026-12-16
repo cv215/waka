@@ -32,6 +32,8 @@ String messageFor(Object error) {
     'APPROVAL_NOT_AVAILABLE' => 'Approbation impossible : une exigence du dossier est encore à confirmer par Ouimoon.',
     'INCOMPLETE' => 'Approbation impossible : toutes les photos et pièces doivent être jugées acceptables et valides.',
     'IDENTITY_VIDEO_REQUIRED' => 'Approbation impossible : la vidéo d’identité du candidat doit d’abord être acceptée.',
+    'END_DATE_REQUIRED' => 'Écris la date de fin lue sur la pièce d’identité ou le permis. Si tu ne vois pas ce champ, recharge la page.',
+    'PIECE_EXPIRED' => 'La date de fin de validité est passée : demande une correction avec le motif « Expirée ».',
     'VERSION_CONFLICT' => 'Le dossier a changé depuis ta lecture. Relis-le avant de décider.',
     'IDEMPOTENCY_KEY_REUSED' => 'Cette décision ne correspond plus à la précédente tentative. Relis le dossier.',
     'RESOURCE_NOT_FOUND' => 'Élément introuvable dans ton périmètre (dossier, fichier, compte actif ou habilitation).',

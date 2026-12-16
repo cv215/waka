@@ -2,6 +2,7 @@ package com.waka.identity.api;
 
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
+import com.waka.identity.admission.EndDate;
 import com.waka.identity.session.SessionException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -198,7 +199,10 @@ public final class AdmissionReviewController {
         return List.copyOf(waivers);
     }
 
-    /** At most one entry per catalogue document; the type is taken from the server, never from the agent. */
+    /**
+     * At most one entry per catalogue document; the type is taken from the server, never from the agent. {@code endDate}
+     * ("2031-05-12", or "none") only with an accepted identity document or licence.
+     */
     private static List<AdmissionReviewService.DocumentReview> documentDecisions(JsonParser parser) {
         List<AdmissionReviewService.DocumentReview> reviews = new ArrayList<>();
         while (parser.nextToken() != JsonToken.END_ARRAY) {
@@ -207,14 +211,14 @@ public final class AdmissionReviewController {
             while (parser.nextToken() != JsonToken.END_OBJECT) {
                 String name = parser.getString();
                 JsonToken value = parser.nextToken();
-                if (!Set.of("documentId", "result", "reasonCode").contains(name) || item.containsKey(name)) throw LoginRequestReader.invalid();
+                if (!Set.of("documentId", "result", "reasonCode", "endDate").contains(name) || item.containsKey(name)) throw LoginRequestReader.invalid();
                 if (value == JsonToken.VALUE_NULL && "reasonCode".equals(name)) item.put(name, null);
                 else if (value == JsonToken.VALUE_STRING) item.put(name, parser.getString());
                 else throw LoginRequestReader.invalid();
             }
             if (!item.keySet().containsAll(Set.of("documentId", "result"))) throw LoginRequestReader.invalid();
             reviews.add(new AdmissionReviewService.DocumentReview(LoginRequestReader.uuid(item.get("documentId")), null,
-                    item.get("result"), item.get("reasonCode")));
+                    item.get("result"), item.get("reasonCode"), item.containsKey("endDate") ? EndDate.parse(item.get("endDate")) : null));
         }
         return List.copyOf(reviews);
     }

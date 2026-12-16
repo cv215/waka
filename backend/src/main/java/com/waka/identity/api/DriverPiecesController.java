@@ -3,6 +3,7 @@ package com.waka.identity.api;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.DriverPieces;
 import com.waka.identity.admission.DriverWithdrawals;
+import com.waka.identity.admission.EndDate;
 import com.waka.identity.session.SessionException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -60,22 +61,28 @@ public final class DriverPiecesController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
-    /** With an Idempotency-Key, exactly {"action": "accept"|"request_correction", "reasonCode": ""|code}. */
+    /**
+     * With an Idempotency-Key, exactly {"action": "accept"|"request_correction", "reasonCode": ""|code} and, to accept an
+     * identity document or a licence, "endDate": the last day read on it, or "none" ({@link EndDate}).
+     */
     @PostMapping(path = "/api/v1/admin/driver-pieces/{pieceId}/decisions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<DriverPieces.Decision> decide(@PathVariable String pieceId, HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(pieceId);
         IdentityVideoController.noQuery(request);
         UUID key = LoginRequestReader.key(request);
-        var fields = LoginRequestReader.body(request, Set.of("action", "reasonCode"));
+        var fields = LoginRequestReader.body(request, Set.of("action", "reasonCode"), Set.of("endDate"));
         String action = fields.get("action"), reason = fields.get("reasonCode").isEmpty() ? null : fields.get("reasonCode");
         if (!("accept".equals(action) || "request_correction".equals(action)) || "accept".equals(action) != (reason == null)
                 || (reason != null && !REASONS.contains(reason))) throw LoginRequestReader.invalid();
+        EndDate read;
+        try { read = fields.containsKey("endDate") ? EndDate.parse(fields.get("endDate")) : null; }
+        catch (IllegalArgumentException hidden) { throw LoginRequestReader.invalid(); }
         char[] token = MeRequestReader.bearer(request);
         char[] adminToken = AdminAccessController.adminToken(request);
         try {
             String client = MeRequestReader.client(request);
-            return ok(invoke(() -> service().decide(token, client, adminToken, id, key, action, reason)));
+            return ok(invoke(() -> service().decide(token, client, adminToken, id, key, action, reason, read)));
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 

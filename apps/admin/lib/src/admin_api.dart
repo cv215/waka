@@ -688,13 +688,14 @@ class AdminApi {
 
   /// [action]: 'accept', or 'request_correction' with a reason. [key] stays the same when the agent retries.
   Future<void> decideDriverPiece(ClientSession session, String clientRef, AdminSession admin, String key, DriverPieceItem piece,
-      String action, String? reasonCode) async {
-    if (!uuidPattern.hasMatch(key) || !{'accept', 'request_correction'}.contains(action) || (action == 'accept') != (reasonCode == null) ||
+      String action, String? reasonCode, {String? endDate}) async {
+    if (!uuidPattern.hasMatch(key) || !{'accept', 'request_correction'}.contains(action) ||
+        (endDate != null) != (action == 'accept' && piece.asksEndDate) || (action == 'accept') != (reasonCode == null) ||
         (reasonCode != null && !reasonPattern.hasMatch(reasonCode))) {
       throw const ApiProblem(400, null);
     }
     final value = await _json('POST', '/api/v1/admin/driver-pieces/${uuid(piece.pieceId)}/decisions', 200, session: session,
-        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? ''});
+        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? '', 'endDate': ?endDate});
     if (value is! Map || value['pieceId'] != piece.pieceId || value['state'] != (action == 'accept' ? 'accepted' : 'to_correct')) {
       throw const ApiProblem(0, null);
     }
