@@ -520,6 +520,7 @@ class IncidentRefundMySqlVerificationTest {
         fund(aminata, 20_000);
         UUID ride = boarded(aminata, jean, Mode.SHARED, 1);
         clock.set(Instant.parse("2026-10-29T22:59:59Z"));
+        rides.presence(jean.token, jean.client, true, THERE);
         assertEquals("finished", rides.driverAction(jean.token, jean.client, ride, "finish", null).state());
         Instant deadline = disputeUntil(ride), boundary = Instant.parse("2026-10-30T03:00:00Z");
         assertEquals(Instant.parse("2026-10-30T02:59:59Z"), deadline, "03:59:59 in Douala");
@@ -557,6 +558,7 @@ class IncidentRefundMySqlVerificationTest {
         fund(aminata, 20_000);
         UUID ride = boarded(aminata, jean, Mode.SHARED, 1);
         clock.set(Instant.parse("2026-10-29T22:59:59Z"));
+        rides.presence(jean.token, jean.client, true, THERE);
         assertEquals("finished", rides.driverAction(jean.token, jean.client, ride, "finish", null).state());
         Instant deadline = disputeUntil(ride), boundary = Instant.parse("2026-10-30T03:00:00Z");
         clock.set(deadline);
@@ -888,6 +890,7 @@ class IncidentRefundMySqlVerificationTest {
         // ended (founder, 6 December 2026: 4 hours until the super administrator changes it), frozen on the ride.
         rides.driverAction(jean.token, jean.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
         clock.advance(600);
+        rides.presence(jean.token, jean.client, true, THERE);
         assertEquals("finished", rides.driverAction(jean.token, jean.client, ride, "finish", null).state());
         var past = rides.pastRides(aminata.token, aminata.client).stream().filter(p -> p.reservationId().equals(ride)).findFirst().orElseThrow();
         assertEquals(clock.instant(), past.endedAt());
@@ -1306,6 +1309,7 @@ class IncidentRefundMySqlVerificationTest {
         // A ride under way cannot be disputed: only a finished one.
         UUID a = boarded(aminata, jean, Mode.SHARED, 1);
         assertEquals(IncidentException.Code.NOT_DISPUTABLE, refusal(() -> report(aminata, "ride", a, "payment", DISPUTE, true)));
+        rides.presence(jean.token, jean.client, true, THERE);
         rides.driverAction(jean.token, jean.client, a, "finish", null);
         assertEquals(IncidentException.Code.TEXT_TOO_SHORT, refusal(() -> report(aminata, "ride", a, "payment", tooShort, true)));
         assertEquals(IncidentException.Code.ACKNOWLEDGEMENT_REQUIRED, refusal(() -> report(aminata, "ride", a, "payment", justEnough, false)));
@@ -1931,7 +1935,9 @@ class IncidentRefundMySqlVerificationTest {
         // Paid by the client, then given to somebody else in the database.
         UUID stolen = boarded(aminata, jean, Mode.SHARED, 1);
         change("UPDATE ride_reservation SET driver_account_id=? WHERE gate_hash=? AND id=?", thief.account.toString(), gate, stolen.toString());
+        rides.presence(thief.token, thief.client, true, THERE);
         assertEquals("finished", rides.driverAction(thief.token, thief.client, stolen, "finish", null).state());
+        rides.presence(thief.token, thief.client, false, null); // the next ride is for Jean
         assertEquals(274, earnings(thief), "the line is there, for the founder to see");
         assertEquals(0, worthEarned(thief));
         assertTrue(guard.paused());
@@ -2135,6 +2141,7 @@ class IncidentRefundMySqlVerificationTest {
     }
     private UUID finished(Login rider, Login driver, Mode mode, int seats) {
         UUID id = boarded(rider, driver, mode, seats);
+        rides.presence(driver.token, driver.client, true, THERE);
         assertEquals("finished", rides.driverAction(driver.token, driver.client, id, "finish", null).state());
         return id;
     }

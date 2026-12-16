@@ -538,8 +538,13 @@ public class LocalAppAssembly {
             PersistentVoyageService voyages) {
         return new VoyageAssistanceService(sessions, admin, jdbc, voyages);
     }
-    @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, Clock clock) {
-        return new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);
+    @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PersistentRideService rides, Clock clock) {
+        var incidents = new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);
+        // « Es-tu bien arrivé ? » (16 December 2026): a « no » becomes a dispute, a refund shares out the waiting money first.
+        rides.useArrivalReports(incidents::notArrivedLocked);
+        incidents.useHeldRides(rides::settleHeldLocked);
+        return incidents;
     }
     /** K49 (founder, 6 December 2026): the payment-dispute window of a city ride, 1 to 4 hours, HABILITATIONS only. */
     @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
@@ -823,6 +828,13 @@ public class LocalAppAssembly {
                 round.blocked().forEach(ride -> OperationalEvents.forgottenRideBlocked(ride.ride(), ride.reason()));
             } catch (RuntimeException failure) {
                 OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName()); // the next minute tries again
+            }
+            try {
+                var round = rides.settleArrivals(clock.instant());
+                if (round.paid() + round.busy() > 0) OperationalEvents.arrivals(round.paid(), round.busy());
+                round.blocked().forEach(ride -> OperationalEvents.forgottenRideBlocked(ride.ride(), ride.reason()));
+            } catch (RuntimeException failure) {
+                OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName());
             }
         }, 1, 1, TimeUnit.MINUTES);
         return executor;

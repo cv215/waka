@@ -215,6 +215,14 @@ abstract interface class MeetingPointGateway {
   Future<CityRideView> answerMeetingPoint(LoginSession session, String client, String rideId, bool accept, RidePoint point);
 }
 
+/// Founder, 16 December 2026 (« Demander au client »): a ride ended far from its arrival waits for the client's answer.
+abstract interface class ArrivalGateway {
+  /// The finished rides of this account whose money still waits, as client or as driver.
+  Future<List<ArrivalQuestionView>> arrivals(LoginSession session, String client);
+  /// The client's answer, once; the same answer sent again changes nothing.
+  Future<ArrivalQuestionView> answerArrival(LoginSession session, String client, String rideId, bool arrived);
+}
+
 /// Founder, 9 December 2026: messages between a ride's client and driver (no phone number circulates), with photos.
 abstract interface class RideChatGateway {
   Future<List<RideMessageView>> rideMessages(LoginSession session, String client, String rideId);

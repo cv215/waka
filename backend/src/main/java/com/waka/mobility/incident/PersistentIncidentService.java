@@ -146,9 +146,12 @@ public final class PersistentIncidentService {
     }
     private record Row(String id, String kind, String reservation, String reporter, String client, String driver, String category,
             String state, long version, Instant createdAt, boolean decisionFinal) { }
-    /** {@code disputeUntil}: a finished city ride's own deadline for a payment dispute (null for a seat). */
+    /**
+     * {@code disputeUntil}: a finished city ride's own deadline for a payment dispute (null for a seat). {@code waiting}: its
+     * money is still held, the client having been asked whether they arrived (founder, 16 December 2026).
+     */
     private record Reservation(String kind, String id, String client, String driver, String state, Instant endedAt, Instant boardedAt,
-            long priceXaf, Long refundXaf, long driverXaf, Instant disputeUntil) {
+            long priceXaf, Long refundXaf, long driverXaf, Instant disputeUntil, boolean waiting) {
         /** Paid by the client (a cancellation before payment ends with no refund at all). */
         boolean paid() {
             return ("ride".equals(kind) ? RIDE_PAID : VOYAGE_PAID).contains(state) || (state.startsWith("cancelled") && refundXaf != null);
@@ -245,6 +248,34 @@ public final class PersistentIncidentService {
             addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
             return new Out<>(partyView(row(id), actor, false, false), null);
         }));
+    }
+
+    /** Shares out, inside the caller's transaction, the money of a ride that waited for its client's answer. */
+    @FunctionalInterface public interface HeldRides { void settleHeldLocked(String rideId, Instant now); }
+    private volatile HeldRides heldRides;
+    public void useHeldRides(HeldRides rides) { this.heldRides = rides; }
+
+    /**
+     * Founder, 16 December 2026 (« Demander au client »): the client of a ride answered « non » to « Es-tu bien arrivé ? ».
+     * Written as their payment dispute, with the distance the server measured, inside the ride service's transaction, the
+     * client's account and the ride's row locked. The server asked: no text to type, no acknowledgement, and neither the
+     * ten reports a day nor the three disputes a month refuse it ({@link #wait}). Called once per ride, when the client has
+     * no payment dispute on it yet. Null, and nothing written, once a final decision has closed the payment of this ride.
+     */
+    public UUID notArrivedLocked(String rideId, String client, String driver, Integer metres, Instant now) {
+        if (paymentFinal("ride", rideId, null)) return null;
+        String id = UUID.randomUUID().toString(), request = crypto.requestMac(client, "arrival-no-v1", rideId);
+        String body = "À la question « Es-tu bien arrivé ? », le client a répondu non. " + (metres == null
+                ? "La position du chauffeur n’était pas connue quand il a terminé la course."
+                : "Le chauffeur a terminé la course à " + com.waka.notifications.DriverAlerts.far(metres) + " de l’arrivée.")
+                + " L’argent de la course reste bloqué jusqu’à la décision de l’assistance.";
+        String payload = reportPayload(client, "ride", UUID.fromString(rideId), "payment", body, true);
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,ride_reservation_id,reporter_account_id,reporter_role,"
+                + "client_account_id,driver_account_id,category,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
+                + "VALUES (?,?,'ride',?,?,'client',?,?,'payment','open',1,1,?,?,?,?)",
+                gate, id, rideId, client, client, driver, request, payload, sql(now), sql(now));
+        addMessage(id, client, "client", "report", null, null, body, request, payload, null, now);
+        return UUID.fromString(id);
     }
 
     /** The caller's incidents as client or driver, newest first. */
@@ -403,7 +434,8 @@ public final class PersistentIncidentService {
                         String.class, gate, incident.id);
                 // An ended reservation cannot be refunded again by a later cancellation: the bound below stays true.
                 Reservation reservation = reservation(incident.kind, incident.reservation, true);
-                if (!over(reservation)) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
+                // A finished ride whose money waits for this very decision may be refunded: FINANCE shares it out first.
+                if (!reservation.waiting && !over(reservation)) return new Out<IncidentView>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
                 // Review R3: what the other incidents of this reservation still ask FINANCE is not available either.
                 if (refundXaf > amounts(reservation).refundableXaf() - waitingXaf(reservation, incident.id)) {
                     return new Out<IncidentView>(null, IncidentException.Code.REFUND_TOO_HIGH);
@@ -484,7 +516,9 @@ public final class PersistentIncidentService {
                 gate, refundId.toString());
         if (parties.isEmpty()) return new Out<RefundOutcome>(null, IncidentException.Code.NOT_FOUND);
         // Accounts first, in one order (as payments and account deletion lock them), then incident, request, reservation.
-        Map<String, String> statuses = lockAccounts("driver".equals(parties.getFirst()[3])
+        // A ride whose money still waits is shared out first, which moves the driver's account whoever is at fault.
+        boolean waiting = approve && "ride".equals(parties.getFirst()[4]) && reservation("ride", parties.getFirst()[5], false).waiting;
+        Map<String, String> statuses = lockAccounts(waiting || "driver".equals(parties.getFirst()[3])
                 ? List.of(parties.getFirst()[1], parties.getFirst()[2]) : List.of(parties.getFirst()[1]));
         // Then the referrers owed a bonus on a ride and their bonuses, after its referees (ReferralBonuses' lock order): a
         // full refund cancels a held bonus and takes back a paid one.
@@ -515,6 +549,16 @@ public final class PersistentIncidentService {
                 return new Out<RefundOutcome>(null, IncidentException.Code.NOT_FOUND);
             }
             Reservation reservation = reservation(refund.kind, refund.reservation, true);
+            if (reservation.waiting) {
+                // Founder, 16 December 2026: the money waited for this decision. Shared out as at any ride's end, then taken
+                // back below, in this one transaction: nobody can withdraw it in between, and a refusal leaves it waiting.
+                if (refund.amount > amounts(reservation).refundableXaf()) return new Out<RefundOutcome>(null, IncidentException.Code.REFUND_TOO_HIGH);
+                Objects.requireNonNull(heldRides, "HELD_RIDES_MISSING").settleHeldLocked(refund.reservation, now);
+                bonuses = ReferralBonuses.bonusesLocked(jdbc, gate, refund.reservation);
+                reservation = reservation(refund.kind, refund.reservation, true);
+                // Never half of it: a refusal returned from here on would keep the share paid and the request pending.
+                if (!over(reservation) || refund.amount > amounts(reservation).refundableXaf()) throw new IllegalStateException("HELD_RIDE_NOT_SHARED");
+            }
             if (!over(reservation)) return new Out<RefundOutcome>(null, IncidentException.Code.RESERVATION_NOT_ENDED);
             // Another refund on this reservation may have been credited since the decision.
             Amounts amounts = amounts(reservation);
@@ -644,7 +688,10 @@ public final class PersistentIncidentService {
 
     /** Whole seconds until one more report fits in the rolling period (the oldest counted one leaves it), or 0. */
     private long wait(String actor, boolean payments, Duration period, int limit, Instant now) {
-        List<Instant> times = jdbc.query("SELECT created_at FROM incident WHERE gate_hash=? AND reporter_account_id=? AND created_at>?"
+        // A « no » to the server's own question (16 December 2026) is not one of them.
+        List<Instant> times = jdbc.query("SELECT created_at FROM incident WHERE gate_hash=? AND reporter_account_id=? AND created_at>? "
+                + "AND NOT EXISTS (SELECT 1 FROM ride_reservation r WHERE r.gate_hash=incident.gate_hash AND r.id=incident.ride_reservation_id "
+                + "AND r.arrival_answer='no' AND incident.category='payment' AND incident.reporter_role='client')"
                 + (payments ? " AND category='payment'" : "") + " ORDER BY created_at",
                 (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(period)));
         if (times.size() < limit) return 0;
@@ -656,10 +703,10 @@ public final class PersistentIncidentService {
     private Reservation reservation(String kind, String id, boolean lock) {
         if ("ride".equals(kind)) {
             var rows = jdbc.query("SELECT client_account_id,driver_account_id,state,ended_at,boarded_at,price_xaf-discount_xaf,refund_xaf,driver_xaf,"
-                    + "dispute_until FROM ride_reservation WHERE gate_hash=? AND id=?" + (lock ? " FOR UPDATE" : ""),
+                    + "dispute_until,arrival_held FROM ride_reservation WHERE gate_hash=? AND id=?" + (lock ? " FOR UPDATE" : ""),
                     (rs, n) -> new Reservation("ride", id, rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)),
                             instant(rs.getObject(5, LocalDateTime.class)), rs.getLong(6), rs.getObject(7, Long.class), rs.getLong(8),
-                            instant(rs.getObject(9, LocalDateTime.class))), gate, id);
+                            instant(rs.getObject(9, LocalDateTime.class)), rs.getInt(10) == 1), gate, id);
             return rows.isEmpty() ? null : rows.getFirst();
         }
         var voyage = jdbc.queryForList("SELECT voyage_id FROM voyage_reservation WHERE gate_hash=? AND id=?", String.class, gate, id);
@@ -671,7 +718,7 @@ public final class PersistentIncidentService {
                 (rs, n) -> {
                     Long driver = rs.getObject(8, Long.class);
                     return new Reservation("voyage", id, rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)),
-                            instant(rs.getObject(5, LocalDateTime.class)), rs.getLong(6), rs.getObject(7, Long.class), driver == null ? 0 : driver, null);
+                            instant(rs.getObject(5, LocalDateTime.class)), rs.getLong(6), rs.getObject(7, Long.class), driver == null ? 0 : driver, null, false);
                 }, gate, id);
         return rows.isEmpty() ? null : rows.getFirst();
     }

@@ -10,7 +10,9 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/data/ride_models.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
+import '../../rides/presentation/arrival_question.dart';
 import 'pay_dialog.dart';
 import '../../../core/presentation/language_choice.dart';
 
@@ -71,6 +73,8 @@ class _WalletPageState extends State<WalletPage> {
   bool _busy = false;
   /// The payment provider has not activated the withdrawals yet: said before anybody tries one.
   bool _soon = false;
+  /// The shares of his rides that wait for the client's answer (founder, 16 December 2026): not in his earnings yet.
+  List<ArrivalQuestionView> _waiting = const [];
   /// The last withdrawal was refused for want of a withdrawal number: the way to add it is shown.
   bool _needsNumber = false;
   /// [_message] says that something was refused: in the error colour, never mistaken for a detail.
@@ -119,6 +123,9 @@ class _WalletPageState extends State<WalletPage> {
     unawaited(_gateway.withdrawalsSoon(session, client).then((soon) {
       if (mounted) setState(() => _soon = soon);
     }, onError: (Object _) {}));
+    unawaited(readArrivals(widget.login).then((found) {
+      if (mounted && found != null) setState(() => _waiting = [for (final a in found) if (a.viewerRole == 'driver' && a.driverXaf > 0) a]);
+    }));
     final wallet = await _gateway.wallet(session, client);
     if (mounted) setState(() => _wallet = wallet);
   }
@@ -256,6 +263,12 @@ class _WalletPageState extends State<WalletPage> {
               pocket(tr('Mes gains'), wallet.earningsXaf, tr('Chauffeur, parrainage · frais au retrait')),
             ]),
           ),
+          for (final text in waitingShareTexts(_waiting))
+            Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [
+              Icon(Icons.schedule, size: 18, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
+            ])),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: FilledButton.icon(style: FilledButton.styleFrom(padding: narrow), onPressed: _busy ? null : _topup, icon: const Icon(Icons.add), label: _oneLine(tr('Recharger')))),

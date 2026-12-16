@@ -27,6 +27,17 @@ public interface ClientAlerts {
     default void finishReminder(UUID driver, long driverXaf) { }
     /** Nobody ended the ride two hours after its expected end: it counts as carried out, the driver is paid. */
     default void rideClosed(UUID client, UUID driver, long driverXaf, int disputeHours) { }
+    /**
+     * Founder, 16 December 2026: the driver ended the ride far from the arrival ({@code metres}, null when unknown). The
+     * client may answer for {@code seconds}: a phone switched off meanwhile still receives the question until then.
+     */
+    default void arrivalAsked(UUID client, Integer metres, int seconds) { }
+    /** The client said they arrived: the driver is paid. */
+    default void arrivalConfirmed(UUID driver, long driverXaf) { }
+    /** The client said they did not: the assistance decides, the share waits. */
+    default void arrivalDenied(UUID driver, long driverXaf) { }
+    /** No answer in time, or the assistance decided without a refund: the driver is paid. */
+    default void arrivalPaid(UUID driver, long driverXaf) { }
     /** Nobody boarded two hours after the payment: cancelled, the client refunded. */
     default void rideNeverStarted(UUID client, UUID driver, long refundXaf) { }
 }

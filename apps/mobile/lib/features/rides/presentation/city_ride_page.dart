@@ -33,6 +33,7 @@ import '../../payments/presentation/pay_dialog.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
 import '../data/recent_places.dart';
+import 'arrival_question.dart';
 import 'driving_view.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
@@ -517,6 +518,8 @@ class _CityRidePageState extends State<CityRidePage> {
     if (ride != null) {
       final fresh = await _gateway.cityRide(session, client, ride.reservationId);
       if (mounted) setState(() { _ride = fresh; _message = null; _failure = null; });
+      // Ended far from the arrival, its money waits for the client (founder, 16 December 2026).
+      if (mounted && ride.active && fresh.state == 'finished') unawaited(askArrival(context, widget.login, rideId: fresh.reservationId));
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);
       if (mounted) setState(() { _search = search; _ride = search.ride; _message = null; _failure = null; });
@@ -1527,6 +1530,16 @@ class _CityRidePageState extends State<CityRidePage> {
               (ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : '')
           : '${ride.priceXaf} F${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      // Founder, 16 December 2026: why paying before the car is there is safe. The refunds exist since the first version.
+      // Right under the price: both stay in sight on a small phone, the client has three minutes.
+      if (ride.state == 'awaiting_payment') ...[
+        const SizedBox(height: 8),
+        Text(tr('Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit Ouimoon.'),
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
+        const SizedBox(height: 4),
+      ],
       // Founder, 9 December 2026: no cash, ever; a ride paid outside Ouimoon is neither refunded nor helped.
       if ({'awaiting_payment', 'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state))
         Padding(padding: const EdgeInsets.only(top: 6), child: Text(
@@ -1537,8 +1550,6 @@ class _CityRidePageState extends State<CityRidePage> {
             onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
       if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
       const SizedBox(height: 12),
-      if (ride.state == 'awaiting_payment')
-        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
       if (ride.active && ride.state != 'boarded')
         TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
       if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),

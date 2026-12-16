@@ -1287,6 +1287,7 @@ class AdmissionReviewMySqlVerificationTest {
         String hold = com.waka.finance.Ledger.hold("ride", first.reservationId().toString());
         assertEquals(price, com.waka.finance.Ledger.balance(jdbc, gate, hold));
         rides.driverAction(driver.token, client, first.reservationId(), "board", rides.ride(rider.token, client, first.reservationId()).boardingCode());
+        rides.presence(driver.token, client, true, there);
         rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
         int driverShare = (int) first.driverXaf();
         assertEquals(0, com.waka.finance.Ledger.balance(jdbc, gate, hold));
@@ -1608,6 +1609,7 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(price, com.waka.finance.Ledger.balance(jdbc, gate, hold), "Ouimoon completes the hold up to the full price");
         assertEquals(-expected, com.waka.finance.Ledger.balance(jdbc, gate, promotions));
         rides.driverAction(driver.token, client, first.reservationId(), "board", mine.boardingCode());
+        rides.presence(driver.token, client, true, there);
         rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
         assertEquals(driverShare, pay.wallet(driver.token, client).earningsXaf(), "the driver earns his normal share");
         assertEquals(price - driverShare, com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.REVENUE), "the commission is unchanged");

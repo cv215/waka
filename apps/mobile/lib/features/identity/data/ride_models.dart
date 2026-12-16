@@ -292,6 +292,44 @@ class RideMessageView {
   }
 }
 
+/// Founder, 16 December 2026 (« Demander au client »): a finished ride whose money waits for « Es-tu bien arrivé ? ».
+class ArrivalQuestionView {
+  const ArrivalQuestionView(this.reservationId, this.createdAt, this.viewerRole, this.state, this.answerBefore, this.metres, this.driverXaf, this.incidentId);
+  final String reservationId;
+  /// When the ride was ordered, as Activité lists it.
+  final DateTime createdAt;
+  /// 'client' or 'driver': which side of the ride this account is.
+  final String viewerRole;
+  /// 'asked' (until [answerBefore]), 'disputed' (the assistance decides) or, answering a « oui » only, 'confirmed'.
+  final String state;
+  final DateTime? answerBefore;
+  /// How far from the arrival the driver's phone was; null when its position was not known.
+  final int? metres;
+  /// The share that waits, for the driver only.
+  final int driverXaf;
+  /// The client's payment dispute, once there is one.
+  final String? incidentId;
+  static ArrivalQuestionView parse(Object? value) {
+    try {
+      final m = _exact(value, {'reservationId', 'createdAt', 'viewerRole', 'state', 'answerBefore', 'metres', 'driverXaf', 'incidentId'});
+      final role = m['viewerRole'], state = m['state'], until = _instantOrNull(m['answerBefore']);
+      if (!{'client', 'driver'}.contains(role) || !{'asked', 'disputed', 'confirmed'}.contains(state) ||
+          (state == 'asked') != (until != null)) {
+        throw const FormatException();
+      }
+      return ArrivalQuestionView(_id(m['reservationId']), _instant(m['createdAt']), role as String, state as String, until,
+          m['metres'] == null ? null : _amount(m['metres'], max: 100000000), _amount(m['driverXaf'], max: role == 'client' ? 0 : 1000000),
+          m['incidentId'] == null ? null : _id(m['incidentId']));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+  static List<ArrivalQuestionView> parseList(Object? value) {
+    if (value is! List || value.length > 20) throw const PhotoProblem(PhotoFailure.invalidResponse);
+    return [for (final item in value) parse(item)];
+  }
+}
+
 /// A meeting point proposed by the client or the driver (founder, 9 December 2026), at most 500 m from the ordered one.
 class MeetingProposalView {
   const MeetingProposalView(this.point, this.by, this.at);

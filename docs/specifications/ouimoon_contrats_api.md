@@ -1259,3 +1259,31 @@ Session et code de l'administration exigés partout ; réponses jamais gardées 
 **Limites connues.** « Comparaison avec SasPay en retard » et « Budget d'e-mails atteint » restent dans « À traiter », sans notification. Un deuxième e-mail dans une conversation déjà sans réponse n'est pas annoncé de nouveau.
 
 Preuves : `StaffNoticesMySqlVerificationTest`, `StaffNoticesControllerTest`, `AccountDeletionMySqlVerificationTest` ; `staff_notices_test.dart` et `web_test/push_sw.test.mjs` (administration).
+
+### K62 - « Es-tu bien arrivé ? » (demande du fondateur du 16 décembre 2026, « Demander au client »)
+
+Une course que son chauffeur termine à plus de 500 m de l'arrivée, ou sans position connue depuis moins d'une minute, garde son argent bloqué jusqu'à la réponse du client. La distance est mesurée par le serveur, à vol d'oiseau, avec la dernière position envoyée par le téléphone du chauffeur.
+
+| Route | Contenu |
+|---|---|
+| `GET /api/v1/me/arrivals` | Les courses terminées du compte dont l'argent attend, 20 au plus, la plus récente d'abord. Une ligne : `{reservationId, createdAt, viewerRole: client\|driver, state: asked\|disputed, answerBefore, metres, driverXaf, incidentId}` |
+| `POST /api/v1/rides/{rideId}/arrival-answer` | Corps exactement `{"arrived": true\|false}`. Répond la même ligne, avec `confirmed` après un oui et `disputed` après un non |
+
+- `createdAt` est l'heure de la commande, celle qu'« Activité » affiche. `answerBefore` est le délai de contestation de la course ; il est vide après une contestation. `metres` est vide quand la position n'était pas connue. `driverXaf` vaut 0 pour le client : il ne voit jamais la part du chauffeur.
+- Seul le client de la course répond. Pour toute autre personne, chauffeur compris, la course n'existe pas (404).
+- Une réponse, une seule fois : la même réponse répétée ne change rien, une autre reçoit 409 `ALREADY_ANSWERED`. 409 `ARRIVAL_NOT_ASKED` quand rien n'a été demandé, 409 `ANSWER_CLOSED` après le délai, pour un oui quand le client conteste déjà le paiement, ou pour un non quand l'assistance a déjà clos le paiement par une décision définitive.
+- **Oui** : la course est partagée tout de suite, comme à une fin ordinaire. **Sans réponse** : un passage chaque minute la partage une fois le délai passé (journal `ARRIVALS_SETTLED`). Les bonus de parrainage suivent la date de fin de la course, pas celle du partage.
+- **Non** : une contestation de paiement s'ouvre, avec la distance mesurée. Elle ne compte pas dans les trois contestations par mois. L'argent attend tant que cette contestation n'est pas décidée ou qu'un remboursement est demandé. Remboursement accordé : la course est partagée puis reprise dans la même opération. Décision sans remboursement, ou remboursement refusé : le chauffeur est payé au passage suivant.
+- Seule la contestation de paiement du client retient l'argent. Un signalement d'un autre type (danger, espèces demandées, objet perdu…) ne change rien à la règle et ne se devine pas dans ce que lit le chauffeur (« Assistance seule », 12 décembre 2026).
+- La notification envoyée au client reste en attente sur son téléphone éteint aussi longtemps qu'il peut répondre.
+- Une course sans argent au registre ne pose aucune question. La fin automatique après deux heures ne change pas.
+- Un compte dont une course attend encore ne peut pas être supprimé (`RIDE_IN_PROGRESS`).
+- Colonnes `arrival_asked_at`, `arrival_distance_m`, `arrival_answer`, `arrival_answered_at`, `arrival_held` de `ride_reservation` (migration V88). Aucune ligne existante n'est modifiée.
+
+**Écrans.** Client : la question s'ouvre quand la course suivie se termine (pour cette course seulement), à l'ouverture de l'application et à chaque retour, et dit de quelle course elle parle ; celle d'une course passée attend quand une autre course ou une recherche est en cours ; on peut la fermer, elle revient, et le détail de la course dans « Activité » garde un bouton pour répondre. Chauffeur : loin de l'arrivée, une fenêtre le prévient avant de terminer (« Continuer la course » ou « Terminer quand même ») ; la part qui attend se lit à la fin de la course et dans « Mon argent » ; tant que le serveur n'a pas répondu, l'écran ne dit jamais que la part est dans les gains. Une application d'avant cette règle continue de marcher : sans réponse, le chauffeur est payé à la fin du délai.
+
+**Limite connue.** La position vient du téléphone du chauffeur : un téléphone qui envoie une fausse position près de l'arrivée évite la question. Le client garde alors son délai de contestation.
+
+**Retour en arrière.** Un serveur d'avant cette règle ne partage pas les courses qui attendent : leur argent reste bloqué, sans être perdu, jusqu'au retour de la version qui la connaît.
+
+Preuves : `ArrivalQuestionMySqlVerificationTest`, `RideArrivalControllerTest`, `ArrivalDistanceTest`, `arrival_question_test.dart`.
