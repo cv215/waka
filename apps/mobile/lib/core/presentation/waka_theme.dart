@@ -167,6 +167,7 @@ ThemeData buildWakaTheme([WakaThemeChoice choice = WakaThemeChoice.light]) {
     ),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, backgroundColor: scheme.inverseSurface,
         contentTextStyle: TextStyle(color: scheme.onInverseSurface),
+        actionTextColor: scheme.onInverseSurface,
         shape: RoundedRectangleBorder(borderRadius: small)),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );

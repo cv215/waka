@@ -135,7 +135,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
     _change(() => _stops.removeAt(i));
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(persist: false, duration: const Duration(seconds: 6), content: Text(tr('Escale retirée.')),
+      ..showSnackBar(SnackBar(persist: false, duration: const Duration(seconds: 10), content: Text(tr('Escale retirée.')),
           action: SnackBarAction(label: tr('Remettre'), onPressed: () {
             if (!mounted || _stops.contains(stop) || _stops.length >= 6) return;
             _change(() => _stops.insert(i.clamp(1, _stops.length - 1), stop));
