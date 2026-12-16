@@ -209,7 +209,7 @@ void main() {
     expect(push.asked, 1);
     expect((push.owner, push.device), (s.client!.accountId, id));
     expect(jsonDecode(server.requests.lastWhere((r) => r.url.path.endsWith('/devices')).body), {'token': 'wp1.adresse1.cle.secret', 'confirm': 'yes'});
-    expect(find.text('C’est activé : une notification vient de partir vers ce téléphone.'), findsOneWidget);
+    expect(find.textContaining('sans son : si tu ne la vois pas, balaie depuis le haut de l’écran.'), findsOneWidget);
     expect(find.text('Activer les notifications'), findsNothing);
   });
 

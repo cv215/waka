@@ -116,7 +116,10 @@ class _NoticesViewState extends State<NoticesView> {
             // Already forgotten by the server.
           }
         }
-        _message = reached == true ? 'C’est activé : une notification vient de partir vers $_here.'
+        // Silent, and the page is open: on an iPhone it goes straight to the list (founder, 16 December 2026: « rien reçu »).
+        _message = reached == true ? (push.phone
+                ? 'C’est activé. Une première notification arrive, sans son : si tu ne la vois pas, balaie depuis le haut de l’écran.'
+                : 'C’est activé. Une première notification arrive, sans son, dans les notifications de cet ordinateur.')
             : 'C’est enregistré, mais la première notification n’est pas partie. Réessaie dans quelques minutes.';
       }
       await _loadSettings();
