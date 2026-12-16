@@ -20,7 +20,7 @@ void main() {
 
   testWidgets('the passenger sees a black-on-white QR code and the code under it', (tester) async {
     await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: Builder(builder: (context) => Scaffold(body: Center(
-        child: FilledButton(onPressed: () => showBoardingQr(context, reservationId: reservation, code: '628417'), child: const Text('QR')))))));
+        child: FilledButton(onPressed: () => showBoardingQr(context, reservationId: reservation, code: '628417', waiting: ValueNotifier(true)), child: const Text('QR')))))));
     await tester.tap(find.text('QR'));
     await tester.pumpAndSettle();
     final qr = tester.widget<QrImageView>(find.byType(QrImageView));

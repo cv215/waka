@@ -114,7 +114,41 @@ class VoyagesPage extends StatefulWidget {
 class _VoyagesPageState extends State<VoyagesPage> {
   VoyageGateway get _gateway => widget.login.gateway as VoyageGateway;
   List<VoyageView>? _upcoming, _mine;
-  List<ReservationView>? _reservations;
+  List<ReservationView>? _booked;
+  List<ReservationView>? get _reservations => _booked;
+  set _reservations(List<ReservationView>? reservations) {
+    _booked = reservations;
+    final shown = _qrOf;
+    if (shown != null) _qrWaiting.value = _waitsForCode(shown);
+  }
+  /// The booking whose QR code is shown, and whether its driver still has to read it: the window closes by itself then.
+  String? _qrOf;
+  final _qrWaiting = ValueNotifier(false);
+  bool _waitsForCode(String id) =>
+      _booked?.any((r) => r.reservationId == id && r.state == 'confirmed' && r.boardingCode != null) ?? false;
+
+  /// Nothing else reads the bookings again while the passenger holds his phone out to the driver.
+  Future<void> _showQr(ReservationView r) async {
+    _qrOf = r.reservationId;
+    _qrWaiting.value = _waitsForCode(r.reservationId);
+    final every = widget.pollEvery;
+    final reading = every == null ? null : Timer.periodic(every, (_) => _qrFlight.run(_readBookings));
+    await showBoardingQr(context, reservationId: r.reservationId, code: r.boardingCode!, waiting: _qrWaiting);
+    reading?.cancel();
+    _qrOf = null;
+  }
+  final _qrFlight = SingleFlight();
+
+  Future<void> _readBookings() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    if (!mounted || session == null || client == null) return;
+    try {
+      final reservations = await _gateway.myVoyageReservations(session, client);
+      if (mounted) setState(() => _reservations = reservations);
+    } on PhotoProblem {
+      // Not read this time: the code stays shown, the next reading comes soon.
+    }
+  }
   List<IncidentView>? _incidents;
   /// The client's own intercity requests (founder, 4 and 5 December 2026); null without the feature or unread.
   List<VoyageRequestView>? _requests;
@@ -132,6 +166,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
   @override
   void dispose() {
     _routeTimer?.cancel();
+    _qrFlight.cancel();
+    _qrWaiting.dispose();
     _fromText.dispose();
     _toText.dispose();
     super.dispose();
@@ -531,7 +567,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
             // Founder, 12 December 2026: the driver scans it at the departure.
             if (r.boardingCode != null && r.state == 'confirmed')
               IconButton(tooltip: tr('Montrer mon QR code'), icon: const Icon(Icons.qr_code_2),
-                  onPressed: () => showBoardingQr(context, reservationId: r.reservationId, code: r.boardingCode!)),
+                  onPressed: () => _showQr(r)),
             if (r.state == 'awaiting_payment' && widget.login.gateway is PaymentGateway)
               FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
             TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),

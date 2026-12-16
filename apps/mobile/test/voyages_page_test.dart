@@ -274,6 +274,30 @@ void main() {
     login.dispose();
   });
 
+  testWidgets('embarqué dans la voiture, le QR code du passager se ferme tout seul', (tester) async {
+    final (login, gateway) = await show(tester);
+    final booked = reservationJson(gateway.voyageId, state: 'confirmed');
+    gateway.reservations.add(booked);
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Montrer mon QR code'));
+    await settle(tester);
+    expect(find.text('Montre ce QR code au chauffeur'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.text('Montre ce QR code au chauffeur'), findsOneWidget, reason: 'the driver has not read it yet');
+    gateway.reservations..clear()..add({...booked, 'state': 'boarded', 'boardingCode': null});
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.text('Montre ce QR code au chauffeur'), findsNothing);
+    expect(find.byTooltip('Montrer mon QR code'), findsNothing, reason: 'the list says it too');
+    expect(find.text('Mes réservations'), findsOneWidget, reason: 'only the window went');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
   testWidgets('la voiture est partie : l’annulation est refusée, avec quoi faire à la place', (tester) async {
     final (login, gateway) = await show(tester);
     gateway..carGone = true..reservations.add(reservationJson(gateway.voyageId, state: 'confirmed'));

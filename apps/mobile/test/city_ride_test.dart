@@ -542,6 +542,24 @@ void main() {
     expect(find.textContaining('État :'), findsNothing, reason: 'no validated condition: nothing about it');
   });
 
+  testWidgets('à bord, le QR code du client se ferme tout seul : il voit sa course', (tester) async {
+    final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1), size: const Size(390, 844),
+        before: (server) { server.inProgress = true; server.rideState = 'driver_arrived'; });
+    await tester.ensureVisible(find.text('Montrer mon QR code'));
+    await tester.tap(find.text('Montrer mon QR code'));
+    await settle(tester);
+    expect(find.text('Montre ce QR code au chauffeur'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text('Montre ce QR code au chauffeur'), findsOneWidget, reason: 'the driver has not read it yet');
+    server.rideState = 'boarded';
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text('Montre ce QR code au chauffeur'), findsNothing);
+    expect(find.byType(CityRidePage), findsOneWidget, reason: 'the ride itself stays open');
+    expect(find.text('Tu es à bord. Bonne route !'), findsOneWidget);
+  });
+
   testWidgets('« arrive dans 4 min » se met à jour tout seul, puis à bord « Arrivée dans 10 min »', (tester) async {
     final (_, server) = await _open(tester, pollEvery: const Duration(seconds: 1),
         before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 240; });
