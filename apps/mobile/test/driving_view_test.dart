@@ -15,7 +15,7 @@ import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/road_reports.dart';
 
 import 'driver_document_test.dart' as fixture;
-import 'driver_ride_test.dart' show RoadFixture;
+import 'driver_ride_test.dart' show RoadFixture, typeBoardingCode;
 import 'driver_voice_test.dart' show arrival, corner, encode, start;
 import 'voyages_page_test.dart' show departure, iso, settle;
 
@@ -218,6 +218,22 @@ void main() {
     });
   }
 
+  testWidgets('le panneau ouvert, rien ne recouvre Google Maps ni Waze : ils sont dans le panneau', (tester) async {
+    await _open(tester, size: const Size(390, 568));
+    expect(find.byTooltip('Guidage avec Google Maps'), findsOneWidget);
+    await tester.tap(_open1);
+    await settle(tester);
+    expect(find.byTooltip('Guidage avec Google Maps'), findsNothing, reason: '« Urgence » covered it');
+    expect(find.byTooltip('Guidage avec Waze'), findsNothing, reason: 'the road report covered it');
+    _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
+    expect(find.textContaining('Google Maps'), findsWidgets);
+    expect(find.text('Waze'), findsWidgets);
+    await tester.tap(find.byTooltip('Réduire le panneau de conduite'));
+    await settle(tester);
+    _reachable(tester, find.byTooltip('Guidage avec Google Maps'), 'Google Maps');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('l’action du moment suit la course : arrivé, faire monter, terminer', (tester) async {
     final server = await _open(tester);
     await tester.tap(_button('Je suis arrivé au départ'));
@@ -225,13 +241,10 @@ void main() {
     expect(server.driverCalls, contains('action:arrive:-'));
     expect(find.text('Au point de départ'), findsOneWidget);
     expect(_button('Scanner le QR code'), findsOneWidget);
-    // Without the QR code: the panel opens on the six digits.
+    // Without the QR code: the six digits at once, over the map.
     await tester.tap(_button('Code'));
     await settle(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'Code du client (6 chiffres)'), '048213');
-    await tester.ensureVisible(find.text('Faire monter le client'));
-    await tester.tap(find.text('Faire monter le client'));
-    await settle(tester);
+    await typeBoardingCode(tester, '048213');
     expect(server.driverCalls, contains('action:board:048213'));
     expect(find.text('Arrêter le suivi'), findsNothing, reason: 'the client is in: back to the road');
     expect(find.text('Arrivée'), findsOneWidget, reason: 'the next stop');

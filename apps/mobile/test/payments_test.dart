@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/language_choice.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
@@ -261,10 +262,34 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
     await settle(tester);
     final bonus = find.widgetWithText(ListTile, 'Bonus de parrainage · gains');
-    expect(find.descendant(of: bonus, matching: find.text('2026-12-05')), findsOneWidget,
+    expect(find.descendant(of: bonus, matching: find.text('5 déc. 2026')), findsOneWidget,
         reason: 'the day alone, never « 00:00 », and the Douala day whatever the zone of the phone running the test');
     final deposit = find.widgetWithText(ListTile, 'Recharge · crédit');
-    expect(find.descendant(of: deposit, matching: find.text(topUp.toLocal().toString().substring(0, 16))), findsOneWidget);
+    final here = topUp.toLocal();
+    expect(find.descendant(of: deposit, matching: find.text('${here.day} déc. 2026 à ${here.toString().substring(11, 16)}')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  // The tester's recording of 16 December 2026: his driver read « Remboursement ou gain · gains » for what he had earned.
+  testWidgets('Mon argent : un gain se lit comme un gain, un remboursement comme un remboursement, dans les deux langues', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
+    final at = DateTime.utc(2026, 12, 16, 14, 30);
+    gateway.lines = [
+      {'at': iso(at), 'pocket': 'earnings', 'amountXaf': 252, 'kind': 'settlement'},
+      {'at': iso(at), 'pocket': 'credit', 'amountXaf': 280, 'kind': 'settlement'},
+    ];
+    addTearDown(() => appLanguage.value = AppLanguage.fr);
+    for (final (language, gain, refund, month) in const [(AppLanguage.fr, 'Gain d’un trajet', 'Remboursement · crédit', 'déc.'),
+        (AppLanguage.en, 'Trip earnings', 'Refund · credit', 'Dec')]) {
+      appLanguage.value = language;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(home: WalletPage(login: login, pollEvery: null)));
+      await settle(tester);
+      expect(find.descendant(of: find.widgetWithText(ListTile, gain), matching: find.text('+252 F')), findsOneWidget);
+      expect(find.descendant(of: find.widgetWithText(ListTile, refund), matching: find.text('+280 F')), findsOneWidget);
+      expect(find.textContaining('16 $month 2026'), findsNWidgets(2), reason: 'a date people read, not 2026-12-16');
+    }
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

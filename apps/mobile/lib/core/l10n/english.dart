@@ -812,6 +812,16 @@ const english = <String, String>{
       'Choose your direction in the list shown, or clear it.',
   'Écrire le code du client':
       'Type the client’s code',
+  'Demande son code au client':
+      'Ask the client for the code',
+  'Demande son code à {who}':
+      'Ask {who} for the code',
+  '6 chiffres, affichés sur son téléphone.':
+      '6 digits, shown on their phone.',
+  '{count} chiffres sur 6':
+      '{count} of 6 digits',
+  'Effacer le dernier chiffre':
+      'Delete the last digit',
   'Le code du passager a 6 chiffres.':
       'The passenger’s code has 6 digits.',
   'Trop de demandes pour l’instant. Réessaie plus tard.':
@@ -1519,8 +1529,10 @@ const english = <String, String>{
       'Check',
   'Recharge':
       'Top-up',
-  'Remboursement ou gain':
-      'Refund or earning',
+  'Gain d’un trajet':
+      'Trip earnings',
+  'Remboursement':
+      'Refund',
   'Retrait':
       'Withdrawal',
   'Retrait annulé, rendu':

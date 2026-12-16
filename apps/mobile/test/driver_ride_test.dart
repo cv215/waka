@@ -22,6 +22,15 @@ import 'package:waka_mobile/core/platform/stay_online.dart';
 const _rideIds = ['11111111-2222-4333-8444-555555555555', '61111111-2222-4333-8444-555555555555'];
 const _proposalIds = ['41111111-2222-4333-8444-555555555555', '71111111-2222-4333-8444-555555555555'];
 
+/// The six digits on the driver's own big keys.
+Future<void> typeBoardingCode(WidgetTester tester, String digits) async {
+  for (final digit in digits.split('')) {
+    await tester.tap(find.byKey(Key('chiffre-$digit')));
+    await tester.pump();
+  }
+  await settle(tester);
+}
+
 /// A stand-in server for the driver side of K31 and R15: rides follow [rideState] until an action changes them.
 class DriverFixture extends RideFixture implements DriverRideGateway {
   DriverFixture(super.session);
@@ -300,13 +309,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Je suis arrivé au départ'));
     await settle(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'Code du client (6 chiffres)'), '111111');
-    await tester.tap(find.text('Faire monter le client'));
+    await tester.tap(find.text('Écrire le code du client'));
     await settle(tester);
-    expect(find.textContaining('Ce code ne correspond pas'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Code du client (6 chiffres)'), '048213');
-    await tester.tap(find.text('Faire monter le client'));
-    await settle(tester);
+    await typeBoardingCode(tester, '111111');
+    expect(find.textContaining('Ce code ne correspond pas').hitTestable(), findsOneWidget);
+    await typeBoardingCode(tester, '048213');
     await tester.tap(find.text('Terminer la course'));
     await settle(tester);
     expect(find.textContaining('Course terminée : ta part est dans tes gains.'), findsOneWidget);
@@ -620,9 +627,9 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Je suis arrivé au départ'));
     await settle(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'Code du client (6 chiffres)'), '048213');
-    await tester.tap(find.text('Faire monter le client'));
+    await tester.tap(find.text('Écrire le code du client'));
     await settle(tester);
+    await typeBoardingCode(tester, '048213');
     await openDrivingPanel(tester);
     expect(find.text('Déposer Awa'), findsOneWidget, reason: 'the first name of the client, once paid');
     expect(find.textContaining('Course acceptée'), findsOneWidget);
