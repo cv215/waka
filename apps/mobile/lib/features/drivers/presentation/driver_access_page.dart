@@ -11,6 +11,7 @@ import '../../payments/presentation/pay_dialog.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'authorization_withdrawn.dart';
+import 'driver_application_page.dart' show tellApplicationFailure;
 import 'driver_pieces_page.dart';
 
 Map<String, String> get _reasonTexts => {
@@ -90,7 +91,9 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     final category = _view?.withdrawal?.category;
     if (category == null || _busy) return;
     await widget.login.startApplication(category);
-    if (mounted && widget.login.application != null) Navigator.of(context).pop();
+    if (!mounted) return;
+    if (widget.login.applicationFailure != null) return tellApplicationFailure(context, widget.login);
+    if (widget.login.application != null) Navigator.of(context).pop();
   }
 
   Future<void> _openPieces() async {

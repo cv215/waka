@@ -22,6 +22,8 @@ class DriverDocumentFlow extends ChangeNotifier {
   String? busyCode;
   bool _closed = false;
   PhotoFailure? failure;
+  /// The document the last failure is about, null for a read of the list.
+  String? failedCode;
 
   List<RequirementView>? get requirements => _visible ? _requirements : null;
   List<DecisionView>? get decisions => _visible ? _decisions : null;
@@ -95,11 +97,13 @@ class DriverDocumentFlow extends ChangeNotifier {
     if (busyCode != null || _closed) return;
     busyCode = code;
     failure = null;
+    failedCode = null;
     _changed();
     try {
       await operation();
     } on PhotoProblem catch (problem) {
       failure = problem.failure;
+      failedCode = code.isEmpty ? null : code;
       if (problem.failure == PhotoFailure.denied) await login.checkAccount();
     } finally {
       busyCode = null;

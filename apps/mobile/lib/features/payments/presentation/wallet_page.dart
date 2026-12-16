@@ -123,11 +123,16 @@ class _WalletPageState extends State<WalletPage> {
     await _run(_load);
   }
 
+  _WithdrawRequest? _refusedWithdrawal;
+
   Future<void> _withdraw() async {
     final wallet = _wallet;
     if (wallet == null) return;
-    final request = await showDialog<_WithdrawRequest>(context: context, builder: (_) => _WithdrawDialog(wallet: wallet));
+    final request = await showDialog<_WithdrawRequest>(context: context,
+        builder: (_) => _WithdrawDialog(wallet: wallet, before: _refusedWithdrawal));
     if (request == null) return;
+    // Kept until it leaves: after a refusal, nothing has to be written again.
+    _refusedWithdrawal = request;
     var soon = false, answered = false;
     await _run(() async {
       final (session, client) = _context();
@@ -143,6 +148,7 @@ class _WalletPageState extends State<WalletPage> {
       }
       // Answered: the next withdrawal of the same sum is another one.
       _keys.remove(signature);
+      if (answered) _refusedWithdrawal = null;
       if (soon && mounted) setState(() => _soon = true);
       await _reload();
     });
@@ -327,16 +333,19 @@ class _WithdrawRequest {
 }
 
 class _WithdrawDialog extends StatefulWidget {
-  const _WithdrawDialog({required this.wallet});
+  const _WithdrawDialog({required this.wallet, this.before});
   final WalletView wallet;
+  /// What was written before a refusal.
+  final _WithdrawRequest? before;
   @override
   State<_WithdrawDialog> createState() => _WithdrawDialogState();
 }
 
 class _WithdrawDialogState extends State<_WithdrawDialog> {
-  final _amount = TextEditingController(), _phone = TextEditingController();
-  late String _pocket = widget.wallet.earningsXaf > 0 ? 'earnings' : 'credit';
-  String _method = 'cm.mtn';
+  late final _amount = TextEditingController(text: widget.before?.total.toString()),
+      _phone = TextEditingController(text: widget.before?.phone);
+  late String _pocket = widget.before?.pocket ?? (widget.wallet.earningsXaf > 0 ? 'earnings' : 'credit');
+  late String _method = widget.before?.method ?? 'cm.mtn';
   String? _error;
   int _asked = 0;
 

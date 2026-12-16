@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../../core/platform/browser_location.dart';
+
 /// Connections by town (founder, 7 December 2026): « juste la localisation (la ville) ». The phone sends the town it
 /// is in, never its point nor a square; the server keeps the person's latest town 30 days at most and drops it when the
 /// account closes. The same towns as the server's (CameroonCities.java: code, centre in degrees, radius in km);
@@ -112,6 +114,7 @@ enum LocationAccess { granted, denied, deniedForever, serviceOff }
 typedef CheckLocation = Future<LocationAccess> Function({bool ask});
 
 Future<LocationAccess> deviceLocationAccess({bool ask = false}) async {
+  if (kIsWeb) return browserLocationAccess(ask: ask);
   try {
     if (!await Geolocator.isLocationServiceEnabled()) return LocationAccess.serviceOff;
     var permission = await Geolocator.checkPermission();
@@ -126,6 +129,17 @@ Future<LocationAccess> deviceLocationAccess({bool ask = false}) async {
   } on Exception {
     return LocationAccess.denied;
   }
+}
+
+/// In a browser, only a real reading tells a refusal (browser_location_web.dart); without [ask], what the browser says is
+/// taken as it is, so that no question appears by itself. No fix in time is not a refusal: the driving screen says so.
+Future<LocationAccess> browserLocationAccess({bool ask = false, Future<String?> Function() state = browserLocationState,
+    Future<(BrowserFix, double, double)> Function()? read}) async {
+  final said = await state();
+  if (said == 'granted') return LocationAccess.granted;
+  if (!ask) return said == 'denied' ? LocationAccess.deniedForever : LocationAccess.denied;
+  final (fix, _, _) = await (read?.call() ?? readBrowserPosition(precise: false));
+  return fix == BrowserFix.refused ? LocationAccess.deniedForever : LocationAccess.granted;
 }
 
 /// Opens the phone's location settings (the service is off) or the app's own settings (the permission was refused for
@@ -144,3 +158,6 @@ Future<bool> openDeviceLocationSettings(LocationAccess state) async {
 /// What the app uses; tests replace them (test/flutter_test_config.dart) and put them back.
 CheckLocation locationAccess = deviceLocationAccess;
 OpenLocationSettings openLocationSettings = openDeviceLocationSettings;
+/// The browser this page runs in, null in a phone app; and how to start the page again.
+BrowserDevice? locationBrowser = kIsWeb ? browserDevice : null;
+void Function() restartPage = reloadPage;
