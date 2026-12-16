@@ -163,7 +163,7 @@ public final class ReferralPayouts {
      * A lock refused at once (MySQL 3572, which the driver reports as a plain SQLException) or not acquired: the row is
      * being written by someone else, which is no failure of the run.
      */
-    private static boolean busy(Throwable failure) {
+    public static boolean busy(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof PessimisticLockingFailureException) return true;
             if (cause instanceof SQLException refused && refused.getErrorCode() == LOCK_REFUSED_AT_ONCE) return true;

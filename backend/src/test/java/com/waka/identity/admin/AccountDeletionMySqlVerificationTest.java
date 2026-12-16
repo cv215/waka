@@ -344,9 +344,9 @@ class AccountDeletionMySqlVerificationTest {
         Login amina = register(AMINA);
         String account = paul.account.toString();
 
-        // 2 000 F alone cannot be withdrawn (the fee comes on top): it can be given up, the person is not stuck.
-        long smallest = PaymentService.smallestWithdrawalXaf("credit");
-        assertTrue(smallest > 2_000);
+        // 1 999 F cannot be withdrawn: it can be given up, the person is not stuck. From 2 000 F, fee included, it can leave.
+        long smallest = PaymentService.WITHDRAW_MIN;
+        assertEquals(2_000, smallest);
         Ledger.post(jdbc, gate, "topup:" + account, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.account(account), smallest - 1)));
         var check = emails.deletionCheck(paul.token, client);
         assertNull(check.blocker());

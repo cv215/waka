@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../../../core/app_variant.dart';
+import '../../../core/presentation/ask_before.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 
@@ -316,6 +317,14 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _load();
   });
 
+  /// Founder, 15 December 2026 (« Oui, corrige »): it cancels everybody's trip, so never at the first touch.
+  Future<void> _confirmCancelVoyage(VoyageView voyage) async {
+    final ok = await askBefore(context, title: tr('Annuler ce voyage ?'),
+        text: '${_route(voyage)}\n\n${tr('Chaque passager pas encore monté est prévenu et remboursé en entier. Tu ne pourras pas revenir en arrière.')}',
+        keep: tr('Garder'), act: tr('Annuler le voyage'));
+    if (ok && mounted) await _cancelVoyage(voyage);
+  }
+
   Future<void> _cancelVoyage(VoyageView voyage) => _run(() async {
     final (session, client) = _context();
     await _gateway.cancelVoyage(session, client, voyage.voyageId, 'DRIVER_CANCELLED');
@@ -623,7 +632,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
           actions: [
             if (v.state == 'published') ...[
               if (!_leaving(v)) TextButton(onPressed: _busy ? null : () => _passengers(v), child: Text(tr('Passagers'))),
-              TextButton(onPressed: _busy ? null : () => _cancelVoyage(v), child: Text(tr('Annuler'))),
+              TextButton(onPressed: _busy ? null : () => _confirmCancelVoyage(v), child: Text(tr('Annuler'))),
             ],
           ],
         ),

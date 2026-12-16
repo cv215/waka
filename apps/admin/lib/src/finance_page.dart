@@ -116,7 +116,7 @@ class _FinancePageState extends State<FinancePage> {
       const Divider(height: 32),
       Text('À régler', style: theme.textTheme.headlineSmall),
       const Text('Un montant qui ne correspond pas, ou une opération sans statut final après une heure. Vérifie d’abord '
-          'dans le tableau de bord du prestataire, puis décide.'),
+          'dans le tableau de bord du prestataire, puis décide. Une décision contraire à ce que dit le prestataire est refusée.'),
       if (_cases != null && _cases!.isEmpty) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Rien à régler.')),
       for (final c in _cases ?? const <FinanceCase>[])
         Card(child: ListTile(

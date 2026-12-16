@@ -362,6 +362,110 @@ class OnePaymentPerServiceMySqlVerificationTest {
         assertEquals(2, provider.sent.size(), "each withdrawal is sent once");
     }
 
+    /**
+     * Founder, 15 December 2026 (« ca n'est pas passé donc il y'a vraiment un problème sur les retraits »): each withdrawal
+     * the provider does not send is told once, with its reason, after the money is back; one that leaves is not.
+     */
+    @Test void eachWithdrawalNotSentIsToldOnceWithItsReason() {
+        Login person = login("+2376" + "7".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 10_000)));
+        List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        payments.onRefusedWithdrawal(code -> told.add(code + ":" + Ledger.balance(jdbc, gate, credit)));
+
+        provider.refuseSend = true;
+        provider.refusal = "ip_not_whitelisted";
+        UUID key = UUID.randomUUID();
+        assertEquals("failed", payments.withdrawTotal(person.token, client, key, "credit", 2_000, "cm.orange", "677777777").state());
+        assertEquals("failed", payments.withdrawTotal(person.token, client, key, "credit", 2_000, "cm.orange", "677777777").state(), "the same request again");
+        provider.refusal = null;
+        silentCommits.set(1);
+        payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777");
+        assertEquals(List.of("ip_not_whitelisted:10000", "unknown:10000"), told);
+
+        // Accepted, then cancelled by the operator: told when the money comes back, once.
+        provider.refuseSend = false;
+        var later = payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777");
+        assertEquals(2, told.size());
+        provider.settle(later.withdrawalId(), PaymentProvider.State.FAILED, null);
+        assertEquals("failed", payments.readWithdrawal(person.token, client, later.withdrawalId()).state());
+        assertEquals("failed", payments.readWithdrawal(person.token, client, later.withdrawalId()).state());
+        assertEquals(List.of("ip_not_whitelisted:10000", "unknown:10000", "failed_later:10000"), told);
+        var paid = payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777");
+        provider.settle(paid.withdrawalId(), PaymentProvider.State.SUCCEEDED, 1_800L);
+        assertEquals("succeeded", payments.readWithdrawal(person.token, client, paid.withdrawalId()).state());
+        assertEquals(3, told.size(), "a withdrawal that arrives is not a problem");
+    }
+
+    /** Founder, 15 December 2026: the fee is part of the sum withdrawn; the pocket loses that sum, not one franc more. */
+    @Test void aWithdrawalTakesExactlyTheSumAskedFeeIncluded() {
+        Login person = login("+2376" + "8".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 2_000)));
+
+        for (int wrong : new int[] { -2_000, 0, 500, 1_999, 200_001, Integer.MAX_VALUE }) {
+            assertEquals(PaymentException.Code.INVALID_REQUEST, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
+                    UUID.randomUUID(), "credit", wrong, "cm.orange", "688888888")).code(), "" + wrong);
+        }
+        assertEquals(PaymentException.Code.INSUFFICIENT_CREDIT, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
+                UUID.randomUUID(), "credit", 2_001, "cm.orange", "688888888")).code());
+        assertEquals(PaymentException.Code.PHONE_NOT_ACCOUNT, assertThrows(PaymentException.class, () -> payments.withdrawTotal(person.token, client,
+                UUID.randomUUID(), "credit", 2_000, "cm.orange", "699999999")).code(), "never to somebody else's number");
+        assertEquals(2_000, Ledger.balance(jdbc, gate, credit));
+        assertTrue(provider.sent.isEmpty());
+
+        // Refused by the operator: the whole sum comes back, fee included.
+        provider.refuseSend = true;
+        var refused = payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "688888888");
+        assertEquals("failed", refused.state());
+        assertEquals(2_000, Ledger.balance(jdbc, gate, credit));
+
+        provider.refuseSend = false;
+        UUID key = UUID.randomUUID();
+        var done = payments.withdrawTotal(person.token, client, key, "credit", 2_000, "cm.orange", "688888888");
+        assertEquals(1_800, done.amountXaf());
+        assertEquals(200, done.feeXaf());
+        assertEquals(1_800L, provider.sentXaf.get(done.withdrawalId().toString()), "what the operator is asked to send");
+        assertEquals(0, Ledger.balance(jdbc, gate, credit), "the pocket is emptied to the franc");
+        assertEquals(1_800, Ledger.balance(jdbc, gate, "payout:" + done.withdrawalId()));
+        assertEquals(200, Ledger.balance(jdbc, gate, Ledger.REVENUE));
+        // The same request again, even with another sum: the same withdrawal, nothing sent twice.
+        assertEquals(done.withdrawalId(), payments.withdrawTotal(person.token, client, key, "credit", 5_000, "cm.orange", "688888888").withdrawalId());
+        assertEquals(2, provider.sent.size());
+    }
+
+    /** Six withdrawals of the whole pocket at the same moment: one leaves, the pocket never goes below zero. */
+    @Test void aPocketWithdrawnFromSeveralPhonesAtOnceIsEmptiedOnce() throws Exception {
+        Login person = login("+2376" + "3".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 3_000)));
+        var pool = Executors.newFixedThreadPool(6);
+        int done = 0;
+        try {
+            var start = new CountDownLatch(1);
+            var futures = new ArrayList<Future<Boolean>>();
+            for (int i = 0; i < 6; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 3_000, "cm.mtn", "633333333");
+                        return true;
+                    } catch (PaymentException refused) {
+                        assertEquals(PaymentException.Code.INSUFFICIENT_CREDIT, refused.code());
+                        return false;
+                    }
+                }));
+            }
+            start.countDown();
+            for (var future : futures) if (future.get(30, TimeUnit.SECONDS)) done++;
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, done);
+        assertEquals(1, provider.sent.size());
+        assertEquals(0, Ledger.balance(jdbc, gate, credit));
+    }
+
     private List<String> reference(UUID payment) {
         return jdbc.queryForObject("SELECT provider,provider_reference FROM payment WHERE gate_hash=? AND id=?",
                 (rs, n) -> java.util.Arrays.asList(rs.getString(1), rs.getString(2)), gate, payment.toString());
@@ -449,8 +553,10 @@ class OnePaymentPerServiceMySqlVerificationTest {
         final Map<String, String> pages = new ConcurrentHashMap<>();
         final Set<String> unreadable = ConcurrentHashMap.newKeySet();
         final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final Map<String, Long> sentXaf = new ConcurrentHashMap<>();
         Runnable afterCollect;
         boolean refuseSend;
+        String refusal;
         @Override public String name() { return "fake"; }
         @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
             collected.put(reference, amountXaf);
@@ -464,7 +570,8 @@ class OnePaymentPerServiceMySqlVerificationTest {
         @Override public String foundPage(String reference) { return pages.get(reference); }
         @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
             sent.add(reference);
-            return new Started(refuseSend ? null : "fk-" + reference);
+            sentXaf.put(reference, amountXaf);
+            return refuseSend ? Started.refused(refusal) : new Started("fk-" + reference);
         }
         @Override public Status transfer(String reference) { return payment(reference); }
         @Override public boolean authentic(byte[] body, java.util.function.UnaryOperator<String> header) { return false; }
