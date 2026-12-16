@@ -7,6 +7,9 @@ import com.waka.finance.FapshiProvider;
 import com.waka.geo.GooglePlacesProvider;
 import com.waka.geo.GoogleRoutesProvider;
 import com.waka.finance.FinanceAdminService;
+import com.waka.finance.LedgerGuard;
+import com.waka.finance.MoneyControls;
+import com.waka.finance.ProviderReconciliation;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.PaymentService;
 import com.waka.finance.PromotionService;
@@ -185,10 +188,50 @@ public class LocalAppAssembly {
             return smspro.send(message);
         };
     }
+    /** Opened with the sessions, on which everything that moves money depends: no line is ever written without its seal. */
+    private LedgerGuard openedGuard;
+    @Bean LedgerGuard ledgerGuard(PersistentSessionService sessions) { return java.util.Objects.requireNonNull(openedGuard); }
+
     @Bean PersistentSessionService sessions(JdbcTemplate jdbc, DataSourceTransactionManager tx, OtpCrypto otp, Clock clock) {
-        return new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
+        var sessions = new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
+        openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock,
+                lookAsked() ? null : resealAsked());
+        // The very first time, what the base already held and is taken for true from now on: to be read once.
+        if (openedGuard.beginning() != null) {
+            openedGuard.beginning().told().forEach(line -> com.waka.operations.infrastructure.OperationalEvents.withoutSeal("DEPART " + line));
+        }
+        if (openedGuard.resealRefused()) com.waka.operations.infrastructure.OperationalEvents.withoutSeal("CHANGE");
+        if (lookAsked()) {
+            try {
+                var look = openedGuard.look();
+                look.told().forEach(com.waka.operations.infrastructure.OperationalEvents::withoutSeal);
+                com.waka.operations.infrastructure.OperationalEvents.withoutSeal("EMPREINTE " + look.mark());
+            }
+            catch (RuntimeException failed) { com.waka.operations.infrastructure.OperationalEvents.withoutSeal("ECHEC " + failed.getClass().getSimpleName()); }
+            com.waka.operations.infrastructure.OperationalEvents.withoutSeal("FIN");
+        }
+        return sessions;
+    }
+    /**
+     * WAKA_RESEAL=look, written by the person who holds the server (a backup was put back, an older version has worked for a
+     * while): writes to the journal what has no seal, and one mark for all of it. WAKA_RESEAL=2026-12-20T14:30/that mark: the
+     * same things, and only those, are sealed. Good once, within a day. tools/serveur/resceller-argent.sh does one, then the
+     * other.
+     */
+    private static boolean lookAsked() { return "look".equals(System.getenv("WAKA_RESEAL")); }
+    private static LedgerGuard.Reseal resealAsked() {
+        String asked = System.getenv("WAKA_RESEAL");
+        if (asked == null || asked.isBlank()) return null;
+        try { return LedgerGuard.Reseal.parse(asked.strip()); }
+        catch (IllegalArgumentException | java.time.DateTimeException wrong) { throw new IllegalStateException("WAKA_RESEAL_FORMAT"); }
+    }
+    private static java.time.LocalDateTime asked(String setting) {
+        String asked = System.getenv(setting);
+        if (asked == null || asked.isBlank()) return null;
+        try { return java.time.LocalDateTime.parse(asked.strip()); }
+        catch (java.time.format.DateTimeParseException wrong) { throw new IllegalStateException(setting + "_FORMAT"); }
     }
     /** K41: no sign-in by number any more, unless WAKA_PHONE_SIGN_IN=on on this computer (never in production). */
     @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) {
@@ -267,6 +310,8 @@ public class LocalAppAssembly {
                 new AdminPolicy(Duration.ofMinutes(15), Duration.ofHours(1), 5, Duration.ofMinutes(2), Duration.ofMinutes(5)), clock,
                 // K41: only the founder's verified address (private environment, never Git) may become the first admin.
                 System.getenv("WAKA_FOUNDER_EMAIL"));
+        // WAKA_NEW_AUTHENTICATOR=2026-12-20T14:30: the founder's authenticator is lost; nothing else changes.
+        if (admin.forgetFounderFactor(asked("WAKA_NEW_AUTHENTICATOR"))) com.waka.operations.infrastructure.OperationalEvents.founderFactorForgotten();
         bootstrapLocalFounder(admin);
         return admin;
     }
@@ -553,16 +598,58 @@ public class LocalAppAssembly {
     /** One provider for payments and for the finance gauge, so the gauge always follows the provider in use. */
     @Bean PaymentProvider paymentProvider() { return provider(); }
     @Bean PaymentService payments(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx, Clock clock,
-            PaymentProvider paymentProvider) {
-        return new PaymentService(sessions, jdbc, tx, paymentProvider, profileCrypto("payment"), clock);
+            PaymentProvider paymentProvider, LedgerGuard ledgerGuard) {
+        var payments = new PaymentService(sessions, jdbc, tx, paymentProvider, profileCrypto("payment"), clock);
+        payments.guardedBy(ledgerGuard);
+        return payments;
+    }
+    /** Founder, 16 December 2026: the history of the money and SasPay's list, checked every night and shown in « Finance ». */
+    @Bean MoneyControls moneyControls(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, LedgerGuard ledgerGuard,
+            PaymentProvider paymentProvider, EmailAccounts emailAccounts, Clock clock) {
+        return new MoneyControls(sessions, admin, jdbc, ledgerGuard, new ProviderReconciliation(jdbc, sessions.identityGateHash(), paymentProvider, clock),
+                new com.waka.identity.admin.FounderNotices(admin, emailAccounts, clock), clock);
+    }
+    /**
+     * Every 30 seconds; each control has its own hour (see MoneyControls) and its own thread: a provider that answers
+     * slowly never delays the reading of the history, and one that fails never stops the other.
+     */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService moneyControlRuns(MoneyControls moneyControls) {
+        ScheduledExecutorService executor = Executors.newScheduledThreadPool(2, r -> {
+            Thread thread = new Thread(r, "waka-money-controls");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = moneyControls.watchHistory();
+                if (round.check() != null) OperationalEvents.ledgerChecked(round.check().lines(), round.check().suspicions(), round.check().checkpoint());
+                if (round.told()) OperationalEvents.withdrawalsPausedTold();
+            } catch (RuntimeException failure) {
+                OperationalEvents.ledgerCheckFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 20, 30, TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var compared = moneyControls.compareWithProvider();
+                if (compared != null) OperationalEvents.providerCompared(compared.operations(), compared.gaps());
+            } catch (PaymentProvider.ProviderUnavailable silent) {
+                OperationalEvents.providerComparisonFailed(silent.getMessage()); // tried again in 15 minutes
+            } catch (RuntimeException failure) {
+                OperationalEvents.providerComparisonFailed(failure.getClass().getSimpleName());
+            }
+        }, 35, 30, TimeUnit.SECONDS);
+        return executor;
     }
     @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
             PaymentProvider paymentProvider) {
         return new FinanceAdminService(sessions, admin, jdbc, paymentProvider);
     }
     /** K43: launch offers, managed by PROMOTIONS and paid by Ouimoon. */
-    @Bean PromotionService promotions(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc) {
-        return new PromotionService(sessions, admin, jdbc);
+    @Bean PromotionService promotions(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, AdminTeam team,
+            EmailAccounts emailAccounts, Clock clock) {
+        // Founder, 16 December 2026: an offer waits for a second person, told by e-mail on their own threads.
+        return new PromotionService(sessions, admin, jdbc, team, new com.waka.identity.admin.PromotionNotices(admin, emailAccounts, clock,
+                alertThreads("waka-promotion-notices", 50)));
     }
     /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }

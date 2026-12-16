@@ -143,7 +143,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_staff_post", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -1528,6 +1528,14 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(300, launch.maxDiscountXaf(), "an amount is its own ceiling");
         assertEquals(AdminException.Code.CODE_TAKEN, adminRefused.apply(() -> offers.create(agent.token, client, promoToken,
                 new com.waka.finance.PromotionService.Draft(UUID.randomUUID(), "code", "LANCEMENT", "Autre", "amount", 300, 300, 1, null, 2000, null, inAMonth))));
+        // 16 December 2026: both wait for a second person and give nothing yet; PromotionApprovalMySqlVerificationTest
+        // proves who may accept them, here they are simply accepted by somebody else.
+        assertEquals("pending", welcome.state());
+        assertTrue(offers.offers(rider.token, client).isEmpty(), "an offer that waits is offered to nobody");
+        assertEquals(com.waka.finance.PromotionException.Code.CODE_NOT_RECOGNIZED, clientRefused.apply(() -> offers.claim(rider.token, client, "LANCEMENT")));
+        jdbc.update("DELETE FROM promotion_code_failure WHERE gate_hash=?", gate);
+        assertEquals(2, jdbc.update("UPDATE promotion SET state='active',decided_by=?,decided_at=created_at WHERE gate_hash=? AND state='pending'",
+                UUID.randomUUID().toString(), gate));
         assertEquals(2, offers.list(agent.token, client, promoToken).size());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PROMOTION_CREATED' AND correlation_ref IN "
                 + "(SELECT id FROM admin_session WHERE gate_hash=?)", Integer.class, gate));
@@ -1861,6 +1869,30 @@ class AdmissionReviewMySqlVerificationTest {
                 approval.waivers().stream().map(w -> w.code() + ":" + w.reasonCode()).collect(Collectors.toSet()));
         assertEquals(Set.of("DRIVER_APPROVED_INCOMPLETE:APPROVED_WITH_WAIVER"), audited(approval.decisionId()), "no photo, no video, no car details");
         assertEquals("provisional", new com.waka.drivers.DriverAccessService(sessions, current.applications).access(driver.token, client).access());
+    }
+
+    /** Founder, 16 December 2026 (« verifie que tu as rendu impossible une trafication »): the access to the database raises nobody. */
+    @Test void aPostRaisedByHandInTheDatabaseRaisesNothing() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
+        current.applications.submit(driver.token, client, app, UUID.randomUUID(), 1);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        post(agent, "EXAMINATEUR", "MEMBRE");
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock); // what is there this day is sealed as it is
+        assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel());
+        for (String post : List.of("EXAMINATEUR", "SUPPLEANT")) {
+            assertEquals(1, jdbc.update("UPDATE admin_staff_post SET post=?,post_level='CHEF' WHERE gate_hash=? AND account_id=?", post, gate, agent.account.toString()));
+            assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel(), post);
+        }
+        com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, agent.account.toString());
+        assertEquals("chief", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel(), "given by the server, it counts");
+        // Taken away by the server: the same row put back, or left there, gives nothing any more.
+        com.waka.finance.MoneySeals.sealNone(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, agent.account.toString());
+        assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel());
     }
 
     @Test void aChiefNeverSeesNorDecidesHisOwnFile() {

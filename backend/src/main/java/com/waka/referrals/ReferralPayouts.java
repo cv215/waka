@@ -1,6 +1,7 @@
 package com.waka.referrals;
 
 import com.waka.finance.Ledger;
+import com.waka.finance.MoneySeals;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
@@ -149,8 +150,9 @@ public final class ReferralPayouts {
                     Integer.class, gate, ride, sql(boundary));
             if (late != null && late > 0) return Outcome.WAITING;
         }
+        // A bonus added or changed by hand in the database is written without a seal: never spent, never withdrawn.
         if (!Ledger.post(jdbc, gate, ReferralBonuses.PAYOUT_JOURNAL + id, now,
-                List.of(new Ledger.Line(Ledger.REVENUE, Ledger.earnings(referrer), amount)))) {
+                List.of(new Ledger.Line(Ledger.REVENUE, Ledger.earnings(referrer), amount)), MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.BONUS, id))) {
             throw new IllegalStateException("REFERRAL_PAYOUT_EXISTS");
         }
         // payout_midnight (V56) holds the boundary the bonus was paid for.

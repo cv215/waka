@@ -52,7 +52,6 @@ DB_PASSWORD="$(openssl rand -base64 33 | tr -dc 'A-Za-z0-9' | head -c 32)"
 mysql --protocol=socket <<EOF
 CREATE DATABASE waka_prod CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE USER 'waka_prod'@'localhost' IDENTIFIED BY '${DB_PASSWORD}' REQUIRE SSL;
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES ON waka_prod.* TO 'waka_prod'@'localhost';
 EOF
 
 echo "== Compte systeme et dossiers"
@@ -101,6 +100,8 @@ echo "== Service waka"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 install -o root -g root -m 0644 "$HERE/waka.service" /etc/systemd/system/waka.service
 systemctl daemon-reload
+# Les droits du service sur la base sont donnes avant chaque demarrage, table par table (historique de l'argent en ajout seul).
+bash "$HERE/proteger-base.sh"
 systemctl enable waka >/dev/null
 
 echo "== HTTPS (Caddy) pour ${DOMAIN} et admin.${DOMAIN}"

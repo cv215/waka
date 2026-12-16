@@ -131,6 +131,9 @@ class AgentSession extends ChangeNotifier {
   bool get canSeeStatistics => _admin?.functions.contains('STATISTICS') ?? false;
   bool get canManageMedia => _admin?.functions.contains('MEDIA') ?? false;
   bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
+  /// Founder, 16 December 2026: accepts or refuses an offer created by someone else (him, the deputy, the chief of finances).
+  bool get canApprovePromotions => _admin?.functions.contains('PROMOTION_APPROVAL') ?? false;
+  bool get canSeePromotions => canManagePromotions || canApprovePromotions;
   /// Founder, 6 December 2026: the super administrator, and whoever he gave « Budget d'e-mails » to.
   bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;
   /// Founder, 7 December 2026: « Connexions par ville », the super administrator and whoever was given it.

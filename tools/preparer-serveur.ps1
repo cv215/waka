@@ -11,7 +11,7 @@ if ($Server -notmatch '^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9.:-]{3,253}$') { throw 
 $Domain = $Domain.Trim().ToLowerInvariant()
 if ($Domain -notmatch '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$') { throw 'Nom de domaine invalide.' }
 $serveur = Join-Path $PSScriptRoot 'serveur'
-foreach ($name in 'installer-serveur.sh', 'configurer-services.sh', 'installer-livraison.sh', 'waka.service', 'Caddyfile.modele') {
+foreach ($name in 'installer-serveur.sh', 'configurer-services.sh', 'installer-livraison.sh', 'preparer-base.sh', 'proteger-base.sh', 'resceller-argent.sh', 'waka.service', 'Caddyfile.modele') {
     $text = [IO.File]::ReadAllText((Join-Path $serveur $name))
     if ($text.Contains("`r")) { throw ($name + ' a des fins de ligne Windows : recloner le depot (.gitattributes) avant d envoyer.') }
 }

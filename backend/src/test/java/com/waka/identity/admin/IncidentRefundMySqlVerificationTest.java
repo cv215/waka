@@ -175,7 +175,7 @@ class IncidentRefundMySqlVerificationTest {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
+                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "refund_request", "incident_message", "incident", "voyage_request_match", "voyage_request",
                         "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference",
                         "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment",
                         "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence",
@@ -1428,7 +1428,7 @@ class IncidentRefundMySqlVerificationTest {
         assertEquals(425, earnings(jean), "his share of the ride covers the whole amount");
         assertEquals(revenueBefore, revenue());
         assertEquals(List.of(Ledger.earnings(jean.account.toString()) + ">" + Ledger.account(aminata.account.toString()) + "=3000"),
-                journal("refund:" + item.refundId()), "one journal, a line per payer");
+                journal("refund:ride:" + vip + ":" + item.refundId()), "one journal, a line per payer");
 
         // Sent again: the same answer, nothing more. Another agent: already decided.
         RefundOutcome again = incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, key, item.refundId(), 1);
@@ -1730,6 +1730,9 @@ class IncidentRefundMySqlVerificationTest {
         String hold = Ledger.hold("voyage", seat.toString());
         Ledger.post(jdbc, gate, "apply:" + UUID.randomUUID(), clock.instant(), List.of(
                 new Ledger.Line(Ledger.account(paul.account.toString()), hold, 3000), new Ledger.Line(PromotionService.ACCOUNT, hold, 2000)));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 1L, "none")), "its money has not been shared out");
+        Ledger.post(jdbc, gate, "release:" + UUID.randomUUID(), clock.instant(), List.of(
+                new Ledger.Line(hold, Ledger.earnings(joseph.account.toString()), 4500), new Ledger.Line(hold, "waka:revenue", 500)));
         assertEquals(3000L, queued(dispute.incidentId()).paidXaf());
         assertEquals(IncidentException.Code.REFUND_TOO_HIGH, refusal(() -> decide(dispute, 1, 3001L, "none")));
         assertEquals("decided", decide(dispute, 1, 3000L, "none").state());
@@ -1863,6 +1866,250 @@ class IncidentRefundMySqlVerificationTest {
         rides.presence(jean.token, jean.client, false, null);
         assertNull(rides.freshDriverPositionLocked(jean.account, clock.instant(), fresh), "offline");
         assertNull(rides.freshDriverPositionLocked(UUID.randomUUID(), clock.instant(), fresh), "someone else");
+    }
+
+    // ---- Founder, 16 December 2026 (« verifie que tu as rendu impossible une trafication des chiffres »): somebody who holds
+    // the access to the database, and nothing else, writes the figures the server is going to pay from ----
+
+    /** From here the server seals what it writes, as when it starts on ouimoon.com. */
+    private com.waka.finance.LedgerGuard watch() {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        var guard = com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock);
+        pay.guardedBy(guard);
+        return guard;
+    }
+    private void change(String sql, Object... arguments) { assertEquals(1, jdbc.update(sql, arguments), sql); }
+    private long worth(String account) { return Ledger.spendable(jdbc, gate, account); }
+    private long worthEarned(Login who) { return worth(Ledger.earnings(who.account.toString())); }
+
+    @Test void aReferralBonusWrittenByHandIsWorthNothing() {
+        var guard = watch();
+        Login jean = driver(phone(10), "CE 655-AB");
+        Login aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(40)), thief = login(phone(50));
+        attach(aminata, brice);
+        attach(jean, chantal);
+        fund(aminata, 20_000);
+        UUID ride = finished(aminata, jean, Mode.SHARED, 1);
+        assertEquals(List.of("10:HELD", "5:HELD"), List.of(bonus(ride, brice), bonus(ride, chantal)));
+        assertFalse(guard.paused());
+        // One added on a real ride, one whose amount is raised, and a person made the referrer of a passenger.
+        change("INSERT INTO referral_bonus (gate_hash,id,ride_id,beneficiary_account_id,amount_xaf,state,ride_ended_at,dispute_until,held_at) "
+                + "SELECT gate_hash,?,ride_id,?,150,state,ride_ended_at,dispute_until,held_at FROM referral_bonus WHERE gate_hash=? AND ride_id=? AND "
+                + "beneficiary_account_id=?", UUID.randomUUID().toString(), thief.account.toString(), gate, ride.toString(), brice.account.toString());
+        change("UPDATE referral_bonus SET amount_xaf=140 WHERE gate_hash=? AND ride_id=? AND beneficiary_account_id=?", gate, ride.toString(), chantal.account.toString());
+        change("UPDATE referral_link SET referrer_account_id=? WHERE gate_hash=? AND account_id=?", thief.account.toString(), gate, aminata.account.toString());
+        var told = guard.look().told();
+        assertTrue(told.contains("BONUS lignes=3 sans_sceau=2 montant_xaf=290"), told::toString);
+        assertTrue(told.stream().anyMatch(line -> line.startsWith("BONUS sans_sceau ") && line.endsWith(" " + thief.account.toString().substring(0, 8) + " 150")),
+                told::toString);
+        UUID next = finished(aminata, jean, Mode.SHARED, 1);
+        assertEquals("none", bonus(next, thief), "a referrer put by hand is owed nothing");
+        assertEquals("none", bonus(next, brice));
+
+        payAt(payout());
+        assertEquals(10, worthEarned(brice), "the real one is paid");
+        assertEquals(0, worthEarned(thief));
+        assertEquals(5, worthEarned(chantal), "the second ride's, as it should be; nobody can tell any more what the first one was");
+        assertEquals(com.waka.finance.PaymentException.Code.WITHDRAWALS_PAUSED, assertThrows(com.waka.finance.PaymentException.class, () -> pay.withdrawTotal(aminata.token, aminata.client,
+                UUID.randomUUID(), "credit", 2_000, "cm.mtn", phone(20))).code(), "seen at once: nobody withdraws before the founder has looked");
+        clock.advance(200);
+        guard.check(false);
+        assertEquals(1 + 1, guard.state().forgedPockets());
+        assertEquals(com.waka.finance.LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), true, guard.state().forgedXaf(), guard.state().lastAlarm(),
+                count -> assertTrue(count >= 2)));
+        assertEquals(List.of(0L, 5L, 10L), List.of(earnings(thief), earnings(chantal), earnings(brice)));
+    }
+
+    @Test void aRideGivenToAnotherDriverOrPricedByHandPaysNobody() {
+        var guard = watch();
+        Login jean = driver(phone(10), "CE 655-AB"), thief = driver(phone(11), "CE 656-AB");
+        Login aminata = login(phone(20)), paul = login(phone(21));
+        fund(aminata, 20_000);
+        fund(paul, 20_000);
+        // Paid by the client, then given to somebody else in the database.
+        UUID stolen = boarded(aminata, jean, Mode.SHARED, 1);
+        change("UPDATE ride_reservation SET driver_account_id=? WHERE gate_hash=? AND id=?", thief.account.toString(), gate, stolen.toString());
+        assertEquals("finished", rides.driverAction(thief.token, thief.client, stolen, "finish", null).state());
+        assertEquals(274, earnings(thief), "the line is there, for the founder to see");
+        assertEquals(0, worthEarned(thief));
+        assertTrue(guard.paused());
+
+        // A price lowered, or a discount nobody gave, before the payment: nothing to pay.
+        UUID cheap = accepted(paul, jean, Mode.VIP, 1);
+        change("UPDATE ride_reservation SET discount_xaf=price_xaf-1 WHERE gate_hash=? AND id=?", gate, cheap.toString());
+        long before = credit(paul);
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_PAYABLE, assertThrows(com.waka.finance.PaymentException.class, () -> pay.pay(paul.token, paul.client, UUID.randomUUID(), "ride", cheap,
+                "credit", null, null)).code());
+        assertEquals(before, credit(paul));
+        assertEquals("awaiting_payment", rides.ride(paul.token, paul.client, cheap).state());
+    }
+
+    /** The money of a service put in its hold by hand, then taken out by the server: at the boarding, or by a cancellation. */
+    @Test void aPlaceOrItsMoneyAddedByHandIsNeverRefundedNorPaid() {
+        var guard = watch();
+        Login thief = driver(phone(11), "CE 656-AB"), accomplice = login(phone(21));
+        Instant start = clock.instant().plus(Duration.ofDays(2));
+        UUID voyage = voyages.publish(thief.token, thief.client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),
+                new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4, Map.of("0-1", 6_000)).voyageId();
+        // Really booked, never paid; the payment is written by hand, twenty times over.
+        var booked = voyages.reserve(accomplice.token, accomplice.client, UUID.randomUUID(), voyage, 0, 1, 1);
+        String hold = Ledger.hold("voyage", booked.reservationId().toString());
+        jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,?,?)", gate,
+                "apply:" + UUID.randomUUID(), "provider:fake", hold, 6_000, sql(clock.instant()));
+        change("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, booked.reservationId().toString());
+        voyages.cancelReservation(accomplice.token, accomplice.client, booked.reservationId());
+        assertEquals(0, worth(Ledger.account(accomplice.account.toString())));
+        assertEquals(0, worthEarned(thief));
+        assertTrue(guard.paused());
+
+        // A whole place added by hand.
+        UUID added = seat(voyage, accomplice.account, "awaiting_payment");
+        fund(accomplice, 5_000);
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_PAYABLE, assertThrows(com.waka.finance.PaymentException.class, () -> pay.pay(accomplice.token, accomplice.client, UUID.randomUUID(),
+                "voyage", added, "credit", null, null)).code());
+    }
+
+    /** FINANCE approves only what the assistance asked for, within what the client really paid. */
+    @Test void aRefundAskedByHandIsRefusedToFinance() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20)), thief = login(phone(50));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        var guard = watch();
+        UUID ride = finished(aminata, jean, Mode.VIP, 1);
+        IncidentView dispute = report(aminata, "ride", ride, "payment", DISPUTE, true);
+        decide(dispute, 1, 500L, "none");
+        RefundItem item = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        change("UPDATE refund_request SET amount_xaf=3000,client_account_id=? WHERE gate_hash=? AND id=?", thief.account.toString(), gate, item.refundId().toString());
+        assertEquals(IncidentException.Code.NOT_FOUND, refusal(() -> incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), item.refundId(), 1)));
+        assertEquals(0, credit(thief));
+        change("UPDATE refund_request SET amount_xaf=500,client_account_id=? WHERE gate_hash=? AND id=?", aminata.account.toString(), gate, item.refundId().toString());
+        assertEquals("approved", incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), item.refundId(), 1).state());
+        assertFalse(guard.paused());
+    }
+
+    /** A refund already given, then hidden: its amount lowered, its whole row erased. The ledger remembers it. */
+    @Test void aRefundGivenThenHiddenByHandIsNotGivenAgain() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        var guard = watch();
+        UUID ride = finished(aminata, jean, Mode.VIP, 1);
+        IncidentView dispute = report(aminata, "ride", ride, "payment", DISPUTE, true);
+        long before = credit(aminata);
+        decide(dispute, 1, 3000L, "driver");
+        RefundItem item = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        assertEquals("approved", incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), item.refundId(), 1).state());
+        assertEquals(before + 3000, credit(aminata));
+        incidents.message(aminata.token, aminata.client, UUID.randomUUID(), dispute.incidentId(), "contest", "Le détour a coûté plus que ça.");
+        for (String hidden : List.of("UPDATE refund_request SET amount_xaf=1,driver_taken_xaf=0,revenue_taken_xaf=1 WHERE gate_hash=? AND id=?",
+                "DELETE FROM refund_request WHERE gate_hash=? AND id=?")) {
+            change(hidden, gate, item.refundId().toString());
+            assertEquals(3000L, queued(dispute.incidentId()).alreadyRefundedXaf(), hidden);
+            assertEquals(IncidentException.Code.REFUND_TOO_HIGH,
+                    refusal(() -> decide(dispute, queued(dispute.incidentId()).version(), 939L, "driver")), hidden);
+        }
+        // What is left may still be given, and the driver gives back no more than he received.
+        decide(dispute, queued(dispute.incidentId()).version(), 938L, "driver");
+        RefundItem rest = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        assertEquals(425, rest.driverShareXaf());
+        RefundOutcome last = incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), rest.refundId(), 1);
+        assertEquals(List.of(425L, 513L), List.of(last.driverTakenXaf(), last.revenueTakenXaf()));
+        assertEquals(0, earnings(jean));
+        assertEquals(before + 3938, credit(aminata));
+        assertFalse(guard.paused());
+    }
+
+    /**
+     * The price is still held, and the rows say the ride, or the place, is over: a refund now and a cancellation afterwards
+     * would give the price back twice.
+     */
+    @Test void aReservationMarkedEndedByHandIsNotRefundedWhileItsMoneyIsHeld() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        var guard = watch();
+        UUID ride = boarded(aminata, jean, Mode.VIP, 1);
+        long before = credit(aminata);
+        change("UPDATE ride_reservation SET state='finished',ended_at=created_at WHERE gate_hash=? AND id=?", gate, ride.toString());
+        IncidentView dispute = report(aminata, "ride", ride, "payment", DISPUTE, true);
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 3000L, "driver")));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 1L, "none")));
+        assertEquals(before, credit(aminata));
+        assertEquals(0, earnings(jean));
+        assertFalse(guard.paused());
+
+        // The money of the ride « shared out » by hand too: what the server did not write does not empty the hold.
+        String hold = Ledger.hold("ride", ride.toString());
+        long held = Ledger.balance(jdbc, gate, hold);
+        assertTrue(held > 0);
+        change("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) VALUES (?,?,1,?,?,?,?)",
+                gate, "release:" + UUID.randomUUID(), hold, Ledger.earnings(jean.account.toString()), held,
+                java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+        assertEquals(0, Ledger.balance(jdbc, gate, hold));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 3000L, "none")));
+        assertEquals(1, guard.check(false).suspicions());
+        var state = guard.state();
+        assertEquals(com.waka.finance.LedgerGuard.Reopening.DONE,
+                guard.reopen(UUID.randomUUID().toString(), true, state.forgedXaf(), state.lastAlarm(), count -> { }));
+        assertEquals(IncidentException.Code.RESERVATION_NOT_ENDED, refusal(() -> decide(dispute, 1, 3000L, "none")));
+        assertEquals(before, credit(aminata));
+    }
+
+    /** A refund credited before 16 December 2026, under its own number only: it counts like the others. */
+    @Test void aRefundGivenByTheFormerVersionCountsToo() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        watch();
+        UUID ride = finished(aminata, jean, Mode.VIP, 1);
+        IncidentView dispute = report(aminata, "ride", ride, "payment", DISPUTE, true);
+        decide(dispute, 1, 3000L, "driver");
+        RefundItem item = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        Ledger.post(jdbc, gate, "refund:" + item.refundId(), clock.instant(),
+                List.of(new Ledger.Line(Ledger.earnings(jean.account.toString()), Ledger.account(aminata.account.toString()), 3000)));
+        assertEquals(3000L, queued(dispute.incidentId()).alreadyRefundedXaf());
+        long before = credit(aminata);
+        assertEquals(IncidentException.Code.REFUND_TOO_HIGH,
+                refusal(() -> incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), item.refundId(), 1)));
+        assertEquals(before, credit(aminata));
+    }
+
+    /** An offer for one ride, its use erased after the ride: what Ouimoon paid is in the ledger. */
+    @Test void anOfferUsedThenErasedByHandIsNotUsedAgain() {
+        Login jean = driver(phone(10), "CE 655-AB"), aminata = login(phone(20));
+        fund(aminata, 20_000);
+        watch();
+        String offer = UUID.randomUUID().toString(), author = UUID.randomUUID().toString();
+        LocalDateTime now = sql(clock.instant());
+        change("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,budget_xaf,starts_at,ends_at,"
+                + "state,created_by,created_at,updated_at) VALUES (?,?,'code','LANCEMENT','Bienvenue sur Ouimoon','percent',50,500,1,50000,?,?,'active',?,?,?)",
+                gate, offer, now.minusDays(1), now.plusDays(30), author, now, now);
+        change("INSERT INTO promotion_claim (gate_hash,promotion_id,account_id,claimed_at) VALUES (?,?,?,?)", gate, offer, aminata.account.toString(), now);
+        com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.OFFER, offer);
+        // Paid then cancelled: the offer comes back, as always.
+        UUID cancelled = accepted(aminata, jean, Mode.VIP, 1);
+        assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", cancelled, "credit", null, null).applied());
+        rides.cancelByClient(aminata.token, aminata.client, cancelled);
+        UUID first = finished(aminata, jean, Mode.VIP, 1);
+        assertEquals(List.of(500, 500), List.of(discount(cancelled), discount(first)));
+
+        change("DELETE FROM promotion_use WHERE gate_hash=? AND ride_id=?", gate, first.toString());
+        change("UPDATE promotion SET spent_xaf=0 WHERE gate_hash=? AND id=?", gate, offer);
+        UUID second = accepted(aminata, jean, Mode.VIP, 1);
+        assertEquals(500, discount(second), "its counters say it was never used");
+        long before = credit(aminata);
+        assertEquals(com.waka.finance.PaymentException.Code.NOT_PAYABLE, assertThrows(com.waka.finance.PaymentException.class, () -> pay.pay(aminata.token,
+                aminata.client, UUID.randomUUID(), "ride", second, "credit", null, null)).code());
+        assertEquals(before, credit(aminata));
+        assertEquals(-500, Ledger.balance(jdbc, gate, PromotionService.ACCOUNT));
+    }
+    private int discount(UUID ride) {
+        return jdbc.queryForObject("SELECT discount_xaf FROM ride_reservation WHERE gate_hash=? AND id=?", Integer.class, gate, ride.toString());
     }
 
     // ---- Helpers: rides, voyages, money ----

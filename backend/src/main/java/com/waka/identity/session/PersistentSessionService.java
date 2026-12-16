@@ -1,5 +1,6 @@
 package com.waka.identity.session;
 
+import com.waka.finance.MoneySeals;
 import com.waka.identity.otp.OtpException;
 import com.waka.identity.otp.PersistentOtpService;
 import com.waka.identity.otp.PersistedOtpProofVerifier;
@@ -185,16 +186,14 @@ public final class PersistentSessionService {
                         accountId = UUID.randomUUID();
                         jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,?,'ACTIVE',?,NULL,?)",
                                 accountId.toString(), gate, googleHash, sql(current), sql(current));
+                        MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.GOOGLE, accountId.toString(), googleHash);
                     } else {
                         if (!"ACTIVE".equals(accounts.getFirst().status)) throw failure(SessionException.Code.INVALID_SESSION);
                         accountId = accounts.getFirst().id;
+                        if (!genuine(MoneySeals.Kind.GOOGLE, accountId)) throw failure(SessionException.Code.INVALID_SESSION);
                     }
-                    UUID sessionId = UUID.randomUUID();
-                    Instant absolute = current.plus(policy.absoluteLifetime()), idle = current.plus(policy.idleLifetime());
-                    jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros) VALUES (?,?,?,?,?,'GOOGLE',?,?,?,?,?)",
-                            sessionId.toString(), gate, accountId.toString(), tokenHash, contextHash, sql(current), sql(current),
-                            sql(absolute), sql(idle), policy.idleMicros());
-                    return new Descriptor(sessionId, accountId, absolute, idle);
+                    Opened opened = insertSession(accountId, "GOOGLE", tokenHash, contextHash, current);
+                    return new Descriptor(opened.sessionId, accountId, opened.absolute, opened.idle);
                 });
                 return new SessionGrant(descriptor.sessionId, descriptor.accountId, descriptor.absolute, descriptor.idle, token);
             } finally { Arrays.fill(token, '\0'); }
@@ -218,6 +217,7 @@ public final class PersistentSessionService {
             if (current.isEmpty() || current.getFirst() != null) throw failure(SessionException.Code.ALREADY_LINKED);
             jdbc.update("UPDATE identity_account SET google_lookup_mac=?,google_linked_at=? WHERE gate_hash=? AND id=?",
                     googleHash, sql(now()), gate, session.accountId().toString());
+            MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.GOOGLE, session.accountId().toString(), googleHash);
             return Boolean.TRUE;
         });
     }
@@ -244,6 +244,7 @@ public final class PersistentSessionService {
             if (currentPhone.isEmpty() || (currentPhone.getFirst() != null && owners.isEmpty())) throw failure(SessionException.Code.ALREADY_LINKED);
             jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=? WHERE gate_hash=? AND id=?",
                     phoneHash, sql(current), gate, session.accountId().toString());
+            MoneySeals.sealFirst(jdbc, gate, MoneySeals.Kind.PHONE, session.accountId().toString());
             // A closed session records the proof as used, with the same unique markers as a sign-in.
             char[] unused = crypto.newToken();
             String unusedHash;
@@ -288,9 +289,10 @@ public final class PersistentSessionService {
         if (!"EMAIL".equals(kind) && !"GOOGLE".equals(kind) && !"DEVICE".equals(kind)) throw failure(SessionException.Code.INVALID_REQUEST);
         UUID sessionId = UUID.randomUUID();
         Instant absolute = current.plus(policy.absoluteLifetime()), idle = current.plus(policy.idleLifetime());
-        jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros,seal) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 sessionId.toString(), gate, accountId.toString(), tokenHash, contextHash, kind, sql(current), sql(current),
-                sql(absolute), sql(idle), policy.idleMicros());
+                sql(absolute), sql(idle), policy.idleMicros(),
+                MoneySeals.session(gate, sessionId.toString(), accountId.toString(), tokenHash, contextHash, kind, sql(absolute)));
         return new Opened(sessionId, absolute, idle);
     }
     /**
@@ -622,9 +624,10 @@ public final class PersistentSessionService {
             accountId = UUID.randomUUID();
             jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,status,created_at,phone_verified_at) VALUES (?,?,?,'ACTIVE',?,?)",
                     accountId.toString(), gate, phoneHash, sql(current), sql(current));
+            MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.PHONE, accountId.toString(), phoneHash);
         } else {
             Account account = accounts.getFirst();
-            if (!"ACTIVE".equals(account.status)) throw failure(SessionException.Code.INVALID_SESSION);
+            if (!"ACTIVE".equals(account.status) || !genuine(MoneySeals.Kind.PHONE, account.id)) throw failure(SessionException.Code.INVALID_SESSION);
             accountId = account.id;
             jdbc.update("UPDATE identity_account SET phone_verified_at=? WHERE id=? AND gate_hash=?",
                     sql(current), accountId.toString(), gate);
@@ -632,9 +635,10 @@ public final class PersistentSessionService {
         UUID sessionId = UUID.randomUUID();
         Instant absolute = current.plus(policy.absoluteLifetime()), idle = current.plus(policy.idleLifetime());
         // These unique source columns remain the durable marker, even after ciphertext erasure.
-        jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_challenge_id,source_proof_id,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        jdbc.update("INSERT INTO identity_session (id,gate_hash,account_id,token_hash,context_hash,source_kind,source_challenge_id,source_proof_id,created_at,last_seen_at,absolute_expires_at,idle_expires_at,idle_timeout_micros,seal) VALUES (?,?,?,?,?,'PHONE',?,?,?,?,?,?,?,?)",
                 sessionId.toString(), gate, accountId.toString(), tokenHash, contextHash, proof.challengeId().toString(),
-                proof.proofId().toString(), sql(current), sql(current), sql(absolute), sql(idle), policy.idleMicros());
+                proof.proofId().toString(), sql(current), sql(current), sql(absolute), sql(idle), policy.idleMicros(),
+                MoneySeals.session(gate, sessionId.toString(), accountId.toString(), tokenHash, contextHash, "PHONE", sql(absolute)));
         return new Descriptor(sessionId, accountId, absolute, idle);
     }
 
@@ -685,7 +689,7 @@ public final class PersistentSessionService {
     private Row find(String tokenHash) {
         List<Row> rows = jdbc.query("SELECT s.*,a.status AS account_status FROM identity_session s JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash WHERE s.gate_hash=? AND s.token_hash=?" + rowLock(),
                 rowMapper(), gate, tokenHash);
-        return rows.isEmpty() ? null : rows.getFirst();
+        return ours(rows);
     }
     private boolean tokenCandidateExists(String tokenHash) {
         return !jdbc.query("SELECT 1 FROM identity_session WHERE gate_hash=? AND token_hash=?",
@@ -694,8 +698,18 @@ public final class PersistentSessionService {
     private Row findById(UUID id) {
         List<Row> rows = jdbc.query("SELECT s.*,a.status AS account_status FROM identity_session s JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash WHERE s.gate_hash=? AND s.id=? FOR UPDATE",
                 rowMapper(), gate, id.toString());
-        return rows.isEmpty() ? null : rows.getFirst();
+        return ours(rows);
     }
+    /**
+     * Founder, 16 December 2026 (« verifie que tu as rendu impossible une trafication ») : a session the server did not open
+     * itself, or opened for another account, is no session at all.
+     */
+    private Row ours(List<Row> rows) {
+        Row row = rows.isEmpty() ? null : rows.getFirst();
+        return row != null && MoneySeals.sessionGenuine(gate, row.seal, row.id.toString(), row.accountId.toString(), row.tokenHash,
+                row.contextHash, row.source, sql(row.absolute)) ? row : null;
+    }
+    private boolean genuine(MoneySeals.Kind kind, UUID accountId) { return MoneySeals.genuine(jdbc, gate, kind, accountId.toString()); }
     private static RowMapper<Row> rowMapper() {
         return (rs, n) -> new Row(UUID.fromString(rs.getString("id")), UUID.fromString(rs.getString("account_id")),
                         rs.getString("context_hash"), rs.getObject("last_seen_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
@@ -704,7 +718,7 @@ public final class PersistentSessionService {
                         rs.getLong("idle_timeout_micros"), rs.getObject("ended_at", LocalDateTime.class),
                         rs.getString("account_status"), rs.getString("token_hash"), rs.getString("end_reason"),
                         rs.getString("revocation_key_hash"), uuidOrNull(rs.getString("source_challenge_id")),
-                        uuidOrNull(rs.getString("source_proof_id")));
+                        uuidOrNull(rs.getString("source_proof_id")), rs.getString("source_kind"), rs.getBytes("seal"));
     }
     private static UUID uuidOrNull(String value) { return value == null ? null : UUID.fromString(value); }
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
@@ -736,7 +750,7 @@ public final class PersistentSessionService {
     private record Account(UUID id, String status) { }
     private record Row(UUID id, UUID accountId, String contextHash, Instant lastSeenAt,
                        Instant absolute, Instant idle, long idleMicros, LocalDateTime endedAt, String accountStatus,
-                       String tokenHash, String endReason, String revocationKey, UUID challengeId, UUID proofId) {
+                       String tokenHash, String endReason, String revocationKey, UUID challengeId, UUID proofId, String source, byte[] seal) {
         @Override public String toString() { return "SessionRow[REDACTED]"; }
     }
 }

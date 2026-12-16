@@ -898,6 +898,7 @@ class LoginClient
           (409, 'NOT_PAYABLE') => PhotoFailure.notPayable,
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,
           (409, 'CREDIT_LIMIT') => PhotoFailure.creditLimit,
+          (409, 'WITHDRAWALS_PAUSED') => PhotoFailure.withdrawalsPaused,
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,
           (422, 'OUTSIDE_SERVICE_AREA') => PhotoFailure.outsideServiceArea,

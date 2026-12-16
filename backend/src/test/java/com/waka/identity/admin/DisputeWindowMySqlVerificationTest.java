@@ -76,7 +76,7 @@ class DisputeWindowMySqlVerificationTest {
             Duration.ofMinutes(2), Duration.ofMinutes(5));
     private static final String ROUTE = "/api/v1/admin/settings/payment-dispute-window", ADMIN_HEADER = "X-Waka-Admin-Session";
     private static final Set<String> WINDOW = Set.of("hours", "minHours", "maxHours", "updatedAt", "updatedBy");
-    private static final String WHERE = "\n\nPour les traiter : administration Ouimoon, sections « Assistance » et « Finance ».";
+    private static final String WHERE = "\n\nPour les traiter : administration Ouimoon, sections « Assistance » et « Argent ».";
     private static final JsonMapper JSON = new JsonMapper();
     private final String client = UUID.randomUUID().toString();
     private JdbcTemplate jdbc;
