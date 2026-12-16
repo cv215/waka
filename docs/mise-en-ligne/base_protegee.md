@@ -45,7 +45,7 @@ Le programme précédent démarre sur la base protégée. Il écrit ses lignes d
 - les autres sortes : seulement leur nombre. Aucune adresse ni aucun numéro de téléphone n'est affiché ;
 - `laisses` : ce qui n'est jamais scellé à nouveau, car un voleur a pu l'écrire. Deux cas :
   - le mot de passe, le numéro de retrait, le compte Google ou l'adresse e-mail qui ont changé sans le serveur, sur un compte qu'il connaissait déjà. La personne refait son mot de passe ou confirme son numéro avec un code reçu par e-mail. Le bouton Google reste refusé pour ce compte : elle se connecte par e-mail. Une **adresse** changée, elle, ne reçoit aucun code : il faut remettre l'ancienne dans la base, ou la personne ouvre un nouveau compte ;
-  - la référence donnée par SasPay (`PAYMENT_REFERENCE`, `WITHDRAWAL_REFERENCE`) pour un dépôt ou un retrait **encore en attente**. Il ne se termine plus tout seul : les finances le règlent dans « Argent », après l'avoir regardé chez SasPay.
+  - la référence donnée par SasPay (`PAYMENT_REFERENCE`, `WITHDRAWAL_REFERENCE`) pour un dépôt ou un retrait **encore en attente**. Il ne se termine plus tout seul : le super administrateur le règle dans « Argent », une heure après la demande au plus tôt, après l'avoir regardé chez SasPay. Les finances ne le peuvent pas, car le serveur n'a plus la réponse de SasPay. Un dépôt réglé ainsi comme « reçu » peut faire apparaître deux écarts une seule fois, « Argent reçu chez SasPay, inconnu d'Ouimoon » et « Compté dans Ouimoon, jamais reçu chez SasPay » : c'est le même dépôt, pas un vol.
 
 Il faut alors écrire `SCELLER`. Ce qui vient d'être montré est scellé, une seule fois, et les retraits rouvrent. Si quelque chose a été ajouté ou changé depuis la lecture, rien n'est scellé : relancer le script et relire. Toute autre réponse ne scelle rien. Si un vol de l'accès à la base est possible, changer d'abord son mot de passe.
 
@@ -53,11 +53,19 @@ Les personnes qui se sont connectées sous l'ancien programme devront parfois se
 
 ## Remettre une ancienne sauvegarde
 
-1. `sudo systemctl stop waka`, puis remettre la sauvegarde comme ci-dessus.
-2. `sudo systemctl start waka` : les migrations manquantes et les droits sont refaits tout seuls, car la base a changé.
-3. Si les retraits sont arrêtés ensuite, lancer `resceller-argent.sh`.
+Une sauvegarde ramène aussi les soldes d'avant. **Une personne qui a retiré de l'argent depuis le retrouverait dans son solde et pourrait le retirer une seconde fois.** Les sceaux de la sauvegarde sont bons : le serveur ne peut pas le deviner. Il faut donc fermer les retraits avant de redémarrer.
 
-Les paiements faits depuis la sauvegarde ne sont plus dans la base. La comparaison avec SasPay les signale comme « reçus, jamais crédités », sur 30 jours au plus.
+1. `sudo systemctl stop waka`, puis remettre la sauvegarde comme ci-dessus.
+2. Refaire les migrations manquantes et les droits, service arrêté : `sudo /opt/waka/preparer-base.sh`
+3. Fermer les retraits :
+   `sudo mysql waka_prod -e "INSERT INTO ledger_alarm (gate_hash,reason,raised_at) SELECT DISTINCT gate_hash,'CHECKPOINT_MISSING',UTC_TIMESTAMP(6) FROM ledger_entry"`
+4. `sudo systemctl start waka`. L'administration affiche « Retraits arrêtés » et « Un contrôle déjà enregistré a disparu » : c'est l'alerte posée à l'étape 3. Les courses et les paiements continuent.
+5. Dans « Argent », toucher « Contrôler maintenant ». La comparaison avec SasPay remonte à 30 jours au plus :
+   - « Argent sorti de SasPay, inconnu d'Ouimoon » : un retrait fait depuis la sauvegarde. Le solde de cette personne est trop élevé d'autant ;
+   - « Argent reçu chez SasPay, inconnu d'Ouimoon » : un dépôt fait depuis la sauvegarde. Il manque au solde de cette personne.
+6. Régler ces sommes avant de toucher « Rouvrir les retraits ». Aucun bouton ne corrige un solde à ce jour : la correction se prépare avec le programme, jamais à la main dans la base.
+
+`resceller-argent.sh` rouvre les retraits. Si le serveur signale aussi autre chose, ne le lancer qu'après l'étape 6.
 
 ## L'authentificateur d'une personne est perdu
 

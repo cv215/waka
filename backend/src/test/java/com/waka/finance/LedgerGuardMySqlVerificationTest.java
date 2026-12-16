@@ -525,6 +525,30 @@ class LedgerGuardMySqlVerificationTest {
      * Everything is sealed again: the provider's number of a deposit already counted, or of a withdrawal it refused, written
      * on one still waiting, is not taken for true. The one of an item already settled is.
      */
+    /** docs/mise-en-ligne/base_protegee.md, « Remettre une ancienne sauvegarde »: an older base gives back what has left since. */
+    @Test void theAlarmPutBeforeAnOlderBaseStartsKeepsTheWithdrawalsShut() {
+        Login person = login("+2376" + "5".repeat(8));
+        byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(person), 5_000, null);
+        String shut = "INSERT INTO ledger_alarm (gate_hash,reason,raised_at) SELECT DISTINCT gate_hash,'CHECKPOINT_MISSING',UTC_TIMESTAMP(6) FROM ledger_entry WHERE gate_hash=?";
+        // Older than the seals: the first start seals everything, and the withdrawals stay shut all the same.
+        assertEquals(1, jdbc.update(shut, gate));
+        open();
+        assertTrue(guard.paused());
+        assertEquals(PaymentException.Code.WITHDRAWALS_PAUSED, refused(() -> withdraw(person, 2_000)));
+        assertEquals(0, guard.check(false).suspicions());
+        assertTrue(guard.paused());
+        assertEquals(LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), false, 0, guard.state().lastAlarm(), count -> { }));
+        assertFalse(guard.paused());
+        // Already sealed: the same after a new start.
+        assertEquals(1, jdbc.update(shut, gate));
+        open();
+        assertTrue(guard.paused());
+        assertEquals(PaymentException.Code.WITHDRAWALS_PAUSED, refused(() -> withdraw(person, 2_000)));
+        assertEquals(5_000, payments.wallet(person.token, client).creditXaf());
+        assertEquals(LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), false, 0, guard.state().lastAlarm(), count -> { }));
+        assertNotNull(withdraw(person, 2_000));
+    }
+
     @Test void sealingAgainCountsNoOperationOfTheProviderTwice() {
         open();
         Login thief = login("+2376" + "9".repeat(8));

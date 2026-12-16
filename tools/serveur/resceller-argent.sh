@@ -71,7 +71,9 @@ echo
 echo "A verifier un par un : chaque montant_xaf, et chaque ligne GRANT (droit), POST (poste), INVITATION, OFFER (offre), PAYMENT,"
 echo "REFUND, BONUS (parrainage), FACTOR (authentificateur). Tout cela sera tenu pour vrai, et les retraits rouvriront."
 echo "\"laisses\" : mots de passe, numeros et adresses changes sans le serveur. Ils ne sont pas scelles : ces personnes refont"
-echo "leur mot de passe ou leur numero avec un code recu par e-mail."
+echo "leur mot de passe ou leur numero avec un code recu par e-mail. PAYMENT_REFERENCE et WITHDRAWAL_REFERENCE : depots et"
+echo "retraits encore en attente ; le super administrateur les regle dans Argent, apres les avoir regardes chez SasPay."
+echo "Apres la remise d'une ancienne sauvegarde : regler d'abord les ecarts avec SasPay (docs/mise-en-ligne/base_protegee.md)."
 echo "Au moindre doute, ne pas continuer."
 read -r -p "Ecrire SCELLER pour continuer : " reponse
 [[ "$reponse" == SCELLER ]] || { echo "Rien n'a ete scelle."; exit 1; }
