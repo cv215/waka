@@ -1,8 +1,22 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
+import '../../../core/app_variant.dart';
+import '../../../core/platform/mapbox_token.dart';
+import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/preference_store.dart';
 import '../../identity/data/ride_models.dart';
+
+/// True when the clients see the Mapbox map: the names chosen then come from our own list of places. Those kept before
+/// came from Google, whose terms forbid showing them with another map.
+@visibleForTesting
+bool? ownPlacesForTest;
+bool get _ownPlaces => ownPlacesForTest ?? (mapboxToken.isNotEmpty && appVariant.rides);
+
+/// What this place may show: itself, or nothing of a name kept from Google under the Mapbox map.
+bool _mayShow(Object? value) => !_ownPlaces || (value is Map && value['source'] == 'ouimoon');
 
 /// A destination chosen before, kept on this device only (five at most) to choose it again in one touch and to name
 /// past rides in the history.
@@ -12,7 +26,8 @@ class RecentPlace {
   final RidePoint point;
   /// The second line of the place (district, city), as the search gave it; empty for older entries.
   final String detail;
-  Map<String, Object> toJson() => {'label': label, 'lat': point.latitude, 'lon': point.longitude, if (detail.isNotEmpty) 'detail': detail};
+  Map<String, Object> toJson() => {'label': label, 'lat': point.latitude, 'lon': point.longitude, if (detail.isNotEmpty) 'detail': detail,
+    if (_ownPlaces) 'source': 'ouimoon'};
 }
 
 /// A short second line, at most 120 characters, or empty.
@@ -25,7 +40,8 @@ Future<List<RecentPlace>> loadRecentPlaces() async {
     final list = jsonDecode(await readPreference(_key) ?? '[]') as List;
     return [
       for (final e in list.take(5))
-        RecentPlace((e as Map)['label'] as String, RidePoint((e['lat'] as num).toDouble(), (e['lon'] as num).toDouble()),
+        if (_mayShow(e))
+          RecentPlace((e as Map)['label'] as String, RidePoint((e['lat'] as num).toDouble(), (e['lon'] as num).toDouble()),
             detail: _detail(e['detail'])),
     ];
   } catch (_) {
@@ -69,7 +85,9 @@ RecentPlace? _place(Object? value) {
   if (label is! String || label.isEmpty || label.length > 120 || lat is! num || lon is! num || lat.abs() > 90 || lon.abs() > 180) {
     return null;
   }
-  return RecentPlace(label, RidePoint(lat.toDouble(), lon.toDouble()), detail: _detail(value['detail']));
+  final point = RidePoint(lat.toDouble(), lon.toDouble());
+  // « Maison » and « Travail » were chosen by the person: they stay, without the name Google gave them.
+  return _mayShow(value) ? RecentPlace(label, point, detail: _detail(value['detail'])) : RecentPlace(tr('Adresse enregistrée'), point);
 }
 
 Future<SavedPlaces> loadSavedPlaces() async {

@@ -1733,6 +1733,8 @@ const english = <String, String>{
       'My location',
   'Enregistrer ce lieu':
       'Save this place',
+  'Adresse enregistrée':
+      'Saved address',
   'Choisir sur la carte':
       'Choose on the map',
   'Ajouter {name}':

@@ -399,8 +399,11 @@ public class LocalAppAssembly {
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
         PickupTimeProvider pickup = roads != null ? new com.waka.geo.CachedPickupTimes(roads, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
-        return new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
-                roads != null ? roads : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
+        RoadProvider driven = driverRoutes(mapsCalls);
+        PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
+                driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
+        rides.driverRoadsApart(driven != roads);
+        return rides;
     }
     /** Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService unpaidRidesSweep(PersistentRideService rides) {
@@ -436,9 +439,9 @@ public class LocalAppAssembly {
     /**
      * Mapbox when its token is given (its roads may then be drawn on the clients' Mapbox map, which Google's may not); else
      * Google Routes when the server key was saved by tools/save-google-maps-keys.ps1; otherwise null (straight lines).
-     * One instance for quotes and pickups, so the daily allowance is shared.
+     * One instance for quotes, pickups and voyages, so the daily allowance is shared.
      */
-    private RoadProvider routes;
+    private RoadProvider routes, driverRoutes;
     private synchronized RoadProvider routes(com.waka.geo.MapsUsage usage) {
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY"), mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
         if (routes == null && mapbox != null && !mapbox.isBlank()) {
@@ -446,14 +449,28 @@ public class LocalAppAssembly {
             roads.countInto(usage);
             routes = roads;
         }
-        if (routes == null && key != null && !key.isBlank()) {
-            var roads = new GoogleRoutesProvider(key.strip());
-            roads.countInto(usage);
-            routes = roads;
-        }
+        if (routes == null) routes = googleRoutes(key, usage);
         // Real prices need real road distances: never straight lines in production.
         if (routes == null && production) throw new IllegalStateException("PRODUCTION_MAPS_REQUIRED");
         return routes;
+    }
+
+    /**
+     * The roads drawn for the drivers, whose map stays Google's (founder, 15 December 2026: « Clients, en aperçu »; Mapbox
+     * wants to be asked first for an app used in a vehicle). The same instance as the clients' when only one service is given.
+     */
+    private synchronized RoadProvider driverRoutes(com.waka.geo.MapsUsage usage) {
+        RoadProvider clients = routes(usage);
+        if (!(clients instanceof com.waka.geo.MapboxRoutesProvider)) return clients;
+        if (driverRoutes == null) driverRoutes = googleRoutes(System.getenv("WAKA_GOOGLE_SERVER_KEY"), usage);
+        return driverRoutes == null ? clients : driverRoutes;
+    }
+
+    private static RoadProvider googleRoutes(String key, com.waka.geo.MapsUsage usage) {
+        if (key == null || key.isBlank()) return null;
+        var roads = new GoogleRoutesProvider(key.strip());
+        roads.countInto(usage);
+        return roads;
     }
     @Bean PersistentVoyageService voyages(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentProfileService profiles, Clock clock) {

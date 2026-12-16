@@ -33,6 +33,18 @@ void main() {
     expect(mark['properties'], {'image': 'depart', 'cap': 90});
   });
 
+  test('our places come from our own server only, the main ones first, with a colour for each kind by day and by night', () {
+    final source = placesSource(Uri.parse('https://ouimoon.com'));
+    expect(source['tiles'], ['https://ouimoon.com/api/v1/public/map-places/{z}/{x}/{y}']);
+    expect(source['attribution'], contains('OpenStreetMap'));
+    final layer = jsonDecode(jsonEncode(placesNames(night: false))) as Map<String, dynamic>;
+    expect((layer['layout'] as Map)['symbol-sort-key'], ['-', 0, ['get', 'rang']]);
+    // The kinds the list uses (tools/lieux/construire.py), each with its drawing.
+    expect(placeKinds.keys, containsAll(['sante', 'pharmacie', 'ecole', 'marche', 'station', 'banque', 'culte', 'hotel',
+      'resto', 'transport', 'carrefour', 'etat', 'loisir', 'commerce', 'lieu']));
+    expect(placesPaint(night: true)['text-color'], isNot(placesPaint(night: false)['text-color']));
+  });
+
   testWidgets('our own places name their sources, Google’s do not', (tester) async {
     const ours = PlaceSuggestion('ouimoon-osmn401736801', 'Akwa', 'Douala'), google = PlaceSuggestion('ChIJ-exemple-12', 'Akwa', 'Douala');
     expect(PlaceSources.due(const []), isFalse);

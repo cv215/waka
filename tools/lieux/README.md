@@ -13,8 +13,10 @@ Mapbox : les adresses de Google ne peuvent pas être montrées sur une autre car
 | Établissements de santé d'Afrique subsaharienne (OMS, KEMRI) | centres de santé | CC BY 4.0 |
 
 La liste réunie est une base dérivée d'OpenStreetMap : elle est publiée sous la licence ODbL 1.0
-(https://opendatacommons.org/licenses/odbl/1-0/). L'application cite les sources sous les résultats. La dernière colonne
-dit d'où vient chaque lieu, pour pouvoir retirer une source.
+(https://opendatacommons.org/licenses/odbl/1-0/). L'application cite les sources sous les résultats et dans le « i » de la
+carte. La huitième colonne dit d'où vient chaque lieu, pour pouvoir retirer une source ; la neuvième, son genre (hôtel,
+marché, carrefour…), qui choisit son icône quand la carte écrit les noms. Les rues et les quartiers restent écrits par
+Mapbox.
 
 Écartés : points posés au centre d'une ville faute de mieux, lieux loin de la ville qu'ils annoncent, maisons de
 particuliers, téléphones et adresses e-mail. Les positions n'ont pas été vérifiées sur le terrain.

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../../core/app_variant.dart';
+import '../../../core/config/local_api_configuration.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/platform/mapbox_token.dart';
 import '../../../core/platform/maps_script.dart';
@@ -46,6 +47,7 @@ import '../../../core/presentation/boarding_qr.dart';
 // The map and what is drawn on it live in their own file.
 part 'ride_map.dart';
 part 'mapbox_ride_map.dart';
+part 'map_places.dart';
 
 /// Where the map opens without a position: Yaoundé. Rides are served in all of Cameroon (founder, 11 December 2026);
 /// the server alone decides whether a point is inside the country.

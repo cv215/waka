@@ -148,8 +148,15 @@ try {
         $webMapKey = Join-Path $secrets 'WAKA_GOOGLE_WEB_MAP_KEY.dpapi'
         $mapValue = if (Test-Path -LiteralPath $webMapKey) { Read-WakaDpapi $webMapKey } else { [Environment]::GetEnvironmentVariable('WAKA_GOOGLE_MAP_KEY', 'Process') }
         if ($mapValue -notmatch '^AIza[0-9A-Za-z_-]{35}$') { $mapValue = '' }
-        [IO.File]::WriteAllText((Join-Path $output 'web\maps-config.js'), ('window.WAKA_MAPS_KEY = "' + $mapValue + '";' + "`n"), (New-Object Text.UTF8Encoding $false))
+        # The clients' Mapbox map: the token made for our sites only (tools/save-mapbox-token.ps1 -Site), public by design
+        # like the key above. Without it the clients keep the Google map. The server's own token is never put in a page.
+        $siteToken = Join-Path $secrets 'WAKA_MAPBOX_WEB_TOKEN.dpapi'
+        $tokenValue = if (Test-Path -LiteralPath $siteToken) { Read-WakaDpapi $siteToken } else { '' }
+        if ($tokenValue -cnotmatch '^pk\.[0-9A-Za-z_-]{20,400}\.[0-9A-Za-z_-]{10,200}$') { $tokenValue = '' }
+        [IO.File]::WriteAllText((Join-Path $output 'web\maps-config.js'), ('window.WAKA_MAPS_KEY = "' + $mapValue + '";' + "`n" + 'window.WAKA_MAPBOX_TOKEN = "' + $tokenValue + '";' + "`n"), (New-Object Text.UTF8Encoding $false))
+        Write-Host $(if ($tokenValue) { 'Carte des clients : Mapbox (le serveur doit avoir recu son jeton).' } else { 'Carte des clients : Google.' })
         $mapValue = $null
+        $tokenValue = $null
     } finally { Pop-Location }
     Push-Location (Join-Path $repo 'apps\admin')
     try {

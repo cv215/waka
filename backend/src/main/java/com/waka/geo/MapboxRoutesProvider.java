@@ -25,8 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class MapboxRoutesProvider implements RoadProvider {
     public static final URI MAPBOX = URI.create("https://api.mapbox.com");
-    /** Calls allowed per UTC day. Mapbox's trial gives 10 000 a month for nothing: 31 days of 300 stay under it. */
-    public static final int DAILY_LIMIT = 300;
+    /** Calls allowed per UTC day. Mapbox gives 100 000 a month for nothing (read on 16 December 2026): 31 days of 3 000 stay under it. */
+    public static final int DAILY_LIMIT = 3_000;
     /** As for Google; Mapbox itself takes up to 25. */
     public static final int MAX_STOPS = GoogleRoutesProvider.MAX_STOPS;
     private static final int MAX_RESPONSE = 65536;

@@ -140,6 +140,7 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     final map = _map;
     if (map == null || !mounted) return;
     await _light();
+    await _namePlaces(map);
     for (final source in [_linesSource, _endsSource, _carSource]) {
       await map.addStyleSource(source, jsonEncode({'type': 'geojson', 'data': {'type': 'FeatureCollection', 'features': <Object>[]}}));
     }
@@ -158,6 +159,25 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     if (_night == night || _map == null) return;
     _night = night;
     await _map!.setStyleImportConfigProperty('basemap', 'lightPreset', night ? 'night' : 'day');
+    if (_named) await _map!.setStyleLayerProperties(placesLayer, jsonEncode(placesPaint(night: night)));
+  }
+
+  bool _named = false;
+
+  /// Our own places over the streets, in the place of Mapbox's, which are fewer. Without our server the map keeps its own.
+  Future<void> _namePlaces(mb.MapboxMap map) async {
+    final site = LocalApiConfiguration.fromDefines().baseUri;
+    if (site == null) return;
+    await map.addStyleSource(placesLayer, jsonEncode(placesSource(site)));
+    for (final MapEntry(key: kind, value: (icon, colour)) in placeKinds.entries) {
+      await _picture('lieu-$kind', const Size(40, 40), 20, (c) => paintPlace(c, icon, colour));
+    }
+    if (!mounted) return;
+    await map.addStyleLayer(jsonEncode(placesNames(night: _night ?? false)), null);
+    await map.setStyleImportConfigProperty('basemap', 'showPointOfInterestLabels', false);
+    // Seen from above the raised buildings add nothing, cut our names and slow a small phone: their flat shape stays.
+    await map.setStyleImportConfigProperty('basemap', 'show3dObjects', false);
+    _named = true;
   }
 
   // ---- What is drawn on the map ----

@@ -49,6 +49,7 @@ public final class OwnPlacesProvider implements PlacesProvider {
     /** Every word of the list in order, and for each the places holding it: {@code place * 4 + field}. */
     private final String[] words;
     private final int[][] holders;
+    private final PlaceTiles tiles;
 
     public OwnPlacesProvider(GeoPoint centre) { this(centre, open()); }
 
@@ -56,17 +57,22 @@ public final class OwnPlacesProvider implements PlacesProvider {
         if (centre == null || list == null) throw new IllegalArgumentException("PLACES_CONFIGURATION");
         this.centre = centre;
         List<Place> all = new ArrayList<>();
+        List<PlaceTiles.Mark> marks = new ArrayList<>();
         TreeMap<String, List<Integer>> index = new TreeMap<>();
         Map<String, String> shared = new HashMap<>(); // « Bastos, Yaoundé » is written once in memory
         try (var reader = new BufferedReader(new InputStreamReader(list, StandardCharsets.UTF_8))) {
             for (String line; (line = reader.readLine()) != null; ) {
                 String[] f = line.split("\t", -1);
-                if (f.length != 8) throw new IllegalArgumentException("PLACES_LIST");
+                if (f.length != 9) throw new IllegalArgumentException("PLACES_LIST");
                 int n = all.size();
                 var point = new GeoPoint(new BigDecimal(f[4]), new BigDecimal(f[5]));
                 String plain = plain(f[1]);
                 all.add(new Place(PREFIX + f[0], f[1], plain, shared.computeIfAbsent(f[3], w -> w), point,
                         point.latitude().doubleValue(), point.longitude().doubleValue(), Integer.parseInt(f[6])));
+                // Mapbox already writes the streets, and the towns and districts that come from OpenStreetMap as its own do.
+                boolean written = f[8].equals("rue") || Set.of("ville", "quartier", "village").contains(f[8]) && f[7].contains("osm");
+                if (!written) marks.add(new PlaceTiles.Mark(f[0], f[1], shared.computeIfAbsent(f[8], k -> k), Integer.parseInt(f[6]),
+                        point.latitude().doubleValue(), point.longitude().doubleValue()));
                 Set<String> name = wordsOf(plain);
                 Set<String> other = new HashSet<>();
                 for (String alias : f[2].split("\\|")) other.addAll(wordsOf(plain(alias)));
@@ -82,6 +88,7 @@ public final class OwnPlacesProvider implements PlacesProvider {
             throw new UncheckedIOException(error);
         }
         places = all.toArray(Place[]::new);
+        tiles = new PlaceTiles(marks);
         byId = new HashMap<>(places.length * 2);
         for (Place place : places) byId.put(place.id, place);
         words = index.keySet().toArray(String[]::new);
@@ -99,6 +106,9 @@ public final class OwnPlacesProvider implements PlacesProvider {
     }
 
     int size() { return places.length; }
+
+    /** The same places, for the names written on the map. */
+    public PlaceTiles tiles() { return tiles; }
 
     @Override public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) {
         if (query == null || query.strip().length() < 2 || query.length() > 100 || !token(sessionToken)) {

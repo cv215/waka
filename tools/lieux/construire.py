@@ -2,7 +2,7 @@
 
 Entrée : un dossier avec les fichiers décrits dans README.md (jamais dans Git).
 Sortie : backend/src/main/resources/geo/lieux-cameroun.tsv.gz, une ligne par lieu :
-identifiant, nom, autres noms (|), précision, latitude, longitude, importance, source.
+identifiant, nom, autres noms (|), précision, latitude, longitude, importance, source, genre (le dessin sur la carte).
 
     python construire.py <dossier des sources>
 """
@@ -48,6 +48,7 @@ def add(ident, name, others, kind, lat, lon, weight, source):
     name = clean(name)
     if not name or not (1.6 <= lat <= 13.2 and 8.3 <= lon <= 16.3): return
     others = {o for o in (clean(x) for x in others) if o and plain(o) != plain(name)}
+    if kind in ('ville', 'village', 'quartier') and re.match(r'(carrefour|rond point)\b', plain(name)): kind, weight = 'carrefour', min(weight, 64)
     places.append(Place(ident, name, others, kind, lat, lon, weight, source))
 
 # ---------------------------------------------------------------- OpenStreetMap
@@ -203,6 +204,29 @@ div = o.sql(f"SELECT id, nom, subtype, lat, lon FROM '{os.path.join(src, 'overtu
 for ident, name, subtype, lat, lon in div: add('ov' + ident.replace('-', ''), name, [], 'quartier', lat, lon, 74, 'overture')
 print('Overture', len(places) - n, dict(lost))
 
+# Le genre décide du dessin et de la couleur sur la carte ; le premier mot du nom aide quand la source ne dit rien.
+GENRE = {'sante': {'hospital', 'clinic', 'doctors', 'healthcare', 'dentist', 'health_centre'}, 'pharmacie': {'pharmacy'},
+         'ecole': {'school', 'university', 'college', 'lycee', 'kindergarten', 'library', 'college_university', 'place_of_learning', 'elementary_school', 'high_school', 'preschool', 'specialty_school'},
+         'marche': {'marketplace', 'shopping_mall'}, 'station': {'fuel', 'gas_station'}, 'banque': {'bank', 'bank_or_credit_union', 'atm', 'bureau_de_change', 'money_transfer'},
+         'culte': {'place_of_worship', 'religious', 'christian_place_of_worship', 'muslim_place_of_worship', 'church', 'mosque'}, 'hotel': {'hotel', 'guest_house', 'hostel', 'motel', 'apartment', 'resort', 'lodging'},
+         'resto': {'restaurant', 'bar', 'cafe', 'fast_food', 'nightclub', 'pub', 'bakery', 'coffee_shop', 'casual_eatery'},
+         'transport': {'bus_station', 'station', 'bus', 'taxi', 'platform', 'stop_position', 'halt', 'ferry_terminal', 'aerodrome', 'terminal', 'airport'},
+         'carrefour': {'carrefour'}, 'etat': {'townhall', 'police', 'post_office', 'embassy', 'courthouse', 'government', 'diplomatic', 'fire_station', 'prison', 'public_building'},
+         'loisir': {'stadium', 'park', 'sports_centre', 'museum', 'attraction', 'zoo', 'theme_park', 'cinema', 'theatre', 'monument', 'memorial', 'pitch', 'sport_stadium', 'fitness_centre', 'gym', 'swimming_pool'},
+         'ville': {'ville'}, 'quartier': {'quartier'}, 'village': {'village'}, 'rue': {'rue'}, 'commerce': {'shop'}}
+BY_KIND = {k: g for g, ks in GENRE.items() for k in ks}
+FIRST = [(r'(hopital|centre medical|centre de sante|clinique|polyclinique|cma|dispensaire|hospital|clinic)\b', 'sante'), (r'(pharmacie|pharmacy)\b', 'pharmacie'),
+         (r'(ecole|lycee|college|universite|institut|groupe scolaire|school|government school|ces|cetic|ceg)\b', 'ecole'), (r'(marche|market)\b', 'marche'),
+         (r'(total|totalenergies|tradex|oilibya|ola energy|station service|mrs|bocom|neptune|green oil|petrolex)\b', 'station'),
+         (r'(eglise|paroisse|mosquee|chapelle|cathedrale|temple|church|eec|epc)\b', 'culte'), (r'(hotel|auberge|motel|residence hoteliere)\b', 'hotel'),
+         (r'(restaurant|snack|bar|boulangerie|cafe|bakery)\b', 'resto'), (r'(carrefour|rond point|echangeur)\b', 'carrefour'),
+         (r'(ministere|mairie|prefecture|sous prefecture|commissariat|ambassade|tribunal|delegation|gendarmerie|palais de justice)\b', 'etat'),
+         (r'(banque|ecobank|afriland|uba|bicec|express union|cca bank|credit)\b', 'banque'), (r'(agence|gare)\b', 'transport'), (r'stade\b', 'loisir')]
+def genre(q):
+    known = BY_KIND.get(q['kind'])
+    if known and known != 'commerce': return known
+    words = plain(q['name'])
+    return next((g for rule, g in FIRST if re.match(rule, words)), known or ('commerce' if 'overture' in q['sources'] else 'lieu'))
 # ---------------------------------------------------------------- Doublons
 RANK = {'osm': 0, 'wikidata': 1, 'overture': 2, 'geonames': 3, 'oms': 4}
 WIDE = {'ville': 6000, 'village': 2500, 'quartier': 1500, 'aerodrome': 3000, 'rue': 0}
@@ -228,7 +252,27 @@ for p in places:
         continue
     kept.append(dict(id=p.id, name=p.name, others=set(p.others), kind=p.kind, lat=p.lat, lon=p.lon, weight=p.weight, sources={p.source}))
     for k in keys: where[k].append(len(kept) - 1)
-print('Réunis', len(places), '->', len(kept))
+# « La Falaise » et « La Falaise Hotel » à quelques pas l'un de l'autre : le même endroit.
+KINDS = {'hotel', 'restaurant', 'snack', 'bar', 'hospital', 'clinique', 'pharmacie', 'ecole', 'lycee', 'college', 'marche', 'boulangerie', 'supermarche', 'station', 'service', 'banque', 'bank', 'cameroun', 'cameroon', 'sa', 'sarl', 'agence'}
+def bare(name): return frozenset(w for w in core(name).split() if w not in KINDS and len(w) > 1)
+close, single = collections.defaultdict(list), []
+for q in kept:
+    mark = bare(q['name'])
+    cell = (int(q['lat'] / 0.0015), int(q['lon'] / 0.0015))
+    twin = None
+    if mark and q['kind'] not in AREA | {'rue'}:
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                for x in close.get((cell[0] + a, cell[1] + b, mark), ()):
+                    if metres((q['lat'], q['lon']), (x['lat'], x['lon'])) < 120 and (genre(x) == genre(q) or 'lieu' in (genre(x), genre(q)) or 'commerce' in (genre(x), genre(q))): twin = x
+        if twin:
+            twin['others'] |= {x for x in {q['name']} | q['others'] if plain(x) != plain(twin['name'])}
+            twin['sources'] |= q['sources']; twin['weight'] = max(twin['weight'], q['weight'])
+            continue
+        close[(*cell, mark)].append(q)
+    single.append(q)
+print('Réunis', len(places), '->', len(kept), '->', len(single))
+kept = single
 
 # ---------------------------------------------------------------- Précision : « Bastos, Yaoundé »
 for q in kept:
@@ -242,7 +286,10 @@ with tempfile.TemporaryDirectory() as tmp:
     db.sql(f"INSERT INTO spots SELECT * FROM read_csv('{f}', header=false, columns={{'i':'INTEGER','lat':'DOUBLE','lon':'DOUBLE'}})")
 field = 'name' if 'name' in cols else next(c for c in cols if 'name' in c)
 region = {i: REGION.get(plain(r), None) for i, r in db.sql(f"SELECT s.i, r.{field} FROM spots s JOIN ST_Read('{regions}') r ON ST_Contains(r.geom, ST_Point(s.lon, s.lat))").fetchall()}
-out, outside = [], 0
+# Beaucoup de bâtiments portent seulement le nom de leur propriétaire : on garde ceux dont le nom dit ce que c'est.
+BUILDING = re.compile(r'\b(immeuble|building|tour|palais|siege|centre|center|bloc|batiment|salle|galerie|maison d|maison de|complexe|residence|cite|foyer|bureau|bureaux|direction|office|usine|depot|agence|garage|laboratoire|bibliotheque|amphi|campus|pavillon|hall|foundation|fondation|service|services|societe|sarl|chefferie|camp|porte|entree|base|poste|parking|supermarche|boutique|magasin|shop|store)\b')
+def private(q): return q['kind'] == 'batiment' and genre(q) == 'lieu' and len(q['sources']) == 1 and not BUILDING.search(plain(q['name']))
+out, outside, owners = [], 0, []
 for i, q in enumerate(kept):
     here_town, parts = town(q['lat'], q['lon']), []
     if q['kind'] == 'ville' or (q['kind'] == 'village' and not here_town): here_town = None
@@ -258,12 +305,15 @@ for i, q in enumerate(kept):
             if near and not parts: parts.append(min(near)[1])
     if i not in region: outside += 1; continue  # de l'autre côté de la frontière
     if not here_town and region[i]: parts.append(region[i])
+    if private(q): owners.append(q['name']); continue
     weight = min(100, q['weight'] + 3 * (len(q['sources']) - 1))
     others = sorted(q['others'], key=lambda x: (len(x), x))[:6]
-    out.append((q['id'], q['name'], '|'.join(others), ', '.join(dict.fromkeys(parts)), f"{q['lat']:.6f}", f"{q['lon']:.6f}", str(weight), '+'.join(sorted(q['sources']))))
+    out.append((q['id'], q['name'], '|'.join(others), ', '.join(dict.fromkeys(parts)), f"{q['lat']:.6f}", f"{q['lon']:.6f}", str(weight), '+'.join(sorted(q['sources'])), genre(q)))
 out.sort(key=lambda r: (-int(r[6]), r[0]))
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, 'wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', compresslevel=9, mtime=0) as z:
     z.write(('\n'.join('\t'.join(r) for r in out) + '\n').encode('utf8'))
-print('Écrits', len(out), 'hors du pays', outside, 'octets', os.path.getsize(OUT))
+print('Écrits', len(out), 'hors du pays', outside, 'bâtiments au nom de leur propriétaire', len(owners), 'octets', os.path.getsize(OUT))
 print(collections.Counter(s for r in out for s in r[7].split('+')))
+print(collections.Counter(r[8] for r in out).most_common())
+if len(sys.argv) > 2: print(owners[::max(1, len(owners) // 40)])

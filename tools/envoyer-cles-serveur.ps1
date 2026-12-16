@@ -32,7 +32,11 @@ $checks = [ordered]@{
     # Notifications sur les telephones (K45) : le compte de service Firebase, son fichier JSON en Base64
     # (enregistre par tools\save-firebase-keys.ps1).
     'WAKA_FCM_SERVICE_ACCOUNT'    = '^[A-Za-z0-9+/]{100,16000}={0,2}$'
+    # Trajets et recherche de lieux des clients avec la carte Mapbox (16 decembre 2026) : le jeton du serveur.
+    'WAKA_MAPBOX_PUBLIC_TOKEN'    = '^pk\.[0-9A-Za-z_-]{20,400}\.[0-9A-Za-z_-]{10,200}$'
 }
+# Sans le jeton du site, les clients gardent la carte Google : le serveur garde alors aussi ses trajets Google.
+if (-not (Test-Path -LiteralPath (Join-Path $secrets 'WAKA_MAPBOX_WEB_TOKEN.dpapi'))) { $checks.Remove('WAKA_MAPBOX_PUBLIC_TOKEN') }
 $lines = New-Object System.Collections.Generic.List[string]
 foreach ($name in $checks.Keys) {
     $file = Join-Path $secrets ($name + '.dpapi')

@@ -27,6 +27,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -170,6 +171,7 @@ public final class PersistentRideService {
     private final PickupTimeProvider pickupTimes;
     private final RoutePathProvider paths;
     private final DriverRoads roads;
+    private final DriverTrips driverTrips;
     /** The driver's name for his card; null when not assembled (the card then has no first name). */
     private final PersistentProfileService profiles;
     /** Route shapes are asked once per proposal, then reused on every refresh (the driver's screen polls). */
@@ -209,6 +211,7 @@ public final class PersistentRideService {
             PersistentProfileService profiles, ProfileCrypto crypto, Clock clock) {
         this.profiles = profiles;
         this.paths = Objects.requireNonNull(paths);
+        this.driverTrips = new DriverTrips(this.paths);
         this.roads = new DriverRoads(paths);
         this.sessions = Objects.requireNonNull(sessions);
         this.jdbc = Objects.requireNonNull(jdbc);
@@ -668,7 +671,9 @@ public final class PersistentRideService {
 
     /** A12: the driver's pending proposals with pickup and drop-off points and the price. */
     public List<ProposalView> proposals(char[] token, String client) {
-        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+        // The quotes of the trips to draw with the drivers' own maps service, after the transaction.
+        Map<UUID, String> apart = new HashMap<>();
+        List<ProposalView> found = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             var rows = jdbc.query("SELECT p.id,p.pickup_seconds,p.expires_at,s.quote_id,s.client_account_id,p.detour_seconds FROM ride_proposal p JOIN ride_search s "
                     + "ON s.gate_hash=p.gate_hash AND s.id=p.search_id WHERE p.gate_hash=? AND p.driver_account_id=? AND p.state='sent' AND p.expires_at>? "
@@ -679,13 +684,23 @@ public final class PersistentRideService {
             for (Object[] r : rows) {
                 var quote = quotes.forRideLocked(UUID.fromString((String) r[4]), UUID.fromString((String) r[3]));
                 FareCalculation fare = fare(quote);
+                if (driverRoadsApart) apart.put(UUID.fromString((String) r[0]), quote.quoteId().toString());
                 views.add(new ProposalView(UUID.fromString((String) r[0]), quote.mode(), quote.passengerCount(),
                         fare.driverXaf(), (Integer) r[1], (Instant) r[2], quote.origin(), quote.destination(), (Integer) r[5],
-                        quotes.route(quote.quoteId())));
+                        driverRoadsApart ? null : quotes.route(quote.quoteId())));
             }
             return new Out<>(List.copyOf(views), null);
         }));
+        if (apart.isEmpty()) return found;
+        Instant now = clock.instant();
+        return found.stream().map(v -> new ProposalView(v.proposalId(), v.mode(), v.seats(), v.driverXaf(), v.pickupSeconds(), v.expiresAt(),
+                v.pickup(), v.dropoff(), v.detourSeconds(), driverTrips.of(apart.get(v.proposalId()), v.pickup(), v.dropoff(), now))).toList();
     }
+
+    private volatile boolean driverRoadsApart;
+
+    /** True when the drivers' roads come from another service than the clients': the quote's shape is then never shown to a driver. */
+    public void driverRoadsApart(boolean apart) { driverRoadsApart = apart; }
 
     /**
      * The three route shapes of one of the driver's pending proposals, asked from the maps provider at most once
@@ -710,7 +725,7 @@ public final class PersistentRideService {
         ProposalPaths cached = pathCache.get(proposalId.toString());
         if (cached != null) return cached;
         try {
-            String known = quotes.route(stops.quote());
+            String known = driverRoadsApart ? null : quotes.route(stops.quote());
             String trip = known != null ? known : paths.encodedPath(List.of(stops.pickup(), stops.dropoff()));
             String normal = stops.destination() == null ? null : paths.encodedPath(List.of(stops.position(), stops.destination()));
             String combined = paths.encodedPath(stops.destination() == null
@@ -1332,7 +1347,8 @@ public final class PersistentRideService {
                     isClient ? rs.getLong("price_xaf") : 0, isClient ? 0 : rs.getLong("driver_xaf"),
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
                     isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), pickup, quote.destination(),
-                    driver == null ? null : driver.position(), driver == null ? null : driver.at(), quotes.route(quote.quoteId()), card, clientName,
+                    driver == null ? null : driver.position(), driver == null ? null : driver.at(),
+                    isClient || !driverRoadsApart ? quotes.route(quote.quoteId()) : null, card, clientName,
                     // K43: only the client sees his launch offer; the driver sees his normal price and share.
                     isClient ? rs.getLong("discount_xaf") : 0, proposal,
                     // Founder, 9 December 2026: how many messages the other party sent, so the screen shows a new one.

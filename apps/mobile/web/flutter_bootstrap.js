@@ -69,7 +69,8 @@
   window.addEventListener('flutter-first-frame', function () {
     // The end of the opening starts the map script (lib/core/presentation/ouimoon_launch.dart); this timer is only a
     // fallback, well after the opening even on a slow phone.
-    setTimeout(window.ouimoonStartMaps, 9000);
+    // The clients see Mapbox when its token is there: Google's script is then only asked for by a page that needs it.
+    if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 9000);
     // Flutter's first frame is the same still logo at the same place, and the opening only starts after it: the
     // splash goes at once, with no fade that would show the moving dot of the « i » twice.
     var splash = document.getElementById('demarrage');
@@ -81,7 +82,7 @@
       var appRunner = await engineInitializer.initializeEngine();
       await appRunner.runApp();
       // Should the first-frame signal never come, the map script still starts a little later.
-      setTimeout(window.ouimoonStartMaps, 12000);
+      if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 12000);
     },
   });
 })();
