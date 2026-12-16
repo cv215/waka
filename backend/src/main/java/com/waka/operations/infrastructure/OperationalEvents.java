@@ -36,6 +36,15 @@ public final class OperationalEvents {
         LOG.info("ACTIVITY_ROUND_FAILED failure={}", failureClass);
     }
 
+    /** Asked by the person who holds the server: what carries no seal. Counts, rights and amounts, never a name nor an address. */
+    public static void withoutSeal(String line) {
+        LOG.warn("SCEAUX {}", line);
+    }
+
+    public static void founderFactorForgotten() {
+        LOG.warn("FOUNDER_AUTHENTICATOR_FORGOTTEN");
+    }
+
     /** The website's notifications are off for this run (their key could not be prepared); the server works on. */
     public static void webPushOff(String failureClass) {
         LOG.warn("WEB_PUSH_OFF failure={}", failureClass);

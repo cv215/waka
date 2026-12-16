@@ -19,7 +19,6 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -44,6 +43,7 @@ public final class LedgerGuard {
     static final Duration SETTLED = Duration.ofMinutes(10);
     /** Alarms written one by one; beyond, the count is enough. */
     static final int MAX_ALARMS = 50;
+    private static final int MAX_POCKETS = 10_000;
     private static final int PAGE = 2000;
     /** The transaction that wrote a doubtful line is over by then: a check started later sees the line. */
     static final Duration DOUBT = Duration.ofMinutes(2);
@@ -65,6 +65,9 @@ public final class LedgerGuard {
     private record Suspicion(Reason reason, Long entryId) { }
     private record Checkpoint(int seq, String kind, long upTo, long lines, byte[] digest, long alarmId, int strangers, String by, LocalDateTime at, byte[] seal) { }
     private record Block(byte[] digest, long lines) { }
+    private record Doubtful(long xaf, int pockets) { }
+    /** CHANGED: the doubtful amount is not the one the person has read; nothing was done, the new one is ready to be read. */
+    public enum Reopening { DONE, NOTHING_WAITS, CHANGED }
     private static final RowMapper<Entry> ENTRY = (rs, n) -> new Entry(rs.getLong("id"), rs.getString("journal"), rs.getInt("line_no"),
             rs.getString("debit_account"), rs.getString("credit_account"), rs.getLong("amount_xaf"), rs.getObject("created_at", LocalDateTime.class),
             rs.getBytes("seal"));
@@ -88,8 +91,10 @@ public final class LedgerGuard {
     private volatile long lastAlarm;
     /** When the server last met a figure or a line it did not write: the withdrawals wait for the next check. 0: never. */
     private final AtomicLong doubt = new AtomicLong();
-    /** An alarm could not be written: the withdrawals stay stopped until the server starts again. */
-    private volatile boolean deaf;
+    /** What was found and could not be written (database too slow): the withdrawals stay stopped, and {@link #note} tries again. */
+    private final java.util.Set<Suspicion> unsaid = ConcurrentHashMap.newKeySet();
+    /** What all the lines without a seal bring, as last read from the first line to the last one; null before that. */
+    private volatile Doubtful doubtful;
     /** The last reading that found nothing, with or without a checkpoint. */
     private volatile Check verified;
     private volatile Instant verifiedAt;
@@ -152,7 +157,7 @@ public final class LedgerGuard {
             sealLate(page.stream().filter(line -> !genuine(line, known)).toList());
             page.forEach(scan::count);
         });
-        MoneySeals.everything(jdbc, gate, this);
+        MoneySeals.everything(jdbc, gate, this, by == null);
         write(kind, end, scan.finish().getFirst(), alarmId, by);
     }
 
@@ -163,6 +168,7 @@ public final class LedgerGuard {
         long now = clock.millis();
         while (seen.size() > 1 && secondOldest()[0] <= now - SETTLED.toMillis()) seen.removeFirst();
         seen.addLast(new long[] { now, lastId() });
+        if (!unsaid.isEmpty()) raise(List.of());
     }
     private long[] secondOldest() { var all = seen.iterator(); all.next(); return all.next(); }
     private synchronized long settled() {
@@ -186,6 +192,7 @@ public final class LedgerGuard {
         var scan = new Scan(ends, MAX_ALARMS);
         pages(lastId(), scan);
         var blocks = scan.finish();
+        doubtful = scan.doubtful();
         for (Entry forged : scan.forged) found.add(new Suspicion(Reason.LINE_FORGED, forged.id));
         for (int i = 0; i < chain.size(); i++) {
             if (!Arrays.equals(blocks.get(i).digest, chain.get(i).digest) || blocks.get(i).lines != chain.get(i).lines) {
@@ -226,7 +233,7 @@ public final class LedgerGuard {
     }
 
     /** Whether the withdrawals are stopped: an alarm nobody has answered yet, or a doubt not checked yet. */
-    public boolean paused() { return deaf || doubted() || Math.max(lastAlarm, highestAlarm()) > answered(); }
+    public boolean paused() { return !unsaid.isEmpty() || doubted() || Math.max(lastAlarm, highestAlarm()) > answered(); }
 
     /** The server has just met something it did not write; to be checked without waiting for the next hour. */
     void doubt() { doubt.accumulateAndGet(clock.millis(), Math::max); }
@@ -283,14 +290,19 @@ public final class LedgerGuard {
         return lines.stream().filter(line -> genuine(line, late)).toList();
     }
 
-    public void alarm(List<Long> forged) { raise(forged.stream().map(id -> new Suspicion(Reason.LINE_FORGED, id)).toList()); }
+    public void alarm(List<Long> forged) {
+        doubtful = null; // read again: what was found last time did not count these
+        raise(forged.stream().map(id -> new Suspicion(Reason.LINE_FORGED, id)).toList());
+    }
 
     /** Writes each suspicion once until it is answered. */
     private void raise(List<Suspicion> found) {
-        long answered = answered();
-        try { own.executeWithoutResult(status -> {
+        found.stream().limit(MAX_ALARMS).forEach(unsaid::add);
+        var waiting = List.copyOf(unsaid);
+        own.executeWithoutResult(status -> {
+            long answered = answered();
             int written = 0;
-            for (Suspicion one : found) {
+            for (Suspicion one : waiting) {
                 if (written >= MAX_ALARMS) break;
                 Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM ledger_alarm WHERE gate_hash=? AND id>? AND reason=? AND entry_id<=>?",
                         Integer.class, gate, answered, one.reason.name(), one.entryId);
@@ -298,11 +310,9 @@ public final class LedgerGuard {
                 jdbc.update("INSERT INTO ledger_alarm (gate_hash,reason,entry_id,raised_at) VALUES (?,?,?,?)", gate, one.reason.name(), one.entryId, now());
                 written++;
             }
-        }); } catch (DataAccessException impossible) {
-            deaf = true;
-            throw impossible;
-        }
+        });
         lastAlarm = Math.max(lastAlarm, highestAlarm());
+        unsaid.removeAll(waiting);
     }
 
     /** For the administration, whose caller has checked the right to read it. */
@@ -315,7 +325,8 @@ public final class LedgerGuard {
                 (rs, n) -> new Alarm(rs.getLong(1), Reason.valueOf(rs.getString(2)), instant(rs.getObject(3, LocalDateTime.class)),
                         rs.getObject(4, Long.class), rs.getObject(5, Long.class), pocket(rs.getString(6)), instant(rs.getObject(7, LocalDateTime.class))),
                 gate, answered);
-        long[] forged = !paused ? new long[2] : jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0),COUNT(DISTINCT credit_account) FROM ledger_entry "
+        Doubtful read = doubtful;
+        long[] forged = !paused ? new long[2] : read != null ? new long[] { read.xaf, read.pockets } : jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0),COUNT(DISTINCT credit_account) FROM ledger_entry "
                 + "WHERE gate_hash=? AND id IN (SELECT entry_id FROM ledger_alarm WHERE gate_hash=? AND id>? AND reason='LINE_FORGED')",
                 (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2) }, gate, gate, answered);
         Instant at = last.map(one -> instant(one.at)).orElse(null), later = verifiedAt;
@@ -338,21 +349,24 @@ public final class LedgerGuard {
     /**
      * The super administrator has looked: the withdrawals open again. The lines without a genuine seal are either undone by
      * an opposite line ({@code undo}: an amount added by hand is worth nothing any more) or kept as they are. Nothing is
-     * ever erased. {@code afterwards} runs in the same transaction (the administration's journal). False when nothing waited.
+     * ever erased. {@code read}: the amount of those lines the person has in front of them; lines added since then are not
+     * decided for them. {@code afterwards} runs in the same transaction (the administration's journal).
      */
-    public boolean reopen(String actor, boolean undo, Consumer<Integer> afterwards) {
+    public Reopening reopen(String actor, boolean undo, long read, Consumer<Integer> afterwards) {
         Objects.requireNonNull(actor);
-        if (!paused()) return false;
-        Boolean done = own.execute(status -> {
+        if (!paused()) return Reopening.NOTHING_WAITS;
+        Reopening done = own.execute(status -> {
             // Two clicks at once: both write the same number below, and the second one is cancelled whole. No lock here: the
             // server's own database account may only read this table and add to it.
             long answers = Math.max(lastAlarm, highestAlarm());
-            if (answers <= answered()) return false;
+            if (answers <= answered()) return Reopening.NOTHING_WAITS;
             // A new start: the history as it stands now. Only settled lines, as for any checkpoint.
             long last = lastId();
             long previous = checkpoints().stream().filter(this::genuine).mapToLong(Checkpoint::upTo).max().orElse(0);
             var scan = new Scan(List.of(Math.min(Math.max(settled(), previous), last)), Integer.MAX_VALUE);
             pages(last, scan);
+            doubtful = scan.doubtful();
+            if (scan.doubtful().xaf != read) return Reopening.CHANGED;
             // The corrections first, the late seals after: a line put by hand under the name of a correction never takes its place.
             if (undo) for (Entry line : scan.forged) {
                 if (!Ledger.post(jdbc, gate, CORRECTION_JOURNAL + line.id, clock.instant(),
@@ -361,9 +375,23 @@ public final class LedgerGuard {
             sealLate(scan.forged);
             write("reviewed", scan.ends.getFirst(), scan.finish().getFirst(), answers, actor);
             afterwards.accept(scan.forged.size());
-            return true;
+            return Reopening.DONE;
         });
-        return Boolean.TRUE.equals(done);
+        if (done == Reopening.DONE) doubtful = null;
+        return done;
+    }
+
+    /**
+     * For the person who holds the server, before everything is sealed again ({@link #open}): what would be taken for true
+     * although the server did not write it. Nothing is changed.
+     */
+    public List<String> look() {
+        var scan = new Scan(List.of(0L), 0);
+        pages(lastId(), scan);
+        var told = new ArrayList<String>();
+        told.add("ARGENT lignes=" + scan.lines + " sans_sceau=" + scan.more + " montant_xaf=" + scan.doubtful().xaf + " comptes=" + scan.doubtful().pockets);
+        told.addAll(MoneySeals.look(jdbc, gate, this));
+        return told;
     }
 
     // ---- Reading, sealing ----
@@ -439,7 +467,8 @@ public final class LedgerGuard {
         private final List<Block> blocks = new ArrayList<>();
         private final List<Entry> forged = new ArrayList<>();
         private final MessageDigest digest = sha256();
-        private long lines;
+        private final java.util.Set<String> pockets = new java.util.HashSet<>();
+        private long lines, xaf;
         private int more;
 
         Scan(List<Long> ends, int limit) { this.ends = ends; this.limit = limit; digest.update(new byte[LedgerSeal.BYTES]); }
@@ -449,9 +478,12 @@ public final class LedgerGuard {
             for (Entry line : page) {
                 count(line);
                 if (genuine(line, late)) continue;
+                xaf += line.amount;
+                if (pockets.size() < MAX_POCKETS) pockets.add(line.credit);
                 if (forged.size() < limit) forged.add(line); else more++;
             }
         }
+        Doubtful doubtful() { return new Doubtful(xaf, pockets.size()); }
         void count(Entry line) {
             while (blocks.size() < ends.size() && line.id > ends.get(blocks.size())) close();
             if (blocks.size() < ends.size()) feed(digest, line);

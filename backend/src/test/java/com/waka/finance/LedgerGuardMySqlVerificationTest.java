@@ -59,7 +59,7 @@ class LedgerGuardMySqlVerificationTest {
     private FakeProvider provider;
     private LedgerGuard guard;
     private final Map<UUID, String> numbers = new ConcurrentHashMap<>();
-    private DataSourceTransactionManager plain;
+    private DataSourceTransactionManager plain, busy;
     private final java.util.concurrent.atomic.AtomicInteger failures = new java.util.concurrent.atomic.AtomicInteger(),
             silentCommits = new java.util.concurrent.atomic.AtomicInteger();
     private String gate, otpGate;
@@ -103,6 +103,7 @@ class LedgerGuardMySqlVerificationTest {
         };
         payments = new PaymentService(sessions, jdbc, refusing, provider, new ProfileCrypto(keys[3], keys[4], "test-key", random), clock);
         plain = manager;
+        busy = refusing;
     }
 
     @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
@@ -181,7 +182,7 @@ class LedgerGuardMySqlVerificationTest {
         assertNull(guard.check(true).checkpoint(), "no checkpoint over a doubtful history");
 
         // Looked at, undone: the million is worth nothing, both lines stay, the withdrawals open again.
-        assertTrue(guard.reopen(UUID.randomUUID().toString(), true, count -> assertEquals(1, count)));
+        reopened(true, 1);
         assertFalse(guard.paused());
         assertEquals(3_000, Ledger.balance(jdbc, gate, credit(thief)));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE id=?", Integer.class, forged));
@@ -189,7 +190,7 @@ class LedgerGuardMySqlVerificationTest {
         assertEquals("pending", withdraw(thief, 3_000).state());
         assertEquals("pending", withdraw(honest, 2_000).state());
         assertNotNull(guard.check(true).checkpoint());
-        assertFalse(guard.reopen(UUID.randomUUID().toString(), true, count -> fail()), "nothing waits any more");
+        assertEquals(LedgerGuard.Reopening.NOTHING_WAITS, guard.reopen(UUID.randomUUID().toString(), true, 0, count -> fail()), "nothing waits any more");
     }
 
     /** The same money paid to an accomplice, whose own lines are all genuine: the withdrawals are already stopped. */
@@ -226,7 +227,8 @@ class LedgerGuardMySqlVerificationTest {
                     before.get("amount_xaf"), before.get("credit_account"), before.get("debit_account"), before.get("journal"), before.get("line_no"),
                     before.get("created_at"), before.get("seal"), changed);
             assertTrue(guard.paused(), "put back as it was, it still waits for the super administrator");
-            assertTrue(guard.reopen(UUID.randomUUID().toString(), false, count -> assertEquals(0, count)), change);
+            guard.check(false);
+            reopened(false, 0);
             assertNotNull(guard.check(true).checkpoint(), change);
         }
 
@@ -252,7 +254,7 @@ class LedgerGuardMySqlVerificationTest {
             assertTrue(guard.check(true).suspicions() >= 1, attack[0]);
             assertTrue(guard.paused(), attack[0]);
             assertEquals(attack[1], guard.state().alarms().getLast().reason().name(), attack[0]);
-            assertTrue(guard.reopen(UUID.randomUUID().toString(), false, count -> { }));
+            reopened(false, 0);
             night();
             night();
         }
@@ -291,7 +293,7 @@ class LedgerGuardMySqlVerificationTest {
         assertEquals(1, guard.state().forgedPockets());
         clock.advance(200);
         guard.check(false);
-        assertTrue(guard.reopen(UUID.randomUUID().toString(), true, count -> assertEquals(1, count)));
+        reopened(true, 1);
         assertEquals(2_000, Ledger.balance(jdbc, gate, credit(thief)));
         assertEquals("pending", withdraw(thief, 2_000).state());
     }
@@ -355,6 +357,10 @@ class LedgerGuardMySqlVerificationTest {
         Login thief = login("+2376" + "9".repeat(8)), honest = login("+2376" + "8".repeat(8));
         var deposit = payments.pay(honest.token, client, UUID.randomUUID(), "topup", null, "cm.mtn", "688888888", 4_000);
         byHand("payment:" + deposit.paymentId(), "provider:fake", credit(thief), 1, null);
+        // Every number a journal could take, until this date.
+        for (int n = 2; n <= 127; n++) change("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) "
+                + "SELECT gate_hash,journal,?,debit_account,credit_account,amount_xaf,created_at FROM ledger_entry WHERE gate_hash=? AND journal=? AND line_no=1",
+                n, gate, "payment:" + deposit.paymentId());
         provider.settle(deposit.paymentId(), PaymentProvider.State.SUCCEEDED, 4_000L);
         payments.refreshPayment(deposit.paymentId().toString());
         assertEquals(4_000, payments.wallet(honest.token, client).creditXaf(), "the real deposit is there all the same");
@@ -364,12 +370,78 @@ class LedgerGuardMySqlVerificationTest {
         byHand("correction:" + million, Ledger.REVENUE, "acct:personne", 1, null);
         guard.check(false);
         clock.advance(200);
-        assertEquals(3, guard.check(false).suspicions());
-        assertTrue(guard.reopen(UUID.randomUUID().toString(), true, count -> assertEquals(3, count)));
+        assertEquals(129, guard.check(false).suspicions());
+        assertEquals(1_000_128, guard.state().forgedXaf());
+        reopened(true, 129);
         assertEquals(0, Ledger.balance(jdbc, gate, credit(thief)));
         assertEquals(4_000, Ledger.balance(jdbc, gate, credit(honest)));
         night();
         assertFalse(guard.paused());
+    }
+
+    /** The amount read before deciding is the amount decided: what was added in between is read first. */
+    @Test void whatWasAddedSinceTheAmountWasReadIsNotDecidedWithIt() {
+        open();
+        Login thief = login("+2376" + "9".repeat(8));
+        topUp(thief, 3_000);
+        assertEquals(0, guard.check(false).suspicions());
+        byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(thief), 500, null);
+        assertEquals(PaymentException.Code.WITHDRAWALS_PAUSED, refused(() -> withdraw(thief, 2_000)));
+        assertEquals(500, guard.state().forgedXaf());
+        byHand("referral-bonus:" + UUID.randomUUID(), Ledger.REVENUE, credit(thief), 1_000_000, null);
+        assertEquals(LedgerGuard.Reopening.CHANGED, guard.reopen(UUID.randomUUID().toString(), false, 500, count -> fail()));
+        assertTrue(guard.paused());
+        assertEquals(1_000_500, guard.state().forgedXaf(), "the whole amount, whether each line was already told or not");
+        assertEquals(1, guard.state().forgedPockets());
+        reopened(true, 2);
+        assertEquals(3_000, Ledger.balance(jdbc, gate, credit(thief)));
+        assertFalse(guard.paused());
+        // No sum can be made too long to read either.
+        assertThrows(org.springframework.dao.DataAccessException.class,
+                () -> byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(thief), 1_000_000_000_001L, null));
+    }
+
+    /** Found while the database answers nobody: the withdrawals stop all the same, and it is written as soon as possible. */
+    @Test void anAlarmThatCouldNotBeWrittenIsWrittenAMinuteLater() {
+        guard = LedgerGuard.open(jdbc, busy, gate, keys[5], clock);
+        payments.guardedBy(guard);
+        Login thief = login("+2376" + "9".repeat(8));
+        topUp(thief, 3_000);
+        byHand("payment:" + UUID.randomUUID(), "provider:fake", credit(thief), 70_000, null);
+        failures.set(2);
+        assertThrows(org.springframework.transaction.CannotCreateTransactionException.class, () -> guard.check(false));
+        assertThrows(org.springframework.transaction.CannotCreateTransactionException.class, () -> guard.note());
+        assertTrue(guard.paused());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ledger_alarm WHERE gate_hash=?", Integer.class, gate));
+        guard.note();
+        assertEquals(1, guard.state().alarms().size());
+        reopened(true, 1);
+        guard.note();
+        assertFalse(guard.paused(), "and the server does not stay stopped until it starts again");
+        assertEquals("pending", withdraw(thief, 3_000).state());
+    }
+
+    /** The number of a refused withdrawal, written on another one while the provider was answering. */
+    @Test void aReferenceWrittenByHandAtTheSameMomentIsNotTheProviders() {
+        open();
+        Login thief = login("+2376" + "9".repeat(8));
+        topUp(thief, 10_000);
+        String refused = withdraw(thief, 2_000).withdrawalId().toString();
+        provider.settle(UUID.fromString(refused), PaymentProvider.State.FAILED, null);
+        payments.refreshWithdrawal(refused);
+        assertEquals(10_000, Ledger.balance(jdbc, gate, credit(thief)));
+        change("UPDATE withdrawal SET provider_reference=NULL WHERE gate_hash=? AND id=?", gate, refused);
+        provider.afterSend = () -> change("UPDATE withdrawal SET state='sent',provider_reference=? WHERE gate_hash=? AND state='pending'", "fk-" + refused, gate);
+        UUID left = withdraw(thief, 2_000).withdrawalId();
+        provider.afterSend = null;
+        payments.refreshWithdrawal(left.toString());
+        assertEquals(8_000, Ledger.balance(jdbc, gate, credit(thief)), "this money has left: it is not given back");
+        assertEquals("sent", jdbc.queryForObject("SELECT state FROM withdrawal WHERE gate_hash=? AND id=?", String.class, gate, left.toString()));
+        provider.statuses.put(left.toString(), new PaymentProvider.Status(PaymentProvider.State.SUCCEEDED, 2_000L, "XAF"));
+        payments.refreshWithdrawal(left.toString());
+        assertEquals("succeeded", jdbc.queryForObject("SELECT state FROM withdrawal WHERE gate_hash=? AND id=?", String.class, gate, left.toString()),
+                "asked under our own number");
+        assertEquals(8_000, Ledger.balance(jdbc, gate, credit(thief)));
     }
 
     /** The money of somebody sent to the number of another person. */
@@ -425,6 +497,10 @@ class LedgerGuardMySqlVerificationTest {
     private void open() {
         guard = LedgerGuard.open(jdbc, plain, gate, keys[5], clock);
         payments.guardedBy(guard);
+    }
+    /** The super administrator decides on the amount in front of them; {@code lines}: how many there were. */
+    private void reopened(boolean undo, int lines) {
+        assertEquals(LedgerGuard.Reopening.DONE, guard.reopen(UUID.randomUUID().toString(), undo, guard.state().forgedXaf(), count -> assertEquals(lines, count)));
     }
     /** Ten minutes after the last lines, as at 03:30. */
     private void night() {
@@ -487,7 +563,7 @@ class LedgerGuardMySqlVerificationTest {
         final Set<String> unreadable = ConcurrentHashMap.newKeySet();
         final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
         final Map<String, Long> sentXaf = new ConcurrentHashMap<>();
-        Runnable afterCollect;
+        Runnable afterCollect, afterSend;
         boolean refuseSend;
         String refusal;
         @Override public String name() { return "fake"; }
@@ -504,6 +580,7 @@ class LedgerGuardMySqlVerificationTest {
         @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
             sent.add(reference);
             sentXaf.put(reference, amountXaf);
+            if (afterSend != null) afterSend.run();
             return refuseSend ? Started.refused(refusal) : new Started("fk-" + reference);
         }
         @Override public Status transfer(String reference) { return payment(reference); }

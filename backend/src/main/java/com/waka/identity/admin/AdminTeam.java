@@ -316,6 +316,7 @@ public final class AdminTeam {
                 admin.auditEvent(now, "ADMIN_REVOKE", actor.id, "TEAM", "admin_grant", grant.id, "TEAM_REMOVAL", context.adminSessionId().toString());
             }
             jdbc.update("DELETE FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, target);
+            MoneySeals.sealNone(jdbc, gate, MoneySeals.Kind.POST, target);
             // No function is left: the sessions end, and someone invited back later enrolls a new authenticator (an old
             // phone never opens the new post).
             jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='TEAM_REMOVAL' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",

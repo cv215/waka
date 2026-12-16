@@ -196,18 +196,26 @@ public class LocalAppAssembly {
         var sessions = new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
-        openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock, resealAsked());
+        openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock,
+                lookAsked() ? null : asked("WAKA_RESEAL"));
+        if (lookAsked()) {
+            try { openedGuard.look().forEach(com.waka.operations.infrastructure.OperationalEvents::withoutSeal); }
+            catch (RuntimeException failed) { com.waka.operations.infrastructure.OperationalEvents.withoutSeal("ECHEC " + failed.getClass().getSimpleName()); }
+            com.waka.operations.infrastructure.OperationalEvents.withoutSeal("FIN");
+        }
         return sessions;
     }
     /**
      * WAKA_RESEAL=2026-12-20T14:30, written by the person who holds the server: the figures are sealed again as they stand
-     * (a backup was put back, an older version has worked for a while, an authenticator is lost). Good once, within a day.
+     * (a backup was put back, an older version has worked for a while). Good once, within a day. WAKA_RESEAL=look only
+     * writes to the journal what that would take for true (tools/serveur/resceller-argent.sh does one, then the other).
      */
-    private static java.time.LocalDateTime resealAsked() {
-        String asked = System.getenv("WAKA_RESEAL");
+    private static boolean lookAsked() { return "look".equals(System.getenv("WAKA_RESEAL")); }
+    private static java.time.LocalDateTime asked(String setting) {
+        String asked = System.getenv(setting);
         if (asked == null || asked.isBlank()) return null;
         try { return java.time.LocalDateTime.parse(asked.strip()); }
-        catch (java.time.format.DateTimeParseException wrong) { throw new IllegalStateException("WAKA_RESEAL_FORMAT"); }
+        catch (java.time.format.DateTimeParseException wrong) { throw new IllegalStateException(setting + "_FORMAT"); }
     }
     /** K41: no sign-in by number any more, unless WAKA_PHONE_SIGN_IN=on on this computer (never in production). */
     @Bean LoginService loginService(PersistentOtpService otp, PersistentSessionService sessions) {
@@ -286,6 +294,8 @@ public class LocalAppAssembly {
                 new AdminPolicy(Duration.ofMinutes(15), Duration.ofHours(1), 5, Duration.ofMinutes(2), Duration.ofMinutes(5)), clock,
                 // K41: only the founder's verified address (private environment, never Git) may become the first admin.
                 System.getenv("WAKA_FOUNDER_EMAIL"));
+        // WAKA_NEW_AUTHENTICATOR=2026-12-20T14:30: the founder's authenticator is lost; nothing else changes.
+        if (admin.forgetFounderFactor(asked("WAKA_NEW_AUTHENTICATOR"))) com.waka.operations.infrastructure.OperationalEvents.founderFactorForgotten();
         bootstrapLocalFounder(admin);
         return admin;
     }

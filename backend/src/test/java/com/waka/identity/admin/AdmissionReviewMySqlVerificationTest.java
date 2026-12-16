@@ -1890,6 +1890,9 @@ class AdmissionReviewMySqlVerificationTest {
         }
         com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, agent.account.toString());
         assertEquals("chief", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel(), "given by the server, it counts");
+        // Taken away by the server: the same row put back, or left there, gives nothing any more.
+        com.waka.finance.MoneySeals.sealNone(jdbc, gate, com.waka.finance.MoneySeals.Kind.POST, agent.account.toString());
+        assertEquals("examiner", current.reviews.detail(agent.token, client, adminToken, app).approvalLevel());
     }
 
     @Test void aChiefNeverSeesNorDecidesHisOwnFile() {

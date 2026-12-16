@@ -36,11 +36,11 @@ public final class AdminMoneyControlsController {
         return call(request, (token, client, admin) -> service().ask(token, client, admin));
     }
 
-    /** Body {lines: undo|keep, reasonCode}: the withdrawals open again after an alarm. Super administrator, audited. */
+    /** Body {lines: undo|keep, forgedXaf, reasonCode}: the withdrawals open again after an alarm. Super administrator, audited. */
     @PostMapping(path = "/api/v1/admin/finance/controls/reopenings", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<MoneyControls.Controls> reopen(HttpServletRequest request) throws IOException {
-        var body = LoginRequestReader.body(request, Set.of("lines", "reasonCode"));
-        return call(request, (token, client, admin) -> service().reopen(token, client, admin, body.get("lines"), body.get("reasonCode")));
+        var body = LoginRequestReader.body(request, Set.of("lines", "forgedXaf", "reasonCode"));
+        return call(request, (token, client, admin) -> service().reopen(token, client, admin, body.get("lines"), body.get("forgedXaf"), body.get("reasonCode")));
     }
 
     /** Body {reasonCode}: a difference with the provider that was looked at. Super administrator, audited. */

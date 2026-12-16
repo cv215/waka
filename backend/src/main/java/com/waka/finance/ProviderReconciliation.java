@@ -41,6 +41,7 @@ public final class ProviderReconciliation {
     private static final int MAX_PAGES = 300;
     /** New differences written in one comparison; the next one writes the others. */
     static final int MAX_GAPS = 200;
+    private static final int PAST_PAGES = 50;
 
     /** The kinds of difference, in the words of the administration's « Argent » page. */
     public enum Kind {
@@ -96,12 +97,22 @@ public final class ProviderReconciliation {
 
     /** The latest comparison in this state, or the oldest one; null when there is none. One put by hand counts for nothing. */
     Past past(String state, boolean oldest) {
-        record Row(String id, Past past) { }
-        var rows = jdbc.query("SELECT id,to_at,finished_at,operations FROM provider_check WHERE gate_hash=? AND provider=? AND state=? ORDER BY id "
-                + (oldest ? "" : "DESC ") + "LIMIT 200", (rs, n) -> new Row(rs.getString(1), new Past(instant(rs.getObject(2, LocalDateTime.class)),
-                instant(rs.getObject(3, LocalDateTime.class)), rs.getInt(4))), gate, provider.name(), state);
-        var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.COMPARISON, rows.stream().map(Row::id).toList());
-        return rows.stream().filter(row -> genuine.contains(row.id)).map(Row::past).findFirst().orElse(null);
+        record Row(long id, Past past) { }
+        Long after = null;
+        // Page after page: results put by hand in great number do not hide the real one.
+        for (int page = 0; page < PAST_PAGES; page++) {
+            var arguments = new ArrayList<Object>(List.of(gate, provider.name(), state));
+            if (after != null) arguments.add(after);
+            var rows = jdbc.query("SELECT id,to_at,finished_at,operations FROM provider_check WHERE gate_hash=? AND provider=? AND state=? "
+                    + (after == null ? "" : oldest ? "AND id>? " : "AND id<? ") + "ORDER BY id " + (oldest ? "" : "DESC ") + "LIMIT 200",
+                    (rs, n) -> new Row(rs.getLong(1), new Past(instant(rs.getObject(2, LocalDateTime.class)),
+                    instant(rs.getObject(3, LocalDateTime.class)), rs.getInt(4))), arguments.toArray());
+            var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.COMPARISON, rows.stream().map(row -> String.valueOf(row.id)).toList());
+            for (Row row : rows) if (genuine.contains(String.valueOf(row.id))) return row.past;
+            if (rows.size() < 200) return null;
+            after = rows.getLast().id;
+        }
+        return null;
     }
 
     private Instant from(Instant to) {
@@ -242,8 +253,9 @@ public final class ProviderReconciliation {
             return !done || listed == null ? null : new Gap(listed.incoming() ? Kind.UNKNOWN_IN : Kind.UNKNOWN_OUT, listed.reference(), null, null, null,
                     theirs, listed.createdAt());
         }
-        // Already in front of FINANCE: an amount that did not match.
-        if ("review".equals(ours.state)) return null;
+        // Already in front of FINANCE: an amount that did not match, and nothing counted. The word alone, written by hand on a
+        // payment already counted or on a withdrawal, hides nothing.
+        if ("review".equals(ours.state) && ours.payment && received(ours.id) == 0) return null;
         Kind kind;
         long counted;
         if (ours.payment) {

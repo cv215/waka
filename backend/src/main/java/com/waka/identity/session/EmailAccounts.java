@@ -176,7 +176,8 @@ public final class EmailAccounts {
                     UUID accountId = UUID.randomUUID();
                     jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,email_lookup_mac,email_cipher,email_key_id,email_verified_at,password_hash,password_changed_at,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,NULL,?,?,?,NULL,?,?,'ACTIVE',?,NULL,NULL)",
                             accountId.toString(), gate, emailMac, cipher, vault.keyId(), hash, sql(now), sql(now));
-                    seal(MoneySeals.Kind.EMAIL, accountId);
+                    seal(MoneySeals.Kind.EMAIL, accountId, emailMac);
+                    seal(MoneySeals.Kind.PASSWORD, accountId, hash);
                     return Outcome.opened(accountId, sessions.insertSession(accountId, "EMAIL", tokenHash, context, now));
                 });
                 return outcome.grant(token);
@@ -211,7 +212,7 @@ public final class EmailAccounts {
                     boolean used =!jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=?",
                             (rs, n) -> rs.getString(1), gate, emailMac).isEmpty();
                     jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_password,pending_email_cipher,pending_email_key_id,pending_phone_mac,attempts,created_at,expires_at) VALUES (?,?,'SIGNUP',?,NULL,?,?,?,?,?,NULL,0,?,?)",
-                            id.toString(), gate, emailMac, context, used ? null : crypto.emailCodeHash("SIGNUP", id.toString(), null, emailMac, null, code),
+                            id.toString(), gate, emailMac, context, used ? null : crypto.emailCodeHash("SIGNUP", id.toString(), null, emailMac, hash, code),
                             used ? null : hash, used ? null : cipher, used ? null : vault.keyId(), sql(now), sql(now.plus(policy.codeLifetime())));
                     return used;
                 });
@@ -241,8 +242,9 @@ public final class EmailAccounts {
                     UUID accountId = UUID.randomUUID();
                     jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,email_lookup_mac,email_cipher,email_key_id,email_verified_at,password_hash,password_changed_at,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,NULL,?,?,?,?,?,?,'ACTIVE',?,NULL,NULL)",
                             accountId.toString(), gate, row.emailMac, row.pendingCipher, row.pendingKeyId, sql(now), row.pendingPassword, sql(now), sql(now));
-                    seal(MoneySeals.Kind.EMAIL, accountId);
-                    seal(MoneySeals.Kind.EMAIL_PROVEN, accountId);
+                    seal(MoneySeals.Kind.EMAIL, accountId, row.emailMac);
+                    seal(MoneySeals.Kind.EMAIL_PROVEN, accountId, row.emailMac);
+                    seal(MoneySeals.Kind.PASSWORD, accountId, row.pendingPassword);
                     return Outcome.opened(accountId, sessions.insertSession(accountId, "EMAIL", tokenHash, context, now));
                 });
                 return outcome.grant(token);
@@ -290,13 +292,16 @@ public final class EmailAccounts {
                     var current = jdbc.query("SELECT status,password_hash FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
                             (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, snapshot.id.toString());
                     // The password changed, or the account was closed, between the check and now.
-                    if (current.isEmpty() || !usable(current.getFirst()[0]) || !snapshot.hash.equals(current.getFirst()[1])) {
+                    // Or somebody who holds the database put there a password of their own, or the address of another account.
+                    if (current.isEmpty() || !usable(current.getFirst()[0]) || !snapshot.hash.equals(current.getFirst()[1])
+                            || !genuine(MoneySeals.Kind.PASSWORD, snapshot.id) || !genuine(MoneySeals.Kind.EMAIL, snapshot.id)) {
                         return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                     }
                     AccountDeletions.reopen(jdbc, gate, snapshot.id, now);
                     jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, emailMac);
                     if (upgraded != null) {
                         jdbc.update("UPDATE identity_account SET password_hash=? WHERE gate_hash=? AND id=?", upgraded, gate, snapshot.id.toString());
+                        seal(MoneySeals.Kind.PASSWORD, snapshot.id, upgraded);
                     }
                     return Outcome.opened(snapshot.id, sessions.insertSession(snapshot.id, "EMAIL", tokenHash, context, now));
                 });
@@ -324,8 +329,9 @@ public final class EmailAccounts {
                     Instant now = sessions.currentTime();
                     limitCodes(emailMac, "RESET", now);
                     // A closed account waiting for its deletion may get a new password too: signing in cancels the deletion.
-                    var accounts =jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status IN ('ACTIVE','CLOSING')",
-                            (rs, n) -> rs.getString(1), gate, emailMac);
+                    // Not one whose address was put there by hand: the code would reach somebody else.
+                    var accounts = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? AND status IN ('ACTIVE','CLOSING')",
+                            (rs, n) -> rs.getString(1), gate, emailMac).stream().filter(one -> genuine(MoneySeals.Kind.EMAIL, UUID.fromString(one))).toList();
                     jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'RESET',?,?,?,?,0,?,?)",
                             id.toString(), gate, emailMac, accounts.isEmpty() ? null : accounts.getFirst(), context,
                             accounts.isEmpty() ? null : crypto.emailCodeHash("RESET", id.toString(), accounts.getFirst(), emailMac, null, code), sql(now), sql(now.plus(policy.codeLifetime())));
@@ -356,7 +362,7 @@ public final class EmailAccounts {
                     if (refusal != null) return Outcome.refused(refusal);
                     var accounts = jdbc.query("SELECT status,email_cipher FROM identity_account WHERE gate_hash=? AND id=? AND email_lookup_mac=? FOR UPDATE",
                             (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, row.accountId.toString(), row.emailMac);
-                    if (accounts.isEmpty() || !usable((String) accounts.getFirst()[0])) {
+                    if (accounts.isEmpty() || !usable((String) accounts.getFirst()[0]) || !genuine(MoneySeals.Kind.EMAIL, row.accountId)) {
                         markUsed(row.id, now);
                         return Outcome.refused(EmailException.Code.INVALID_CODE);
                     }
@@ -367,7 +373,8 @@ public final class EmailAccounts {
                     // The code reached the address: it is verified from now on.
                     jdbc.update("UPDATE identity_account SET password_hash=?,password_changed_at=?,email_verified_at=COALESCE(email_verified_at,?) WHERE gate_hash=? AND id=?",
                             hash, sql(now), sql(now), gate, row.accountId.toString());
-                    seal(MoneySeals.Kind.EMAIL_PROVEN, row.accountId);
+                    seal(MoneySeals.Kind.EMAIL_PROVEN, row.accountId, row.emailMac);
+                    seal(MoneySeals.Kind.PASSWORD, row.accountId, hash);
                     jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, row.emailMac);
                     // Other codes still waiting for this address stop working too.
                     jdbc.update("UPDATE identity_email_code SET used_at=?,code_mac=NULL,pending_password=NULL,pending_email_cipher=NULL,pending_email_key_id=NULL WHERE gate_hash=? AND email_mac=? AND purpose IN ('SIGNUP','RESET') AND used_at IS NULL",
@@ -401,6 +408,8 @@ public final class EmailAccounts {
                     var accounts = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
                             (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, session.accountId().toString());
                     if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
+                    // An address put there by hand receives nothing.
+                    if (!genuine(MoneySeals.Kind.EMAIL, session.accountId())) return new Object[] { EmailException.Code.SERVICE_UNAVAILABLE, null };
                     String emailMac = (String) accounts.getFirst()[0];
                     // The limit comes first: an account cannot try number after number to learn which ones are taken.
                     if (recentCodes(emailMac, "PAYOUT", now) >= policy.codesPerHour()) return new Object[] { tooManyCodes(emailMac, "PAYOUT", now), null };
@@ -433,22 +442,25 @@ public final class EmailAccounts {
                 if (row != null && !session.accountId().equals(row.accountId)) return new Object[] { EmailException.Code.INVALID_CODE, null };
                 EmailException.Code refusal = check(row, context, supplied, now);
                 if (refusal != null) return new Object[] { refusal, null };
-                // The code went to the address the account has now: it must be the one the person gave, never one put by hand.
-                if (!MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.EMAIL, row.accountId.toString())) return new Object[] { EmailException.Code.SERVICE_UNAVAILABLE, null };
                 markUsed(row.id, now);
+                // The code must have reached the address the person gave: the account's own, held from here to the end, the very
+                // one the code was made for. An address changed by hand for the sending, then put back, does not pass.
+                var account = jdbc.query("SELECT email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                        (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) }, gate, row.accountId.toString());
+                if (account.isEmpty() || !SessionCrypto.equal((String) account.getFirst()[0], row.emailMac) || !genuine(MoneySeals.Kind.EMAIL, row.accountId)) {
+                    return new Object[] { EmailException.Code.INVALID_CODE, null };
+                }
                 var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND phone_lookup_mac=? FOR UPDATE",
                         (rs, n) -> rs.getString(1), gate, row.pendingPhoneMac);
                 if (!owners.isEmpty() && !owners.getFirst().equals(row.accountId.toString())) {
                     return new Object[] { EmailException.Code.PHONE_ALREADY_USED, null };
                 }
-                var cipher = jdbc.query("SELECT email_cipher FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
-                        (rs, n) -> rs.getBytes(1), gate, row.accountId.toString());
                 // The code reached the account's address: the address is verified too.
                 jdbc.update("UPDATE identity_account SET phone_lookup_mac=?,phone_verified_at=?,email_verified_at=COALESCE(email_verified_at,?) WHERE gate_hash=? AND id=?",
                         row.pendingPhoneMac, sql(now), sql(now), gate, row.accountId.toString());
-                seal(MoneySeals.Kind.PHONE, row.accountId);
-                seal(MoneySeals.Kind.EMAIL_PROVEN, row.accountId);
-                return new Object[] { null, decrypt(cipher.getFirst(), row.emailMac) };
+                seal(MoneySeals.Kind.PHONE, row.accountId, row.pendingPhoneMac);
+                seal(MoneySeals.Kind.EMAIL_PROVEN, row.accountId, row.emailMac);
+                return new Object[] { null, decrypt((byte[]) account.getFirst()[1], row.emailMac) };
             });
             if (outcome[0] != null) throw failure((EmailException.Code) outcome[0]);
             // A warning to the address: if this was not the account's owner, they know at once.
@@ -642,25 +654,27 @@ public final class EmailAccounts {
                     UUID accountId;
                     if (!byGoogle.isEmpty()) {
                         AccountRow account = byGoogle.getFirst();
-                        if (!usable(account.status)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
+                        // A Google account put by hand on somebody else's account opens nothing.
+                        if (!usable(account.status) || !genuine(MoneySeals.Kind.GOOGLE, account.id)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                         accountId = account.id;
                         AccountDeletions.reopen(jdbc, gate, accountId, now);
                         if (account.emailMac == null && emailMac != null && byEmail.isEmpty()) {
                             jdbc.update("UPDATE identity_account SET email_lookup_mac=?,email_cipher=?,email_key_id=?,email_verified_at=? WHERE gate_hash=? AND id=?",
                                     emailMac, cipher, vault.keyId(), sql(now), gate, accountId.toString());
                             MoneySeals.sealFirst(jdbc, gate, MoneySeals.Kind.EMAIL, accountId.toString());
-                            seal(MoneySeals.Kind.EMAIL_PROVEN, accountId);
+                            seal(MoneySeals.Kind.EMAIL_PROVEN, accountId, emailMac);
                         }
                     } else if (!byEmail.isEmpty()) {
                         AccountRow account = byEmail.getFirst();
-                        if (!usable(account.status)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
+                        if (!usable(account.status) || !genuine(MoneySeals.Kind.EMAIL, account.id)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                         // The address already belongs to an account opened with another Google account.
                         if (account.googleMac != null) return Outcome.refused(EmailException.Code.EMAIL_ALREADY_USED);
                         accountId = account.id;
                         AccountDeletions.reopen(jdbc, gate, accountId, now);
                         Boolean verified = jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM identity_account WHERE gate_hash=? AND id=?",
                                 Boolean.class, gate, accountId.toString());
-                        if (Boolean.TRUE.equals(verified)) {
+                        // Marked verified in the database is not enough: the code must really have reached the address.
+                        if (Boolean.TRUE.equals(verified) && genuine(MoneySeals.Kind.EMAIL_PROVEN, accountId)) {
                             jdbc.update("UPDATE identity_account SET google_linked_at=?,google_lookup_mac=? WHERE gate_hash=? AND id=?",
                                     sql(now), googleMac, gate, accountId.toString());
                         } else {
@@ -668,18 +682,21 @@ public final class EmailAccounts {
                             // its password and every session end, and the address is now verified.
                             jdbc.update("UPDATE identity_account SET google_lookup_mac=?,google_linked_at=?,email_verified_at=?,password_hash=NULL,password_changed_at=NULL WHERE gate_hash=? AND id=?",
                                     googleMac, sql(now), sql(now), gate, accountId.toString());
-                            seal(MoneySeals.Kind.EMAIL_PROVEN, accountId);
+                            seal(MoneySeals.Kind.EMAIL_PROVEN, accountId, emailMac);
+                            MoneySeals.sealNone(jdbc, gate, MoneySeals.Kind.PASSWORD, accountId.toString());
                             jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, emailMac);
                             sessions.endAllSessions(accountId, now);
                         }
+                        seal(MoneySeals.Kind.GOOGLE, accountId, googleMac);
                     } else {
                         accountId = UUID.randomUUID();
                         jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,email_lookup_mac,email_cipher,email_key_id,email_verified_at,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,?,?,?,?,?,'ACTIVE',?,NULL,?)",
                                 accountId.toString(), gate, googleMac, emailMac, cipher, cipher == null ? null : vault.keyId(),
                                 emailMac == null ? null : sql(now), sql(now), sql(now));
+                        seal(MoneySeals.Kind.GOOGLE, accountId, googleMac);
                         if (emailMac != null) {
-                            seal(MoneySeals.Kind.EMAIL, accountId);
-                            seal(MoneySeals.Kind.EMAIL_PROVEN, accountId);
+                            seal(MoneySeals.Kind.EMAIL, accountId, emailMac);
+                            seal(MoneySeals.Kind.EMAIL_PROVEN, accountId, emailMac);
                         }
                     }
                     return Outcome.opened(accountId, sessions.insertSession(accountId, "GOOGLE", tokenHash, context, now));
@@ -745,7 +762,8 @@ public final class EmailAccounts {
         return count == null ? 0 : count;
     }
 
-    private void seal(MoneySeals.Kind kind, UUID account) { MoneySeals.seal(jdbc, gate, kind, account.toString()); }
+    private void seal(MoneySeals.Kind kind, UUID account, String value) { MoneySeals.sealValues(jdbc, gate, kind, account.toString(), value); }
+    private boolean genuine(MoneySeals.Kind kind, UUID account) { return MoneySeals.genuine(jdbc, gate, kind, account.toString()); }
 
     private CodeRow codeRow(UUID id, String purpose) {
         if (id == null) return null;
@@ -765,8 +783,9 @@ public final class EmailAccounts {
         if (row == null || !SessionCrypto.equal(row.context, context)) return EmailException.Code.INVALID_CODE;
         if (row.used || !now.isBefore(row.expires) || row.attempts >= policy.maxAttempts()) return EmailException.Code.INVALID_CODE;
         if (tries.waitSeconds(row.id.toString()) > 0) return EmailException.Code.INVALID_CODE;
+        // The code of a sign-up is good for the password chosen with it, that of a withdrawal number for this number only.
         String expected = crypto.emailCodeHash(row.purpose, row.id.toString(), row.accountId == null ? null : row.accountId.toString(), row.emailMac,
-                row.pendingPhoneMac, supplied);
+                "SIGNUP".equals(row.purpose) ? row.pendingPassword : row.pendingPhoneMac, supplied);
         if (row.codeMac == null || !SessionCrypto.equal(row.codeMac, expected)) {
             tries.take(row.id.toString());
             jdbc.update("UPDATE identity_email_code SET attempts=attempts+1 WHERE gate_hash=? AND id=?", gate, row.id.toString());

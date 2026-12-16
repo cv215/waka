@@ -31,9 +31,12 @@ public final class SessionCrypto {
     /** K41: the lookup value of a normalized e-mail address, and of one e-mail code (bound to its own id). */
     String emailHash(String normalizedEmail) { return mac("identity-email-lookup-v1", normalizedEmail); }
     String emailCodeHash(String codeId, String code) { return mac("identity-email-code-v1", codeId, code); }
-    /** Bound to all it is good for: the row of one code, moved to another person or number in the database, opens nothing. */
-    String emailCodeHash(String purpose, String codeId, String account, String emailMac, String phoneMac, String code) {
-        return mac("identity-email-code-v2", purpose, codeId, account == null ? "" : account, emailMac, phoneMac == null ? "" : phoneMac, code);
+    /**
+     * Bound to all it is good for ({@code chosen}: the withdrawal number, or the password of a new account): the row of one
+     * code, moved to another person, number or password in the database, opens nothing.
+     */
+    String emailCodeHash(String purpose, String codeId, String account, String emailMac, String chosen, String code) {
+        return mac("identity-email-code-v2", purpose, codeId, account == null ? "" : account, emailMac, chosen == null ? "" : chosen, code);
     }
     String contextHash(String client) { return mac("session-context-v1", client); }
     String recoveryRequestHash(String client, java.util.UUID key) {

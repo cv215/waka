@@ -224,7 +224,8 @@ public final class PaymentService {
             } else {
                 jdbc.update("UPDATE payment SET provider=?,provider_reference=?,checkout_url=? WHERE gate_hash=? AND id=?",
                         provider.name(), reference, page, gate, id);
-                MoneySeals.seal(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id);
+                // The reference just received, never the one the row holds by now: somebody may have written another there.
+                MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id, reference);
             }
         });
         return view(id, false);
@@ -267,7 +268,7 @@ public final class PaymentService {
         if (page != null || real != null) {
             jdbc.update("UPDATE payment SET checkout_url=COALESCE(checkout_url,?),provider_reference=COALESCE(?,provider_reference) "
                     + "WHERE gate_hash=? AND id=? AND state='pending'", page, real, gate, id);
-            if (real != null) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id);
+            if (real != null) MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.PAYMENT_REFERENCE, id, real);
         }
         if (status.state() == PaymentProvider.State.PENDING) return;
         // Told once this transaction is over, and only when it is the one that paid for the service.
@@ -463,7 +464,7 @@ public final class PaymentService {
                 reverse(id, now());
             } else {
                 jdbc.update("UPDATE withdrawal SET state='sent',provider_reference=? WHERE gate_hash=? AND id=? AND state='pending'", reference, gate, id);
-                MoneySeals.seal(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id);
+                MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id, reference);
             }
         });
         if (reference == null) refusedWithdrawal.accept(started.refusal() == null ? "unknown" : started.refusal());
@@ -491,7 +492,7 @@ public final class PaymentService {
         String real = provider.foundReference(reference);
         if (real != null) {
             jdbc.update("UPDATE withdrawal SET provider_reference=? WHERE gate_hash=? AND id=? AND state='sent'", real, gate, id);
-            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id);
+            MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id, real);
         }
         if (status.state() == PaymentProvider.State.PENDING) return;
         boolean[] givenBack = { false };
@@ -536,11 +537,12 @@ public final class PaymentService {
                         + "AND state='awaiting_payment' AND hold_expires_at>? FOR UPDATE", (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2) },
                         gate, target, payer, sql(now)));
                 yield ride == null || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.RIDE, target)
-                        || !PromotionService.covers(jdbc, gate, ride[1]) ? null : ride[0];
+                        || !PromotionService.covers(jdbc, gate, payer, ride[1]) ? null : ride[0];
             }
             case "voyage" -> seatPayable(target, payer, now);
-            case "subscription" -> first(jdbc.query("SELECT price_xaf FROM subscription_period WHERE gate_hash=? AND id=? AND account_id=? "
-                    + "AND state='awaiting_payment' FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer));
+            // The price is the one of the rules, never the figure of the row.
+            case "subscription" -> first(jdbc.query("SELECT id FROM subscription_period WHERE gate_hash=? AND id=? AND account_id=? "
+                    + "AND state='awaiting_payment' FOR UPDATE", (rs, n) -> (long) com.waka.drivers.SubscriptionService.PRICE_XAF, gate, target, payer));
             default -> null;
         };
     }

@@ -58,6 +58,7 @@ class PromotionApprovalMySqlVerificationTest {
             Duration.ofMinutes(2), Duration.ofMinutes(5));
     private final String client = UUID.randomUUID().toString();
     private JdbcTemplate jdbc;
+    private DataSourceTransactionManager manager;
     private MutableClock clock;
     private Mailbox mailbox;
     private EmailAccounts emails;
@@ -75,7 +76,7 @@ class PromotionApprovalMySqlVerificationTest {
         }
         var source = new DriverManagerDataSource(url, required("WAKA_DB_USER"), required("WAKA_DB_PASSWORD"));
         jdbc = new JdbcTemplate(source); jdbc.setQueryTimeout(5);
-        var manager = new DataSourceTransactionManager(source);
+        manager = new DataSourceTransactionManager(source);
         var random = new SecureRandom();
         byte[] otpMac = new byte[32], otpEnc = new byte[32], lookup = new byte[32], vaultEnc = new byte[32], vaultMac = new byte[32];
         adminEnc = new byte[32]; adminMac = new byte[32];
@@ -104,7 +105,7 @@ class PromotionApprovalMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM promotion WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("promotion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "promotion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
                         "identity_email_code", "identity_password_failure", "identity_session_recovery", "identity_session",
                         "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -215,6 +216,29 @@ class PromotionApprovalMySqlVerificationTest {
         // An offer created before this rule stays as it was, and can still be ended.
         jdbc.update("UPDATE promotion SET decided_by=NULL,decided_at=NULL,budget_xaf=2000000 WHERE gate_hash=? AND id=?", gate, id);
         assertEquals("ended", change(founder, UUID.fromString(id), "end").state());
+    }
+
+    /** The figures changed in the database between the request and the answer: what was asked for is all that can be accepted. */
+    @Test void anOfferChangedByHandWhileItWaitsCannotBeAccepted() {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        com.waka.finance.LedgerGuard.open(jdbc, manager, gate, key, clock);
+        Staff founder = staff(signUp(FOUNDER));
+        Staff marketing = member(founder, PAUL, StaffPost.MARKETING, MEMBRE), finances = member(founder, BRUNO, StaffPost.FINANCES, CHEF);
+        var asked = create(marketing, 10, 1_000);
+        String id = asked.id().toString();
+        for (String change : List.of("discount_value=100", "budget_xaf=500000", "rides_per_client=10", "max_discount_xaf=50000", "created_by=UUID()")) {
+            var before = jdbc.queryForMap("SELECT discount_value,budget_xaf,rides_per_client,max_discount_xaf,created_by FROM promotion WHERE gate_hash=? AND id=?", gate, id);
+            assertEquals(1, jdbc.update("UPDATE promotion SET " + change + " WHERE gate_hash=? AND id=?", gate, id), change);
+            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> decide(finances, asked.id(), true), change);
+            assertEquals("pending", state(asked.id()));
+            assertEquals(1, jdbc.update("UPDATE promotion SET discount_value=?,budget_xaf=?,rides_per_client=?,max_discount_xaf=?,created_by=? WHERE gate_hash=? AND id=?",
+                    before.get("discount_value"), before.get("budget_xaf"), before.get("rides_per_client"), before.get("max_discount_xaf"), before.get("created_by"), gate, id));
+        }
+        assertEquals("active", decide(finances, asked.id(), true).state(), "as it was asked for, it is accepted");
+        var other = create(marketing, 10, 1_000);
+        assertEquals(1, jdbc.update("UPDATE promotion SET budget_xaf=400000 WHERE gate_hash=? AND id=?", gate, other.id().toString()));
+        assertEquals("refused", decide(finances, other.id(), false).state());
     }
 
     /** The grants V84 gave to those already in post are the very ones their post gives today. */

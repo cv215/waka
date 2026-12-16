@@ -320,10 +320,9 @@ class EmailAccountsMySqlVerificationTest {
         byte[] cipher = jdbc.queryForObject("SELECT email_cipher FROM identity_account WHERE gate_hash=? AND id=?", byte[].class, gate, thiefAccount.toString());
         jdbc.update("UPDATE identity_account SET email_lookup_mac=REVERSE(email_lookup_mac) WHERE gate_hash=? AND id=?", gate, thiefAccount.toString());
         assertEquals(1, jdbc.update("UPDATE identity_account SET email_lookup_mac=?,email_cipher=? WHERE gate_hash=? AND id=?", address, cipher, gate, paulAccount.toString()));
-        UUID diverted = emails.startPayoutNumber(paul, client, theirs);
-        assertEquals(AMINA, mailbox.last().to(), "the code did reach them");
-        char[] received = mailbox.code();
-        assertCode(EmailException.Code.SERVICE_UNAVAILABLE, () -> { emails.confirmPayoutNumber(paul, client, diverted, received); return null; });
+        int sent = mailbox.sent.size();
+        assertCode(EmailException.Code.SERVICE_UNAVAILABLE, () -> emails.startPayoutNumber(paul, client, theirs));
+        assertEquals(sent, mailbox.sent.size(), "no code leaves for an address put by hand");
         assertTrue(sessions.isAccountPhone(paulAccount, mine), "the withdrawals still go to the person");
     }
 

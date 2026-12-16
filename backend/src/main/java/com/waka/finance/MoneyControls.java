@@ -167,17 +167,23 @@ public final class MoneyControls {
 
     /**
      * HABILITATIONS: the withdrawals open again. {@code undo} cancels the doubtful lines by an opposite line, {@code keep}
-     * leaves them as they are. Nothing is erased; the decision is written to the journal with it.
+     * leaves them as they are. Nothing is erased; the decision is written to the journal with it. {@code read}: the amount
+     * of those lines as the person has read it (AMOUNT_CHANGED when others were added since: they read it again).
      */
-    public Controls reopen(char[] token, String client, char[] adminToken, String lines, String reasonCode) {
-        if (lines == null || !Set.of("undo", "keep").contains(lines) || reasonCode == null || !reasonCode.matches(REASON)) {
+    public Controls reopen(char[] token, String client, char[] adminToken, String lines, String read, String reasonCode) {
+        if (lines == null || !Set.of("undo", "keep").contains(lines) || read == null || !read.matches("0|[1-9][0-9]{0,17}")
+                || reasonCode == null || !reasonCode.matches(REASON)) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
         var context = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, allowed) -> new Out<>(allowed, null),
                 code -> new Out<PersistentAdminService.AdminContext>(null, code)));
         // Outside the transaction of the checks above: reading the whole history again takes a moment.
-        if (!guard.reopen(context.accountId().toString(), "undo".equals(lines), doubtful -> audit(context, "WITHDRAWALS_REOPENED", "ledger",
-                lines.toUpperCase(Locale.ROOT) + "_" + doubtful, reasonCode))) throw new AdminException(AdminException.Code.NOT_FOUND);
+        switch (guard.reopen(context.accountId().toString(), "undo".equals(lines), Long.parseLong(read), doubtful -> audit(context,
+                "WITHDRAWALS_REOPENED", "ledger", lines.toUpperCase(Locale.ROOT) + "_" + doubtful, reasonCode))) {
+            case NOTHING_WAITS -> throw new AdminException(AdminException.Code.NOT_FOUND);
+            case CHANGED -> throw new AdminException(AdminException.Code.AMOUNT_CHANGED);
+            case DONE -> { }
+        }
         notices.over(FounderNotices.Kind.LEDGER_ALARM);
         notices.tell(FounderNotices.Kind.WITHDRAWALS_REOPENED, Duration.ZERO, "Les retraits sont rouverts",
                 "Les retraits d’Ouimoon viennent d’être rouverts depuis l’administration, après une alerte sur l’historique de l’argent.\n\n"

@@ -29,7 +29,12 @@ ALTER TABLE promotion
     ADD CONSTRAINT ck_promotion_budget_cap CHECK (budget_xaf <= 500000 OR (decided_at IS NULL AND state <> 'pending'));
 
 -- 2. The seal of a line: HMAC-SHA256 of its content with a key only the server holds, never in the database.
-ALTER TABLE ledger_entry ADD COLUMN seal BINARY(32) NULL;
+-- Lines put by hand under the name of a journal to come can no longer use up all its numbers, nor make a sum too long to read.
+ALTER TABLE ledger_entry
+    ADD COLUMN seal BINARY(32) NULL,
+    MODIFY COLUMN line_no INT NOT NULL,
+    DROP CHECK ck_ledger_amount,
+    ADD CONSTRAINT ck_ledger_amount CHECK (amount_xaf BETWEEN 1 AND 1000000000000 AND debit_account <> credit_account);
 
 -- The seal of a line that has none of its own: those written before this date, sealed once at the first start, and those
 -- the super administrator keeps after having looked at an alarm. Rows are only ever added.
@@ -84,6 +89,10 @@ CREATE TABLE money_seal (
     created_at DATETIME(6) NOT NULL,
     PRIMARY KEY (gate_hash, kind, item_id, seal)
 ) ENGINE=InnoDB;
+
+-- A session has its seal on its own row: whose it is, its token and its end, made when the server opens it. A session written
+-- by hand, or one given to another person, opens nothing.
+ALTER TABLE identity_session ADD COLUMN seal BINARY(32) NULL;
 
 -- 3. One row for each nightly comparison with the provider.
 CREATE TABLE provider_check (

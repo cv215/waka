@@ -103,6 +103,12 @@ public final class Ledger {
                 (rs, n) -> new Line(rs.getString(1), rs.getString(2), rs.getLong(3)), gate, journal);
     }
 
+    /** The lines the server wrote in all the journals whose name begins so ({@code refund:ride:<id>:}). */
+    public static List<Line> linesUnder(JdbcTemplate jdbc, String gate, String beginning) {
+        return jdbc.queryForList("SELECT DISTINCT journal FROM ledger_entry WHERE gate_hash=? AND journal LIKE CONCAT(?,'%')", String.class, gate, beginning)
+                .stream().flatMap(journal -> lines(jdbc, gate, journal).stream()).toList();
+    }
+
     /**
      * Ends the hold of a service: its whole balance goes to the given accounts (refund, driver, WAKA).
      * Without a hold (never paid) nothing moves. The parts must add up to the hold exactly; anything else

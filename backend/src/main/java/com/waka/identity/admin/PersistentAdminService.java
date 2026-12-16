@@ -117,8 +117,7 @@ public final class PersistentAdminService {
         unwrap(maintenance.execute(status -> {
             lockGate();
             if (!"ACTIVE".equals(accountStatus(accountId))) return new Outcome<>(null, AdminException.Code.ACCOUNT_NOT_FOUND);
-            Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate);
-            if (existing != null && existing > 0) return new Outcome<>(null, AdminException.Code.BOOTSTRAP_ALREADY_DONE);
+            if (everGranted()) return new Outcome<>(null, AdminException.Code.BOOTSTRAP_ALREADY_DONE);
             Instant now = now();
             for (AdminFunction function : EnumSet.copyOf(functions)) {
                 insertGrant(UUID.randomUUID().toString(), accountId.toString(), function, FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP, now);
@@ -134,11 +133,16 @@ public final class PersistentAdminService {
     private void bootstrapByFounderEmail(UUID accountId, Instant now) {
         if (founderEmail == null || !sessions.hasVerifiedEmail(accountId, founderEmail) || !proven(accountId)) return;
         lockGate();
-        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate);
-        if (existing != null && existing > 0) return;
+        if (everGranted()) return;
         for (AdminFunction function : AdminFunction.values()) {
             insertGrant(UUID.randomUUID().toString(), accountId.toString(), function, FOUNDER_BOOTSTRAP, FOUNDER_BOOTSTRAP, now);
         }
+    }
+
+    /** The first grants are given once: emptying the table of the rights does not bring that day back, their seals stay. */
+    private boolean everGranted() {
+        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM admin_grant WHERE gate_hash=?", Integer.class, gate);
+        return existing != null && existing > 0 || MoneySeals.any(jdbc, gate, MoneySeals.Kind.GRANT);
     }
 
     /**
@@ -260,16 +264,44 @@ public final class PersistentAdminService {
     /** Lost phone: removes the second factor and ends open administrative sessions; grants are kept. */
     public void resetSecondFactor(UUID accountId) {
         if (accountId == null) throw invalid();
-        maintenance.execute(status -> {
+        maintenance.executeWithoutResult(status -> {
             lockGate();
-            Instant now = now();
-            jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
-            MoneySeals.factorTaken(jdbc, gate, accountId.toString());
-            jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
-                    sql(now), gate, accountId.toString());
-            return jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
-                    sql(now), gate, accountId.toString());
+            forgetFactor(accountId);
         });
+    }
+    private void forgetFactor(UUID accountId) {
+        Instant now = now();
+        jdbc.update("DELETE FROM admin_totp WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
+        MoneySeals.factorTaken(jdbc, gate, accountId.toString());
+        jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                sql(now), gate, accountId.toString());
+        jdbc.update("UPDATE admin_session SET ended_at=?,end_reason='FACTOR_RESET' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                sql(now), gate, accountId.toString());
+    }
+
+    /**
+     * The founder's authenticator is lost. {@code asked}: a date and hour written in the server's own settings by the person
+     * who holds the server; good once, within a day of that hour. Only the account that has the founder's proven address and
+     * the first grants is concerned, and nothing else is sealed again. True when an authenticator may now be set up.
+     */
+    public boolean forgetFounderFactor(LocalDateTime asked) {
+        if (asked == null || founderEmail == null || java.time.Duration.between(asked, LocalDateTime.ofInstant(now(), ZoneOffset.UTC)).abs()
+                .compareTo(java.time.Duration.ofDays(1)) > 0) return false;
+        return Boolean.TRUE.equals(maintenance.execute(status -> {
+            lockGate();
+            var first = new java.util.HashMap<String, String>();
+            jdbc.query("SELECT id,account_id FROM admin_grant WHERE gate_hash=? AND granted_by=? AND revoked_at IS NULL",
+                    rs -> { first.put(rs.getString(1), rs.getString(2)); }, gate, FOUNDER_BOOTSTRAP);
+            for (String account : MoneySeals.standing(jdbc, gate, MoneySeals.Kind.GRANT, MoneySeals.Kind.GRANT_ENDED, first.keySet()).stream()
+                    .map(first::get).distinct().toList()) {
+                UUID founder = UUID.fromString(account);
+                if (!sessions.hasVerifiedEmail(founder, founderEmail) || !proven(founder)) continue;
+                if (!MoneySeals.firstAsked(jdbc, gate, account, asked)) return false;
+                forgetFactor(founder);
+                return true;
+            }
+            return false;
+        }));
     }
 
     // ---- Trusted devices (founder, 4 December 2026: « laisser connecté depuis mes appareils de confiance ») ----

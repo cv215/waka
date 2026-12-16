@@ -522,7 +522,9 @@ public final class PersistentIncidentService {
             driverTaken = "driver".equals(refund.fault) ? Math.min(refund.amount, amounts.driverShareLeftXaf) : 0;
             revenueTaken = refund.amount - driverTaken;
             // The driver's earnings may go below zero: his next rides fill the hole, and withdrawals refuse a negative balance.
-            if (!Ledger.post(jdbc, gate, "refund:" + refund.id, now, List.of(
+            // Under the name of the reservation, so that what it already gave back is read in the ledger. The refunds credited
+            // before 16 December 2026 had their own number only: one of them never counts twice.
+            if (!Ledger.lines(jdbc, gate, "refund:" + refund.id).isEmpty() || !Ledger.post(jdbc, gate, refunds(reservation) + refund.id, now, List.of(
                     new Ledger.Line(Ledger.earnings(refund.driver), Ledger.account(refund.client), driverTaken),
                     new Ledger.Line(Ledger.REVENUE, Ledger.account(refund.client), revenueTaken)))) {
                 throw new IllegalStateException("REFUND_JOURNAL_EXISTS");
@@ -678,14 +680,30 @@ public final class PersistentIncidentService {
      * What the client paid, what went back (cancellation refund and credited refunds), and the driver's share still
      * takeable. Review R4 (6 December 2026): what the client paid is never counted above what his payment put in the
      * reservation's hold in the ledger (a launch offer's part comes from Ouimoon's promotion account, not from him; a
-     * reservation never paid through the ledger counts 0).
+     * reservation never paid through the ledger counts 0). Founder, 16 December 2026: the same for what already went back
+     * and for the driver's share; the rows of the requests can be changed or erased by somebody who holds the database,
+     * the ledger cannot. The greater of the two counts, so a row changed by hand only ever makes a refund smaller.
      */
     private Amounts amounts(Reservation r) {
         var sums = jdbc.queryForMap("SELECT COALESCE(SUM(amount_xaf),0) AS amount,COALESCE(SUM(driver_taken_xaf),0) AS taken FROM refund_request "
                 + "WHERE gate_hash=? AND " + column(r.kind) + "=? AND state='approved'", gate, r.id);
-        long credited = ((Number) sums.get("amount")).longValue(), taken = ((Number) sums.get("taken")).longValue();
-        long paid = Math.min(r.paidXaf(), Ledger.entered(jdbc, gate, Ledger.hold(r.kind, r.id), PromotionService.ACCOUNT));
-        return new Amounts(paid, (r.refundXaf == null ? 0 : r.refundXaf) + credited, Math.max(0, r.driverShareXaf() - taken));
+        String client = Ledger.account(r.client), driver = Ledger.earnings(r.driver), hold = Ledger.hold(r.kind, r.id);
+        var refunded = new ArrayList<>(Ledger.linesUnder(jdbc, gate, refunds(r)));
+        for (String old : jdbc.queryForList("SELECT id FROM refund_request WHERE gate_hash=? AND " + column(r.kind) + "=?", String.class, gate, r.id)) {
+            refunded.addAll(Ledger.lines(jdbc, gate, "refund:" + old));
+        }
+        long credited = Math.max(((Number) sums.get("amount")).longValue(), sum(refunded, line -> client.equals(line.credit())));
+        long taken = Math.max(((Number) sums.get("taken")).longValue(), sum(refunded, line -> driver.equals(line.debit())));
+        var released = Ledger.lines(jdbc, gate, "release:" + hold);
+        long cancelled = Math.max(r.refundXaf == null ? 0 : r.refundXaf, sum(released, line -> client.equals(line.credit())));
+        long earned = released.isEmpty() ? r.driverShareXaf() : Math.min(r.driverShareXaf(), sum(released, line -> driver.equals(line.credit())));
+        long paid = Math.min(r.paidXaf(), Ledger.entered(jdbc, gate, hold, PromotionService.ACCOUNT));
+        return new Amounts(paid, cancelled + credited, Math.max(0, earned - taken));
+    }
+    /** The beginning of the names of this reservation's refunds in the ledger. */
+    private static String refunds(Reservation r) { return "refund:" + r.kind + ":" + r.id + ":"; }
+    private static long sum(List<Ledger.Line> lines, java.util.function.Predicate<Ledger.Line> which) {
+        return lines.stream().filter(which).mapToLong(Ledger.Line::amountXaf).sum();
     }
 
     /** Review R3: what the other incidents of this reservation still ask FINANCE to credit. */

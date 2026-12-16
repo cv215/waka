@@ -240,6 +240,29 @@ class MoneyControlsMySqlVerificationTest {
         assertEquals(9, controls.controls(accountant.person.token, client, accountant.adminToken).openGaps());
     }
 
+    /** « À vérifier » written by hand on money already counted, and hundreds of comparisons that never took place. */
+    @Test void nothingWrittenByHandHidesADifferenceNorTheLastRealComparison() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID person = signUp(PAUL).account;
+        for (int i = 0; i < 3; i++) saspay.add(deposit(person, 1_000, "succeeded", 200), true, SUCCEEDED, 1_000L, 200);
+        assertEquals(0, controls.compareWithProvider().gaps());
+        Instant real = controls.controls(founder.person.token, client, founder.adminToken).comparedAt();
+        assertNotNull(real);
+        for (int i = 0; i < 450; i++) jdbc.update("INSERT INTO provider_check (gate_hash,provider,from_at,to_at,state,operations,new_gaps,finished_at) "
+                + "VALUES (?,'saspay','2026-01-01','2100-01-01','ok',9,0,'2100-01-01')", gate);
+        assertEquals(real, controls.controls(founder.person.token, client, founder.adminToken).comparedAt());
+
+        String invented = deposit(person, 200_000, "succeeded", 111), waiting = deposit(person, 7_000, "pending", 112);
+        change("UPDATE payment SET state='review' WHERE gate_hash=? AND provider_reference=?", gate, invented);
+        change("UPDATE payment SET state='review' WHERE gate_hash=? AND provider_reference=?", gate, waiting); // a real one, already in front of finances
+        saspay.add(waiting, true, SUCCEEDED, 6_500L, 112);
+        clock.until("2026-12-05T02:31:00Z");
+        assertEquals(1, controls.compareWithProvider().gaps());
+        Staff boss = again(founder);
+        var gap = controls.controls(boss.person.token, client, boss.adminToken).gaps().getFirst();
+        assertEquals("CREDITED_NOT_RECEIVED " + invented, gap.kind() + " " + gap.reference());
+    }
+
     /** The list is a little late or wrong about one of ours: asked again alone, the provider agrees. */
     @Test void aDifferenceThatIsNoLongerThereWhenAskedAgainIsNotOne() throws Exception {
         UUID person = signUp(PAUL).account;
@@ -333,6 +356,12 @@ class MoneyControlsMySqlVerificationTest {
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> reopen(accountant, "keep", "VERIFIE_FINANCES"));
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> reopen(boss, "erase", "VERIFIE_FONDATEUR"));
         assertAdmin(AdminException.Code.INVALID_REQUEST, () -> reopen(boss, "undo", null));
+        for (String read : Arrays.asList(null, "", "-1", "01", "900 000", "9".repeat(19))) {
+            assertAdmin(AdminException.Code.INVALID_REQUEST, () -> controls.reopen(boss.person.token, client, boss.adminToken, "undo", read, "VERIFIE_FONDATEUR"), read);
+        }
+        assertEquals(900_000L, seen.forgedXaf());
+        assertAdmin(AdminException.Code.AMOUNT_CHANGED, () -> controls.reopen(boss.person.token, client, boss.adminToken, "keep", "5", "VERIFIE_FONDATEUR"),
+                "what they read is no longer what waits");
         assertTrue(guard.paused());
         assertFalse(reopen(boss, "undo", "VERIFIE_FONDATEUR").withdrawalsPaused());
         assertEquals(5_000, Ledger.balance(jdbc, gate, Ledger.account(person.toString())));
@@ -394,7 +423,13 @@ class MoneyControlsMySqlVerificationTest {
 
         // Removed from the team by the founder, then put back by hand.
         Staff boss = again(founder);
+        String chief = finances.person.account.toString();
+        var post = jdbc.queryForMap("SELECT * FROM admin_staff_post WHERE gate_hash=? AND account_id=?", gate, chief);
+        assertTrue(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, chief));
         team.remove(boss.person.token, client, boss.adminToken, finances.person.account);
+        change("INSERT INTO admin_staff_post (" + String.join(",", post.keySet()) + ") VALUES (" + String.join(",", java.util.Collections.nCopies(post.size(), "?"))
+                + ")", post.values().toArray());
+        assertFalse(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.POST, chief), "the post they had, exactly as it was");
         assertTrue(jdbc.update("UPDATE admin_grant SET revoked_at=NULL,revoked_by=NULL,revoke_reason=NULL WHERE gate_hash=? AND account_id=?", gate,
                 finances.person.account.toString()) > 0);
         assertAdmin(AdminException.Code.NOT_AUTHORIZED, () -> admin.enroll(accountant.person.token, client));
@@ -528,7 +563,9 @@ class MoneyControlsMySqlVerificationTest {
     }
     private int checkpoints() { return jdbc.queryForObject("SELECT COUNT(*) FROM ledger_checkpoint WHERE gate_hash=?", Integer.class, gate); }
     private MoneyControls.Controls close(Staff by, UUID gap, String reason) { return controls.closeGap(by.person.token, client, by.adminToken, gap, reason); }
-    private MoneyControls.Controls reopen(Staff by, String lines, String reason) { return controls.reopen(by.person.token, client, by.adminToken, lines, reason); }
+    private MoneyControls.Controls reopen(Staff by, String lines, String reason) {
+        return controls.reopen(by.person.token, client, by.adminToken, lines, String.valueOf(guard.state().forgedXaf()), reason);
+    }
     /** The same person hours later: signed in again, second factor again. */
     private Staff again(Staff before) {
         String email = emailOf.get(before.person.account);

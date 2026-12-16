@@ -169,6 +169,7 @@ public final class PromotionService {
                     gate, d.id().toString(), d.kind(), d.code(), d.label(), d.discountKind(), d.discountValue(), cap, d.ridesPerClient(),
                     d.maxUses(), d.budgetXaf(), sql(starts), sql(ends), alone ? "active" : "pending", actor, sql(now), sql(now),
                     alone ? actor : null, alone ? sql(now) : null);
+            MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER_ASKED, d.id().toString());
             if (alone) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER, d.id().toString());
             audit(now, context, "PROMOTION_CREATED", d.id(), d.kind().toUpperCase(Locale.ROOT) + (alone ? "" : "_PENDING"));
             if (!alone) waiting[0] = context.accountId();
@@ -197,8 +198,9 @@ public final class PromotionService {
             if (next.equals(row[0]) && actor.equals(row[2])) return new Out<>(view(id.toString(), context), null);
             Instant now = micros(session.serverTime());
             if (!"pending".equals(row[0])) return new Out<PromotionView>(null, AdminException.Code.ALREADY_DECIDED);
-            // Too late, or a budget no longer allowed: it can only be refused.
-            if (accept && (!((Instant) row[3]).isAfter(now) || (Long) row[4] > MAX_BUDGET_XAF)) {
+            // Too late, a budget no longer allowed, or figures changed by hand since it was asked for: it can only be refused.
+            if (accept && (!((Instant) row[3]).isAfter(now) || (Long) row[4] > MAX_BUDGET_XAF
+                    || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER_ASKED, id.toString()))) {
                 return new Out<PromotionView>(null, AdminException.Code.INVALID_REQUEST);
             }
             jdbc.update("UPDATE promotion SET state=?,decided_by=?,decided_at=?,updated_at=? WHERE gate_hash=? AND id=? AND state='pending'",
@@ -306,15 +308,27 @@ public final class PromotionService {
 
     /**
      * Whether Ouimoon may pay this discount: all the offers together never cost more than the budgets decided by the team,
-     * whatever the counters of the offers say. What was spent is read in the ledger.
+     * nor give one client more rides than they allow, whatever the counters of the offers say (those can be changed by hand).
+     * What was spent, and the rides this client already had with a discount, are read in the ledger.
      */
-    static boolean covers(JdbcTemplate jdbc, String gate, long discount) {
+    static boolean covers(JdbcTemplate jdbc, String gate, String clientAccount, long discount) {
         if (discount <= 0) return true;
-        var budgets = new java.util.HashMap<String, Long>();
-        jdbc.query("SELECT id,budget_xaf FROM promotion WHERE gate_hash=? AND state NOT IN ('pending','refused')",
-                rs -> { budgets.put(rs.getString(1), rs.getLong(2)); }, gate);
-        long allowed = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, budgets.keySet()).stream().mapToLong(budgets::get).sum();
-        return discount - Ledger.spendable(jdbc, gate, ACCOUNT) <= allowed;
+        var offers = new java.util.HashMap<String, long[]>();
+        jdbc.query("SELECT id,budget_xaf,rides_per_client FROM promotion WHERE gate_hash=? AND state NOT IN ('pending','refused')",
+                rs -> { offers.put(rs.getString(1), new long[] { rs.getLong(2), rs.getLong(3) }); }, gate);
+        long budget = 0, rides = 0;
+        for (String id : MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, offers.keySet())) {
+            budget += offers.get(id)[0];
+            rides += offers.get(id)[1];
+        }
+        return discount - Ledger.spendable(jdbc, gate, ACCOUNT) <= budget && discounted(jdbc, gate, clientAccount) < rides;
+    }
+    /** The rides this client paid with a discount, but those whose discount went back to Ouimoon. */
+    private static long discounted(JdbcTemplate jdbc, String gate, String clientAccount) {
+        return jdbc.queryForList("SELECT DISTINCT o.credit_account FROM ledger_entry p JOIN ledger_entry o ON o.gate_hash=p.gate_hash AND o.journal=p.journal "
+                + "AND o.credit_account=p.credit_account AND o.debit_account=? WHERE p.gate_hash=? AND p.debit_account IN (?,?) AND p.credit_account LIKE 'hold:ride:%'",
+                String.class, ACCOUNT, gate, Ledger.account(clientAccount), Ledger.earnings(clientAccount)).stream()
+                .filter(hold -> Ledger.lines(jdbc, gate, "release:" + hold).stream().noneMatch(line -> ACCOUNT.equals(line.credit()))).count();
     }
 
     /** The ride is finished: its discount is spent for good. */
