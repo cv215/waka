@@ -256,7 +256,10 @@ public final class PersistentVoyageService {
     /** The owner cancels; repeating it changes nothing. Another driver's voyage is indistinguishable from an unknown one. */
     public VoyageView cancel(char[] token, String client, UUID voyageId, String reasonCode) {
         if (voyageId == null || reasonCode == null || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        // Founder, 15 December 2026: each passenger is told, with everything he gets back (several bookings, one alert).
+        Map<String, Long> passengers = new java.util.LinkedHashMap<>();
+        VoyageView cancelled = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            passengers.clear();
             var rows = jdbc.query("SELECT state FROM voyage WHERE gate_hash=? AND id=? AND driver_account_id=? FOR UPDATE",
                     (rs, n) -> rs.getString(1), gate, voyageId.toString(), session.accountId().toString());
             if (rows.isEmpty()) return new Out<VoyageView>(null, VoyageException.Code.NOT_FOUND);
@@ -272,10 +275,26 @@ public final class PersistentVoyageService {
                     if (!r.active(now)) continue;
                     var settlement = "confirmed".equals(r.state) ? VoyageRules.cancelledByDriver(r.total) : null;
                     end(r.id, "cancelled_by_driver", now, settlement);
+                    passengers.merge(r.client, settlement == null ? 0L : settlement.refundXaf(), Long::sum);
                 }
             }
             return new Out<>(view(voyageId, false, now), null);
         }));
+        passengers.forEach((passenger, refund) -> tell(a -> a.voyageCancelled(UUID.fromString(passenger), refund)));
+        return cancelled;
+    }
+
+    /** This booking was just paid (called by the payments, outside their transaction): the driver of the voyage is told. */
+    public void paid(UUID reservationId) {
+        if (reservationId == null) return;
+        jdbc.query("SELECT v.driver_account_id,r.seats FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
+                + "WHERE r.gate_hash=? AND r.id=? AND r.state='confirmed'", (rs, n) -> Map.entry(UUID.fromString(rs.getString(1)), rs.getInt(2)),
+                gate, reservationId.toString()).forEach(booking -> tell(a -> a.voyagePaid(booking.getKey(), booking.getValue())));
+    }
+    private void tell(java.util.function.Consumer<com.waka.notifications.DriverAlerts> alert) {
+        var alerting = alerts;
+        if (alerting == null) return;
+        try { alert.accept(alerting); } catch (RuntimeException ignored) { /* an alert never blocks a voyage */ }
     }
 
     /**

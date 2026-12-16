@@ -22,9 +22,11 @@ const withdrawalPrice = {
 const topupMin = 500, topupMax = 200000, withdrawMin = 2000, withdrawMax = 200000;
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
-int withdrawalFee(String pocket, String method, int amount) {
+/// What arrives on the number when [total] leaves the pocket (founder, 15 December 2026: the fee is part of the sum
+/// withdrawn). The fee is the rest, to the franc; the prices above apply to the sum received.
+int withdrawalReceived(String pocket, String method, int total) {
   final price = withdrawalPrice[pocket]![method]!;
-  return (amount * price.perMille + 999) ~/ 1000 + price.fixed;
+  return (total - price.fixed) * 1000 ~/ (1000 + price.perMille);
 }
 
 Never _bad() => throw const PhotoProblem(PhotoFailure.invalidResponse);
@@ -84,18 +86,17 @@ class PaymentView {
 }
 
 class WithdrawalView {
-  const WithdrawalView(this.withdrawalId, this.pocket, this.amountXaf, this.feeXaf, this.state);
-  final String withdrawalId, pocket, state;
+  const WithdrawalView(this.withdrawalId, this.pocket, this.method, this.amountXaf, this.feeXaf, this.state);
+  final String withdrawalId, pocket, method, state;
   final int amountXaf, feeXaf;
 
   static WithdrawalView parse(Object? value) {
     final v = _exact(value, const {'withdrawalId', 'pocket', 'method', 'amountXaf', 'feeXaf', 'state', 'createdAt', 'settledAt',
       'idempotentReplay'});
-    _in(v['method'], const {'cm.mtn', 'cm.orange'});
     _time(v['createdAt']);
     _time(v['settledAt'], required: false);
     if (v['idempotentReplay'] is! bool) _bad();
-    return WithdrawalView(_id(v['withdrawalId']), _in(v['pocket'], pockets), _amount(v['amountXaf']), _amount(v['feeXaf']),
+    return WithdrawalView(_id(v['withdrawalId']), _in(v['pocket'], pockets), _in(v['method'], const {'cm.mtn', 'cm.orange'}), _amount(v['amountXaf']), _amount(v['feeXaf']),
         _in(v['state'], withdrawalStates));
   }
 }
