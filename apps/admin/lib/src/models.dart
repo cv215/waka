@@ -3,6 +3,8 @@ library;
 
 import 'dart:math' show min;
 
+import 'review_reasons.dart' show documentNames;
+
 final uuidPattern = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 final tokenPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
 final reasonPattern = RegExp(r'^[A-Z][A-Z0-9_]{2,47}$');
@@ -1440,6 +1442,45 @@ class VehicleConditionItem {
           text(m['model']), text(m['color']), year as int?, level(m['validatedLevel'], optional: true), uuid(m['applicationId']),
           List.unmodifiable(pairs));
     }));
+  }
+}
+
+/// K58 (founder, 16 December 2026): one piece sent by a driver already approved and waiting for an examiner. No account, no
+/// plate, no telephone.
+class DriverPieceItem {
+  const DriverPieceItem(this.pieceId, this.isPhoto, this.code, this.document, this.fileId, this.validUntil, this.expired, this.sentAt,
+      this.applicationId, this.category, this.firstName, this.brand, this.model, this.color, this.year, this.own);
+  final String pieceId, code, fileId, applicationId, category;
+  final bool isPhoto, expired;
+  /// The founder's own piece: nobody else ever receives his own.
+  final bool own;
+  final String? document, firstName, brand, model, color;
+  final int? year;
+  final DateTime? validUntil;
+  final DateTime sentAt;
+
+  String get car => [brand, model, color, if (year != null) '$year'].whereType<String>().join(' · ');
+  String get name => isPhoto ? 'Photo « ${photoLabels[code]} »' : documentNames[code] ?? document ?? code;
+
+  static (List<DriverPieceItem>, String?) parsePage(Object? value) {
+    final m = exact(value, {'items', 'next'}), list = m['items'];
+    if (list is! List || list.length > 50) throw const ResponseShapeError();
+    final seen = <String>{};
+    String? text(Object? v) => v == null ? null : v is String && v.length <= 300 ? v : throw const ResponseShapeError();
+    return (List.unmodifiable(list.map((item) {
+      final m = exact(item, {'pieceId', 'kind', 'code', 'document', 'fileId', 'validUntil', 'expired', 'sentAt', 'applicationId', 'category',
+        'firstName', 'brand', 'model', 'color', 'year', 'own'});
+      final photo = m['kind'] == 'photo', code = m['code'], year = m['year'], id = uuid(m['pieceId']);
+      if ((!photo && m['kind'] != 'document') || code is! String || photo != photoViews.contains(code) ||
+          (!photo && !reasonPattern.hasMatch(code)) || (photo && (m['document'] != null || m['validUntil'] != null)) ||
+          m['expired'] is! bool || m['own'] is! bool || !{'taxi', 'private'}.contains(m['category']) ||
+          (year != null && (year is! int || year < 1900 || year > 2100)) || !seen.add(id)) {
+        throw const ResponseShapeError();
+      }
+      return DriverPieceItem(id, photo, code, text(m['document']), uuid(m['fileId']), day(m['validUntil']), m['expired'] as bool,
+          instant(m['sentAt']), uuid(m['applicationId']), m['category'] as String, text(m['firstName']), text(m['brand']), text(m['model']),
+          text(m['color']), year as int?, m['own'] as bool);
+    })), pageCursor(m['next']));
   }
 }
 

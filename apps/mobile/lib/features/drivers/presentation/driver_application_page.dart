@@ -694,7 +694,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       tr('Cette action n’est pas possible maintenant.'),
     PhotoFailure.tooLarge => tr('L’image dépasse 10 Mo. Choisis une image plus légère.'),
     PhotoFailure.unsupported => tr('Format non accepté : seules les images JPEG ou PNG sont possibles.'),
-    PhotoFailure.notEditable => tr('Le dossier ne peut plus être modifié.'),
+    PhotoFailure.notEditable => tr('Cette pièce ne peut pas être changée maintenant : elle est déjà acceptée et valable, un agent la regarde, ou le dossier est fermé.'),
     PhotoFailure.unavailable => tr('Les pièces sont momentanément indisponibles. Réessaie plus tard.'),
     _ => tr('Cette action n’a pas abouti. Relis l’état des pièces.'),
   };

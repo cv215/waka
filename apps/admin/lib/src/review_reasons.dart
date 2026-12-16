@@ -207,7 +207,7 @@ String proposeDetails(String action, String reasonCode, List<JudgedItem> items, 
   final toFix = items.where((i) => i.toFix).toList();
   if (action == 'approve') {
     if (waived.isEmpty) return 'Bonne nouvelle : ton dossier est approuvé. Bienvenue chez Ouimoon !';
-    return _fit('Bonne nouvelle : ton dossier est approuvé. Bienvenue chez Ouimoon ! Garde ces pièces prêtes, l’équipe peut te les demander :',
+    return _fit('Bonne nouvelle : ton dossier est approuvé. Bienvenue chez Ouimoon ! Envoie maintenant ces pièces depuis « Mes pièces », dans ton profil chauffeur :',
         [for (final name in waived) '• $name.'], '', waived.map((n) => (n, '')).toList());
   }
   final lines = [for (final i in toFix) (i.name, _phrase(i)), for (final m in missing) (m.name, _missingPhrase(m))];

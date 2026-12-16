@@ -326,6 +326,8 @@ public final class AccountDeletions {
         jdbc.update("DELETE FROM road_report_vote WHERE gate_hash=? AND account_id=?", gate, account);
         // The condition of the driver's car (11 December 2026): declarations and decisions go with the account.
         jdbc.update("DELETE FROM vehicle_condition WHERE gate_hash=? AND account_id=?", gate, account);
+        // The pieces he sent after his approval (16 December 2026): what waited, and the decisions about them.
+        jdbc.update("DELETE FROM driver_piece_review WHERE gate_hash=? AND account_id=?", gate, account);
         // The voyage seats an examiner set for his car (11 December 2026) go with it too.
         jdbc.update("DELETE FROM voyage_vehicle_seats WHERE gate_hash=? AND account_id=?", gate, account);
         // The nickname a driver called him by (12 December 2026) goes with it.

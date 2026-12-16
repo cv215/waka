@@ -27,6 +27,9 @@ class _Waiting {
 /// The colour of a task's pill. It always comes with a word: the colour alone never carries the information.
 enum Urgency { urgent, soon, normal }
 
+/// The key of the line that opens « Pièces à examiner ».
+const driverPiecesTask = 'driver-pieces';
+
 /// One line of « À traiter »: something that waits for an agent, built only from what the server returned.
 class AdminTask {
   const AdminTask({required this.key, required this.section, required this.icon, required this.title, required this.detail,
@@ -139,6 +142,16 @@ class TaskBoard extends ChangeNotifier {
               pill: waitedShort(item.submittedAt, now), urgency: byAge(item.submittedAt, now), at: item.submittedAt,
               applicationId: item.applicationId));
         }
+      }),
+      // K58: one line for all the pieces sent after the approval, with the oldest wait.
+      if (session.canExamine) read('Pièces des chauffeurs', () async {
+        final (pieces, next) = await api.driverPieces(client, ref, admin);
+        if (pieces.isEmpty) return;
+        final oldest = pieces.first.sentAt, many = pieces.length > 1;
+        found.add(AdminTask(key: driverPiecesTask, section: AdminSection.applications, icon: Icons.fact_check_outlined,
+            title: many ? '${pieces.length}${next == null ? '' : ' +'} pièces à examiner' : 'Pièce à examiner',
+            detail: 'Chauffeurs approuvés · ${many ? 'la plus ancienne envoyée' : 'envoyée'} ${waited(oldest, now)}',
+            pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
       }),
       if (session.canAssist) read('Incidents', () async {
         for (final i in await api.incidents(client, ref, admin)) {

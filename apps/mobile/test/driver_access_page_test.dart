@@ -71,7 +71,7 @@ void main() {
     final login = await show(tester, json('new_reservations_blocked', reasons: ['DOCUMENT_EXPIRED'], renew: ['INSURANCE']));
     expect(find.text('Nouvelles réservations bloquées'), findsOneWidget);
     expect(find.textContaining('Une pièce essentielle a expiré'), findsOneWidget);
-    expect(find.text('À renouveler dans ma candidature : 1 pièce(s).'), findsOneWidget);
+    expect(find.text('À renouveler dans « Mes pièces » : 1 pièce(s).'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

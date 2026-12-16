@@ -1151,3 +1151,40 @@ Le niveau est calculé par le serveur à chaque appel (habilitations et poste de
 - **A28** : un dossier `approved` auquel il manque des informations de la voiture accepte encore `PATCH /api/v1/driver-applications/{id}`, seulement pour remplir les champs vides. Un champ déjà déclaré ne change plus (409 `NOT_EDITABLE`). Sans `offeredPassengerSeats`, aucune demande de course n'arrive et aucun voyage ne peut être publié.
 
 Preuves : `AdmissionReviewMySqlVerificationTest` (dossier vide du fondateur, le sien compris ; permis seul manquant ; suppléant et chef avec et sans permis ; examinateur ordinaire ; propre dossier refusé au suppléant et au chef ; motif réservé refusé ; double envoi ; voiture complétée après coup), `admin_test.dart`, `own_application_test.dart` et `driver_hub_test.dart`.
+
+### K58 - Pièces envoyées après l'approbation (décision du fondateur du 16 décembre 2026)
+
+« Le chauffeur validé envoie les pièces manquantes depuis son dossier, un examinateur les regarde, et il continue de rouler pendant ce temps. » Pas de délai ni de blocage : les deux ont été proposés et écartés.
+
+Serveur : `DriverPieces`, `PieceReviews`, `DriverPiecesController` ; table `driver_piece_review` (migration V85), une ligne par pièce à examiner, avec sa décision. Le fichier reste dans `driver_document` ou `vehicle_photo`. La décision du dossier n'est jamais modifiée.
+
+- **Ce qu'un chauffeur approuvé peut envoyer** : une pièce ou une photo absente, à corriger, expirée, ou reçue sans avoir jamais été jugée. Les envois gardent leurs routes (A29, A30), leurs contrôles de fichier et leur `Idempotency-Key`. Nouveaux refus, vérifiés avant de lire l'image puis de nouveau au moment d'écrire :
+  - 409 `PIECE_STILL_VALID` : pièce acceptée et encore valable. La remplacer couperait son accès.
+  - 409 `PIECE_UNDER_REVIEW` : un examinateur l'a déjà, y compris depuis un changement de situation. Exception : une pièce dont la date passe pendant l'attente peut être remplacée.
+- **Pendant l'examen il roule** : envoyer une pièce ne change pas son accès. Une pièce refusée ensuite ne le coupe pas non plus. Une identité ou un permis **accepté puis expiré** bloque les nouvelles courses, comme avant (A32), même quand le fondateur avait approuvé sans lui ; l'acceptation du nouveau rouvre l'accès. L'acceptation se lit dans les décisions : une pièce expirée jugée de nouveau dans un autre dossier ne rouvre rien. Les pièces du véhicule qu'une dérogation a laissées de côté ne bloquent toujours pas.
+- **À l'approbation** : ce qui a été envoyé sans être jugé entre dans la file ; ce qui attendait d'un dossier précédent du même compte est refermé.
+- **Pendant un changement de situation** : une pièce acceptée et valable, avec laquelle il roule, ne peut pas être remplacée depuis le nouveau dossier.
+- **Examen** : fonction `ADMISSION` avec la session d'administration. Personne ne voit ni ne décide ses propres pièces (403 `CONFLICT_OF_INTEREST`), sauf le super administrateur. Seuls les comptes ouverts et encore approuvés apparaissent.
+- **Une seule décision** : compte, dossier puis pièce sont verrouillés dans cet ordre. Déjà décidée ou remplacée : 409 `ALREADY_DECIDED`. Date passée : 409 `PIECE_EXPIRED`, seule une correction est possible. Même agent, même décision, même clé : même réponse (`idempotentReplay: true`).
+- **Motifs d'une correction** (listes fermées, aucun texte libre), les mêmes que pour un dossier :
+  - photo : `PLATE_UNREADABLE`, `PHOTO_UNUSABLE`, `PHOTO_FRAMING`, `PHOTO_VEHICLE_MISMATCH`, `VEHICLE_NOT_ELIGIBLE` ;
+  - identité et permis : `DOCUMENT_UNREADABLE`, `DOCUMENT_INCOMPLETE`, `DOCUMENT_EXPIRED`, `DOCUMENT_WRONG_TYPE`, `NAME_MISMATCH`, `LICENCE_CATEGORY_WRONG`, `DOCUMENT_FALSIFIED` ;
+  - pièce du véhicule : `DOCUMENT_UNREADABLE`, `DOCUMENT_INCOMPLETE`, `DOCUMENT_EXPIRED`, `DOCUMENT_WRONG_TYPE`, `VEHICLE_MISMATCH`, `INSURANCE_NOT_COVERING`, `VEHICLE_NOT_ELIGIBLE`, `DOCUMENT_FALSIFIED`.
+- **Journal** : `PRIVATE_FILE_READ` à chaque lecture d'image (routes existantes), `DRIVER_PIECE_DECIDED` à chaque décision, `DRIVER_OWN_PIECE_DECIDED` quand le super administrateur décide la sienne, `DRIVER_PIECE_DECISION_DENIED` quand un agent tente de décider la sienne (une ligne par minute au plus) (objet `driver_piece_review`, motif ou `ACCEPTED`).
+- **Arrêter un chauffeur** : une correction demandée ne l'arrête pas. Devant une pièce falsifiée, l'agent demande son retrait (« Demandes de retrait ») ; l'écran le propose.
+
+| Route | Corps ou paramètres | Réponse |
+|---|---|---|
+| `GET /api/v1/driver-applications/{applicationId}/pieces` | Aucun paramètre, aucun corps. | 200, les pièces de ce dossier approuvé. Dossier d'un autre ou inconnu : 404 ; pas approuvé : 409 `NOT_APPROVED`. |
+| `GET /api/v1/admin/driver-pieces` | Rien, ou `after` avec le curseur de la page précédente. | 200, `{"items", "next"}`, la plus ancienne en tête, 50 par page. |
+| `POST /api/v1/admin/driver-pieces/{pieceId}/decisions` | `Idempotency-Key` ; exactement `{"action": "accept"\|"request_correction", "reasonCode": ""\|motif}`. | 200, `{"pieceId", "state": "accepted"\|"to_correct", "reasonCode", "decidedAt", "idempotentReplay"}`. |
+
+Réponse du chauffeur, exactement : `{"applicationId", "category", "pieces", "serverTime"}`. Chaque pièce, exactement : `{"kind": "document"\|"photo", "code", "document", "explanation", "state": "missing"\|"received"\|"to_correct"\|"expired"\|"accepted", "reasonCode", "validUntil", "sentAt", "waiting", "sendable", "blocking", "needsRegistration"}`. `sendable` dit si l'envoi est possible, `blocking` si les nouvelles courses attendent cette pièce, `needsRegistration` si l'immatriculation doit d'abord être déclarée.
+
+Ligne de la file, exactement : `{"pieceId", "kind", "code", "document", "fileId", "validUntil", "expired", "sentAt", "applicationId", "category", "firstName", "brand", "model", "color", "year", "own"}`. Ni compte, ni plaque, ni téléphone. Toutes les réponses sont `no-store`.
+
+- **Application chauffeur** : « Mes pièces » dans « Mon profil chauffeur » et, quand une pièce bloque, dans « Mon accès chauffeur » ; en français et en anglais. **Administration** : « Pièces à examiner » depuis « Candidatures à examiner », et une ligne dans « À traiter » ; l'écran exige d'afficher l'image avant d'accepter (le serveur, lui, ne le vérifie pas ; le journal dit qui l'a lue). Le message d'approbation invite à envoyer les pièces depuis « Mes pièces ».
+- **Suppression du compte** : les lignes de cette table sont effacées avec le compte.
+- **Limites connues** : une pièce encore valable ne se renouvelle pas à l'avance ; un mauvais fichier envoyé attend la décision d'un agent avant d'être refait ; le chauffeur lit la décision dans l'application, sans notification ; une pièce acceptée sans date de fin ne s'arrête jamais et ne se remplace plus.
+
+Preuves : `DriverPiecesMySqlVerificationTest` sur MySQL (envoi et accès gardé, autre chauffeur, dossier non approuvé, pièce encore valable ou en examen, double envoi simultané, fichier ou date invalide, refus sans coupure, identité et permis expirés, file et pages, propres pièces, agent sans la fonction, deux examinateurs en même temps, changement de situation, pièce expirée jugée ailleurs, retour d'un ancien serveur), `DriverPiecesControllerTest`, `AccountDeletionMySqlVerificationTest`, `driver_pieces_test.dart` dans les deux applications, `review_reasons_test.dart`.

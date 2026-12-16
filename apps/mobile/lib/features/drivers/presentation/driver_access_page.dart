@@ -12,6 +12,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart' show tellApplicationFailure;
+import 'driver_pieces_page.dart';
 
 Map<String, String> get _reasonTexts => {
   'NO_APPLICATION': tr('Aucun dossier chauffeur pour ce compte.'),
@@ -95,6 +96,12 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     if (widget.login.application != null) Navigator.of(context).pop();
   }
 
+  Future<void> _openPieces() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => DriverPiecesPage(login: widget.login, applicationId: _view!.applicationId!)));
+    if (mounted) await _load();
+  }
+
   (String, String) _summary(DriverAccessView view) => switch (view.access) {
     'active' => (tr('Accès actif'), switch (view.basis) {
       'trial' => tr('Tu es dans ton essai de 7 jours.'),
@@ -167,9 +174,14 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
           ],
           for (final reason in view.reasons)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_reasonTexts[reason] ?? reason)),
-          if (view.documentsToRenew.isNotEmpty)
+          if (view.documentsToRenew.isNotEmpty) ...[
             Padding(padding: const EdgeInsets.only(top: 8),
-                child: Text(tr('À renouveler dans ma candidature : {length} pièce(s).', {'length': view.documentsToRenew.length}))),
+                child: Text(tr('À renouveler dans « Mes pièces » : {length} pièce(s).', {'length': view.documentsToRenew.length}))),
+            // Founder, 16 December 2026: the new piece is sent from here and examined; new rides come back once accepted.
+            if (widget.login.gateway is DriverPiecesGateway && view.applicationId != null)
+              Padding(padding: const EdgeInsets.only(top: 12), child: FilledButton(onPressed: _busy ? null : _openPieces,
+                  child: Text(tr('Ouvrir mes pièces')))),
+          ],
           if (view.category == 'private' && view.trial != null && view.trial != 'not_started' && widget.login.gateway is PaymentGateway)
             Padding(padding: const EdgeInsets.only(top: 16), child: FilledButton(onPressed: _busy ? null : _subscribe,
                 child: Text(tr('Prendre 30 jours d’abonnement (3 000 F)')))),

@@ -7,6 +7,7 @@ import 'account_deletion_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
+import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
@@ -343,6 +344,12 @@ abstract interface class DriverDocumentGateway {
   Future<DocumentUpload> uploadDocument(LoginSession session, String client, String applicationId, String code,
       String key, List<int> bytes, String contentType, DateTime? validUntil);
   void dispose();
+}
+
+/// K58 (founder, 16 December 2026): the pieces of a driver already approved. They are sent with [DriverDocumentGateway]
+/// and [VehiclePhotoGateway]; the server says which may be sent.
+abstract interface class DriverPiecesGateway {
+  Future<DriverPieces> driverPieces(LoginSession session, String client, String applicationId);
 }
 
 /// Founder, 11 December 2026: the approved driver classes the condition of his car on three levels; an examiner checks it
