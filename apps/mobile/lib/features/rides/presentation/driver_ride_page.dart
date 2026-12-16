@@ -9,6 +9,9 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 
+import '../../drivers/presentation/car_seats_page.dart';
+import '../../drivers/presentation/driver_access_page.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -106,7 +109,8 @@ class DriverRidePage extends StatefulWidget {
   /// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): online and rung with the phone locked.
   final StayOnline stay;
   /// On the website, asks the browser for the notifications that ring for a ride, when he touches « En ligne ».
-  final Future<void> Function(LoginFlow login) rideAlerts;
+  /// False when this phone could ring for a ride and its notifications were refused.
+  final Future<bool> Function(LoginFlow login) rideAlerts;
   @override
   State<DriverRidePage> createState() => _DriverRidePageState();
 }
@@ -119,6 +123,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Where the driver is and, optionally, where he goes (R15), by name (K35), GPS or the map.
   _Spot _spot = _Spot.here;
   List<PlaceSuggestion> _places = const [];
+  /// What was written when the search answered no place at all.
+  String? _nothingFor;
   String _placeSession = randomLoginId();
   Timer? _typing;
   RidePoint? _position, _destination;
@@ -154,6 +160,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Rides carried now, plus the ones that just ended until the driver closes them.
   List<CityRideView> _rides = const [];
   String? _message, _quietFailure;
+  /// This phone could ring for a ride and its notifications are refused.
+  bool _alertsBlocked = false;
   Timer? _poll, _presence, _gps, _roadTimer;
   late final _incidents = IncidentSender(widget.login);
   late final AppLifecycleListener _lifecycle;
@@ -182,6 +190,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _run(() async {
       final (session, client) = _context();
       final rides = await _gateway.driverRides(session, client);
+      // His file says whether the car still has no number of seats; unread, the page simply does not say it.
+      if (mounted && widget.login.application == null && !widget.login.noApplication) {
+        unawaited(widget.login.refreshApplication().then((_) { if (mounted) setState(() {}); }));
+      }
       if (!mounted || rides.isEmpty) return;
       setState(() => _rides = rides);
       if (_carrying) await _sendPresence(true);
@@ -447,7 +459,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       final (session, client) = _context();
       final list = await (widget.login.gateway as RideGateway)
           .placeSuggestions(session, client, text.trim(), _placeSession, near: _position ?? _destination);
-      if (mounted && spot == _spot) setState(() => _places = list);
+      if (mounted && spot == _spot) setState(() { _places = list; _nothingFor = list.isEmpty ? text.trim() : null; });
     }, quiet: true));
   }
 
@@ -468,9 +480,32 @@ class _DriverRidePageState extends State<DriverRidePage> {
     });
   });
 
+  /// What stops him, each with the button that repairs it (founder, 16 December 2026).
+  Widget _blocked(ThemeData theme, String text, String action, VoidCallback repair, {Key? key}) => Card(
+    key: key,
+    margin: const EdgeInsets.only(bottom: 12),
+    child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(liveRegion: true, child: Text(text, style: theme.textTheme.bodyMedium)),
+      Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: _busy ? null : repair, child: Text(action))),
+    ])),
+  );
+
+  List<Widget> _repairs(ThemeData theme) => [
+    if (carSeatsMissing(widget.login))
+      _blocked(theme, tr('Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.'), tr('Ajouter mes places'),
+          () async { await openCarSeats(context, widget.login); if (mounted) setState(() {}); }, key: const Key('places-manquantes')),
+    if (_alertsBlocked)
+      _blocked(theme, tr('Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.'), tr('Les autoriser'), () async {
+        final on = await openNotificationHelp(context, () => widget.rideAlerts(widget.login));
+        if (on && mounted) setState(() => _alertsBlocked = false);
+      }, key: const Key('notifications-bloquees')),
+  ];
+
   Future<void> _goOnline() => _run(() async {
     // At the touch itself: a browser may refuse to ask later.
-    unawaited(widget.rideAlerts(widget.login));
+    unawaited(widget.rideAlerts(widget.login).then((on) {
+      if (mounted && _alertsBlocked == on) setState(() => _alertsBlocked = !on);
+    }));
     if (_whereTo.text.trim().isNotEmpty && _destination == null) {
       setState(() => _message = tr('Choisis ta direction dans la liste qui s’affiche, ou efface-la.'));
       return;
@@ -806,6 +841,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       );
 
   List<Widget> _suggestions(_Spot spot) => [
+    if (_spot == spot && _places.isEmpty && _nothingFor != null && _nothingFor == (spot == _Spot.here ? _where : _whereTo).text.trim())
+      Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Semantics(liveRegion: true,
+          child: Text(tr('Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.')))),
     if (_spot == spot)
       for (final place in _places)
         ListTile(
@@ -1182,6 +1220,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
       // Above the list, always in view: a wrong code or a refusal is read where the driver is, however long the list.
       if (_message != null) Padding(padding: EdgeInsets.fromLTRB(20, _following ? 0 : 14, 20, 8),
           child: Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600)))),
+      if (_message != null && _message == driverRideMessage(PhotoFailure.driverNotAllowed))
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: AlignmentDirectional.centerStart,
+            child: TextButton(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => DriverAccessPage(login: widget.login))), child: Text(tr('Voir ce qui bloque'))))),
       Flexible(child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, _following ? 0 : 10, 20, offer == null ? 16 : 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -1201,6 +1243,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         ]),
         if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
         const SizedBox(height: 12),
+        ..._repairs(theme),
         if (!_online) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
             color: scheme.primary,
@@ -1230,9 +1273,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
             Text(tr('Avec une direction, tu reçois les clients à 10 min au plus qui vont dans ton sens.'),
                 style: theme.textTheme.bodySmall),
           ],
-          if (_gpsMissing && _position == null)
+          if (_gpsMissing && _position == null) ...[
             Padding(padding: EdgeInsets.only(top: 8),
                 child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
+            Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+                onPressed: _busy ? null : () async { if (await openLocationHelp(context) && mounted) await _goOnline(); },
+                child: Text(tr('Autoriser ma position')))),
+          ],
         ],
         if (_visibleNearby.isNotEmpty) ...[
           const SizedBox(height: 12),

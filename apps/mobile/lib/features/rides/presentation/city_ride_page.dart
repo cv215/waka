@@ -18,6 +18,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/presentation/preference_store.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -190,6 +191,8 @@ class _CityRidePageState extends State<CityRidePage> {
   bool? _immersive;
   final _originFocus = FocusNode(), _destinationFocus = FocusNode();
   List<PlaceSuggestion> _suggestions = const [];
+  /// What was written when the search answered no place at all.
+  String? _nothingFor;
   List<RecentPlace> _recents = const [];
   /// « Maison » and « Travail » (K44), on this phone only. [_saving]: the slot whose address is being chosen.
   SavedPlaces _saved = const SavedPlaces();
@@ -350,7 +353,10 @@ class _CityRidePageState extends State<CityRidePage> {
     _typing = Timer(widget.typingDelay, () => _run(() async {
       final (session, client) = _context();
       final list = await _gateway.placeSuggestions(session, client, text.trim(), _placeSession, near: near);
-      if (mounted && field == _active) setState(() => _suggestions = list);
+      // An answer also clears what an earlier search without network had said.
+      if (mounted && field == _active) {
+        setState(() { _suggestions = list; _nothingFor = list.isEmpty ? text.trim() : null; _message = null; _failure = null; });
+      }
     }, quiet: true));
   }
 
@@ -580,11 +586,18 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   /// The pickup at this phone's position (GPS; only over https in a browser).
+  static String get _noPosition => tr('Position introuvable : autorise la localisation, ou écris le lieu de départ.');
+
+  /// The page that allows the position again, then the search of the point once more.
+  Future<void> _allowPosition() async {
+    if (await openLocationHelp(context) && mounted) await _here();
+  }
+
   Future<void> _here() => _run(() async {
     final point = await widget.readPosition();
     if (!mounted) return;
     if (point == null) {
-      setState(() => _message = tr('Position introuvable : autorise la localisation, ou écris le lieu de départ.'));
+      setState(() => _message = _noPosition);
       return;
     }
     if (_set(_Field.origin, point, _hereLabel)) await _askPrices();
@@ -637,7 +650,8 @@ class _CityRidePageState extends State<CityRidePage> {
             if (!planning && !_pinning) for (final action in widget.actions ?? const <Widget>[]) _round(action),
           ]),
         )),
-        if (offline) _offlineBanner(),
+        // The search covers the banner: it says it itself, above its two fields.
+        if (offline && !planning) _offlineBanner(),
         if (planning) _planSheet()
         else
           // In a browser the map is a page element that would take the touches meant for what is drawn over it.
@@ -738,8 +752,11 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   /// The refusal or problem of the last action, in full (never cut): read out by a screen reader when it appears.
-  Widget _messageText() => Semantics(liveRegion: true,
-      child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error)));
+  Widget _messageText({bool retry = false}) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+    if (_message == _noPosition) TextButton(onPressed: _busy ? null : _allowPosition, child: Text(tr('Autoriser ma position'))),
+    if (retry) TextButton(onPressed: _busy ? null : _retryNow, child: Text(tr('Réessayer'))),
+  ]);
 
   /// Shown where the eye already is: under the trip, the search box or « Où vas-tu ? », not at the end of a list that a
   /// small phone or the tabs would hide.
@@ -789,7 +806,7 @@ class _CityRidePageState extends State<CityRidePage> {
   /// No driver accepted in time: the same trip, a new price from the server, a new search.
   void _searchAgain() => _order(fresh: true);
 
-  /// Asks again what was lost: the ride or the search in progress, else the prices.
+  /// Asks again what was lost: the ride or the search in progress, the prices, or the place being written.
   void _retryNow() {
     if (_ride != null || _search != null) {
       _run(_refreshNow);
@@ -797,6 +814,8 @@ class _CityRidePageState extends State<CityRidePage> {
       _prices();
     } else {
       setState(() { _failure = null; _message = null; });
+      final text = (_active == _Field.origin ? _originText : _destinationText).text;
+      if (_editing && _suggestions.isEmpty && (_active == _Field.origin ? _origin : _destination) == null) _typed(_active, text);
     }
   }
 
@@ -1075,7 +1094,8 @@ class _CityRidePageState extends State<CityRidePage> {
                 const SizedBox(height: 14),
               ],
               // Just above the two fields: still in view when the keyboard of a small phone covers the lower half.
-              if (_showMessage) Padding(padding: const EdgeInsets.only(bottom: 12), child: _messageText()),
+              if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 12),
+                  child: _messageText(retry: _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable)),
               // The two points, as on Uber: a dot for the pickup, a square for the destination, a line between them.
               Container(
                 decoration: BoxDecoration(border: Border.all(color: scheme.onSurface, width: 1.5),
@@ -1114,6 +1134,10 @@ class _CityRidePageState extends State<CityRidePage> {
                   title: Text(tr('Ma position'), style: TextStyle(fontWeight: FontWeight.w600)),
                   onTap: _busy ? null : _here,
                 ),
+              if (_suggestions.isEmpty && _nothingFor != null
+                  && _nothingFor == (_active == _Field.origin ? _originText : _destinationText).text.trim())
+                Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Semantics(liveRegion: true,
+                    child: Text(tr('Aucun lieu trouvé. Vérifie l’écriture, ou essaie un quartier ou un lieu connu.')))),
               for (final place in _suggestions)
                 ListTile(
                   contentPadding: EdgeInsets.zero,

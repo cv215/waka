@@ -9,7 +9,7 @@ import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
 
-import '../../drivers/presentation/driver_hub_page.dart' show DriverHubPage;
+import '../../drivers/presentation/car_seats_page.dart' show openCarSeats;
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -622,7 +622,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
-                onCompleteCar: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => DriverHubPage(login: widget.login))),
+                onCompleteCar: () => openCarSeats(context, widget.login),
                 loadMaxSeats: () {
               final (session, client) = _context();
               return _gateway.driverVoyageSeats(session, client);

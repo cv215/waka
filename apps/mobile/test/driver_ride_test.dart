@@ -239,7 +239,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
       newRideAlert: () { alertsPlayed++; return true; },
       voice: (sentence) { spoken.add(sentence); return true; },
       stay: const _FakeStay(),
-      rideAlerts: (_) async => alertsAsked++,
+      rideAlerts: (_) async { alertsAsked++; return true; },
       pollEvery: pollEvery, presenceEvery: null);
   await tester.pumpWidget(MaterialApp(theme: tabs ? buildWakaTheme(WakaThemeChoice.dark) : null, home: tabs
       ? Scaffold(body: page, bottomNavigationBar: const SizedBox(height: _tabsHeight)) : page));

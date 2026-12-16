@@ -223,18 +223,26 @@ class _QuickReportSheet extends StatefulWidget {
 
 class _QuickReportSheetState extends State<_QuickReportSheet> {
   final _text = TextEditingController();
+  final _writing = FocusNode();
   String? _category, _problem;
   bool _busy = false;
 
   @override
   void dispose() {
     _text.dispose();
+    _writing.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
     final category = _category, text = _text.text.trim();
-    if (category == null || text.isEmpty || _busy) return;
+    if (_busy) return;
+    // Never a grey button: it shows what is missing, and goes there (founder, 16 December 2026).
+    if (category == null) return setState(() => _problem = tr('Choisis d’abord le problème, en haut.'));
+    if (text.isEmpty) {
+      setState(() => _problem = tr('Écris ce qui s’est passé pour pouvoir envoyer.'));
+      return _writing.requestFocus();
+    }
     setState(() { _busy = true; _problem = null; });
     try {
       final view = await widget.send(category, text);
@@ -266,22 +274,22 @@ class _QuickReportSheetState extends State<_QuickReportSheet> {
           Wrap(spacing: 8, runSpacing: 4, children: [
             for (final c in widget.categories)
               ChoiceChip(label: Text(incidentCategories[c]!), selected: _category == c,
-                  onSelected: _busy ? null : (_) => setState(() => _category = c)),
+                  onSelected: _busy ? null : (_) => setState(() { _category = c; _problem = null; })),
           ]),
           if (_category == 'safety')
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(
                 tr('En danger maintenant ? Appelle la police ({policeNumber}), la gendarmerie ({gendarmerieNumber}) ou les pompiers ({fireBrigadeNumber}).', {'policeNumber': policeNumber, 'gendarmerieNumber': gendarmerieNumber, 'fireBrigadeNumber': fireBrigadeNumber}),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error, fontWeight: FontWeight.w600))),
           const SizedBox(height: 8),
-          TextField(controller: _text, maxLength: maxReportLength, minLines: 3, maxLines: 6, enabled: !_busy,
-              textCapitalization: TextCapitalization.sentences, onChanged: (_) => setState(() {}),
+          TextField(controller: _text, focusNode: _writing, maxLength: maxReportLength, minLines: 3, maxLines: 6, enabled: !_busy,
+              textCapitalization: TextCapitalization.sentences, onChanged: (_) { if (_problem != null) setState(() => _problem = null); },
               decoration: InputDecoration(labelText: tr('Ce qui s’est passé'))),
           if (_problem != null)
             Padding(padding: const EdgeInsets.only(top: 4, bottom: 4), child: Semantics(liveRegion: true,
                 child: Text(_problem!, style: TextStyle(color: theme.colorScheme.error)))),
           const SizedBox(height: 8),
           FilledButton(
-            onPressed: _busy || _category == null || _text.text.trim().isEmpty ? null : _send,
+            onPressed: _busy ? null : _send,
             child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Text(tr('Envoyer')),
           ),
           TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: Text(tr('Fermer'))),
@@ -491,7 +499,8 @@ class _IncidentTextDialogState extends State<IncidentTextDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.title),
-    content: TextField(controller: _text, maxLength: maxReportLength, maxLines: 4, onChanged: (_) => setState(() {})),
+    content: TextField(controller: _text, maxLength: maxReportLength, maxLines: 4, onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(hintText: tr('Écris ton message ici'))),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Fermer'))),
       FilledButton(onPressed: _text.text.trim().isEmpty ? null : () => Navigator.pop(context, _text.text.trim()), child: Text(tr('Envoyer'))),

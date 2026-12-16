@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/platform/browser_location.dart';
 import '../data/connection_zone.dart';
 import '../../../core/presentation/language_choice.dart';
+import 'permission_help.dart';
 
 /// Founder, 7 December 2026: « le partage de position des chauffeurs est obligatoire ». While the phone's location is
 /// off or refused, the driving screen is replaced by this one; the other tabs (Voyages, Activité, Compte) stay open.
@@ -12,8 +13,10 @@ import '../../../core/presentation/language_choice.dart';
 /// open the phone's settings: in a browser the steps for this very phone are written instead of that button, and
 /// « J'ai autorisé » really reads the position.
 class LocationGate extends StatefulWidget {
-  const LocationGate({super.key, required this.child});
+  const LocationGate({super.key, required this.child, this.driving = true});
   final Widget child;
+  /// False for a client who repairs his position: nothing is said of driving.
+  final bool driving;
 
   @override
   State<LocationGate> createState() => _LocationGateState();
@@ -108,7 +111,7 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
     final (title, button) = switch (access) {
       LocationAccess.serviceOff => (tr('Active la localisation du téléphone'), tr('Activer la localisation')),
       LocationAccess.deniedForever => (tr('Autorise la position dans les réglages'), tr('Ouvrir les réglages')),
-      _ => (tr('Autorise ta position pour conduire'), tr('Autoriser la position')),
+      _ => (widget.driving ? tr('Autorise ta position pour conduire') : tr('Autorise ta position'), tr('Autoriser la position')),
     };
     return SafeArea(child: Center(child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 120),
@@ -121,15 +124,12 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
           const SizedBox(height: 16),
           Semantics(header: true, child: Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleLarge)),
           const SizedBox(height: 12),
-          Text(tr('Pour conduire avec Ouimoon, ta position est obligatoire : elle sert à te proposer les clients près de toi et à les guider jusqu’à toi. Sans elle, tu gardes tes voyages, ton activité et ton compte.'),
+          Text(!widget.driving ? tr('Elle sert à trouver ton point de départ et à te montrer la voiture qui arrive.')
+              : tr('Pour conduire avec Ouimoon, ta position est obligatoire : elle sert à te proposer les clients près de toi et à les guider jusqu’à toi. Sans elle, tu gardes tes voyages, ton activité et ton compte.'),
               textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 24),
           if (browser != null) ...[
-            for (final (i, step) in _steps(browser).indexed)
-              Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 28, child: Text('${i + 1}.', style: theme.textTheme.titleMedium)),
-                Expanded(child: Text(step, style: theme.textTheme.bodyLarge)),
-              ])),
+            PermissionSteps(_steps(browser)),
             const SizedBox(height: 8),
           ] else ...[
             FilledButton(onPressed: _busy ? null : _allow, child: Text(button)),

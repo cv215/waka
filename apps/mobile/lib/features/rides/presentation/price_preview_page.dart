@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/waka_theme.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/ride_models.dart';
@@ -37,6 +38,8 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
   String? _destinationLabel;
   _Side _active = _Side.destination;
   List<PlaceSuggestion> _suggestions = const [];
+  /// What was written when the search answered no place at all.
+  String? _nothingFor;
   List<RecentPlace> _recents = const [];
   String _placeSession = randomLoginId();
   int _people = 1;
@@ -82,7 +85,7 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
     if (text.trim().length < 3) return;
     _typing = Timer(widget.typingDelay, () => _run(() async {
       final list = await widget.gateway.previewSuggestions(text.trim(), _placeSession, near: _origin ?? _destination);
-      if (mounted && side == _active) setState(() => _suggestions = list);
+      if (mounted && side == _active) setState(() { _suggestions = list; _nothingFor = list.isEmpty ? text.trim() : null; _failure = null; });
     }, quiet: true));
   }
 
@@ -91,6 +94,20 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
     _placeSession = randomLoginId(); // one billed session per chosen place
     if (mounted) await _set(_active, point, place.mainText);
   });
+
+  /// Asks again what was lost: the prices when both points are known, else the place being written.
+  void _retry() {
+    setState(() => _failure = null);
+    if (_origin != null && _destination != null) {
+      _changePeople(_people);
+    } else if ((_active == _Side.origin ? _origin : _destination) == null) {
+      _typed(_active, (_active == _Side.origin ? _originText : _destinationText).text);
+    }
+  }
+
+  Future<void> _allowPosition() async {
+    if (await openLocationHelp(context) && mounted) await _here();
+  }
 
   Future<void> _here() async {
     setState(() { _locating = true; _failure = null; });
@@ -197,6 +214,13 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(labelText: tr('Destination'), prefixIcon: Icon(Icons.place_outlined, size: 20)),
         ),
+        if (_suggestions.isEmpty && _nothingFor != null
+            && _nothingFor == (_active == _Side.origin ? _originText : _destinationText).text.trim())
+          Padding(padding: const EdgeInsets.only(top: 8), child: Semantics(liveRegion: true,
+              child: Text(tr('Aucun lieu trouvé. Vérifie l’écriture, ou essaie un quartier ou un lieu connu.')))),
+        if (_suggestions.isEmpty && _active == _Side.origin && _nothingFor != null && _nothingFor == _originText.text.trim())
+          Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(onPressed: _busy || _locating ? null : _here,
+              icon: const Icon(Icons.my_location), label: Text(tr('Utiliser ma position')))),
         for (final place in _suggestions)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -232,6 +256,10 @@ class _PricePreviewPageState extends State<PricePreviewPage> {
         ]),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
+        if (_failure == PhotoFailure.notFound) Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+            onPressed: _busy || _locating ? null : _allowPosition, child: Text(tr('Autoriser ma position')))),
+        if (_failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable)
+          Align(alignment: AlignmentDirectional.centerStart, child: TextButton(onPressed: _busy ? null : _retry, child: Text(tr('Réessayer')))),
         if (prices != null) ...[
           const SizedBox(height: 20),
           Semantics(liveRegion: true, child: Text(tr('{km} km de route', {'km': decimalText(prices.distanceMetres / 1000, 1)}),

@@ -199,6 +199,9 @@ class _WalletPageState extends State<WalletPage> {
           ]),
           if (wallet.creditXaf < 0 || wallet.earningsXaf < 0)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(walletDebtText(wallet))),
+          if (wallet.creditXaf <= 0 && wallet.earningsXaf <= 0 && !(wallet.creditXaf < 0 || wallet.earningsXaf < 0))
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Rien à retirer pour l’instant : ton crédit et tes gains sont à 0 F.'),
+                style: theme.textTheme.bodySmall)),
           if (_withdrawal?.state == 'pending')
             TextButton(onPressed: _busy ? null : _checkWithdrawal, child: Text(tr('Vérifier le retrait'))),
         ],
