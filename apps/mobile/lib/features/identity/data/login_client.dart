@@ -610,6 +610,10 @@ class LoginClient
       WalletView.parse(await _photoSend(session, client, 'GET', '/api/v1/wallet', 200, maxBytes: 65536));
 
   @override
+  Future<bool> withdrawalsSoon(LoginSession session, String client) async =>
+      withdrawalOpeningSoon(await _photoSend(session, client, 'GET', '/api/v1/wallet/withdrawal-opening', 200));
+
+  @override
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone) async {
     if (!isLoginUuid(key) || !pockets.contains(pocket) || !{'cm.mtn', 'cm.orange'}.contains(method)) {
@@ -899,6 +903,7 @@ class LoginClient
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,
           (409, 'CREDIT_LIMIT') => PhotoFailure.creditLimit,
           (409, 'WITHDRAWALS_PAUSED') => PhotoFailure.withdrawalsPaused,
+          (409, 'WITHDRAWALS_SOON') => PhotoFailure.withdrawalsSoon,
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,
           (422, 'OUTSIDE_SERVICE_AREA') => PhotoFailure.outsideServiceArea,

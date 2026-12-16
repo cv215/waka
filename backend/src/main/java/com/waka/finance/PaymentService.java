@@ -67,6 +67,10 @@ public final class PaymentService {
      * hold is far shorter; a late success then goes to the credit, R07).
      */
     static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
+    /** While the provider has not activated the withdrawals, a request goes to it at most this often to see whether it has. */
+    static final java.time.Duration NOT_OPEN_ASKED_AGAIN = java.time.Duration.ofMinutes(10);
+    /** withdrawal.refusal_code (V86). */
+    private static final int REFUSAL_MAX = 64;
     /** How many times a confirmation cancelled by the database is tried; the 30-second follow-up comes after. */
     private static final int SETTLE_ATTEMPTS = 4;
     private static final Set<String> PURPOSES = Set.of("ride", "voyage", "subscription", "topup");
@@ -421,19 +425,21 @@ public final class PaymentService {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "withdrawal-v1", key.toString());
             var previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
-            if (!previous.isEmpty()) return new Object[] { withdrawalView(previous.getFirst(), true), null };
+            if (!previous.isEmpty()) return sameWithdrawal(previous.getFirst());
             if (!sessions.isAccountPhone(session.accountId(), number)
                     || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, actor)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
             lockAccount(actor);
             // The same request at the same moment: the second one finds the first once the account is free.
             previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, request);
-            if (!previous.isEmpty()) return new Object[] { withdrawalView(previous.getFirst(), true), null };
+            if (!previous.isEmpty()) return sameWithdrawal(previous.getFirst());
             String pocket = pocket(pocketName, actor);
             if (watched != null) forged.addAll(watched.forgedLines(pocket));
             if (!forged.isEmpty()) return new Object[] { null, PaymentException.Code.WITHDRAWALS_PAUSED };
             if (Ledger.spendable(jdbc, gate, pocket) < (long) amountXaf + fee) return new Object[] { null, PaymentException.Code.INSUFFICIENT_CREDIT };
             if (watched != null && watched.paused()) return new Object[] { null, PaymentException.Code.WITHDRAWALS_PAUSED };
+            // Nothing leaves the pocket for a request the provider would refuse like the one before it.
+            if (notOpen() && askedSince(now.minus(NOT_OPEN_ASKED_AGAIN))) return new Object[] { null, PaymentException.Code.WITHDRAWALS_SOON };
             String id = UUID.randomUUID().toString();
             jdbc.update("INSERT INTO withdrawal (gate_hash,id,account_id,method,pocket,amount_xaf,fee_xaf,expected_provider_cost_xaf,state,provider,"
                     + "phone_cipher,key_id,request_mac,created_at) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)",
@@ -455,20 +461,60 @@ public final class PaymentService {
             // Unknown outcome: never refunded before the provider gives a final status.
             started = new PaymentProvider.Started(id);
         }
-        String reference = started.reference();
+        String reference = started.reference(), refusal = started.refusal();
         record(() -> {
             // Locked and read again: an earlier try may have been written without saying so.
             String state = jdbc.queryForObject("SELECT state FROM withdrawal WHERE gate_hash=? AND id=? FOR UPDATE", String.class, gate, id);
             if (!"pending".equals(state)) return;
             if (reference == null) {
                 reverse(id, now());
+                // Some refusals name every field: what does not fit is left out, the money always comes back.
+                if (refusal != null && refusal.length() <= REFUSAL_MAX) {
+                    jdbc.update("UPDATE withdrawal SET refusal_code=? WHERE gate_hash=? AND id=?", refusal, gate, id);
+                }
             } else {
                 jdbc.update("UPDATE withdrawal SET state='sent',provider_reference=? WHERE gate_hash=? AND id=? AND state='pending'", reference, gate, id);
                 MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.WITHDRAWAL_REFERENCE, id, reference);
             }
         });
-        if (reference == null) refusedWithdrawal.accept(started.refusal() == null ? "unknown" : started.refusal());
+        if (reference == null) refusedWithdrawal.accept(refusal == null ? "unknown" : refusal);
+        if (reference == null && PaymentProvider.PAYOUTS_NOT_OPEN.equals(refusal)) throw new PaymentException(PaymentException.Code.WITHDRAWALS_SOON);
         return withdrawalView(id, false);
+    }
+
+    /**
+     * The same request again gets the same answer, nothing is sent twice. Once the withdrawals are open, one refused before is a
+     * withdrawal that failed: an older copy of the app then asks with a new key.
+     */
+    private Object[] sameWithdrawal(String id) {
+        String refusal = first(jdbc.query("SELECT COALESCE(refusal_code,'') FROM withdrawal WHERE gate_hash=? AND id=?", (rs, n) -> rs.getString(1), gate, id));
+        return PaymentProvider.PAYOUTS_NOT_OPEN.equals(refusal) && notOpen() ? new Object[] { null, PaymentException.Code.WITHDRAWALS_SOON }
+                : new Object[] { withdrawalView(id, true), null };
+    }
+
+    /** {@code open}, or {@code soon} while the provider has not activated the withdrawals of Ouimoon. Nothing else is said. */
+    public record WithdrawalOpening(String state) { }
+
+    /**
+     * Founder, 16 December 2026 (« oui affiche le »): « Mon argent » says it before anybody tries. Said until the provider takes
+     * a withdrawal, which opens them for everybody without anything to press.
+     */
+    public WithdrawalOpening withdrawalOpening(char[] token, String client) {
+        return sessions.withAuthenticatedRead(token, client, session -> new WithdrawalOpening(notOpen() ? "soon" : "open"));
+    }
+
+    /**
+     * The provider said that the withdrawals are not activated, and has taken none since. One it took carries its own reference; our
+     * own identifier there means that it did not answer, which like any other refusal says nothing about it.
+     */
+    private boolean notOpen() {
+        return PaymentProvider.PAYOUTS_NOT_OPEN.equals(first(jdbc.query("SELECT COALESCE(refusal_code,'') FROM withdrawal WHERE gate_hash=? AND provider=? "
+                + "AND (refusal_code=? OR provider_reference<>id) ORDER BY created_at DESC LIMIT 1", (rs, n) -> rs.getString(1),
+                gate, provider.name(), PaymentProvider.PAYOUTS_NOT_OPEN)));
+    }
+    private boolean askedSince(Instant time) {
+        return !jdbc.query("SELECT 1 FROM withdrawal WHERE gate_hash=? AND provider=? AND created_at>? LIMIT 1", (rs, n) -> 1,
+                gate, provider.name(), sql(time)).isEmpty();
     }
 
     public WithdrawalView readWithdrawal(char[] token, String client, UUID withdrawalId) {

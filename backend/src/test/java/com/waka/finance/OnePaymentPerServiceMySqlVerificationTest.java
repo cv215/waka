@@ -397,6 +397,95 @@ class OnePaymentPerServiceMySqlVerificationTest {
         assertEquals(3, told.size(), "a withdrawal that arrives is not a problem");
     }
 
+    /**
+     * Founder, 16 December 2026 (« oui affiche le »): while the provider has not activated the withdrawals, nothing leaves the
+     * pocket and everybody is told; one request every ten minutes asks the provider again, and the first it takes opens them
+     * for everybody, with nothing to press. Kept in the database: a restart changes nothing.
+     */
+    @Test void whileTheProviderHasNotActivatedTheWithdrawalsTheyAreSaidToOpenSoon() {
+        Login person = login("+2376" + "7".repeat(8)), other = login("+2376" + "5".repeat(8));
+        String credit = Ledger.account(person.account.toString()), earnings = Ledger.earnings(other.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 10_000)));
+        Ledger.post(jdbc, gate, "gain:" + other.account, clock.instant(), List.of(new Ledger.Line("provider:fake", earnings, 10_000)));
+        List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+        payments.onRefusedWithdrawal(told::add);
+        assertEquals("open", payments.withdrawalOpening(person.token, client).state(), "nobody has tried yet");
+
+        provider.refuseSend = true;
+        provider.refusal = "payout_not_enabled";
+        UUID key = UUID.randomUUID();
+        Runnable ask = () -> payments.withdrawTotal(person.token, client, key, "credit", 2_000, "cm.orange", "677777777");
+        assertSoon(ask);
+        assertEquals(10_000, Ledger.balance(jdbc, gate, credit), "all back");
+        long lines = lines();
+        assertSoon(ask);
+        assertEquals("soon", payments.withdrawalOpening(other.token, client).state(), "told to everybody");
+        clock.advance(PaymentService.NOT_OPEN_ASKED_AGAIN.toSeconds() - 1);
+        assertSoon(() -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "655555555"));
+        assertEquals(lines, lines(), "nothing moved for a request that would be refused");
+        assertEquals(1, provider.sent.size());
+        assertEquals(List.of("payout_not_enabled"), told);
+        // What the person did wrong is still said first.
+        assertEquals(PaymentException.Code.INSUFFICIENT_CREDIT, assertThrows(PaymentException.class,
+                () -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 50_000, "cm.mtn", "655555555")).code());
+        assertEquals(PaymentException.Code.PHONE_NOT_ACCOUNT, assertThrows(PaymentException.class,
+                () -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "677777777")).code());
+
+        // Ten minutes later the provider is asked again, once.
+        clock.advance(2);
+        assertSoon(() -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "655555555"));
+        assertEquals(2, provider.sent.size());
+        assertEquals(10_000, Ledger.balance(jdbc, gate, earnings));
+        assertSoon(() -> payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777"));
+        assertEquals(2, provider.sent.size());
+
+        // Another refusal, or no answer at all, says nothing about it: still soon, and still one request every ten minutes.
+        provider.refusal = "rate_limited";
+        clock.advance(PaymentService.NOT_OPEN_ASKED_AGAIN.toSeconds());
+        assertEquals("failed", payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777").state());
+        assertSoon(() -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "655555555"));
+        provider.silent = true;
+        clock.advance(PaymentService.NOT_OPEN_ASKED_AGAIN.toSeconds());
+        var unknown = payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777");
+        assertEquals("pending", unknown.state(), "no answer: never given back before the provider says so");
+        assertEquals("soon", payments.withdrawalOpening(other.token, client).state());
+        assertSoon(() -> payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "655555555"));
+        assertEquals(4, provider.sent.size());
+        provider.silent = false;
+
+        // Activated: the next one that goes to the provider opens them for everybody.
+        provider.refuseSend = false;
+        clock.advance(PaymentService.NOT_OPEN_ASKED_AGAIN.toSeconds());
+        assertEquals("soon", payments.withdrawalOpening(person.token, client).state());
+        assertEquals("pending", payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777").state());
+        assertEquals("open", payments.withdrawalOpening(other.token, client).state());
+        clock.advance(1);
+        assertEquals("pending", payments.withdrawTotal(other.token, client, UUID.randomUUID(), "earnings", 2_000, "cm.mtn", "655555555").state());
+        var before = payments.withdrawTotal(person.token, client, key, "credit", 2_000, "cm.orange", "677777777");
+        assertTrue(before.idempotentReplay());
+        assertEquals("failed", before.state(), "the request refused before: said as it is, so that the next one is a new one");
+        assertEquals(6, provider.sent.size(), "and never sent again");
+
+        // Any other refusal is a failure of that withdrawal, not a closed door.
+        provider.refuseSend = true;
+        provider.refusal = "insufficient_balance";
+        clock.advance(1);
+        assertEquals("failed", payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777").state());
+        assertEquals("open", payments.withdrawalOpening(person.token, client).state());
+        // A refusal that names every field is longer than what is kept: the money comes back all the same.
+        long pocket = Ledger.balance(jdbc, gate, credit);
+        provider.refusal = "invalid:amount+country+currency+customer+fee_charge_mode+recipient";
+        clock.advance(1);
+        assertEquals("failed", payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777").state());
+        assertEquals(pocket, Ledger.balance(jdbc, gate, credit));
+        char[] nobody = "Z".repeat(43).toCharArray();
+        assertThrows(com.waka.identity.session.SessionException.class, () -> payments.withdrawalOpening(nobody, client));
+    }
+    private void assertSoon(Runnable request) {
+        assertEquals(PaymentException.Code.WITHDRAWALS_SOON, assertThrows(PaymentException.class, request::run).code());
+    }
+    private long lines() { return jdbc.queryForObject("SELECT COUNT(*) FROM ledger_entry WHERE gate_hash=?", Long.class, gate); }
+
     /** Founder, 15 December 2026: the fee is part of the sum withdrawn; the pocket loses that sum, not one franc more. */
     @Test void aWithdrawalTakesExactlyTheSumAskedFeeIncluded() {
         Login person = login("+2376" + "8".repeat(8));
@@ -555,7 +644,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
         final List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
         final Map<String, Long> sentXaf = new ConcurrentHashMap<>();
         Runnable afterCollect;
-        boolean refuseSend;
+        boolean refuseSend, silent;
         String refusal;
         @Override public String name() { return "fake"; }
         @Override public Started collect(String reference, long amountXaf, String channel, String phone, String description) {
@@ -568,9 +657,10 @@ class OnePaymentPerServiceMySqlVerificationTest {
             return statuses.getOrDefault(reference, new Status(State.PENDING, null, null));
         }
         @Override public String foundPage(String reference) { return pages.get(reference); }
-        @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) {
+        @Override public Started send(String reference, long amountXaf, String channel, String phone, String description) throws ProviderUnavailable {
             sent.add(reference);
             sentXaf.put(reference, amountXaf);
+            if (silent) throw new ProviderUnavailable("silent");
             return refuseSend ? Started.refused(refusal) : new Started("fk-" + reference);
         }
         @Override public Status transfer(String reference) { return payment(reference); }

@@ -153,6 +153,8 @@ abstract interface class PaymentGateway {
       String? phone, int? amountXaf);
   Future<PaymentView> payment(LoginSession session, String client, String paymentId);
   Future<WalletView> wallet(LoginSession session, String client);
+  /// True while the payment provider has not activated the withdrawals of Ouimoon.
+  Future<bool> withdrawalsSoon(LoginSession session, String client);
   /// [totalXaf] leaves the pocket, fee included.
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone);

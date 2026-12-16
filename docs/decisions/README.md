@@ -243,3 +243,12 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 - devant une pièce falsifiée, l'agent demande le retrait du chauffeur : demander une correction ne l'arrête pas.
 
 Détail : K58 des contrats d'API.
+
+16 décembre 2026, demande du fondateur sur **les retraits que SasPay n'a pas encore activés** (« oui affiche le ») :
+
+- l'application annonce « Retraits bientôt ouverts » et dit que l'argent reste sur le compte, au lieu de montrer un échec ;
+- rien ne quitte la poche pendant ce temps ; une demande toutes les dix minutes au plus va jusqu'à SasPay pour savoir s'il a ouvert ;
+- dès qu'un retrait est accepté, l'annonce disparaît pour tout le monde, sans rien à toucher ;
+- toute autre raison de refus reste dite comme un échec, argent rendu.
+
+Détail : K59 des contrats d'API.

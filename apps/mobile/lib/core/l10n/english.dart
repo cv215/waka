@@ -1377,6 +1377,16 @@ const english = <String, String>{
       'There is nothing left to pay here: the time has passed or it is already paid.',
   'Le solde de cette poche ne suffit pas.':
       'The balance of this pocket is not enough.',
+  'Les retraits ouvrent bientôt. Ton argent reste sur ton compte.':
+      'Withdrawals open soon. Your money stays on your account.',
+  'Retraits bientôt ouverts':
+      'Withdrawals opening soon',
+  'Ton argent reste sur ton compte Ouimoon. Tu pourras le retirer dès que notre service de paiement aura ouvert les retraits.':
+      'Your money stays on your Ouimoon account. You can withdraw it as soon as our payment service opens withdrawals.',
+  'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard : un essai ne coûte rien.':
+      'Our payment service has not opened withdrawals yet. Nothing was taken: your money is still on your Ouimoon account.\n\nYou can try again later: trying costs nothing.',
+  'Le solde affiché n’est pas encore à jour : touche Actualiser.':
+      'The balance shown is not up to date yet: tap Refresh.',
   'Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.':
       'Withdrawals are paused while we run a check. Your money stays on your account: try again later.',
   'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.':
