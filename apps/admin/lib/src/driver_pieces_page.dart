@@ -1,0 +1,234 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import 'agent_session.dart';
+import 'admin_api.dart';
+import 'driver_withdrawals.dart';
+import 'models.dart';
+import 'pages.dart' show ReviewPage;
+import 'review_reasons.dart';
+import 'tasks.dart';
+
+/// « Pièces à examiner » (founder, 16 December 2026, K58): what drivers already approved sent afterwards. He keeps driving
+/// meanwhile; an examiner (ADMISSION) accepts each piece or asks for a correction with a reason. Nobody decides his own,
+/// except the founder. Each image read and each decision is written to the journal by the server.
+class DriverPiecesQueuePage extends StatefulWidget {
+  const DriverPiecesQueuePage({super.key, required this.session});
+  final AgentSession session;
+  @override
+  State<DriverPiecesQueuePage> createState() => _DriverPiecesQueuePageState();
+}
+
+IconData _icon(DriverPieceItem item) => item.isPhoto ? Icons.directions_car_outlined : Icons.badge_outlined;
+
+class _DriverPiecesQueuePageState extends State<DriverPiecesQueuePage> {
+  List<DriverPieceItem>? _items;
+  String? _next, _error;
+  bool _loading = false;
+  AgentSession get s => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({bool more = false}) async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final (items, next) = await s.api.driverPieces(s.client!, s.clientRef, s.admin!, after: more ? _next : null);
+      if (!mounted) return;
+      setState(() {
+        final known = {if (more) for (final item in _items!) item.pieceId};
+        _items = [if (more) ..._items!, for (final item in items) if (!known.contains(item.pieceId)) item];
+        _next = next;
+      });
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _error = messageFor(problem));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme, now = DateTime.now(), items = _items;
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pièces à examiner'), actions: [
+        IconButton(tooltip: 'Actualiser', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+      ]),
+      body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
+        Text('Envoyées par des chauffeurs déjà approuvés, qui continuent de rouler. La plus ancienne en tête, 50 par page.'
+            '${s.canManageGrants ? '' : ' Tes propres pièces n’apparaissent jamais ici.'}', style: text.bodySmall),
+        const SizedBox(height: 12),
+        if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
+        if (items == null && _error == null) const LoadingRows(),
+        if (items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
+            child: Text('Aucune pièce en attente.', textAlign: TextAlign.center)),
+        for (final (i, item) in [...?items].indexed) ...[
+          if (i > 0) const Divider(indent: 66),
+          TaskRow(
+            icon: _icon(item),
+            title: '${item.name} · ${item.own ? 'ta propre pièce' : item.firstName ?? 'Chauffeur'}',
+            detail: [item.category == 'taxi' ? 'Taxi' : 'Voiture personnelle', if (item.car.isNotEmpty) item.car,
+              'envoyée ${waited(item.sentAt, now)}'].join(' · '),
+            pill: item.expired ? 'Expirée' : waitedShort(item.sentAt, now),
+            urgency: item.expired ? Urgency.soon : byAge(item.sentAt, now),
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPieceReviewPage(session: s, item: item)));
+              if (mounted) await _load();
+            },
+          ),
+        ],
+        if (_next != null) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(
+            key: const Key('pieces-next'), onPressed: _loading ? null : () => _load(more: true), child: const Text('Voir les 50 suivantes'))),
+      ]),
+    );
+  }
+}
+
+class DriverPieceReviewPage extends StatefulWidget {
+  const DriverPieceReviewPage({super.key, required this.session, required this.item});
+  final AgentSession session;
+  final DriverPieceItem item;
+  @override
+  State<DriverPieceReviewPage> createState() => _DriverPieceReviewPageState();
+}
+
+class _DriverPieceReviewPageState extends State<DriverPieceReviewPage> {
+  Uint8List? _image;
+  late String _action = item.expired ? 'request_correction' : 'accept';
+  late String _reason = defaultItemReason(_kind, item.code, expired: item.expired);
+  String? _error, _key, _keyFor;
+  bool _busy = false, _reading = false;
+  AgentSession get s => widget.session;
+  DriverPieceItem get item => widget.item;
+  ItemKind get _kind => item.isPhoto ? ItemKind.photo
+      : const {'IDENTITY', 'DRIVING_LICENCE'}.contains(item.code) ? ItemKind.personDocument : ItemKind.vehicleDocument;
+
+  /// Loaded only on request: each read is written to the journal.
+  Future<void> _show() async {
+    setState(() { _reading = true; _error = null; });
+    try {
+      final bytes = await s.api.image(s.client!, s.clientRef, s.admin!, photo: item.isPhoto, id: item.fileId);
+      if (mounted) setState(() => _image = bytes);
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _error = messageFor(problem));
+    } finally {
+      if (mounted) setState(() => _reading = false);
+    }
+  }
+
+  /// The whole screen, to read a number or a date.
+  void _enlarge() => Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => Scaffold(
+      appBar: AppBar(title: Text(item.name)),
+      body: InteractiveViewer(maxScale: 6, child: Center(child: Image.memory(_image!, fit: BoxFit.contain))))));
+
+  Future<void> _decide() async {
+    final reason = _action == 'accept' ? null : _reason;
+    // The same decision as the last attempt keeps its key: a lost answer is never applied twice.
+    final what = '$_action/$reason';
+    if (what != _keyFor) { _keyFor = what; _key = randomKey(); }
+    setState(() { _busy = true; _error = null; });
+    try {
+      await s.api.decideDriverPiece(s.client!, s.clientRef, s.admin!, _key!, item, _action, reason);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_action == 'accept'
+          ? 'Pièce acceptée.' : 'Correction demandée : le chauffeur lit le motif dans « Mes pièces ».')));
+      Navigator.of(context).pop();
+    } on Object catch (problem) {
+      s.handleSessionLoss(problem);
+      if (mounted) setState(() => _error = _message(problem));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _message(Object problem) => switch (problem is ApiProblem ? problem.code : null) {
+    'ALREADY_DECIDED' || 'VERSION_CONFLICT' => 'Cette pièce a déjà reçu une décision, ou le chauffeur en a envoyé une autre. Reviens à la '
+        'liste et actualise-la.',
+    'PIECE_EXPIRED' => 'La date de fin de validité est passée : demande une correction avec le motif « Expirée ».',
+    'NOT_APPROVED' => 'Ce chauffeur n’est plus approuvé : rien à décider.',
+    'RESOURCE_NOT_FOUND' => 'Cette pièce n’existe plus ou son compte est fermé : rien à décider.',
+    'CONFLICT_OF_INTEREST' => 'Tu ne peux pas décider de tes propres pièces.',
+    _ => messageFor(problem),
+  };
+
+  Future<void> _withdraw() async {
+    final asked = await askWithdrawal(context, s, item.applicationId);
+    if (asked == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Demande envoyée au chef examinateur et aux administrateurs.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme, image = _image, until = item.validUntil;
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pièce d’un chauffeur')),
+      body: ListView(padding: EdgeInsets.fromLTRB(side, 20, side, 32), children: [
+        Text(item.name, style: text.headlineSmall),
+        if (item.document != null) Text(item.document!, style: text.bodyMedium),
+        const SizedBox(height: 8),
+        Text([item.own ? 'Ta propre pièce' : item.firstName ?? 'Chauffeur', if (item.car.isNotEmpty) item.car].join(' · '),
+            style: text.titleMedium),
+        if (!item.isPhoto) Text(until == null ? 'Aucune date de fin saisie par le chauffeur.'
+            : '${item.expired ? 'Expirée depuis le' : 'Valable jusqu’au'} ${frenchDay(until)}, d’après le chauffeur : compare avec la pièce.'),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ReviewPage(session: s, applicationId: item.applicationId))),
+            icon: const Icon(Icons.folder_open_outlined), label: const Text('Voir son dossier'))),
+        const SizedBox(height: 8),
+        if (image == null)
+          OutlinedButton.icon(onPressed: _reading ? null : _show, icon: const Icon(Icons.visibility_outlined),
+              label: Text(_reading ? 'Lecture…' : 'Afficher la pièce (lecture tracée)'))
+        else ...[
+          ConstrainedBox(constraints: const BoxConstraints(maxHeight: 420), child: GestureDetector(onTap: _enlarge,
+              child: Image.memory(image, fit: BoxFit.contain, semanticLabel: item.name))),
+          TextButton.icon(onPressed: _enlarge, icon: const Icon(Icons.zoom_in), label: const Text('Agrandir')),
+        ],
+        const Divider(height: 32),
+        Text('Décision', style: text.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          ChoiceChip(label: const Text('Accepter'), selected: _action == 'accept',
+              onSelected: item.expired ? null : (_) => setState(() => _action = 'accept')),
+          ChoiceChip(label: const Text('Demander une correction'), selected: _action == 'request_correction',
+              onSelected: (_) => setState(() => _action = 'request_correction')),
+        ]),
+        if (_action == 'request_correction') ...[
+          const SizedBox(height: 8),
+          const Text('Motif, lu par le chauffeur :'),
+          RadioGroup<String>(
+            groupValue: _reason,
+            onChanged: (value) => setState(() => _reason = value ?? _reason),
+            child: Column(children: [
+              for (final option in itemOptions(_kind, item.code, category: item.category))
+                RadioListTile<String>(contentPadding: EdgeInsets.zero, value: option.code, title: Text(option.label.replaceAll(' (refus)', ''))),
+            ]),
+          ),
+          if (reasonCatalog[_reason]?.definitive ?? false) ...[
+            const Text('Demander une correction ne l’arrête pas : il continue de rouler. Pour l’arrêter, demande son retrait.'),
+            Align(alignment: Alignment.centerLeft, child: TextButton.icon(key: const Key('piece-ask-withdrawal'),
+                onPressed: item.own ? null : _withdraw, icon: const Icon(Icons.person_off_outlined), label: const Text('Demander son retrait'))),
+          ],
+        ],
+        const SizedBox(height: 12),
+        Text('Le chauffeur continue de rouler quelle que soit ta décision, sauf si son identité ou son permis déjà accepté a expiré : il '
+            'reprend alors dès que tu acceptes le nouveau. Ta décision, sa date et son motif restent au journal.', style: text.bodySmall),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: _busy || (_action == 'accept' && image == null) ? null : _decide, child: const Text('Enregistrer la décision')),
+        if (_action == 'accept' && image == null)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text('Affiche d’abord la pièce pour pouvoir l’accepter.', style: text.bodySmall)),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_error!))),
+      ]),
+    );
+  }
+}
+
+/// « 31/01/2030 ».
+String frenchDay(DateTime day) => '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}';

@@ -349,6 +349,11 @@ public class LocalAppAssembly {
             JdbcTemplate jdbc, AdmissionCrypto crypto) {
         return new AdmissionReviewService(sessions, admin, applications, jdbc, crypto);
     }
+    /** Founder, 16 December 2026: the pieces an approved driver sends afterwards, examined one by one while he drives. */
+    @Bean com.waka.identity.admission.DriverPieces driverPieces(PersistentSessionService sessions, PersistentAdminService admin,
+            PersistentDriverApplicationService applications, JdbcTemplate jdbc, PersistentProfileService profiles) {
+        return new com.waka.identity.admission.DriverPieces(sessions, admin, applications, jdbc, profiles);
+    }
     /** Founder, 13 December 2026: an approved driver is withdrawn on request, decided by the chief examiner or an admin. */
     @Bean com.waka.identity.admission.DriverWithdrawals driverWithdrawals(PersistentSessionService sessions, PersistentAdminService admin,
             JdbcTemplate jdbc, AdmissionCrypto crypto) {

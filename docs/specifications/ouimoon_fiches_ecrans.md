@@ -311,7 +311,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Informations :** pièces communes et propres à la catégorie selon la grille qualifiée ; manques, dépôt, examen, motif et validité temporelle séparée ; échéances/rappels trente, sept et un jours.
 
-**Actions :** déposer ou remplacer ses pièces, répondre à une correction, consulter le motif et l'état d'examen.
+**Actions :** déposer ou remplacer ses pièces, répondre à une correction, consulter le motif et l'état d'examen. Une fois approuvé, le chauffeur envoie depuis « Mes pièces » ce qui manque, est à corriger ou expiré, et roule pendant l'examen (K58).
 
 **Erreurs et reprise :** fichier invalide selon limites futures, pièce manquante/refusée/expirée, réseau perdu ; un remplacement n'est pas une acceptation. Aucun intitulé légal ni date de validité inventés.
 

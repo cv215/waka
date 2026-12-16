@@ -3,6 +3,7 @@ package com.waka.identity.files;
 import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.PersistentDriverApplicationService;
+import com.waka.identity.admission.PieceReviews;
 import com.waka.identity.session.PersistentSessionService;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -16,7 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 06.04: the owner's six vehicle views on a draft candidature. Received and cleaned is never
- * approved: examination belongs to 06.08. Not assembled by default.
+ * approved: examination belongs to 06.08. An approved driver sends a view that is missing or to correct
+ * (founder, 16 December 2026); it then waits for an examiner. Not assembled by default.
  */
 public final class VehiclePhotoService {
     public static final List<String> VIEWS = List.of("PH01", "PH02", "PH03", "PH04", "PH05", "PH06");
@@ -56,11 +58,13 @@ public final class VehiclePhotoService {
     public PhotoView upload(char[] token, String client, UUID applicationId, String view, UUID key,
             String declaredType, byte[] received) {
         if (applicationId == null || key == null || !VIEWS.contains(view)) throw new FileException(FileException.Code.INVALID_REQUEST);
-        // Session and ownership first: an unknown or foreign caller never makes the server decode an image or write a file.
-        Outcome<Boolean> allowed = sessions.withAuthenticatedSession(token, client, session -> jdbc.query(
-                "SELECT id FROM driver_application WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> rs.getString(1),
-                gate, applicationId.toString(), session.accountId().toString()).isEmpty()
-                ? new Outcome<Boolean>(null, FileException.Code.NOT_FOUND) : new Outcome<>(Boolean.TRUE, null));
+        // Session, ownership and rules first: an unknown or foreign caller, or a view that may not be sent, never makes the
+        // server decode an image or write a file. A request already received goes on, to find its first answer again.
+        Outcome<Boolean> allowed = sessions.withAuthenticatedSession(token, client, session -> {
+            boolean known = !jdbc.queryForList("SELECT id FROM vehicle_photo WHERE gate_hash=? AND request_mac=?", String.class, gate,
+                    request(session.accountId(), key)).isEmpty();
+            return known ? new Outcome<>(Boolean.TRUE, null) : approvedFile(session.accountId(), applicationId, view);
+        });
         if (allowed.refusal != null) throw new FileException(allowed.refusal);
         // Cleaned outside the session transaction: CPU work stays outside the gate,
         // and a bad file is a 400, not a 503 from the transaction wrapper.
@@ -71,7 +75,7 @@ public final class VehiclePhotoService {
         try {
             Outcome<PhotoView> outcome = sessions.withAuthenticatedSession(token, client, session -> {
                 String actor = session.accountId().toString();
-                String request = store.mac("vehicle-photo-request-v1", actor, key.toString());
+                String request = request(session.accountId(), key);
                 String payload = store.mac("vehicle-photo-payload-v1", actor, applicationId.toString(), view,
                         store.contentMac("vehicle-photo-received-v1", received));
                 var previous = jdbc.query("SELECT id,application_id,photo_view,width,height,byte_size,payload_mac,created_at,current_marker FROM vehicle_photo WHERE gate_hash=? AND request_mac=? FOR UPDATE",
@@ -81,18 +85,17 @@ public final class VehiclePhotoService {
                     if (!payload.equals(original.payloadMac)) return new Outcome<PhotoView>(null, FileException.Code.IDEMPOTENCY_KEY_REUSED);
                     return new Outcome<>(view(original, true), null);
                 }
-                var states = jdbc.query("SELECT state FROM driver_application WHERE gate_hash=? AND id=? AND account_id=? FOR UPDATE",
-                        (rs, n) -> rs.getString(1), gate, applicationId.toString(), actor);
-                if (states.isEmpty()) return new Outcome<PhotoView>(null, FileException.Code.NOT_FOUND);
-                if (!PersistentDriverApplicationService.EDITABLE.contains(states.getFirst())) {
-                    return new Outcome<PhotoView>(null, FileException.Code.NOT_EDITABLE);
-                }
+                // Checked again in the transaction that writes: two sendings at once, or a decision meanwhile.
+                Outcome<Boolean> approved = approvedFile(session.accountId(), applicationId, view);
+                if (approved.refusal != null) return new Outcome<PhotoView>(null, approved.refusal);
                 Instant now = session.serverTime();
+                PieceReviews.photoReplaced(jdbc, gate, applicationId, view, now);
                 jdbc.update("UPDATE vehicle_photo SET current_marker=NULL,superseded_at=? WHERE gate_hash=? AND application_id=? AND photo_view=? AND current_marker=1",
                         sql(now), gate, applicationId.toString(), view);
                 jdbc.update("INSERT INTO vehicle_photo (gate_hash,id,account_id,application_id,photo_view,current_marker,content_type,byte_size,width,height,key_id,request_mac,payload_mac,created_at) VALUES (?,?,?,?,?,1,'image/jpeg',?,?,?,?,?,?,?)",
                         gate, fileId.toString(), actor, applicationId.toString(), view, clean.jpeg().length, clean.width(),
                         clean.height(), store.keyId(), request, payload, sql(now));
+                if (approved.value) PieceReviews.photoSent(jdbc, gate, session.accountId(), applicationId, view, fileId, now);
                 return new Outcome<>(new PhotoView(fileId, applicationId, view, "received", clean.width(), clean.height(),
                         clean.jpeg().length, now, false), null);
             });
@@ -104,6 +107,21 @@ public final class VehiclePhotoService {
             if (!kept) store.deleteQuietly(fileId);
         }
     }
+
+    /** Whether this view may be sent in this file now: the value says if the file is already approved. */
+    private Outcome<Boolean> approvedFile(UUID account, UUID applicationId, String view) {
+        var states = jdbc.query("SELECT state FROM driver_application WHERE gate_hash=? AND id=? AND account_id=? FOR UPDATE",
+                (rs, n) -> rs.getString(1), gate, applicationId.toString(), account.toString());
+        if (states.isEmpty()) return new Outcome<>(null, FileException.Code.NOT_FOUND);
+        if (PersistentDriverApplicationService.EDITABLE.contains(states.getFirst())) return new Outcome<>(Boolean.FALSE, null);
+        if (!"approved".equals(states.getFirst())) return new Outcome<>(null, FileException.Code.NOT_EDITABLE);
+        return switch (PieceReviews.photo(jdbc, gate, applicationId, view)) {
+            case STILL_VALID -> new Outcome<>(null, FileException.Code.PIECE_STILL_VALID);
+            case UNDER_REVIEW -> new Outcome<>(null, FileException.Code.PIECE_UNDER_REVIEW);
+            case SENDABLE -> new Outcome<>(Boolean.TRUE, null);
+        };
+    }
+    private String request(UUID account, UUID key) { return store.mac("vehicle-photo-request-v1", account.toString(), key.toString()); }
 
     /** The six required views, each "missing" or "received"; never an examination result. */
     public List<ViewStatus> list(char[] token, String client, UUID applicationId) {

@@ -4,7 +4,8 @@ import 'vehicle_photo_models.dart';
 final _code = RegExp(r'^[A-Z][A-Z0-9_]{2,47}$');
 final _day = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
-DateTime? _date(Object? value) {
+/// A day as the server writes it (2028-01-31), or null; anything else is a FormatException.
+DateTime? parseDay(Object? value) {
   if (value == null) return null;
   if (value is! String || !_day.hasMatch(value)) throw const FormatException();
   final parsed = DateTime.parse('${value}T00:00:00Z');
@@ -71,7 +72,7 @@ class RequirementView {
           established: established,
           documentId: m['documentId'] as String?,
           reviewState: m['reviewState'] as String?,
-          validUntil: _date(m['validUntil']),
+          validUntil: parseDay(m['validUntil']),
           expired: m['expired'] as bool,
           satisfied: m['satisfied'] as bool,
           requiredForSubmission: m['requiredForSubmission'] as bool,
@@ -102,7 +103,7 @@ class DocumentUpload {
           m['byteSize'] is! int || (m['byteSize'] as int) < 1 || m['idempotentReplay'] is! bool) {
         throw const FormatException();
       }
-      _date(m['validUntil']);
+      parseDay(m['validUntil']);
       utcDate(m['createdAt']);
       return DocumentUpload(m['documentId'] as String, code, m['idempotentReplay'] as bool);
     } on FormatException {

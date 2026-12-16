@@ -649,6 +649,27 @@ class AdminApi {
     }
   }
 
+  /// ADMISSION (K58): the pieces sent by drivers already approved, oldest first; [after] is the cursor of the previous page.
+  Future<(List<DriverPieceItem>, String?)> driverPieces(ClientSession session, String clientRef, AdminSession admin, {String? after}) async {
+    if (after != null) pageCursor(after);
+    return DriverPieceItem.parsePage(await _json('GET', '/api/v1/admin/driver-pieces${after == null ? '' : '?after=$after'}', 200,
+        session: session, clientRef: clientRef, admin: admin, maxBytes: 131072));
+  }
+
+  /// [action]: 'accept', or 'request_correction' with a reason. [key] stays the same when the agent retries.
+  Future<void> decideDriverPiece(ClientSession session, String clientRef, AdminSession admin, String key, DriverPieceItem piece,
+      String action, String? reasonCode) async {
+    if (!uuidPattern.hasMatch(key) || !{'accept', 'request_correction'}.contains(action) || (action == 'accept') != (reasonCode == null) ||
+        (reasonCode != null && !reasonPattern.hasMatch(reasonCode))) {
+      throw const ApiProblem(400, null);
+    }
+    final value = await _json('POST', '/api/v1/admin/driver-pieces/${uuid(piece.pieceId)}/decisions', 200, session: session,
+        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? ''});
+    if (value is! Map || value['pieceId'] != piece.pieceId || value['state'] != (action == 'accept' ? 'accepted' : 'to_correct')) {
+      throw const ApiProblem(0, null);
+    }
+  }
+
   /// « Places des voyages »: the approved cars able to carry more than five passengers (ADMISSION).
   Future<List<VoyageSeatsItem>> voyageSeats(ClientSession session, String clientRef, AdminSession admin) async =>
       VoyageSeatsItem.parseList(await _json('GET', '/api/v1/admin/voyage-seats', 200, session: session,

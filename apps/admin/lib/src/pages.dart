@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'account_id.dart';
+import 'driver_pieces_page.dart';
 import 'driver_withdrawals.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
@@ -381,6 +382,15 @@ class _QueuePageState extends State<QueuePage> {
         subtitle: const Text('Chaque chauffeur classe sa voiture (Correct, Bon, Excellent) : valider d’après les photos, ou refuser avec un motif.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VehicleConditionsPage(session: s))),
+      )),
+      // Founder, 16 December 2026: an approved driver sends the pieces he lacked; he keeps driving meanwhile.
+      Card(child: ListTile(
+        key: const Key('open-driver-pieces'),
+        leading: const Icon(Icons.fact_check_outlined),
+        title: const Text('Pièces à examiner'),
+        subtitle: const Text('Pièces et photos envoyées après l’approbation : accepter, ou demander une correction avec un motif.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s))),
       )),
       // Founder, 11 December 2026: the passenger seats of a minibus or a coach, for voyages only (up to 30).
       Card(child: ListTile(

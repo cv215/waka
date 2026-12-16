@@ -227,3 +227,11 @@ Architecture : serveur Spring Boot modulaire, Flutter mobile et administration F
 - Choix de l'équipe : un voyage démarré seulement après l'arrivée prévue est traité comme jamais démarré, pour que personne ne soit payé en touchant « Démarrer » le lendemain. Un agent ne règle jamais un voyage qu'il a conduit ou payé. Pour la même raison, « Absent » est refusé tant que le voyage n'a pas été démarré, ou quand le passager a signalé un problème, avec la même réponse neutre dans les deux cas pour ne pas révéler un signalement confidentiel ; et le compte d'un passager reste ouvert tant que sa place payée n'est pas réglée.
 
 16 décembre 2026, décision du fondateur sur **la validation d'un dossier incomplet** : lui seul valide sans aucune pièce, et le chauffeur roule aussitôt ; le suppléant et le chef examinateur valident sans motif, avec au moins la pièce d'identité et le permis ; lui seul voit et valide son propre dossier. Choix de l'équipe pour que cette validation serve vraiment : un chauffeur validé remplit ensuite les informations de sa voiture restées vides (sans son nombre de places, aucune demande ne peut lui arriver), sans pouvoir changer celles déjà déclarées. Détail : K57 des contrats d'API.
+
+16 décembre 2026, décision du fondateur sur **les pièces après la validation** (« Oui, juste après ») : le chauffeur validé envoie les pièces manquantes depuis son dossier, un examinateur les regarde, et il continue de rouler pendant ce temps. Écartés : un délai de 30 jours, et le blocage tant que les pièces manquent. Choix de l'équipe :
+- une pièce acceptée et encore valable ne se remplace pas, car cela couperait son accès ; une pièce en examen non plus ;
+- une pièce refusée ne coupe pas un chauffeur validé sans elle ; une identité ou un permis accepté puis expiré bloque, même quand le fondateur l'avait validé sans ;
+- personne ne décide ses propres pièces, sauf le fondateur ; l'écran exige d'afficher la pièce avant de l'accepter ;
+- devant une pièce falsifiée, l'agent demande le retrait du chauffeur : demander une correction ne l'arrête pas.
+
+Détail : K58 des contrats d'API.

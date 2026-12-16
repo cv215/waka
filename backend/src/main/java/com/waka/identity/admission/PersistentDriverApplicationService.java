@@ -412,12 +412,19 @@ public final class PersistentDriverApplicationService {
         // Only the latest approval counts: a later file version is approved again with its own waivers.
         Set<String> waived = new HashSet<>();
         if ("approved".equals(row.state)) {
-            for (String[] approval : jdbc.query("SELECT id,reason_code FROM admission_decision WHERE gate_hash=? AND application_id=? AND action='approve' "
-                    + "ORDER BY decided_at DESC,id DESC LIMIT 1", (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, row.id.toString())) {
+            record Approval(String id, String reason, LocalDateTime at) { }
+            for (Approval approval : jdbc.query("SELECT id,reason_code,decided_at FROM admission_decision WHERE gate_hash=? AND application_id=? AND action='approve' "
+                    + "ORDER BY decided_at DESC,id DESC LIMIT 1", (rs, n) -> new Approval(rs.getString(1), rs.getString(2),
+                            rs.getObject(3, LocalDateTime.class)), gate, row.id.toString())) {
                 waived.addAll(jdbc.queryForList("SELECT requirement_code FROM admission_waiver WHERE gate_hash=? AND decision_id=?",
-                        String.class, gate, approval[0]));
-                // Founder, 16 December 2026: he alone may approve without identity or licence; his decision carries it.
-                waived.addAll(ExaminerLevel.personWaived(approval[1]));
+                        String.class, gate, approval.id));
+                // Founder, 16 December 2026: he alone may approve without identity or licence; his decision carries it,
+                // until the one sent afterwards is accepted: it then counts and expires like any other.
+                Set<String> without = ExaminerLevel.personWaived(approval.reason);
+                if (!without.isEmpty()) {
+                    Set<String> accepted = PieceReviews.acceptedSince(jdbc, gate, candidate, approval.at);
+                    for (String code : without) if (!accepted.contains(code)) waived.add(code);
+                }
             }
         }
         VehicleFields fields = current(candidate, row, now).vehicleFields();

@@ -108,7 +108,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
+                for (String table : List.of("driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
                         "push_device", "notification_preference", "identity_nickname", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
@@ -197,6 +197,21 @@ class AccountDeletionMySqlVerificationTest {
                 amina.account.toString(), UUID.randomUUID().toString(), "a".repeat(64));
         jdbc.update("INSERT INTO voyage_vehicle_seats (gate_hash,account_id,vehicle_key,seats,set_by,set_at) VALUES (?,?,?,15,?,?)",
                 gate, account, "b".repeat(64), amina.account.toString(), declaredAt);
+        // Founder, 16 December 2026: a photo Paul sent after his approval, still waiting, and an older one already judged.
+        String file = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO driver_application (gate_hash,id,account_id,requested_category,state,open_marker,version,key_id,vehicle_cipher,created_at,updated_at,submitted_at) "
+                + "VALUES (?,?,?,'taxi','withdrawn',NULL,3,'cle-locale',?,?,?,?)", gate, file, account, new byte[32], declaredAt, declaredAt, declaredAt);
+        for (boolean waiting : new boolean[] { true, false }) {
+            String photo = UUID.randomUUID().toString();
+            jdbc.update("INSERT INTO vehicle_photo (gate_hash,id,account_id,application_id,photo_view,current_marker,content_type,byte_size,width,height,key_id,request_mac,payload_mac,created_at,superseded_at) "
+                    + "VALUES (?,?,?,?,'PH01',?,'image/jpeg',10,640,480,'cle-locale',?,?,?,?)", gate, photo, account, file, waiting ? 1 : null,
+                    photo.replace("-", "").repeat(2), "c".repeat(64), declaredAt, waiting ? null : declaredAt);
+            if (waiting) jdbc.update("INSERT INTO driver_piece_review (gate_hash,id,account_id,application_id,piece_code,photo_id,state,waiting_marker,sent_at) "
+                    + "VALUES (?,?,?,?,'PH01',?,'waiting',1,?)", gate, UUID.randomUUID().toString(), account, file, photo, declaredAt);
+            else jdbc.update("INSERT INTO driver_piece_review (gate_hash,id,account_id,application_id,piece_code,photo_id,state,sent_at,decided_at,decided_by,reason_code,decision_key) "
+                    + "VALUES (?,?,?,?,'PH01',?,'to_correct',?,?,?,'PLATE_UNREADABLE',?)", gate, UUID.randomUUID().toString(), account, file, photo,
+                    declaredAt, declaredAt, amina.account.toString(), UUID.randomUUID().toString());
+        }
         // Founder, 12 December 2026: the nickname a driver called him by goes with his account too.
         jdbc.update("INSERT INTO identity_nickname (gate_hash,account_id,key_id,nickname_cipher,updated_at,window_start,changes) VALUES (?,?,?,?,?,?,1)",
                 gate, account, "test-key", new byte[] { 1, 2, 3 }, declaredAt, declaredAt);
@@ -209,6 +224,8 @@ class AccountDeletionMySqlVerificationTest {
                 "no condition of his car remains");
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM voyage_vehicle_seats WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
                 "no voyage seats of his car remain");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM driver_piece_review WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "no piece sent after the approval waits, and no decision about one remains");
         assertEquals(1, audits("ACCOUNT_ERASED", account));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND (email_lookup_mac IS NOT NULL "
                 + "OR email_cipher IS NOT NULL OR password_hash IS NOT NULL OR phone_lookup_mac IS NOT NULL OR google_lookup_mac IS NOT NULL)",

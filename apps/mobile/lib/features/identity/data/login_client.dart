@@ -7,6 +7,7 @@ import 'account_deletion_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
+import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
 import 'offer_models.dart';
@@ -31,7 +32,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, NicknameGateway,
+        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway {
   LoginClient(this.configuration);
 
@@ -415,6 +416,13 @@ class LoginClient
     if (!isLoginUuid(reportId)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'POST', '/api/v1/driver/road-reports/$reportId/gone', 204,
         contentType: 'application/json', bytes: _json(const {}));
+  }
+
+  @override
+  Future<DriverPieces> driverPieces(LoginSession session, String client, String applicationId) async {
+    if (!isLoginUuid(applicationId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return DriverPieces.parse(await _photoSend(session, client, 'GET', '/api/v1/driver-applications/$applicationId/pieces', 200,
+        maxBytes: 32768), applicationId);
   }
 
   @override
@@ -868,6 +876,7 @@ class LoginClient
           (409, 'REGISTRATION_REQUIRED') => PhotoFailure.registrationRequired,
           (409, 'IDEMPOTENCY_KEY_REUSED') => PhotoFailure.keyReused,
           (409, 'NOT_EDITABLE') => PhotoFailure.notEditable,
+          (409, 'PIECE_STILL_VALID' || 'PIECE_UNDER_REVIEW' || 'NOT_APPROVED') => PhotoFailure.notEditable,
           (409, 'NOT_ON_ROAD') => PhotoFailure.notEditable,
           (409, 'ALREADY_VERIFIED' || 'ALREADY_DECIDED') => PhotoFailure.notEditable,
           (422, 'SELF_REFERRAL') => PhotoFailure.selfReferral,

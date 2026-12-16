@@ -4,6 +4,7 @@ import 'account_id.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
+import 'driver_pieces_page.dart';
 import 'email_budget_page.dart';
 import 'finance_page.dart' show FinancePage;
 import 'founder_notes_page.dart';
@@ -197,6 +198,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     if (task.applicationId != null) {
       await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => ReviewPage(session: s, applicationId: task.applicationId!)));
+    } else if (task.key == driverPiecesTask) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s)));
     } else if (width >= 900 || (width >= 700 && MediaQuery.sizeOf(context).height < 500)) {
       _go(task.section);
       return;
@@ -251,6 +254,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
       return ReviewPage(key: ValueKey(task.key), session: s, applicationId: task.applicationId!,
           onDone: () { setState(() => _selected = null); _board.load(); });
     }
+    if (task.key == driverPiecesTask) return DriverPiecesQueuePage(key: ValueKey(task.key), session: s);
     return KeyedSubtree(key: ValueKey('detail-${task.section}'), child: _framed(_page(task.section)));
   }
 
