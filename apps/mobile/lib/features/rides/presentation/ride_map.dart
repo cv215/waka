@@ -20,7 +20,8 @@ class RidePath {
   /// The driver's tour with his clients, after his next pickup (or all of it once his clients are on board).
   static RidePath combined(List<RidePoint> p, Color black) => RidePath('combine', p, black, 7);
   /// The driver's way to his next client, in blue.
-  static RidePath approach(List<RidePoint> p) => RidePath('approche', p, blue, 8);
+  static RidePath approach(List<RidePoint> p) => RidePath(toClient, p, blue, 8);
+  static const toClient = 'approche';
   /// The trip of a client waiting for the driver's answer: a possible client, in orange.
   static RidePath client(List<RidePoint> p) => RidePath('client', p, orange, 4);
   /// A client near the driver whose trip leaves his way: orange, almost transparent, never hiding the road.
@@ -346,17 +347,16 @@ bool nearEdge(Rect area, Offset spot, {double margin = 0.15}) =>
     !Rect.fromLTRB(area.left + area.width * margin, area.top + area.height * margin,
         area.right - area.width * margin, area.bottom - area.height * margin).contains(spot);
 
-/// The camera, north at the top, that shows every one of [points] in the [free] part of the map, with room around them
-/// (more than the margin of [nearEdge], so the same view is kept while the car drives in). Never closer than [closest],
+/// The camera, north at the top, that shows every one of [points] in the [free] part of the map, filling the share [room]
+/// of it (0.6 leaves more than the margin of [nearEdge], so the same view is kept while the car drives in). Never closer than [closest],
 /// for a car already beside its client. [centre]: the spot of the screen the camera looks at. [wholeZoom]: a browser's
 /// map only knows whole zoom levels.
 CameraPosition cameraOn(List<RidePoint> points, {required Rect free, required Offset centre, double closest = _placeZoom,
-    bool wholeZoom = false}) {
+    double room = 0.6, bool wholeZoom = false}) {
   var box = _onWorld(points.first.latitude, points.first.longitude) & Size.zero;
   for (final p in points.skip(1)) {
     box = box.expandToInclude(_onWorld(p.latitude, p.longitude) & Size.zero);
   }
-  const room = 0.6;
   final scale = math.min(free.width * room / math.max(box.width, 1e-9), free.height * room / math.max(box.height, 1e-9));
   var zoom = math.min(closest, math.log(scale) / math.ln2);
   if (wholeZoom) zoom = zoom.floorToDouble();
@@ -490,28 +490,13 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
   double _underPanel = 0;
   // Opens on the place already known, else on the city centre.
   late CameraPosition _camera;
-  // Framing on bounds lays the map flat: it is tilted again once the camera stops.
-  bool _tiltWhenIdle = false;
   // The tilt asked for after the last stop: when the map cannot tilt more there, it is not asked again (no loop).
   double? _tiltAsked;
-
-  void _frame(LatLngBounds bounds, double padding) {
-    if (_controller == null) return;
-    _tiltWhenIdle = true;
-    _controller?.animateCamera(CameraUpdate.newLatLngBounds(bounds, padding));
-  }
 
   void _idle() {
     _ownMove = false;
     widget.onCentre?.call(RidePoint(_camera.target.latitude, _camera.target.longitude));
     if (widget.follow) return;
-    if (_tiltWhenIdle) {
-      _tiltWhenIdle = false;
-      _tiltAsked = null;
-      // A little farther back, so the far end of the route stays on screen once tilted.
-      _tilt(zoom: _camera.zoom - 0.4);
-      return;
-    }
     // Always tilted (founder: « permanent »): after a zoom that let the map lay flatter, it is tilted again, once.
     if (_camera.tilt < _mapTilt - 1 && _tiltAsked != _camera.zoom) _tilt(zoom: _camera.zoom);
   }
@@ -528,10 +513,8 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
       _navigate();
     } else if (car != null) {
       _afterLayout(() => _keepInView(now: true));
-    } else if (widget.paths.isNotEmpty) {
-      _framePaths();
-    } else if (o != null && d != null) {
-      _frameTrip(o, d);
+    } else if (widget.paths.isNotEmpty || widget.prospects.isNotEmpty || (o != null && d != null)) {
+      _afterLayout(_frameAll);
     } else if (o != null || d != null) {
       _closeOn((o ?? d)!);
     } else {
@@ -671,19 +654,45 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
   void _keepInView({bool now = false}) {
     final controller = _controller, car = widget.driver, box = context.findRenderObject();
     if (controller == null || car == null || widget.follow || !_tracking || box is! RenderBox || !box.hasSize) return;
-    final size = box.size, insets = MediaQuery.paddingOf(context), hidden = _hidden(box, size.width / 2);
+    final hidden = _hidden(box, box.size.width / 2);
     if (hidden == null) return;
-    // At least a strip to frame in, under a panel that leaves less.
-    final free = Rect.fromLTRB(0, insets.top, size.width,
-        math.max(insets.top + 120, size.height - hidden));
-    // The camera looks at the middle of the part its bottom padding leaves; a browser's map knows no padding.
-    final centre = Offset(size.width / 2, (size.height - (kIsWeb ? 0 : insets.bottom)) / 2);
+    final (free, centre) = _seenPart(box.size, hidden);
     final seen = [car, ?_goal(widget)];
     final framed = cameraOn([?_shown, ...seen], free: free, centre: centre, wholeZoom: kIsWeb);
     if (!now && framed.zoom < _camera.zoom + 1 && !seen.any((p) => nearEdge(free, spotOnMap(p, _camera, centre)))) return;
-    _tiltWhenIdle = false;
     _ownMove = true;
     controller.animateCamera(CameraUpdate.newCameraPosition(framed), duration: const Duration(milliseconds: 800));
+  }
+
+  /// The part of the map above the page's panel, which hides the bottom [hidden], and the spot the camera looks at.
+  (Rect, Offset) _seenPart(Size size, double hidden) {
+    final insets = MediaQuery.paddingOf(context);
+    return (
+      // At least a strip to frame in, above a panel that leaves less.
+      Rect.fromLTRB(0, insets.top, size.width, math.max(insets.top + 120, size.height - hidden)),
+      // The camera looks at the middle of the part its bottom padding leaves; a browser's map knows no padding.
+      Offset(size.width / 2, (size.height - (kIsWeb ? 0 : insets.bottom)) / 2),
+    );
+  }
+
+  /// Everything drawn, above the panel: the routes with their two ends, the driver's own place (his [_GoogleRideMap.origin])
+  /// and the clients around him. The tester's recording of 16 December 2026: a new ride's trip was framed on the whole
+  /// map, and its card then hid the driver, his client and the road.
+  ///
+  /// [always] false: only when one of them left that part (the driver drives on while a ride waits for his answer).
+  void _frameAll({bool always = true}) {
+    final box = context.findRenderObject();
+    if (_controller == null || widget.follow || box is! RenderBox || !box.hasSize) return;
+    final all = [?widget.origin, ?widget.destination, for (final p in widget.paths) ...p.points, ...widget.clients, ...widget.prospects];
+    if (all.isEmpty) return;
+    // Under a sheet or another page, the panel cannot be measured: the whole map, as before.
+    final (part, centre) = _seenPart(box.size, _hidden(box, box.size.width / 2) ?? 0);
+    // A client's figure stands above his place ([_personFigure]): room for it under the top of the screen.
+    final figures = widget.clients.isNotEmpty || widget.prospects.isNotEmpty;
+    final free = Rect.fromLTRB(part.left, part.top + (figures ? math.min(44, part.height / 4) : 0), part.right, part.bottom);
+    if (!always && all.every((p) => free.contains(spotOnMap(p, _camera, centre)))) return;
+    _ownMove = true;
+    _controller!.animateCamera(CameraUpdate.newCameraPosition(cameraOn(all, free: free, centre: centre, room: 0.78, wholeZoom: !_turns)));
   }
 
   static RidePoint? _goal(_GoogleRideMap map) => passengerGoal(pickup: map.origin, destination: map.destination,
@@ -740,25 +749,6 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     setState(() => _tracking = true);
     _keepInView(now: true);
   }
-
-  /// Every drawn route on screen.
-  void _framePaths() {
-    final all = [for (final p in widget.paths) ...p.points];
-    double minLat = all.first.latitude, maxLat = minLat, minLon = all.first.longitude, maxLon = minLon;
-    for (final p in all) {
-      if (p.latitude < minLat) minLat = p.latitude;
-      if (p.latitude > maxLat) maxLat = p.latitude;
-      if (p.longitude < minLon) minLon = p.longitude;
-      if (p.longitude > maxLon) maxLon = p.longitude;
-    }
-    _frame(LatLngBounds(southwest: LatLng(minLat, minLon), northeast: LatLng(maxLat, maxLon)), 32);
-  }
-
-  /// The pickup and the destination on screen.
-  void _frameTrip(RidePoint o, RidePoint d) => _frame(LatLngBounds(
-    southwest: LatLng(o.latitude < d.latitude ? o.latitude : d.latitude, o.longitude < d.longitude ? o.longitude : d.longitude),
-    northeast: LatLng(o.latitude > d.latitude ? o.latitude : d.latitude, o.longitude > d.longitude ? o.longitude : d.longitude),
-  ), 48);
 
   void _tilt({required double zoom}) {
     _tiltAsked = zoom;
@@ -826,9 +816,11 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
 
   LatLng _at(RidePoint p) => LatLng(p.latitude, p.longitude);
 
-  /// Same routes, same signature: the camera is framed only when the drawn routes really change.
-  static String _signature(List<RidePath> paths) =>
-      paths.map((p) => '${p.name}:${p.points.length}:${p.points.first.latitude}:${p.points.last.longitude}').join('|');
+  /// Same routes and same clients around, same signature: the camera is framed only when they really change.
+  static String _signature(_GoogleRideMap map) => [
+    for (final p in map.paths) '${p.name}:${p.points.length}:${p.points.first.latitude}:${p.points.last.longitude}',
+    for (final p in map.prospects) '${p.latitude}:${p.longitude}',
+  ].join('|');
 
   @override
   void didUpdateWidget(_GoogleRideMap old) {
@@ -838,11 +830,10 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     _moveCar(old);
     if (widget.follow) {
       // The view from behind the car, whatever else changes.
-      _tiltWhenIdle = false;
     } else if (old.follow) {
       // Out of navigation: flat again, north at the top.
       _arriving.stop();
-      _riding = _tiltWhenIdle = false;
+      _riding = false;
       _afterLayout(() => _held.value = false);
       final seen = old.driver ?? widget.origin;
       _controller?.animateCamera(CameraUpdate.newCameraPosition(
@@ -851,11 +842,13 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
       // The passenger's map follows his driver's car rather than the whole trip. The panel may change with the ride.
       final look = car != old.driver || _goal(widget) != _goal(old);
       _afterLayout(() { _placeButton(); if (look) _keepInView(); });
-    } else if (widget.paths.isNotEmpty && _signature(widget.paths) != _signature(old.paths)) {
-      // Frame every drawn route once, when they arrive.
-      _framePaths();
+    } else if ((widget.paths.isNotEmpty || widget.prospects.isNotEmpty) && _signature(widget) != _signature(old)) {
+      // Frame every drawn route once, when they arrive; the panel may grow with them.
+      _afterLayout(_frameAll);
+    } else if (widget.paths.isNotEmpty || widget.prospects.isNotEmpty) {
+      if (o != old.origin || d != old.destination) _afterLayout(() => _frameAll(always: false));
     } else if (o != null && d != null && (o != old.origin || d != old.destination)) {
-      _frameTrip(o, d);
+      _afterLayout(_frameAll);
     } else if (o != null && o != old.origin) {
       _closeOn(o);
     } else if (d != null && d != old.destination) {
@@ -928,10 +921,15 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     // Two fingers zoom; the + and − buttons only hid part of the map.
     zoomControlsEnabled: false,
     gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)},
+    // One finger moves the map: it fills the page, nothing scrolls behind it. Left alone, Google asks an iPhone for two
+    // fingers with a message over the whole map (the tester's recording, 16 December 2026).
+    webGestureHandling: WebGestureHandling.greedy,
     polylines: {
       for (final (i, path) in widget.paths.indexed)
         Polyline(polylineId: PolylineId('${path.name}$i'), points: [for (final p in path.points) _at(p)], color: path.color,
-            width: path.width + (widget.follow ? 3 : 0), zIndex: i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),
+            width: path.width + (widget.follow ? 3 : 0),
+            // The way to the client over the rest of the trip, which often comes back along the same street.
+            zIndex: path.name == RidePath.toClient ? widget.paths.length : i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),
     },
     markers: {
       // In navigation the car arrow already shows where the driver starts from.

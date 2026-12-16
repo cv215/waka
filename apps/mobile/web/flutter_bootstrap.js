@@ -15,6 +15,36 @@
     }
   } catch (e) { /* storage blocked: the dark splash stays */ }
 
+  // The files of the app (its fonts, its icons, its pictures) are asked again when a weak network loses one. Flutter asks
+  // for each font once, at the start: a lost one meant crossed boxes instead of icons until the app was closed (the
+  // tester's recording, 16 December 2026). Read to the end here, since a file can also stop half way. Only these files,
+  // which never change anything on the server: every other request goes out once, as before.
+  (function () {
+    var plain = window.fetch, files = new URL('assets/', document.baseURI).href, waits = [500, 1500, 4000];
+    function isFile(input, init) {
+      try {
+        return ((init && init.method) || input.method || 'GET') === 'GET' &&
+            new URL(input.url || input, document.baseURI).href.indexOf(files) === 0;
+      } catch (e) { return false; }
+    }
+    async function whole(input, init) {
+      var answer = await plain.call(window, input, init);
+      if (!answer.ok) return answer;
+      return new Response(await answer.arrayBuffer(), { status: answer.status, statusText: answer.statusText, headers: answer.headers });
+    }
+    window.fetch = async function (input, init) {
+      if (!isFile(input, init)) return plain.call(window, input, init);
+      for (var i = 0; i < waits.length; i++) {
+        try {
+          var answer = await whole(input, init);
+          if (answer.status < 500) return answer;
+        } catch (e) { /* lost on the way: asked again below */ }
+        await new Promise(function (resolve) { setTimeout(resolve, waits[i]); });
+      }
+      return whole(input, init);
+    };
+  })();
+
   // Founder, 15 December 2026 (navigation « comme sur google map »): Google only turns and tilts its vector map, and the
   // kind of map is chosen once, when it is created. The driver's map alone names a colour scheme (ride_map.dart): it is
   // made vector here; every other map stays as it was. The app then moves the camera in one go (lib/core/platform/

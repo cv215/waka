@@ -20,6 +20,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/presentation/notifications_page.dart' show websiteRideAlerts;
+import 'boarding_code_sheet.dart';
 import 'city_ride_page.dart';
 import 'driving_bar.dart';
 import 'driving_view.dart';
@@ -119,7 +120,6 @@ class DriverRidePage extends StatefulWidget {
 class _DriverRidePageState extends State<DriverRidePage> {
   DriverRideGateway get _gateway => widget.login.gateway as DriverRideGateway;
   final _where = TextEditingController(), _whereTo = TextEditingController();
-  final Map<String, TextEditingController> _codes = {};
   bool _online = false, _busy = false, _gpsMissing = false;
   /// Where the driver is and, optionally, where he goes (R15), by name (K35), GPS or the map.
   _Spot _spot = _Spot.here;
@@ -159,7 +159,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// A ride waited for his answer at the last read: the phone may still be ringing.
   bool _ringing = false;
   /// Rides carried now, plus the ones that just ended until the driver closes them.
-  List<CityRideView> _rides = const [];
+  /// The rides as the server last answered them, whatever asked for it: the window of a code no longer waited for closes.
+  List<CityRideView> _lastRides = const [];
+  List<CityRideView> get _rides => _lastRides;
+  set _rides(List<CityRideView> rides) {
+    _lastRides = rides;
+    final asked = _codeOf;
+    if (asked != null) _codeWaiting.value = _waitsForCode(asked);
+  }
   String? _message, _quietFailure;
   /// This phone could ring for a ride and its notifications are refused.
   bool _alertsBlocked = false;
@@ -216,9 +223,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _typing?.cancel();
     _where.dispose();
     _whereTo.dispose();
-    for (final c in _codes.values) {
-      c.dispose();
-    }
+    _codeWaiting.dispose();
     _lookingAround.dispose();
     if (_online && !_carrying) {
       // Leaving the screen ends the availability: nobody is proposed a driver who is not looking.
@@ -735,8 +740,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _navigateNow();
   });
 
-  TextEditingController _code(String rideId) => _codes.putIfAbsent(rideId, TextEditingController.new);
-
   Future<void> _scan(CityRideView ride) async {
     final scan = await scanBoardingQr(context);
     if (scan == null || !mounted) return;
@@ -744,8 +747,24 @@ class _DriverRidePageState extends State<DriverRidePage> {
       setState(() => _message = tr('Ce QR code est celui d’une autre course.'));
       return;
     }
-    _code(ride.reservationId).text = scan.code;
-    await _act(ride, 'board');
+    await _act(ride, 'board', code: scan.code);
+  }
+
+  /// The client still at the door, his code not entered yet.
+  bool _waitsForCode(String reservationId) => _rides.any((r) => r.reservationId == reservationId && r.state == 'driver_arrived');
+  /// The ride whose six digits are asked, and whether they still are.
+  String? _codeOf;
+  final _codeWaiting = ValueNotifier(false);
+
+  /// The six digits, in one window over the map: a wrong code is read there, where it was typed.
+  Future<void> _askCode(CityRideView ride) async {
+    _codeOf = ride.reservationId;
+    _codeWaiting.value = _waitsForCode(ride.reservationId);
+    await askBoardingCode(context, who: ride.clientFirstName, waiting: _codeWaiting,
+        onHelp: _incidents.available ? () => _report(ride) : null, send: (code) async {
+      await _act(ride, 'board', code: code);
+      return _waitsForCode(ride.reservationId) ? _message ?? tr('La réponse n’est pas arrivée. Réessaie.') : null;
+    });
   }
 
   String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats});
@@ -775,21 +794,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Before boarding only, as on the server.
   static const _cancellable = {'awaiting_payment', 'confirmed', 'driver_arrived'};
 
-  Future<void> _act(CityRideView ride, String action) => _run(() async {
+  Future<void> _act(CityRideView ride, String action, {String? code}) => _run(() async {
     final (session, client) = _context();
-    final code = action == 'board' ? _code(ride.reservationId).text.trim() : null;
-    if (action == 'board' && !RegExp(r'^[0-9]{6}$').hasMatch(code!)) {
-      setState(() => _message = tr('Le code du client a 6 chiffres.'));
-      return;
-    }
     final fresh = await _gateway.driverRideAction(session, client, ride.reservationId, action, code);
     if (!mounted) return;
     setState(() {
       _rides = [for (final r in _rides) r.reservationId == fresh.reservationId ? fresh : r];
-      if (action == 'board') {
-        _code(ride.reservationId).clear();
-        _panelOpen = false;
-      }
+      if (action == 'board') _panelOpen = false;
     });
     if (action != 'arrive') await _refreshTour();
   });
@@ -845,7 +856,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   void _close(CityRideView ride) => setState(() {
     _rides = _rides.where((r) => r.reservationId != ride.reservationId).toList();
-    _codes.remove(ride.reservationId)?.dispose();
     _message = null;
   });
 
@@ -929,10 +939,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 label: Text(tr('Scanner le QR code du client'))),
             const SizedBox(height: 8),
           ],
-          TextField(controller: _code(ride.reservationId), keyboardType: TextInputType.number, maxLength: 6,
-              decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
-          OutlinedButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
-              label: Text(tr('Faire monter le client'))),
+          if (canScanQr) OutlinedButton.icon(onPressed: _busy ? null : () => _askCode(ride), icon: const Icon(Icons.dialpad),
+              label: Text(tr('Écrire le code du client')))
+          else FilledButton.icon(onPressed: _busy ? null : () => _askCode(ride), icon: const Icon(Icons.dialpad),
+              label: Text(tr('Écrire le code du client'))),
           TextButton(onPressed: _busy ? null : () => _confirmAbsent(ride), child: Text(tr('Client absent (après 5 min)'))),
         ],
         if (ride.state == 'boarded')
@@ -1081,7 +1091,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
-                  if (tour.isNotEmpty)
+                  // In the open panel too, where « Urgence » and the road report no longer cover them.
+                  if (tour.isNotEmpty && !_panelOpen)
                     ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour))),
                   if (_notice != null) _noticeCard(scheme),
                 ])))),
@@ -1224,9 +1235,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
         'driver_arrived' => [
           if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
-          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _openPanel(true)),
-          // The six digits are typed in the panel.
-          if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
+          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _askCode(ride)),
+          if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _askCode(ride),
               child: Text(tr('Code'))),
         ],
         'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _act(ride, 'finish'))],

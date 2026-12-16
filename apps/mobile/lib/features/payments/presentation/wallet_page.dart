@@ -17,7 +17,6 @@ import '../../../core/presentation/language_choice.dart';
 Map<String, String> get _kindLabels => {
   'deposit': tr('Recharge'),
   'service_payment': tr('Paiement'),
-  'settlement': tr('Remboursement ou gain'),
   'withdrawal': tr('Retrait'),
   'withdrawal_reversed': tr('Retrait annulé, rendu'),
   'referral_bonus': tr('Bonus de parrainage'),
@@ -25,12 +24,27 @@ Map<String, String> get _kindLabels => {
   'other': tr('Mouvement'),
 };
 
+/// What happened and where the money is. A trip settled says « gain » in the earnings (the driver's share) and
+/// « remboursement » in the credit (the client's money back): the server sends both under the same kind.
+String _lineTitle(WalletLine line) => switch ((line.kind, line.pocket)) {
+  ('settlement', 'earnings') => tr('Gain d’un trajet'),
+  ('settlement', _) => '${tr('Remboursement')} · ${tr('crédit')}',
+  _ => '${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? tr('gains') : tr('crédit')}',
+};
+
 /// Lines the server dates by the day only.
 const _dayOnlyKinds = {'referral_bonus', 'referral_bonus_reversal'};
 
 /// The day of [at] in Douala (UTC+1, no daylight saving), whatever the phone's own zone: the server dates a day-only line
 /// at Douala midnight, which a phone set to UTC or further west would otherwise show as the day before.
-String _doualaDay(DateTime at) => at.toUtc().add(const Duration(hours: 1)).toString().substring(0, 10);
+String _doualaDay(DateTime at) => _day(at.toUtc().add(const Duration(hours: 1)));
+String _day(DateTime at) => '${at.day} ${monthName(at.month, short: true)} ${at.year}';
+/// The day and the time on this phone.
+String _moment(DateTime at) {
+  final here = at.toLocal();
+  return tr('{day} {month} {year} à {time}', {'day': here.day, 'month': monthName(here.month, short: true), 'year': here.year,
+    'time': here.toString().substring(11, 16)});
+}
 
 /// A pocket below zero (a driver's earnings after a refund taken back from them), with the way back to zero.
 String walletDebtText(WalletView wallet) => [
@@ -290,11 +304,9 @@ class _WalletPageState extends State<WalletPage> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: Text('${_kindLabels[line.kind]} · ${line.pocket == 'earnings' ? tr('gains') : tr('crédit')}'),
+              title: Text(_lineTitle(line)),
               // Bonus lines carry the day only (midnight in Douala): no « 00:00 » shown.
-              subtitle: Text(_dayOnlyKinds.contains(line.kind)
-                  ? _doualaDay(line.at)
-                  : line.at.toLocal().toString().substring(0, 16)),
+              subtitle: Text(_dayOnlyKinds.contains(line.kind) ? _doualaDay(line.at) : _moment(line.at)),
               trailing: Text('${line.amountXaf > 0 ? '+' : ''}${line.amountXaf} F', style: theme.textTheme.titleSmall?.copyWith(
                   color: line.amountXaf > 0 ? successColor(scheme) : scheme.onSurface)),
             ),

@@ -209,8 +209,13 @@ class _CityRidePageState extends State<CityRidePage> {
   CityRideView? get _ride => _lastRide;
   set _ride(CityRideView? ride) {
     _lastRide = ride;
+    _qrWaiting.value = _waitsAtTheDoor(ride);
     if (ride != null) unawaited(_ringFor(ride));
   }
+  /// Whether the driver still has to read the client's code: his QR code closes by itself once he is in.
+  final _qrWaiting = ValueNotifier(false);
+  static bool _waitsAtTheDoor(CityRideView? ride) =>
+      ride != null && ride.boardingCode != null && {'confirmed', 'driver_arrived'}.contains(ride.state);
   String? _message;
   /// The last failure: no network (or a server restarting) gets its own banner with « Réessayer ».
   PhotoFailure? _failure;
@@ -299,6 +304,7 @@ class _CityRidePageState extends State<CityRidePage> {
   void dispose() {
     _typing?.cancel();
     _live?.stop();
+    _qrWaiting.dispose();
     _originText.dispose();
     _destinationText.dispose();
     _originFocus.dispose();
@@ -1454,7 +1460,7 @@ class _CityRidePageState extends State<CityRidePage> {
       // On board, the time left comes first; the sentence that says so stays under it.
       if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),
       // The code first: the passenger reads it out to the driver at the door.
-      if (ride.boardingCode != null && {'confirmed', 'driver_arrived'}.contains(ride.state)) ...[
+      if (_waitsAtTheDoor(ride)) ...[
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
@@ -1467,7 +1473,7 @@ class _CityRidePageState extends State<CityRidePage> {
         ),
         // Founder, 12 December 2026: the driver scans it instead of typing the code.
         const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: () => showBoardingQr(context, reservationId: ride.reservationId, code: ride.boardingCode!),
+        OutlinedButton.icon(onPressed: () => showBoardingQr(context, reservationId: ride.reservationId, code: ride.boardingCode!, waiting: _qrWaiting),
             icon: const Icon(Icons.qr_code_2), label: Text(tr('Montrer mon QR code'))),
       ],
       if (card != null) ...[

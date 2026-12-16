@@ -27,7 +27,7 @@ import 'city_ride_test.dart' show RideFixture, fakeRideMap;
 import 'driver_alerts_test.dart' show AskingFixture;
 import 'driver_document_test.dart' as fixture;
 import 'driver_hub_test.dart' show HubFixture;
-import 'driver_ride_test.dart' show DriverFixture;
+import 'driver_ride_test.dart' show DriverFixture, typeBoardingCode;
 import 'payments_test.dart' show PayFixture;
 import 'profile_flow_test.dart' show profileJson;
 import 'ride_chat_test.dart' show ChatFixture;
@@ -162,7 +162,7 @@ void main() {
     expect(server.rideCalls.where((c) => c.startsWith('quote:shared:3')), hasLength(1));
   });
 
-  testWidgets('chauffeur : un mauvais code se lit en haut du panneau, visible même sur un petit téléphone', (tester) async {
+  testWidgets('chauffeur : un mauvais code se lit là où il est tapé, visible même sur un petit téléphone', (tester) async {
     final (login, server) = await _login(tester, DriverFixture.new, size: const Size(360, 640));
     server.accepted.add('11111111-2222-4333-8444-555555555555');
     server.rideState = 'driver_arrived';
@@ -171,15 +171,9 @@ void main() {
         readPosition: () async => const RidePoint(3.8601, 11.5202), rideAlerts: (_) async => true, newRideAlert: () => true, voice: (_) => true,
         pollEvery: null, presenceEvery: null)));
     await settle(tester);
-    await tester.tap(find.byTooltip('Ouvrir le panneau de conduite'));
+    await tester.tap(find.text('Code'));
     await settle(tester);
-    final code = find.widgetWithText(TextField, 'Code du client (6 chiffres)'), board = find.text('Faire monter le client');
-    await tester.ensureVisible(code);
-    await tester.enterText(code, '111111');
-    await tester.ensureVisible(board);
-    await tester.pump();
-    await tester.tap(board);
-    await settle(tester);
+    await typeBoardingCode(tester, '111111');
     final refusal = find.textContaining('Ce code ne correspond pas');
     expect(refusal.hitTestable(), findsOneWidget);
   });
@@ -226,7 +220,8 @@ void main() {
     await tester.tap(find.text('Écrire le code du client'));
     await settle(tester);
     expect(find.textContaining('Scanner'), findsNothing);
-    expect(find.widgetWithText(TextField, 'Code du client (6 chiffres)'), findsOneWidget);
+    await typeBoardingCode(tester, '048213');
+    expect(server.driverCalls, contains('action:board:048213'));
   });
 
   testWidgets('pièce : quitter le calendrier demande avant d’envoyer ; un refus se lit sur la pièce concernée', (tester) async {
