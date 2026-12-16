@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/presentation/ask_before.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/identity_video_flow.dart';
 import '../../identity/application/login_flow.dart';
@@ -132,6 +133,11 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final bytes = await widget.pickPhoto(camera: camera);
     if (bytes == null || !mounted) return;
     final validUntil = await widget.pickDate(context);
+    if (!mounted) return;
+    // Leaving the calendar is not a yes: the wrong photo may have been chosen.
+    if (validUntil == null && !await askBefore(context, title: tr('Envoyer sans date de validité ?'),
+        text: tr('Ta pièce porte une date de fin ? Touche « Ne pas envoyer », puis recommence et choisis cette date. Elle n’en porte pas ? Envoie-la ainsi.'),
+        keep: tr('Ne pas envoyer'), act: tr('Envoyer sans date'))) { return; }
     if (mounted) await _documents?.upload(code, bytes, validUntil);
   }
 
@@ -147,6 +153,10 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     final bytes = await widget.pickPhoto(camera: camera);
     if (bytes != null && mounted) await _photos?.upload(view, bytes);
   }
+
+  /// Beside the photo or the document concerned, in red: at the end of a long list, nobody saw it.
+  Widget _refused(String reason) => Padding(padding: const EdgeInsets.only(top: 4), child: Semantics(liveRegion: true,
+      child: Text(reason, style: TextStyle(color: Theme.of(context).colorScheme.error))));
 
   String? get _photoError => switch (_photos?.failure) {
     PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
@@ -194,9 +204,12 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(status.received ? Icons.check_circle_outline : Icons.radio_button_unchecked),
                   title: Text('${status.view} – ${vehiclePhotoLabels[status.view]}'),
-                  subtitle: Text(photos.busyView == status.view
-                      ? tr('Envoi en cours…')
-                      : status.received ? tr('Reçue, non examinée') : tr('Manquante')),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(photos.busyView == status.view
+                        ? tr('Envoi en cours…')
+                        : status.received ? tr('Reçue, non examinée') : tr('Manquante')),
+                    if (photos.failedView == status.view && _photoError != null) _refused(_photoError!),
+                  ]),
                   trailing: Wrap(spacing: 4, children: [
                     if (photos.hasPending(status.view))
                       IconButton(
@@ -218,8 +231,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                     ],
                   ]),
                 ),
-              if (_photoError != null)
-                Semantics(liveRegion: true, child: Text(_photoError!)),
+              if (_photoError != null && !views.any((v) => v.view == photos.failedView)) _refused(_photoError!),
             ],
           );
         },
@@ -312,27 +324,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     if (mounted) _fill();
   }
 
-  String? get _error => switch (_flow.applicationFailure) {
-    ApplicationFailure.denied => tr('La session est refusée. Les informations locales de connexion ont été effacées.'),
-    ApplicationFailure.versionConflict => tr('Le dossier a changé depuis sa lecture. Il a été relu ; vérifie-le avant de modifier.'),
-    ApplicationFailure.keyReused => tr('La demande enregistrée ne correspond plus au serveur. Le dossier a été relu.'),
-    ApplicationFailure.replayExpired => tr('La reprise de cette demande a expiré. Le dossier a été relu ; vérifie son état.'),
-    ApplicationFailure.alreadyOpen => tr('Un dossier est déjà ouvert pour ce compte. Il a été relu.'),
-    ApplicationFailure.notFound => tr('Ce dossier n’est pas accessible. L’état actuel a été relu.'),
-    ApplicationFailure.unavailable => tr('La candidature est momentanément indisponible. Réessaie plus tard.'),
-    ApplicationFailure.uncertain => tr('La réponse est incertaine. Reprends la même demande pour retrouver son résultat.'),
-    ApplicationFailure.invalidResponse => tr('La réponse n’a pas pu être vérifiée. Reprends la demande ou relis le dossier.'),
-    ApplicationFailure.storage => tr('Le stockage protégé n’a pas accepté la demande. Rien n’a été envoyé.'),
-    ApplicationFailure.invalid => tr('Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).'),
-    ApplicationFailure.rejected => tr('Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.'),
-    ApplicationFailure.incomplete => tr('Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».'),
-    ApplicationFailure.notEditable => tr('Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.'),
-    ApplicationFailure.vehicleEmpty =>
-      tr('Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. Remplis-les pour le modifier.'),
-    ApplicationFailure.registrationCleared =>
-      tr('L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. Ton véhicule n’a pas été modifié.'),
-    null => null,
-  };
+  String? get _error => applicationMessage(_flow.applicationFailure);
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -581,8 +573,13 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
           onPressed: busy || !_flow.canCompleteVehicle ? null : () async {
             final errors = _check(), vehicle = _typed;
             setState(() => _fieldErrors = errors);
+            if (errors.isNotEmpty) return;
             // Nothing new typed: nothing to send.
-            if (errors.isNotEmpty || vehicle.normalized() == current.vehicle) return;
+            if (vehicle.normalized() == current.vehicle) {
+              ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(
+                  content: Text(tr('Rien de nouveau à enregistrer : remplis d’abord un champ vide.'))));
+              return;
+            }
             await _save(vehicle);
           },
           child: Text(tr('Enregistrer ma voiture')),
@@ -697,7 +694,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       tr('Cette action n’est pas possible maintenant.'),
     PhotoFailure.tooLarge => tr('L’image dépasse 10 Mo. Choisis une image plus légère.'),
     PhotoFailure.unsupported => tr('Format non accepté : seules les images JPEG ou PNG sont possibles.'),
-    PhotoFailure.notEditable => tr('Le dossier ne peut plus être modifié.'),
+    PhotoFailure.notEditable => tr('Cette pièce ne peut pas être changée maintenant : elle est déjà acceptée et valable, un agent la regarde, ou le dossier est fermé.'),
     PhotoFailure.unavailable => tr('Les pièces sont momentanément indisponibles. Réessaie plus tard.'),
     _ => tr('Cette action n’a pas abouti. Relis l’état des pièces.'),
   };
@@ -763,6 +760,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                         Text(r.explanation),
                         const SizedBox(height: 4),
                         Text(documents.busyCode == r.code ? tr('Envoi en cours…') : _reviewLabel(r)),
+                        if (documents.failedCode == r.code && _documentError != null) _refused(_documentError!),
                         if (editable && (r.needsUpload || r.reviewState == 'received'))
                           Wrap(spacing: 4, children: [
                             if (documents.hasPending(r.code))
@@ -783,11 +781,41 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                     ),
                   ),
                 ),
-              if (_documentError != null) Semantics(liveRegion: true, child: Text(_documentError!)),
+              if (_documentError != null && !requirements.any((r) => r.code == documents.failedCode)) _refused(_documentError!),
             ],
           );
         },
       ),
     ];
   }
+}
+
+/// Why a request about the file did not go through; shown on every page that sends one.
+String? applicationMessage(ApplicationFailure? failure) => switch (failure) {
+  ApplicationFailure.denied => tr('La session est refusée. Les informations locales de connexion ont été effacées.'),
+  ApplicationFailure.versionConflict => tr('Le dossier a changé depuis sa lecture. Il a été relu ; vérifie-le avant de modifier.'),
+  ApplicationFailure.keyReused => tr('La demande enregistrée ne correspond plus au serveur. Le dossier a été relu.'),
+  ApplicationFailure.replayExpired => tr('La reprise de cette demande a expiré. Le dossier a été relu ; vérifie son état.'),
+  ApplicationFailure.alreadyOpen => tr('Un dossier est déjà ouvert pour ce compte. Il a été relu.'),
+  ApplicationFailure.notFound => tr('Ce dossier n’est pas accessible. L’état actuel a été relu.'),
+  ApplicationFailure.unavailable => tr('La candidature est momentanément indisponible. Réessaie plus tard.'),
+  ApplicationFailure.uncertain => tr('La réponse est incertaine. Reprends la même demande pour retrouver son résultat.'),
+  ApplicationFailure.invalidResponse => tr('La réponse n’a pas pu être vérifiée. Reprends la demande ou relis le dossier.'),
+  ApplicationFailure.storage => tr('Le stockage protégé n’a pas accepté la demande. Rien n’a été envoyé.'),
+  ApplicationFailure.invalid => tr('Vérifie les informations : années, capacité et places, immatriculation (lettres, chiffres, espace ou tiret).'),
+  ApplicationFailure.rejected => tr('Le serveur a refusé ces informations sans les enregistrer. Le dossier a été relu.'),
+  ApplicationFailure.incomplete => tr('Le dossier n’a pas pu partir. Relis-le puis appuie de nouveau sur « Envoyer mon dossier ».'),
+  ApplicationFailure.notEditable => tr('Le dossier est en cours d’examen ou fermé : il ne peut pas être modifié maintenant.'),
+  ApplicationFailure.vehicleEmpty =>
+    tr('Tous les champs du véhicule sont vides : rien n’a été envoyé, ton véhicule déjà enregistré est gardé. Remplis-les pour le modifier.'),
+  ApplicationFailure.registrationCleared =>
+    tr('L’immatriculation déjà enregistrée ne peut pas être effacée, seulement corrigée. Ton véhicule n’a pas été modifié.'),
+  null => null,
+};
+
+/// Says it at the bottom of the page when [login] has just refused something.
+void tellApplicationFailure(BuildContext context, LoginFlow login) {
+  final why = applicationMessage(login.applicationFailure);
+  if (why == null || !context.mounted) return;
+  ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 8)));
 }

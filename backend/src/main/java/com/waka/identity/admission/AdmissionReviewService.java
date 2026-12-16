@@ -248,6 +248,12 @@ public final class AdmissionReviewService {
                 // The piece keeps this examination for later files while it stays current and valid.
                 jdbc.update("UPDATE driver_document SET review_state=?,reviewed_at=? WHERE gate_hash=? AND id=? AND current_marker=1",
                         "acceptable".equals(review.result) ? "accepted" : "to_correct", sql(now), gate, review.documentId.toString());
+                PieceReviews.documentJudged(jdbc, gate, review.documentId, now);
+            }
+            // Founder, 16 December 2026: what was received and judged by nobody waits for an examiner once the driver works.
+            if ("approve".equals(action)) {
+                PieceReviews.approved(jdbc, gate, examined.candidate(), applicationId, requirements, current,
+                        documentReviews.stream().map(DocumentReview::documentId).collect(Collectors.toSet()), now);
             }
             for (Waiver waiver : applied) {
                 jdbc.update("INSERT INTO admission_waiver (gate_hash,decision_id,requirement_code,reason_code) VALUES (?,?,?,?)",

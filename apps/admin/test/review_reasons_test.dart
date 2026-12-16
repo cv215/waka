@@ -143,7 +143,8 @@ void main() {
     expect(details, contains('ton dossier est approuvé'));
     expect(proposeReason('approve', items, const [], waivers: true), 'APPROVED_WITH_WAIVER');
     expect(proposeDetails('approve', 'APPROVED_WITH_WAIVER', items, const [], waived: ['Carte bleue (transport public)']),
-        contains('• Carte bleue (transport public).'));
+        allOf(contains('Envoie maintenant ces pièces depuis « Mes pièces »'), contains('• Carte bleue (transport public).'),
+            isNot(contains('Garde ces pièces prêtes'))));
     expect(proposeAction([doc('INSURANCE', acceptedBefore: true, expired: true)], const []), isNull,
         reason: 'une pièce acceptée autrefois mais expirée doit être rejugée');
   });

@@ -98,7 +98,7 @@ void main() {
 
   testWidgets('aucun voyage : le client publie sa demande, les chauffeurs du trajet sont prévenus, il peut l’annuler', (tester) async {
     final (login, gateway) = await _login(tester, AskingFixture.new);
-    await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_) async => null)));
+    await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null)));
     await settle(tester);
     expect(find.text('Pas de voyage qui te convient ?'), findsOneWidget, reason: 'offered under the results too');
 

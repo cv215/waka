@@ -193,8 +193,8 @@ const english = <String, String>{
       'Trial of 7 periods of 24 h',
   'Abonnement de 30 jours (3 000 F)':
       '30-day subscription (3,000 F)',
-  'À renouveler dans ma candidature : {length} pièce(s).':
-      'To renew in my application: {length} document(s).',
+  'À renouveler dans « Mes pièces » : {length} pièce(s).':
+      'To renew in “My documents”: {length} document(s).',
   'Prendre 30 jours d’abonnement (3 000 F)':
       'Take 30 days of subscription (3,000 F)',
   'Date de fin de validité (Annuler s’il n’y en a pas)':
@@ -780,8 +780,94 @@ const english = <String, String>{
       'Rides and trips are driven in the Ouimoon Chauffeur app. Install it, then sign in with this same account: your application, your earnings and your identity are waiting for you there.',
   'Installer Ouimoon Chauffeur':
       'Install Ouimoon Chauffeur',
-  'Autorise la position pour ce site dans les réglages du navigateur (le cadenas à gauche de l’adresse), puis touche « J’ai autorisé ».':
-      'Allow location for this site in the browser settings (the padlock left of the address), then tap “I have allowed it”.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.':
+      'Open the Settings app of your iPhone, then “Privacy & Security”, then “Location Services”. Turn it on.',
+  'Plus bas dans cette liste, touche « Sites web Safari », puis « Lorsque l’app est active ».':
+      'Further down this list, tap “Safari Websites”, then “While Using the App”.',
+  'Plus bas dans cette liste, touche le navigateur que tu utilises (pour Safari : « Sites web Safari »), puis « Lorsque l’app est active ».':
+      'Further down this list, tap the browser you use (for Safari: “Safari Websites”), then “While Using the App”.',
+  'Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».':
+      'Come back here and tap “I have allowed it”. If the iPhone asks, tap “Allow”.',
+  'Garde le doigt sur l’icône Ouimoon de ton écran d’accueil, puis touche « Infos sur l’appli ».':
+      'Keep your finger on the Ouimoon icon of your home screen, then tap “App info”.',
+  'Touche « Autorisations », puis « Position », puis autorise.':
+      'Tap “Permissions”, then “Location”, then allow it.',
+  'Reviens ici et touche « J’ai autorisé ».':
+      'Come back here and tap “I have allowed it”.',
+  'Touche l’icône à gauche de l’adresse du site, en haut.':
+      'Tap the icon left of the website’s address, at the top.',
+  'Ouvre « Autorisations », puis autorise « Position ».':
+      'Open “Permissions”, then allow “Location”.',
+  'Ta position est encore refusée. Relance Ouimoon ; si l’iPhone refuse toujours, ouvre {site} dans Safari.':
+      'Your location is still refused. Restart Ouimoon; if the iPhone still refuses, open {site} in Safari.',
+  'Ta position est encore refusée. Relance Ouimoon après avoir changé le réglage.':
+      'Your location is still refused. Restart Ouimoon after changing the setting.',
+  'Ta position est encore refusée.':
+      'Your location is still refused.',
+  'Quitter':
+      'Leave',
+  'Le chauffeur est prévenu. Si tu as déjà payé, tu es remboursé en entier. Tu ne pourras pas revenir en arrière.':
+      'The driver is told. If you have already paid, you are refunded in full. You cannot go back.',
+  'Choisis ta direction dans la liste qui s’affiche, ou efface-la.':
+      'Choose your direction in the list shown, or clear it.',
+  'Écrire le code du client':
+      'Type the client’s code',
+  'Le code du passager a 6 chiffres.':
+      'The passenger’s code has 6 digits.',
+  'Trop de demandes pour l’instant. Réessaie plus tard.':
+      'Too many requests for now. Try again later.',
+  'Tu as déjà trop de demandes en cours (5 au plus) ou publiées aujourd’hui (10 au plus). Annule une demande, ou réessaie demain.':
+      'You already have too many open requests (5 at most) or published today (10 at most). Cancel one, or try again tomorrow.',
+  'Écris la ville de départ et la ville d’arrivée.':
+      'Write the departure town and the arrival town.',
+  'Envoyer sans date de validité ?':
+      'Send without an expiry date?',
+  'Ta pièce porte une date de fin ? Touche « Ne pas envoyer », puis recommence et choisis cette date. Elle n’en porte pas ? Envoie-la ainsi.':
+      'Does your document show an end date? Tap “Do not send”, then start again and choose that date. It shows none? Send it as it is.',
+  'Ne pas envoyer':
+      'Do not send',
+  'Envoyer sans date':
+      'Send without a date',
+  'Rien de nouveau à enregistrer : remplis d’abord un champ vide.':
+      'Nothing new to save: fill in an empty field first.',
+  'Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.':
+      'Location still refused. Open driver mode: the steps for your phone are written there.',
+  'Relancer Ouimoon':
+      'Restart Ouimoon',
+  'Vérification…':
+      'Checking…',
+  'Ta voiture ne peut pas proposer autant de places. Choisis-en moins.':
+      'Your car cannot offer that many seats. Choose fewer.',
+  'Voyage refusé : vérifie les lieux, les heures (départ dans 1 h au moins) et les prix.':
+      'Trip refused: check the places, the times (leaving in at least 1 h) and the prices.',
+  'Complète d’abord ta voiture : il manque son nombre de places.':
+      'Complete your car first: its number of seats is missing.',
+  'Il manque le nombre de places de ta voiture':
+      'Your car’s number of seats is missing',
+  'Sans lui, aucun voyage ne peut être publié. Ajoute-le, puis reviens ici.':
+      'Without it, no trip can be published. Add it, then come back here.',
+  'Compléter ma voiture':
+      'Complete my car',
+  'Le départ doit être au moins 1 h après maintenant. Choisis une heure plus tard.':
+      'The departure must be at least 1 h from now. Choose a later time.',
+  'Le départ doit être dans les 60 jours qui viennent.':
+      'The departure must be within the next 60 days.',
+  'Un voyage dure 48 h au plus entre le départ et l’arrivée.':
+      'A trip lasts 48 h at most between departure and arrival.',
+  'Escale retirée.':
+      'Stop removed.',
+  'Remettre':
+      'Put back',
+  'Retirer cette escale':
+      'Remove this stop',
+  'Quitter sans publier ?':
+      'Leave without publishing?',
+  'Ce que tu as écrit sera perdu.':
+      'What you wrote will be lost.',
+  'Publication en cours…':
+      'Publishing…',
+  'Voyage publié. La liste n’a pas pu être relue : touche Actualiser.':
+      'Trip published. The list could not be read again: tap Refresh.',
   'Ouvre les réglages du téléphone, puis Applications, Ouimoon Chauffeur, Autorisations, Position.':
       'Open the phone settings, then Apps, Ouimoon Chauffeur, Permissions, Location.',
   'Active la localisation du téléphone':
@@ -2845,4 +2931,54 @@ const english = <String, String>{
   'Lieux : © contributeurs OpenStreetMap, Overture Maps, Wikidata, GeoNames, OMS':
       'Places: © OpenStreetMap contributors, Overture Maps, Wikidata, GeoNames, WHO',
   'Ton client propose un autre point de rendez-vous': 'Your client suggests another meeting point',
+  // « Mes pièces » (founder, 16 December 2026, K58).
+  'Mes pièces': 'My documents',
+  'Pièce d’identité': 'Identity document',
+  'Permis de conduire': 'Driving licence',
+  'Carte grise': 'Vehicle registration certificate',
+  'Attestation d’assurance': 'Insurance certificate',
+  'Visite technique': 'Vehicle inspection',
+  'Autorisation du propriétaire': 'Owner’s authorisation',
+  'Licence de transport': 'Transport licence',
+  'Carte bleue du taxi': 'Taxi “blue card”',
+  'Une photo nette, de jour, de la voiture de ton dossier.': 'A clear daylight photo of the car in your file.',
+  'Ta carte nationale d’identité ou ton passeport, entier et lisible.': 'Your national identity card or passport, whole and readable.',
+  'Ton permis en cours de validité, entier et lisible.': 'Your valid licence, whole and readable.',
+  'La carte grise de la voiture de ton dossier.': 'The registration certificate of the car in your file.',
+  'L’attestation en cours de validité de ta voiture.': 'Your car’s valid insurance certificate.',
+  'Le certificat en cours de validité.': 'The valid certificate.',
+  'Le papier signé du propriétaire qui t’autorise à utiliser la voiture.': 'The paper signed by the owner allowing you to use the car.',
+  'Celle de l’exploitant du taxi, première catégorie.': 'The taxi operator’s licence, first category.',
+  'La carte de transport public délivrée pour le taxi.': 'The public transport card issued for the taxi.',
+  'Avant de la voiture': 'Front of the car',
+  '{piece} : c’est envoyé. Un agent de Ouimoon va regarder.': '{piece}: sent. A Ouimoon agent will look at it.',
+  'Cette pièce est déjà acceptée et encore valable : garde-la.': 'This document is already accepted and still valid: keep it.',
+  'Un agent a déjà cette pièce. Attends sa réponse.': 'An agent already has this document. Wait for the answer.',
+  'Cette image a été refusée : photographie la pièce en entier, nette et lisible (JPEG ou PNG).': 'This image was refused: photograph the whole document, clear and readable (JPEG or PNG).',
+  'Ce dossier ne reçoit plus de pièces. Actualise.': 'This file no longer accepts documents. Refresh.',
+  '1 pièce à envoyer': '1 document to send',
+  '{count} pièces à envoyer': '{count} documents to send',
+  'Tout est envoyé': 'Everything is sent',
+  'Dossier complet': 'File complete',
+  'Une pièce obligatoire n’est plus valable : les nouvelles courses reprennent dès que la nouvelle est acceptée.': 'A required document is no longer valid: new rides resume as soon as the new one is accepted.',
+  'Tu continues de rouler pendant qu’un agent regarde tes pièces.': 'You keep driving while an agent looks at your documents.',
+  'Toutes tes pièces sont acceptées. Rien à faire.': 'All your documents are accepted. Nothing to do.',
+  'À envoyer': 'To send',
+  'Expirée pendant l’examen : envoies-en une autre': 'Expired while being checked: send another one',
+  'Expirée : envoie la nouvelle': 'Expired: send the new one',
+  'À refaire': 'To redo',
+  'Acceptée, valable jusqu’au {day}': 'Accepted, valid until {day}',
+  'Un agent la regarde. Rien à faire.': 'An agent is looking at it. Nothing to do.',
+  'Reçue, mais aucun agent ne l’a en examen : envoie-la de nouveau.': 'Received, but no agent is reviewing it: send it again.',
+  'Cette pièce ne peut pas être changée maintenant : elle est déjà acceptée et valable, un agent la regarde, ou le dossier est fermé.': 'This document can’t be changed right now: it is already accepted and valid, an agent is reviewing it, or the file is closed.',
+  'Acceptées': 'Accepted documents',
+  'Valable jusqu’au {day}': 'Valid until {day}',
+  'Une pièce acceptée et encore valable ne se remplace pas. Seule l’équipe Ouimoon voit tes pièces.': 'A document that is accepted and still valid cannot be replaced. Only the Ouimoon team sees your documents.',
+  'Voir où en sont tes pièces.': 'See where your documents stand.',
+  'Une pièce est à renouveler pour recevoir de nouvelles courses.': 'A document must be renewed to receive new rides.',
+  '1 pièce à envoyer. Tu continues de rouler.': '1 document to send. You keep driving.',
+  '{count} pièces à envoyer. Tu continues de rouler.': '{count} documents to send. You keep driving.',
+  'Tout est envoyé. Un agent regarde tes pièces.': 'Everything is sent. An agent is looking at your documents.',
+  'Toutes acceptées.': 'All accepted.',
+  'Ouvrir mes pièces': 'Open my documents',
 };

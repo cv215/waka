@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'language_choice.dart';
+import '../platform/browser_location.dart';
 
 /// Founder, 12 December 2026: « le chauffeur scan et le passager a le QR code ». The QR code carries exactly what the
 /// passenger would read out (his 6-digit boarding code) and the reservation it belongs to, nothing else: the server
@@ -66,6 +67,10 @@ Future<void> showBoardingQr(BuildContext context, {required String reservationId
         ]),
       ));
     });
+
+/// Whether this device reads a QR code with its camera. An iPhone's browser has no reader of its own: the six digits are
+/// asked at once there, rather than a camera that never answers (founder, 16 December 2026).
+bool canScanQr = !kIsWeb || browserReadsQr;
 
 /// Opens the camera until a boarding QR code is read; null when the driver goes back or the camera is not available.
 Future<BoardingScan?> scanBoardingQr(BuildContext context) =>

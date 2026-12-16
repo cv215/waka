@@ -4,6 +4,7 @@ import com.waka.identity.admin.AdminFunction;
 import com.waka.identity.admin.PersistentAdminService;
 import com.waka.identity.admission.DocumentCatalog;
 import com.waka.identity.admission.PersistentDriverApplicationService;
+import com.waka.identity.admission.PieceReviews;
 import com.waka.identity.session.PersistentSessionService;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,7 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Catalogue documents of the owner's file (image of the paper document, cleaned and encrypted like
  * the photos). Only documents that apply to the declared category and use right are accepted. A
  * person document is reused across files; a vehicle document follows the registration. Received is
- * never accepted: examination decides. Not assembled by default.
+ * never accepted: examination decides. An approved driver sends what is missing, to correct or expired
+ * (founder, 16 December 2026); it then waits for an examiner. Not assembled by default.
  */
 public final class DriverDocumentService {
     public record DocumentView(UUID documentId, String documentType, String reviewState, LocalDate validUntil,
@@ -55,11 +57,14 @@ public final class DriverDocumentService {
             String declaredType, byte[] received, LocalDate validUntil) {
         DocumentCatalog.Requirement requirement = documentType == null ? null : applications.requirement(documentType);
         if (applicationId == null || key == null || requirement == null) throw new FileException(FileException.Code.INVALID_REQUEST);
-        // Session and ownership first: an unknown or foreign caller never makes the server decode an image or write a file.
-        Outcome<Boolean> allowed = sessions.withAuthenticatedSession(token, client, session -> jdbc.query(
-                "SELECT id FROM driver_application WHERE gate_hash=? AND id=? AND account_id=?", (rs, n) -> rs.getString(1),
-                gate, applicationId.toString(), session.accountId().toString()).isEmpty()
-                ? new Outcome<Boolean>(null, FileException.Code.NOT_FOUND) : new Outcome<>(Boolean.TRUE, null));
+        // Session, ownership and rules first: an unknown or foreign caller, or a piece that may not be sent, never makes
+        // the server decode an image or write a file. A request already received goes on, to find its first answer again.
+        Outcome<Boolean> allowed = sessions.withAuthenticatedSession(token, client, session -> {
+            boolean known = !jdbc.queryForList("SELECT id FROM driver_document WHERE gate_hash=? AND request_mac=?", String.class, gate,
+                    request(session.accountId(), key)).isEmpty();
+            var refusal = known ? null : target(session.accountId(), applicationId, requirement, session.serverTime()).refusal;
+            return new Outcome<>(Boolean.TRUE, refusal);
+        });
         if (allowed.refusal != null) throw new FileException(allowed.refusal);
         PhotoSanitizer.Sanitized clean = PhotoSanitizer.sanitize(received, declaredType);
         UUID fileId = UUID.randomUUID();
@@ -69,7 +74,7 @@ public final class DriverDocumentService {
             Outcome<DocumentView> outcome = sessions.withAuthenticatedSession(token, client, session -> {
                 String actor = session.accountId().toString();
                 Instant now = session.serverTime();
-                String request = store.mac("driver-document-request-v1", actor, key.toString());
+                String request = request(session.accountId(), key);
                 String payload = store.mac("driver-document-payload-v1", actor, applicationId.toString(), documentType,
                         validUntil == null ? "" : validUntil.toString(), store.contentMac("driver-document-received-v1", received));
                 var previous = jdbc.query("SELECT id,document_type,review_state,valid_until,byte_size,created_at,payload_mac FROM driver_document WHERE gate_hash=? AND request_mac=? FOR UPDATE",
@@ -78,27 +83,18 @@ public final class DriverDocumentService {
                     if (!payload.equals(previous.getFirst()[1])) return new Outcome<DocumentView>(null, FileException.Code.IDEMPOTENCY_KEY_REUSED);
                     return new Outcome<>((DocumentView) previous.getFirst()[0], null);
                 }
-                var context = applications.requirementContextLocked(session.accountId(), applicationId, now);
-                if (context == null) return new Outcome<DocumentView>(null, FileException.Code.NOT_FOUND);
-                if (!PersistentDriverApplicationService.EDITABLE.contains(context.state())) {
-                    return new Outcome<DocumentView>(null, FileException.Code.NOT_EDITABLE);
-                }
-                // Only what applies to this situation: no taxi title for a personal car, no use
-                // authorization when the driver declared holding the vehicle.
-                if (!requirement.appliesTo(context.category(), context.usageRight())) {
-                    return new Outcome<DocumentView>(null, FileException.Code.NOT_APPLICABLE);
-                }
-                String vehicleKey = requirement.scope() == DocumentCatalog.Scope.PERSON
-                        ? PersistentDriverApplicationService.PERSON_KEY : context.vehicleKey();
-                if (vehicleKey == null) return new Outcome<DocumentView>(null, FileException.Code.VEHICLE_REQUIRED);
-                if (validUntil != null && validUntil.isBefore(LocalDate.ofInstant(now, ZoneId.of("Africa/Douala")))) {
-                    return new Outcome<DocumentView>(null, FileException.Code.EXPIRED);
-                }
+                // Checked again in the transaction that writes: two sendings at once, or a decision meanwhile.
+                Outcome<Target> target = target(session.accountId(), applicationId, requirement, now);
+                if (target.refusal != null) return new Outcome<DocumentView>(null, target.refusal);
+                String vehicleKey = target.value.vehicleKey;
+                if (validUntil != null && validUntil.isBefore(today(now))) return new Outcome<DocumentView>(null, FileException.Code.EXPIRED);
+                PieceReviews.documentReplaced(jdbc, gate, session.accountId(), documentType, vehicleKey, now);
                 jdbc.update("UPDATE driver_document SET current_marker=NULL,superseded_at=? WHERE gate_hash=? AND account_id=? AND document_type=? AND vehicle_key=? AND current_marker=1",
                         sql(now), gate, actor, documentType, vehicleKey);
                 jdbc.update("INSERT INTO driver_document (gate_hash,id,account_id,document_type,vehicle_key,current_marker,review_state,valid_until,byte_size,key_id,request_mac,payload_mac,created_at) VALUES (?,?,?,?,?,1,'received',?,?,?,?,?,?)",
                         gate, fileId.toString(), actor, documentType, vehicleKey, validUntil, clean.jpeg().length,
                         store.keyId(), request, payload, sql(now));
+                if (target.value.approved) PieceReviews.documentSent(jdbc, gate, session.accountId(), applicationId, documentType, fileId, now);
                 return new Outcome<>(new DocumentView(fileId, documentType, "received", validUntil, clean.jpeg().length, now, false), null);
             });
             if (outcome.refusal != null) throw new FileException(outcome.refusal);
@@ -109,6 +105,36 @@ public final class DriverDocumentService {
             if (!kept) store.deleteQuietly(fileId);
         }
     }
+
+    private record Target(String vehicleKey, boolean approved) { }
+    /**
+     * Whether this document may be sent in this file now, and for which vehicle. Founder, 16 December 2026: an approved
+     * driver sends what is absent, to correct or expired; an accepted piece still valid is never replaced, since his
+     * access would stop until the new one is examined. The same holds while his approved file serves and he fills in
+     * another one (change of situation): both files share the same documents.
+     */
+    private Outcome<Target> target(UUID account, UUID applicationId, DocumentCatalog.Requirement requirement, Instant now) {
+        var context = applications.requirementContextLocked(account, applicationId, now);
+        if (context == null) return new Outcome<>(null, FileException.Code.NOT_FOUND);
+        boolean approved = "approved".equals(context.state());
+        if (!approved && !PersistentDriverApplicationService.EDITABLE.contains(context.state())) {
+            return new Outcome<>(null, FileException.Code.NOT_EDITABLE);
+        }
+        // Only what applies to this situation: no taxi title for a personal car, no use
+        // authorization when the driver declared holding the vehicle.
+        if (!requirement.appliesTo(context.category(), context.usageRight())) return new Outcome<>(null, FileException.Code.NOT_APPLICABLE);
+        String vehicleKey = requirement.scope() == DocumentCatalog.Scope.PERSON
+                ? PersistentDriverApplicationService.PERSON_KEY : context.vehicleKey();
+        if (vehicleKey == null) return new Outcome<>(null, FileException.Code.VEHICLE_REQUIRED);
+        if (approved || PieceReviews.servingFile(jdbc, gate, account)) {
+            var standing = PieceReviews.document(jdbc, gate, account, requirement.code(), vehicleKey, today(now));
+            if (standing == PieceReviews.Standing.STILL_VALID) return new Outcome<>(null, FileException.Code.PIECE_STILL_VALID);
+            if (standing == PieceReviews.Standing.UNDER_REVIEW) return new Outcome<>(null, FileException.Code.PIECE_UNDER_REVIEW);
+        }
+        return new Outcome<>(new Target(vehicleKey, approved), null);
+    }
+    private String request(UUID account, UUID key) { return store.mac("driver-document-request-v1", account.toString(), key.toString()); }
+    private static LocalDate today(Instant now) { return LocalDate.ofInstant(now, ZoneId.of("Africa/Douala")); }
 
     /** The owner reads their own documents, current or replaced. */
     public Content content(char[] token, String client, UUID documentId) {

@@ -47,6 +47,8 @@ class Server {
     requests.add(request);
     final route = '${request.method} ${request.url.path}';
     final answers = routes[route];
+    // « À traiter » reads the pieces sent after an approval: none unless the test says otherwise.
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/driver-pieces') return json(200, {'items': [], 'next': null});
     if (answers == null || answers.isEmpty) return problem(404, 'RESOURCE_NOT_FOUND');
     return (answers.length > 1 ? answers.removeAt(0) : answers.first)(request);
   });

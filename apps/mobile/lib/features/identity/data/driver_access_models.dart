@@ -29,11 +29,13 @@ class DriverWithdrawal {
 /// A32 (K23): the effective access computed by the server; the phone never decides it.
 class DriverAccessView {
   const DriverAccessView(this.access, this.basis, this.category, this.reasons, this.documentsToRenew, this.trial,
-      [this.withdrawal]);
+      [this.withdrawal, this.applicationId]);
   final String access;
   final String? basis, category, trial;
   final List<String> reasons, documentsToRenew;
   final DriverWithdrawal? withdrawal;
+  /// The file this access comes from: the one that receives the pieces sent after the approval (K58).
+  final String? applicationId;
 
   static DriverAccessView parse(Object? value) {
     try {
@@ -57,7 +59,8 @@ class DriverAccessView {
       // A withdrawal is told only to a driver who has no access any more.
       if (withdrawal != null && access != 'none') throw const FormatException();
       return DriverAccessView(access as String, basis as String?, category as String?,
-          List.unmodifiable(reasons.cast<String>()), List.unmodifiable(renew.cast<String>()), trial as String?, withdrawal);
+          List.unmodifiable(reasons.cast<String>()), List.unmodifiable(renew.cast<String>()), trial as String?, withdrawal,
+          id as String?);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

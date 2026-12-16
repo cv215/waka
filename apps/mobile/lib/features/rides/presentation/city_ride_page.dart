@@ -10,6 +10,8 @@ import '../../../core/app_variant.dart';
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/platform/mapbox_token.dart';
+import '../../../core/presentation/ask_before.dart';
+import '../../../core/platform/browser_location.dart';
 import '../../../core/platform/maps_script.dart';
 import '../../../core/platform/ringtone.dart' as ringtone;
 import '../../../core/presentation/ouimoon_glass.dart';
@@ -111,7 +113,11 @@ typedef ReadPosition = Future<RidePoint?> Function();
 DateTime? _phoneLocationUntil;
 
 Future<RidePoint?> devicePosition() async {
-  final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  if (kIsWeb) {
+    final (fix, latitude, longitude) = await readBrowserPosition();
+    return fix == BrowserFix.found ? RidePoint(latitude, longitude) : null;
+  }
+  final android = defaultTargetPlatform == TargetPlatform.android;
   try {
     if (!await Geolocator.isLocationServiceEnabled()) return null;
     var permission = await Geolocator.checkPermission();
@@ -275,10 +281,23 @@ class _CityRidePageState extends State<CityRidePage> {
         _follow();
         return;
       }
-      // Otherwise the pickup is where the phone is, when it can tell.
-      final here = await widget.readPosition();
-      if (mounted && here != null && _origin == null) setState(() { _origin = here; _originText.text = _hereLabel; });
+      // Otherwise the pickup is where the phone is, when it can tell: the page is used meanwhile, a position may take long.
+      unawaited(_startHere());
     });
+  }
+
+  Future<void> _startHere() async {
+    final here = await widget.readPosition();
+    if (!mounted || here == null || _origin != null || _ride != null || _search != null) return;
+    // He is writing the pickup himself.
+    if (_editing && _active == _Field.origin && _originText.text.trim().isNotEmpty) return;
+    setState(() {
+      _origin = here;
+      _originText.text = _hereLabel;
+      // The destination was chosen meanwhile: nothing left to ask, the prices come.
+      if (_destination != null && !_pinning) { _editing = false; _active = _Field.destination; }
+    });
+    if (_destination != null && !_editing) await _prices();
   }
 
   @override
@@ -500,6 +519,15 @@ class _CityRidePageState extends State<CityRidePage> {
     }
   }
 
+  /// A ride already taken is never lost at the first touch (the driver is on his way); a search is.
+  Future<void> _confirmCancel(CityRideView ride) async {
+    final ok = await askBefore(context, title: tr('Annuler cette course ?'),
+        text: tr('Le chauffeur est prévenu. Si tu as déjà payé, tu es remboursé en entier. Tu ne pourras pas revenir en arrière.'),
+        keep: tr('Garder'), act: tr('Annuler la course'));
+    final now = _ride;
+    if (ok && mounted && now != null && now.reservationId == ride.reservationId && now.active && now.state != 'boarded') await _cancel();
+  }
+
   Future<void> _cancel() => _run(() async {
     final (session, client) = _context();
     final ride = _ride;
@@ -555,6 +583,8 @@ class _CityRidePageState extends State<CityRidePage> {
         _active = _Field.destination;
       }
     });
+    // Back on the prices after changing the people, or after a refusal: asked again, never left as « … ».
+    if (_origin != null && _destination != null && !_editing && !_pinning && _quotes.isEmpty) _prices();
   }
 
   /// The pickup at this phone's position (GPS; only over https in a browser).
@@ -639,7 +669,8 @@ class _CityRidePageState extends State<CityRidePage> {
                 shadowColor: Colors.transparent,
                 surfaceTintColor: Colors.transparent,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(OuimoonRadius.sheet)),
-                child: SafeArea(top: false, child: SingleChildScrollView(
+                child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Flexible(child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(ouimoonEdge, 10, ouimoonEdge, 16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                     Center(child: Container(width: 38, height: 5, margin: const EdgeInsets.only(bottom: 14),
@@ -649,10 +680,12 @@ class _CityRidePageState extends State<CityRidePage> {
                     else if (_pinning) ..._pinPanel()
                     else ..._pricePanel(),
                     BusyNotice(busy: _busy),
-                    if (_message != null && !offline && (ride != null || search != null || _pinning))
-                      Padding(padding: const EdgeInsets.only(top: 12), child: _messageText()),
                   ]),
                 )),
+                // Under the list, always in view: a refusal is never left below what is on the screen.
+                if (_message != null && !offline && (ride != null || search != null || _pinning))
+                  Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 4, ouimoonEdge, 14), child: _messageText()),
+                ])),
               ),
             ),
           )),
@@ -1486,7 +1519,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (ride.state == 'awaiting_payment')
         FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
       if (ride.active && ride.state != 'boarded')
-        TextButton(onPressed: _busy ? null : _cancel, child: Text(tr('Annuler la course'))),
+        TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
       if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
       if (_incidents.available && reportableRideStates.contains(ride.state))
