@@ -6,7 +6,7 @@
 #   - une ancienne sauvegarde de la base a ete remise en place ;
 #   - l'authentificateur d'une personne est perdu et sa ligne vient d'etre effacee de admin_totp (voir la documentation).
 # Jamais apres une alerte dont la cause n'est pas connue : de l'argent invente deviendrait vrai.
-#   sudo bash resceller-argent.sh
+#   sudo bash /opt/waka/resceller-argent.sh
 set -euo pipefail
 umask 077
 ENV=/etc/waka/waka.env

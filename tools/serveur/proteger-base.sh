@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Protege l'historique de l'argent dans la base du serveur (fondateur, 16 decembre 2026). En root, une seule fois :
-#   sudo bash proteger-base.sh              installe preparer-base.sh, lance avant chaque demarrage du service waka
+#   sudo bash proteger-base.sh              installe preparer-base.sh et resceller-argent.sh ; le premier est lance avant chaque demarrage du service waka
 #   sudo bash proteger-base.sh --annuler    rend au service les droits d'avant (en cas de besoin seulement)
 # La protection prend effet au prochain demarrage du service : ce script ne le redemarre pas lui-meme.
 set -euo pipefail
@@ -16,6 +16,8 @@ if [[ "${1:-}" == "--annuler" ]]; then
 fi
 [[ $# -eq 0 ]] || { echo "Usage : sudo bash proteger-base.sh [--annuler]" >&2; exit 1; }
 install -o root -g root -m 0755 "$HERE/preparer-base.sh" /opt/waka/preparer-base.sh
+# Garde sur le serveur pour le jour ou il faudra reprendre apres une panne (docs/mise-en-ligne/base_protegee.md).
+install -o root -g root -m 0750 "$HERE/resceller-argent.sh" /opt/waka/resceller-argent.sh
 install -d -o root -g root -m 0755 "$(dirname "$REGLAGE")"
 cat > "$REGLAGE" <<'CONF'
 [Service]

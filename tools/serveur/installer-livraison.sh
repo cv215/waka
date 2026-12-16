@@ -9,6 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # La protection de la base suit le programme (proteger-base.sh l'a installee) : sa liste de tables change avec les migrations.
 if [[ -f "$HERE/preparer-base.sh" && -f /etc/systemd/system/waka.service.d/10-base-protegee.conf ]]; then
   install -o root -g root -m 0755 "$HERE/preparer-base.sh" /opt/waka/preparer-base.sh
+  if [[ -f "$HERE/resceller-argent.sh" ]]; then install -o root -g root -m 0750 "$HERE/resceller-argent.sh" /opt/waka/resceller-argent.sh; fi
 fi
 if [[ -f "$SRC/waka-backend.jar" ]]; then
   [[ -f /opt/waka/waka-backend.jar ]] && cp -p /opt/waka/waka-backend.jar /opt/waka/waka-backend.jar.precedent

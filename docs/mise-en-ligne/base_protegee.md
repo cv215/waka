@@ -4,7 +4,7 @@ Fondateur, 16 décembre 2026 : « vérifie que tu as rendu impossible une trafic
 
 ## Ce qui se passe à chaque démarrage
 
-`proteger-base.sh`, lancé une seule fois, installe `/opt/waka/preparer-base.sh`. Ce script passe avant chaque démarrage du service `waka` :
+`proteger-base.sh`, lancé une seule fois, installe `/opt/waka/preparer-base.sh` et l'outil de reprise `/opt/waka/resceller-argent.sh`. Ce script passe avant chaque démarrage du service `waka` :
 
 1. Si le programme ou la base a changé, la base est copiée dans `/var/backups/waka/waka_prod-avant-….sql.gz`, service arrêté. La copie est gardée 14 jours.
 2. Les migrations sont appliquées par un compte créé pour cette minute, puis supprimé.
@@ -19,17 +19,18 @@ MySQL ne sait pas annuler une migration commencée. Le service reste arrêté, e
 
 1. Lire la cause : `sudo journalctl -u waka -n 40 --no-pager`.
 2. Arrêter les essais répétés : `sudo systemctl stop waka`.
-3. Remettre la base copiée juste avant, dont le nom n'a pas de date (`waka_prod-avant-<empreinte>.sql.gz`) :
+3. Garder d'abord la base abîmée, pour comprendre : `sudo sh -c 'umask 077; mysqldump --routines --triggers waka_prod | gzip > /var/backups/waka/waka_prod-abimee.sql.gz'`.
+4. Remettre la base copiée juste avant, dont le nom n'a pas de date (`waka_prod-avant-<empreinte>.sql.gz`) :
    `sudo mysql -e "DROP DATABASE waka_prod; CREATE DATABASE waka_prod CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"`, puis
    `sudo sh -c 'gunzip -c /var/backups/waka/waka_prod-avant-<empreinte>.sql.gz | mysql waka_prod'`.
-4. Remettre le programme précédent : `sudo cp -p /opt/waka/waka-backend.jar.precedent /opt/waka/waka-backend.jar`.
-5. Redémarrer : `sudo systemctl start waka`. Rien n'est perdu : le service était arrêté quand la copie a été faite.
+5. Remettre le programme précédent : `sudo cp -p /opt/waka/waka-backend.jar.precedent /opt/waka/waka-backend.jar`.
+6. Redémarrer : `sudo systemctl start waka`. Rien n'est perdu : le service était arrêté quand la copie a été faite.
 
 ## Revenir à un programme d'avant les sceaux (avant V84)
 
 Le programme précédent démarre sur la base protégée. Il écrit ses lignes d'argent sans sceau, car il ne connaît pas les sceaux. Quand le programme récent revient, il tient donc ces lignes pour fausses : les retraits s'arrêtent et le fondateur reçoit une alerte. **Ne pas choisir « Annuler » dans l'administration** : cela retirerait de vrais dépôts et de vrais gains. Lancer plutôt, sur le serveur :
 
-`sudo bash /tmp/waka-scripts/resceller-argent.sh`
+`sudo bash /opt/waka/resceller-argent.sh`
 
 Le script montre le nombre de lignes sans sceau et demande une confirmation. La base est alors scellée telle qu'elle est, une seule fois, et les retraits rouvrent.
 
@@ -46,7 +47,7 @@ Les paiements faits depuis la sauvegarde ne sont plus dans la base. La comparais
 Pour un membre de l'équipe, le fondateur le retire de l'équipe puis l'invite à nouveau. Pour le fondateur lui-même :
 
 1. `sudo mysql waka_prod -e "DELETE t FROM admin_totp t JOIN admin_grant g ON g.gate_hash=t.gate_hash AND g.account_id=t.account_id WHERE g.granted_by='FOUNDER_BOOTSTRAP'"`
-2. `sudo bash /tmp/waka-scripts/resceller-argent.sh`
+2. `sudo bash /opt/waka/resceller-argent.sh`
 
 Effacer la ligne ne suffit pas : sans le deuxième geste, le serveur refuse un nouvel authentificateur. Quelqu'un qui n'aurait volé que l'accès à la base ne peut donc pas prendre la place du fondateur.
 
