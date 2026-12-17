@@ -836,6 +836,18 @@ class LoginClient
         bytes: utf8.encode(jsonEncode({'kind': kind, 'text': text}))));
   }
 
+  /// « Retraits en maintenance » comes as a 503 with its own code: a page opened before it existed then says « momentanément
+  /// indisponible » by itself (17 December 2026). Any other 503, or one without our own body, stays a server that is down.
+  static bool _withdrawalsClosed(int status, String? type, List<int> body) {
+    if (status != 503 || type != 'application/problem+json') return false;
+    try {
+      final problem = jsonDecode(utf8.decode(body));
+      return problem is Map && problem['code'] == 'WITHDRAWALS_SOON';
+    } on FormatException {
+      return false;
+    }
+  }
+
   /// [deletion]: a route of the account deletion, whose 409 names what to finish first; a blocker a newer server added
   /// stays a blocker there (second review of 6 December 2026), and only there. [timeout]: a route's own overall time
   /// (the incident list); otherwise 8 s, or 60 s for a request that sends a body.
@@ -871,7 +883,10 @@ class LoginClient
         final received = collected.takeBytes();
         // A gateway in front of a server that is down or restarting answers 5xx without our headers: unavailable, not an
         // out-of-date app.
-        if (response.statusCode >= 500) throw const PhotoProblem(PhotoFailure.unavailable);
+        if (response.statusCode >= 500) {
+          throw PhotoProblem(_withdrawalsClosed(response.statusCode, response.headers.contentType?.mimeType, received)
+              ? PhotoFailure.withdrawalsSoon : PhotoFailure.unavailable);
+        }
         if (response.headers.value(HttpHeaders.cacheControlHeader) != 'no-store') {
           throw const PhotoProblem(PhotoFailure.invalidResponse);
         }

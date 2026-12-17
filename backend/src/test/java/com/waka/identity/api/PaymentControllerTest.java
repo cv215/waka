@@ -57,7 +57,13 @@ class PaymentControllerTest {
     @Test void theWithdrawalsThatOpenSoonAreSaidWithTheirOwnCodeAndReadBesideTheWallet() throws Exception {
         when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
                 .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWALS_SOON));
-        send("/api/v1/withdrawals", withdrawal("\"totalXaf\":2000,")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WITHDRAWALS_SOON"));
+        when(payments.withdraw(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
+                .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWALS_SOON));
+        // A 5xx: the pages opened before the code existed, whichever sum they send, then say « momentanément indisponible ».
+        for (String sum : new String[] {"\"totalXaf\":2000,", "\"amountXaf\":2000,"}) {
+            send("/api/v1/withdrawals", withdrawal(sum)).andExpect(status().isServiceUnavailable())
+                    .andExpect(content().contentType("application/problem+json")).andExpect(jsonPath("$.code").value("WITHDRAWALS_SOON"));
+        }
         when(payments.withdrawalOpening(any(), eq(client))).thenReturn(new PaymentService.WithdrawalOpening("soon"));
         mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("Authorization", bearer).header("X-Waka-Client-Instance", client))
                 .andExpect(status().isOk()).andExpect(content().json("{\"state\":\"soon\"}", org.springframework.test.json.JsonCompareMode.STRICT));

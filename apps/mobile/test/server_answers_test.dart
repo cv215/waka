@@ -65,6 +65,23 @@ void main() {
   final session = grant();
   const context = '41111111-2222-4333-8444-555555555555';
 
+  test('retraits en maintenance : reconnus en 503 (et en 409, l’ancienne réponse) ; un autre 503 reste un serveur indisponible', () async {
+    const path = '/api/v1/withdrawals', key = '61111111-2222-4333-8444-555555555555';
+    Future<Object?> ask(Answer answer) async {
+      final (client, seen) = await _serve({path: answer});
+      try {
+        return await client.withdraw(session, context, key, 'credit', 2000, 'cm.orange', '+237600000000');
+      } finally {
+        expect(seen.single, startsWith('POST $path '));
+      }
+    }
+    await expectLater(ask((503, _problem(503, 'WITHDRAWALS_SOON'), _traced)), _photo(PhotoFailure.withdrawalsSoon));
+    await expectLater(ask((409, _problem(409, 'WITHDRAWALS_SOON'), _traced)), _photo(PhotoFailure.withdrawalsSoon));
+    await expectLater(ask((503, _problem(503, 'SERVICE_UNAVAILABLE'), _traced)), _photo(PhotoFailure.unavailable));
+    await expectLater(ask((502, _problem(502, 'WITHDRAWALS_SOON'), _traced)), _photo(PhotoFailure.unavailable));
+    await expectLater(ask((503, 'WITHDRAWALS_SOON', const {'Content-Type': 'text/html'})), _photo(PhotoFailure.unavailable));
+  });
+
   test('argent gardé : lu à sa place ; un serveur qui n’a pas encore cette lecture n’affiche rien de faux', () async {
     const path = '/api/v1/wallet/held';
     final (client, seen) = await _serve({path: (200, {'totalXaf': 280, 'items': [{'kind': 'ride', 'reservationId': _searchId,

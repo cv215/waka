@@ -557,9 +557,13 @@ void main() {
   });
 
   // Founder, 16 December 2026: « oui affiche le ».
-  Future<void> tryWithdrawal(WidgetTester tester, [Size? size]) async {
+  Future<void> tryWithdrawal(WidgetTester tester, [Size? size, bool allTheSame = false]) async {
     await tester.tap(find.text('Retirer'));
     await tester.pumpAndSettle();
+    if (allTheSame) {
+      await tester.tap(find.text('Essayer quand même'));
+      await tester.pumpAndSettle();
+    }
     await tester.enterText(find.widgetWithText(TextField, 'Mon numéro de retrait'), '600000000');
     await tester.enterText(find.widgetWithText(TextField, 'Somme à retirer (2000 à 200000 F)'), '2000');
     await tester.pump();
@@ -569,18 +573,18 @@ void main() {
     await tester.pumpAndSettle();
   }
   for (final size in const [Size(280, 653), Size(360, 640), Size(800, 360)]) {
-    testWidgets('retraits pas encore activés : annoncés bientôt ouverts, jamais comme un échec (${size.width.toInt()} de large)', (tester) async {
+    testWidgets('retraits pas encore activés : dits en maintenance, jamais comme un échec (${size.width.toInt()} de large)', (tester) async {
       final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null), earnings: 5000);
-      expect(find.text('Retraits bientôt ouverts'), findsNothing);
+      expect(find.text('Retraits en maintenance'), findsNothing);
       gateway.refusedAsSoon = true;
       await tryWithdrawal(tester, size);
       final window = find.byType(AlertDialog);
-      expect(find.descendant(of: window, matching: find.text('Retraits bientôt ouverts')).hitTestable(), findsOneWidget);
+      expect(find.descendant(of: window, matching: find.text('Retraits en maintenance')).hitTestable(), findsOneWidget);
       expect(find.descendant(of: window, matching: find.textContaining('ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'nothing overflows');
       await tester.tap(find.text('J’ai compris'));
       await tester.pumpAndSettle();
-      expect(find.text('Retraits bientôt ouverts', skipOffstage: false), findsOneWidget, reason: 'the page keeps it, before the next try');
+      expect(find.text('Retraits en maintenance', skipOffstage: false), findsOneWidget, reason: 'the page keeps it, before the next try');
       for (final wrong in ['Retrait non envoyé', 'Vérifie que ton numéro', 'a échoué', 'n’a pas pu être vérifiée']) {
         expect(find.textContaining(wrong, skipOffstage: false), findsNothing, reason: wrong);
       }
@@ -592,15 +596,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Retirer'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Essayer quand même'));
+      await tester.pumpAndSettle();
       for (final written in ['2000', '+237600000000']) {
         expect(find.widgetWithText(TextField, written), findsOneWidget, reason: 'nothing has to be written again');
       }
       await tester.tap(find.text('Annuler'));
       await tester.pumpAndSettle();
-      await tryWithdrawal(tester);
+      await tryWithdrawal(tester, null, true);
       expect(gateway.earnings, 3000);
       expect(gateway.withdrawalKeys.toSet(), hasLength(2));
-      expect(find.text('Retraits bientôt ouverts'), findsNothing);
+      expect(find.text('Retraits en maintenance'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       login.dispose();
     });
@@ -635,14 +641,24 @@ void main() {
     gateway.soon = true;
     await tester.tap(find.byTooltip('Actualiser'));
     await settle(tester);
-    expect(find.text('Retraits bientôt ouverts'), findsOneWidget);
-    expect(find.textContaining('Ton argent reste sur ton compte Ouimoon.'), findsOneWidget);
+    expect(find.text('Retraits en maintenance'), findsOneWidget);
+    expect(find.textContaining('Les retraits sont en maintenance pour le moment. Ton argent reste sur ton compte Ouimoon'), findsOneWidget);
+    // « Retirer » says it at once, before anything is written (founder, 17 December 2026).
+    await tester.tap(find.text('Retirer'));
+    await tester.pumpAndSettle();
+    final window = find.byType(AlertDialog);
+    expect(find.descendant(of: window, matching: find.text('Retraits en maintenance')), findsOneWidget);
+    expect(find.descendant(of: window, matching: find.textContaining('ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('J’ai compris'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing, reason: 'no form opens behind it');
     expect(gateway.calls.where((c) => c.startsWith('withdraw:')), isEmpty);
     gateway.soon = null;
     await tester.pumpWidget(MaterialApp(home: WalletPage(key: UniqueKey(), login: login, pollEvery: null)));
     await settle(tester);
     expect(find.text('5000 F'), findsOneWidget);
-    expect(find.text('Retraits bientôt ouverts'), findsNothing);
+    expect(find.text('Retraits en maintenance'), findsNothing);
     expect(find.textContaining('n’a pas pu'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
