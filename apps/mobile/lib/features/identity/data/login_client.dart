@@ -33,7 +33,8 @@ class LoginClient
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
-        ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway {
+        ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
+        DriverWayGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -392,6 +393,12 @@ class LoginClient
     if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
     return ArrivalQuestionView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/arrival-answer', 200,
         contentType: 'application/json', bytes: _json({'arrived': arrived})));
+  }
+
+  @override
+  Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return parseDriverWay(await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/driver-way', 200, maxBytes: 32768));
   }
 
   @override

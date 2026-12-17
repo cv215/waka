@@ -23,7 +23,7 @@ const _search = '31111111-2222-4333-8444-555555555555';
 const _shape = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 
 /// A stand-in server answering like K31 and K35; the payments come from [PayFixture].
-class RideFixture extends PayFixture implements RideGateway {
+class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
   RideFixture(super.session);
   final rideCalls = <String>[];
   RidePoint? lastNear;
@@ -132,6 +132,15 @@ class RideFixture extends PayFixture implements RideGateway {
   }
   @override
   Future<CityRideView> cityRide(LoginSession s, String c, String id) async => CityRideView.parse(rideJson());
+  /// The road of the driver on his way (null: none), and whether the server refuses to answer.
+  List<RidePoint>? way = const [RidePoint(3.87, 11.52), RidePoint(3.868, 11.518)];
+  bool wayFails = false;
+  @override
+  Future<List<RidePoint>?> driverWay(LoginSession s, String c, String id) async {
+    rideCalls.add('way:$id');
+    if (wayFails) throw const PhotoProblem(PhotoFailure.unavailable);
+    return way;
+  }
   @override
   Future<CityRideView> cancelCityRide(LoginSession s, String c, String id) async {
     rideState = 'cancelled_by_client';
@@ -329,6 +338,32 @@ void main() {
     expect(bearingBetween(const RidePoint(3.86, 11.50), const RidePoint(3.86, 11.51)), closeTo(90, 0.1), reason: 'east');
     expect(bearingBetween(const RidePoint(3.87, 11.50), const RidePoint(3.86, 11.50)), closeTo(180, 0.01), reason: 'south');
     expect(bearingBetween(const RidePoint(3.86, 11.51), const RidePoint(3.86, 11.50)), closeTo(270, 0.1), reason: 'west');
+  });
+
+  testWidgets('the driver who comes: a yellow line to the client, asked once, gone when he is there', (tester) async {
+    final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'awaiting_payment'; }, pollEvery: const Duration(seconds: 3));
+    expect(gateway.rideCalls.where((c) => c.startsWith('way')), isEmpty, reason: 'not paid yet');
+    gateway.rideState = 'confirmed';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    // The road of the server, then the meeting point itself.
+    expect(find.textContaining('client:3,vient:3'), findsOneWidget);
+    for (var i = 0; i < 5; i++) { await tester.pump(const Duration(seconds: 3)); }
+    expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1), reason: 'the car follows it');
+    gateway.rideState = 'driver_arrived';
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('vient'), findsNothing);
+    expect(find.textContaining('client:3'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('without the yellow line the ride is shown all the same', (tester) async {
+    final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'confirmed'; g.wayFails = true; g.etaSeconds = 180; });
+    expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1));
+    expect(find.textContaining('vient'), findsNothing);
+    expect(find.textContaining('3 min'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('accueil sans carte, comme Uber ; la recherche s’ouvre ; une destination donne Partagé et VIP ; commander et payer', (tester) async {
@@ -536,7 +571,7 @@ void main() {
   testWidgets('une course en cours est retrouvée : chauffeur sur la carte, prénom, voiture, plaque et code', (tester) async {
     await _open(tester, before: (server) { server.inProgress = true; server.rideState = 'confirmed'; });
     expect(find.text('Ton chauffeur arrive'), findsOneWidget);
-    expect(find.text('carte DAC client:3'), findsOneWidget, reason: 'pickup, drop-off, the driver and the trip in blue');
+    expect(find.text('carte DAC client:3,vient:3'), findsOneWidget, reason: 'pickup, drop-off, the driver, the trip in blue and his way in yellow');
     expect(find.text('Paul'), findsOneWidget);
     expect(find.text('Toyota Yaris · Grise'), findsOneWidget);
     expect(find.text('LT 123 AB'), findsOneWidget);

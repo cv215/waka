@@ -173,6 +173,9 @@ public final class PersistentRideService {
     private final RoutePathProvider paths;
     private final DriverRoads roads;
     private final DriverTrips driverTrips;
+    /** The way of each paid ride's driver to his client, as that client sees it; by default the drivers' maps service. */
+    private volatile RoutePathProvider clientPaths;
+    private volatile DriverRoads waysToClients;
     /** The driver's name for his card; null when not assembled (the card then has no first name). */
     private final PersistentProfileService profiles;
     /** Route shapes are asked once per proposal, then reused on every refresh (the driver's screen polls). */
@@ -279,6 +282,7 @@ public final class PersistentRideService {
         this.paths = Objects.requireNonNull(paths);
         this.driverTrips = new DriverTrips(this.paths);
         this.roads = new DriverRoads(paths);
+        clientsSeeRoadsOf(paths);
         this.sessions = Objects.requireNonNull(sessions);
         this.jdbc = Objects.requireNonNull(jdbc);
         this.applications = Objects.requireNonNull(applications);
@@ -1034,6 +1038,35 @@ public final class PersistentRideService {
             String actor = session.accountId().toString();
             return rideOf(rideId.toString(), actor).map(ride -> new Out<>(ride, null)).orElseGet(() -> new Out<>(null, RideException.Code.NOT_FOUND));
         });
+    }
+
+    /** The way the driver still has to his client (encoded polyline, display only), or a null path when none is known. */
+    public record DriverWay(String path) {
+        @Override public String toString() { return "DriverWay[REDACTED]"; }
+    }
+
+    /** The maps service of the clients' map: what Google draws may not be shown on another map. */
+    public void clientsSeeRoadsOf(RoutePathProvider paths) {
+        clientPaths = Objects.requireNonNull(paths);
+        waysToClients = new DriverRoads(paths);
+    }
+
+    /**
+     * Founder, 17 December 2026 (« met un tracé jaune entre lui et le passager qui disparait au fur et à mesure qu'il se
+     * rapproche vu du client »): the road from the car to the meeting point, for the client of a paid ride whose driver is on
+     * his way; nobody else, and no other moment. It starts where this client already sees the car. One maps call per ride,
+     * a new one only when the car took another road or the meeting point moved, within the limits of {@link DriverRoads};
+     * none at all once the day's comfort share is spent, the rest being for the prices.
+     */
+    public DriverWay driverWay(char[] token, String client, UUID rideId) {
+        // Asked outside every transaction, like every maps call.
+        return wayOf(ride(token, client, rideId), waysToClients, clientPaths, micros(clock.instant()));
+    }
+    static DriverWay wayOf(RideView ride, DriverRoads ways, RoutePathProvider maps, Instant now) {
+        if (!"client".equals(ride.viewerRole())) throw new RideException(RideException.Code.NOT_FOUND);
+        if (!"confirmed".equals(ride.state()) || ride.driverPosition() == null || !maps.spare()) return new DriverWay(null);
+        return new DriverWay(ways.road(ride.reservationId().toString(), ride.driverPosition(),
+                List.of(new StopView("pickup", ride.reservationId(), ride.pickup())), null, now));
     }
 
     /**

@@ -789,6 +789,11 @@ class AdmissionReviewMySqlVerificationTest {
         int far = rides.ride(rider.token, client, ride.reservationId()).etaSeconds();
         assertTrue(far > 120, "1.5 km away: several minutes, " + far);
         assertNull(rides.ride(driver.token, client, ride.reservationId()).etaSeconds(), "the driver gets no such time");
+        // Founder, 17 December 2026: the yellow line from the car to the client, for this client only, until the car is there.
+        String way = rides.driverWay(rider.token, client, ride.reservationId()).path();
+        assertTrue(com.waka.geo.Polylines.metresTo(way, south.apply(1_500)) < 20 && com.waka.geo.Polylines.metresTo(way, meetingPoint) < 20, "from the car to the meeting point");
+        assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, code.apply(() -> rides.driverWay(driver.token, client, ride.reservationId())));
+        assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, code.apply(() -> rides.driverWay(agent.token, client, ride.reservationId())), "nobody else");
         assertEquals(List.of(), told, "too far to ring");
         rides.presence(driver.token, client, true, south.apply(350));
         assertTrue(rides.ride(rider.token, client, ride.reservationId()).etaSeconds() <= 120);
@@ -799,6 +804,7 @@ class AdmissionReviewMySqlVerificationTest {
         rides.driverAction(driver.token, client, ride.reservationId(), "arrive", null);
         assertEquals(List.of("arrived true"), told.subList(1, told.size()), "told once that he is there");
         assertEquals(0, rides.ride(rider.token, client, ride.reservationId()).etaSeconds());
+        assertNull(rides.driverWay(rider.token, client, ride.reservationId()).path(), "he is there: no way left");
         rides.useClientAlerts(null);
         assertEquals(com.waka.mobility.ride.RideException.Code.MEETING_CLOSED,
                 code.apply(() -> rides.proposeMeetingPoint(rider.token, client, ride.reservationId(), centre)), "the driver is there: the point no longer moves");

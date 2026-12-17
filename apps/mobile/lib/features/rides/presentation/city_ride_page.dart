@@ -46,6 +46,7 @@ import 'meeting_point.dart';
 import 'place_sources.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
+import 'way_left.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'car_pictures.dart';
 import '../../../core/presentation/boarding_qr.dart';
@@ -222,6 +223,37 @@ class _CityRidePageState extends State<CityRidePage> {
     _lastRide = ride;
     _qrWaiting.value = _waitsAtTheDoor(ride);
     if (ride != null) unawaited(_ringFor(ride));
+    unawaited(_drawWay(ride));
+  }
+
+  /// The road of the driver who comes, until he is there (founder, 17 December 2026: the yellow line), and the meeting
+  /// point it leads to. Asked once; again when the meeting point moves, or when the car left it, twice a minute at most.
+  WayLeft? _way;
+  String? _wayFor;
+  DateTime? _wayAskedAt;
+  static const _wayEvery = Duration(seconds: 30);
+
+  Future<void> _drawWay(CityRideView? ride) async {
+    final gateway = widget.login.gateway, car = ride?.driverPosition;
+    if (ride == null || ride.state != 'confirmed' || ride.viewerRole != 'client' || gateway is! DriverWayGateway) {
+      _way = null;
+      _wayFor = null;
+      return;
+    }
+    final goal = '${ride.reservationId} ${ride.pickup.toJson()}', now = DateTime.now();
+    if (goal != _wayFor) {
+      _wayFor = goal;
+      _way = null;
+      _wayAskedAt = null;
+    }
+    if (car == null || _way?.from(car) != null || (_wayAskedAt != null && now.difference(_wayAskedAt!) < _wayEvery)) return;
+    _wayAskedAt = now;
+    try {
+      final (session, client) = _context();
+      final road = await (gateway as DriverWayGateway).driverWay(session, client, ride.reservationId);
+      // The server ends it on the street: the last steps go to the meeting point itself.
+      if (road != null && mounted && goal == _wayFor) setState(() => _way = WayLeft([...road, ride.pickup]));
+    } on Object { /* the car and the time left are shown all the same */ }
   }
   /// Whether the driver still has to read the client's code: his QR code closes by itself once he is in.
   final _qrWaiting = ValueNotifier(false);
@@ -659,7 +691,10 @@ class _CityRidePageState extends State<CityRidePage> {
         // The trip in the action colour of the theme: black by day, white at night.
         Positioned.fill(child: widget.mapBuilder(context, ride?.pickup ?? (_pinning && _active == _Field.origin ? null : _origin),
             ride?.dropoff ?? (_pinning && _active == _Field.destination ? null : _destination), _tapped,
-            driver: ride?.driverPosition, paths: trip == null || _pinning ? null : [RidePath.trip(trip, aboard: ride != null && _aboard(ride.state), black: scheme.primary)],
+            driver: ride?.driverPosition, paths: _pinning || (trip == null && _way == null) ? null : [
+              if (trip != null) RidePath.trip(trip, aboard: ride != null && _aboard(ride.state), black: scheme.primary),
+              if (_way != null) RidePath.coming(_way!.road),
+            ],
             carColour: ride?.driver?.color, onCentre: _pinning ? (centre) => _centre = centre : null)),
         if (_pinning) const IgnorePointer(child: Center(child: FractionalTranslation(translation: Offset(0, -0.5), child: _CentrePin()))),
         SafeArea(child: Padding(

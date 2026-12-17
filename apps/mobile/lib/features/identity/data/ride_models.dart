@@ -116,6 +116,16 @@ RidePoint parsePlaceLocation(Object? value, String placeId) {
   }
 }
 
+/// The road of the driver on his way to his client (the yellow line), display only: null when there is none to draw. A
+/// field added later by the server is ignored, so an older page keeps working.
+List<RidePoint>? parseDriverWay(Object? value) {
+  try {
+    return _tripShape(value is Map<String, dynamic> ? value['path'] : throw const FormatException());
+  } on FormatException {
+    throw const PhotoProblem(PhotoFailure.invalidResponse);
+  }
+}
+
 /// The client's trip shape (drawn in blue), display only: an unreadable one is dropped, never the price or the ride.
 List<RidePoint>? _tripShape(Object? value) {
   if (value == null) return null;

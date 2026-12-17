@@ -171,6 +171,14 @@ public final class RideController {
         return call(request, (token, client) -> service().ride(token, client, id), HttpStatus.OK);
     }
 
+    /** The road from the car to the meeting point, for the client of a paid ride only: {path}, null when there is none. */
+    @GetMapping(path = "/api/v1/rides/{rideId}/driver-way", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentRideService.DriverWay> driverWay(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().driverWay(token, client, id), HttpStatus.OK);
+    }
+
     /** Body {action: arrive|board|finish|client_absent|cancel, boardingCode?}. */
     @PostMapping(path = "/api/v1/rides/{rideId}/driver-actions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

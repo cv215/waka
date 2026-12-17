@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap;
+import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap, LatLng;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' show MapWidget;
 import 'package:waka_mobile/core/platform/mapbox_token.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
@@ -66,5 +66,18 @@ void main() {
         builder: (context) => clientRideMap(context, yaoundeCentre, null, (_) {})))));
     expect(find.byType(MapWidget), findsNothing);
     expect(find.byType(GoogleMap), findsOneWidget);
+  });
+
+  testWidgets('Google’s map draws the same yellow line, from the car only', (tester) async {
+    const start = RidePoint(3.8800, 11.5167), car = RidePoint(3.8750, 11.5167), client = RidePoint(3.8667, 11.5167);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(
+        builder: (context) => clientRideMap(context, client, null, (_) {}, driver: car, paths: [RidePath.coming(const [start, client])])))));
+    final lines = tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines.toList();
+    expect([for (final l in lines) l.color], [RidePath.yellowEdge, RidePath.yellow], reason: 'its black edge under it, never the whole road');
+    for (final line in lines) {
+      expect(line.points.first, const LatLng(3.8750, 11.5167));
+      expect(line.points.last, const LatLng(3.8667, 11.5167));
+    }
+    expect(lines.last.zIndex, greaterThan(lines.first.zIndex));
   });
 }

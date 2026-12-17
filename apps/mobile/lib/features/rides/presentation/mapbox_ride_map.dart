@@ -35,35 +35,50 @@ List<double> _lngLat(RidePoint p) => [p.longitude, p.latitude];
 @visibleForTesting
 String mapboxLines(List<RidePath> paths) => _shapes([
   for (final (i, path) in paths.indexed)
-    if (path.points.length > 1) {
-      'type': 'Feature',
-      'properties': {'rang': i, 'largeur': path.width,
-        'couleur': '#${(path.color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}', 'opacite': path.color.a},
-      'geometry': {'type': 'LineString', 'coordinates': [for (final p in path.points) _lngLat(p)]},
-    },
+    if (path.points.length > 1 && path.name != RidePath.toPassenger) _line(i, path.points, path.color, path.width),
 ]);
+
+Map<String, Object> _line(int rank, List<RidePoint> points, Color colour, int width) => {
+  'type': 'Feature',
+  'properties': {'rang': rank, 'largeur': width,
+    'couleur': '#${(colour.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}', 'opacite': colour.a},
+  'geometry': {'type': 'LineString', 'coordinates': [for (final p in points) _lngLat(p)]},
+};
 
 /// A mark of [points], each with the picture it shows and how far it is turned from the north.
 @visibleForTesting
-String mapboxMarks(Map<String, RidePoint?> points, {double heading = 0}) => _shapes([
+String mapboxMarks(Map<String, RidePoint?> points, {double heading = 0}) => _shapes(_marks(points, heading));
+
+Iterable<Map<String, Object>> _marks(Map<String, RidePoint?> points, double heading) => [
   for (final MapEntry(key: picture, value: at) in points.entries)
     if (at != null) {
       'type': 'Feature',
       'properties': {'image': picture, 'cap': heading},
       'geometry': {'type': 'Point', 'coordinates': _lngLat(at)},
     },
+];
+
+/// The car and the yellow line left in front of it, in one drawing: the line never runs ahead of the car that eats it.
+@visibleForTesting
+String mapboxCar(RidePoint? car, double heading, List<RidePoint>? left) => _shapes([
+  if (car != null && left != null) ...[
+    _line(0, left, RidePath.yellowEdge, RidePath.edgeWidth),
+    _line(1, left, RidePath.yellow, 6),
+  ],
+  ..._marks({'voiture': car}, heading),
 ]);
 
 /// The layers over the streets. « emissive »: the lines and the marks keep their colours at night, when the map dims
 /// whatever lies on it.
 final _layers = [
-  {
-    'id': _linesSource, 'source': _linesSource, 'type': 'line',
+  for (final source in [_linesSource, _carSource]) {
+    'id': source == _carSource ? '$source-trait' : source, 'source': source, 'type': 'line',
+    'filter': ['==', ['geometry-type'], 'LineString'],
     'layout': {'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'rang']},
     'paint': {'line-color': ['get', 'couleur'], 'line-width': ['get', 'largeur'], 'line-opacity': ['get', 'opacite'], 'line-emissive-strength': 1},
   },
   for (final source in [_endsSource, _carSource]) {
-    'id': source, 'source': source, 'type': 'symbol',
+    'id': source, 'source': source, 'type': 'symbol', 'filter': ['==', ['geometry-type'], 'Point'],
     'layout': {'icon-image': ['get', 'image'], 'icon-rotate': ['get', 'cap'], 'icon-allow-overlap': true, 'icon-ignore-placement': true,
       // The car lies on the map and turns with it; the two ends stay upright.
       'icon-rotation-alignment': source == _carSource ? 'map' : 'viewport'},
@@ -241,6 +256,7 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
   }
 
   bool _placing = false, _placeAgain = false;
+  WayLeft? _way;
 
   /// The car alone, at its latest place: several times a second while it glides.
   Future<void> _placeCar() async {
@@ -250,7 +266,9 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     try {
       do {
         _placeAgain = false;
-        await _fill(_carSource, mapboxMarks({'voiture': widget.driver == null ? null : _shown}, heading: _shownHeading));
+        final car = widget.driver == null ? null : _shown;
+        _way = _wayOf(widget.paths, _way);
+        await _fill(_carSource, mapboxCar(car, _shownHeading, car == null ? null : _way?.from(car)));
       } while (_placeAgain && mounted);
     } finally {
       _placing = false;

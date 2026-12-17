@@ -215,6 +215,12 @@ abstract interface class MeetingPointGateway {
   Future<CityRideView> answerMeetingPoint(LoginSession session, String client, String rideId, bool accept, RidePoint point);
 }
 
+/// Founder, 17 December 2026: the road of the driver on his way to the client of a paid ride, drawn in yellow.
+abstract interface class DriverWayGateway {
+  /// Null when there is none to show (not on his way, no recent position, no road).
+  Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId);
+}
+
 /// Founder, 16 December 2026 (« un espace visible par le client mais pas sur son solde »).
 abstract interface class HeldMoneyGateway {
   Future<HeldMoneyView> heldMoney(LoginSession session, String client);

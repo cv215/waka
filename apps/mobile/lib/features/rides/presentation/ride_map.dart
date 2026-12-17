@@ -29,6 +29,10 @@ class RidePath {
   /// The passenger's own trip: blue until he gets in, then black to his destination.
   static RidePath trip(List<RidePoint> p, {required bool aboard, required Color black}) =>
       RidePath('client', p, aboard ? black : blue, 6, aboard: aboard);
+  /// The passenger's driver on his way to him (founder, 17 December 2026): yellow, edged in black to stand out from the
+  /// day's streets. The map draws only what is left of it in front of the car (see [WayLeft]).
+  static RidePath coming(List<RidePoint> p) => RidePath(toPassenger, p, yellow, 6);
+  static const toPassenger = 'vient', yellow = Color(0xFFFFC400), yellowEdge = Color(0xFF1A1A1A), edgeWidth = 9;
 
   /// Splits the driver's tour at the point nearest to his next pickup: blue up to the client, black after.
   static List<RidePath> tour(List<RidePoint> plan, RidePoint? nextPickup, Color black) {
@@ -350,6 +354,12 @@ Offset spotOnMap(RidePoint point, CameraPosition camera, Offset centre) =>
 bool nearEdge(Rect area, Offset spot, {double margin = 0.15}) =>
     !Rect.fromLTRB(area.left + area.width * margin, area.top + area.height * margin,
         area.right - area.width * margin, area.bottom - area.height * margin).contains(spot);
+
+/// The road of the car on its way to the passenger among [paths], with what it already drove when it is still [known].
+WayLeft? _wayOf(List<RidePath> paths, WayLeft? known) {
+  final road = paths.where((p) => p.name == RidePath.toPassenger).firstOrNull?.points;
+  return road == null ? null : identical(known?.road, road) ? known : WayLeft(road);
+}
 
 /// Same routes, same signature, on either map.
 String _pathsSignature(List<RidePath> paths) =>
@@ -827,6 +837,18 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
 
   LatLng _at(RidePoint p) => LatLng(p.latitude, p.longitude);
 
+  WayLeft? _way;
+
+  /// The yellow line left in front of the car as it is drawn now, its black edge first.
+  List<Polyline> _yellow(_GoogleRideMap map) {
+    final left = (_way = _wayOf(map.paths, _way))?.from(_shown ?? map.driver!);
+    return [
+      if (left != null) for (final (i, (colour, width)) in [(RidePath.yellowEdge, RidePath.edgeWidth), (RidePath.yellow, 6)].indexed)
+        Polyline(polylineId: PolylineId('${RidePath.toPassenger}$i'), points: [for (final p in left) _at(p)], color: colour, width: width,
+            zIndex: map.paths.length + i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),
+    ];
+  }
+
   /// Same routes and same clients around, same signature: the camera is framed only when they really change.
   static String _signature(_GoogleRideMap map) => [
     _pathsSignature(map.paths),
@@ -936,8 +958,9 @@ class _GoogleRideMapState extends State<_GoogleRideMap> with TickerProviderState
     // fingers with a message over the whole map (the tester's recording, 16 December 2026).
     webGestureHandling: WebGestureHandling.greedy,
     polylines: {
+      if (widget.driver != null) ..._yellow(widget),
       for (final (i, path) in widget.paths.indexed)
-        Polyline(polylineId: PolylineId('${path.name}$i'), points: [for (final p in path.points) _at(p)], color: path.color,
+        if (path.name != RidePath.toPassenger) Polyline(polylineId: PolylineId('${path.name}$i'), points: [for (final p in path.points) _at(p)], color: path.color,
             width: path.width + (widget.follow ? 3 : 0),
             // The way to the client over the rest of the trip, which often comes back along the same street.
             zIndex: path.name == RidePath.toClient ? widget.paths.length : i, startCap: Cap.roundCap, endCap: Cap.roundCap, jointType: JointType.round),

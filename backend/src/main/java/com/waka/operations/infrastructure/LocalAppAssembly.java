@@ -461,6 +461,8 @@ public class LocalAppAssembly {
         PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
                 driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
         rides.driverRoadsApart(driven != roads);
+        // His driver's way, drawn on the client's own map.
+        rides.clientsSeeRoadsOf(roads != null ? roads : RoutePathProvider.STRAIGHT);
         if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
         // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
         rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
