@@ -426,6 +426,28 @@ class RideStop {
   bool get pickup => kind == 'pickup';
 }
 
+/// What the server says to an open screen (15 December 2026): the mark to come back with, and the parts to read again
+/// (`rides`, `proposals`; one this version does not know is left aside). Nothing else ever comes this way.
+class ChangesView {
+  const ChangesView(this.next, this.parts);
+  final String next;
+  final Set<String> parts;
+
+  static ChangesView parse(Object? value) {
+    try {
+      final json = _exact(value, const {'next', 'parts'});
+      final next = json['next'], parts = json['parts'];
+      if (next is! String || (next.isNotEmpty && !RegExp(r'^[0-9a-f]{16}\.[0-9]{1,18}$').hasMatch(next)) || parts is! List ||
+          parts.length > 8 || !parts.every((part) => part is String && RegExp(r'^[a-z_]{1,20}$').hasMatch(part))) {
+        throw const FormatException();
+      }
+      return ChangesView(next, {...parts.cast<String>()});
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 /// The driver's presence as the server recorded it; the position time is the server's.
 class DriverPresenceView {
   const DriverPresenceView(this.online, this.positionAt, [this.destination, this.route, this.plan, this.stops = const []]);

@@ -2,6 +2,7 @@ package com.waka.identity.files;
 
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
+import com.waka.notifications.ScreenSignals;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -43,6 +44,9 @@ public final class RideChatService {
     private final PrivateFileStore store;
     private final ProfileCrypto crypto;
     private final String gate;
+    /** Tells the other phone of a new message (founder, 15 December 2026); nobody listens to this one when not assembled. */
+    private volatile ScreenSignals signals = new ScreenSignals();
+    public void useSignals(ScreenSignals signals) { this.signals = Objects.requireNonNull(signals); }
 
     public RideChatService(PersistentSessionService sessions, JdbcTemplate jdbc, PrivateFileStore store, ProfileCrypto crypto) {
         this.sessions = Objects.requireNonNull(sessions);
@@ -96,6 +100,7 @@ public final class RideChatService {
             jdbc.update("INSERT INTO ride_message (gate_hash,id,reservation_id,sender_role,kind,key_id,text_cipher,request_mac,payload_mac,"
                     + "created_at,erase_after) VALUES (?,?,?,?,'text',?,?,?,?,?,?)",
                     gate, messageId.toString(), id, ride.role(actor), crypto.keyId(), cipher, request, payload, sql(now), sql(now.plus(KEPT)));
+            signals.rideOnceKept(jdbc, gate, id);
             return new Outcome<>(new MessageView(messageId, ride.role(actor), "text", clean, now, true, false), null);
         }));
     }
@@ -143,6 +148,7 @@ public final class RideChatService {
                 jdbc.update("INSERT INTO ride_message (gate_hash,id,reservation_id,sender_role,kind,key_id,photo_file_id,request_mac,payload_mac,"
                         + "created_at,erase_after) VALUES (?,?,?,?,'photo',?,?,?,?,?,?)",
                         gate, messageId.toString(), id, ride.role(actor), store.keyId(), fileId.toString(), request, payload, sql(now), sql(now.plus(KEPT)));
+                signals.rideOnceKept(jdbc, gate, id);
                 return new Outcome<>(new MessageView(messageId, ride.role(actor), "photo", null, now, true, false), null);
             }));
             kept = !sent.idempotentReplay();
@@ -180,12 +186,12 @@ public final class RideChatService {
         return erased;
     }
 
-    /** How many messages the other party sent on this ride: the screens show that something new arrived. */
-    public static int fromOther(JdbcTemplate jdbc, String gate, String rideId, String viewerRole) {
-        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM ride_message WHERE gate_hash=? AND reservation_id=? AND sender_role<>?",
-                Integer.class, gate, rideId, viewerRole);
-        return count == null ? 0 : count;
-    }
+    /**
+     * How many messages the other party sent on the ride {@code r} being read: the screens show that something new arrived.
+     * Read with the ride itself; its only value is the viewer's account, the client's or the driver's.
+     */
+    public static final String FROM_OTHER = "(SELECT COUNT(*) FROM ride_message m WHERE m.gate_hash=r.gate_hash AND m.reservation_id=r.id "
+            + "AND m.sender_role<>IF(r.client_account_id=?,'client','driver'))";
 
     // ---- For RideChatReview (ASSISTANCE, inside its own administrative transaction) ----
 

@@ -28,6 +28,7 @@ import 'driving_view.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
+import '../application/screen_changes.dart';
 import '../data/driving_road.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
@@ -173,7 +174,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
   String? _message, _quietFailure;
   /// This phone could ring for a ride and its notifications are refused.
   bool _alertsBlocked = false;
-  Timer? _poll, _presence, _gps, _roadTimer;
+  Timer? _nearbyTimer, _presence, _gps, _roadTimer;
+  /// His rides and the rides offered to him, read when the server tells that they changed.
+  LiveRefresh? _live;
   late final _incidents = IncidentSender(widget.login);
   late final AppLifecycleListener _lifecycle;
   /// Founder, 10 December 2026: road reports near the car (drivers only) and what the voice already said.
@@ -189,7 +192,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _lifecycle = AppLifecycleListener(onResume: () {
       if (!_online) return;
       _run(() => _sendPresence(true), quiet: true);
-      _run(_refreshNow, quiet: true);
+      // [_live] reads the rides by itself then.
+      if (_live == null) _run(_refreshNow, quiet: true);
     });
     // The position is looked for once: « Où es-tu ? » only shows when the phone cannot tell.
     widget.readPosition().then((gps) {
@@ -219,13 +223,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     unawaited(widget.stay.stop());
     _voiceLater?.cancel();
     _noticeGone?.cancel();
-    _poll?.cancel();
-    _roadTimer?.cancel();
-    _presence?.cancel();
-    _gps?.cancel();
-    for (final flight in [_gpsFlight, _pollFlight, _presenceFlight, _roadFlight]) {
-      flight.cancel();
-    }
+    _stopTimers();
     _typing?.cancel();
     _where.dispose();
     _whereTo.dispose();
@@ -251,17 +249,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
     return (session, client);
   }
 
-  Future<void> _run(Future<void> Function() action, {bool quiet = false}) async {
-    if (_busy && !quiet) return;
+  Future<Reading> _run(Future<void> Function() action, {bool quiet = false}) async {
+    if (_busy && !quiet) return Reading.answered;
     if (!quiet) setState(() { _busy = true; _message = null; });
     try {
       await action();
       // A background refresh that works again clears the message its earlier failure left (a server restarting).
       if (quiet && mounted && _message != null && _message == _quietFailure) setState(() => _message = null);
+      return Reading.answered;
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() => _message = driverRideMessage(problem.failure));
       if (quiet) _quietFailure = _message;
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
+      return Reading.of(problem.failure);
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
     }
@@ -536,7 +536,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   });
 
   void _startTimers() {
-    _stopTimers();
+    _stopTimers(listening: true);
     final every = widget.pollEvery, presence = _following ? widget.followEvery : widget.presenceEvery;
     // In navigation the car moves on the map every 2 seconds (the server still gets the position every 5).
     if (_following && widget.followEvery != null) {
@@ -547,7 +547,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
       }));
     }
     if (every != null) {
-      _poll = Timer.periodic(every, (_) => _pollFlight.run(() async { if (mounted) await _run(_refreshNow, quiet: true); }));
+      (_live ??= LiveRefresh(login: widget.login, parts: const {'rides', 'proposals'}, every: every,
+          // Told of his rides alone: his client may just have said that they arrived.
+          read: (parts) async => mounted
+              ? await _run(() => _refreshTold(parts, shares: !parts.contains('proposals')), quiet: true) : Reading.answered)).start();
+      // The clients off his way come and go all around: no word of the server for them, the usual reading.
+      var turns = 0;
+      _nearbyTimer = Timer.periodic(every, (_) {
+        if (every * ++turns < LiveRefresh.afterRefusals(_nearbyRefused, every, const Duration(seconds: 20))) return;
+        turns = 0;
+        _nearbyFlight.run(() async { if (mounted) await _refreshNearby(); });
+      });
     }
     // The server forgets a position older than 60 seconds.
     if (presence != null) {
@@ -565,13 +575,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   /// Each background refresh waits for its previous answer on a slow network (one request at a time per kind).
-  final _gpsFlight = SingleFlight(), _pollFlight = SingleFlight(), _presenceFlight = SingleFlight(), _roadFlight = SingleFlight();
+  final _gpsFlight = SingleFlight(), _nearbyFlight = SingleFlight(), _presenceFlight = SingleFlight(), _roadFlight = SingleFlight();
 
-  void _stopTimers() {
-    for (final flight in [_gpsFlight, _pollFlight, _presenceFlight, _roadFlight]) {
+  /// [listening]: the timers start again at once, so the question open to the server stays open.
+  void _stopTimers({bool listening = false}) {
+    for (final flight in [_gpsFlight, _nearbyFlight, _presenceFlight, _roadFlight]) {
       flight.cancel();
     }
-    _poll?.cancel();
+    if (!listening) _live?.stop();
+    _nearbyTimer?.cancel();
     _roadTimer?.cancel();
     _presence?.cancel();
     _gps?.cancel();
@@ -579,8 +591,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// [shares]: what he waits for is read again at once, instead of every thirty seconds.
   Future<void> _refreshNow({bool shares = false}) async {
+    await _refreshTold(const {'rides', 'proposals'}, shares: shares);
+    await _refreshNearby();
+  }
+
+  Future<void> _refreshTold(Set<String> parts, {bool shares = false}) async {
     final (session, client) = _context();
-    if (_rides.isNotEmpty) {
+    if (_rides.isNotEmpty && parts.contains('rides')) {
       final carried = await _gateway.driverRides(session, client);
       // Keep the ones that just ended (with their outcome) until the driver closes them.
       final ended = <CityRideView>[], unsure = <String>[];
@@ -600,20 +617,37 @@ class _DriverRidePageState extends State<DriverRidePage> {
       // A ride ended (a client cancelled, did not pay…): its stops leave the yellow tour at once.
       if (ended.any((r) => !r.active) && _stops.any((s) => ended.any((r) => r.reservationId == s.reservationId))) await _refreshTour();
     }
-    if (_canReceive) {
+    if (_canReceive && parts.contains('proposals')) {
       final list = await _gateway.driverProposals(session, client);
       if (mounted) setState(() => _proposals = list);
       _alertNew(list);
       if (list.isEmpty && _ringing) widget.stay.rideGone();
       _ringing = list.isNotEmpty;
-      if (_destination != null) {
-        try {
-          final nearby = await _gateway.nearbyClients(session, client);
-          if (mounted) setState(() => _nearby = nearby);
-        } on PhotoProblem {
-          // The red lines are only an aid: the proposals stay.
-        }
-      }
+      _leaveInTime(list);
+    }
+  }
+
+  /// A ride nobody answers leaves his screen when its thirty seconds are over: the server says nothing then.
+  void _leaveInTime(List<DriverProposalView> list) {
+    final every = widget.pollEvery;
+    if (list.isEmpty || every == null) return;
+    final left = list.map((p) => p.expiresAt).reduce((a, b) => a.isBefore(b) ? a : b).difference(DateTime.now());
+    // The clock of a phone may be wrong: never sooner than the usual reading, never later than a ride may wait.
+    _live?.readIn(left < every ? every : left > const Duration(seconds: 30) ? const Duration(seconds: 30) : left + const Duration(milliseconds: 300));
+  }
+
+  /// Refused one after the other by a full server: asked less and less often, like the rest ([LiveRefresh]).
+  int _nearbyRefused = 0;
+  Future<void> _refreshNearby() async {
+    if (!_canReceive || _destination == null) return;
+    try {
+      final (session, client) = _context();
+      final nearby = await _gateway.nearbyClients(session, client);
+      _nearbyRefused = 0;
+      if (mounted) setState(() => _nearby = nearby);
+    } on PhotoProblem catch (problem) {
+      _nearbyRefused = Reading.of(problem.failure) == Reading.refused ? _nearbyRefused + 1 : 0;
+      // The red lines are only an aid: the proposals stay, and so does what their own reading has to say.
     }
   }
 

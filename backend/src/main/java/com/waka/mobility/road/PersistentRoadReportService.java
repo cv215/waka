@@ -98,6 +98,11 @@ public final class PersistentRoadReportService {
         this.gate = sessions.identityGateHash();
     }
 
+    /** Whether a driver may read the reports around: his rights as just read for his position, when shared. */
+    private volatile java.util.function.BiPredicate<UUID, Instant> rights = this::driver;
+    /** Only for what is shown: a report or a vote always reads his whole file again. */
+    public void useRights(java.util.function.BiPredicate<UUID, Instant> rights) { this.rights = Objects.requireNonNull(rights); }
+
     /**
      * A driver reports {@code kind} at {@code where}. An active report of the same kind within {@link #SAME_PLACE_METRES}
      * m (the nearest) is confirmed instead, if this driver had not said he saw it yet; its lifetime starts again.
@@ -170,7 +175,7 @@ public final class PersistentRoadReportService {
         requireCameroon(centre);
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
-            if (!driver(session.accountId(), now)) return new Out<List<ReportView>>(RoadReportException.Code.DRIVER_NOT_ALLOWED);
+            if (!rights.test(session.accountId(), now)) return new Out<List<ReportView>>(RoadReportException.Code.DRIVER_NOT_ALLOWED);
             if (!near(session.accountId(), now, centre.latitude().doubleValue(), centre.longitude().doubleValue(), LISTING_NEAR_METRES)) {
                 return new Out<List<ReportView>>(RoadReportException.Code.TOO_FAR_FROM_REPORT);
             }

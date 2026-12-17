@@ -5,6 +5,7 @@ import com.waka.identity.application.CameroonMobilePhoneFormat;
 import com.waka.identity.profile.ProfileCrypto;
 import com.waka.identity.session.PersistentSessionService;
 import com.waka.mobility.voyage.VoyageLiveService;
+import com.waka.notifications.ScreenSignals;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -98,6 +99,9 @@ public final class PaymentService {
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final String gate;
+    /** Tells both phones of a ride that it is paid (founder, 15 December 2026); nobody listens to this one when not assembled. */
+    private volatile ScreenSignals signals = new ScreenSignals();
+    public void useSignals(ScreenSignals signals) { this.signals = Objects.requireNonNull(signals); }
     /** Told the provider's short code of each withdrawal it did not send; see {@link #onRefusedWithdrawal}. */
     private volatile java.util.function.Consumer<String> refusedWithdrawal = code -> { };
 
@@ -651,7 +655,10 @@ public final class PaymentService {
         Ledger.post(jdbc, gate, "apply:" + paymentId, now, List.of(new Ledger.Line(fromPocket, to, amount),
                 new Ledger.Line(PromotionService.ACCOUNT, to, offer)));
         switch (purpose) {
-            case "ride" -> jdbc.update("UPDATE ride_reservation SET state='confirmed' WHERE gate_hash=? AND id=? AND state='awaiting_payment'", gate, target);
+            case "ride" -> {
+                jdbc.update("UPDATE ride_reservation SET state='confirmed' WHERE gate_hash=? AND id=? AND state='awaiting_payment'", gate, target);
+                signals.rideOnceKept(jdbc, gate, target);
+            }
             case "voyage" -> jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=? AND state='awaiting_payment'", gate, target);
             default -> SubscriptionService.markPaidLocked(jdbc, gate, target, now);
         }

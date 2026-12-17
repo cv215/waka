@@ -34,9 +34,14 @@ public final class PersistentSessionService {
     }
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction, reading;
-    /** How long a request waits for its turn, at most; then the person is told to try again. */
-    private static final long TURN_SECONDS = 5;
-    private final java.util.concurrent.locks.ReentrantLock turn = new java.util.concurrent.locks.ReentrantLock(true);
+    /** People who may wait for their turn at once: fewer than the server's threads, so that those who read are always served. */
+    public static final int MOST_WAITING = 150;
+    /** The same for the screens that wait for a slow database: together, they still leave threads to everybody else. */
+    public static final int MOST_LOOKING = 230;
+    /** The same for the drivers whose position waits to be written: the next one is sent five seconds later anyway. */
+    public static final int MOST_SENDING = 90;
+    /** One is served at the gate while the next one gets ready; 5 seconds of waiting at most, then « try again ». */
+    private final Turns turns = new Turns(2, MOST_WAITING, Duration.ofSeconds(5));
     private final PersistedOtpProofVerifier proofVerifier;
     private final SessionCrypto crypto;
     private final SessionPolicy policy;
@@ -74,8 +79,7 @@ public final class PersistentSessionService {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         // One state of the database for the whole read, and MySQL refuses any write in it.
-        reading = new TransactionTemplate(manager);
-        reading.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        reading = new TransactionTemplate(new OneStateReads(jdbc.getDataSource()));
         reading.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         reading.setReadOnly(true);
     }
@@ -404,18 +408,13 @@ public final class PersistentSessionService {
     }
 
     /**
-     * One request at a time goes through the gate. The others of this server wait here, first come first served, without a
-     * database connection in hand: otherwise a few people waiting to book or to sign in would hold them all and stop
-     * everybody who only reads. The gate in MySQL still decides, so another server, or an administrator's action, is kept
-     * apart as before.
+     * One request at a time goes through the gate. The others of this server wait here ({@link Turns}), first come first
+     * served, without a database connection in hand: otherwise a few people waiting to book or to sign in would hold them
+     * all and stop everybody who only reads. The gate in MySQL decides: {@code request} takes it first ({@link #lock}),
+     * so the next one, already in its transaction, another server or an administrator's action are all kept apart.
      */
     <T> T inTurn(org.springframework.transaction.support.TransactionCallback<T> request) {
-        try {
-            if (!turn.tryLock(TURN_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
-        } catch (InterruptedException stopping) {
-            Thread.currentThread().interrupt();
-            throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
-        }
+        if (!turns.enter()) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
         java.util.List<Runnable> after = new java.util.ArrayList<>();
         T result;
         try {
@@ -423,7 +422,7 @@ public final class PersistentSessionService {
             result = transaction.execute(request);
         } finally {
             afterTurn.remove();
-            turn.unlock();
+            turns.leave();
         }
         after.forEach(Runnable::run);
         return result;
@@ -440,10 +439,39 @@ public final class PersistentSessionService {
             @Override public void afterCommit() { if (after == null) work.run(); else after.add(work); }
         });
     }
+    /**
+     * What a request shows once it is done, read after its turn from one committed state: a screen to answer with, never a
+     * decision. {@code session} was checked by the request itself, a moment ago. Nothing can be written there.
+     */
+    public <T> T afterwards(Supplier<T> read) {
+        Objects.requireNonNull(read);
+        return safe(() -> beside(() -> reading.execute(status -> read.get())));
+    }
     /** A periodic task of the service itself, nobody's session, in the same queue as everybody's bookings. */
     public <T> T throughGate(Function<Instant, T> operation) {
         Objects.requireNonNull(operation);
         return safe(() -> inTurn(status -> { lock(); return operation.apply(now()); }));
+    }
+
+    /** Everybody who does not wait for his turn above; null: as many as there are connections. */
+    private volatile Turns readers;
+    /**
+     * Founder, 16 December 2026 (2 500 people at once): the screens refreshed beside the queue never take all the
+     * connections, so whoever books or pays finds one at once. The others wait here at most 5 seconds, first come first
+     * served, and no more than {@link #MOST_LOOKING}. {@code most}: the connections of this server, less the two of the
+     * queue and one for what comes before it.
+     */
+    public void readersAtOnce(int most) { readersAtOnce(most, MOST_LOOKING); }
+    public void readersAtOnce(int most, int waiting) {
+        if (most < 1 || waiting < 1) throw new IllegalArgumentException("INVALID_READERS");
+        readers = new Turns(most, waiting, Duration.ofSeconds(5));
+    }
+    /** Never inside another one, nor inside the queue: somebody would wait for a place he holds himself. */
+    private <T> T beside(Supplier<T> request) {
+        Turns readers = this.readers;
+        if (readers == null) return request.get();
+        if (!readers.enter()) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
+        try { return request.get(); } finally { readers.leave(); }
     }
 
     /** A read renews the session's idle deadline at most this often: refreshing a screen does not write every time. */
@@ -459,13 +487,16 @@ public final class PersistentSessionService {
      * without checking again.
      */
     public <T> T withAuthenticatedRead(char[] token, String client, Function<AuthenticatedSession, T> operation) {
+        return seen(token, client, operation, true);
+    }
+    private <T> T seen(char[] token, String client, Function<AuthenticatedSession, T> operation, boolean inOneState) {
         Objects.requireNonNull(operation);
         Seen<T> seen = safe(() -> {
             validateClient(client);
             String tokenHash = crypto.tokenHash(token);
             String contextHash = crypto.contextHash(client);
-            return reading.execute(status -> {
-                Row row = find(tokenHash);
+            Supplier<Seen<T>> looking = () -> {
+                Row row = find(tokenHash, "");
                 if (row == null) throw failure(SessionException.Code.INVALID_SESSION);
                 Instant current = now();
                 if (!SessionCrypto.equal(row.contextHash, contextHash) || current.isBefore(row.lastSeenAt) || !usable(row, current)) return null;
@@ -474,23 +505,87 @@ public final class PersistentSessionService {
                 // Written a moment ago: the deadline told is the one kept, not a later one.
                 if (!renewable(row, current)) idle = row.idle;
                 return new Seen<>(operation.apply(new AuthenticatedSession(row.accountId, row.id, row.absolute, idle, current)), row, current, idle);
-            });
+            };
+            return beside(() -> inOneState ? reading.execute(status -> looking.get()) : looking.get());
         });
         if (seen == null) return withAuthenticatedSession(token, client, operation);
         renew(seen.row, seen.at, seen.idle);
         return seen.value;
     }
+    /**
+     * The same checks, for what a phone asks every few seconds and that is nearly always « nothing new »: one question
+     * for the session and no transaction at all, so {@code operation} asks one more question at most, or only looks at
+     * what the server already shares. It never writes, never decides, and shows nothing that would need two questions to
+     * agree: for that, {@link #withAuthenticatedRead}.
+     */
+    public <T> T withAuthenticatedGlance(char[] token, String client, Function<AuthenticatedSession, T> operation) {
+        return seen(token, client, operation, false);
+    }
+    /**
+     * Founder, 15 December 2026: whether a session checked a moment ago may still hear something about its account. A phone
+     * waits up to 25 seconds for a change ({@code ChangesController}); signed out, expired or suspended meanwhile, it hears
+     * nothing. Renews nothing.
+     */
+    public boolean stillOpen(AuthenticatedSession session) {
+        return safe(() -> beside(() -> {
+            var ends = jdbc.query("SELECT s.absolute_expires_at,s.idle_expires_at FROM identity_session s JOIN identity_account a ON a.gate_hash=s.gate_hash AND a.id=s.account_id "
+                            + "WHERE s.gate_hash=? AND s.id=? AND s.account_id=? AND s.ended_at IS NULL AND a.status='ACTIVE'",
+                    (rs, n) -> new Instant[] { rs.getObject(1, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC) },
+                    gate, session.sessionId().toString(), session.accountId().toString());
+            Instant current = now();
+            return !ends.isEmpty() && current.isBefore(ends.getFirst()[0]) && current.isBefore(ends.getFirst()[1]);
+        }));
+    }
     private static boolean renewable(Row row, Instant current) {
         long every = Math.min(RENEWAL.toNanos() / 1000, row.idleMicros / 20);
         return !current.isBefore(row.lastSeenAt.plus(every, ChronoUnit.MICROS));
     }
+    private record Renewed(Instant at, Instant idle) { }
+    private static final String RENEW = "UPDATE identity_session SET last_seen_at=?,idle_expires_at=? WHERE id=? AND gate_hash=? AND ended_at IS NULL AND last_seen_at<?";
+    /** How many are written together at most: their rows are held only for that moment. */
+    private static final int TOGETHER = 32;
+    /** One connection for everybody's renewals, and only one person writing them ({@link LeftToWrite}). */
+    private volatile LeftToWrite<UUID, Renewed> renewals = renewals(Duration.ZERO);
+    private LeftToWrite<UUID, Renewed> renewals(Duration pause) {
+        return new LeftToWrite<>(TOGETHER, pause, (kept, later) -> later.at().isAfter(kept.at()) ? later : kept, this::renew);
+    }
+    /** Before the server answers anybody: two writings of everybody's renewals are at least this far apart. */
+    public void renewalsApart(Duration pause) { renewals = renewals(pause); }
     /** The idle deadline moves on, never back, and never for a session ended meanwhile. */
     private void renew(Row row, Instant current, Instant idle) {
         if (!renewable(row, current)) return;
-        try {
-            jdbc.update("UPDATE identity_session SET last_seen_at=?,idle_expires_at=? WHERE id=? AND gate_hash=? AND ended_at IS NULL AND last_seen_at<?",
-                    sql(current), sql(idle), row.id.toString(), gate, sql(current));
-        } catch (org.springframework.dao.DataAccessException later) { /* the next read renews it */ }
+        try { renewals.leave(row.id, new Renewed(current, idle)); }
+        catch (org.springframework.dao.DataAccessException | org.springframework.transaction.TransactionException later) { /* the next read renews it */ }
+    }
+    private void renew(java.util.Map<UUID, Renewed> seen) {
+        List<Object[]> all = new java.util.ArrayList<>();
+        if (seen.size() == 1) {
+            seen.forEach((id, one) -> jdbc.update(RENEW, renewal(id, one)));
+            return;
+        }
+        transaction.executeWithoutResult(status -> {
+            // Whoever is held by a request of his own is left for his next read: nobody waits for him.
+            jdbc.query("SELECT id FROM identity_session WHERE gate_hash=? AND id IN (" + marks(seen.size()) + ") AND ended_at IS NULL FOR UPDATE SKIP LOCKED",
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+                        UUID id = UUID.fromString(rs.getString(1));
+                        all.add(renewal(id, seen.get(id)));
+                    }, asked(seen.keySet().stream().map(UUID::toString).toList()));
+            if (!all.isEmpty()) jdbc.batchUpdate(RENEW, all);
+        });
+    }
+    private Object[] renewal(UUID id, Renewed one) {
+        return new Object[] { sql(one.at()), sql(one.idle()), id.toString(), gate, sql(one.at()) };
+    }
+    /** As many « ? » as the next power of two, the last one asked again: a few statements for MySQL to keep, not one per size. */
+    private static int padded(int size) { return size == 1 ? 1 : Integer.highestOneBit(size - 1) * 2; }
+    private static String marks(int size) { return String.join(",", java.util.Collections.nCopies(padded(size), "?")); }
+    /** The gate, then {@code ids} for the {@link #marks}, then {@code more}. */
+    private Object[] asked(List<String> ids, Object... more) {
+        List<Object> all = new java.util.ArrayList<>();
+        all.add(gate);
+        for (int i = 0; i < padded(ids.size()); i++) all.add(ids.get(Math.min(i, ids.size() - 1)));
+        all.addAll(Arrays.asList(more));
+        return all.toArray();
     }
 
     /**
@@ -503,16 +598,18 @@ public final class PersistentSessionService {
         safe(() -> {
             for (int attempt = 1; ; attempt++) {
                 try {
-                    transaction.executeWithoutResult(status -> {
+                    beside(() -> transaction.execute(status -> {
                         var account = jdbc.query("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR SHARE",
                                 (rs, n) -> rs.getString(1), gate, session.accountId().toString());
-                        var open = jdbc.query("SELECT 1 FROM identity_session WHERE gate_hash=? AND id=? AND ended_at IS NULL",
-                                (rs, n) -> rs.getInt(1), gate, session.sessionId().toString());
+                        Instant current = now();
+                        var open = jdbc.query("SELECT 1 FROM identity_session WHERE gate_hash=? AND id=? AND ended_at IS NULL AND absolute_expires_at>? AND idle_expires_at>?",
+                                (rs, n) -> rs.getInt(1), gate, session.sessionId().toString(), sql(current), sql(current));
                         if (account.isEmpty() || !"ACTIVE".equals(account.getFirst()) || open.isEmpty()) {
                             throw failure(SessionException.Code.INVALID_SESSION);
                         }
                         write.run();
-                    });
+                        return Boolean.TRUE;
+                    }));
                     return Boolean.TRUE;
                 } catch (org.springframework.dao.PessimisticLockingFailureException lost) {
                     // MySQL undid it to let another request go first: nothing is written, it starts again.
@@ -520,6 +617,101 @@ public final class PersistentSessionService {
                 }
             }
         });
+    }
+    /**
+     * The same for a row written every few seconds (a driver's position): it is written only if the session is still open
+     * and the account active, both held until it is kept. Alone, in one statement; those who come while others are being
+     * written are written together ({@link OwnRows}). {@code table}, whose key is the gate and the account, {@code columns}
+     * and {@code whenThere} (« ON DUPLICATE KEY UPDATE … ») are the server's own words, never something received.
+     */
+    public void writeOwnRow(AuthenticatedSession session, String table, String columns, String whenThere, Object... values) {
+        ownRows.computeIfAbsent(table, OwnRows::new).write(session, "INSERT INTO " + table + " (" + columns + ") SELECT "
+                + String.join(",", java.util.Collections.nCopies(values.length, "?"))
+                + " FROM identity_session s JOIN identity_account a ON a.gate_hash=s.gate_hash AND a.id=s.account_id WHERE s.gate_hash=? AND s.id=? AND s.account_id=? "
+                + "AND " + OPEN + " " + whenThere, values);
+    }
+    private static final String OPEN = "s.ended_at IS NULL AND s.absolute_expires_at>? AND s.idle_expires_at>? AND a.status='ACTIVE'";
+    private final java.util.Map<String, OwnRows> ownRows = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Founder, 16 December 2026 (2 500 people at once): a thousand drivers send their position every few seconds. Written
+     * one by one, on a slow disk, they held every connection; {@link Together}, two connections at most do it. Somebody
+     * held by another request, or whose session has just ended, is never written with the others: he does it himself,
+     * alone, and is answered as before.
+     */
+    private final class OwnRows {
+        /** Two: one of them may be waiting for a row held by another request. */
+        private static final int PLACES = 2;
+        /** One person's phones: more at once would take the others' room. */
+        private static final int OF_ONE_PERSON = 3;
+        private record Asked(AuthenticatedSession session, String write, Object[] values) {
+            @Override public String toString() { return "Asked[REDACTED]"; }
+        }
+        private final String table;
+        private final Together<Asked> together = new Together<>(PLACES, TOGETHER, MOST_SENDING, Duration.ofSeconds(5), this::keep);
+        private final java.util.Map<UUID, Integer> sending = new java.util.concurrent.ConcurrentHashMap<>();
+
+        OwnRows(String table) { this.table = table; }
+
+        void write(AuthenticatedSession session, String write, Object... values) {
+            safe(() -> {
+                UUID who = session.accountId();
+                try {
+                    if (sending.merge(who, 1, Integer::sum) > OF_ONE_PERSON) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
+                    Asked mine = new Asked(session, write, values);
+                    switch (together.write(mine)) {
+                        case KEPT -> { }
+                        case ALONE -> alone(mine);
+                        case LATE -> throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
+                    }
+                    return Boolean.TRUE;
+                } finally { sending.computeIfPresent(who, (id, many) -> many == 1 ? null : many - 1); }
+            });
+        }
+
+        /** Those found free and allowed, in one transaction; a person by himself, in one statement. */
+        private java.util.Collection<Asked> keep(List<Asked> all) {
+            if (all.size() == 1) {
+                try { once(all.getFirst()); return all; }
+                catch (org.springframework.dao.PessimisticLockingFailureException lost) { return List.of(); }
+            }
+            List<Asked> kept = new java.util.ArrayList<>();
+            beside(() -> transaction.execute(status -> {
+                Instant current = now();
+                var sessions = new java.util.HashSet<>(jdbc.queryForList("SELECT s.id FROM identity_session s JOIN identity_account a ON a.gate_hash=s.gate_hash AND a.id=s.account_id "
+                                + "WHERE s.gate_hash=? AND s.id IN (" + marks(all.size()) + ") AND " + OPEN + " FOR SHARE SKIP LOCKED", String.class,
+                        asked(all.stream().map(one -> one.session().sessionId().toString()).toList(), sql(current), sql(current))));
+                var rows = new java.util.HashSet<>(jdbc.queryForList("SELECT account_id FROM " + table + " WHERE gate_hash=? AND account_id IN (" + marks(all.size())
+                        + ") FOR UPDATE SKIP LOCKED", String.class, asked(all.stream().map(one -> one.session().accountId().toString()).toList())));
+                for (Asked one : all) {
+                    if (!sessions.contains(one.session().sessionId().toString()) || !rows.contains(one.session().accountId().toString())) continue;
+                    try { if (jdbc.update(one.write(), everything(one, current)) != 0) kept.add(one); }
+                    // Undone by MySQL, or the base has stopped answering: the whole group is given up, its place is not held any longer.
+                    catch (org.springframework.dao.TransientDataAccessException | org.springframework.dao.RecoverableDataAccessException
+                            | org.springframework.dao.DataAccessResourceFailureException stopped) { throw stopped; }
+                    catch (org.springframework.dao.DataAccessException his) { /* only his own is refused, and he will be told: alone */ }
+                }
+                return Boolean.TRUE;
+            }));
+            return kept;
+        }
+
+        private Object[] everything(Asked one, Instant current) {
+            List<Object> every = new java.util.ArrayList<>(Arrays.asList(one.values()));
+            every.addAll(List.of(gate, one.session().sessionId().toString(), one.session().accountId().toString(), sql(current), sql(current)));
+            return every.toArray();
+        }
+
+        /** Nothing found to write for: the session has just ended. A row already as asked still counts as found. */
+        private void once(Asked mine) {
+            if (beside(() -> jdbc.update(mine.write(), everything(mine, now()))) == 0) throw failure(SessionException.Code.INVALID_SESSION);
+        }
+        private void alone(Asked mine) {
+            for (int attempt = 1; ; attempt++) {
+                try { once(mine); return; }
+                catch (org.springframework.dao.PessimisticLockingFailureException lost) { if (attempt == 3) throw lost; }
+            }
+        }
     }
     /**
      * The row lock of a request that goes through the gate; nothing in a {@link #withAuthenticatedRead}, which sees one
@@ -679,6 +871,11 @@ public final class PersistentSessionService {
     private static Instant earliest(Instant... times) { return Arrays.stream(times).min(Instant::compareTo).orElseThrow(); }
 
     private void lock() {
+        // One question instead of three (15 December 2026): the gate is taken and its time moves on. Nothing found: a first
+        // request ever, or a time later than ours, kept while we waited or by a clock ahead of this one. Checked below.
+        Instant asking = now();
+        if (jdbc.update("UPDATE identity_session_gate SET last_operation_at=? WHERE gate_hash=? AND last_operation_at<=?",
+                sql(asking), gate, sql(asking)) == 1) return;
         Instant beforeLock = now();
         jdbc.update("INSERT INTO identity_session_gate (gate_hash,created_at,last_operation_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE gate_hash=gate_hash",
                 gate, sql(beforeLock), sql(beforeLock));
@@ -688,8 +885,9 @@ public final class PersistentSessionService {
         if (current.isBefore(last.toInstant(ZoneOffset.UTC))) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
         jdbc.update("UPDATE identity_session_gate SET last_operation_at=? WHERE gate_hash=?", sql(current), gate);
     }
-    private Row find(String tokenHash) {
-        List<Row> rows = jdbc.query("SELECT s.*,a.status AS account_status FROM identity_session s JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash WHERE s.gate_hash=? AND s.token_hash=?" + rowLock(),
+    private Row find(String tokenHash) { return find(tokenHash, rowLock()); }
+    private Row find(String tokenHash, String rowLock) {
+        List<Row> rows = jdbc.query("SELECT s.*,a.status AS account_status FROM identity_session s JOIN identity_account a ON a.id=s.account_id AND a.gate_hash=s.gate_hash WHERE s.gate_hash=? AND s.token_hash=?" + rowLock,
                 rowMapper(), gate, tokenHash);
         return ours(rows);
     }

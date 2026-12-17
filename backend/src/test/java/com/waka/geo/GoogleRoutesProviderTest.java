@@ -61,6 +61,7 @@ class GoogleRoutesProviderTest {
         var road = provider.roadRoute(AKWA, BONAPRISO);
         assertEquals(new BigDecimal(3412), road.metres());
         assertEquals("_p~iF~ps|U_ulLnnqC", road.path());
+        assertEquals(611, road.seconds(), "the time comes with the price's call: no driver's detour asks for it again");
         assertEquals(1, seen.size(), "one call for both");
         assertTrue(seen.getFirst().contains("mask=routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline ")
                 && seen.getFirst().contains("\"polylineQuality\":\"OVERVIEW\""));

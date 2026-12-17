@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/ask_before.dart';
 import '../../../core/platform/browser_location.dart';
 import '../../../core/platform/maps_script.dart';
@@ -34,6 +33,7 @@ import '../../payments/presentation/pay_dialog.dart';
 import '../../payments/presentation/wallet_page.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
+import '../application/screen_changes.dart';
 import '../data/recent_places.dart';
 import 'arrival_question.dart';
 import 'driving_view.dart';
@@ -201,7 +201,7 @@ class _CityRidePageState extends State<CityRidePage> {
   SavedPlaces _saved = const SavedPlaces();
   String? _saving;
   String _placeSession = randomLoginId();
-  Timer? _typing, _poll;
+  Timer? _typing;
   String _mode = 'shared';
   int _people = 1;
   /// Both prices of the same trip ('shared', 'vip'); the server measures the road once for the two.
@@ -306,8 +306,7 @@ class _CityRidePageState extends State<CityRidePage> {
   @override
   void dispose() {
     _typing?.cancel();
-    _poll?.cancel();
-    _pollFlight.cancel();
+    _live?.stop();
     _qrWaiting.dispose();
     _originText.dispose();
     _destinationText.dispose();
@@ -335,14 +334,16 @@ class _CityRidePageState extends State<CityRidePage> {
 
   String _key(String request) => _keys.putIfAbsent(request, randomLoginId);
 
-  Future<void> _run(Future<void> Function() action, {bool quiet = false}) async {
-    if (_busy && !quiet) return;
+  Future<Reading> _run(Future<void> Function() action, {bool quiet = false}) async {
+    if (_busy && !quiet) return Reading.answered;
     if (!quiet) setState(() { _busy = true; _message = null; _failure = null; });
     try {
       await action();
+      return Reading.answered;
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() { _message = rideMessage(problem.failure); _failure = problem.failure; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
+      return Reading.of(problem.failure);
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
     }
@@ -494,23 +495,25 @@ class _CityRidePageState extends State<CityRidePage> {
     _follow();
   }
 
+  /// The ride is read when the server tells that it changed (a driver found, paid, arrived, the car moving); the search
+  /// for a driver every few seconds, for it goes on because it is read.
+  LiveRefresh? _live;
+
   void _follow() {
-    _poll?.cancel();
     final every = widget.pollEvery;
     if (every == null) return;
-    _poll = Timer.periodic(every, (_) => _pollFlight.run(_pollOnce));
+    (_live ??= LiveRefresh(login: widget.login, parts: const {'rides'}, every: every, always: () => _ride == null,
+        read: (_) => _pollOnce())).start();
   }
 
-  /// One refresh at a time on a slow network: a tick that comes while the previous answer is still on its way waits for
-  /// it, then the refresh runs once at once.
-  final _pollFlight = SingleFlight();
-
-  Future<void> _pollOnce() async {
-    if (!mounted) return;
+  Future<Reading> _pollOnce() async {
+    if (!mounted) return Reading.answered;
     final ride = _ride;
-    if (ride != null && !ride.active) { _poll?.cancel(); return; }
-    if (ride == null && _search != null && _search!.state != 'searching') { _poll?.cancel(); return; }
-    await _run(_refreshNow, quiet: true);
+    if (ride != null && !ride.active || ride == null && _search != null && _search!.state != 'searching') {
+      _live?.stop();
+      return Reading.answered;
+    }
+    return _run(_refreshNow, quiet: true);
   }
 
   Future<void> _refreshNow() async {
@@ -561,8 +564,7 @@ class _CityRidePageState extends State<CityRidePage> {
 
   /// Back to « Où vas-tu ? », keeping the pickup.
   void _restart() {
-    _poll?.cancel();
-    _pollFlight.cancel();
+    _live?.stop();
     setState(() {
       _search = null;
       _ride = null;

@@ -331,6 +331,48 @@ class ArrivalQuestionMySqlVerificationTest {
         assertEquals(0, incidentsOf(ride));
     }
 
+    /**
+     * His client's answer reaches the driver's open screen at once, whatever it is, and so does a payment by the minute's
+     * round; a refused answer is told to nobody.
+     */
+    @Test void theDriversOpenScreenIsToldAsSoonAsItsClientHasAnswered() {
+        var signals = new com.waka.notifications.ScreenSignals();
+        rides.useSignals(signals);
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20)), sandrine = login(phone(21));
+        fund(aminata, 10_000);
+        for (String end : List.of("yes", "no", "round")) {
+            UUID ride = boarded(aminata, paul);
+            String driverMark = mark(signals, paul), clientMark = mark(signals, aminata);
+            end(paul, ride, CENTRE);
+            assertEquals(Set.of(com.waka.notifications.ScreenSignals.Part.RIDES), news(signals, aminata, clientMark), "the question waits for her");
+            assertEquals(Set.of(com.waka.notifications.ScreenSignals.Part.RIDES), news(signals, paul, driverMark));
+
+            String before = mark(signals, paul);
+            for (Login other : List.of(paul, sandrine)) assertEquals(RideException.Code.NOT_FOUND, refused(() -> answer(other, ride, true)));
+            assertEquals(Set.of(), news(signals, paul, before), "nothing has changed");
+
+            if ("round".equals(end)) assertEquals(1, rides.settleArrivals(instant("dispute_until", ride).plusSeconds(1)).paid());
+            else answer(aminata, ride, "yes".equals(end));
+            assertEquals(Set.of(com.waka.notifications.ScreenSignals.Part.RIDES), news(signals, paul, before), end);
+            String after = mark(signals, paul);
+            if (!"round".equals(end)) answer(aminata, ride, "yes".equals(end));
+            assertEquals(Set.of(), news(signals, paul, after), "the same answer again changes nothing");
+        }
+    }
+    private static String mark(com.waka.notifications.ScreenSignals signals, Login who) {
+        var heard = new ArrayList<com.waka.notifications.ScreenSignals.News>();
+        assertNull(signals.listen(who.account, null, heard::add, heard::add), "a first question is answered at once");
+        return heard.getFirst().next();
+    }
+    /** What changed since this mark, nothing when the question stays open. */
+    private static Set<com.waka.notifications.ScreenSignals.Part> news(com.waka.notifications.ScreenSignals signals, Login who, String since) {
+        var heard = new ArrayList<com.waka.notifications.ScreenSignals.News>();
+        var open = signals.listen(who.account, since, heard::add, heard::add);
+        if (open == null) return heard.getFirst().parts();
+        open.leave();
+        return Set.of();
+    }
+
     // ---- No: the assistance decides ----
 
     @Test void aNoKeepsTheMoneyUntilTheAssistanceDecides() {

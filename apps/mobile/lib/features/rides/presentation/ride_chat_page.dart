@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_application_page.dart' show PhotoPicker, pickWithDevice;
@@ -10,6 +9,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../application/screen_changes.dart';
 
 /// Founder, 9 December 2026: the ride's client and driver write to each other inside Ouimoon, so that no phone number
 /// has to circulate. Ready-made messages, free text (the server refuses numbers, links and e-mail addresses) and photos
@@ -60,9 +60,8 @@ class _RideChatPageState extends State<RideChatPage> {
   List<int>? _photoSent;
   String? _message;
   bool _busy = false;
-  Timer? _poll;
-  /// One background refresh at a time on a slow network (a send still reads the list again at once).
-  final _pollFlight = SingleFlight();
+  /// Read again when the server tells of a new message (a send still reads the list again at once).
+  LiveRefresh? _live;
 
   bool get _client => widget.ride.viewerRole == 'client';
 
@@ -70,13 +69,14 @@ class _RideChatPageState extends State<RideChatPage> {
   void initState() {
     super.initState();
     _refresh();
-    if (widget.pollEvery case final every?) _poll = Timer.periodic(every, (_) => _pollFlight.run(_refresh));
+    if (widget.pollEvery case final every?) {
+      _live = LiveRefresh(login: widget.login, parts: const {'rides'}, every: every, read: (_) => _refresh())..start();
+    }
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
-    _pollFlight.cancel();
+    _live?.stop();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -88,17 +88,19 @@ class _RideChatPageState extends State<RideChatPage> {
     return (session, client);
   }
 
-  Future<void> _refresh() async {
+  Future<Reading> _refresh() async {
     try {
       final (session, client) = _context();
       final list = await _gateway.rideMessages(session, client, widget.ride.reservationId);
-      if (!mounted) return;
+      if (!mounted) return Reading.answered;
       final grew = list.length != _messages.length;
       setState(() => _messages = list);
       widget.onSeen?.call(list.where((m) => !m.mine).length);
       if (grew) _toEnd();
-    } on PhotoProblem {
+      return Reading.answered;
+    } on PhotoProblem catch (problem) {
       // The list stays as it was; the next refresh tries again.
+      return Reading.of(problem.failure);
     }
   }
 
