@@ -580,7 +580,7 @@ void main() {
       await tryWithdrawal(tester, size);
       final window = find.byType(AlertDialog);
       expect(find.descendant(of: window, matching: find.text('Retraits en maintenance')).hitTestable(), findsOneWidget);
-      expect(find.descendant(of: window, matching: find.textContaining('ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
+      expect(find.descendant(of: window, matching: find.textContaining('Ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'nothing overflows');
       await tester.tap(find.text('J’ai compris'));
       await tester.pumpAndSettle();
@@ -648,7 +648,7 @@ void main() {
     await tester.pumpAndSettle();
     final window = find.byType(AlertDialog);
     expect(find.descendant(of: window, matching: find.text('Retraits en maintenance')), findsOneWidget);
-    expect(find.descendant(of: window, matching: find.textContaining('ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
+    expect(find.descendant(of: window, matching: find.textContaining('Ton argent est toujours sur ton compte Ouimoon')), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.text('J’ai compris'));
     await tester.pumpAndSettle();

@@ -203,7 +203,7 @@ class _WalletPageState extends State<WalletPage> {
       icon: const Icon(Icons.build_outlined),
       title: Text(tr('Retraits en maintenance')),
       content: SingleChildScrollView(child: Text(tr(
-          'Les retraits sont en maintenance pour le moment. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nRéessaie plus tard.'))),
+          'Les retraits sont en maintenance pour le moment. Rien n’a été retiré. Ton argent est toujours sur ton compte Ouimoon.\n\nRéessaie plus tard.'))),
       actions: [
         if (canTry) TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(tr('Essayer quand même'))),
         FilledButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('J’ai compris'))),

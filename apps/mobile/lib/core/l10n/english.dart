@@ -1507,7 +1507,7 @@ const english = <String, String>{
       'Withdrawals under maintenance',
   'Les retraits sont en maintenance pour le moment. Ton argent reste sur ton compte Ouimoon, et tu peux toujours payer tes courses avec.':
       'Withdrawals are under maintenance for now. Your money stays on your Ouimoon account, and you can still pay for your rides with it.',
-  'Les retraits sont en maintenance pour le moment. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nRéessaie plus tard.':
+  'Les retraits sont en maintenance pour le moment. Rien n’a été retiré. Ton argent est toujours sur ton compte Ouimoon.\n\nRéessaie plus tard.':
       'Withdrawals are under maintenance for now. Nothing was taken: your money is still on your Ouimoon account.\n\nTry again later.',
   'Essayer quand même':
       'Try anyway',
