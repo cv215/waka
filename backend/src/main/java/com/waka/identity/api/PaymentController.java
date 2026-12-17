@@ -175,10 +175,12 @@ public final class PaymentController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
-                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED, WITHDRAWALS_SOON -> HttpStatus.CONFLICT;
+                case NOT_PAYABLE, INSUFFICIENT_CREDIT, CREDIT_LIMIT, WITHDRAWALS_PAUSED -> HttpStatus.CONFLICT;
                 case PHONE_NOT_ACCOUNT -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_AUTHENTIC -> HttpStatus.UNAUTHORIZED;
-                case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+                // WITHDRAWALS_SOON as a 5xx: a page opened before 16 December 2026 does not know the code, and then says « momentanément
+                // indisponible, réessaie plus tard » instead of an answer it could not check (founder's recording, 17 December 2026).
+                case SERVICE_UNAVAILABLE, WITHDRAWALS_SOON -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ProfileHttpException(status, error.code() == PaymentException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());
         }

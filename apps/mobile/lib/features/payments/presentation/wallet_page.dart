@@ -72,7 +72,7 @@ class _WalletPageState extends State<WalletPage> {
   /// The same withdrawal after a lost answer keeps its key: the money is never sent twice.
   final Map<String, String> _keys = {};
   bool _busy = false;
-  /// The payment provider has not activated the withdrawals yet: said before anybody tries one.
+  /// The payment provider has not activated the withdrawals yet: « en maintenance », said before anybody tries one.
   bool _soon = false;
   /// The shares of his rides that wait for the client's answer (founder, 16 December 2026): not in his earnings yet.
   List<ArrivalQuestionView> _waiting = const [];
@@ -164,6 +164,9 @@ class _WalletPageState extends State<WalletPage> {
   Future<void> _withdraw() async {
     final wallet = _wallet;
     if (wallet == null) return;
+    // Said at once, before anything is written; a try stays possible, since the first one that leaves ends the notice.
+    if (_soon && !await _inMaintenance(canTry: true)) return;
+    if (!mounted) return;
     final request = await showDialog<_WithdrawRequest>(context: context,
         builder: (_) => _WithdrawDialog(wallet: wallet, before: _refusedWithdrawal));
     if (request == null) return;
@@ -188,20 +191,24 @@ class _WalletPageState extends State<WalletPage> {
       if (soon && mounted) setState(() => _soon = true);
       await _reload();
     });
-    if (soon) return _opensSoon();
+    if (soon) { await _inMaintenance(); return; }
     if (answered) await _notSent();
   }
 
-  /// Founder, 16 December 2026 (« oui affiche le »): not a failure, nothing left the pocket and nothing is asked of the person.
-  Future<void> _opensSoon() async {
-    if (!mounted) return;
-    await showDialog<void>(context: context, builder: (context) => AlertDialog(
-      icon: const Icon(Icons.schedule),
-      title: Text(tr('Retraits bientôt ouverts')),
+  /// Founder, 17 December 2026 (« dire que c'est en maintenance pour le moment »): not a failure, nothing left the pocket and
+  /// nothing is asked of the person. True when the person tries all the same.
+  Future<bool> _inMaintenance({bool canTry = false}) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      icon: const Icon(Icons.build_outlined),
+      title: Text(tr('Retraits en maintenance')),
       content: SingleChildScrollView(child: Text(tr(
-          'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard.'))),
-      actions: [FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('J’ai compris')))],
-    ));
+          'Les retraits sont en maintenance pour le moment. Rien n’a été retiré. Ton argent est toujours sur ton compte Ouimoon.\n\nRéessaie plus tard.'))),
+      actions: [
+        if (canTry) TextButton(onPressed: () => Navigator.of(context).pop(true), child: Text(tr('Essayer quand même'))),
+        FilledButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('J’ai compris'))),
+      ],
+    )) ?? false;
   }
 
   Future<void> _checkWithdrawal() async {
@@ -295,12 +302,12 @@ class _WalletPageState extends State<WalletPage> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(Icons.schedule, size: 22, color: scheme.onSurface),
+                Icon(Icons.build_outlined, size: 22, color: scheme.onSurface),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr('Retraits bientôt ouverts'), style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w700)),
+                  Text(tr('Retraits en maintenance'), style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
-                  Text(tr('Ton argent reste sur ton compte Ouimoon. Tu pourras le retirer dès que notre service de paiement aura ouvert les retraits.'),
+                  Text(tr('Les retraits sont en maintenance pour le moment. Ton argent reste sur ton compte Ouimoon, et tu peux toujours payer tes courses avec.'),
                       style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurface)),
                 ])),
               ]),
