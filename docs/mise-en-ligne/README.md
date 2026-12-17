@@ -182,6 +182,8 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 
 **Date de fin lue par l'agent (K59, sans migration).** Serveur et administration dans la même livraison : le nouveau serveur refuse d'accepter une identité ou un permis sans date (409 `END_DATE_REQUIRED`), donc un onglet d'administration ouvert avant doit être rechargé ; l'ancien serveur refuse le nouveau champ (400).
 
+**Changer le secret du webhook SasPay.** Dans SasPay, « Webhooks », « Changer le secret » : le nouveau secret n'est montré qu'une fois, le copier. Puis `tools\changer-secret-webhook-saspay.ps1` : il prend le secret dans le presse-papiers, le garde sur le poste protégé par Windows, l'envoie seul au serveur et redémarre Ouimoon (une dizaine de secondes). Ensuite seulement, réactiver le webhook et envoyer l'événement de contrôle `webhook.test`. Connexion coupée : la même commande avec `-DepuisCePoste`.
+
 **Retraits bientôt ouverts (migration V86, K60).** Le serveur d'abord, puis le site. La migration ajoute une colonne vide à la table des retraits et ne change aucune donnée ; un retour à la version précédente la laisse sans effet. Juste après la mise en ligne, l'annonce n'apparaît pas encore : le serveur l'apprend au premier retrait refusé par SasPay.
 
 **Retraits en maintenance (K64, sans migration).** Serveur et site, dans n'importe quel ordre. Le serveur seul suffit pour que les pages restées ouvertes disent « momentanément indisponible » ; le nouveau texte demande le nouveau site.
