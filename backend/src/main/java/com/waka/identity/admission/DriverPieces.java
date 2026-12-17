@@ -134,10 +134,7 @@ public final class DriverPieces {
             if (after != null) { from += " AND (r.sent_at>? OR (r.sent_at=? AND r.id>?))"; args.add(after[0]); args.add(after[0]); args.add(after[1]); }
             record Waiting(UUID id, UUID account, UUID application, String category, String code, UUID document, UUID photo, LocalDate validUntil, Instant at) { }
             var rows = jdbc.query("SELECT r.id,r.account_id,r.application_id,a.requested_category,r.piece_code,r.document_id,r.photo_id,d.valid_until,r.sent_at "
-                    + "FROM " + PieceReviews.PIECES + "JOIN driver_application a ON a.gate_hash=r.gate_hash AND a.id=r.application_id "
-                    + "JOIN identity_account acc ON acc.gate_hash=r.gate_hash AND acc.id=r.account_id "
-                    + "WHERE r.gate_hash=? AND " + PieceReviews.STILL_WAITING + " AND a.state='approved' AND (a.serving_marker=1 OR a.open_marker=1) AND acc.status='ACTIVE'"
-                    + from + " ORDER BY r.sent_at,r.id LIMIT " + (DriverWithdrawals.PAGE + 1),
+                    + "FROM " + PieceReviews.WAITING + from + " ORDER BY r.sent_at,r.id LIMIT " + (DriverWithdrawals.PAGE + 1),
                     (rs, n) -> new Waiting(uuid(rs.getString(1)), uuid(rs.getString(2)), uuid(rs.getString(3)), rs.getString(4), rs.getString(5),
                             uuid(rs.getString(6)), uuid(rs.getString(7)), rs.getObject(8, LocalDate.class),
                             rs.getObject(9, LocalDateTime.class).toInstant(ZoneOffset.UTC)), args.toArray());
@@ -159,16 +156,18 @@ public final class DriverPieces {
     /**
      * ADMISSION: {@code action} accept (no reason) or request_correction (one of the reasons of this kind of piece).
      * {@code key} identifies the request: the same agent sending the same decision again gets the same answer. The file
-     * and the piece are locked and checked again: a piece replaced or decided meanwhile is never judged.
+     * and the piece are locked and checked again: a piece replaced or decided meanwhile is never judged. An identity
+     * document or a licence is accepted only with {@code read}, the end date read on it, which replaces the driver's.
      */
-    public Decision decide(char[] token, String client, char[] adminToken, UUID pieceId, UUID key, String action, String reasonCode) {
+    public Decision decide(char[] token, String client, char[] adminToken, UUID pieceId, UUID key, String action, String reasonCode,
+            EndDate read) {
         boolean accept = "accept".equals(action);
         if (pieceId == null || key == null || !(accept || "request_correction".equals(action)) || accept != (reasonCode == null)) throw invalid();
         String target = accept ? "accepted" : "to_correct";
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             String agent = context.accountId().toString(), id = pieceId.toString();
-            Out<Decision> replay = replay(key, id, agent, target, reasonCode);
+            Out<Decision> replay = replay(key, id, agent, target, reasonCode, read);
             if (replay != null) return replay;
             Row found = piece(id, "");
             if (found == null) return refused(AdmissionException.Code.NOT_FOUND);
@@ -188,13 +187,17 @@ public final class DriverPieces {
             if (piece.document != null) {
                 LocalDate validUntil = jdbc.queryForObject("SELECT valid_until FROM driver_document WHERE gate_hash=? AND id=?",
                         LocalDate.class, gate, piece.document.toString());
-                if (accept && validUntil != null && validUntil.isBefore(LocalDate.ofInstant(now, PersistentDriverApplicationService.CAMEROON))) {
-                    return refused(AdmissionException.Code.PIECE_EXPIRED);
-                }
+                LocalDate today = LocalDate.ofInstant(now, PersistentDriverApplicationService.CAMEROON);
+                var refusal = EndDate.refusal(applications.requirement(piece.code), accept, read, today);
+                if (refusal != null) return refused(refusal);
+                if (accept && read == null && validUntil != null && validUntil.isBefore(today)) return refused(AdmissionException.Code.PIECE_EXPIRED);
                 if (jdbc.update("UPDATE driver_document SET review_state=?,reviewed_at=? WHERE gate_hash=? AND id=? AND account_id=? AND current_marker=1 AND review_state='received'",
                         target, sql(now), gate, piece.document.toString(), piece.account.toString()) != 1) {
                     return refused(AdmissionException.Code.VERSION_CONFLICT);
                 }
+                if (read != null) read.record(jdbc, gate, piece.document, context, now);
+            } else if (read != null) {
+                return refused(AdmissionException.Code.INVALID_REQUEST);
             } else if (jdbc.queryForList("SELECT id FROM vehicle_photo WHERE gate_hash=? AND id=? AND account_id=? AND current_marker=1", String.class,
                     gate, piece.photo.toString(), piece.account.toString()).isEmpty()) {
                 return refused(AdmissionException.Code.VERSION_CONFLICT);
@@ -233,14 +236,17 @@ public final class DriverPieces {
     }
 
     /** Null, or the answer of a decision already made with this key (or the refusal of a key used for something else). */
-    private Out<Decision> replay(UUID key, String id, String agent, String target, String reasonCode) {
-        record Used(String id, String agent, String state, String reason, Instant at) { }
-        var used = jdbc.query("SELECT id,decided_by,state,reason_code,decided_at FROM driver_piece_review WHERE gate_hash=? AND decision_key=?",
+    private Out<Decision> replay(UUID key, String id, String agent, String target, String reasonCode, EndDate read) {
+        record Used(String id, String agent, String state, String reason, Instant at, LocalDate until, String code) { }
+        var used = jdbc.query("SELECT r.id,r.decided_by,r.state,r.reason_code,r.decided_at,d.valid_until,r.piece_code FROM driver_piece_review r "
+                + "LEFT JOIN driver_document d ON d.gate_hash=r.gate_hash AND d.id=r.document_id WHERE r.gate_hash=? AND r.decision_key=?",
                 (rs, n) -> new Used(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getObject(5, LocalDateTime.class).toInstant(ZoneOffset.UTC)), gate, key.toString());
+                        rs.getObject(5, LocalDateTime.class).toInstant(ZoneOffset.UTC), rs.getObject(6, LocalDate.class), rs.getString(7)), gate, key.toString());
         if (used.isEmpty()) return null;
         Used u = used.getFirst();
         return id.equals(u.id) && agent.equals(u.agent) && target.equals(u.state) && Objects.equals(reasonCode, u.reason)
+                && (read != null) == ("accepted".equals(u.state) && EndDate.asked(applications.requirement(u.code)))
+                && (read == null || Objects.equals(read.day(), u.until))
                 ? new Out<>(new Decision(UUID.fromString(id), target, reasonCode, u.at, true), null)
                 : refused(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED);
     }

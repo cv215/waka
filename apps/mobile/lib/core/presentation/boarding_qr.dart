@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'language_choice.dart';
+import 'shown_while.dart';
 import '../platform/browser_location.dart';
 
 /// Founder, 12 December 2026: « le chauffeur scan et le passager a le QR code ». The QR code carries exactly what the
@@ -47,12 +48,14 @@ class BoardingQr extends StatelessWidget {
   );
 }
 
-/// Shows the passenger's QR code large, with the code underneath for a driver who types it.
-Future<void> showBoardingQr(BuildContext context, {required String reservationId, required String code}) =>
+/// Shows the passenger's QR code large, with the code underneath for a driver who types it. Closes by itself once the
+/// driver no longer waits for it ([waiting] false: the passenger is in, or the trip is over).
+Future<void> showBoardingQr(BuildContext context, {required String reservationId, required String code,
+        required ValueListenable<bool> waiting}) =>
     showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, builder: (sheet) {
       final theme = Theme.of(sheet);
       final width = MediaQuery.sizeOf(sheet).width;
-      return SafeArea(child: Padding(
+      return ShownWhile(waiting: waiting, child: SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(tr('Montre ce QR code au chauffeur'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -65,7 +68,7 @@ Future<void> showBoardingQr(BuildContext context, {required String reservationId
           Text(tr('À montrer au chauffeur seulement, à personne d’autre.'),
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
         ]),
-      ));
+      )));
     });
 
 /// Whether this device reads a QR code with its camera. An iPhone's browser has no reader of its own: the six digits are

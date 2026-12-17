@@ -87,6 +87,11 @@ public final class OperationalEvents {
         LOG.info("FORGOTTEN_RIDES reminded={} finished={} refunded={} busy={}", reminded, finished, refunded, busy);
     }
 
+    /** The rides ended far from their arrival whose driver was paid in this round (16 December 2026). Counts only. */
+    public static void arrivals(int paid, int busy) {
+        LOG.info("ARRIVALS_SETTLED paid={} busy={}", paid, busy);
+    }
+
     /** A ride whose money the server cannot settle: its number and a code, once an hour until somebody repairs it. */
     public static void forgottenRideBlocked(java.util.UUID ride, String reason) {
         LOG.error("FORGOTTEN_RIDE_BLOCKED ride={} reason={}", ride, reason);
@@ -94,6 +99,16 @@ public final class OperationalEvents {
 
     public static void forgottenRidesFailed(String failureClass) {
         LOG.info("FORGOTTEN_RIDES_FAILED failure={}", failureClass);
+    }
+
+    /** K61: what the team was told in one round. Counts only, never a person or what it is about. */
+    public static void staffNotices(int created, int ended, int sent) {
+        LOG.info("STAFF_NOTICES created={} ended={} sent={}", created, ended, sent);
+    }
+
+    /** {@code failure}: the first kind of work that failed and the class of the failure. The next round tries again. */
+    public static void staffNoticesFailed(int failed, String failure) {
+        LOG.info("STAFF_NOTICES_FAILED failed={} failure={}", failed, failure);
     }
 
     public static void voyageSettlementFailed(String failureClass) {

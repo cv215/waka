@@ -453,7 +453,11 @@ void main() {
     final (login, server) = await _openRide(tester, 'boarded');
     await _tapText(tester, 'Signaler un problème');
     final send = find.widgetWithText(FilledButton, 'Envoyer');
-    expect(tester.widget<FilledButton>(send).onPressed, isNull, reason: 'a type and a text first');
+    // Never a grey button: it says what is missing and nothing leaves (founder, 16 December 2026).
+    await tester.tap(send);
+    await settle(tester);
+    expect(find.text('Choisis d’abord le problème, en haut.'), findsOneWidget);
+    expect(server.reports, isEmpty, reason: 'a type and a text first');
     expect(find.text('Paiement'), findsNothing, reason: 'the payment is contested from Activité only');
     await tester.tap(find.text('Objet oublié'));
     await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), _lostBag);

@@ -192,12 +192,20 @@ public class LocalAppAssembly {
     }
     /** Opened with the sessions, on which everything that moves money depends: no line is ever written without its seal. */
     private LedgerGuard openedGuard;
+    /**
+     * Founder, 16 December 2026 (2 500 people at once): the count of Google calls and the sessions seen a moment ago are
+     * written for everybody at most this often, instead of at each request.
+     */
+    private static final Duration SMALL_WRITES = Duration.ofMillis(500);
     @Bean LedgerGuard ledgerGuard(PersistentSessionService sessions) { return java.util.Objects.requireNonNull(openedGuard); }
 
-    @Bean PersistentSessionService sessions(JdbcTemplate jdbc, DataSourceTransactionManager tx, OtpCrypto otp, Clock clock) {
+    @Bean PersistentSessionService sessions(JdbcTemplate jdbc, DataSourceTransactionManager tx, OtpCrypto otp, Clock clock,
+            @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.maximum-pool-size}") int connections) {
         var sessions = new PersistentSessionService(jdbc, tx, new PersistedOtpProofVerifier(jdbc, otp, clock), new SessionCrypto(key("session"), random),
                 SessionPolicy.mobile(), clock, new SessionRecoveryPolicy(Duration.ofMinutes(10)),
                 new SessionRecoveryCrypto(key("session-recovery"), "local-1", random));
+        sessions.readersAtOnce(Math.max(1, connections - 3));
+        sessions.renewalsApart(SMALL_WRITES);
         openedGuard = LedgerGuard.open(jdbc, tx, sessions.identityGateHash(), key("ledger:seal"), clock,
                 lookAsked() ? null : resealAsked());
         // The very first time, what the base already held and is taken for true from now on: to be read once.
@@ -433,7 +441,7 @@ public class LocalAppAssembly {
     @Bean JdbcFareScheduleRepository fares(JdbcTemplate jdbc) { return new JdbcFareScheduleRepository(jdbc); }
     /** Cost audit (11 December 2026): every paid Google call counted per Douala day, read by STATISTICS. */
     @Bean com.waka.identity.admin.MapsCalls mapsCalls(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
-        return new com.waka.identity.admin.MapsCalls(jdbc, sessions.identityGateHash(), clock);
+        return new com.waka.identity.admin.MapsCalls(jdbc, sessions.identityGateHash(), clock, SMALL_WRITES);
     }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
@@ -454,9 +462,14 @@ public class LocalAppAssembly {
                 driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
         rides.driverRoadsApart(driven != roads);
         if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
+        // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
+        rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
         return rides;
     }
-    /** Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it). */
+    /**
+     * Every 10 seconds: a ride nobody paid in three minutes ends even when both phones are off (the reads no longer do it),
+     * and what was kept in memory to be shown is forgotten once too old.
+     */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService unpaidRidesSweep(PersistentRideService rides) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-unpaid-rides-sweep");
@@ -465,6 +478,7 @@ public class LocalAppAssembly {
         });
         executor.scheduleWithFixedDelay(() -> {
             try {
+                rides.forgetOldReadings();
                 rides.endUnpaidRides();
             } catch (RuntimeException failure) {
                 OperationalEvents.unpaidRidesSweepFailed(failure.getClass().getSimpleName()); // the next round tries again
@@ -571,8 +585,13 @@ public class LocalAppAssembly {
             PersistentVoyageService voyages) {
         return new VoyageAssistanceService(sessions, admin, jdbc, voyages);
     }
-    @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc, Clock clock) {
-        return new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);
+    @Bean PersistentIncidentService incidents(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            PersistentRideService rides, Clock clock) {
+        var incidents = new PersistentIncidentService(sessions, admin, jdbc, profileCrypto("incident"), clock);
+        // « Es-tu bien arrivé ? » (16 December 2026): a « no » becomes a dispute, a refund shares out the waiting money first.
+        rides.useArrivalReports(incidents::notArrivedLocked);
+        incidents.useHeldRides(rides::settleHeldLocked);
+        return incidents;
     }
     /** K49 (founder, 6 December 2026): the payment-dispute window of a city ride, 1 to 4 hours, HABILITATIONS only. */
     @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
@@ -671,6 +690,34 @@ public class LocalAppAssembly {
                 OperationalEvents.providerComparisonFailed(failure.getClass().getSimpleName());
             }
         }, 35, 30, TimeUnit.SECONDS);
+        return executor;
+    }
+    /**
+     * K61. Founder, 16 December 2026 (« je veux etre notifié par mon compte admin et que les autres membre le soit aussi sur
+     * ce qui concerne leur travail »): the bell of the administration and the phones of the team. Without a working key
+     * for the notifications (see webPush), the bell works alone.
+     */
+    @Bean com.waka.identity.admin.StaffNotices staffNotices(PersistentAdminService admin, DataSourceTransactionManager tx, LedgerGuard ledgerGuard,
+            ObjectProvider<com.waka.notifications.WebPushSender> webPushes, Clock clock) {
+        return new com.waka.identity.admin.StaffNotices(admin, tx, profileCrypto("staff-push"), key("staff-notices:mac"), webPushes.getIfAvailable(),
+                ledgerGuard::paused, clock);
+    }
+    /** Twice a minute, on its own thread: a slow push service delays nothing else. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService staffNoticeRounds(com.waka.identity.admin.StaffNotices staffNotices, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-staff-notices");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = staffNotices.run(clock.instant());
+                if (round.created() + round.ended() + round.sent() > 0) OperationalEvents.staffNotices(round.created(), round.ended(), round.sent());
+                if (round.failed() > 0) OperationalEvents.staffNoticesFailed(round.failed(), round.failure());
+            } catch (RuntimeException failure) {
+                OperationalEvents.staffNoticesFailed(1, failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 45, 30, TimeUnit.SECONDS);
         return executor;
     }
     @Bean FinanceAdminService finance(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
@@ -829,6 +876,13 @@ public class LocalAppAssembly {
             } catch (RuntimeException failure) {
                 OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName()); // the next minute tries again
             }
+            try {
+                var round = rides.settleArrivals(clock.instant());
+                if (round.paid() + round.busy() > 0) OperationalEvents.arrivals(round.paid(), round.busy());
+                round.blocked().forEach(ride -> OperationalEvents.forgottenRideBlocked(ride.ride(), ride.reason()));
+            } catch (RuntimeException failure) {
+                OperationalEvents.forgottenRidesFailed(failure.getClass().getSimpleName());
+            }
         }, 1, 1, TimeUnit.MINUTES);
         return executor;
     }
@@ -953,6 +1007,15 @@ public class LocalAppAssembly {
                 key("ride-chat-files:enc"), key("ride-chat-files:mac"), "local-1", random);
         return new com.waka.identity.files.RideChatService(sessions, jdbc, photos, profileCrypto("ride-chat"));
     }
+    /** Founder, 15 December 2026: the open screens are told that something changed, instead of asking every few seconds. */
+    @Bean com.waka.notifications.ScreenSignals screenSignals(PersistentRideService rides, PaymentService payments,
+            com.waka.identity.files.RideChatService chat) {
+        var signals = new com.waka.notifications.ScreenSignals();
+        rides.useSignals(signals);
+        payments.useSignals(signals);
+        chat.useSignals(signals);
+        return signals;
+    }
     /** The support team reads a ride's messages only through a report about it, each reading in the audit journal. */
     @Bean com.waka.identity.files.RideChatReview rideChatReview(PersistentAdminService admin, JdbcTemplate jdbc,
             com.waka.identity.files.RideChatService chat) {
@@ -976,7 +1039,9 @@ public class LocalAppAssembly {
      */
     @Bean com.waka.mobility.road.PersistentRoadReportService roadReports(PersistentSessionService sessions, JdbcTemplate jdbc,
             PersistentDriverApplicationService applications, PersistentRideService rides) {
-        return new com.waka.mobility.road.PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+        var roads = new com.waka.mobility.road.PersistentRoadReportService(sessions, jdbc, applications, rides::freshDriverPositionLocked);
+        roads.useRights(rides::mayDriveForReading);
+        return roads;
     }
     /**
      * The condition of the driver's car (founder, 11 December 2026): declared by the driver, validated or refused by the

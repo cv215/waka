@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'account_id.dart';
 import 'driver_pieces_page.dart';
 import 'driver_withdrawals.dart';
+import 'end_date.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
@@ -492,7 +493,7 @@ class _ReviewPageState extends State<ReviewPage> {
           for (final view in photoViews)
             if (detail.photos[view] != null) Review(label: '$view · ${photoLabels[view]}', id: detail.photos[view]!, isPhoto: true, view: view),
           for (final r in detail.requirements)
-            if (r.documentId != null) Review(label: r.document, id: r.documentId!, isPhoto: false),
+            if (r.documentId != null) Review(label: r.document, id: r.documentId!, isPhoto: false, asksEndDate: endDateCodes.contains(r.code)),
         ];
         _images.clear();
         _waivers.clear();
@@ -550,7 +551,7 @@ class _ReviewPageState extends State<ReviewPage> {
         name: r.isPhoto ? _photoName(r.view!) : _documentName(_requirementOf(r)!),
         result: r.result,
         reason: r.reason,
-        expired: _requirementOf(r)?.expired ?? false,
+        expired: (_requirementOf(r)?.expired ?? false) && !r.readValid,
         acceptedBefore: _requirementOf(r)?.reviewState == 'accepted',
       ),
   ];
@@ -629,11 +630,12 @@ class _ReviewPageState extends State<ReviewPage> {
       _detail!.requirements.any((q) => q.documentId == review.id && _waivers.containsKey(q.code));
 
   /// Present, still valid, and accepted earlier or judged acceptable now.
-  bool _covered(Requirement r) => r.documentId != null && !r.expired && (r.reviewState == 'accepted' ||
-      _reviews.any((v) => v.id == r.documentId && v.result == 'acceptable'));
+  bool _covered(Requirement r) => r.documentId != null && (!r.expired && r.reviewState == 'accepted' ||
+      _reviews.any((v) => v.id == r.documentId && v.result == 'acceptable' && (!r.expired || v.readValid)));
 
   String? get _formProblem {
     if (!_free && !reasonPattern.hasMatch(_reason.text.trim())) return 'Motif : code en majuscules, par exemple DOCUMENT_UNREADABLE.';
+    if (_reviews.any((r) => r.endDateMissing)) return 'Écris la date de fin lue sur chaque pièce d’identité ou permis acceptable, ou coche « Aucune date de fin ».';
     if (_reviews.any((r) => r.result != null && !r.valid)) return 'Chaque élément « à corriger » doit avoir un motif en majuscules.';
     if (_action == 'request_correction' && !_reviews.any((r) => r.result == 'to_correct') && _details.text.trim().isEmpty) {
       return 'Pour une correction, indique l’élément à corriger ou explique-le dans le détail.';
@@ -873,6 +875,9 @@ class _ReviewPageState extends State<ReviewPage> {
         if (review.result != null)
           TextButton(onPressed: () => _judge(review, null), child: const Text('Ne pas juger')),
       ]),
+      if (review.result == 'acceptable' && review.asksEndDate)
+        EndDateField(key: ValueKey('end-${review.id}'), entry: review.endDate, driver: requirement?.validUntil,
+            onChanged: () => setState(_propose)),
       if (review.result == 'to_correct') ...[
         const SizedBox(height: 8),
         _reasonList(
@@ -1029,7 +1034,8 @@ class _DevicesDialogState extends State<DevicesDialog> {
     return AlertDialog(
       title: const Text('Mes appareils de confiance'),
       content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Ces navigateurs rouvrent l’administration sans mot de passe ni code.'),
+        const Text('Ces navigateurs rouvrent l’administration sans mot de passe ni code. Les notifications se retirent à part : '
+            'la cloche, puis ses réglages.'),
         const SizedBox(height: 12),
         if (devices == null && _error == null) const Center(child: CircularProgressIndicator()),
         if (devices != null && devices.isEmpty) const Text('Aucun appareil de confiance.'),

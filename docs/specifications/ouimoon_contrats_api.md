@@ -178,7 +178,7 @@ Ces associations constituent les choix du contrat Ouimoon. La sémantique HTTP s
 | 413 / 415 | FILE_TOO_LARGE / CONTENT_TYPE_UNSUPPORTED | Corriger fichier ; limites réellement qualifiées affichées, pas d'approbation après échec. |
 | 422 | INVALID_QUANTITY, ROUTE_OUTSIDE_SERVICE, APPLICATION_INCOMPLETE, INSUFFICIENT_AVAILABLE_FUNDS, PROVIDER_CONTENT_MISMATCH | Syntaxe lisible mais données non recevables ; corriger ou assistance. Le callback incohérent est rejeté/quarantainé, pas transformé en paiement échoué. |
 | 429 | RATE_LIMITED | Attendre selon indication serveur et limites ; pas de boucle SMS ou recherche. |
-| 503 | SERVICE_UNAVAILABLE, CHANNEL_UNQUALIFIED, POLICY_NOT_READY | Disponibilité/qualification manquante ; relire toute opération déjà engagée avant reprise. Aucune nouvelle règle tarifaire ou de droit déduite. |
+| 503 | SERVICE_UNAVAILABLE, CHANNEL_UNQUALIFIED, POLICY_NOT_READY | Disponibilité/qualification manquante ; relire toute opération déjà engagée avant reprise. Depuis le 15 décembre 2026, aussi `SERVICE_UNAVAILABLE` quand 150 personnes attendent déjà leur tour pour écrire, ou après 5 secondes d'attente : rien n'est enregistré, et la même demande se refait avec la même `Idempotency-Key`. Aucune nouvelle règle tarifaire ou de droit déduite. |
 
 L'API ne renvoie pas 200 avec un corps déclarant un échec HTTP, ni 409 avec status=422. Les champs detail, fieldErrors éventuels et correlationRef ne révèlent pas secrets, contenu de pièces, données d'autrui ou traces internes. La description aide l'utilisateur ; code guide le logiciel et reste stable. Une erreur réseau ou 5xx ne prouve jamais qu'aucun effet n'a eu lieu.
 
@@ -453,7 +453,7 @@ Réutilisation :
 
 Envoi A29 : il exige, en plus des champs et des photos, une pièce présente, valide et non « à corriger » pour chaque exigence **établie**. Les pièces des exigences **à confirmer** sont facultatives.
 
-Décision A38 : elle accepte `documentDecisions: [{documentId, result, reasonCode?}]`. Le type de pièce est fixé par le serveur ; l'agent ne peut pas l'envoyer.
+Décision A38 : elle accepte `documentDecisions: [{documentId, result, reasonCode?, endDate?}]`. Le type de pièce est fixé par le serveur ; l'agent ne peut pas l'envoyer. `endDate` est obligatoire pour une identité ou un permis jugé `acceptable`, et refusé partout ailleurs (K59).
 - `request_correction` ne fait corriger que les pièces marquées `to_correct` ; les autres restent acceptées.
 - `approve` est refusé en 409 `APPROVAL_NOT_AVAILABLE` tant qu'une exigence applicable est **à confirmer**.
 - `approve` est refusé en 409 `INCOMPLETE` si une pièce n'est pas acceptée et valide, si les six photos ne sont pas jugées acceptables dans la décision, ou s'il manque un champ du véhicule.
@@ -741,8 +741,9 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 | `POST /api/v1/rides/{id}/messages` | Le client et le chauffeur, de l'acceptation à la fin de la course | Corps exact `{text}` (300 caractères, 2 Ko au plus), `Idempotency-Key` obligatoire, 201. Numéros de téléphone (même espacés, avec des lettres ou en chiffres larges), liens et adresses e-mail refusés : 422 `CONTACT_BLOCKED`. 12 messages par minute et par personne (429), 60 textes par personne et par course ; course terminée ou annulée : 409 `NOT_EDITABLE`. Texte chiffré ; gardé 90 jours pour l'assistance. |
 | `POST /api/v1/rides/{id}/photos` | Les mêmes | Corps : l'image (`image/jpeg` ou `image/png`, 10 Mo au plus), `Idempotency-Key` obligatoire, 201. Réencodée en JPEG sans métadonnées (ni position GPS ni appareil) ; 6 photos par personne et par course (429 au-delà). |
 | `GET /api/v1/rides/{id}/messages/{messageId}/photo` | Les mêmes | Le JPEG, `no-store`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`. |
+| `POST /api/v1/me/changes` | Tout compte connecté | Fondateur, 15 décembre 2026 (« Oui, après l'installation ») : une question gardée ouverte, à laquelle le serveur répond dès que quelque chose change pour ce compte. Corps exact `{since}` : vide la première fois, puis le `next` de la réponse précédente. Réponse 200 `{next, parts}`, `no-store` ; `parts` nomme seulement ce qu'il faut relire par les routes habituelles, `rides` (la course, la recherche, les messages, le point de rendez-vous, la voiture qui avance, la réponse du client à « Es-tu bien arrivé ? » et le paiement qui la suit) ou `proposals` (les propositions au chauffeur). **Aucune autre donnée ne passe par là** : ni identifiant, ni texte, ni position, ni montant. Sans changement, réponse au bout de 25 secondes avec `parts` vide. Repère inconnu (premier appel, serveur redémarré, plus de 2 minutes d'absence) : réponse immédiate avec toutes les parties. La session est contrôlée à l'ouverture puis avant chaque réponse : déconnecté, expiré ou suspendu entre-temps, 401 et rien d'autre. Trois questions ouvertes par compte et 4 000 en tout ; au-delà, 429 `TOO_MANY_LISTENING` avec `Retry-After: 30`. Les anciennes applications n'appellent pas cette route et gardent leurs relectures ; la nouvelle relit aussi tout toutes les 20 secondes, et toutes les 4 secondes quand cette route ne répond pas. |
 
-Une proposition part au chauffeur recevable le plus proche **en temps de route** (au plus 10 minutes, ou 12 min 30 quand les temps viennent de Mapbox), un seul à la fois. Elle expire au plus tôt des trois échéances : 30 secondes, fin de la recherche, fin du devis. Le prix est celui du devis, recalculé par le moteur de prix R03 et contrôlé.
+Une proposition part au chauffeur recevable le plus proche **en temps de route** (au plus 10 minutes, ou 12 min 30 quand les temps viennent de Mapbox), un seul à la fois. Depuis le 15 décembre 2026, les temps de route ne sont demandés au fournisseur de cartes que s'ils peuvent changer ce choix : un chauffeur qui, même à 90 km/h en ligne droite, arriverait après le meilleur déjà connu n'est pas calculé, et le détour n'est calculé que pour le chauffeur sur le point d'être choisi. Le chauffeur choisi reste le même. Elle expire au plus tôt des trois échéances : 30 secondes, fin de la recherche, fin du devis. Le prix est celui du devis, recalculé par le moteur de prix R03 et contrôlé.
 
 ### K39 - Carte d'un voyage (R16, étape 6)
 
@@ -763,7 +764,7 @@ Une proposition part au chauffeur recevable le plus proche **en temps de route**
 - **Refus** (révision du 1er novembre 2026) : une proposition refusée ou expirée n'écarte ce chauffeur que pendant 60 secondes. Ensuite, si la recherche est toujours ouverte, le même client peut lui être proposé de nouveau ou apparaître dans `GET /api/v1/driver/nearby` (migration V31 : plusieurs propositions possibles par recherche et par chauffeur).
 - **Une recherche à la fois** : une nouvelle recherche du client (`POST /api/v1/searches`) annule ses autres recherches encore ouvertes. Leurs propositions en attente ne peuvent plus être acceptées (409 `PROPOSAL_EXPIRED`) : deux chauffeurs ne peuvent jamais accepter la même personne.
 - **`GET /api/v1/driver/rides`** : les courses que le chauffeur porte en ce moment, 10 au plus, les plus anciennes d'abord.
-- **`GET /api/v1/driver/nearby`** : pour un chauffeur en ligne avec une direction, les clients proches (4 km au plus à vol d'oiseau) qui cherchent une voiture, ne lui sont pas proposés et tiennent dans sa voiture, 10 au plus : `{searchId, seats, pickup, dropoff}`, **points arrondis à 0,003° (environ 300 m)**, sans nom ni prix. Tracés en rouge léger.
+- **`GET /api/v1/driver/nearby`** : pour un chauffeur en ligne avec une direction, les clients proches (4 km au plus à vol d'oiseau) qui cherchent une voiture, ne lui sont pas proposés et tiennent dans sa voiture, 10 au plus : `{searchId, seats, pickup, dropoff}`, **points arrondis à 0,003° (environ 300 m)**, sans nom ni prix. Tracés en rouge léger. La liste des recherches ouvertes est lue une fois pour tous les chauffeurs et partagée 2 secondes ; la position du chauffeur et les places déjà prises dans sa voiture, 1 seconde. Pendant qu'un téléphone les relit, les autres gardent la lecture d'avant, 1 seconde de plus au maximum. Ses droits et le nombre de places de sa voiture sont gardés 30 secondes au plus, et seulement quand il a le droit de conduire : un refus est relu à chaque fois. Prendre un client, ou le lui proposer, revérifie tout.
 - **`POST /api/v1/driver/nearby/{searchId}/takes`** (corps vide) : le chauffeur prend l'un d'eux. Refusé si la prise en charge dépasse 10 minutes de route (12 min 30 avec Mapbox) (409 `TOO_FAR`), si la demande n'est plus libre ou déjà proposée (409 `PROPOSAL_EXPIRED`) ou si la voiture est pleine (409 `CAR_BUSY`) ; après un tel échec, le client est aussitôt rendu aux autres chauffeurs. Sinon une proposition est enregistrée puis acceptée : 201 avec la course, comme une acceptation ordinaire (même prix, paiement, code).
 - **`GET /api/v1/proposals/{id}/paths`** : les tracés d'une proposition, réservés au chauffeur qui l'a reçue, pour l'affichage seulement. Chacun est un polyligne encodé au format Google, en forme simplifiée (« overview ») :
   - `normal` : le trajet du chauffeur jusqu'à sa direction, ou `null` sans direction ;
@@ -810,7 +811,8 @@ Réalisées côté serveur, non assemblées par défaut (503). Le prestataire Fa
 | `POST /api/v1/payments` | Client | `Idempotency-Key`. Corps `{purpose: ride\|voyage\|subscription\|topup, targetId?, method: cm.mtn\|cm.orange\|credit\|earnings, phone?, amountXaf?}`. `targetId` pour une prestation, `amountXaf` pour un dépôt seulement ; le montant d'une prestation est celui du serveur. Aucun frais pour le client. Avec `credit` ou `earnings`, le paiement est immédiat ; avec Mobile Money, il reste `pending` jusqu'au statut du prestataire. 409 `NOT_PAYABLE`, `INSUFFICIENT_CREDIT` ou `CREDIT_LIMIT`. |
 | `GET /api/v1/payments/{id}` | Le payeur | État : `pending`, `succeeded`, `failed` ou `review`. `applied` indique si la prestation a été confirmée. Un paiement `pending` est relu chez le prestataire avant la réponse. |
 | `GET /api/v1/wallet` | Chacun | Soldes des deux poches (`creditXaf`, `earningsXaf`) et 50 derniers mouvements avec leur poche : dépôt, paiement de prestation, règlement, bonus de parrainage (`referral_bonus`, affiché « Bonus de parrainage » avec seulement le montant et la date, jamais la course ni le filleul ; depuis le 6 décembre 2026, la date est le jour seulement, à minuit heure de Douala, jamais l'heure, pour qu'un filleul ne soit pas reconnu à l'heure de sa course ; depuis M4, c'est le minuit du versement, K22), bonus repris (`referral_bonus_reversal`, depuis le 6 décembre 2026 : débit des gains d'un parrain après le remboursement total d'une course dont le bonus était déjà versé, jamais au-delà de ses gains, K22, daté du jour seulement de la même façon), retrait, retrait annulé. |
-| `POST /api/v1/withdrawals` | Chacun | `Idempotency-Key`. Corps `{pocket: credit\|earnings, totalXaf, method, phone}` : `totalXaf` (2 000 à 200 000 F) est la somme qui quitte la poche, **frais compris** ; la réponse donne `amountXaf` (reçu) et `feeXaf`, dont la somme vaut `totalXaf`. Les applications installées avant le 15 décembre 2026 envoient `amountXaf` (somme reçue, frais en plus) à la place ; les deux champs ensemble, ou aucun, sont refusés (400). Seulement vers le numéro vérifié du compte, sinon 422 `PHONE_NOT_ACCOUNT`. 409 `WITHDRAWALS_PAUSED` pendant un arrêt de sécurité (K34) : rien ne quitte la poche. Un envoi refusé tout de suite par le prestataire répond `failed` : tout est déjà rendu. Frais, sur la somme reçue : gains MTN 2,5 % + 100 F, Orange 4,2 % + 50 F ; crédit MTN 6,5 % + 105 F, Orange 8 % + 55 F (arrondi une fois au franc supérieur). |
+| `POST /api/v1/withdrawals` | Chacun | `Idempotency-Key`. Corps `{pocket: credit\|earnings, totalXaf, method, phone}` : `totalXaf` (2 000 à 200 000 F) est la somme qui quitte la poche, **frais compris** ; la réponse donne `amountXaf` (reçu) et `feeXaf`, dont la somme vaut `totalXaf`. Les applications installées avant le 15 décembre 2026 envoient `amountXaf` (somme reçue, frais en plus) à la place ; les deux champs ensemble, ou aucun, sont refusés (400). Seulement vers le numéro vérifié du compte, sinon 422 `PHONE_NOT_ACCOUNT`. 409 `WITHDRAWALS_PAUSED` pendant un arrêt de sécurité (K34) : rien ne quitte la poche. 409 `WITHDRAWALS_SOON` tant que le prestataire n'a pas activé les retraits d'Ouimoon (K60) : tout reste dans la poche. Un autre envoi refusé tout de suite par le prestataire répond `failed` : tout est déjà rendu. Frais, sur la somme reçue : gains MTN 2,5 % + 100 F, Orange 4,2 % + 50 F ; crédit MTN 6,5 % + 105 F, Orange 8 % + 55 F (arrondi une fois au franc supérieur). |
+| `GET /api/v1/wallet/withdrawal-opening` | Chacun | `{state: open\|soon}` : les retraits sont-ils activés chez le prestataire (K60). À part de `/wallet`, dont les applications déjà installées refusent tout champ nouveau. |
 | `GET /api/v1/withdrawals/{id}` | Son titulaire | État : `pending`, `succeeded` ou `failed`. Un retrait échoué est rendu entièrement. |
 | `POST /api/v1/payment-notifications` | Le prestataire | Sans session. Fapshi : secret exact dans `x-wh-secret` (Notch Pay : signature HMAC-SHA256 dans `x-notch-signature`), sinon 401. Répond 204 ; la notification déclenche seulement une relecture du statut. |
 
@@ -1166,7 +1168,7 @@ Serveur : `DriverPieces`, `PieceReviews`, `DriverPiecesController` ; table `driv
 - **À l'approbation** : ce qui a été envoyé sans être jugé entre dans la file ; ce qui attendait d'un dossier précédent du même compte est refermé.
 - **Pendant un changement de situation** : une pièce acceptée et valable, avec laquelle il roule, ne peut pas être remplacée depuis le nouveau dossier.
 - **Examen** : fonction `ADMISSION` avec la session d'administration. Personne ne voit ni ne décide ses propres pièces (403 `CONFLICT_OF_INTEREST`), sauf le super administrateur. Seuls les comptes ouverts et encore approuvés apparaissent.
-- **Une seule décision** : compte, dossier puis pièce sont verrouillés dans cet ordre. Déjà décidée ou remplacée : 409 `ALREADY_DECIDED`. Date passée : 409 `PIECE_EXPIRED`, seule une correction est possible. Même agent, même décision, même clé : même réponse (`idempotentReplay: true`).
+- **Une seule décision** : compte, dossier puis pièce sont verrouillés dans cet ordre. Déjà décidée ou remplacée : 409 `ALREADY_DECIDED`. Date passée : 409 `PIECE_EXPIRED`, seule une correction est possible ; pour une identité ou un permis, c'est la date lue par l'agent qui compte (K59). Même agent, même décision, même clé : même réponse (`idempotentReplay: true`).
 - **Motifs d'une correction** (listes fermées, aucun texte libre), les mêmes que pour un dossier :
   - photo : `PLATE_UNREADABLE`, `PHOTO_UNUSABLE`, `PHOTO_FRAMING`, `PHOTO_VEHICLE_MISMATCH`, `VEHICLE_NOT_ELIGIBLE` ;
   - identité et permis : `DOCUMENT_UNREADABLE`, `DOCUMENT_INCOMPLETE`, `DOCUMENT_EXPIRED`, `DOCUMENT_WRONG_TYPE`, `NAME_MISMATCH`, `LICENCE_CATEGORY_WRONG`, `DOCUMENT_FALSIFIED` ;
@@ -1178,7 +1180,7 @@ Serveur : `DriverPieces`, `PieceReviews`, `DriverPiecesController` ; table `driv
 |---|---|---|
 | `GET /api/v1/driver-applications/{applicationId}/pieces` | Aucun paramètre, aucun corps. | 200, les pièces de ce dossier approuvé. Dossier d'un autre ou inconnu : 404 ; pas approuvé : 409 `NOT_APPROVED`. |
 | `GET /api/v1/admin/driver-pieces` | Rien, ou `after` avec le curseur de la page précédente. | 200, `{"items", "next"}`, la plus ancienne en tête, 50 par page. |
-| `POST /api/v1/admin/driver-pieces/{pieceId}/decisions` | `Idempotency-Key` ; exactement `{"action": "accept"\|"request_correction", "reasonCode": ""\|motif}`. | 200, `{"pieceId", "state": "accepted"\|"to_correct", "reasonCode", "decidedAt", "idempotentReplay"}`. |
+| `POST /api/v1/admin/driver-pieces/{pieceId}/decisions` | `Idempotency-Key` ; exactement `{"action": "accept"\|"request_correction", "reasonCode": ""\|motif}`, et `"endDate": "AAAA-MM-JJ"\|"none"` pour accepter une identité ou un permis (K59). | 200, `{"pieceId", "state": "accepted"\|"to_correct", "reasonCode", "decidedAt", "idempotentReplay"}`. |
 
 Réponse du chauffeur, exactement : `{"applicationId", "category", "pieces", "serverTime"}`. Chaque pièce, exactement : `{"kind": "document"\|"photo", "code", "document", "explanation", "state": "missing"\|"received"\|"to_correct"\|"expired"\|"accepted", "reasonCode", "validUntil", "sentAt", "waiting", "sendable", "blocking", "needsRegistration"}`. `sendable` dit si l'envoi est possible, `blocking` si les nouvelles courses attendent cette pièce, `needsRegistration` si l'immatriculation doit d'abord être déclarée.
 
@@ -1186,6 +1188,124 @@ Ligne de la file, exactement : `{"pieceId", "kind", "code", "document", "fileId"
 
 - **Application chauffeur** : « Mes pièces » dans « Mon profil chauffeur » et, quand une pièce bloque, dans « Mon accès chauffeur » ; en français et en anglais. **Administration** : « Pièces à examiner » depuis « Candidatures à examiner », et une ligne dans « À traiter » ; l'écran exige d'afficher l'image avant d'accepter (le serveur, lui, ne le vérifie pas ; le journal dit qui l'a lue). Le message d'approbation invite à envoyer les pièces depuis « Mes pièces ».
 - **Suppression du compte** : les lignes de cette table sont effacées avec le compte.
-- **Limites connues** : une pièce encore valable ne se renouvelle pas à l'avance ; un mauvais fichier envoyé attend la décision d'un agent avant d'être refait ; le chauffeur lit la décision dans l'application, sans notification ; une pièce acceptée sans date de fin ne s'arrête jamais et ne se remplace plus.
+- **Limites connues** : une pièce encore valable ne se renouvelle pas à l'avance ; un mauvais fichier envoyé attend la décision d'un agent avant d'être refait ; le chauffeur lit la décision dans l'application, sans notification ; une identité ou un permis accepté sans date avant K59 garde cette absence de date.
 
 Preuves : `DriverPiecesMySqlVerificationTest` sur MySQL (envoi et accès gardé, autre chauffeur, dossier non approuvé, pièce encore valable ou en examen, double envoi simultané, fichier ou date invalide, refus sans coupure, identité et permis expirés, file et pages, propres pièces, agent sans la fonction, deux examinateurs en même temps, changement de situation, pièce expirée jugée ailleurs, retour d'un ancien serveur), `DriverPiecesControllerTest`, `AccountDeletionMySqlVerificationTest`, `driver_pieces_test.dart` dans les deux applications, `review_reasons_test.dart`.
+
+### K59 - Date de fin lue par l'agent (décision du fondateur du 16 décembre 2026)
+
+« L'agent saisit la date lue. » Avant, une identité ou un permis envoyé sans date et accepté n'expirait jamais et ne pouvait plus être remplacé.
+
+- **Quand** : chaque fois qu'un agent accepte une identité (`IDENTITY`) ou un permis (`DRIVING_LICENCE`), dans l'examen d'un dossier (A38) comme dans « Pièces à examiner » (K58), même si le chauffeur avait écrit une date.
+- **Champ** : `endDate`, soit `"AAAA-MM-JJ"`, soit `"none"` quand aucune date n'est imprimée sur la pièce. Autre écriture : 400.
+- **Refus** : 409 `END_DATE_REQUIRED` sans ce champ ; 409 `PIECE_EXPIRED` si la date est passée au Cameroun ; 400 `INVALID_REQUEST` à plus de 50 ans, ou avec une photo, une pièce du véhicule ou une demande de correction. Un refus n'écrit rien.
+- **Effet** : la date lue remplace celle du chauffeur dans `driver_document.valid_until`. Elle décide de l'accès (A32) et du moment où la pièce peut être remplacée. Une pièce que le chauffeur avait datée par erreur d'un jour passé peut donc être acceptée avec la vraie date.
+- **Journal** : `DRIVER_DOCUMENT_END_DATE` sur la pièce, avec l'agent et ce qu'il a changé, jamais la date elle-même : `DATE_CONFIRMED`, `DATE_ADDED`, `DATE_CHANGED`, `DATE_REMOVED`, `NO_DATE_CONFIRMED`.
+- **Même clé, autre date** : 409 `IDEMPOTENCY_KEY_REUSED`.
+- **Réponses** : inchangées. `endDate` n'apparaît dans aucune ; le chauffeur lit sa date dans `validUntil`.
+- **Écran** : le champ est vide (dans « Pièces à examiner », il n'apparaît qu'une fois l'image affichée) ; la date du chauffeur est affichée pour comparer, jamais recopiée. Aucune migration : les pièces acceptées avant gardent leur date ou leur absence de date, et sont relues seulement si elles sont jugées de nouveau.
+
+Preuves : `DriverPiecesMySqlVerificationTest`, `AdmissionReviewMySqlVerificationTest`, `DriverPiecesControllerTest`, `AdmissionReviewControllerTest`, `driver_pieces_test.dart` et `admin_test.dart` (administration).
+
+### K60 - Retraits pas encore activés chez le prestataire (demande du fondateur du 16 décembre 2026, « oui affiche le »)
+
+Le 16 décembre 2026, SasPay refuse encore tous les retraits d'Ouimoon avec le code `payout_not_enabled` : lui seul peut les activer. En attendant, l'application annonce « Retraits bientôt ouverts » au lieu de montrer un échec.
+
+- Le serveur garde sur le retrait le code court donné par le prestataire quand il refuse tout de suite (`withdrawal.refusal_code`, migration V86) : jamais une phrase, un numéro ou un nom. Un code plus long que 64 caractères n'est pas gardé ; l'argent est rendu dans tous les cas.
+- Les retraits sont « bientôt ouverts » (`soon`) quand le prestataire a refusé un retrait avec `payout_not_enabled` et n'en a accepté aucun depuis. Une autre raison de refus, ou une réponse qui n'arrive pas, n'y change rien. Aucun réglage à part : l'état se lit dans la base et survit à un redémarrage.
+- Pendant ce temps, une demande reçoit 409 `WITHDRAWALS_SOON` sans aucune ligne au registre. Seule une demande faite dix minutes après la dernière va jusqu'au prestataire, pour savoir s'il a ouvert ; refusée, elle rend tout, frais compris, et reçoit la même réponse.
+- Le premier retrait accepté par le prestataire rouvre pour tout le monde, sans bouton à toucher. Il faut donc que quelqu'un essaie : quand SasPay confirme l'activation, le fondateur fait un retrait de 2 000 F, dix minutes après le dernier essai.
+- Les contrôles habituels passent avant : numéro de la personne, sceaux, solde, arrêt de sécurité (K34). Un autre motif de refus reste un échec de ce retrait, avec sa fenêtre « Retrait non envoyé ».
+- La même demande répétée (`Idempotency-Key`) n'est jamais envoyée deux fois. Elle reçoit la même réponse, puis un retrait `failed` une fois les retraits ouverts. L'application prend une nouvelle clé à l'essai suivant.
+- « Mon argent » affiche l'annonce avant tout essai. Si cette lecture échoue, la page s'affiche quand même, sans l'annonce.
+- Le super administrateur reste prévenu par e-mail de chaque motif de refus (une fois par heure au plus).
+
+### K61 - Notifications de l'équipe dans l'administration (demande du fondateur du 16 décembre 2026)
+
+« Je veux être notifié par mon compte admin et que les autres membres le soient aussi sur ce qui concerne leur travail. » Choix du fondateur : il reçoit tout, réglable sujet par sujet ; téléphone et cloche ; urgences jour et nuit ; un son seulement pour les urgences.
+
+| Route (`/api/v1/admin/notices`) | Contenu |
+|---|---|
+| `GET /unread` | `{count, urgent}` : le chiffre de la cloche |
+| `GET` | `{notices, asOf}` : 100 lignes au plus, d'abord ce qui attend encore (les urgences en tête), puis ce qui est traité. Une ligne : `id, kind, text, many, section, urgent, since, read, done` |
+| `POST /read` | exactement `{"asOf"}` : marque comme lues les lignes que la liste a montrées à ce moment, pas les autres. 204 |
+| `GET /settings` | `{subjects: [{code, label, on, always}], devices: [{id, label, since, refusedSince}], publicKey, maxDevices}` |
+| `PUT /subjects/{code}` | exactement `{"state": "on"\|"off"}`. 404 pour le sujet d'un autre poste, 400 pour un sujet urgent |
+| `POST /devices` | exactement `{"token", "confirm": "yes"\|"no"}` : ce navigateur, pour la personne connectée ; avec `yes`, une notification tout de suite (10 par heure) |
+| `DELETE /devices/{id}` | 204 ; 404 pour l'appareil d'un autre |
+
+Session et code de l'administration exigés partout ; réponses jamais gardées en cache.
+
+**Qui reçoit quoi.** La liste part des droits en vigueur, relus à chaque lecture et à chaque envoi :
+
+- Examinateur : dossier de chauffeur, pièce, vidéo d'identité, état d'un véhicule ; au responsable seulement, un retrait de chauffeur à décider.
+- Service client : danger signalé (urgent), signalement, litige de paiement, voyage bloqué ou place à régler, e-mail sans réponse si la boîte lui est ouverte.
+- Finances : paiement ou retrait à régler, remboursement à accorder, écart avec SasPay, retraits arrêtés (urgent) ; au responsable, une offre à accorder.
+- Marketing : son offre accordée ou refusée. Ressources humaines et responsables : une personne invitée est arrivée.
+- Suppléant : dossiers, assistance, données personnelles, offres et équipe, jamais l'argent. Fondateur : tout.
+- Jamais ce qui concerne la personne elle-même : son dossier, sa course, son argent, sa demande, son offre. Le fondateur examine seul son propre dossier.
+
+**Règles.**
+
+- Une notification par chose qui attend (`staff_notice`, une seule ligne ouverte par sujet) ; elle se ferme quand la chose est traitée, par qui que ce soit. Deux serveurs en même temps n'en font qu'une.
+- Une personne qui arrive, change de poste ou rallume un sujet reçoit dans les cinq minutes ce qui attend déjà, en une seule notification. Une nouvelle (offre décidée, arrivée) n'est pas redite.
+- De 7 h à 21 h à Douala, dix minutes au moins entre deux notifications ordinaires ; la nuit, tout est gardé pour une seule notification à 7 h. Ce qui est lu ou traité entre-temps ne part pas.
+- Danger signalé et retraits arrêtés : à toute heure, avec un son court, une fois. Ces deux sujets ne se coupent pas. « Retraits arrêtés » n'est annoncé qu'après trois minutes, parce qu'un doute passager du contrôle d'argent se lève seul en deux à trois minutes.
+- Cinq appareils au plus par personne. Un appareil en panne est réessayé seul, vite puis toutes les dix minutes, tant que la chose attend et n'est pas lue ; celui qui a déjà reçu ne sonne pas deux fois. Un appareil disparu est oublié ; un appareil qui refuse est signalé dans les réglages, avec « Réactiver ».
+- Lignes gardées 30 jours après la fin.
+
+**Vie privée et sécurité.** La notification dit le genre de travail et un nombre : jamais un nom, un montant, un numéro ni une référence. L'adresse d'un appareil est chiffrée et n'est acceptée que chez les services de notification connus. Elle est effacée à la déconnexion, au retrait de l'équipe, au remplacement du double code, au changement de mot de passe et à la suppression du compte. Les clients et les chauffeurs ne reçoivent rien de tout cela : la règle « seules les courses sonnent » ne change pas pour eux.
+
+**Écran.** Cloche en haut de l'administration. Sur iPhone, l'administration doit d'abord être ajoutée à l'écran d'accueil. Toucher une notification ouvre la page relue ; si quelque chose est en cours (texte, fenêtre, examen), une question propose « Rester ici » ou « Ouvrir ». Quand un appareil ne reçoit plus rien (déconnexion, nouveau mot de passe, retrait depuis un autre appareil, refus du navigateur), l'administration le dit à l'ouverture suivante, avec « Réactiver ».
+
+**Limites connues.** « Comparaison avec SasPay en retard » et « Budget d'e-mails atteint » restent dans « À traiter », sans notification. Un deuxième e-mail dans une conversation déjà sans réponse n'est pas annoncé de nouveau.
+
+Preuves : `StaffNoticesMySqlVerificationTest`, `StaffNoticesControllerTest`, `AccountDeletionMySqlVerificationTest` ; `staff_notices_test.dart` et `web_test/push_sw.test.mjs` (administration).
+
+### K62 - « Es-tu bien arrivé ? » (demande du fondateur du 16 décembre 2026, « Demander au client »)
+
+Une course que son chauffeur termine à plus de 500 m de l'arrivée, ou sans position connue depuis moins d'une minute, garde son argent bloqué jusqu'à la réponse du client. La distance est mesurée par le serveur, à vol d'oiseau, avec la dernière position envoyée par le téléphone du chauffeur.
+
+| Route | Contenu |
+|---|---|
+| `GET /api/v1/me/arrivals` | Les courses terminées du compte dont l'argent attend, 20 au plus, la plus récente d'abord. Une ligne : `{reservationId, createdAt, viewerRole: client\|driver, state: asked\|disputed, answerBefore, metres, driverXaf, incidentId}` |
+| `POST /api/v1/rides/{rideId}/arrival-answer` | Corps exactement `{"arrived": true\|false}`. Répond la même ligne, avec `confirmed` après un oui et `disputed` après un non |
+
+- `createdAt` est l'heure de la commande, celle qu'« Activité » affiche. `answerBefore` est le délai de contestation de la course ; il est vide après une contestation. `metres` est vide quand la position n'était pas connue. `driverXaf` vaut 0 pour le client : il ne voit jamais la part du chauffeur.
+- Seul le client de la course répond. Pour toute autre personne, chauffeur compris, la course n'existe pas (404).
+- Une réponse, une seule fois : la même réponse répétée ne change rien, une autre reçoit 409 `ALREADY_ANSWERED`. 409 `ARRIVAL_NOT_ASKED` quand rien n'a été demandé, 409 `ANSWER_CLOSED` après le délai, pour un oui quand le client conteste déjà le paiement, ou pour un non quand l'assistance a déjà clos le paiement par une décision définitive.
+- **Oui** : la course est partagée tout de suite, comme à une fin ordinaire. **Sans réponse** : un passage chaque minute la partage une fois le délai passé (journal `ARRIVALS_SETTLED`). Les bonus de parrainage suivent la date de fin de la course, pas celle du partage.
+- **Non** : une contestation de paiement s'ouvre, avec la distance mesurée. Elle ne compte pas dans les trois contestations par mois. L'argent attend tant que cette contestation n'est pas décidée ou qu'un remboursement est demandé. Remboursement accordé : la course est partagée puis reprise dans la même opération. Décision sans remboursement, ou remboursement refusé : le chauffeur est payé au passage suivant.
+- Seule la contestation de paiement du client retient l'argent. Un signalement d'un autre type (danger, espèces demandées, objet perdu…) ne change rien à la règle et ne se devine pas dans ce que lit le chauffeur (« Assistance seule », 12 décembre 2026).
+- La notification envoyée au client reste en attente sur son téléphone éteint aussi longtemps qu'il peut répondre.
+- Une course sans argent au registre ne pose aucune question. La fin automatique après deux heures ne change pas.
+- Un compte dont une course attend encore ne peut pas être supprimé (`RIDE_IN_PROGRESS`).
+- Colonnes `arrival_asked_at`, `arrival_distance_m`, `arrival_answer`, `arrival_answered_at`, `arrival_held` de `ride_reservation` (migration V88). Aucune ligne existante n'est modifiée.
+
+**Écrans.** Client : la question s'ouvre quand la course suivie se termine (pour cette course seulement), à l'ouverture de l'application et à chaque retour, et dit de quelle course elle parle ; celle d'une course passée attend quand une autre course ou une recherche est en cours ; on peut la fermer, elle revient, et le détail de la course dans « Activité » garde un bouton pour répondre. Chauffeur : loin de l'arrivée, une fenêtre le prévient avant de terminer (« Continuer la course » ou « Terminer quand même ») ; la part qui attend se lit à la fin de la course et dans « Mon argent » ; tant que le serveur n'a pas répondu, l'écran ne dit jamais que la part est dans les gains. Une application d'avant cette règle continue de marcher : sans réponse, le chauffeur est payé à la fin du délai.
+
+**Limite connue.** La position vient du téléphone du chauffeur : un téléphone qui envoie une fausse position près de l'arrivée évite la question. Le client garde alors son délai de contestation.
+
+**Retour en arrière.** Un serveur d'avant cette règle ne partage pas les courses qui attendent : leur argent reste bloqué, sans être perdu, jusqu'au retour de la version qui la connaît.
+
+Preuves : `ArrivalQuestionMySqlVerificationTest`, `RideArrivalControllerTest`, `ArrivalDistanceTest`, `arrival_question_test.dart`.
+
+### K63 - « Argent gardé » (demande du fondateur du 16 décembre 2026)
+
+« Je voulais que l'argent reste dans un espace visible par le client mais pas sur son solde » : ce qu'un client a payé et que personne n'a encore reçu se lit à part, jamais dans son crédit.
+
+| Route | Contenu |
+|---|---|
+| `GET /api/v1/wallet/held` | `{totalXaf, items}`. Une ligne : `{kind: ride\|voyage, reservationId, createdAt, amountXaf, state}`, la plus récente d'abord, 50 au plus ; `totalXaf` compte tout |
+
+- `state` d'une course : `paid` (payée, pas encore à bord), `riding` (à bord), `asked` (attend la réponse à « Es-tu bien arrivé ? », K62), `disputed` (l'assistance décide), `leaving` (plus rien ne retient l'argent : délai de réponse passé, ou contestation décidée ; le chauffeur va être payé). Une contestation déjà décidée n'est jamais redemandée au client ; un remboursement qui attend la finance reste `disputed`.
+- `state` d'une place de voyage : `paid` jusqu'à l'arrivée prévue, puis `leaving` (le chauffeur sera payé seul 24 h après, sauf signalement) ou `disputed` (voyage jamais démarré avant cette arrivée, ou problème signalé par le passager une fois l'heure du départ passée : l'assistance décide). Mêmes règles que le partage des places payées (15 décembre 2026).
+- `amountXaf` est ce que le client a payé lui-même, lu dans le registre d'argent : jamais la part offerte par Ouimoon, jamais plus que le prix, même si une ligne de la base est changée à la main.
+- Le compte est celui de la session. Personne d'autre, chauffeur compris, n'apprend ce qu'un client a payé.
+- C'est une lecture : cet argent ne peut être ni dépensé ni retiré, et aucune règle de partage ou de remboursement ne change. Aucune migration.
+- Une route à part, et non un champ de plus dans `GET /api/v1/wallet` : les applications déjà ouvertes refusent une réponse qui a un champ inconnu. Sans cette route (404), l'application n'affiche simplement pas l'espace : le serveur se met donc en ligne avant l'application.
+- Le crédit et l'argent gardé affichés viennent de la même lecture : une somme rendue n'est jamais comptée deux fois. Une lecture perdue se dit à l'écran.
+
+**Écrans.** « Mon argent » : une carte « Argent gardé » sous le crédit, avec ce que chaque somme attend et un bouton « Répondre » quand c'est le client qui est attendu. « Compte » : « + 280 F gardés » sous le solde. Pendant la course payée : « 280 F gardés par Ouimoon », sous le titre pour se voir sans faire défiler même sur un petit téléphone, qui ouvre « Mon argent ». Avant de payer : la phrase dit que l'argent reste visible.
+
+Preuves : `ArrivalQuestionMySqlVerificationTest`, `VoyageLiveMySqlVerificationTest`, `IncidentRefundMySqlVerificationTest`, `PaymentControllerTest`, `held_money_test.dart`, `server_answers_test.dart`.

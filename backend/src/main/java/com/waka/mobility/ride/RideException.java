@@ -5,7 +5,9 @@ public final class RideException extends RuntimeException {
     public enum Code { INVALID_REQUEST, NOT_FOUND, DRIVER_NOT_ALLOWED, QUOTE_EXPIRED, PROPOSAL_EXPIRED, CAR_BUSY, NOT_PAID,
         WRONG_CODE, NOT_BOARDED, NOT_ARRIVED, TOO_EARLY, ALREADY_BOARDED, SERVICE_UNAVAILABLE, TOO_FAR, BOARDING_LOCKED,
         /** Meeting point (founder, 9 December 2026). */
-        MEETING_CLOSED, MEETING_TOO_FAR, NO_PROPOSAL, PROPOSAL_CHANGED, TOO_MANY_CHANGES }
+        MEETING_CLOSED, MEETING_TOO_FAR, NO_PROPOSAL, PROPOSAL_CHANGED, TOO_MANY_CHANGES,
+        /** « Es-tu bien arrivé ? » (founder, 16 December 2026). */
+        ARRIVAL_NOT_ASKED, ALREADY_ANSWERED, ANSWER_CLOSED }
     private final Code code;
     public RideException(Code code) { super(code.name(), null, false, false); this.code = code; }
     public Code code() { return code; }

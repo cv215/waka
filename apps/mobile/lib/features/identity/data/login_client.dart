@@ -33,7 +33,7 @@ class LoginClient
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
-        ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway {
+        ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -199,6 +199,11 @@ class LoginClient
     await _photoSend(session, client, 'POST', '/api/v1/me/push-devices/forget', 204, contentType: 'application/json',
         bytes: _json({'token': token}));
   }
+
+  @override
+  Future<ChangesView> changes(LoginSession session, String client, String? since) async =>
+      ChangesView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/changes', 200, contentType: 'application/json',
+          bytes: _json({'since': since ?? ''}), maxBytes: 1024, timeout: const Duration(seconds: 33)));
 
   @override
   Future<DriverPresenceView> setPresence(LoginSession session, String client, bool online, RidePoint? position,
@@ -370,6 +375,23 @@ class LoginClient
       if (problem.failure == PhotoFailure.notFound) return null; // nothing in progress
       rethrow;
     }
+  }
+
+  @override
+  Future<List<ArrivalQuestionView>> arrivals(LoginSession session, String client) async {
+    try {
+      return ArrivalQuestionView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/arrivals', 200));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return const []; // a server without this call yet
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ArrivalQuestionView> answerArrival(LoginSession session, String client, String rideId, bool arrived) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return ArrivalQuestionView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/arrival-answer', 200,
+        contentType: 'application/json', bytes: _json({'arrived': arrived})));
   }
 
   @override
@@ -608,6 +630,20 @@ class LoginClient
   @override
   Future<WalletView> wallet(LoginSession session, String client) async =>
       WalletView.parse(await _photoSend(session, client, 'GET', '/api/v1/wallet', 200, maxBytes: 65536));
+
+  @override
+  Future<HeldMoneyView> heldMoney(LoginSession session, String client) async {
+    try {
+      return HeldMoneyView.parse(await _photoSend(session, client, 'GET', '/api/v1/wallet/held', 200));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return const HeldMoneyView(0, []); // a server without this call yet
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> withdrawalsSoon(LoginSession session, String client) async =>
+      withdrawalOpeningSoon(await _photoSend(session, client, 'GET', '/api/v1/wallet/withdrawal-opening', 200));
 
   @override
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
@@ -899,6 +935,7 @@ class LoginClient
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,
           (409, 'CREDIT_LIMIT') => PhotoFailure.creditLimit,
           (409, 'WITHDRAWALS_PAUSED') => PhotoFailure.withdrawalsPaused,
+          (409, 'WITHDRAWALS_SOON') => PhotoFailure.withdrawalsSoon,
           (422, 'PHONE_NOT_ACCOUNT') => PhotoFailure.phoneNotAccount,
           (409, 'TRIAL_NOT_STARTED') => PhotoFailure.notPayable,
           (422, 'OUTSIDE_SERVICE_AREA') => PhotoFailure.outsideServiceArea,
@@ -910,6 +947,7 @@ class LoginClient
           (422, 'TOO_FAR_FROM_REPORT') => PhotoFailure.tooFarFromReport,
           (422, 'CONTACT_BLOCKED') => PhotoFailure.invalid,
           (409, 'MEETING_CLOSED' || 'NO_PROPOSAL' || 'PROPOSAL_CHANGED') => PhotoFailure.notEditable,
+          (409, 'ARRIVAL_NOT_ASKED' || 'ALREADY_ANSWERED' || 'ANSWER_CLOSED') => PhotoFailure.notEditable,
           (409, 'CAR_BUSY' || 'NOT_BOARDED' || 'NOT_ARRIVED' || 'ALREADY_BOARDED') => PhotoFailure.notEditable,
           (413, _) => PhotoFailure.tooLarge,
           (415, _) => PhotoFailure.unsupported,

@@ -472,15 +472,31 @@ public final class PersistentVoyageService {
      */
     private static final String BY_ITSELF = "(l.started_at IS NOT NULL AND l.started_at<t.planned_at AND NOT " + REPORTED + ")";
 
+    private static final String SEATS = " FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
+            + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
+            + "JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
+            + "LEFT JOIN voyage_live l ON l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id "
+            + "WHERE r.gate_hash=? AND r.state='confirmed' ";
+    private static final String UNSETTLED_SEATS = SEATS + "AND v.state='published' AND t.planned_at<=? AND ";
+    /**
+     * The paid seats of a passenger whose money waits: id, reservation time, price, and what it waits for. Reported once the
+     * car was to leave: the assistance. After the planned arrival: the driver, who will have it by himself ({@link #BY_ITSELF}),
+     * or the assistance. Four values: now twice, the gate, the passenger.
+     */
+    public static final String KEPT_FOR_CLIENT = "SELECT r.id,r.created_at,r.total_xaf,CASE WHEN f.planned_at<=? AND " + REPORTED + " THEN 'disputed' "
+            + "WHEN t.planned_at>? THEN 'paid' WHEN " + BY_ITSELF + " THEN 'leaving' ELSE 'disputed' END" + SEATS + "AND r.client_account_id=?";
+    /**
+     * The seats of {@link #waitingForAssistance} for the notices of the team: the seat, its planned arrival, its driver and
+     * its passenger. Two values: the gate, and {@link #UNSETTLED} before now.
+     */
+    public static final String FOR_NOTICES = "SELECT r.id AS ref,t.planned_at AS since,v.driver_account_id AS a,r.client_account_id AS b"
+            + UNSETTLED_SEATS + "NOT " + BY_ITSELF;
+
     private List<UnsettledSeat> unsettled(Instant now, String condition, Object... values) {
         var arguments = new ArrayList<Object>(List.of(gate, sql(now.minus(UNSETTLED))));
         arguments.addAll(List.of(values));
         return jdbc.query("SELECT r.id,r.voyage_id,f.place,t.place,t.planned_at,r.seats,r.total_xaf,l.started_at," + REPORTED
-                + " FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
-                + "JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
-                + "LEFT JOIN voyage_live l ON l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id "
-                + "WHERE r.gate_hash=? AND r.state='confirmed' AND v.state='published' AND t.planned_at<=? AND " + condition,
+                + UNSETTLED_SEATS + condition,
                 (rs, n) -> new UnsettledSeat(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getString(4),
                         instant(rs.getObject(5, LocalDateTime.class)), rs.getInt(6), rs.getInt(7),
                         rs.getObject(8) == null ? null : instant(rs.getObject(8, LocalDateTime.class)), rs.getBoolean(9)), arguments.toArray());

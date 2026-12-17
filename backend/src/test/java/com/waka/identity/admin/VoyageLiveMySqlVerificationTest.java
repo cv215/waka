@@ -13,6 +13,7 @@ import com.waka.mobility.voyage.VoyageRoads;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
@@ -199,6 +200,21 @@ class VoyageLiveMySqlVerificationTest {
         Ledger.post(jdbc, gate, "paid:" + id, clock.instant(), List.of(new Ledger.Line("provider:fake", Ledger.hold("voyage", id.toString()), price)));
         return id;
     }
+    /** What the person's app says of each seat whose money waits; every amount is the price of the seat. */
+    private Map<UUID, String> kept(Login who) {
+        var view = new PaymentService(sessions, jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), new FakeProvider(),
+                new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock).held(who.token, client);
+        long sum = 0;
+        var seats = new java.util.HashMap<UUID, String>();
+        for (var item : view.items()) {
+            assertEquals("voyage", item.kind());
+            assertEquals(held(item.reservationId()), item.amountXaf());
+            sum += item.amountXaf();
+            seats.put(item.reservationId(), item.state());
+        }
+        assertEquals(sum, view.totalXaf());
+        return seats;
+    }
     private long held(UUID reservation) { return Ledger.balance(jdbc, gate, Ledger.hold("voyage", reservation.toString())); }
     private String stateOf(UUID reservation) {
         return jdbc.queryForObject("SELECT state FROM voyage_reservation WHERE gate_hash=? AND id=?", String.class, gate, reservation.toString());
@@ -384,9 +400,13 @@ class VoyageLiveMySqlVerificationTest {
         UUID parked = trip(0, 0).voyageId();
         UUID neverLeft = paidSeat(stranger, parked, 0, 2);
         assertNull(live.disputeDeadline(stranger.token, client, forgotten).disputeUntil(), "nothing to contest yet");
+        assertEquals(Map.of(forgotten, "paid", neverLeft, "paid"), kept(stranger));
+        assertEquals(Map.of(absent, "paid", toEdea, "paid"), kept(agent));
+        assertEquals(Map.of(), kept(paul), "the driver does not see what his passengers paid");
         clock.advance(Duration.ofHours(3).toSeconds());
         live.depart(paul.token, client, voyage);
         voyages.markNoShow(paul.token, client, voyage, absent);
+        assertEquals(Map.of(toEdea, "paid"), kept(agent), "an absence is shared out at once");
         long before = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
 
         clock.advance(Duration.ofHours(27).toSeconds() - 1);
@@ -396,11 +416,13 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals("boarded", stateOf(toEdea));
         assertEquals("confirmed", stateOf(forgotten), "Douala, planned an hour later");
         assertEquals(6000, held(forgotten));
+        assertEquals(Map.of(forgotten, "leaving", neverLeft, "disputed"), kept(stranger), "never boarded, nothing reported: the driver will have it");
         clock.advance(Duration.ofHours(1).toSeconds());
         Instant settled = clock.instant();
         assertEquals(1, voyages.settleUnsettled(settled));
         assertEquals("boarded", stateOf(forgotten));
         assertEquals(0, held(forgotten));
+        assertEquals(Map.of(neverLeft, "disputed"), kept(stranger));
         assertEquals(before + 2700 + 5400, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
         assertEquals(0, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())), "nothing goes back by itself");
 
@@ -434,6 +456,7 @@ class VoyageLiveMySqlVerificationTest {
         var report = incidents.report(stranger.token, client, UUID.randomUUID(), reported, "other", "Le chauffeur est parti sans moi.");
         // « Seule l'assistance lit ce signalement »: refusing the absence never tells the driver about it.
         incidents.report(stranger.token, client, UUID.randomUUID(), missed, "safety", "Il conduit trop vite et refuse de s'arrêter.");
+        assertEquals(Map.of(reported, "disputed", missed, "disputed", neverLeft, "paid", tooLate, "paid"), kept(stranger));
         // The assistance answers the same day: its answer moves no money, so the driver is still not paid by himself.
         incidents.decide(agent.token, client, adminToken, UUID.randomUUID(), report.incidentId(), 1, "no_action", "DRIVER_LEFT_EARLY", null);
         // Neither can the driver take his 30 % with « Absent »: not from a car that never left, not after a report.
@@ -442,6 +465,8 @@ class VoyageLiveMySqlVerificationTest {
         refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, parked, neverLeft));
         clock.advance(Duration.ofHours(5).toSeconds());
         live.depart(paul.token, client, late); // an hour after the arrival he announced: nobody travelled with him
+        assertEquals(Map.of(reported, "disputed", missed, "disputed", neverLeft, "disputed", tooLate, "disputed"), kept(stranger),
+                "answered or not, and from a car that never left in time: a person decides");
         refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, late, tooLate));
         long paul0 = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
 
@@ -474,6 +499,7 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals(6000, held(neverLeft));
         assistance.settle(agent.token, client, agentSession, neverLeft, "client", "NEVER_LEFT");
         assertEquals("cancelled_by_driver", stateOf(neverLeft));
+        assertEquals(Set.of(reported, missed, tooLate), kept(stranger).keySet(), "given back");
         assertEquals(6000, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
         refused(AdminException.Code.NOT_FOUND, () -> assistance.settle(agent.token, client, agentSession, neverLeft, "driver", "VOYAGE_DONE"));
         assistance.settle(agent.token, client, agentSession, tooLate, "driver", "VOYAGE_DONE");
@@ -762,7 +788,7 @@ class VoyageLiveMySqlVerificationTest {
         reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET",
                 null, detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+                        .map(r -> EndDates.accepted(r)).toList(), waivers);
         clock.advance(61);
     }
 

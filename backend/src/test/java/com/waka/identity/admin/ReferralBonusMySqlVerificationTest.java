@@ -6,6 +6,7 @@ import com.waka.geo.GeoPoint;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
@@ -205,6 +206,7 @@ class ReferralBonusMySqlVerificationTest {
                 + LocalDateTime.ofInstant(disputeUntil(vip), ZoneOffset.UTC) + "'"), "each bonus keeps the ride's deadline");
 
         // Finishing again holds nothing more.
+        rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, vip, "finish", null).state());
         assertEquals(2, release(vip).size());
         assertEquals(2, count("SELECT COUNT(*) FROM referral_bonus WHERE gate_hash=? AND ride_id='" + vip + "'"));
@@ -228,6 +230,7 @@ class ReferralBonusMySqlVerificationTest {
         // The engine must give back the amounts stored at acceptance; otherwise nothing is settled at all.
         UUID tampered = boarded(aminata, paul, Mode.SHARED, 1);
         jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf+1,driver_xaf=driver_xaf-1 WHERE gate_hash=? AND id=?", gate, tampered.toString());
+        rides.presence(paul.token, paul.client, true, THERE);
         assertThrows(SessionException.class, () -> rides.driverAction(paul.token, paul.client, tampered, "finish", null));
         assertEquals("boarded", jdbc.queryForObject("SELECT state FROM ride_reservation WHERE gate_hash=? AND id=?", String.class, gate, tampered.toString()),
                 "the whole finish is rolled back");
@@ -235,6 +238,7 @@ class ReferralBonusMySqlVerificationTest {
         assertTrue(release(tampered).isEmpty());
         assertEquals("none", bonus(tampered, brice), "no bonus held either");
         jdbc.update("UPDATE ride_reservation SET commission_xaf=commission_xaf-1,driver_xaf=driver_xaf+1 WHERE gate_hash=? AND id=?", gate, tampered.toString());
+        rides.presence(paul.token, paul.client, true, THERE);
         rides.driverAction(paul.token, paul.client, tampered, "finish", null);
         assertArrayEquals(new int[] { 10, 5 }, bonuses(tampered));
 
@@ -298,6 +302,7 @@ class ReferralBonusMySqlVerificationTest {
                 new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), "launch-v3",
                 (a, b) -> new BigDecimal("4500"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
         try {
+            rides.presence(paul.token, paul.client, true, THERE);
             rides.driverAction(paul.token, paul.client, older, "finish", null);
             assertEquals(3938, price(older));
             assertArrayEquals(new int[] { 100, 50 }, bonuses(older));
@@ -333,6 +338,7 @@ class ReferralBonusMySqlVerificationTest {
             quotes = selling.apply("launch-v3");
             UUID older = boarded(aminata, paul, Mode.SHARED, 3);
             quotes = selling.apply("launch-v4");
+            rides.presence(paul.token, paul.client, true, THERE);
             rides.driverAction(paul.token, paul.client, older, "finish", null);
             assertEquals(960, price(older));
             assertArrayEquals(new int[] { 30, 15 }, bonuses(older));
@@ -549,6 +555,7 @@ class ReferralBonusMySqlVerificationTest {
         rides.driverAction(joseph.token, joseph.client, ride, "board", rides.ride(clarisse.token, clarisse.client, ride).boardingCode());
         assertEquals(ReferralException.Code.WINDOW_CLOSED, refusal(() -> attach(clarisse, gaston)), "boarded, during her first ride");
         assertEquals(ReferralException.Code.WINDOW_CLOSED, refusal(() -> attach(joseph, gaston)));
+        rides.presence(joseph.token, joseph.client, true, THERE);
         assertEquals("finished", rides.driverAction(joseph.token, joseph.client, ride, "finish", null).state());
         assertArrayEquals(new int[] { 0, 0 }, bonuses(ride));
         assertEquals(0, earnings(gaston));
@@ -576,6 +583,7 @@ class ReferralBonusMySqlVerificationTest {
         assertTrue(referrals.mine(mireille.token, mireille.client).referrerAttached());
         assertTrue(pay.pay(mireille.token, mireille.client, UUID.randomUUID(), "ride", first, "credit", null, null).applied());
         rides.driverAction(joseph.token, joseph.client, first, "board", rides.ride(mireille.token, mireille.client, first).boardingCode());
+        rides.presence(joseph.token, joseph.client, true, THERE);
         rides.driverAction(joseph.token, joseph.client, first, "finish", null);
         assertArrayEquals(new int[] { 10, 0 }, bonuses(first));
         assertEquals(6000, Ledger.balance(jdbc, gate, Ledger.hold("voyage", seat.reservationId().toString())),
@@ -602,6 +610,8 @@ class ReferralBonusMySqlVerificationTest {
         rides.presence(paul.token, paul.client, false, CENTRE);
         UUID two = boarded(sandrine, samuel, Mode.SHARED, 1);
 
+        rides.presence(paul.token, paul.client, true, THERE);
+        rides.presence(samuel.token, samuel.client, true, THERE);
         var ready = new java.util.concurrent.CountDownLatch(1);
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
@@ -706,6 +716,7 @@ class ReferralBonusMySqlVerificationTest {
         fund(sandrine, 10_000);
         UUID morning = boarded(aminata, paul, Mode.SHARED, 1);
         clock.set(Instant.parse("2026-11-02T09:00:00Z"));     // 10:00 in Douala
+        rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, morning, "finish", null).state());
         assertEquals(Instant.parse("2026-11-02T13:00:00Z"), disputeUntil(morning), "past its window at 14:00 in Douala");
 
@@ -714,6 +725,7 @@ class ReferralBonusMySqlVerificationTest {
         sandrine = login(phone(21));
         UUID late = boarded(sandrine, paul, Mode.SHARED, 1);
         clock.set(Instant.parse("2026-11-02T22:30:00Z"));     // 23:30 in Douala
+        rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, late, "finish", null).state());
         assertEquals(Instant.parse("2026-11-03T02:30:00Z"), disputeUntil(late), "Tuesday 03:30 in Douala");
         Instant tuesday = Instant.parse("2026-11-02T23:00:00Z"), payout = Instant.parse("2026-11-03T03:00:00Z");
@@ -770,6 +782,7 @@ class ReferralBonusMySqlVerificationTest {
     }
     private UUID finished(Login rider, Login driver, Mode mode, int seats) {
         UUID id = boarded(rider, driver, mode, seats);
+        rides.presence(driver.token, driver.client, true, THERE);
         assertEquals("finished", rides.driverAction(driver.token, driver.client, id, "finish", null).state());
         return id;
     }
@@ -879,7 +892,7 @@ class ReferralBonusMySqlVerificationTest {
         reviews.decide(agent.token, agent.client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
                 detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+                        .map(r -> EndDates.accepted(r)).toList(), waivers);
         assertEquals("approved", applications.read(driver.token, driver.client, app).state());
         return driver;
     }

@@ -401,7 +401,7 @@ class _MapboxRideMapState extends State<_MapboxRideMap> with SingleTickerProvide
     final o = widget.origin, d = widget.destination, car = widget.driver;
     final look = car != old.driver || _goal(widget) != _goal(old);
     final trip = car == null && (o != old.origin || d != old.destination ||
-        _GoogleRideMapState._signature(widget.paths) != _GoogleRideMapState._signature(old.paths));
+        _pathsSignature(widget.paths) != _pathsSignature(old.paths));
     final covered = _covered;
     _afterLayout(() {
       _panelMoved();

@@ -867,9 +867,9 @@ class AccountDeletionMySqlVerificationTest {
         // Every notification table that names an account, the ones to come included: not one row of Paul's.
         List<String> tables = jdbc.queryForList("SELECT DISTINCT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
                 + "AND COLUMN_NAME='account_id' AND (TABLE_NAME LIKE 'activity\\_%' OR TABLE_NAME LIKE '%notification%' OR TABLE_NAME LIKE 'push\\_%' "
-                + "OR TABLE_NAME='voyage_route_interest') ORDER BY TABLE_NAME", String.class);
+                + "OR TABLE_NAME LIKE 'staff\\_%' OR TABLE_NAME='voyage_route_interest') ORDER BY TABLE_NAME", String.class);
         assertTrue(tables.containsAll(List.of("activity_notification_sent", "activity_optout_day", "notification_preference", "push_device",
-                "voyage_route_interest")), tables.toString());
+                "staff_notice_mute", "staff_notice_recipient", "staff_push_device", "voyage_route_interest")), tables.toString());
         for (String table : tables) assertEquals(0, rows(table, "account_id", account), table + " keeps nothing of the erased account");
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM activity_notification_optout WHERE gate_hash=?", Integer.class, gate),
                 "the count by kind stays: it leads to nobody");

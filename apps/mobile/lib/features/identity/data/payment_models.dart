@@ -133,6 +133,47 @@ class WalletView {
   }
 }
 
+/// Founder, 16 December 2026: money this account paid for a ride or a seat and that nobody has received yet.
+class HeldMoneyItem {
+  const HeldMoneyItem(this.kind, this.reservationId, this.createdAt, this.amountXaf, this.state);
+  /// 'ride' or 'voyage'.
+  final String kind, reservationId;
+  final DateTime createdAt;
+  final int amountXaf;
+  /// 'paid' (not boarded yet), 'riding', 'asked' (waits for « Es-tu bien arrivé ? »), 'disputed' or 'leaving'.
+  final String state;
+}
+
+class HeldMoneyView {
+  const HeldMoneyView(this.totalXaf, this.items);
+  final int totalXaf;
+  final List<HeldMoneyItem> items;
+
+  static HeldMoneyView parse(Object? value) {
+    final v = _exact(value, const {'totalXaf', 'items'});
+    final rows = v['items'], total = _amount(v['totalXaf']);
+    if (rows is! List || rows.length > 50) _bad();
+    final items = List<HeldMoneyItem>.unmodifiable([
+      for (final row in rows)
+        (() {
+          final i = _exact(row, const {'kind', 'reservationId', 'createdAt', 'amountXaf', 'state'});
+          final amount = _amount(i['amountXaf']), kind = _in(i['kind'], const {'ride', 'voyage'});
+          if (amount == 0) _bad();
+          return HeldMoneyItem(kind, _id(i['reservationId']), _time(i['createdAt'])!, amount,
+              _in(i['state'], const {'paid', 'riding', 'asked', 'disputed', 'leaving'}));
+        })(),
+    ]);
+    final sum = items.fold<int>(0, (all, item) => all + item.amountXaf);
+    // The list stops at fifty; the total never does.
+    if (items.length < 50 ? total != sum : total < sum) _bad();
+    return HeldMoneyView(total, items);
+  }
+}
+
+/// Whether the payment provider has still to activate the withdrawals: {state: open|soon}, nothing else.
+bool withdrawalOpeningSoon(Object? value) =>
+    _in(_exact(value, const {'state'})['state'], const {'open', 'soon'}) == 'soon';
+
 /// A private driver's subscription period (K32): awaiting payment until the provider confirms it.
 class SubscriptionPeriodView {
   const SubscriptionPeriodView(this.periodId, this.state, this.priceXaf, this.startsAt, this.endsAt);

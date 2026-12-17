@@ -8,10 +8,12 @@ import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
+import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/notifications/data/notification_models.dart';
 import 'package:waka_mobile/features/notifications/data/phone_notifications.dart';
 import 'package:waka_mobile/features/notifications/presentation/notifications_page.dart';
+import 'package:waka_mobile/features/rides/presentation/arrival_question.dart';
 
 import 'driver_document_test.dart' as fixture;
 
@@ -56,6 +58,16 @@ class NotificationFixture extends fixture.Gateway implements NotificationGateway
 }
 
 /// A phone: allowed or not, and what the permission question answers.
+/// A ride of this client ended far from its arrival: « Es-tu bien arrivé ? » is asked at the opening.
+class _ArrivalAsked extends NotificationFixture implements ArrivalGateway {
+  _ArrivalAsked(super.session);
+  @override
+  Future<List<ArrivalQuestionView>> arrivals(LoginSession s, String c) async => [ArrivalQuestionView(
+      '11111111-2222-4333-8444-555555555555', DateTime.now(), 'client', 'asked', DateTime.now().add(const Duration(hours: 4)), 1154, 0, null)];
+  @override
+  Future<ArrivalQuestionView> answerArrival(LoginSession s, String c, String rideId, bool arrived) => throw UnimplementedError();
+}
+
 class PhoneFixture implements PhoneNotifications {
   PhoneFixture({this.available = true, this.allowed = false, this.answer});
   @override
@@ -230,6 +242,43 @@ void main() {
 
     await tester.runAsync(() => forgetThisPhone(login, phone: phone));
     expect(gateway.forgotten, [phoneToken]);
+  });
+
+  // Seen in the browser, 16 December 2026: four seconds after the opening, this sheet covered the question about a ride.
+  testWidgets('jamais par-dessus « Es-tu bien arrivé ? », et sans compter comme « Plus tard »', (tester) async {
+    await tester.runAsync(() => writePreference('waka_activity_notifications_offer', ''));
+    final login = (await tester.runAsync(() async {
+      final session = fixture.grant();
+      final store = fixture.MemoryStore();
+      await store.write(LoginSnapshot(randomLoginId(), session: session));
+      final login = LoginFlow(_ArrivalAsked(session), store);
+      await login.initialize();
+      return login;
+    }))!;
+    late BuildContext host;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) { host = context; return const Scaffold(); })));
+    Future<void> offer() async {
+      await tester.runAsync(() async {
+        unawaited(offerPhoneNotifications(host, login, phone: PhoneFixture(allowed: true), atOpening: true));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+    }
+    await tester.runAsync(() async {
+      unawaited(askArrival(host, login));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Oui, je suis arrivé'), findsOneWidget);
+    await offer();
+    expect(find.text('Recevoir les bons plans de Ouimoon ?'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Oui, je suis arrivé'), findsNothing);
+    await offer();
+    expect(find.text('Recevoir les bons plans de Ouimoon ?'), findsOneWidget, reason: 'asked at the next opening');
+    await tester.tap(find.text('Plus tard'));
+    await settle(tester);
   });
 
   testWidgets('téléphone déjà autorisé (Android 12) : relié pour les alertes des courses, mais les bons plans attendent « Activer » '

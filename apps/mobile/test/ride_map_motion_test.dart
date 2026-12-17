@@ -18,6 +18,8 @@ import 'package:waka_mobile/features/rides/presentation/road_reports.dart' show 
 /// place back as the real one does.
 class RecordedMap with MockPlatformInterfaceMixin implements GoogleMapsFlutterPlatform {
   Set<Marker> markers = {};
+  Set<Polyline> lines = {};
+  WebGestureHandling? gestures;
   int markerUpdates = 0;
   EdgeInsets padding = EdgeInsets.zero;
   final moves = <CameraPosition>[];
@@ -28,7 +30,8 @@ class RecordedMap with MockPlatformInterfaceMixin implements GoogleMapsFlutterPl
   Marker marker(String id) => markers.singleWhere((m) => m.markerId.value == id);
 
   Future<void> _go(CameraUpdate update, int mapId) async {
-    // The whole trip, framed by its bounds before any driver: the real map alone knows the place that gives.
+    // Framed by bounds, the map would ignore the panel over it: every view is a place and a zoom counted here.
+    expect(update, isA<CameraUpdateNewCameraPosition>());
     if (update is! CameraUpdateNewCameraPosition) return;
     final position = update.cameraPosition;
     moves.add(position);
@@ -43,6 +46,8 @@ class RecordedMap with MockPlatformInterfaceMixin implements GoogleMapsFlutterPl
       {required MapWidgetConfiguration widgetConfiguration, MapConfiguration mapConfiguration = const MapConfiguration(),
       MapObjects mapObjects = const MapObjects()}) {
     markers = mapObjects.markers;
+    lines = mapObjects.polylines;
+    gestures = mapConfiguration.webGestureHandling;
     padding = mapConfiguration.padding ?? EdgeInsets.zero;
     if (!_created) {
       _created = true;
@@ -315,6 +320,79 @@ void main() {
       await tester.pumpAndSettle();
       expect(map.moves, hasLength(asked + 1));
       expect(nearEdge(const Rect.fromLTRB(0, 0, 390, 844 - panel), spotOnMap(here, map.moves.last, const Offset(195, 422))), isFalse);
+    });
+
+    // The tester's recordings of 16 December 2026, on two iPhones.
+    group('retour du 16 décembre', () {
+      const centre = Offset(195, 422);
+      void seen(Iterable<RidePoint> points, {double card = panel}) {
+        final free = Rect.fromLTRB(0, 0, 390, 844 - card);
+        for (final p in points) {
+          expect(free.contains(spotOnMap(p, map.moves.last, centre)), isTrue, reason: '$p is under the panel or off the map');
+        }
+      }
+      /// The client's orange figure stands 37 px above his place: whole on the screen too.
+      void whole(RidePoint client) => expect(spotOnMap(client, map.moves.last, centre).dy, greaterThanOrEqualTo(37 + 4),
+          reason: 'the figure is cut by the top of the screen');
+      Widget driverPage({required RidePoint here, List<RidePath> paths = const [], List<RidePoint> possible = const [], double card = panel}) => MaterialApp(
+          home: MediaQuery(data: const MediaQueryData(size: size), child: Scaffold(body: Stack(children: [
+            Positioned.fill(child: Builder(builder: (context) => googleRideMap(context, here, null, (_) {}, paths: paths, prospects: possible))),
+            // The card of the new ride makes the panel grow in the same frame.
+            Align(alignment: Alignment.bottomCenter, child: Material(
+                child: SizedBox(height: possible.isEmpty ? 200 : card, width: double.infinity))),
+          ]))));
+
+      testWidgets('une nouvelle course : sa voiture, le client et le trajet se voient au-dessus du panneau', (tester) async {
+        final here = off(pickup, north: -600, east: -400);
+        await open(tester, driverPage(here: here));
+        await tester.pumpWidget(driverPage(here: here, paths: [RidePath.client(const [pickup, dropoff])], possible: const [pickup]));
+        await tester.pumpAndSettle();
+        seen([here, pickup, dropoff]);
+        whole(pickup);
+      });
+
+      testWidgets('la course proposée reste à l’écran quand le chauffeur avance ; la carte ne bouge que s’il en sort', (tester) async {
+        final here = off(pickup, north: -600, east: -400), paths = [RidePath.client(const [pickup, dropoff])];
+        Widget offered(RidePoint at) => driverPage(here: at, paths: paths, possible: const [pickup]);
+        await open(tester, offered(here));
+        final asked = map.moves.length;
+        await tester.pumpWidget(offered(off(here, north: 30)));
+        await tester.pumpAndSettle();
+        expect(map.moves, hasLength(asked), reason: 'still in view');
+        final away = off(here, north: -1500);
+        await tester.pumpWidget(offered(away));
+        await tester.pumpAndSettle();
+        seen([away, pickup, dropoff]);
+      });
+
+      testWidgets('une nouvelle course sans son trajet : sa voiture et le client se voient quand même', (tester) async {
+        final here = off(pickup, north: -634, east: 680); // the trial of 16 December: his client's figure was cut
+        await open(tester, driverPage(here: here));
+        await tester.pumpWidget(driverPage(here: here, possible: const [pickup], card: 554));
+        await tester.pumpAndSettle();
+        seen([here, pickup], card: 554); // 290 px of map left, as on the tester's iPhone
+        whole(pickup);
+      });
+
+      testWidgets('le client voit tout son trajet au-dessus du prix', (tester) async {
+        await open(tester, page());
+        seen(const [pickup, dropoff]);
+      });
+
+      testWidgets('dans un navigateur, un seul doigt déplace la carte', (tester) async {
+        await open(tester, page());
+        expect(map.gestures, WebGestureHandling.greedy);
+      });
+
+      testWidgets('le chemin bleu jusqu’au client passe par-dessus la suite du trajet', (tester) async {
+        final here = off(pickup, north: 600);
+        // The trip comes back along the street he takes to the client.
+        final plan = RidePath.tour([here, pickup, here, dropoff], pickup, Colors.white);
+        expect(plan.map((p) => p.name), ['approche', 'combine'], reason: 'the legend names the way to the client first');
+        await open(tester, driverPage(here: here, paths: plan));
+        int height(String name) => map.lines.singleWhere((l) => l.polylineId.value.startsWith(name)).zIndex;
+        expect(height('approche'), greaterThan(height('combine')));
+      });
     });
 
     testWidgets('avant qu’un chauffeur ne vienne, aucun bouton', (tester) async {

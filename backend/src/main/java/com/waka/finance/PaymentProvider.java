@@ -23,6 +23,9 @@ public interface PaymentProvider {
         static Started refused(String code) { return new Started(null, null, code); }
     }
 
+    /** The code of SasPay while it has not activated the withdrawals of this merchant (read in our journal on 16 December 2026). */
+    String PAYOUTS_NOT_OPEN = "payout_not_enabled";
+
     String name();
 
     /** Asks the payer to confirm {@code amountXaf} on their phone. {@code reference} is WAKA's payment id. */

@@ -8,7 +8,13 @@ import '../../identity/data/ride_models.dart';
 /// Opens a navigation link in the phone's maps app (Google Maps or Waze); tests replace it.
 typedef OpenLink = Future<bool> Function(Uri link);
 
-Future<bool> openExternally(Uri link) => launchUrl(link, mode: LaunchMode.externalApplication);
+Future<bool> openExternally(Uri link) async {
+  try {
+    return await launchUrl(link, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false; // no app for this link: the page says so
+  }
+}
 
 /// Turn-by-turn guidance by the maps app the driver already has, free: the destination is filled in.
 Uri googleMapsNavigation(RidePoint to) => Uri.https('www.google.com', '/maps/dir/', {

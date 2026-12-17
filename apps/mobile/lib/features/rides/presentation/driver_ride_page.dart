@@ -9,6 +9,9 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/waka_page.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 
+import '../../drivers/presentation/car_seats_page.dart';
+import '../../drivers/presentation/driver_access_page.dart';
+import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -17,6 +20,8 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/presentation/notifications_page.dart' show websiteRideAlerts;
+import 'arrival_question.dart';
+import 'boarding_code_sheet.dart';
 import 'city_ride_page.dart';
 import 'driving_bar.dart';
 import 'driving_view.dart';
@@ -24,6 +29,7 @@ import 'place_sources.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
+import '../application/screen_changes.dart';
 import '../data/driving_road.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
@@ -63,6 +69,9 @@ String driverStateLabel(String state) => switch (state) {
   'expired' => tr('Le client n’a pas payé à temps : la course est annulée.'),
   _ => state,
 };
+
+/// Beyond this from the arrival, the client is asked before the driver is paid (the server's own limit).
+const arrivalMetres = 500.0;
 
 /// « d’Aline », not « de Aline »: French shortens « de » before a vowel.
 String withElision(String sentence, String name) =>
@@ -107,7 +116,8 @@ class DriverRidePage extends StatefulWidget {
   /// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): online and rung with the phone locked.
   final StayOnline stay;
   /// On the website, asks the browser for the notifications that ring for a ride, when he touches « En ligne ».
-  final Future<void> Function(LoginFlow login) rideAlerts;
+  /// False when this phone could ring for a ride and its notifications were refused.
+  final Future<bool> Function(LoginFlow login) rideAlerts;
   @override
   State<DriverRidePage> createState() => _DriverRidePageState();
 }
@@ -115,11 +125,12 @@ class DriverRidePage extends StatefulWidget {
 class _DriverRidePageState extends State<DriverRidePage> {
   DriverRideGateway get _gateway => widget.login.gateway as DriverRideGateway;
   final _where = TextEditingController(), _whereTo = TextEditingController();
-  final Map<String, TextEditingController> _codes = {};
   bool _online = false, _busy = false, _gpsMissing = false;
   /// Where the driver is and, optionally, where he goes (R15), by name (K35), GPS or the map.
   _Spot _spot = _Spot.here;
   List<PlaceSuggestion> _places = const [];
+  /// What was written when the search answered no place at all.
+  String? _nothingFor;
   String _placeSession = randomLoginId();
   Timer? _typing;
   RidePoint? _position, _destination;
@@ -153,9 +164,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// A ride waited for his answer at the last read: the phone may still be ringing.
   bool _ringing = false;
   /// Rides carried now, plus the ones that just ended until the driver closes them.
-  List<CityRideView> _rides = const [];
+  /// The rides as the server last answered them, whatever asked for it: the window of a code no longer waited for closes.
+  List<CityRideView> _lastRides = const [];
+  List<CityRideView> get _rides => _lastRides;
+  set _rides(List<CityRideView> rides) {
+    _lastRides = rides;
+    final asked = _codeOf;
+    if (asked != null) _codeWaiting.value = _waitsForCode(asked);
+  }
   String? _message, _quietFailure;
-  Timer? _poll, _presence, _gps, _roadTimer;
+  /// This phone could ring for a ride and its notifications are refused.
+  bool _alertsBlocked = false;
+  Timer? _nearbyTimer, _presence, _gps, _roadTimer;
+  /// His rides and the rides offered to him, read when the server tells that they changed.
+  LiveRefresh? _live;
   late final _incidents = IncidentSender(widget.login);
   late final AppLifecycleListener _lifecycle;
   /// Founder, 10 December 2026: road reports near the car (drivers only) and what the voice already said.
@@ -171,7 +193,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _lifecycle = AppLifecycleListener(onResume: () {
       if (!_online) return;
       _run(() => _sendPresence(true), quiet: true);
-      _run(_refreshNow, quiet: true);
+      // [_live] reads the rides by itself then.
+      if (_live == null) _run(_refreshNow, quiet: true);
     });
     // The position is looked for once: « Où es-tu ? » only shows when the phone cannot tell.
     widget.readPosition().then((gps) {
@@ -183,6 +206,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _run(() async {
       final (session, client) = _context();
       final rides = await _gateway.driverRides(session, client);
+      // His file says whether the car still has no number of seats; unread, the page simply does not say it.
+      if (mounted && widget.login.application == null && !widget.login.noApplication) {
+        unawaited(widget.login.refreshApplication().then((_) { if (mounted) setState(() {}); }));
+      }
       if (!mounted || rides.isEmpty) return;
       setState(() => _rides = rides);
       if (_carrying) await _sendPresence(true);
@@ -197,19 +224,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
     unawaited(widget.stay.stop());
     _voiceLater?.cancel();
     _noticeGone?.cancel();
-    _poll?.cancel();
-    _roadTimer?.cancel();
-    _presence?.cancel();
-    _gps?.cancel();
-    for (final flight in [_gpsFlight, _pollFlight, _presenceFlight, _roadFlight]) {
-      flight.cancel();
-    }
+    _stopTimers();
     _typing?.cancel();
     _where.dispose();
     _whereTo.dispose();
-    for (final c in _codes.values) {
-      c.dispose();
-    }
+    _codeWaiting.dispose();
     _lookingAround.dispose();
     if (_online && !_carrying) {
       // Leaving the screen ends the availability: nobody is proposed a driver who is not looking.
@@ -231,17 +250,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
     return (session, client);
   }
 
-  Future<void> _run(Future<void> Function() action, {bool quiet = false}) async {
-    if (_busy && !quiet) return;
+  Future<Reading> _run(Future<void> Function() action, {bool quiet = false}) async {
+    if (_busy && !quiet) return Reading.answered;
     if (!quiet) setState(() { _busy = true; _message = null; });
     try {
       await action();
       // A background refresh that works again clears the message its earlier failure left (a server restarting).
       if (quiet && mounted && _message != null && _message == _quietFailure) setState(() => _message = null);
+      return Reading.answered;
     } on PhotoProblem catch (problem) {
       if (mounted) setState(() => _message = driverRideMessage(problem.failure));
       if (quiet) _quietFailure = _message;
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
+      return Reading.of(problem.failure);
     } finally {
       if (mounted && !quiet) setState(() => _busy = false);
     }
@@ -448,7 +469,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       final (session, client) = _context();
       final list = await (widget.login.gateway as RideGateway)
           .placeSuggestions(session, client, text.trim(), _placeSession, near: _position ?? _destination);
-      if (mounted && spot == _spot) setState(() => _places = list);
+      if (mounted && spot == _spot) setState(() { _places = list; _nothingFor = list.isEmpty ? text.trim() : null; });
     }, quiet: true));
   }
 
@@ -469,9 +490,32 @@ class _DriverRidePageState extends State<DriverRidePage> {
     });
   });
 
+  /// What stops him, each with the button that repairs it (founder, 16 December 2026).
+  Widget _blocked(ThemeData theme, String text, String action, VoidCallback repair, {Key? key}) => Card(
+    key: key,
+    margin: const EdgeInsets.only(bottom: 12),
+    child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(liveRegion: true, child: Text(text, style: theme.textTheme.bodyMedium)),
+      Align(alignment: AlignmentDirectional.centerEnd, child: TextButton(onPressed: _busy ? null : repair, child: Text(action))),
+    ])),
+  );
+
+  List<Widget> _repairs(ThemeData theme) => [
+    if (carSeatsMissing(widget.login))
+      _blocked(theme, tr('Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.'), tr('Ajouter mes places'),
+          () async { await openCarSeats(context, widget.login); if (mounted) setState(() {}); }, key: const Key('places-manquantes')),
+    if (_alertsBlocked)
+      _blocked(theme, tr('Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.'), tr('Les autoriser'), () async {
+        final on = await openNotificationHelp(context, () => widget.rideAlerts(widget.login));
+        if (on && mounted) setState(() => _alertsBlocked = false);
+      }, key: const Key('notifications-bloquees')),
+  ];
+
   Future<void> _goOnline() => _run(() async {
     // At the touch itself: a browser may refuse to ask later.
-    unawaited(widget.rideAlerts(widget.login));
+    unawaited(widget.rideAlerts(widget.login).then((on) {
+      if (mounted && _alertsBlocked == on) setState(() => _alertsBlocked = !on);
+    }));
     if (_whereTo.text.trim().isNotEmpty && _destination == null) {
       setState(() => _message = tr('Choisis ta direction dans la liste qui s’affiche, ou efface-la.'));
       return;
@@ -493,7 +537,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   });
 
   void _startTimers() {
-    _stopTimers();
+    _stopTimers(listening: true);
     final every = widget.pollEvery, presence = _following ? widget.followEvery : widget.presenceEvery;
     // In navigation the car moves on the map every 2 seconds (the server still gets the position every 5).
     if (_following && widget.followEvery != null) {
@@ -504,7 +548,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
       }));
     }
     if (every != null) {
-      _poll = Timer.periodic(every, (_) => _pollFlight.run(() async { if (mounted) await _run(_refreshNow, quiet: true); }));
+      (_live ??= LiveRefresh(login: widget.login, parts: const {'rides', 'proposals'}, every: every,
+          // Told of his rides alone: his client may just have said that they arrived.
+          read: (parts) async => mounted
+              ? await _run(() => _refreshTold(parts, shares: !parts.contains('proposals')), quiet: true) : Reading.answered)).start();
+      // The clients off his way come and go all around: no word of the server for them, the usual reading.
+      var turns = 0;
+      _nearbyTimer = Timer.periodic(every, (_) {
+        if (every * ++turns < LiveRefresh.afterRefusals(_nearbyRefused, every, const Duration(seconds: 20))) return;
+        turns = 0;
+        _nearbyFlight.run(() async { if (mounted) await _refreshNearby(); });
+      });
     }
     // The server forgets a position older than 60 seconds.
     if (presence != null) {
@@ -522,46 +576,79 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   /// Each background refresh waits for its previous answer on a slow network (one request at a time per kind).
-  final _gpsFlight = SingleFlight(), _pollFlight = SingleFlight(), _presenceFlight = SingleFlight(), _roadFlight = SingleFlight();
+  final _gpsFlight = SingleFlight(), _nearbyFlight = SingleFlight(), _presenceFlight = SingleFlight(), _roadFlight = SingleFlight();
 
-  void _stopTimers() {
-    for (final flight in [_gpsFlight, _pollFlight, _presenceFlight, _roadFlight]) {
+  /// [listening]: the timers start again at once, so the question open to the server stays open.
+  void _stopTimers({bool listening = false}) {
+    for (final flight in [_gpsFlight, _nearbyFlight, _presenceFlight, _roadFlight]) {
       flight.cancel();
     }
-    _poll?.cancel();
+    if (!listening) _live?.stop();
+    _nearbyTimer?.cancel();
     _roadTimer?.cancel();
     _presence?.cancel();
     _gps?.cancel();
   }
 
-  Future<void> _refreshNow() async {
+  /// [shares]: what he waits for is read again at once, instead of every thirty seconds.
+  Future<void> _refreshNow({bool shares = false}) async {
+    await _refreshTold(const {'rides', 'proposals'}, shares: shares);
+    await _refreshNearby();
+  }
+
+  Future<void> _refreshTold(Set<String> parts, {bool shares = false}) async {
     final (session, client) = _context();
-    if (_rides.isNotEmpty) {
+    if (_rides.isNotEmpty && parts.contains('rides')) {
       final carried = await _gateway.driverRides(session, client);
       // Keep the ones that just ended (with their outcome) until the driver closes them.
-      final ended = <CityRideView>[];
+      final ended = <CityRideView>[], unsure = <String>[];
+      final again = shares || DateTime.now().difference(_sharesRead) > const Duration(seconds: 30);
       for (final r in _rides) {
         if (carried.any((c) => c.reservationId == r.reservationId)) continue;
-        ended.add(r.active ? await _gateway.cityRide(session, client, r.reservationId) : r);
+        final last = r.active ? await _gateway.cityRide(session, client, r.reservationId) : r;
+        ended.add(last);
+        // Ended far from the arrival, its share waits for the client (founder, 16 December 2026): nothing said before it is read.
+        if (last.state == 'finished' && widget.login.gateway is ArrivalGateway) {
+          if (r.active) _waitingShares[r.reservationId] = null;
+          if (r.active || (again && _waitingShares.containsKey(r.reservationId))) unsure.add(r.reservationId);
+        }
       }
       if (mounted) setState(() => _rides = [...carried, ...ended]);
+      if (unsure.isNotEmpty) await _readShares(unsure);
       // A ride ended (a client cancelled, did not pay…): its stops leave the yellow tour at once.
       if (ended.any((r) => !r.active) && _stops.any((s) => ended.any((r) => r.reservationId == s.reservationId))) await _refreshTour();
     }
-    if (_canReceive) {
+    if (_canReceive && parts.contains('proposals')) {
       final list = await _gateway.driverProposals(session, client);
       if (mounted) setState(() => _proposals = list);
       _alertNew(list);
       if (list.isEmpty && _ringing) widget.stay.rideGone();
       _ringing = list.isNotEmpty;
-      if (_destination != null) {
-        try {
-          final nearby = await _gateway.nearbyClients(session, client);
-          if (mounted) setState(() => _nearby = nearby);
-        } on PhotoProblem {
-          // The red lines are only an aid: the proposals stay.
-        }
-      }
+      _leaveInTime(list);
+    }
+  }
+
+  /// A ride nobody answers leaves his screen when its thirty seconds are over: the server says nothing then.
+  void _leaveInTime(List<DriverProposalView> list) {
+    final every = widget.pollEvery;
+    if (list.isEmpty || every == null) return;
+    final left = list.map((p) => p.expiresAt).reduce((a, b) => a.isBefore(b) ? a : b).difference(DateTime.now());
+    // The clock of a phone may be wrong: never sooner than the usual reading, never later than a ride may wait.
+    _live?.readIn(left < every ? every : left > const Duration(seconds: 30) ? const Duration(seconds: 30) : left + const Duration(milliseconds: 300));
+  }
+
+  /// Refused one after the other by a full server: asked less and less often, like the rest ([LiveRefresh]).
+  int _nearbyRefused = 0;
+  Future<void> _refreshNearby() async {
+    if (!_canReceive || _destination == null) return;
+    try {
+      final (session, client) = _context();
+      final nearby = await _gateway.nearbyClients(session, client);
+      _nearbyRefused = 0;
+      if (mounted) setState(() => _nearby = nearby);
+    } on PhotoProblem catch (problem) {
+      _nearbyRefused = Reading.of(problem.failure) == Reading.refused ? _nearbyRefused + 1 : 0;
+      // The red lines are only an aid: the proposals stay, and so does what their own reading has to say.
     }
   }
 
@@ -669,8 +756,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _navigateNow();
   });
 
-  TextEditingController _code(String rideId) => _codes.putIfAbsent(rideId, TextEditingController.new);
-
   Future<void> _scan(CityRideView ride) async {
     final scan = await scanBoardingQr(context);
     if (scan == null || !mounted) return;
@@ -678,8 +763,24 @@ class _DriverRidePageState extends State<DriverRidePage> {
       setState(() => _message = tr('Ce QR code est celui d’une autre course.'));
       return;
     }
-    _code(ride.reservationId).text = scan.code;
-    await _act(ride, 'board');
+    await _act(ride, 'board', code: scan.code);
+  }
+
+  /// The client still at the door, his code not entered yet.
+  bool _waitsForCode(String reservationId) => _rides.any((r) => r.reservationId == reservationId && r.state == 'driver_arrived');
+  /// The ride whose six digits are asked, and whether they still are.
+  String? _codeOf;
+  final _codeWaiting = ValueNotifier(false);
+
+  /// The six digits, in one window over the map: a wrong code is read there, where it was typed.
+  Future<void> _askCode(CityRideView ride) async {
+    _codeOf = ride.reservationId;
+    _codeWaiting.value = _waitsForCode(ride.reservationId);
+    await askBoardingCode(context, who: ride.clientFirstName, waiting: _codeWaiting,
+        onHelp: _incidents.available ? () => _report(ride) : null, send: (code) async {
+      await _act(ride, 'board', code: code);
+      return _waitsForCode(ride.reservationId) ? _message ?? tr('La réponse n’est pas arrivée. Réessaie.') : null;
+    });
   }
 
   String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats});
@@ -709,24 +810,58 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Before boarding only, as on the server.
   static const _cancellable = {'awaiting_payment', 'confirmed', 'driver_arrived'};
 
-  Future<void> _act(CityRideView ride, String action) => _run(() async {
+  Future<void> _act(CityRideView ride, String action, {String? code}) => _run(() async {
     final (session, client) = _context();
-    final code = action == 'board' ? _code(ride.reservationId).text.trim() : null;
-    if (action == 'board' && !RegExp(r'^[0-9]{6}$').hasMatch(code!)) {
-      setState(() => _message = tr('Le code du client a 6 chiffres.'));
-      return;
-    }
     final fresh = await _gateway.driverRideAction(session, client, ride.reservationId, action, code);
     if (!mounted) return;
     setState(() {
       _rides = [for (final r in _rides) r.reservationId == fresh.reservationId ? fresh : r];
-      if (action == 'board') {
-        _code(ride.reservationId).clear();
-        _panelOpen = false;
-      }
+      if (action == 'board') _panelOpen = false;
     });
     if (action != 'arrive') await _refreshTour();
   });
+
+  /// Founder, 16 December 2026 (« Demander au client »): ended more than 500 m from the arrival, a ride is paid once the
+  /// client says they arrived. The driver knows it before he ends it; the server decides from the position just sent.
+  /// The shares not in his earnings yet; null while it is not known.
+  final Map<String, ArrivalQuestionView?> _waitingShares = {};
+  DateTime _sharesRead = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _readShares(List<String> rides) async {
+    _sharesRead = DateTime.now();
+    final read = await readArrivals(widget.login);
+    if (!mounted || read == null) return;
+    setState(() {
+      for (final id in rides) {
+        final waiting = read.where((a) => a.viewerRole == 'driver' && a.reservationId == id).firstOrNull;
+        waiting == null ? _waitingShares.remove(id) : _waitingShares[id] = waiting;
+      }
+    });
+  }
+
+  Future<void> _finish(CityRideView ride) async {
+    if (widget.login.gateway is! ArrivalGateway) return _act(ride, 'finish');
+    if (_online) await _run(() => _sendPresence(true), quiet: true);
+    if (!mounted || !_still(ride, const {'boarded'})) return;
+    final here = _online ? _position : null, away = here == null ? null : metresBetween(here, ride.dropoff);
+    if (away == null || away > arrivalMetres) {
+      final ok = await askBefore(context, title: tr('Terminer loin de l’arrivée ?'),
+          text: '${away == null ? tr('Ta position n’est pas connue.') : tr('Tu es à {distance} de l’arrivée.', {'distance': shortDistance(away)})} '
+              '${tr('Ton client devra dire qu’il est bien arrivé avant que tes {driverXaf} F soient dans tes gains.', {'driverXaf': ride.driverXaf})}',
+          keep: tr('Continuer la course'), act: tr('Terminer quand même'));
+      if (!ok || !_still(ride, const {'boarded'})) return;
+    }
+    _waitingShares[ride.reservationId] = null;
+    await _act(ride, 'finish');
+    if (_still(ride, const {'finished'})) await _readShares([ride.reservationId]);
+  }
+
+  /// What a ride that ended says: the share is in his earnings, waits for the client, or is not known yet.
+  String _endText(CityRideView ride) {
+    if (ride.state != 'finished' || !_waitingShares.containsKey(ride.reservationId)) return driverStateLabel(ride.state);
+    final waiting = _waitingShares[ride.reservationId];
+    return waiting == null ? tr('Course terminée. Regarde ta part dans « Mon argent ».') : waitingRideText(waiting);
+  }
 
   /// Founder, 9 December 2026: messages with the other party inside Ouimoon (no phone number circulates).
   RideChatGateway? get _chat => widget.login.gateway is RideChatGateway ? widget.login.gateway as RideChatGateway : null;
@@ -779,7 +914,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   void _close(CityRideView ride) => setState(() {
     _rides = _rides.where((r) => r.reservationId != ride.reservationId).toList();
-    _codes.remove(ride.reservationId)?.dispose();
     _message = null;
   });
 
@@ -807,6 +941,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       );
 
   List<Widget> _suggestions(_Spot spot) => [
+    if (_spot == spot && _places.isEmpty && _nothingFor != null && _nothingFor == (spot == _Spot.here ? _where : _whereTo).text.trim())
+      Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Semantics(liveRegion: true,
+          child: Text(tr('Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.')))),
     if (_spot == spot)
       for (final place in _places)
         ListTile(
@@ -829,7 +966,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       'confirmed' => tr('Aller chercher {who}', {'who': who}),
       'driver_arrived' => tr('Tu es au départ : demande le code à {who}', {'who': who}),
       'boarded' => tr('Déposer {who}', {'who': who}),
-      _ => driverStateLabel(ride.state),
+      _ => _endText(ride),
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -861,14 +998,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 label: Text(tr('Scanner le QR code du client'))),
             const SizedBox(height: 8),
           ],
-          TextField(controller: _code(ride.reservationId), keyboardType: TextInputType.number, maxLength: 6,
-              decoration: InputDecoration(labelText: tr('Code du client (6 chiffres)'))),
-          OutlinedButton.icon(onPressed: _busy ? null : () => _act(ride, 'board'), icon: const Icon(Icons.login),
-              label: Text(tr('Faire monter le client'))),
+          if (canScanQr) OutlinedButton.icon(onPressed: _busy ? null : () => _askCode(ride), icon: const Icon(Icons.dialpad),
+              label: Text(tr('Écrire le code du client')))
+          else FilledButton.icon(onPressed: _busy ? null : () => _askCode(ride), icon: const Icon(Icons.dialpad),
+              label: Text(tr('Écrire le code du client'))),
           TextButton(onPressed: _busy ? null : () => _confirmAbsent(ride), child: Text(tr('Client absent (après 5 min)'))),
         ],
         if (ride.state == 'boarded')
-          Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'finish'),
+          Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _finish(ride),
               icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
         if (_cancellable.contains(ride.state))
           TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
@@ -1013,7 +1150,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
-                  if (tour.isNotEmpty)
+                  // In the open panel too, where « Urgence » and the road report no longer cover them.
+                  if (tour.isNotEmpty && !_panelOpen)
                     ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour))),
                   if (_notice != null) _noticeCard(scheme),
                 ])))),
@@ -1141,7 +1279,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       onOpen: () => _openPanel(true), onStop: _toggleFollow,
       notices: [
         if (_message != null) DrivingNotice(Icons.error_outline, _message!, () => _openPanel(true), alert: true),
-        if (ended != null) DrivingNotice(Icons.info_outline, driverStateLabel(ended.state), () => _openPanel(true)),
+        if (ended != null) DrivingNotice(Icons.info_outline, _endText(ended), () => _openPanel(true)),
         for (final r in _rides) ...[
           if (r.state == 'awaiting_payment')
             DrivingNotice(Icons.hourglass_top_rounded, tr('En attente du paiement du client'), () => _openPanel(true), until: r.holdExpiresAt),
@@ -1156,12 +1294,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
         'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
         'driver_arrived' => [
           if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
-          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _openPanel(true)),
-          // The six digits are typed in the panel.
-          if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _openPanel(true),
+          else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _askCode(ride)),
+          if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _askCode(ride),
               child: Text(tr('Code'))),
         ],
-        'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _act(ride, 'finish'))],
+        'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _finish(ride))],
         _ => const [],
       },
     ));
@@ -1184,6 +1321,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
       // Above the list, always in view: a wrong code or a refusal is read where the driver is, however long the list.
       if (_message != null) Padding(padding: EdgeInsets.fromLTRB(20, _following ? 0 : 14, 20, 8),
           child: Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600)))),
+      if (_message != null && _message == driverRideMessage(PhotoFailure.driverNotAllowed))
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Align(alignment: AlignmentDirectional.centerStart,
+            child: TextButton(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                builder: (_) => DriverAccessPage(login: widget.login))), child: Text(tr('Voir ce qui bloque'))))),
       Flexible(child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, _following ? 0 : 10, 20, offer == null ? 16 : 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -1199,10 +1340,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
                   style: theme.textTheme.bodySmall),
           ])),
           if (_online || _carrying)
-            IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_refreshNow), icon: const Icon(Icons.refresh)),
+            IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(() => _refreshNow(shares: true)), icon: const Icon(Icons.refresh)),
         ]),
         if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
         const SizedBox(height: 12),
+        ..._repairs(theme),
         if (!_online) ...[
           Center(child: Semantics(button: true, label: tr('Passer en ligne'), child: Material(
             color: scheme.primary,
@@ -1232,9 +1374,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
             Text(tr('Avec une direction, tu reçois les clients proches qui vont dans ton sens.'),
                 style: theme.textTheme.bodySmall),
           ],
-          if (_gpsMissing && _position == null)
+          if (_gpsMissing && _position == null) ...[
             Padding(padding: EdgeInsets.only(top: 8),
                 child: Text(tr('Ta position est introuvable : écris où tu es, ou touche la carte.'))),
+            Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+                onPressed: _busy ? null : () async { if (await openLocationHelp(context) && mounted) await _goOnline(); },
+                child: Text(tr('Autoriser ma position')))),
+          ],
         ],
         if (_visibleNearby.isNotEmpty) ...[
           const SizedBox(height: 12),

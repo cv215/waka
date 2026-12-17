@@ -7,6 +7,7 @@ import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web
 import 'driver_withdrawals.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
+import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
 import 'support_mail.dart';
 
 /// Refusal or failure of one call; [code] is the server's safe code when one was given.
@@ -688,13 +689,14 @@ class AdminApi {
 
   /// [action]: 'accept', or 'request_correction' with a reason. [key] stays the same when the agent retries.
   Future<void> decideDriverPiece(ClientSession session, String clientRef, AdminSession admin, String key, DriverPieceItem piece,
-      String action, String? reasonCode) async {
-    if (!uuidPattern.hasMatch(key) || !{'accept', 'request_correction'}.contains(action) || (action == 'accept') != (reasonCode == null) ||
+      String action, String? reasonCode, {String? endDate}) async {
+    if (!uuidPattern.hasMatch(key) || !{'accept', 'request_correction'}.contains(action) ||
+        (endDate != null) != (action == 'accept' && piece.asksEndDate) || (action == 'accept') != (reasonCode == null) ||
         (reasonCode != null && !reasonPattern.hasMatch(reasonCode))) {
       throw const ApiProblem(400, null);
     }
     final value = await _json('POST', '/api/v1/admin/driver-pieces/${uuid(piece.pieceId)}/decisions', 200, session: session,
-        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? ''});
+        clientRef: clientRef, admin: admin, key: key, body: {'action': action, 'reasonCode': reasonCode ?? '', 'endDate': ?endDate});
     if (value is! Map || value['pieceId'] != piece.pieceId || value['state'] != (action == 'accept' ? 'accepted' : 'to_correct')) {
       throw const ApiProblem(0, null);
     }
@@ -866,6 +868,49 @@ class AdminApi {
   static const settingChanged = 'SETTING_CHANGED';
   static const _activitySettings = '/api/v1/admin/settings/activity-notifications';
   static const _disputeWindow = '/api/v1/admin/settings/payment-dispute-window';
+
+  // K61 (founder, 16 December 2026): what waits in the person's own work, and the phones told about it.
+
+  static const _notices = '/api/v1/admin/notices';
+
+  /// The number on the bell, and whether something urgent is among them.
+  Future<(int, bool)> unreadNotices(ClientSession session, String clientRef, AdminSession admin) async {
+    final m = exact(await _json('GET', '$_notices/unread', 200, session: session, clientRef: clientRef, admin: admin), {'count', 'urgent'});
+    final count = m['count'], urgent = m['urgent'];
+    if (count is! int || count < 0 || urgent is! bool) throw const ResponseShapeError();
+    return (count, urgent);
+  }
+
+  Future<StaffNoticePage> notices(ClientSession session, String clientRef, AdminSession admin) async =>
+      StaffNoticePage.parse(await _json('GET', _notices, 200, session: session, clientRef: clientRef, admin: admin, maxBytes: 65536));
+
+  /// [asOf]: the moment the list itself gave. What arrived since stays unread.
+  Future<void> readNotices(ClientSession session, String clientRef, AdminSession admin, String asOf) =>
+      _json('POST', '$_notices/read', 204, session: session, clientRef: clientRef, admin: admin, body: {'asOf': asOf});
+
+  Future<NoticeSettings> noticeSettings(ClientSession session, String clientRef, AdminSession admin) async =>
+      NoticeSettings.parse(await _json('GET', '$_notices/settings', 200, session: session, clientRef: clientRef, admin: admin));
+
+  Future<NoticeSettings> chooseNoticeSubject(ClientSession session, String clientRef, AdminSession admin, String code,
+      {required bool on}) async {
+    if (!RegExp(r'^[a-z]{3,16}$').hasMatch(code)) throw const ApiProblem(400, null);
+    return NoticeSettings.parse(await _json('PUT', '$_notices/subjects/$code', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'state': on ? 'on' : 'off'}));
+  }
+
+  /// This browser's subscription. With [confirm] the server sends one notification at once: the second value says whether
+  /// the push service took it.
+  Future<(String, bool?)> addNoticeDevice(ClientSession session, String clientRef, AdminSession admin, String token,
+      {required bool confirm}) async {
+    final m = exact(await _json('POST', '$_notices/devices', 200, session: session, clientRef: clientRef, admin: admin,
+        body: {'token': token, 'confirm': confirm ? 'yes' : 'no'}, timeout: const Duration(seconds: 30)), {'id', 'reached'});
+    final reached = m['reached'];
+    if (reached is! bool?) throw const ResponseShapeError();
+    return (uuid(m['id']), reached);
+  }
+
+  Future<void> removeNoticeDevice(ClientSession session, String clientRef, AdminSession admin, String id) =>
+      _json('DELETE', '$_notices/devices/${uuid(id)}', 204, session: session, clientRef: clientRef, admin: admin);
 
   Future<http.Response> _send(String method, String path, {ClientSession? session, String? clientRef,
       AdminSession? admin, String? key, Map<String, Object?>? body, http.Client? through, String? accept,

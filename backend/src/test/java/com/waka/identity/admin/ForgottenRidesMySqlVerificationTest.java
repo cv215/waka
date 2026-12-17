@@ -6,6 +6,7 @@ import com.waka.geo.GeoPoint;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.VehicleFields;
 import com.waka.identity.files.DriverDocumentService;
@@ -229,6 +230,7 @@ class ForgottenRidesMySqlVerificationTest {
 
         // Neither the next round nor a late « Terminer » pays a second time.
         assertEquals(closed(0, 0, 0), rides.closeForgotten(at.plus(Duration.ofDays(3))));
+        rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, ride, "finish", null).state());
         assertEquals(279, earnings(paul));
         assertEquals(9_680, credit(aminata));
@@ -263,6 +265,7 @@ class ForgottenRidesMySqlVerificationTest {
         assertEquals(1, told(paul).size());
         // He still enters it: the ride goes on as usual.
         rides.driverAction(paul.token, paul.client, ride, "board", rides.ride(aminata.token, aminata.client, ride).boardingCode());
+        rides.presence(paul.token, paul.client, true, THERE);
         assertEquals("finished", rides.driverAction(paul.token, paul.client, ride, "finish", null).state());
         assertEquals(279, earnings(paul));
     }
@@ -271,6 +274,7 @@ class ForgottenRidesMySqlVerificationTest {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         fund(aminata, 10_000);
         UUID ended = boarded(aminata, paul);
+        rides.presence(paul.token, paul.client, true, THERE);
         rides.driverAction(paul.token, paul.client, ended, "finish", null);
         UUID forgotten = boarded(aminata, paul);
         assertEquals(closed(0, 1, 0), rides.closeForgotten(boardedAt(forgotten).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2))));
@@ -346,6 +350,7 @@ class ForgottenRidesMySqlVerificationTest {
             for (int i = 1; i <= 4; i++) {
                 UUID ride = boarded(aminata, paul);
                 Instant at = boardedAt(ride).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2));
+                rides.presence(paul.token, paul.client, true, THERE);
                 var ready = new CountDownLatch(1);
                 var round = pool.submit(() -> { ready.await(); return rides.closeForgotten(at); });
                 var touch = pool.submit(() -> { ready.await(); return rides.driverAction(paul.token, paul.client, ride, "finish", null).state(); });
@@ -502,6 +507,7 @@ class ForgottenRidesMySqlVerificationTest {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
         fund(aminata, 10_000);
         UUID ended = boarded(aminata, paul, Mode.VIP);
+        rides.presence(paul.token, paul.client, true, THERE);
         rides.driverAction(paul.token, paul.client, ended, "finish", null);
         long share = earnings(paul);
         UUID forgotten = boarded(aminata, paul, Mode.VIP);
@@ -720,7 +726,7 @@ class ForgottenRidesMySqlVerificationTest {
         reviews.decide(agent.token, agent.client, adminToken, app, UUID.randomUUID(), detail.application().version(), "approve", "ALL_CONDITIONS_MET", null,
                 detail.photos().stream().map(p -> new AdmissionReviewService.PhotoReview(p.view(), p.fileId(), "acceptable", null)).toList(),
                 detail.requirements().stream().filter(r -> r.documentId() != null)
-                        .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, "acceptable", null)).toList(), waivers);
+                        .map(r -> EndDates.accepted(r)).toList(), waivers);
         assertEquals("approved", applications.read(driver.token, driver.client, app).state());
         return driver;
     }

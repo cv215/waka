@@ -75,11 +75,11 @@ public final class GoogleRoutesProvider implements RoadProvider {
         return route == null ? null : BigDecimal.valueOf(route.metres());
     }
 
-    /** One call: the distance and the overview shape of the same route. */
+    /** One call: the distance, the time and the overview shape of the same route. */
     @Override
     public RoadRoute roadRoute(GeoPoint origin, GeoPoint destination) throws RouteUnavailableException {
         Route route = route(origin, destination, true, MapsUsage.Kind.ROUTE_QUOTE);
-        return route == null ? null : new RoadRoute(BigDecimal.valueOf(route.metres()), route.path());
+        return route == null ? null : new RoadRoute(BigDecimal.valueOf(route.metres()), route.path(), Math.toIntExact(route.seconds()));
     }
 
     @Override

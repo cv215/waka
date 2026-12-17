@@ -1,5 +1,6 @@
 package com.waka.identity.api;
 
+import com.waka.finance.PaymentException;
 import com.waka.finance.PaymentService;
 import com.waka.operations.api.ApiExceptionHandler;
 import java.time.Instant;
@@ -12,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -50,6 +52,34 @@ class PaymentControllerTest {
         send("/api/v1/withdrawals", withdrawal("\"amountXaf\":2500,")).andExpect(status().isCreated());
         verify(payments).withdraw(any(), eq(client), eq(key), eq("credit"), eq(2_500), eq("cm.mtn"), eq("677777777"));
         verifyNoMoreInteractions(payments);
+    }
+
+    @Test void theWithdrawalsThatOpenSoonAreSaidWithTheirOwnCodeAndReadBesideTheWallet() throws Exception {
+        when(payments.withdrawTotal(any(), anyString(), any(), anyString(), anyInt(), anyString(), anyString()))
+                .thenThrow(new PaymentException(PaymentException.Code.WITHDRAWALS_SOON));
+        send("/api/v1/withdrawals", withdrawal("\"totalXaf\":2000,")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WITHDRAWALS_SOON"));
+        when(payments.withdrawalOpening(any(), eq(client))).thenReturn(new PaymentService.WithdrawalOpening("soon"));
+        mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("Authorization", bearer).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isOk()).andExpect(content().json("{\"state\":\"soon\"}", org.springframework.test.json.JsonCompareMode.STRICT));
+        mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+    }
+
+    /** Founder, 16 December 2026: what he paid and nobody has received yet, beside the wallet, whose older apps accept no new field. */
+    @Test void theMoneyKeptForTheClientIsReadBesideTheWallet() throws Exception {
+        UUID ride = UUID.randomUUID();
+        when(payments.held(any(), eq(client))).thenReturn(new PaymentService.HeldView(320, java.util.List.of(
+                new PaymentService.HeldItem("ride", ride, Instant.parse("2026-12-16T20:52:00Z"), 320, "asked"))));
+        mvc.perform(get("/api/v1/wallet/held").header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"totalXaf\":320,\"items\":[{\"kind\":\"ride\",\"reservationId\":\"" + ride
+                        + "\",\"createdAt\":\"2026-12-16T20:52:00Z\",\"amountXaf\":320,\"state\":\"asked\"}]}", org.springframework.test.json.JsonCompareMode.STRICT));
+        reset(payments);
+        mvc.perform(get("/api/v1/wallet/held").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(payments);
+        // Nobody reads somebody else's: the account is the session's, and a request that names one is refused.
+        mvc.perform(get("/api/v1/wallet/held?accountId=" + UUID.randomUUID()).header("Authorization", bearer).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(payments);
     }
 
     @Test void aPhoneNeverDecidesAFeeABalanceOrSomebodyElsesAccount() throws Exception {

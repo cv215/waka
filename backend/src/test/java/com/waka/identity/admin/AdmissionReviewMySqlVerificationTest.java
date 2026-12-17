@@ -4,6 +4,8 @@ import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionException;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
+import com.waka.identity.admission.EndDate;
+import com.waka.identity.admission.EndDates;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.admission.PersistentDriverApplicationService.RequirementStatus;
 import com.waka.identity.admission.VehicleFields;
@@ -256,6 +258,44 @@ class AdmissionReviewMySqlVerificationTest {
                 "a refused approval changes no document");
     }
 
+    /** Founder, 16 December 2026: the examiner types the end date read on an identity document or a licence. */
+    @Test void aWholeFileIsApprovedOnlyWithTheEndDatesReadOnTheIdentityAndTheLicence() {
+        Login candidate = login(candidatePhone);
+        UUID app = readyFile(established, candidate, "private", "authorized_use", "XY 99-ZZ", true);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        var detail = established.reviews.detail(agent.token, client, adminToken, app);
+        var person = detail.requirements().stream().filter(r -> EndDates.asked(r.code())).toList();
+        assertFalse(person.isEmpty());
+        UUID first = person.getFirst().documentId(), key = UUID.randomUUID();
+        var today = java.time.LocalDate.ofInstant(clock.instant(), java.time.ZoneId.of("Africa/Douala"));
+        // The driver had typed a date already passed: the one read by the examiner counts.
+        jdbc.update("UPDATE driver_document SET valid_until=? WHERE gate_hash=? AND id=?", today.minusDays(1), gate, first.toString());
+        java.util.function.Function<EndDate, AdmissionReviewService.Decision> approve = read -> established.reviews.decide(agent.token, client, adminToken, app,
+                key, detail.application().version(), "approve", "ALL_CONDITIONS_MET", null, allPhotos(detail, "acceptable"),
+                detail.requirements().stream().filter(r -> r.documentId() != null).map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null,
+                        "acceptable", null, r.documentId().equals(first) ? read : EndDates.asked(r.code()) ? EndDate.NONE : null)).toList());
+        assertAdmission(AdmissionException.Code.END_DATE_REQUIRED, () -> approve.apply(null));
+        assertAdmission(AdmissionException.Code.PIECE_EXPIRED, () -> approve.apply(new EndDate(today.minusDays(1))));
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> approve.apply(new EndDate(today.plusYears(51))));
+        UUID insurance = documentOf(detail.requirements(), "INSURANCE");
+        assertAdmission(AdmissionException.Code.INVALID_REQUEST, () -> established.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
+                detail.application().version(), "request_correction", "DOCUMENT_TO_REPLACE", null, List.of(),
+                List.of(new AdmissionReviewService.DocumentReview(insurance, null, "acceptable", null, EndDate.NONE))), "never for a paper of the vehicle");
+        assertEquals("submitted", established.applications.read(candidate.token, client, app).state());
+        var made = approve.apply(new EndDate(today.plusYears(3)));
+        assertFalse(made.idempotentReplay());
+        assertTrue(made.documentReviews().stream().allMatch(r -> r.endDate() == null), "never in an answer");
+        assertEquals(today.plusYears(3), jdbc.queryForObject("SELECT valid_until FROM driver_document WHERE gate_hash=? AND id=?",
+                java.time.LocalDate.class, gate, first.toString()));
+        assertEquals(person.size(), jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='DRIVER_DOCUMENT_END_DATE' AND actor_ref=?",
+                Integer.class, agent.account.toString()));
+        assertTrue(approve.apply(new EndDate(today.plusYears(3))).idempotentReplay());
+        assertAdmission(AdmissionException.Code.IDEMPOTENCY_KEY_REUSED, () -> approve.apply(new EndDate(today.plusYears(4))));
+        assertNotEquals("none", new com.waka.drivers.DriverAccessService(sessions, established.applications).access(candidate.token, client).access());
+    }
+
     @Test void correctionTargetsOnlyThePieceConcernedThenApprovalWithEstablishedRequirements() {
         Login candidate = login(candidatePhone);
         UUID app = readyFile(established, candidate, "private", "authorized_use", "XY 99-ZZ", true);
@@ -270,7 +310,7 @@ class AdmissionReviewMySqlVerificationTest {
         var reviews = new ArrayList<AdmissionReviewService.DocumentReview>();
         for (var requirement : detail.requirements()) {
             boolean target = requirement.code().equals("INSURANCE");
-            reviews.add(new AdmissionReviewService.DocumentReview(requirement.documentId(), null,
+            reviews.add(EndDates.judged(requirement,
                     target ? "to_correct" : "acceptable", target ? "COVER_NOT_SHOWN" : null));
         }
         assertAdmission(AdmissionException.Code.INCOMPLETE, () -> established.reviews.decide(agent.token, client, adminToken, app,
@@ -1252,6 +1292,7 @@ class AdmissionReviewMySqlVerificationTest {
         String hold = com.waka.finance.Ledger.hold("ride", first.reservationId().toString());
         assertEquals(price, com.waka.finance.Ledger.balance(jdbc, gate, hold));
         rides.driverAction(driver.token, client, first.reservationId(), "board", rides.ride(rider.token, client, first.reservationId()).boardingCode());
+        rides.presence(driver.token, client, true, there);
         rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
         int driverShare = (int) first.driverXaf();
         assertEquals(0, com.waka.finance.Ledger.balance(jdbc, gate, hold));
@@ -1573,6 +1614,7 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(price, com.waka.finance.Ledger.balance(jdbc, gate, hold), "Ouimoon completes the hold up to the full price");
         assertEquals(-expected, com.waka.finance.Ledger.balance(jdbc, gate, promotions));
         rides.driverAction(driver.token, client, first.reservationId(), "board", mine.boardingCode());
+        rides.presence(driver.token, client, true, there);
         rides.driverAction(driver.token, client, first.reservationId(), "finish", null);
         assertEquals(driverShare, pay.wallet(driver.token, client).earningsXaf(), "the driver earns his normal share");
         assertEquals(price - driverShare, com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.REVENUE), "the commission is unchanged");
@@ -1861,7 +1903,7 @@ class AdmissionReviewMySqlVerificationTest {
         // Judged « to correct », a licence does not count as provided.
         post(agent, "EXAMINATEUR", "CHEF");
         var again = read.get();
-        var judged = again.requirements().stream().filter(r -> r.documentId() != null).map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null,
+        var judged = again.requirements().stream().filter(r -> r.documentId() != null).map(r -> EndDates.judged(r,
                 r.code().equals("DRIVING_LICENCE") ? "to_correct" : "acceptable", r.code().equals("DRIVING_LICENCE") ? "DOCUMENT_UNREADABLE" : null)).toList();
         assertAdmission(AdmissionException.Code.INCOMPLETE, () -> current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
                 again.application().version(), "approve", "APPROVED_WITH_WAIVER", null, List.of(), judged));
@@ -2234,7 +2276,7 @@ class AdmissionReviewMySqlVerificationTest {
     }
     private static List<AdmissionReviewService.DocumentReview> allDocuments(AdmissionReviewService.Detail detail, String result) {
         return detail.requirements().stream().filter(r -> r.documentId() != null)
-                .map(r -> new AdmissionReviewService.DocumentReview(r.documentId(), null, result, null)).toList();
+                .map(r -> EndDates.judged(r, result, null)).toList();
     }
     private char[] adminSession(Login agent) {
         admin.bootstrapFounder(agent.account, Set.of(AdminFunction.ADMISSION));

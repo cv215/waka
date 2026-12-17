@@ -184,6 +184,26 @@ public final class DriverAlerts implements ClientAlerts {
         send(client, new PushSender.Alert("Course annulée", "Ta montée n’a pas été confirmée. " + returned(refundXaf), "ride_closed", 86_400));
         send(driver, new PushSender.Alert("Course annulée", "Le code du client n’a pas été entré : il récupère son argent.", "ride_closed", 86_400));
     }
+    @Override public void arrivalAsked(UUID client, Integer metres, int seconds) {
+        send(client, new PushSender.Alert("Es-tu bien arrivé ?", "Ton chauffeur a terminé la course" + (metres == null ? "" : " à " + far(metres)
+                + " de ton arrivée") + ". Réponds oui ou non dans Ouimoon.", "arrival_question", seconds));
+    }
+    @Override public void arrivalConfirmed(UUID driver, long driverXaf) {
+        send(driver, new PushSender.Alert("Ton client est bien arrivé", "Tes " + money(driverXaf) + " sont dans tes gains.", "ride_settled", 86_400));
+    }
+    @Override public void arrivalDenied(UUID driver, long driverXaf) {
+        send(driver, new PushSender.Alert("Ton client dit qu’il n’est pas arrivé", "L’assistance regarde. Tes " + money(driverXaf)
+                + " attendent sa décision.", "ride_waiting", 86_400));
+    }
+    @Override public void arrivalPaid(UUID driver, long driverXaf) {
+        send(driver, new PushSender.Alert("Ta course est payée", "Tes " + money(driverXaf) + " sont dans tes gains.", "ride_settled", 86_400));
+    }
+    /** « 510 m », « 3,2 km »: to the nearest ten metres, then to the nearest hundred. */
+    public static String far(int metres) {
+        long tens = Math.round(metres / 10.0) * 10;
+        if (tens < 1000) return tens + " m";
+        return java.math.BigDecimal.valueOf(metres).divide(java.math.BigDecimal.valueOf(1000), 1, java.math.RoundingMode.HALF_UP).toPlainString().replace('.', ',') + " km";
+    }
     /** 0: nothing paid that the server knows; a mobile payment still on its way then goes to the credit. */
     private static String returned(long xaf) {
         return xaf > 0 ? "Tu récupères " + money(xaf) + " dans ton crédit Ouimoon." : "Si tu viens de payer, l’argent ira dans ton crédit Ouimoon.";

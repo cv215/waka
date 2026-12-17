@@ -153,6 +153,8 @@ abstract interface class PaymentGateway {
       String? phone, int? amountXaf);
   Future<PaymentView> payment(LoginSession session, String client, String paymentId);
   Future<WalletView> wallet(LoginSession session, String client);
+  /// True while the payment provider has not activated the withdrawals of Ouimoon.
+  Future<bool> withdrawalsSoon(LoginSession session, String client);
   /// [totalXaf] leaves the pocket, fee included.
   Future<WithdrawalView> withdraw(LoginSession session, String client, String key, String pocket, int totalXaf, String method,
       String phone);
@@ -213,6 +215,19 @@ abstract interface class MeetingPointGateway {
   Future<CityRideView> answerMeetingPoint(LoginSession session, String client, String rideId, bool accept, RidePoint point);
 }
 
+/// Founder, 16 December 2026 (« un espace visible par le client mais pas sur son solde »).
+abstract interface class HeldMoneyGateway {
+  Future<HeldMoneyView> heldMoney(LoginSession session, String client);
+}
+
+/// Founder, 16 December 2026 (« Demander au client »): a ride ended far from its arrival waits for the client's answer.
+abstract interface class ArrivalGateway {
+  /// The finished rides of this account whose money still waits, as client or as driver.
+  Future<List<ArrivalQuestionView>> arrivals(LoginSession session, String client);
+  /// The client's answer, once; the same answer sent again changes nothing.
+  Future<ArrivalQuestionView> answerArrival(LoginSession session, String client, String rideId, bool arrived);
+}
+
 /// Founder, 9 December 2026: messages between a ride's client and driver (no phone number circulates), with photos.
 abstract interface class RideChatGateway {
   Future<List<RideMessageView>> rideMessages(LoginSession session, String client, String rideId);
@@ -220,6 +235,12 @@ abstract interface class RideChatGateway {
   Future<RideMessageView> sendRideMessage(LoginSession session, String client, String rideId, String key, String text);
   Future<RideMessageView> sendRidePhoto(LoginSession session, String client, String rideId, String key, List<int> bytes, String contentType);
   Future<List<int>> ridePhoto(LoginSession session, String client, String rideId, String messageId);
+}
+
+/// Founder, 15 December 2026: one question kept open, answered when something of this account changes.
+abstract interface class ChangesGateway {
+  /// [since]: the mark of the answer before, null the first time. Answered within 25 seconds, changed or not.
+  Future<ChangesView> changes(LoginSession session, String client, String? since);
 }
 
 /// Founder, 10 December 2026: drivers report traffic, accidents, road checks and speed cameras; drivers only.

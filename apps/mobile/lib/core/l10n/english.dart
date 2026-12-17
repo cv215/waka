@@ -595,6 +595,34 @@ const english = <String, String>{
       'Asking a client for cash is forbidden: a report means a warning, then the suspension of your account.',
   'Paie toujours dans Ouimoon, jamais en espèces : sinon, ni remboursement ni assistance. Un chauffeur te demande des espèces ? Signale-le.':
       'Always pay in Ouimoon, never in cash: otherwise there is no refund and no help. A driver asks you for cash? Report it.',
+  'Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.':
+      'Your money stays in sight in “My money”. Your driver is paid only at the end. If you do not get in, everything comes back to your credit.',
+  'Argent gardé':
+      'Money kept safe',
+  'Ni dans ton crédit, ni chez ton chauffeur.':
+      'Not in your credit, nor with your driver.',
+  'Voyage réservé le {moment}':
+      'Trip booked on {moment}',
+  'Payé au chauffeur quand tu montes.':
+      'Paid to the driver when you get in.',
+  'Payé à ton chauffeur à la fin de la course.':
+      'Paid to your driver at the end of the ride.',
+  'Attend ta réponse : es-tu bien arrivé ?':
+      'Waits for your answer: did you arrive?',
+  'Bloqué : l’assistance décide.':
+      'Blocked: the support team decides.',
+  'Va être payé à ton chauffeur, sauf si tu signales un problème.':
+      'About to be paid to your driver, unless you report a problem.',
+  'Argent gardé : pas pu être lu. Touche Actualiser.':
+      'Money kept safe: it could not be read. Tap Refresh.',
+  'Va être payé à ton chauffeur.':
+      'About to be paid to your driver.',
+  'Revient dans ton crédit si tu ne montes pas.':
+      'Comes back to your credit if you do not get in.',
+  '{xaf} F gardés par Ouimoon':
+      '{xaf} F kept safe by Ouimoon',
+  '+ {xaf} F gardés':
+      '+ {xaf} F kept safe',
   'Espèces demandées':
       'Cash requested',
   'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 320 F, ta part est de 279 F ; pour un VIP à 950 F, elle est de 827 F.':
@@ -812,6 +840,16 @@ const english = <String, String>{
       'Choose your direction in the list shown, or clear it.',
   'Écrire le code du client':
       'Type the client’s code',
+  'Demande son code au client':
+      'Ask the client for the code',
+  'Demande son code à {who}':
+      'Ask {who} for the code',
+  '6 chiffres, affichés sur son téléphone.':
+      '6 digits, shown on their phone.',
+  '{count} chiffres sur 6':
+      '{count} of 6 digits',
+  'Effacer le dernier chiffre':
+      'Delete the last digit',
   'Le code du passager a 6 chiffres.':
       'The passenger’s code has 6 digits.',
   'Trop de demandes pour l’instant. Réessaie plus tard.':
@@ -1463,6 +1501,18 @@ const english = <String, String>{
       'There is nothing left to pay here: the time has passed or it is already paid.',
   'Le solde de cette poche ne suffit pas.':
       'The balance of this pocket is not enough.',
+  'Les retraits ouvrent bientôt. Ton argent reste sur ton compte.':
+      'Withdrawals open soon. Your money stays on your account.',
+  'Retraits bientôt ouverts':
+      'Withdrawals opening soon',
+  'Ton argent reste sur ton compte Ouimoon. Tu pourras le retirer dès que notre service de paiement aura ouvert les retraits.':
+      'Your money stays on your Ouimoon account. You can withdraw it as soon as our payment service opens withdrawals.',
+  'Notre service de paiement n’a pas encore ouvert les retraits. Rien n’a été retiré : ton argent est toujours sur ton compte Ouimoon.\n\nTu peux réessayer plus tard.':
+      'Our payment service has not opened withdrawals yet. Nothing was taken: your money is still on your Ouimoon account.\n\nYou can try again later.',
+  'Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.':
+      'Your account could not be read: check your connection, then tap Refresh.',
+  'Le solde affiché n’est pas encore à jour : touche Actualiser.':
+      'The balance shown is not up to date yet: tap Refresh.',
   'Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.':
       'Withdrawals are paused while we run a check. Your money stays on your account: try again later.',
   'Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.':
@@ -1507,8 +1557,10 @@ const english = <String, String>{
       'Check',
   'Recharge':
       'Top-up',
-  'Remboursement ou gain':
-      'Refund or earning',
+  'Gain d’un trajet':
+      'Trip earnings',
+  'Remboursement':
+      'Refund',
   'Retrait':
       'Withdrawal',
   'Retrait annulé, rendu':
@@ -2981,4 +3033,78 @@ const english = <String, String>{
   'Tout est envoyé. Un agent regarde tes pièces.': 'Everything is sent. An agent is looking at your documents.',
   'Toutes acceptées.': 'All accepted.',
   'Ouvrir mes pièces': 'Open my documents',
+  'Aucun lieu trouvé. Vérifie l’écriture, ou essaie un quartier ou un lieu connu.': 'No place found. Check the spelling, or try a neighbourhood or a well-known place.',
+  'Tu ne vois pas la page de paiement ? Le navigateur l’a peut-être bloquée : touche « Ouvrir la page de paiement ».': 'Can’t see the payment page? The browser may have blocked it: tap “Open the payment page”.',
+  'Rien à retirer pour l’instant : ton crédit et tes gains sont à 0 F.': 'Nothing to withdraw for now: your credit and your earnings are at 0 F.',
+  'Choisis d’abord un niveau.': 'Choose a level first.',
+  'Ce niveau est déjà en vérification. Choisis-en un autre pour changer.': 'This level is already being checked. Choose another one to change it.',
+  'C’est déjà le niveau validé de ta voiture. Choisis-en un autre pour changer.': 'This is already your car’s approved level. Choose another one to change it.',
+  'Choisis d’abord le problème, en haut.': 'First choose the problem, above.',
+  'Écris ce qui s’est passé pour pouvoir envoyer.': 'Write what happened to be able to send.',
+  'Écris ton message ici': 'Write your message here',
+  'Places de ma voiture': 'My car’s seats',
+  'Regarde ta carte grise : le nombre de personnes y est écrit, chauffeur compris.': 'Look at your registration certificate: the number of people is written there, driver included.',
+  'Places en tout, avec la tienne': 'Seats in all, including yours',
+  'Souvent 5 pour une berline.': 'Often 5 for a saloon car.',
+  'Places pour les passagers': 'Seats for passengers',
+  'Sans la tienne, 5 au maximum.': 'Without yours, 5 at most.',
+  'Vérifie bien : une fois enregistrés, ces nombres ne changent plus.': 'Check carefully: once saved, these numbers can’t be changed.',
+  'Écris un nombre entre 2 et 99 (souvent 5).': 'Write a number between 2 and 99 (often 5).',
+  'Écris un nombre entre 1 et 5.': 'Write a number between 1 and 5.',
+  'Ton dossier n’a pas pu être lu. Réessaie.': 'Your file could not be read. Try again.',
+  'Ça n’a pas pu être enregistré. Réessaie.': 'It could not be saved. Try again.',
+  'Les places de ta voiture sont enregistrées.': 'Your car’s seats are saved.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Notifications », puis « Ouimoon ».': 'Open your iPhone’s Settings app, then “Notifications”, then “Ouimoon”.',
+  'Active « Autoriser les notifications ».': 'Turn on “Allow Notifications”.',
+  'Touche « Notifications », puis autorise.': 'Tap “Notifications”, then allow them.',
+  'Ouvre « Autorisations », puis autorise « Notifications ».': 'Open “Permissions”, then allow “Notifications”.',
+  'Les notifications sont encore bloquées. Relance Ouimoon après avoir changé le réglage.': 'Notifications are still blocked. Restart Ouimoon after changing the setting.',
+  'Les notifications sont encore bloquées.': 'Notifications are still blocked.',
+  'Ouvre l’app Réglages de ton iPhone, puis « Apps », puis « Safari » (ou le navigateur que tu utilises).': 'Open the Settings app on your iPhone, then “Apps”, then “Safari” (or the browser you use).',
+  'Touche « Appareil photo », puis « Autoriser ».': 'Tap “Camera”, then “Allow”.',
+  'Touche « Autorisations », puis « Appareil photo », puis autorise.': 'Tap “Permissions”, then “Camera”, then allow it.',
+  'Ouvre « Autorisations », puis autorise « Appareil photo ».': 'Open “Permissions”, then allow “Camera”.',
+  'Autoriser la caméra': 'Allow the camera',
+  'Ouvre les réglages du téléphone, puis Applications, Ouimoon, Autorisations, Appareil photo.': 'Open the phone settings, then Apps, Ouimoon, Permissions, Camera.',
+  'Ouvre les réglages du téléphone, puis Applications, Ouimoon, Notifications.': 'Open your phone’s settings, then Apps, Ouimoon, Notifications.',
+  'Autoriser les notifications': 'Allow notifications',
+  'Autoriser ma position': 'Allow my location',
+  'Elle sert à trouver ton point de départ et à te montrer la voiture qui arrive.': 'It is used to find your pickup point and to show you the car on its way.',
+  'Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.': 'If your email app does not open, write to us at {address}.',
+  'Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.': 'No email app opened. Write to us at {address}.',
+  'Copier l’adresse': 'Copy the address',
+  'Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.': 'Your car’s number of seats is missing: no request can reach you.',
+  'Ajouter mes places': 'Add my seats',
+  'Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.': 'Notifications blocked: with your phone locked, a ride may come without ringing.',
+  'Les autoriser': 'Allow them',
+  'Voir ce qui bloque': 'See what is blocking',
+  'Voir comment les autoriser': 'See how to allow them',
+  'Merci. Ton chauffeur est payé.': 'Thank you. Your driver is paid.',
+  'Cette course n’attend plus ta réponse.': 'This ride no longer needs your answer.',
+  'Course du {moment}': 'Ride of {moment}',
+  'Dire si je suis bien arrivé': 'Say whether I arrived',
+  'Course terminée. Regarde ta part dans « Mon argent ».': 'Ride ended. See your share in “My money”.',
+  'Cette question a déjà sa réponse.': 'This question already has its answer.',
+  'Dire ce qui s’est passé': 'Say what happened',
+  'C’est noté': 'Noted',
+  'Non': 'No',
+  'Es-tu bien arrivé ?': 'Did you arrive?',
+  'Ton argent reste bloqué. L’assistance te répond sous 24 h, dans Activité.': 'Your money stays on hold. Support answers you within 24 h, in Activity.',
+  'Ton chauffeur a terminé la course.': 'Your driver ended the ride.',
+  'Ton chauffeur a terminé la course à {distance} de ton arrivée.': 'Your driver ended the ride {distance} from your destination.',
+  'Si tu dis oui, il est payé. Si tu dis non, ton argent reste bloqué et l’assistance regarde.': 'If you say yes, your driver is paid. If you say no, your money stays on hold and support looks into it.',
+  'Tu peux répondre {until}. Ensuite, il est payé.': 'You can answer {until}. After that, your driver is paid.',
+  'Oui, je suis arrivé': 'Yes, I have arrived',
+  '{driverXaf} F attendent la décision de l’assistance.': '{driverXaf} F are waiting for support’s decision.',
+  '{driverXaf} F attendent la réponse de ton client.': '{driverXaf} F are waiting for your passenger’s answer.',
+  '{driverXaf} F attendent la réponse de tes clients.': '{driverXaf} F are waiting for your passengers’ answers.',
+  'Course terminée : ta part attend la décision de l’assistance.': 'Ride ended: your share is waiting for support’s decision.',
+  'Course terminée : ta part attend la réponse de ton client, {until} au plus tard.': 'Ride ended: your share is waiting for your passenger’s answer, {until} at the latest.',
+  'Terminer loin de l’arrivée ?': 'End far from the destination?',
+  'Ta position n’est pas connue.': 'Your location is not known.',
+  'Tu es à {distance} de l’arrivée.': 'You are {distance} from the destination.',
+  'Ton client devra dire qu’il est bien arrivé avant que tes {driverXaf} F soient dans tes gains.': 'Your passenger will have to say they arrived before your {driverXaf} F are in your earnings.',
+  'Continuer la course': 'Keep driving',
+  'Terminer quand même': 'End anyway',
+  'Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.': 'No place found. Check the spelling, or tap the place on the map.',
 };
