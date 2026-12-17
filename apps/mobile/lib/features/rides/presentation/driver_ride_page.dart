@@ -20,6 +20,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/presentation/notifications_page.dart' show websiteRideAlerts;
+import 'arrival_question.dart';
 import 'boarding_code_sheet.dart';
 import 'city_ride_page.dart';
 import 'driving_bar.dart';
@@ -67,6 +68,9 @@ String driverStateLabel(String state) => switch (state) {
   'expired' => tr('Le client n’a pas payé à temps : la course est annulée.'),
   _ => state,
 };
+
+/// Beyond this from the arrival, the client is asked before the driver is paid (the server's own limit).
+const arrivalMetres = 500.0;
 
 /// « d’Aline », not « de Aline »: French shortens « de » before a vowel.
 String withElision(String sentence, String name) =>
@@ -544,7 +548,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
     if (every != null) {
       (_live ??= LiveRefresh(login: widget.login, parts: const {'rides', 'proposals'}, every: every,
-          read: (parts) async => mounted ? await _run(() => _refreshTold(parts), quiet: true) : Reading.answered)).start();
+          // Told of his rides alone: his client may just have said that they arrived.
+          read: (parts) async => mounted
+              ? await _run(() => _refreshTold(parts, shares: !parts.contains('proposals')), quiet: true) : Reading.answered)).start();
       // The clients off his way come and go all around: no word of the server for them, the usual reading.
       var turns = 0;
       _nearbyTimer = Timer.periodic(every, (_) {
@@ -583,22 +589,31 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _gps?.cancel();
   }
 
-  Future<void> _refreshNow() async {
-    await _refreshTold(const {'rides', 'proposals'});
+  /// [shares]: what he waits for is read again at once, instead of every thirty seconds.
+  Future<void> _refreshNow({bool shares = false}) async {
+    await _refreshTold(const {'rides', 'proposals'}, shares: shares);
     await _refreshNearby();
   }
 
-  Future<void> _refreshTold(Set<String> parts) async {
+  Future<void> _refreshTold(Set<String> parts, {bool shares = false}) async {
     final (session, client) = _context();
     if (_rides.isNotEmpty && parts.contains('rides')) {
       final carried = await _gateway.driverRides(session, client);
       // Keep the ones that just ended (with their outcome) until the driver closes them.
-      final ended = <CityRideView>[];
+      final ended = <CityRideView>[], unsure = <String>[];
+      final again = shares || DateTime.now().difference(_sharesRead) > const Duration(seconds: 30);
       for (final r in _rides) {
         if (carried.any((c) => c.reservationId == r.reservationId)) continue;
-        ended.add(r.active ? await _gateway.cityRide(session, client, r.reservationId) : r);
+        final last = r.active ? await _gateway.cityRide(session, client, r.reservationId) : r;
+        ended.add(last);
+        // Ended far from the arrival, its share waits for the client (founder, 16 December 2026): nothing said before it is read.
+        if (last.state == 'finished' && widget.login.gateway is ArrivalGateway) {
+          if (r.active) _waitingShares[r.reservationId] = null;
+          if (r.active || (again && _waitingShares.containsKey(r.reservationId))) unsure.add(r.reservationId);
+        }
       }
       if (mounted) setState(() => _rides = [...carried, ...ended]);
+      if (unsure.isNotEmpty) await _readShares(unsure);
       // A ride ended (a client cancelled, did not pay…): its stops leave the yellow tour at once.
       if (ended.any((r) => !r.active) && _stops.any((s) => ended.any((r) => r.reservationId == s.reservationId))) await _refreshTour();
     }
@@ -805,6 +820,48 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (action != 'arrive') await _refreshTour();
   });
 
+  /// Founder, 16 December 2026 (« Demander au client »): ended more than 500 m from the arrival, a ride is paid once the
+  /// client says they arrived. The driver knows it before he ends it; the server decides from the position just sent.
+  /// The shares not in his earnings yet; null while it is not known.
+  final Map<String, ArrivalQuestionView?> _waitingShares = {};
+  DateTime _sharesRead = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _readShares(List<String> rides) async {
+    _sharesRead = DateTime.now();
+    final read = await readArrivals(widget.login);
+    if (!mounted || read == null) return;
+    setState(() {
+      for (final id in rides) {
+        final waiting = read.where((a) => a.viewerRole == 'driver' && a.reservationId == id).firstOrNull;
+        waiting == null ? _waitingShares.remove(id) : _waitingShares[id] = waiting;
+      }
+    });
+  }
+
+  Future<void> _finish(CityRideView ride) async {
+    if (widget.login.gateway is! ArrivalGateway) return _act(ride, 'finish');
+    if (_online) await _run(() => _sendPresence(true), quiet: true);
+    if (!mounted || !_still(ride, const {'boarded'})) return;
+    final here = _online ? _position : null, away = here == null ? null : metresBetween(here, ride.dropoff);
+    if (away == null || away > arrivalMetres) {
+      final ok = await askBefore(context, title: tr('Terminer loin de l’arrivée ?'),
+          text: '${away == null ? tr('Ta position n’est pas connue.') : tr('Tu es à {distance} de l’arrivée.', {'distance': shortDistance(away)})} '
+              '${tr('Ton client devra dire qu’il est bien arrivé avant que tes {driverXaf} F soient dans tes gains.', {'driverXaf': ride.driverXaf})}',
+          keep: tr('Continuer la course'), act: tr('Terminer quand même'));
+      if (!ok || !_still(ride, const {'boarded'})) return;
+    }
+    _waitingShares[ride.reservationId] = null;
+    await _act(ride, 'finish');
+    if (_still(ride, const {'finished'})) await _readShares([ride.reservationId]);
+  }
+
+  /// What a ride that ended says: the share is in his earnings, waits for the client, or is not known yet.
+  String _endText(CityRideView ride) {
+    if (ride.state != 'finished' || !_waitingShares.containsKey(ride.reservationId)) return driverStateLabel(ride.state);
+    final waiting = _waitingShares[ride.reservationId];
+    return waiting == null ? tr('Course terminée. Regarde ta part dans « Mon argent ».') : waitingRideText(waiting);
+  }
+
   /// Founder, 9 December 2026: messages with the other party inside Ouimoon (no phone number circulates).
   RideChatGateway? get _chat => widget.login.gateway is RideChatGateway ? widget.login.gateway as RideChatGateway : null;
   final Map<String, int> _seenChat = {};
@@ -907,7 +964,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       'confirmed' => tr('Aller chercher {who}', {'who': who}),
       'driver_arrived' => tr('Tu es au départ : demande le code à {who}', {'who': who}),
       'boarded' => tr('Déposer {who}', {'who': who}),
-      _ => driverStateLabel(ride.state),
+      _ => _endText(ride),
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -946,7 +1003,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           TextButton(onPressed: _busy ? null : () => _confirmAbsent(ride), child: Text(tr('Client absent (après 5 min)'))),
         ],
         if (ride.state == 'boarded')
-          Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'finish'),
+          Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _finish(ride),
               icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
         if (_cancellable.contains(ride.state))
           TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
@@ -1220,7 +1277,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       onOpen: () => _openPanel(true), onStop: _toggleFollow,
       notices: [
         if (_message != null) DrivingNotice(Icons.error_outline, _message!, () => _openPanel(true), alert: true),
-        if (ended != null) DrivingNotice(Icons.info_outline, driverStateLabel(ended.state), () => _openPanel(true)),
+        if (ended != null) DrivingNotice(Icons.info_outline, _endText(ended), () => _openPanel(true)),
         for (final r in _rides) ...[
           if (r.state == 'awaiting_payment')
             DrivingNotice(Icons.hourglass_top_rounded, tr('En attente du paiement du client'), () => _openPanel(true), until: r.holdExpiresAt),
@@ -1239,7 +1296,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
           if (canScanQr) OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(64, 52)), onPressed: _busy ? null : () => _askCode(ride),
               child: Text(tr('Code'))),
         ],
-        'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _act(ride, 'finish'))],
+        'boarded' => [_barAction(Icons.check_circle_outline, tr('Terminer la course'), () => _finish(ride))],
         _ => const [],
       },
     ));
@@ -1281,7 +1338,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
                   style: theme.textTheme.bodySmall),
           ])),
           if (_online || _carrying)
-            IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_refreshNow), icon: const Icon(Icons.refresh)),
+            IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(() => _refreshNow(shares: true)), icon: const Icon(Icons.refresh)),
         ]),
         if (drawn.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _legend(drawn)),
         const SizedBox(height: 12),

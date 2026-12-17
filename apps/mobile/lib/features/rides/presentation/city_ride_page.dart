@@ -28,11 +28,14 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
+import '../../payments/presentation/held_money.dart';
 import '../../payments/presentation/pay_dialog.dart';
+import '../../payments/presentation/wallet_page.dart';
 import '../../voyages/data/voyage_route.dart';
 import '../../voyages/presentation/voyages_page.dart' show VoyageLink;
 import '../application/screen_changes.dart';
 import '../data/recent_places.dart';
+import 'arrival_question.dart';
 import 'driving_view.dart';
 import 'meeting_point.dart';
 import 'ride_chat_page.dart';
@@ -520,6 +523,8 @@ class _CityRidePageState extends State<CityRidePage> {
     if (ride != null) {
       final fresh = await _gateway.cityRide(session, client, ride.reservationId);
       if (mounted) setState(() { _ride = fresh; _message = null; _failure = null; });
+      // Ended far from the arrival, its money waits for the client (founder, 16 December 2026).
+      if (mounted && ride.active && fresh.state == 'finished') unawaited(askArrival(context, widget.login, rideId: fresh.reservationId));
     } else if (_search != null) {
       final search = await _gateway.rideSearch(session, client, _search!.searchId);
       if (mounted) setState(() { _search = search; _ride = search.ride; _message = null; _failure = null; });
@@ -1448,22 +1453,29 @@ class _CityRidePageState extends State<CityRidePage> {
     ];
   }
 
+  void _openWallet() => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => WalletPage(login: widget.login)));
+
   /// 3b. The ride: pay, then who is coming and the code, in the same panel.
   List<Widget> _ridePanel(CityRideView ride) {
     final theme = Theme.of(context);
     final card = ride.driver;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final kept = ride.toPayXaf > 0 && const {'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state);
     return [
       // The minutes left change at each reading: figures of one width, so that the line never jumps.
       Text(rideHeadline(ride), style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontSize: 24,
           fontFeatures: const [ui.FontFeature.tabularFigures()])),
       // On board, the time left comes first; the sentence that says so stays under it.
       if (ride.state == 'boarded' && ride.etaSeconds != null) Text(rideStateLabel(ride.state), style: muted),
+      // Founder, 16 December 2026: paid, the money stays in sight, kept by Ouimoon; at the top, seen right after paying on
+      // a small phone too. Its sum is the price: the line further down says it only with an offer.
+      if (kept) HeldForRide(xaf: ride.toPayXaf, onOpen: _openWallet),
       // The code first: the passenger reads it out to the driver at the door.
       if (_waitsAtTheDoor(ride)) ...[
-        const SizedBox(height: 12),
+        // The line above already has room of its own: on the smallest phones, the plate stays above the tabs.
+        if (!kept) const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
           decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
           child: Row(children: [
             Expanded(child: Text(tr('Ton code à donner au chauffeur'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
@@ -1477,7 +1489,7 @@ class _CityRidePageState extends State<CityRidePage> {
             icon: const Icon(Icons.qr_code_2), label: Text(tr('Montrer mon QR code'))),
       ],
       if (card != null) ...[
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         // As in the big ride apps: the car in its colour with the driver's initial, then the plate first (what the
         // passenger checks at the kerb), the model and colour, the first name.
         Row(children: [
@@ -1523,12 +1535,22 @@ class _CityRidePageState extends State<CityRidePage> {
         ]),
       ],
       const SizedBox(height: 8),
-      Text(ride.discountXaf > 0
+      if (!kept || ride.discountXaf > 0) Text(ride.discountXaf > 0
           ? tr('{priceXaf} F · offre Ouimoon −{discountXaf} F · tu paies {toPayXaf} F',
                   {'priceXaf': ride.priceXaf, 'discountXaf': ride.discountXaf, 'toPayXaf': ride.toPayXaf}) +
               (ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : '')
           : '${ride.priceXaf} F${ride.refundXaf != null ? tr(' · remboursé : {refundXaf} F', {'refundXaf': ride.refundXaf}) : ''}',
           style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      // Founder, 16 December 2026: why paying before the car is there is safe. The refunds exist since the first version.
+      // Right under the price: both stay in sight on a small phone, the client has three minutes.
+      if (ride.state == 'awaiting_payment') ...[
+        const SizedBox(height: 8),
+        Text(tr('Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.'),
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
+        const SizedBox(height: 4),
+      ],
       // Founder, 9 December 2026: no cash, ever; a ride paid outside Ouimoon is neither refunded nor helped.
       if ({'awaiting_payment', 'confirmed', 'driver_arrived', 'boarded'}.contains(ride.state))
         Padding(padding: const EdgeInsets.only(top: 6), child: Text(
@@ -1539,8 +1561,6 @@ class _CityRidePageState extends State<CityRidePage> {
             onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
       if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
       const SizedBox(height: 12),
-      if (ride.state == 'awaiting_payment')
-        FilledButton(onPressed: _busy ? null : () => _pay(ride), child: Text(tr('Payer {toPayXaf} F', {'toPayXaf': ride.toPayXaf}))),
       if (ride.active && ride.state != 'boarded')
         TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
       if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),

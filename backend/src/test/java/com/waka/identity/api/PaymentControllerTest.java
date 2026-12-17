@@ -64,6 +64,24 @@ class PaymentControllerTest {
         mvc.perform(get("/api/v1/wallet/withdrawal-opening").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
     }
 
+    /** Founder, 16 December 2026: what he paid and nobody has received yet, beside the wallet, whose older apps accept no new field. */
+    @Test void theMoneyKeptForTheClientIsReadBesideTheWallet() throws Exception {
+        UUID ride = UUID.randomUUID();
+        when(payments.held(any(), eq(client))).thenReturn(new PaymentService.HeldView(320, java.util.List.of(
+                new PaymentService.HeldItem("ride", ride, Instant.parse("2026-12-16T20:52:00Z"), 320, "asked"))));
+        mvc.perform(get("/api/v1/wallet/held").header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"totalXaf\":320,\"items\":[{\"kind\":\"ride\",\"reservationId\":\"" + ride
+                        + "\",\"createdAt\":\"2026-12-16T20:52:00Z\",\"amountXaf\":320,\"state\":\"asked\"}]}", org.springframework.test.json.JsonCompareMode.STRICT));
+        reset(payments);
+        mvc.perform(get("/api/v1/wallet/held").header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(payments);
+        // Nobody reads somebody else's: the account is the session's, and a request that names one is refused.
+        mvc.perform(get("/api/v1/wallet/held?accountId=" + UUID.randomUUID()).header("Authorization", bearer).header("X-Waka-Client-Instance", client))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(payments);
+    }
+
     @Test void aPhoneNeverDecidesAFeeABalanceOrSomebodyElsesAccount() throws Exception {
         for (String sum : new String[] { "", "\"totalXaf\":2000,\"amountXaf\":2000,", "\"totalXaf\":2000,\"feeXaf\":0,", "\"totalXaf\":2000,\"feeXaf\":-5000,",
                 "\"totalXaf\":2000,\"accountId\":\"" + UUID.randomUUID() + "\",", "\"totalXaf\":2000,\"creditXaf\":900000,",

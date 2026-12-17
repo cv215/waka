@@ -12,6 +12,7 @@ import 'package:waka_mobile/features/rides/application/screen_changes.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
+import 'arrival_question_test.dart' show ArrivalFixture;
 import 'driver_document_test.dart' as fixture;
 import 'driver_ride_test.dart' show DriverFixture;
 import 'ride_chat_test.dart' show ChatFixture;
@@ -55,6 +56,16 @@ class DriverChangesFixture extends DriverFixture with _Telling {
     nearbyReads++;
     if (full) throw const PhotoProblem(PhotoFailure.unavailable);
     return super.nearbyClients(s, c);
+  }
+}
+
+class ArrivalChangesFixture extends ArrivalFixture with _Telling {
+  ArrivalChangesFixture(super.session);
+  int shareReads = 0;
+  @override
+  Future<List<ArrivalQuestionView>> arrivals(LoginSession s, String c) {
+    shareReads++;
+    return super.arrivals(s, c);
   }
 }
 
@@ -389,6 +400,44 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
     expect(find.textContaining('333'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('chauffeur : sa part est dans ses gains dès que son client a répondu, et sans nouvelle elle ne se relit pas sans cesse', (tester) async {
+    tester.view.physicalSize = const Size(900, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    const ride = '11111111-2222-4333-8444-555555555555';
+    final (login, server) = await _open(tester, (session) => ArrivalChangesFixture(session)
+      ..rideState = 'boarded'
+      ..accepted.add(ride)
+      ..offers = 0
+      ..afterFinish = [{'reservationId': ride, 'viewerRole': 'driver', 'state': 'asked', 'createdAt': '2026-12-16T17:02:00Z',
+        'answerBefore': '${DateTime.now().toUtc().add(const Duration(hours: 4)).toIso8601String().split('.').first}Z',
+        'metres': 3152, 'driverXaf': 333, 'incidentId': null}]);
+    await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map,
+        readPosition: () async => const RidePoint(3.8667, 11.5167), newRideAlert: () => true,
+        voice: (_) => true, rideAlerts: (_) async => true, presenceEvery: null)));
+    await settle(tester);
+    if (server.asked.isEmpty) await tester.tap(find.byKey(const Key('en-ligne')));
+    await tester.pump(const Duration(milliseconds: 100));
+    server.tell(_mark(0), {'rides', 'proposals'});
+    await _wait(tester, 1);
+    await tester.tap(find.text('Terminer la course'));
+    await _wait(tester, 1);
+    await tester.tap(find.text('Terminer quand même'));
+    await _wait(tester, 1);
+    expect(find.textContaining('attend la réponse de ton client'), findsOneWidget);
+    server.shareReads = 0;
+    await _wait(tester, 10);
+    expect(server.shareReads, 0, reason: 'nothing is asked while nothing changes');
+
+    server.rows = [];
+    server.tell(_mark(1), {'rides'});
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(server.shareReads, 1);
+    expect(find.text('Course terminée : ta part est dans tes gains.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

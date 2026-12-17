@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
@@ -163,7 +165,7 @@ RideMapBuilder get fakeRideMap => _fakeMap;
 /// worst case for what the page draws at the bottom). [settleAfter]: false while a bar keeps running (a search).
 Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideFixture)? before,
     RidePoint? gps = const RidePoint(3.8667, 11.5167), Duration? pollEvery, Size size = const Size(900, 2600),
-    bool inShell = false, bool settleAfter = true}) async {
+    bool inShell = false, bool settleAfter = true, ThemeData? theme}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -179,7 +181,7 @@ Future<(LoginFlow, RideFixture)> _open(WidgetTester tester, {void Function(RideF
   }))!;
   final page = CityRidePage(login: login, mapBuilder: _fakeMap, pollEvery: pollEvery,
       readPosition: () async => gps, typingDelay: Duration.zero);
-  await tester.pumpWidget(MaterialApp(home: inShell ? HomeShell(login: login, course: page, voyages: const Text('voyages')) : page));
+  await tester.pumpWidget(MaterialApp(theme: theme, home: inShell ? HomeShell(login: login, course: page, voyages: const Text('voyages')) : page));
   if (settleAfter) {
     await settle(tester);
   } else {
@@ -374,6 +376,10 @@ void main() {
     expect(find.text('Chauffeur trouvé : paie pour confirmer'), findsOneWidget);
     expect(find.text('048213'), findsNothing, reason: 'no code before payment');
     expect(find.text('LT 123 AB'), findsNothing, reason: 'no driver card before payment');
+    // Founder, 16 December 2026 (his tester: « est-ce que le chauffeur peut ne plus venir ? »): said just above the button.
+    final promise = find.text('Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
+    expect(promise, findsOneWidget);
+    expect(tester.getBottomLeft(promise).dy, lessThanOrEqualTo(tester.getTopLeft(find.widgetWithText(FilledButton, 'Payer 370 F')).dy));
     await tester.tap(find.text('Payer 370 F'));
     await settle(tester);
     expect(find.text('Payer la course'), findsOneWidget);
@@ -638,6 +644,47 @@ void main() {
     expect(rideMessage(PhotoFailure.tooManyAttempts), contains('Attends un peu'));
     expect(far, isNot(rideMessage(PhotoFailure.outsideServiceArea)));
   });
+
+  // Seen on two phones, 16 December 2026: the sentence added above « Payer » pushed half of the button under the tabs.
+  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 664), Size(430, 932)]) {
+    testWidgets('avant de payer, sur $size : la promesse et « Payer » se voient en entier sans faire défiler', (tester) async {
+      // The real letters: the stand-in font of the tests is much wider.
+      await tester.runAsync(() async {
+        final font = FontLoader('Manrope');
+        for (final weight in const [400, 500, 600, 700]) {
+          font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf'));
+        }
+        await font.load();
+      });
+      await _open(tester, size: size, inShell: true, theme: buildWakaTheme(), before: (server) => server.inProgress = true);
+      _fullyVisible(tester, 'Chauffeur trouvé : paie pour confirmer');
+      _fullyVisible(tester, 'Ton argent reste visible dans « Mon argent ». Ton chauffeur est payé seulement à la fin. Si tu ne montes pas, tout revient dans ton crédit.');
+      final pay = tester.getRect(find.widgetWithText(FilledButton, 'Payer 370 F'));
+      expect(pay.bottom, lessThanOrEqualTo(tester.getRect(find.byType(FloatingTabs)).top), reason: 'the whole button above the tabs');
+      _fullyVisible(tester, 'Payer 370 F');
+    });
+  }
+
+  // Founder, 16 December 2026 (« un espace visible par le client »): right after paying is when it must be seen.
+  for (final size in const [Size(320, 568), Size(360, 640), Size(390, 664), Size(430, 932)]) {
+    testWidgets('juste après avoir payé, sur $size : l’argent gardé, le code et la plaque se voient sans faire défiler', (tester) async {
+      await tester.runAsync(() async {
+        final font = FontLoader('Manrope');
+        for (final weight in const [400, 500, 600, 700]) {
+          font.addFont(rootBundle.load('assets/fonts/Manrope-$weight.ttf'));
+        }
+        await font.load();
+      });
+      await _open(tester, size: size, inShell: true, theme: buildWakaTheme(),
+          before: (server) { server.inProgress = true; server.rideState = 'confirmed'; server.etaSeconds = 170; });
+      _fullyVisible(tester, 'Ton chauffeur arrive dans 3 min');
+      _fullyVisible(tester, '370 F gardés par Ouimoon');
+      _fullyVisible(tester, 'Montrer mon QR code');
+      _fullyVisible(tester, 'LT 123 AB');
+      expect(tester.getSize(find.ancestor(of: find.text('370 F gardés par Ouimoon'), matching: find.byType(InkWell)).first).height, greaterThanOrEqualTo(40));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final (name, size) in [('petit téléphone', Size(320, 568)), ('grand téléphone', Size(430, 932))]) {
     testWidgets('$name : dès que la voiture entière coûte moins que les places du groupe, c’est dit sur le VIP', (tester) async {

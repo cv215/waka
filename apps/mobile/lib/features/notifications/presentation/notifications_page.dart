@@ -7,6 +7,7 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../rides/presentation/arrival_question.dart' show arrivalQuestionOpen;
 import '../data/notification_models.dart';
 import '../data/phone_notifications.dart';
 import '../data/web_push.dart' show webPushUnsubscribe;
@@ -228,7 +229,8 @@ Future<void> _offerPhoneNotifications(BuildContext context, LoginFlow login, Pho
   } on PhotoProblem catch (_) {
     return; // asked another time, when Ouimoon answers
   }
-  if (!context.mounted) return;
+  // Never over the question about a ride (founder, 16 December 2026): asked another time, and not counted.
+  if (!context.mounted || arrivalQuestionOpen) return;
   // Remembered before the sheet shows: closing it any other way counts as « Plus tard ».
   await (offer == NotificationsOffer.open ? rememberNotificationsLater() : rememberNotificationsAsked());
   if (!context.mounted) return;

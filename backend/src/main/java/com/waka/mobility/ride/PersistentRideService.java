@@ -1126,7 +1126,13 @@ public final class PersistentRideService {
                 case "finish" -> {
                     if ("finished".equals(state)) break;
                     if (!"boarded".equals(state)) return new Out<String>(null, RideException.Code.NOT_BOARDED);
-                    finish(id, actor, now);
+                    Integer metres = metresFromArrival(id, actor, now);
+                    if (metres != null && metres <= ARRIVAL_METRES) { finish(id, actor, now); break; }
+                    if (finishAsking(id, actor, now, metres)) {
+                        int seconds = (int) Duration.between(now, instant(jdbc.queryForObject("SELECT dispute_until FROM ride_reservation WHERE gate_hash=? AND id=?",
+                                LocalDateTime.class, gate, id))).toSeconds();
+                        news.add(a -> a.arrivalAsked(passenger, metres, seconds));
+                    }
                 }
                 case "client_absent" -> {
                     if ("client_absent".equals(state)) break;
@@ -1178,6 +1184,169 @@ public final class PersistentRideService {
 
     // ---- What the server tells and ends by itself (founder, 15 December 2026) ----
 
+    // ---- « Es-tu bien arrivé ? » (founder, 16 December 2026, « Demander au client ») ----
+
+    /** Ended by its driver farther than this from the arrival, a ride is paid only once its client has answered. */
+    public static final int ARRIVAL_METRES = 500;
+
+    /**
+     * Writes the client's « no » among the payment disputes, inside the caller's transaction; gives its incident, or null
+     * when the assistance has already closed this payment for good (the driver had disputed it): nothing is left to decide.
+     */
+    @FunctionalInterface public interface ArrivalReports {
+        UUID notArrivedLocked(String rideId, String client, String driver, Integer metres, Instant now);
+    }
+    private volatile ArrivalReports arrivalReports;
+    public void useArrivalReports(ArrivalReports reports) { this.arrivalReports = reports; }
+
+    /**
+     * A finished ride whose money waits. {@code state}: {@code asked} (the client may answer until {@code answerBefore}),
+     * {@code disputed} (the assistance decides, {@code incidentId}) or, in the answer to a « yes » only, {@code confirmed}.
+     * {@code metres}: how far the driver's phone was from the arrival, null when its position was not known.
+     * {@code driverXaf}: for the driver only, the share that waits (the client never sees it, 9 December 2026).
+     */
+    public record ArrivalView(UUID reservationId, Instant createdAt, String viewerRole, String state, Instant answerBefore, Integer metres, long driverXaf,
+            UUID incidentId) { }
+    /** {@code paid}: drivers paid in this round; {@code busy} and {@code blocked} as in {@link Closed}. */
+    public record Arrived(int paid, int busy, List<Blocked> blocked) { }
+
+    private record Waiting(String id, Instant createdAt, String client, String driver, String state, boolean held, Instant until, Integer metres, String answer, long driverXaf) { }
+    private static final String WAITING = "SELECT id,client_account_id,driver_account_id,state,arrival_held,dispute_until,arrival_distance_m,arrival_answer,"
+            + "driver_xaf,created_at FROM ride_reservation WHERE gate_hash=? AND ";
+    private static Waiting waiting(java.sql.ResultSet rs) throws java.sql.SQLException {
+        LocalDateTime until = rs.getObject(6, LocalDateTime.class);
+        return new Waiting(rs.getString(1), instant(rs.getObject(10, LocalDateTime.class)), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5) == 1, until == null ? null : instant(until),
+                rs.getObject(7, Integer.class), rs.getString(8), rs.getLong(9));
+    }
+
+    /** The account's own finished rides whose money still waits, as client or as driver, newest first. */
+    public List<ArrivalView> arrivals(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            String actor = session.accountId().toString();
+            Instant now = micros(session.serverTime());
+            var views = jdbc.query(WAITING + "arrival_held=1 AND (client_account_id=? OR driver_account_id=?) ORDER BY ended_at DESC,id LIMIT 20",
+                    (rs, n) -> waiting(rs), gate, actor, actor).stream().map(ride -> arrival(ride, actor, now)).filter(Objects::nonNull).toList();
+            return new Out<>(views, null);
+        }));
+    }
+    /** Null in the minute between the last second to answer and the round that pays the driver. */
+    private ArrivalView arrival(Waiting ride, String viewer, Instant now) {
+        boolean isClient = viewer.equals(ride.client);
+        UUID dispute = clientDispute(ride);
+        String state = dispute != null ? "disputed" : ride.answer == null && !now.isAfter(ride.until) ? "asked" : null;
+        return state == null ? null : new ArrivalView(UUID.fromString(ride.id), ride.createdAt, isClient ? "client" : "driver", state,
+                "asked".equals(state) ? ride.until : null, ride.metres, isClient ? 0 : ride.driverXaf, dispute);
+    }
+    /** The payment dispute the client opened on this ride, by a « no » or from Activity; both see it. */
+    private UUID clientDispute(Waiting ride) {
+        return jdbc.queryForList("SELECT id FROM incident WHERE gate_hash=? AND ride_reservation_id=? AND reporter_account_id=? AND category='payment'",
+                String.class, gate, ride.id, ride.client).stream().findFirst().map(UUID::fromString).orElse(null);
+    }
+
+    /**
+     * The client's answer, once: « yes » pays the driver at once, « no » gives it to the assistance and the money goes on
+     * waiting. The same answer again changes nothing; another one is refused, and so is any answer once the time to dispute
+     * is over or, for a « yes », once the client disputes the payment. Only the ride's client: for anyone else, its driver
+     * included, the ride does not exist.
+     */
+    public ArrivalView answerArrival(char[] token, String client, UUID rideId, boolean arrived) {
+        if (rideId == null) throw invalid();
+        List<java.util.function.Consumer<ClientAlerts>> news = new ArrayList<>();
+        ArrivalView done = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            news.clear();
+            Instant now = micros(session.serverTime());
+            String actor = session.accountId().toString(), id = rideId.toString();
+            var parties = jdbc.queryForList("SELECT driver_account_id FROM ride_reservation WHERE gate_hash=? AND id=? AND client_account_id=?",
+                    String.class, gate, id, actor);
+            if (parties.isEmpty()) return new Out<ArrivalView>(null, RideException.Code.NOT_FOUND);
+            // The two accounts, then the ride's row, as when a ride ends.
+            jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id IN (?,?) ORDER BY id FOR UPDATE", String.class, gate,
+                    parties.getFirst(), actor);
+            Waiting ride = jdbc.query(WAITING + "id=? AND arrival_asked_at IS NOT NULL FOR UPDATE", (rs, n) -> waiting(rs), gate, id).stream().findFirst().orElse(null);
+            if (ride == null) return new Out<ArrivalView>(null, RideException.Code.ARRIVAL_NOT_ASKED);
+            UUID driver = UUID.fromString(ride.driver);
+            if (ride.answer != null && !ride.answer.equals(arrived ? "yes" : "no")) return new Out<ArrivalView>(null, RideException.Code.ALREADY_ANSWERED);
+            UUID dispute = clientDispute(ride);
+            if (ride.answer == null) {
+                if (!ride.held || now.isAfter(ride.until) || (arrived && dispute != null)) return new Out<ArrivalView>(null, RideException.Code.ANSWER_CLOSED);
+                if (!arrived && dispute == null) {
+                    dispute = Objects.requireNonNull(arrivalReports, "ARRIVAL_REPORTS_MISSING").notArrivedLocked(id, ride.client, ride.driver, ride.metres, now);
+                    if (dispute == null) return new Out<ArrivalView>(null, RideException.Code.ANSWER_CLOSED);
+                }
+                jdbc.update("UPDATE ride_reservation SET arrival_answer=?,arrival_answered_at=? WHERE gate_hash=? AND id=?", arrived ? "yes" : "no", sql(now), gate, id);
+                if (arrived) {
+                    settleHeldLocked(id, now);
+                    news.add(a -> a.arrivalConfirmed(driver, ride.driverXaf));
+                } else {
+                    signals.rideOnceKept(session.accountId(), driver);
+                    news.add(a -> a.arrivalDenied(driver, ride.driverXaf));
+                }
+            }
+            return new Out<>(new ArrivalView(rideId, ride.createdAt, "client", arrived ? "confirmed" : "disputed", null, ride.metres, 0, arrived ? null : dispute), null);
+        }));
+        news.forEach(this::tell);
+        return done;
+    }
+
+    /** Run every minute with {@link #closeForgotten}, in the same way: one turn of the queue per ride, its rows never waited for. */
+    public Arrived settleArrivals(Instant at) {
+        Instant now = micros(at);
+        int paid = 0, busy = 0;
+        var blocked = new ArrayList<Blocked>();
+        blockedUntil.values().removeIf(until -> !now.isBefore(until));
+        for (String id : jdbc.queryForList("SELECT r.id FROM ride_reservation r WHERE r.gate_hash=? AND " + ARRIVAL_OVER + " ORDER BY r.ended_at,r.id LIMIT "
+                + (ROUND + blockedUntil.size()), String.class, gate, sql(now))) {
+            if (blockedUntil.containsKey(id)) continue;
+            RuntimeException[] cause = new RuntimeException[1];
+            try {
+                var news = sessions.throughGate(turn -> {
+                    try { return settleArrival(id, now); }
+                    catch (RuntimeException failure) { cause[0] = failure; throw failure; }
+                });
+                if (news == null) continue;
+                paid++;
+                tell(news);
+            } catch (RuntimeException failure) {
+                if (cause[0] == null || com.waka.referrals.ReferralPayouts.busy(cause[0])) { busy++; continue; }
+                blockedUntil.put(id, now.plus(BLOCKED_RETRY));
+                blocked.add(new Blocked(UUID.fromString(id), reason(cause[0])));
+            }
+        }
+        return new Arrived(paid, busy, List.copyOf(blocked));
+    }
+    private java.util.function.Consumer<ClientAlerts> settleArrival(String id, Instant now) {
+        lockPartiesAndRide(id);
+        var share = jdbc.query("SELECT r.driver_account_id,r.driver_xaf FROM ride_reservation r WHERE r.gate_hash=? AND " + ARRIVAL_OVER + " AND r.id=?",
+                (rs, n) -> Map.entry(UUID.fromString(rs.getString(1)), rs.getLong(2)), gate, sql(now), id);
+        if (share.isEmpty()) return null;
+        settleHeldLocked(id, now);
+        return a -> a.arrivalPaid(share.getFirst().getKey(), share.getFirst().getValue());
+    }
+
+    /**
+     * Shares out the money of a ride that was waiting for its client, as its end would have done, and only once; also called
+     * by a refund of the finance, which then takes it back. Behind the locks of the two accounts and of the ride's row.
+     */
+    public void settleHeldLocked(String id, Instant now) {
+        var row = jdbc.query("SELECT driver_account_id,ended_at,dispute_until FROM ride_reservation WHERE gate_hash=? AND id=? AND state='finished' AND arrival_held=1",
+                (rs, n) -> new Object[] { rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)), instant(rs.getObject(3, LocalDateTime.class)) }, gate, id);
+        if (row.isEmpty()) return;
+        settle(id, (String) row.getFirst()[0], (Instant) row.getFirst()[1], (Instant) row.getFirst()[2], now);
+        jdbc.update("UPDATE ride_reservation SET arrival_held=NULL WHERE gate_hash=? AND id=?", gate, id);
+        // His driver's open screen says that the share waits: it reads again as soon as the money has moved.
+        signals.rideOnceKept(jdbc, gate, id);
+    }
+
+    /** How far the driver's phone is from the ride's arrival; null without a position of less than a minute. */
+    private Integer metresFromArrival(String id, String driver, Instant now) {
+        GeoPoint here = freshDriverPositionLocked(UUID.fromString(driver), now, POSITION_FRESHNESS);
+        if (here == null) return null;
+        var row = jdbc.queryForObject("SELECT r.client_account_id,s.quote_id FROM ride_reservation r JOIN ride_search s ON s.gate_hash=r.gate_hash "
+                + "AND s.id=r.search_id WHERE r.gate_hash=? AND r.id=?", (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, id);
+        var quote = quotes.forRideLocked(UUID.fromString(row[0]), UUID.fromString(row[1]));
+        return quote == null ? null : (int) Math.round(metres(here, quote.destination()));
+    }
+
     /** This ride was just paid (called by the payments, outside their transaction): its driver may go. */
     public void paid(UUID rideId) {
         if (rideId == null) return;
@@ -1211,6 +1380,25 @@ public final class PersistentRideService {
     /** A report of one of the two that the assistance has not answered yet: nothing moves by itself meanwhile. */
     private static final String NOT_REPORTED = " AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
             + "AND i.ride_reservation_id=r.id AND i.state<>'decided')";
+    private static final String DISPUTED = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.category='payment' "
+            + "AND i.reporter_role='client' AND i.state<>'decided')";
+    private static final String REFUND_ASKED = "EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='pending')";
+    /**
+     * The waiting rides nothing holds any more: the client said no and the assistance decided, or the time to dispute is over.
+     * Only the client's own payment dispute holds the money. A report about anything else does not: the driver would see his
+     * share wait and guess a report he must never learn of (« Assistance seule », 12 December 2026).
+     */
+    private static final String ARRIVAL_OVER = "r.arrival_held=1 AND r.state='finished' AND (r.arrival_answer='no' OR r.dispute_until<?) "
+            + "AND NOT " + DISPUTED + " AND NOT " + REFUND_ASKED;
+    /**
+     * The rides of a client whose money waits: id, time of the order, what he had to pay, and what it waits for. A dispute
+     * already decided is never asked again: a « yes » would be refused. Three values: now, the gate, the client.
+     */
+    public static final String KEPT_FOR_CLIENT = "SELECT r.id,r.created_at,r.price_xaf-r.discount_xaf,CASE WHEN r.state='boarded' THEN 'riding' "
+            + "WHEN r.state<>'finished' THEN 'paid' WHEN " + DISPUTED + " OR " + REFUND_ASKED + " THEN 'disputed' "
+            + "WHEN r.arrival_answer IS NULL AND r.dispute_until>=? AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
+            + "AND i.ride_reservation_id=r.id AND i.category='payment' AND i.reporter_role='client') THEN 'asked' ELSE 'leaving' END "
+            + "FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state IN ('confirmed','driver_arrived','boarded') OR r.arrival_held=1)";
 
     /**
      * Founder, 15 December 2026: no ride keeps its money for ever. Run every minute. A boarded ride left open finishes
@@ -1263,11 +1451,7 @@ public final class PersistentRideService {
      * already taken is never waited for.
      */
     private java.util.function.Consumer<ClientAlerts> close(String id, String condition, LocalDateTime limit, Instant now) {
-        String[] parties = jdbc.queryForObject("SELECT driver_account_id,client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?",
-                (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, id);
-        jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id IN (?,?) ORDER BY id FOR UPDATE NOWAIT", String.class,
-                gate, parties[0], parties[1]);
-        jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND id=? FOR UPDATE NOWAIT", String.class, gate, id);
+        String[] parties = lockPartiesAndRide(id);
         var waiting = jdbc.query("SELECT r.price_xaf,r.driver_xaf" + OPEN_RIDES + condition + NOT_REPORTED + " AND r.id=?",
                 (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2) }, gate, limit, id);
         if (waiting.isEmpty()) return null;
@@ -1284,6 +1468,16 @@ public final class PersistentRideService {
         }
         jdbc.update("UPDATE ride_reservation SET closed_by_system=1 WHERE gate_hash=? AND id=?", gate, id);
         return news;
+    }
+
+    /** The two accounts, then the ride's row, none of them waited for; gives the driver and the client. */
+    private String[] lockPartiesAndRide(String id) {
+        String[] parties = jdbc.queryForObject("SELECT driver_account_id,client_account_id FROM ride_reservation WHERE gate_hash=? AND id=?",
+                (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, id);
+        jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=? AND id IN (?,?) ORDER BY id FOR UPDATE NOWAIT", String.class,
+                gate, parties[0], parties[1]);
+        jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND id=? FOR UPDATE NOWAIT", String.class, gate, id);
+        return parties;
     }
 
     /** Reminds, once each ({@code mark} is when), the drivers of the rides {@code waiting} since {@code before}; how many. */
@@ -1307,14 +1501,28 @@ public final class PersistentRideService {
 
     /** A boarded ride ends carried out: behind the locks of the driver, of the client and of the ride's row. */
     private void finish(String id, String driver, Instant now) {
+        settle(id, driver, now, finished(id, driver, now), now);
+    }
+    /**
+     * The same end, but its money stays in the ride's hold until the client has answered. False, and nobody is asked, for a
+     * ride that holds no money (never paid through the ledger).
+     */
+    private boolean finishAsking(String id, String driver, Instant now, Integer metres) {
+        finished(id, driver, now);
+        if (com.waka.finance.Ledger.balance(jdbc, gate, com.waka.finance.Ledger.hold("ride", id)) == 0) return false;
+        jdbc.update("UPDATE ride_reservation SET arrival_asked_at=?,arrival_distance_m=?,arrival_held=1 WHERE gate_hash=? AND id=?", sql(now), metres, gate, id);
+        return true;
+    }
+    /** Records the end and gives the ride's own deadline for a payment dispute. */
+    private Instant finished(String id, String driver, Instant now) {
         // Founder, 6 December 2026: the ride's own deadline for a payment dispute, frozen now with the window in force.
         Instant deadline = com.waka.mobility.incident.DisputeWindow.rideDeadline(jdbc, gate, now);
         jdbc.update("UPDATE ride_reservation SET state='finished',ended_at=?,dispute_until=?,active_marker=NULL WHERE gate_hash=? AND id=?",
                 sql(now), sql(deadline), gate, id);
-        settle(id, driver, now, deadline);
         com.waka.finance.PromotionService.usedLocked(jdbc, gate, id, now);
         com.waka.drivers.SubscriptionService.startTrialIfFirst(jdbc, gate, driver, now, "ride_reservation", id);
         signals.rideOnceKept(jdbc, gate, id);
+        return deadline;
     }
 
     /**
@@ -1349,9 +1557,11 @@ public final class PersistentRideService {
      * commission the next day at 04:00 Douala (« Tout le jour versé à 4 h ») with no payment dispute open. The amounts
      * come from the pricing engine with the real eligibility and must give back the price, commission and share stored at
      * acceptance, otherwise the whole transaction is aborted. A launch offer changes none of them: Ouimoon's promotion
-     * account completed the hold up to the full price. A ride never paid through the ledger moves nothing.
+     * account completed the hold up to the full price. A ride never paid through the ledger moves nothing. {@code endedAt}
+     * and {@code deadline} are the ride's own, which its bonuses follow; {@code now} is when the money moves: later than its
+     * end when the client was asked whether they arrived.
      */
-    private void settle(String id, String driver, Instant now, Instant deadline) {
+    private void settle(String id, String driver, Instant endedAt, Instant deadline, Instant now) {
         String hold = com.waka.finance.Ledger.hold("ride", id);
         if (com.waka.finance.Ledger.balance(jdbc, gate, hold) == 0) return;
         var row = jdbc.queryForList("SELECT r.client_account_id,r.price_xaf,r.commission_xaf,r.driver_xaf,r.discount_xaf,s.quote_id FROM ride_reservation r "
@@ -1361,7 +1571,7 @@ public final class PersistentRideService {
         if (quote == null) throw new IllegalStateException("RIDE_SETTLEMENT_MISMATCH");
         // The referees' rows, then the referrers' rows, each pair in ascending id order (lock order in ReferralBonuses).
         long paidByClient = ((Number) row.get("price_xaf")).longValue() - ((Number) row.get("discount_xaf")).longValue();
-        var referrers = com.waka.referrals.ReferralBonuses.eligibleReferrersLocked(jdbc, gate, payer, driver, paidByClient, now);
+        var referrers = com.waka.referrals.ReferralBonuses.eligibleReferrersLocked(jdbc, gate, payer, driver, paidByClient, endedAt);
         String clientReferrer = referrers.client(), driverReferrer = referrers.driver();
         FareCalculation fare = fare(quote, clientReferrer != null, driverReferrer != null);
         if (fare.priceXaf() != ((Number) row.get("price_xaf")).longValue() || fare.commissionXaf() != ((Number) row.get("commission_xaf")).longValue()
@@ -1376,7 +1586,7 @@ public final class PersistentRideService {
                 com.waka.finance.Ledger.REVENUE, fare.wakaBeforeCostsXaf() + held), genuine(id));
         // One person who referred both the client and the driver is owed both parts, in one bonus.
         com.waka.referrals.ReferralBonuses.hold(jdbc, gate, id, clientReferrer, fare.payerReferrerXaf(), driverReferrer, fare.driverReferrerXaf(),
-                now, deadline);
+                endedAt, deadline);
     }
     /** Whether the price, the parts and the two people of the ride are those the server wrote when the driver accepted. */
     private boolean genuine(String id) {

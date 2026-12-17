@@ -84,6 +84,13 @@ public final class PaymentService {
             Instant settledAt, boolean idempotentReplay) { }
     public record WalletLine(Instant at, String pocket, long amountXaf, String kind) { }
     public record WalletView(long creditXaf, long earningsXaf, List<WalletLine> lines) { }
+    /**
+     * Money a client paid that nobody has received yet. {@code kind}: ride or voyage; {@code state}: paid (he has not
+     * boarded), riding, asked (it waits for « Es-tu bien arrivé ? »), disputed (the assistance or the finance decides),
+     * leaving (nothing holds it any more: the driver is paid at the next round, a day after the arrival for a seat).
+     */
+    public record HeldItem(String kind, UUID reservationId, Instant createdAt, long amountXaf, String state) { }
+    public record HeldView(long totalXaf, List<HeldItem> items) { }
 
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
@@ -395,6 +402,29 @@ public final class PaymentService {
             // What can really be spent: an amount added by hand in the database is not shown as a balance.
             return new WalletView(Ledger.spendable(jdbc, gate, credit), Ledger.spendable(jdbc, gate, earnings), lines);
         });
+    }
+
+    /**
+     * Founder, 16 December 2026 (« un espace visible par le client mais pas sur son solde »): what this account paid for
+     * its own rides and seats and that nobody has received yet, newest first. Each sum is what the ledger received from
+     * the client, never Ouimoon's part of a launch offer, and never more than the price. Nothing here can be spent.
+     */
+    public HeldView held(char[] token, String client) {
+        return sessions.withAuthenticatedRead(token, client, session -> {
+            String me = session.accountId().toString();
+            LocalDateTime now = sql(session.serverTime());
+            var items = new java.util.ArrayList<HeldItem>();
+            jdbc.query(com.waka.mobility.ride.PersistentRideService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "ride", rs); }, now, gate, me);
+            jdbc.query(com.waka.mobility.voyage.PersistentVoyageService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "voyage", rs); }, now, now, gate, me);
+            items.sort(java.util.Comparator.comparing(HeldItem::createdAt).reversed().thenComparing(item -> item.reservationId().toString()));
+            return new HeldView(items.stream().mapToLong(HeldItem::amountXaf).sum(), items.stream().limit(50).toList());
+        });
+    }
+    private void keep(List<HeldItem> items, String kind, java.sql.ResultSet row) throws java.sql.SQLException {
+        String hold = Ledger.hold(kind, row.getString(1));
+        long paid = Math.min(row.getLong(3), Ledger.entered(jdbc, gate, hold, PromotionService.ACCOUNT));
+        if (paid > 0 && Ledger.held(jdbc, gate, hold) > 0) items.add(new HeldItem(kind, UUID.fromString(row.getString(1)),
+                row.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC), paid, row.getString(4)));
     }
 
     /**

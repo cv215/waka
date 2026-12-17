@@ -327,6 +327,16 @@ Le fondateur a écrit : « prends les décisions toi-même ». Chaque choix ci-d
 - Le paiement d'une **course en ville** se conteste pendant un délai réglable de **1 à 4 heures** après sa fin (« on va passer à 1 h minimum et 4 h maximum », « Réglable de 1 à 4 h »), 4 heures au départ ; seul le super administrateur le règle, et chaque course garde le délai en vigueur quand elle s'est terminée. Une **place de voyage** garde 48 heures après l'embarquement (contrat K47, K49).
 - Toute contestation de paiement est décidée **dans les 24 heures** (« Alertes, puis toi ») : l'équipe est alertée dans l'administration à 12 heures, et le fondateur reçoit un e-mail récapitulatif, au plus un par heure, quand une contestation attend depuis plus de 24 heures. Rien ne bouge de soi-même : une personne décide.
 
+**Course terminée loin de l'arrivée** (décision du fondateur du 16 décembre 2026, « Demander au client ») :
+- Quand le chauffeur termine une course à **plus de 500 m** de l'arrivée, ou sans position connue, l'argent reste bloqué et le client reçoit la question « Es-tu bien arrivé ? ».
+- **Oui**, ou **aucune réponse** avant la fin du délai de contestation de cette course (1 à 4 heures) : le chauffeur est payé. **Non** : l'argent reste bloqué et l'assistance décide.
+- À 500 m ou moins de l'arrivée, rien ne change : le chauffeur est payé tout de suite et le client garde son délai de contestation.
+- Une course fermée par le serveur après deux heures garde sa règle : aucune question.
+
+**Dire avant de payer** (même jour, « Le dire avant de payer ») : au-dessus de « Payer », le client lit que son chauffeur est payé seulement à la fin et que tout revient dans son crédit s'il ne monte pas. Aucune règle d'argent ne change.
+
+**Argent gardé** (même jour, « je voulais que l'argent reste dans un espace visible par le client mais pas sur son solde ») : ce que le client a payé reste affiché à part dans « Mon argent », jamais compté dans son crédit, jusqu'à ce que son chauffeur le reçoive ou qu'il lui soit rendu. C'est un affichage : aucune règle d'argent ne change.
+
 **Incidents (A23–A25, A39), décidés sur délégation.**
 - **Qui signale** : un incident se rattache aujourd'hui à une **réservation de voyage**. Seules ses deux parties, le client et le chauffeur du voyage, peuvent le déclarer, le lire et y répondre.
 - **Catégories** : absence contestée, sécurité, comportement, paiement, véhicule, autre.

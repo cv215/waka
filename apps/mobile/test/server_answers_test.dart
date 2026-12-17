@@ -65,6 +65,18 @@ void main() {
   final session = grant();
   const context = '41111111-2222-4333-8444-555555555555';
 
+  test('argent gardé : lu à sa place ; un serveur qui n’a pas encore cette lecture n’affiche rien de faux', () async {
+    const path = '/api/v1/wallet/held';
+    final (client, seen) = await _serve({path: (200, {'totalXaf': 280, 'items': [{'kind': 'ride', 'reservationId': _searchId,
+        'createdAt': '2026-12-16T20:52:00Z', 'amountXaf': 280, 'state': 'paid'}]}, const {})});
+    expect((await client.heldMoney(session, context)).totalXaf, 280);
+    expect(seen.single, startsWith('GET $path '));
+    final (older, _) = await _serve({path: (404, _problem(404, 'NOT_FOUND'), _traced)});
+    expect((await older.heldMoney(session, context)).items, isEmpty);
+    final (down, _) = await _serve({path: (503, _problem(503, 'UNAVAILABLE'), _traced)});
+    await expectLater(down.heldMoney(session, context), throwsA(isA<PhotoProblem>()));
+  });
+
   // Measured on the demo, 15 December 2026: from Douala, the direction « Yaoundé » draws 8,610 characters of road. Over
   // the 8 KB once read, the phone refused the answer: « Hors ligne » on screen, while the server held the driver online.
   test('présence du chauffeur et course : une longue route dessinée passe, jusqu’aux 240 km de Douala à Yaoundé', () async {

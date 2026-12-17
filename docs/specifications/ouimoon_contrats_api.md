@@ -741,7 +741,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 | `POST /api/v1/rides/{id}/messages` | Le client et le chauffeur, de l'acceptation à la fin de la course | Corps exact `{text}` (300 caractères, 2 Ko au plus), `Idempotency-Key` obligatoire, 201. Numéros de téléphone (même espacés, avec des lettres ou en chiffres larges), liens et adresses e-mail refusés : 422 `CONTACT_BLOCKED`. 12 messages par minute et par personne (429), 60 textes par personne et par course ; course terminée ou annulée : 409 `NOT_EDITABLE`. Texte chiffré ; gardé 90 jours pour l'assistance. |
 | `POST /api/v1/rides/{id}/photos` | Les mêmes | Corps : l'image (`image/jpeg` ou `image/png`, 10 Mo au plus), `Idempotency-Key` obligatoire, 201. Réencodée en JPEG sans métadonnées (ni position GPS ni appareil) ; 6 photos par personne et par course (429 au-delà). |
 | `GET /api/v1/rides/{id}/messages/{messageId}/photo` | Les mêmes | Le JPEG, `no-store`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`. |
-| `POST /api/v1/me/changes` | Tout compte connecté | Fondateur, 15 décembre 2026 (« Oui, après l'installation ») : une question gardée ouverte, à laquelle le serveur répond dès que quelque chose change pour ce compte. Corps exact `{since}` : vide la première fois, puis le `next` de la réponse précédente. Réponse 200 `{next, parts}`, `no-store` ; `parts` nomme seulement ce qu'il faut relire par les routes habituelles, `rides` (la course, la recherche, les messages, le point de rendez-vous, la voiture qui avance) ou `proposals` (les propositions au chauffeur). **Aucune autre donnée ne passe par là** : ni identifiant, ni texte, ni position, ni montant. Sans changement, réponse au bout de 25 secondes avec `parts` vide. Repère inconnu (premier appel, serveur redémarré, plus de 2 minutes d'absence) : réponse immédiate avec toutes les parties. La session est contrôlée à l'ouverture puis avant chaque réponse : déconnecté, expiré ou suspendu entre-temps, 401 et rien d'autre. Trois questions ouvertes par compte et 4 000 en tout ; au-delà, 429 `TOO_MANY_LISTENING` avec `Retry-After: 30`. Les anciennes applications n'appellent pas cette route et gardent leurs relectures ; la nouvelle relit aussi tout toutes les 20 secondes, et toutes les 4 secondes quand cette route ne répond pas. |
+| `POST /api/v1/me/changes` | Tout compte connecté | Fondateur, 15 décembre 2026 (« Oui, après l'installation ») : une question gardée ouverte, à laquelle le serveur répond dès que quelque chose change pour ce compte. Corps exact `{since}` : vide la première fois, puis le `next` de la réponse précédente. Réponse 200 `{next, parts}`, `no-store` ; `parts` nomme seulement ce qu'il faut relire par les routes habituelles, `rides` (la course, la recherche, les messages, le point de rendez-vous, la voiture qui avance, la réponse du client à « Es-tu bien arrivé ? » et le paiement qui la suit) ou `proposals` (les propositions au chauffeur). **Aucune autre donnée ne passe par là** : ni identifiant, ni texte, ni position, ni montant. Sans changement, réponse au bout de 25 secondes avec `parts` vide. Repère inconnu (premier appel, serveur redémarré, plus de 2 minutes d'absence) : réponse immédiate avec toutes les parties. La session est contrôlée à l'ouverture puis avant chaque réponse : déconnecté, expiré ou suspendu entre-temps, 401 et rien d'autre. Trois questions ouvertes par compte et 4 000 en tout ; au-delà, 429 `TOO_MANY_LISTENING` avec `Retry-After: 30`. Les anciennes applications n'appellent pas cette route et gardent leurs relectures ; la nouvelle relit aussi tout toutes les 20 secondes, et toutes les 4 secondes quand cette route ne répond pas. |
 
 Une proposition part au chauffeur recevable le plus proche **en temps de route** (au plus 10 minutes), un seul à la fois. Depuis le 15 décembre 2026, les temps de route ne sont demandés au fournisseur de cartes que s'ils peuvent changer ce choix : un chauffeur qui, même à 90 km/h en ligne droite, arriverait après le meilleur déjà connu n'est pas calculé, et le détour n'est calculé que pour le chauffeur sur le point d'être choisi. Le chauffeur choisi reste le même. Elle expire au plus tôt des trois échéances : 30 secondes, fin de la recherche, fin du devis. Le prix est celui du devis, recalculé par le moteur de prix R03 et contrôlé.
 
@@ -1260,3 +1260,51 @@ Session et code de l'administration exigés partout ; réponses jamais gardées 
 **Limites connues.** « Comparaison avec SasPay en retard » et « Budget d'e-mails atteint » restent dans « À traiter », sans notification. Un deuxième e-mail dans une conversation déjà sans réponse n'est pas annoncé de nouveau.
 
 Preuves : `StaffNoticesMySqlVerificationTest`, `StaffNoticesControllerTest`, `AccountDeletionMySqlVerificationTest` ; `staff_notices_test.dart` et `web_test/push_sw.test.mjs` (administration).
+
+### K62 - « Es-tu bien arrivé ? » (demande du fondateur du 16 décembre 2026, « Demander au client »)
+
+Une course que son chauffeur termine à plus de 500 m de l'arrivée, ou sans position connue depuis moins d'une minute, garde son argent bloqué jusqu'à la réponse du client. La distance est mesurée par le serveur, à vol d'oiseau, avec la dernière position envoyée par le téléphone du chauffeur.
+
+| Route | Contenu |
+|---|---|
+| `GET /api/v1/me/arrivals` | Les courses terminées du compte dont l'argent attend, 20 au plus, la plus récente d'abord. Une ligne : `{reservationId, createdAt, viewerRole: client\|driver, state: asked\|disputed, answerBefore, metres, driverXaf, incidentId}` |
+| `POST /api/v1/rides/{rideId}/arrival-answer` | Corps exactement `{"arrived": true\|false}`. Répond la même ligne, avec `confirmed` après un oui et `disputed` après un non |
+
+- `createdAt` est l'heure de la commande, celle qu'« Activité » affiche. `answerBefore` est le délai de contestation de la course ; il est vide après une contestation. `metres` est vide quand la position n'était pas connue. `driverXaf` vaut 0 pour le client : il ne voit jamais la part du chauffeur.
+- Seul le client de la course répond. Pour toute autre personne, chauffeur compris, la course n'existe pas (404).
+- Une réponse, une seule fois : la même réponse répétée ne change rien, une autre reçoit 409 `ALREADY_ANSWERED`. 409 `ARRIVAL_NOT_ASKED` quand rien n'a été demandé, 409 `ANSWER_CLOSED` après le délai, pour un oui quand le client conteste déjà le paiement, ou pour un non quand l'assistance a déjà clos le paiement par une décision définitive.
+- **Oui** : la course est partagée tout de suite, comme à une fin ordinaire. **Sans réponse** : un passage chaque minute la partage une fois le délai passé (journal `ARRIVALS_SETTLED`). Les bonus de parrainage suivent la date de fin de la course, pas celle du partage.
+- **Non** : une contestation de paiement s'ouvre, avec la distance mesurée. Elle ne compte pas dans les trois contestations par mois. L'argent attend tant que cette contestation n'est pas décidée ou qu'un remboursement est demandé. Remboursement accordé : la course est partagée puis reprise dans la même opération. Décision sans remboursement, ou remboursement refusé : le chauffeur est payé au passage suivant.
+- Seule la contestation de paiement du client retient l'argent. Un signalement d'un autre type (danger, espèces demandées, objet perdu…) ne change rien à la règle et ne se devine pas dans ce que lit le chauffeur (« Assistance seule », 12 décembre 2026).
+- La notification envoyée au client reste en attente sur son téléphone éteint aussi longtemps qu'il peut répondre.
+- Une course sans argent au registre ne pose aucune question. La fin automatique après deux heures ne change pas.
+- Un compte dont une course attend encore ne peut pas être supprimé (`RIDE_IN_PROGRESS`).
+- Colonnes `arrival_asked_at`, `arrival_distance_m`, `arrival_answer`, `arrival_answered_at`, `arrival_held` de `ride_reservation` (migration V88). Aucune ligne existante n'est modifiée.
+
+**Écrans.** Client : la question s'ouvre quand la course suivie se termine (pour cette course seulement), à l'ouverture de l'application et à chaque retour, et dit de quelle course elle parle ; celle d'une course passée attend quand une autre course ou une recherche est en cours ; on peut la fermer, elle revient, et le détail de la course dans « Activité » garde un bouton pour répondre. Chauffeur : loin de l'arrivée, une fenêtre le prévient avant de terminer (« Continuer la course » ou « Terminer quand même ») ; la part qui attend se lit à la fin de la course et dans « Mon argent » ; tant que le serveur n'a pas répondu, l'écran ne dit jamais que la part est dans les gains. Une application d'avant cette règle continue de marcher : sans réponse, le chauffeur est payé à la fin du délai.
+
+**Limite connue.** La position vient du téléphone du chauffeur : un téléphone qui envoie une fausse position près de l'arrivée évite la question. Le client garde alors son délai de contestation.
+
+**Retour en arrière.** Un serveur d'avant cette règle ne partage pas les courses qui attendent : leur argent reste bloqué, sans être perdu, jusqu'au retour de la version qui la connaît.
+
+Preuves : `ArrivalQuestionMySqlVerificationTest`, `RideArrivalControllerTest`, `ArrivalDistanceTest`, `arrival_question_test.dart`.
+
+### K63 - « Argent gardé » (demande du fondateur du 16 décembre 2026)
+
+« Je voulais que l'argent reste dans un espace visible par le client mais pas sur son solde » : ce qu'un client a payé et que personne n'a encore reçu se lit à part, jamais dans son crédit.
+
+| Route | Contenu |
+|---|---|
+| `GET /api/v1/wallet/held` | `{totalXaf, items}`. Une ligne : `{kind: ride\|voyage, reservationId, createdAt, amountXaf, state}`, la plus récente d'abord, 50 au plus ; `totalXaf` compte tout |
+
+- `state` d'une course : `paid` (payée, pas encore à bord), `riding` (à bord), `asked` (attend la réponse à « Es-tu bien arrivé ? », K62), `disputed` (l'assistance décide), `leaving` (plus rien ne retient l'argent : délai de réponse passé, ou contestation décidée ; le chauffeur va être payé). Une contestation déjà décidée n'est jamais redemandée au client ; un remboursement qui attend la finance reste `disputed`.
+- `state` d'une place de voyage : `paid` jusqu'à l'arrivée prévue, puis `leaving` (le chauffeur sera payé seul 24 h après, sauf signalement) ou `disputed` (voyage jamais démarré avant cette arrivée, ou problème signalé par le passager une fois l'heure du départ passée : l'assistance décide). Mêmes règles que le partage des places payées (15 décembre 2026).
+- `amountXaf` est ce que le client a payé lui-même, lu dans le registre d'argent : jamais la part offerte par Ouimoon, jamais plus que le prix, même si une ligne de la base est changée à la main.
+- Le compte est celui de la session. Personne d'autre, chauffeur compris, n'apprend ce qu'un client a payé.
+- C'est une lecture : cet argent ne peut être ni dépensé ni retiré, et aucune règle de partage ou de remboursement ne change. Aucune migration.
+- Une route à part, et non un champ de plus dans `GET /api/v1/wallet` : les applications déjà ouvertes refusent une réponse qui a un champ inconnu. Sans cette route (404), l'application n'affiche simplement pas l'espace : le serveur se met donc en ligne avant l'application.
+- Le crédit et l'argent gardé affichés viennent de la même lecture : une somme rendue n'est jamais comptée deux fois. Une lecture perdue se dit à l'écran.
+
+**Écrans.** « Mon argent » : une carte « Argent gardé » sous le crédit, avec ce que chaque somme attend et un bouton « Répondre » quand c'est le client qui est attendu. « Compte » : « + 280 F gardés » sous le solde. Pendant la course payée : « 280 F gardés par Ouimoon », sous le titre pour se voir sans faire défiler même sur un petit téléphone, qui ouvre « Mon argent ». Avant de payer : la phrase dit que l'argent reste visible.
+
+Preuves : `ArrivalQuestionMySqlVerificationTest`, `VoyageLiveMySqlVerificationTest`, `IncidentRefundMySqlVerificationTest`, `PaymentControllerTest`, `held_money_test.dart`, `server_answers_test.dart`.

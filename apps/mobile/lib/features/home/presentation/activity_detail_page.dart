@@ -7,6 +7,7 @@ import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
+import '../../rides/presentation/arrival_question.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// « 5 déc. 2026 à 14:32 », on the phone's clock.
@@ -81,6 +82,7 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
     super.initState();
     _loadFollowUp();
     _loadDeadline();
+    _loadArrival();
     _watch = Timer.periodic(const Duration(seconds: 30), (_) {
       final open = _followUp?.any((i) => !i.decisionFinal) ?? false;
       if (open && !_busy && mounted) _loadFollowUp();
@@ -108,6 +110,24 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
     } on PhotoProblem {
       // The follow-up only completes the page; Voyages > Incidents keeps every incident.
     }
+  }
+
+  /// « Es-tu bien arrivé ? » still waits for an answer about this ride (founder, 16 December 2026): the question closed
+  /// without answering is found again here.
+  bool _asked = false;
+
+  Future<void> _loadArrival() async {
+    if (widget.item.kind != 'ride' || widget.item.disputeUntil == null) return;
+    final waiting = await readArrivals(widget.login);
+    if (mounted && waiting != null) {
+      setState(() => _asked = waiting.any((a) => arrivalAsked(a) && a.reservationId == widget.item.reservationId));
+    }
+  }
+
+  Future<void> _answerArrival() async {
+    await askArrival(context, widget.login, rideId: widget.item.reservationId, touched: true);
+    if (!mounted) return;
+    await Future.wait([_loadArrival(), _loadFollowUp()]);
   }
 
   Future<void> _loadDeadline() async {
@@ -200,6 +220,11 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         _row(tr('Prix'), '${item.priceXaf} F'),
         _row(tr('État'), item.outcome),
         const SizedBox(height: 16),
+        if (_asked && canDispute) ...[
+          FilledButton.icon(onPressed: _busy ? null : _answerArrival, icon: const Icon(Icons.where_to_vote_outlined),
+              label: Text(tr('Dire si je suis bien arrivé'))),
+          const SizedBox(height: 10),
+        ],
         if (_incidents.available && item.canReport(now))
           OutlinedButton.icon(onPressed: _busy ? null : _report, icon: const Icon(Icons.flag_outlined),
               label: Text(tr('Signaler un problème'))),

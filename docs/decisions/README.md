@@ -262,3 +262,13 @@ Détail : K60 des contrats d'API.
 - un danger signalé ou des retraits arrêtés passent à toute heure avec un son court ; le reste est silencieux, de 7 h à 21 h, et ce qui tombe la nuit est regroupé le matin.
 
 Choix de l'équipe : les deux sujets urgents ne se coupent pas ; la notification ne contient ni nom, ni montant, ni numéro. Détail : K61 des contrats d'API.
+
+16 décembre 2026, réponses du fondateur après **la course réelle d'un testeur** :
+
+- la destination reste montrée au chauffeur avant qu'il accepte (« Garder comme aujourd'hui ») ;
+- « Le dire avant de payer » : une phrase au-dessus de « Payer » dit que le chauffeur est payé seulement à la fin et que tout est rendu si le client ne monte pas ; aucune règle d'argent ne change ;
+- « Demander au client » : une course terminée à plus de 500 m de l'arrivée attend la réponse du client à « Es-tu bien arrivé ? ». Oui, ou aucune réponse dans le délai de contestation : le chauffeur est payé. Non : l'argent reste bloqué et l'assistance décide.
+
+Choix de l'équipe : une position inconnue compte comme loin ; un non n'est pas compté dans les trois contestations par mois ; la fin automatique après deux heures ne pose pas la question ; la question d'une course passée ne couvre jamais une course ou une recherche en cours, et la proposition de notifications ne la couvre jamais ; « Payer » est juste sous le prix, pour rester visible sur un petit téléphone. Détail : K62 des contrats d'API.
+
+16 décembre 2026, demande du fondateur sur **l'argent payé** : « je voulais que l'argent reste dans un espace visible par le client mais pas sur son solde là vu que ca reste visible ca fait moin de crainte pour le client aussi ». Un espace « Argent gardé » montre ce qui est payé et pas encore reçu, à part du crédit. Choix de l'équipe : seulement la somme payée par le client, sans la part offerte par Ouimoon ; rien n'est affiché quand rien n'est gardé. Détail : K63 des contrats d'API.

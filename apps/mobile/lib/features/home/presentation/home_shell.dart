@@ -15,6 +15,7 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../notifications/data/phone_notifications.dart';
 import '../../notifications/presentation/notifications_page.dart';
 import '../../offers/presentation/offers_page.dart';
+import '../../rides/presentation/arrival_question.dart';
 import '../../rides/presentation/city_ride_page.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import '../../rides/presentation/driving_view.dart';
@@ -78,6 +79,14 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     _notificationsReady();
     usefulActions.addListener(_usefulAction);
     appLanguage.addListener(_languageChanged);
+    _askArrival();
+  }
+
+  /// « Es-tu bien arrivé ? » (founder, 16 December 2026): at the opening and at each return to the app, so that the
+  /// notification leads to the question wherever the person was.
+  void _askArrival() {
+    if (!appVariant.rides) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) askArrival(context, widget.login); });
   }
   Timer? _notificationsOffer, _openingOffer;
 
@@ -122,7 +131,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reportZone(ask: false);
+    if (state != AppLifecycleState.resumed) return;
+    _reportZone(ask: false);
+    _askArrival();
   }
 
   /// When the app was last asked for its zone; at most once every 10 minutes (the server keeps the same spacing).

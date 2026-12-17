@@ -127,7 +127,8 @@ public final class AccountDeletions {
                 || count("SELECT COUNT(*) FROM admin_staff_post WHERE gate_hash=? AND account_id=?", account) > 0) {
             blocker = Blocker.STAFF;
         } else if (count("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
-                + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded')", account, account) > 0
+                // Its money still waits for « Es-tu bien arrivé ? » or for the assistance (16 December 2026).
+                + "AND (state IN ('awaiting_payment','confirmed','driver_arrived','boarded') OR arrival_held=1)", account, account) > 0
                 || count("SELECT COUNT(*) FROM ride_search WHERE gate_hash=? AND client_account_id=? AND state='searching' AND expires_at>?",
                         account, sql(now)) > 0) {
             blocker = Blocker.RIDE_IN_PROGRESS;

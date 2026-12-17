@@ -209,6 +209,22 @@ public final class RideController {
         return call(request, (token, client) -> service().cancelByClient(token, client, id), HttpStatus.OK);
     }
 
+    /** The account's finished rides whose money waits for « Es-tu bien arrivé ? » (founder, 16 December 2026). */
+    @GetMapping(path = "/api/v1/me/arrivals", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<java.util.List<PersistentRideService.ArrivalView>> arrivals(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().arrivals(token, client), HttpStatus.OK);
+    }
+
+    /** Body {arrived}: the client of the ride answers, once. */
+    @PostMapping(path = "/api/v1/rides/{rideId}/arrival-answer", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentRideService.ArrivalView> answerArrival(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        if (!(read(request, Set.of("arrived"), Set.of()).get("arrived") instanceof Boolean arrived)) throw LoginRequestReader.invalid();
+        return call(request, (token, client) -> service().answerArrival(token, client, id, arrived), HttpStatus.OK);
+    }
+
     private interface Call<T> { T apply(char[] token, String client); }
     private <T> ResponseEntity<T> call(HttpServletRequest request, Call<T> call, HttpStatus status) {
         char[] token = MeRequestReader.bearer(request);
@@ -236,7 +252,7 @@ public final class RideController {
                         if ((value != JsonToken.VALUE_NUMBER_FLOAT && value != JsonToken.VALUE_NUMBER_INT)
                                 || !parser.getText().matches("-?(0|[1-9][0-9]{0,2})(\\.[0-9]{1,6})?")) throw LoginRequestReader.invalid();
                         fields.put(name, new BigDecimal(parser.getText()));
-                    } else if ("online".equals(name) || "accept".equals(name)) {
+                    } else if ("online".equals(name) || "accept".equals(name) || "arrived".equals(name)) {
                         if (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE) throw LoginRequestReader.invalid();
                         fields.put(name, value == JsonToken.VALUE_TRUE);
                     } else if (value == JsonToken.VALUE_STRING) {
@@ -269,7 +285,7 @@ public final class RideController {
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case DRIVER_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case QUOTE_EXPIRED, PROPOSAL_EXPIRED, CAR_BUSY, NOT_PAID, NOT_BOARDED, NOT_ARRIVED, ALREADY_BOARDED, TOO_FAR -> HttpStatus.CONFLICT;
-                case MEETING_CLOSED, NO_PROPOSAL, PROPOSAL_CHANGED -> HttpStatus.CONFLICT;
+                case MEETING_CLOSED, NO_PROPOSAL, PROPOSAL_CHANGED, ARRIVAL_NOT_ASKED, ALREADY_ANSWERED, ANSWER_CLOSED -> HttpStatus.CONFLICT;
                 case WRONG_CODE, TOO_EARLY, MEETING_TOO_FAR -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case BOARDING_LOCKED, TOO_MANY_CHANGES -> HttpStatus.TOO_MANY_REQUESTS;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;

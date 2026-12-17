@@ -66,6 +66,13 @@ public final class PaymentController {
         return call(request, (token, client) -> service().wallet(token, client));
     }
 
+    /** What this account paid for a ride or a seat and nobody has received yet. Beside the wallet, as the answer below. */
+    @GetMapping(path = "/api/v1/wallet/held", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PaymentService.HeldView> held(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        return call(request, (token, client) -> service().held(token, client));
+    }
+
     /** {state: open|soon}: whether the provider has activated the withdrawals. Beside the wallet, whose older copies of the app accept no new field. */
     @GetMapping(path = "/api/v1/wallet/withdrawal-opening", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PaymentService.WithdrawalOpening> withdrawalOpening(HttpServletRequest request) throws IOException {
