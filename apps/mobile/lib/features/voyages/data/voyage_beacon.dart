@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../core/net/single_flight.dart';
+import '../../home/application/new_version.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/ride_models.dart';
@@ -33,6 +34,7 @@ class VoyageBeacon extends ChangeNotifier {
     _readPosition = readPosition;
     if (drives(voyage.voyageId) && _timer != null) return;
     live = voyage;
+    newVersion.busy(this, true);
     problem = null;
     _timer?.cancel();
     _timer = Timer.periodic(every, (_) => _tick());
@@ -46,6 +48,7 @@ class VoyageBeacon extends ChangeNotifier {
     _flight.cancel();
     if (live == null) return;
     live = null;
+    newVersion.busy(this, false);
     problem = null;
     notifyListeners();
   }

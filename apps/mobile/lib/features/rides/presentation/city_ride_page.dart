@@ -17,6 +17,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/presentation/preference_store.dart';
+import '../../home/application/new_version.dart';
 import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -305,6 +306,7 @@ class _CityRidePageState extends State<CityRidePage> {
 
   @override
   void dispose() {
+    newVersion.busy(this, false);
     _typing?.cancel();
     _live?.stop();
     _qrWaiting.dispose();
@@ -620,6 +622,7 @@ class _CityRidePageState extends State<CityRidePage> {
   Widget build(BuildContext context) {
     final ride = _ride, search = _search;
     final choosing = ride == null && search == null;
+    newVersion.busy(this, ride?.active ?? search?.state == 'searching');
     final priced = choosing && _origin != null && _destination != null && !_editing && !_pinning;
     // Uber-like (founder, 5 December 2026): at rest a page of its own without the map (pickup, « Où vas-tu ? », the
     // places, « Pour vous »); the map comes with the search, the pin, the prices and the ride.

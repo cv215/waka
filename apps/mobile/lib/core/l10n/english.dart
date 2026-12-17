@@ -3105,4 +3105,8 @@ const english = <String, String>{
   'Continuer la course': 'Keep driving',
   'Terminer quand même': 'End anyway',
   'Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.': 'No place found. Check the spelling, or tap the place on the map.',
+  'Nouvelle version d’Ouimoon': 'New version of Ouimoon',
+  'Mettre à jour': 'Update',
+  'Un instant…': 'One moment…',
+  'Pas de connexion. Réessaie dans un instant.': 'No connection. Try again in a moment.',
 };

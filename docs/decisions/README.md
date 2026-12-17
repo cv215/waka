@@ -255,6 +255,10 @@ Détail : K58 des contrats d'API.
 
 Détail : K60 des contrats d'API.
 
+17 décembre 2026, accord du fondateur sur **les pages restées ouvertes** (« Oui, ajoute-la ») : une barre « Nouvelle version d'Ouimoon · Mettre à jour » apparaît quand la personne revient sur une page devenue ancienne. La page se rouvre seulement d'un toucher. Choix de l'équipe : jamais pendant une recherche, une course ou un voyage, ni chez un chauffeur en ligne.
+
+Détail : K65 des contrats d'API.
+
 16 décembre 2026, demande du fondateur sur **les notifications de l'équipe** (« je veux être notifié par mon compte admin et que les autres membres le soient aussi sur ce qui concerne leur travail ») :
 
 - le fondateur reçoit tout ce qui attend quelqu'un ; chacun reçoit seulement ce que son poste lui permet de traiter, et règle ses sujets un par un ;

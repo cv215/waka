@@ -1319,3 +1319,17 @@ Preuves : `ArrivalQuestionMySqlVerificationTest`, `VoyageLiveMySqlVerificationTe
 - Écrans : « Retraits en maintenance » dans « Mon argent » ; la touche « Retirer » le dit tout de suite, avant tout formulaire. « Essayer quand même » reste possible : le premier retrait accepté par le prestataire rouvre pour tout le monde (K60).
 
 Preuves : `PaymentControllerTest`, `server_answers_test.dart`, `payments_test.dart`. Aucune migration.
+
+### K65 - « Nouvelle version d'Ouimoon · Mettre à jour » (accord du fondateur du 17 décembre 2026, « Oui, ajoute-la »)
+
+Un onglet peut rester ouvert des jours : il garde alors l'ancienne version et ses anciens messages. Le site (et lui seul, pas les applications Android) propose désormais la nouvelle.
+
+- **Savoir.** Trois secondes après l'ouverture, la page demande l'empreinte (`Etag`) de `main.dart.js` : `HEAD`, même origine, sans cache et sans cookie, sans rien dire de la personne. Quand la personne revient sur Ouimoon, elle la redemande, au plus une fois toutes les cinq minutes. Une empreinte différente annonce une autre version. Sans réponse claire (réseau, serveur qui redémarre), rien n'est proposé.
+- **Serveur web.** Il doit donner un `Etag` à `main.dart.js` et servir le site en `no-cache` : c'est déjà le cas de Caddy. Aucune route de l'API, aucun changement de configuration, rien à ajouter à la construction.
+- **Écrans.** Une barre au-dessus des onglets de l'accueil, et en haut de « Mon argent ». Elle ne prend aucune place le reste du temps.
+- **Jamais au mauvais moment.** Cachée pendant une recherche ou une course du client, quand un chauffeur est en ligne ou transporte quelqu'un, et pendant un voyage dont le téléphone envoie la position : une page rouverte couperait la sonnerie jusqu'au premier toucher.
+- **Jamais toute seule.** La page se rouvre seulement si la personne touche « Mettre à jour », et seulement si le site répond ; sinon la barre dit « Pas de connexion. Réessaie dans un instant. ».
+
+Les pages ouvertes avant cette version ne connaissent pas la barre : il faut les fermer et rouvrir une dernière fois.
+
+Preuves : `new_version_test.dart`, `voyage_live_test.dart`. Aucune migration.
