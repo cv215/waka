@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/presentation/language_choice.dart';
+import 'package:waka_mobile/features/home/application/new_version.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
@@ -546,8 +547,17 @@ void main() {
       final beacon = VoyageBeacon();
       await card(tester, login, gateway, beacon);
       expect(gateway.moves, isEmpty, reason: 'nothing before he starts');
+      // « Nouvelle version » (17 December 2026): never offered while this phone tells where the car is.
+      var mark = 'a';
+      newVersion = NewVersion(read: () async => mark, reload: () {});
+      addTearDown(() => newVersion = NewVersion());
+      await newVersion.start();
+      mark = 'b';
+      await newVersion.check();
+      expect(newVersion.offered, isTrue);
       await tester.tap(find.text('Démarrer le voyage'));
       await settle(tester);
+      expect(newVersion.offered, isFalse);
       expect(gateway.moves, [edea]);
       expect(find.text('Tu es en route'), findsOneWidget);
       expect(find.textContaining('Edéa dans environ'), findsOneWidget);
@@ -565,6 +575,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Je suis arrivé'));
       await settle(tester);
       expect(find.text('Voyage terminé'), findsOneWidget);
+      expect(newVersion.offered, isTrue);
       final sent = gateway.moves.length;
       await tester.pump(const Duration(minutes: 3));
       expect(gateway.moves.length, sent);

@@ -31,6 +31,7 @@ export 'floating_tabs.dart';
 import 'account_tab.dart';
 import 'activity_tab.dart';
 import 'floating_tabs.dart';
+import 'new_version_bar.dart';
 
 /// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
@@ -261,7 +262,10 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0)),
         AccountTab(visit: _accountVisit, login: login),
       ])),
-      bottomNavigationBar: full ? null : FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),
+      bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
+        const NewVersionBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
+        FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),
+      ]),
     ));
   }
 }

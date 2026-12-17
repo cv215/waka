@@ -11,6 +11,7 @@ import '../../../core/presentation/ouimoon_glass.dart';
 
 import '../../drivers/presentation/car_seats_page.dart';
 import '../../drivers/presentation/driver_access_page.dart';
+import '../../home/application/new_version.dart';
 import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -220,6 +221,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   @override
   void dispose() {
+    newVersion.busy(this, false);
     _lifecycle.dispose();
     unawaited(widget.stay.stop());
     _voiceLater?.cancel();
@@ -1101,6 +1103,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   @override
   Widget build(BuildContext context) {
+    // Online, a page opened again would keep its ringtone quiet until the first touch.
+    newVersion.busy(this, _online || _carrying);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final drawn = _drawn(scheme.primary);

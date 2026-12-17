@@ -5,6 +5,7 @@ import '../../../core/presentation/dialog_notice.dart';
 import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
+import '../../home/presentation/new_version_bar.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
@@ -267,6 +268,7 @@ class _WalletPageState extends State<WalletPage> {
       title: tr('Mon argent'),
       actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(_load, reads: true), icon: const Icon(Icons.refresh))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const NewVersionBar(padding: EdgeInsets.only(bottom: 12)),
         if (wallet == null && _message == null) const WakaLoading(),
         if (wallet != null) ...[
           // Step 6 of the redesign: one block with both pockets, two buttons, then the latest movements.
