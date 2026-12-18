@@ -819,6 +819,30 @@ class ArrivalQuestionMySqlVerificationTest {
         return new PaymentService.HeldItem(kind, id, at, xaf, state);
     }
 
+    // ---- Mapbox times (18 December 2026): a driver up to 12 min 30 away is asked, and the base keeps his proposal ----
+
+    /** With Mapbox's longer times the search keeps drivers up to 750 s away; the base refused more than 600 s and the search
+     *  answered 503 (found on the demo with a ride from Lille to Roubaix, 18 December 2026). */
+    @Test void aDriverElevenMinutesAwayByMapboxIsAsked() {
+        var fares = new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc);
+        var mapboxQuotes = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()), fares,
+                "launch-v4", (a, b) -> new BigDecimal("12892"), com.waka.geo.ServedAreas.LAUNCH, clock);
+        var mapboxRides = new PersistentRideService(sessions, jdbc, applications, mapboxQuotes, fares, (from, to) -> 700,
+                new ProfileCrypto(keys[11], keys[12], "cle-1", new SecureRandom()), clock);
+        mapboxRides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
+        mapboxRides.useAlerts(new DriverAlerts(sessions, jdbc, manager, applications, notifications, keys[22], Runnable::run, Runnable::run));
+        mapboxRides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
+        Login paul = driver(phone(11), "CE 802-AB"), aminata = login(phone(21));
+        mapboxRides.presence(paul.token, paul.client, true, THERE);
+        var quote = mapboxQuotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE);
+        var search = mapboxRides.search(aminata.token, aminata.client, UUID.randomUUID(), quote.quoteId());
+        assertEquals("searching", search.state());
+        assertTrue(search.proposalPending(), "Paul, 700 s away by Mapbox, is asked");
+        assertEquals(700, jdbc.queryForObject("SELECT MAX(pickup_seconds) FROM ride_proposal", Integer.class));
+        var proposal = mapboxRides.proposals(paul.token, paul.client).getFirst();
+        assertNotNull(mapboxRides.respond(paul.token, paul.client, proposal.proposalId(), true).reservationId());
+    }
+
     // ---- Arrivals ----
 
     /** The driver touches « Terminer » from there. */
@@ -845,6 +869,30 @@ class ArrivalQuestionMySqlVerificationTest {
         Login who = login(phone);
         admin.grant(agent.token, agent.client, adminToken, who.account, AdminFunction.FINANCE, "STAFFING");
         return who;
+    }
+
+    // ---- Nord (18 December 2026): a ride in Lille is searched for like one in Yaounde ----
+
+    @Test void aRideInTheNordFindsItsDriverLikeInYaounde() {
+        var fares = new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc);
+        var nordQuotes = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()), fares,
+                "launch-v4", (a, b) -> new BigDecimal("12892"), com.waka.geo.ServedAreas.LAUNCH, clock);
+        // As on the server without a Google key: about 25 km/h from the straight line.
+        var nordRides = new PersistentRideService(sessions, jdbc, applications, nordQuotes, fares,
+                (from, to) -> (int) Math.ceil(com.waka.geo.CircleServiceArea.metres(from, to) / 6.94),
+                new ProfileCrypto(keys[11], keys[12], "cle-1", new SecureRandom()), clock);
+        nordRides.useAlerts(new DriverAlerts(sessions, jdbc, manager, applications, notifications, keys[22], Runnable::run, Runnable::run));
+        nordRides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
+        GeoPoint lille = new GeoPoint(new BigDecimal("50.6365"), new BigDecimal("3.0635"));
+        GeoPoint roubaix = new GeoPoint(new BigDecimal("50.6942"), new BigDecimal("3.1746"));
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        nordRides.presence(paul.token, paul.client, true, lille);
+        var quote = nordQuotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, lille, roubaix);
+        var search = nordRides.search(aminata.token, aminata.client, UUID.randomUUID(), quote.quoteId());
+        assertEquals("searching", search.state());
+        assertTrue(search.proposalPending(), "Paul, online in Lille, is asked");
+        var proposal = nordRides.proposals(paul.token, paul.client).getFirst();
+        assertNotNull(nordRides.respond(paul.token, paul.client, proposal.proposalId(), true).reservationId());
     }
 
     // ---- Rides ----

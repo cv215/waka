@@ -114,7 +114,7 @@ class AccountDeletionMySqlVerificationTest {
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
-                        "identity_session_recovery", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
+                        "identity_session_recovery", "identity_session", "identity_video", "connection_city", "connection_city_day", "account_device", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -790,6 +790,9 @@ class AccountDeletionMySqlVerificationTest {
         jdbc.update("INSERT INTO connection_city (gate_hash,account_id,city_code,source,seen_at,counted_on,counted_city) "
                 + "VALUES (?,?,'YAOUNDE','gps',?,'2026-12-07','YAOUNDE')", gate, account, now);
         jdbc.update("INSERT INTO connection_city_day (gate_hash,day,city_code,kind,people) VALUES (?,'2026-12-07','YAOUNDE','passenger',1)", gate);
+        // Founder, 18 December 2026 (« Oui, le type seulement »): the kinds of device the person opened Ouimoon on.
+        jdbc.update("INSERT INTO account_device (gate_hash,account_id,kind,seen_at) VALUES (?,?,'iphone_home',?),(?,?,'computer',?)",
+                gate, account, now, gate, account, now);
 
         UUID codeId = emails.startDeletion(paul.token, client);
         emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
@@ -802,6 +805,7 @@ class AccountDeletionMySqlVerificationTest {
         var closed = jdbc.queryForMap("SELECT current_marker,superseded_at,erase_after FROM identity_video WHERE gate_hash=? AND id=?",
                 gate, video.toString());
         assertEquals(0, rows("connection_city", "account_id", account), "the town of connection goes with the closing");
+        assertEquals(0, rows("account_device", "account_id", account), "the kinds of device go with the closing");
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM connection_city_day WHERE gate_hash=?", Integer.class, gate),
                 "the anonymous count stays: it leads to nobody");
         assertNull(closed.get("current_marker"), "no longer waiting for an examiner");

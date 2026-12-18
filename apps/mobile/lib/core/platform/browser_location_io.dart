@@ -4,6 +4,7 @@ Future<(BrowserFix, double, double)> readBrowserPosition({Duration timeout = con
     (BrowserFix.notFound, 0.0, 0.0);
 Future<String?> browserLocationState() async => null;
 BrowserDevice get browserDevice => BrowserDevice.computer;
+WebBrowser get webBrowser => WebBrowser.other;
 void reloadPage() {}
 
 /// Only a browser is asked.

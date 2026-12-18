@@ -24,11 +24,13 @@ import 'driver_ride_test.dart' show DriverFixture;
 import 'voyages_page_test.dart' show settle;
 
 /// A client whose server also takes the town; it keeps each town it was sent.
-class ZoneFixture extends RideFixture implements ConnectionZoneGateway {
+class ZoneFixture extends RideFixture implements ConnectionZoneGateway, DeviceKindGateway {
   ZoneFixture(super.session);
-  final sent = <String>[];
+  final sent = <String>[], kinds = <String>[];
   @override
   Future<void> reportConnectionCity(LoginSession session, String client, String city) async => sent.add(city);
+  @override
+  Future<void> reportDeviceKind(LoginSession session, String client, String kind) async => kinds.add(kind);
 }
 
 /// The phone's answers about its position, as the test sets them; put back after the test.
@@ -113,6 +115,62 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
     expect(server.sent, hasLength(1), reason: 'the same app run, less than 10 minutes later');
+  });
+
+  // Founder, 18 December 2026 (« Oui, le type seulement »): iPhone or Android, app or site, computer; never the model.
+  test('le type d’appareil : un mot de la liste, jamais le modèle', () {
+    expect(deviceKindOf(BrowserDevice.iphoneApp, android: false), 'iphone_home');
+    expect(deviceKindOf(BrowserDevice.iphoneBrowser, android: false), 'iphone_browser');
+    expect(deviceKindOf(BrowserDevice.androidApp, android: true), 'android_home');
+    expect(deviceKindOf(BrowserDevice.androidBrowser, android: true), 'android_browser');
+    expect(deviceKindOf(BrowserDevice.computer, android: false), 'computer');
+    expect(deviceKindOf(null, android: true), 'android_store', reason: 'the Play Store app');
+    expect(deviceKindOf(null, android: false), isNull, reason: 'no other phone app: nothing sent');
+    for (final device in BrowserDevice.values) {
+      expect(LoginClient.deviceKinds, contains(deviceKindOf(device, android: false)), reason: 'every word is one the server knows');
+    }
+  });
+
+  test('le téléphone envoie seulement son type d’appareil, et jamais un mot inconnu', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final seen = <String>[];
+    server.listen((request) async {
+      seen.add('${request.method} ${request.uri} ${request.headers.contentType?.mimeType} ${await utf8.decodeStream(request)}');
+      request.response.statusCode = 204;
+      request.response.headers.set('Cache-Control', 'no-store');
+      await request.response.close();
+    });
+    final client = LoginClient(LocalApiConfiguration.parse(environment: 'dev', baseUrl: 'http://127.0.0.1:${server.port}',
+        releaseMode: false));
+    addTearDown(client.dispose);
+    final session = fixture.grant();
+    const phone = '41111111-2222-4333-8444-555555555555';
+    await client.reportDeviceKind(session, phone, 'iphone_home');
+    expect(seen, ['PUT /api/v1/me/device application/json {"kind":"iphone_home"}']);
+    for (final bad in ['iPhone 15', 'IPHONE_HOME', 'android', '']) {
+      await expectLater(client.reportDeviceKind(session, phone, bad),
+          throwsA(isA<PhotoProblem>().having((p) => p.failure, 'failure', PhotoFailure.invalid)));
+    }
+    expect(seen, hasLength(1), reason: 'nothing leaves the phone for a word not in the list');
+  });
+
+  testWidgets('à l’ouverture, le type d’appareil part une fois ; au retour dans l’app, pas avant 10 minutes', (tester) async {
+    final before = openingDeviceKind;
+    openingDeviceKind = () => 'iphone_home';
+    addTearDown(() => openingDeviceKind = before);
+    final server = await _client(tester, () async => null);
+    expect(server.kinds, ['iphone_home'], reason: 'sent even without the position');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(server.kinds, hasLength(1), reason: 'the same app run, less than 10 minutes later');
+    openingDeviceKind = () => null;
+    final none = await _client(tester, () async => null);
+    expect(none.kinds, isEmpty, reason: 'nothing to send: nothing sent');
   });
 
   testWidgets('position refusée ou hors du Cameroun : rien n’est envoyé et l’app marche', (tester) async {
@@ -205,6 +263,79 @@ void main() {
     await settle(tester);
     expect(find.text('écran chauffeur'), findsOneWidget);
     expect(opened, isEmpty);
+  });
+
+  // Founder, 18 December 2026: « je veux aussi que le guide pour le partage de position s'adapte ».
+  test('le navigateur est reconnu à sa signature, Edge, Opera et Samsung Internet avant Chrome', () {
+    const agents = <String, WebBrowser>{
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1': WebBrowser.safari,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148': WebBrowser.safari,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1': WebBrowser.chrome,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15': WebBrowser.firefox,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/131.2903.68 Mobile/15E148 Safari/605.1.15': WebBrowser.edge,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/490.0.0.27.103]': WebBrowser.inApp,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 357.0.0.25.101': WebBrowser.inApp,
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36': WebBrowser.chrome,
+      'Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-A155F) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36': WebBrowser.samsung,
+      'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0': WebBrowser.firefox,
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 EdgA/131.0.0.0': WebBrowser.edge,
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 OPR/86.0.0.0': WebBrowser.opera,
+      'Mozilla/5.0 (Linux; Android 13; TECNO KI5k Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/490.0.0.38.109;]': WebBrowser.inApp,
+      'Mozilla/5.0 (Linux; Android 13; TECNO KI5k Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36': WebBrowser.inApp,
+      'Mozilla/5.0 (Linux; U; Android 4.4.2; fr-fr; GT-I9505 Build/KOT49H) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30': WebBrowser.other,
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36': WebBrowser.chrome,
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0': WebBrowser.edge,
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0': WebBrowser.firefox,
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15': WebBrowser.safari,
+      '': WebBrowser.other,
+    };
+    agents.forEach((agent, expected) => expect(webBrowserFrom(agent), expected, reason: agent));
+  });
+
+  test('le guide de la position : les menus de ce téléphone et de ce navigateur, jamais ceux d’un autre', () {
+    String all(BrowserDevice d, WebBrowser b) => locationSteps(d, b, 'ouimoon.com').join('\n');
+    // iPhone: the system's list, then the browser's own line.
+    expect(all(BrowserDevice.iphoneBrowser, WebBrowser.safari), allOf(contains('Service de localisation'),
+        contains('« Sites web Safari »'), contains('« Position exacte »'), contains('à gauche de l’adresse')));
+    expect(all(BrowserDevice.iphoneApp, WebBrowser.safari), allOf(contains('« Sites web Safari »'), contains('« Position exacte »')));
+    for (final (b, name) in [(WebBrowser.chrome, 'Chrome'), (WebBrowser.firefox, 'Firefox'), (WebBrowser.edge, 'Edge')]) {
+      final steps = all(BrowserDevice.iphoneBrowser, b);
+      expect(steps, allOf(contains('touche « $name »'), contains('« Position exacte »'), isNot(contains('Sites web Safari'))), reason: name);
+    }
+    expect(all(BrowserDevice.iphoneBrowser, WebBrowser.inApp), allOf(contains('Facebook'), contains('Safari')));
+    // Android: the phone's location, the browser's menu, then the browser's own permission.
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.chrome), allOf(contains('« Commandes du site »'), contains('« Autorisations »'),
+        contains('« Applications », « Chrome »'), contains('deux fois')));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.samsung), allOf(contains('cadenas'), contains('« Samsung Internet »'),
+        isNot(contains('Commandes du site'))));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.firefox), allOf(contains('« Paramètres des sites »'), contains('ouimoon.com')));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.opera), contains('« Économies de données »'));
+    expect(all(BrowserDevice.androidBrowser, WebBrowser.inApp), allOf(contains('Facebook'), contains('Chrome')));
+    expect(all(BrowserDevice.androidApp, WebBrowser.samsung), allOf(contains('« Infos sur l’appli »'), contains('ouimoon.com dans Samsung Internet')));
+    // Computer: each browser's own words.
+    expect(all(BrowserDevice.computer, WebBrowser.edge), allOf(contains('« Emplacement »'), contains('clique')));
+    expect(all(BrowserDevice.computer, WebBrowser.firefox), contains('« Accéder à votre position »'));
+    expect(all(BrowserDevice.computer, WebBrowser.safari), contains('mets ouimoon.com sur « Autoriser »'));
+    expect(all(BrowserDevice.computer, WebBrowser.chrome), contains('« Paramètres des sites »'));
+    for (final d in BrowserDevice.values) {
+      for (final b in WebBrowser.values) {
+        final steps = locationSteps(d, b, 'ouimoon.com');
+        expect(steps.length, inInclusiveRange(2, 5), reason: '$d $b');
+        expect(steps.join(), isNot(contains('{')), reason: 'every part filled in: $d $b');
+      }
+    }
+  });
+
+  testWidgets('Samsung Internet : le guide affiché est le sien', (tester) async {
+    variant(AppVariant.driver);
+    browser(BrowserDevice.androidBrowser);
+    final before = locationWebBrowser;
+    locationWebBrowser = WebBrowser.samsung;
+    addTearDown(() => locationWebBrowser = before);
+    phoneLocation([LocationAccess.deniedForever]);
+    await home(tester, DriverFixture.new);
+    expect(find.textContaining('Dans Samsung Internet, touche le cadenas'), findsOneWidget);
+    expect(find.textContaining('Commandes du site'), findsNothing);
   });
 
   testWidgets('navigateur : de retour des réglages, la position est vraiment relue', (tester) async {

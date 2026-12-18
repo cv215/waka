@@ -1672,3 +1672,86 @@ class VoyageSeatsItem {
     }));
   }
 }
+
+/// Founder, 18 December 2026 (« Oui, le type seulement »): the six kinds of device, in the server's order
+/// (AccountDevices.KINDS), with the words shown. Never a model, a number nor a point.
+const deviceKindLabels = <String, String>{
+  'iphone_home': 'iPhone, icône d’accueil',
+  'iphone_browser': 'iPhone, navigateur',
+  'android_store': 'Appli Android (Play Store)',
+  'android_home': 'Android, icône d’accueil',
+  'android_browser': 'Android, navigateur',
+  'computer': 'Ordinateur',
+};
+
+/// One kind and how many people opened Ouimoon on it in the 30 days.
+class DeviceKindCount {
+  const DeviceKindCount(this.kind, this.people);
+  final String kind;
+  final int people;
+  String get label => deviceKindLabels[kind]!;
+}
+
+/// The counts (STATISTICS): every kind once, in the server's order, and the people counted once in [people].
+class DeviceTotals {
+  const DeviceTotals(this.generatedAt, this.kinds, this.people);
+  final DateTime generatedAt;
+  final List<DeviceKindCount> kinds;
+  final int people;
+
+  factory DeviceTotals.parse(Object? value) {
+    final m = exact(value, {'generatedAt', 'days', 'kinds', 'people'});
+    final kinds = m['kinds'], people = m['people'];
+    if (m['days'] != 30 || kinds is! List || kinds.length != deviceKindLabels.length || people is! int || people < 0) {
+      throw const ResponseShapeError();
+    }
+    final rows = [
+      for (final (i, k) in kinds.indexed) () {
+        final f = exact(k, {'kind', 'people'});
+        final n = f['people'];
+        if (f['kind'] != deviceKindLabels.keys.elementAt(i) || n is! int || n < 0 || n > people) throw const ResponseShapeError();
+        return DeviceKindCount(f['kind'] as String, n);
+      }(),
+    ];
+    // Someone on two kinds counts in each and once in the total: never more than the sum, never less than the largest.
+    final sum = rows.fold(0, (n, r) => n + r.people);
+    if (people > sum) throw const ResponseShapeError();
+    return DeviceTotals(instant(m['generatedAt']), List.unmodifiable(rows), people);
+  }
+}
+
+/// One kind of an account found by its address, and when it last opened on it.
+class DeviceSeen {
+  const DeviceSeen(this.kind, this.lastOpenedAt);
+  final String kind;
+  final DateTime lastOpenedAt;
+  String get label => deviceKindLabels[kind]!;
+}
+
+/// The search by address (HABILITATIONS): no account, or its kinds newest first (possibly none).
+class DeviceSearch {
+  const DeviceSearch(this.found, this.devices);
+  final bool found;
+  final List<DeviceSeen> devices;
+
+  factory DeviceSearch.parse(Object? value) {
+    final m = exact(value, {'found', 'devices'});
+    final found = m['found'], devices = m['devices'];
+    if (found is! bool || devices is! List || devices.length > deviceKindLabels.length || (!found && devices.isNotEmpty)) {
+      throw const ResponseShapeError();
+    }
+    final seen = <String>{};
+    final rows = [
+      for (final d in devices) () {
+        final f = exact(d, {'kind', 'lastOpenedAt'});
+        final kind = f['kind'];
+        if (kind is! String || !deviceKindLabels.containsKey(kind) || !seen.add(kind)) throw const ResponseShapeError();
+        return DeviceSeen(kind, instant(f['lastOpenedAt']));
+      }(),
+    ];
+    for (var i = 1; i < rows.length; i++) {
+      if (rows[i].lastOpenedAt.isAfter(rows[i - 1].lastOpenedAt)) throw const ResponseShapeError();
+    }
+    return DeviceSearch(found, List.unmodifiable(rows));
+  }
+}

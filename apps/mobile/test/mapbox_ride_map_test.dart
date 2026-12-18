@@ -55,8 +55,11 @@ void main() {
     expect(PlaceSources.due(const []), isFalse);
     expect(PlaceSources.due(const [google]), isFalse);
     expect(PlaceSources.due(const [google, ours]), isTrue);
+    // The French State's addresses of the Nord (IGN, open licence) are named too.
+    expect(PlaceSources.due(const [PlaceSuggestion('fr_50637117_3070894', 'Gare Lille Flandres', 'Lille 59000')]), isTrue);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: PlaceSources())));
     expect(find.textContaining('OpenStreetMap'), findsOneWidget);
+    expect(find.textContaining('IGN, Base Adresse Nationale'), findsOneWidget);
   });
 
   testWidgets('without a Mapbox token the clients keep Google', (tester) async {

@@ -503,9 +503,11 @@ public class LocalAppAssembly {
             google = new GooglePlacesProvider(key, centre, 20_000);
             google.countInto(mapsCalls);
         }
-        // Our own names for Cameroon with the Mapbox map; Google still searches the Nord of France (18 December 2026).
+        // Our own names for Cameroon with the Mapbox map; the French State's open addresses for the Nord of France (founder,
+        // 18 December 2026: « Adresses de l'État »; Google's places may not be shown on a Mapbox map).
         if (mapbox != null && !mapbox.isBlank()) {
-            return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre), google, com.waka.geo.ServedAreas.NORD);
+            return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre),
+                    new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD), com.waka.geo.ServedAreas.NORD);
         }
         return google;
     }
@@ -751,6 +753,10 @@ public class LocalAppAssembly {
     /** Founder, 7 December 2026: in each town, the active drivers, the active passengers and the inactive people (CONNECTION_ZONES, counts only). */
     @Bean com.waka.identity.admin.ConnectionZones connectionZones(PersistentSessionService sessions, PersistentAdminService admin) {
         return new com.waka.identity.admin.ConnectionZones(sessions, admin);
+    }
+    /** Founder, 18 December 2026 (« Oui, le type seulement », « Totaux + recherche »): the kind of device each account opens on. */
+    @Bean com.waka.identity.admin.AccountDevices accountDevices(PersistentSessionService sessions, PersistentAdminService admin) {
+        return new com.waka.identity.admin.AccountDevices(sessions, admin);
     }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
