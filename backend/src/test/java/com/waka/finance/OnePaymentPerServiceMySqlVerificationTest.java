@@ -100,6 +100,7 @@ class OnePaymentPerServiceMySqlVerificationTest {
             }
         };
         payments = new PaymentService(sessions, jdbc, refusing, provider, new ProfileCrypto(keys[3], keys[4], "test-key", random), clock);
+        payments.countRefusalsFrom(Instant.parse("2026-10-01T00:00:00Z")); // this clock is older than SasPay's activation
     }
 
     @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
@@ -395,6 +396,35 @@ class OnePaymentPerServiceMySqlVerificationTest {
         provider.settle(paid.withdrawalId(), PaymentProvider.State.SUCCEEDED, 1_800L);
         assertEquals("succeeded", payments.readWithdrawal(person.token, client, paid.withdrawalId()).state());
         assertEquals(3, told.size(), "a withdrawal that arrives is not a problem");
+    }
+
+    /**
+     * Founder, 18 December 2026 (« Oublier les anciens refus »): the refusals from before the provider activated the withdrawals
+     * no longer say « Retraits en maintenance », and the next withdrawal goes to the provider. A new refusal brings it back.
+     */
+    @Test void theRefusalsFromBeforeTheActivationAreForgotten() {
+        Login person = login("+2376" + "7".repeat(8));
+        String credit = Ledger.account(person.account.toString());
+        Ledger.post(jdbc, gate, "topup:" + person.account, clock.instant(), List.of(new Ledger.Line("provider:fake", credit, 10_000)));
+        provider.refuseSend = true;
+        provider.refusal = "payout_not_enabled";
+        assertSoon(() -> payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777"));
+        assertEquals("soon", payments.withdrawalOpening(person.token, client).state());
+        int sent = provider.sent.size();
+
+        clock.advance(60);
+        payments.countRefusalsFrom(clock.instant());
+        assertEquals("open", payments.withdrawalOpening(person.token, client).state(), "the old refusal is forgotten");
+        provider.refuseSend = false;
+        assertEquals("pending", payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777").state(),
+                "straight to the provider, without the ten-minute wait");
+        assertEquals(sent + 1, provider.sent.size());
+
+        provider.refuseSend = true;
+        clock.advance(1);
+        assertSoon(() -> payments.withdrawTotal(person.token, client, UUID.randomUUID(), "credit", 2_000, "cm.orange", "677777777"));
+        assertEquals("soon", payments.withdrawalOpening(person.token, client).state(), "a new refusal brings it back");
+        assertEquals(10_000 - 2_000, Ledger.balance(jdbc, gate, credit), "only the pending one has left the balance");
     }
 
     /**
