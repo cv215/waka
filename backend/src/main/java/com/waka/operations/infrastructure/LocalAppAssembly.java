@@ -749,6 +749,10 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.ConnectionZones connectionZones(PersistentSessionService sessions, PersistentAdminService admin) {
         return new com.waka.identity.admin.ConnectionZones(sessions, admin);
     }
+    /** Founder, 18 December 2026 (« Oui, le type seulement », « Totaux + recherche »): the kind of device each account opens on. */
+    @Bean com.waka.identity.admin.AccountDevices accountDevices(PersistentSessionService sessions, PersistentAdminService admin) {
+        return new com.waka.identity.admin.AccountDevices(sessions, admin);
+    }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
      * per Douala day and 2 GiB in all, unless waka.media.uploads-per-day or waka.media.total-bytes say otherwise.

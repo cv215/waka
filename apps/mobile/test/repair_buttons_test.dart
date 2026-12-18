@@ -309,9 +309,11 @@ void main() {
   testWidgets('position refusée au client : les étapes de son téléphone, puis le départ se remplit seul', (tester) async {
     final before = locationAccess;
     locationBrowser = BrowserDevice.androidBrowser;
+    // Founder, 18 December 2026: the steps of this very browser, here Chrome on Android.
+    locationWebBrowser = WebBrowser.chrome;
     var allowed = false;
     locationAccess = ({bool ask = false}) async => allowed ? LocationAccess.granted : LocationAccess.deniedForever;
-    addTearDown(() { locationAccess = before; locationBrowser = null; });
+    addTearDown(() { locationAccess = before; locationBrowser = null; locationWebBrowser = WebBrowser.other; });
     final (login, _) = await _login(tester, RideFixture.new);
     await tester.pumpWidget(MaterialApp(home: CityRidePage(login: login, mapBuilder: fakeRideMap, pollEvery: null,
         readPosition: () async => allowed ? const RidePoint(3.8667, 11.5167) : null, typingDelay: Duration.zero)));

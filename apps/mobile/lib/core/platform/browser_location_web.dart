@@ -55,6 +55,8 @@ BrowserDevice get browserDevice {
   return BrowserDevice.computer;
 }
 
+WebBrowser get webBrowser => webBrowserFrom(web.window.navigator.userAgent);
+
 void reloadPage() => web.window.location.reload();
 
 /// Whether the browser has its own QR code reader (Chrome on Android does, Safari on iPhone does not).

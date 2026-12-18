@@ -1352,3 +1352,13 @@ Preuves : `new_version_test.dart`, `voyage_live_test.dart`. Aucune migration.
 - **Inchangé.** Grille de prix, F CFA, paiements par MTN et Orange Money du Cameroun, voyages entre villes du Cameroun. Le message hors zone de l'application nomme les deux régions.
 
 Preuves : `ServedAreasTest`, `GooglePlacesProviderTest`, `PublicPreviewControllerTest`, `QuoteMySqlVerificationTest.theNordInFranceIsServedAsCameroonIs`, `RoadReportRulesTest`, `server_answers_test.dart`, `city_ride_test.dart`. Aucune migration.
+
+### K68 - Type d'appareil à l'ouverture (fondateur, 18 décembre 2026 : « Oui, le type seulement », « Totaux + recherche »)
+
+- **Envoi.** `PUT /api/v1/me/device` avec la session du client et le corps `{"kind": "..."}`, rien d'autre (400 sinon, y compris un paramètre dans l'adresse). `kind` vaut `iphone_home`, `iphone_browser`, `android_store`, `android_home`, `android_browser` ou `computer`. Réponse 204 `no-store`, que la ligne soit écrite ou non : le même type n'est réécrit qu'après 10 minutes. 401 sans session valable. Le compte est celui de la session, jamais un identifiant envoyé.
+- **Table.** `account_device` (migration V89) : un compte, un type, la dernière ouverture. La base refuse un autre type. La fermeture du compte efface ses lignes.
+- **Totaux.** `GET /api/v1/admin/statistics/devices`, fonction `STATISTICS`, sans paramètre : `{"generatedAt", "days": 30, "kinds": [{"kind", "people"}] dans l'ordre ci-dessus, "people"}`. Comptes actifs seulement ; quelqu'un sur deux types compte dans chacun et une fois dans `people`. Une lecture toutes les 5 secondes par session d'administration (429 avec `Retry-After`) ; chaque lecture au journal (`ACCOUNT_DEVICES_READ`).
+- **Recherche.** `POST /api/v1/admin/devices/search` avec `{"email": "..."}`, fonction `HABILITATIONS` seulement (403 pour les autres, statistiques comprises). Réponse `{"found": false, "devices": []}` ou `{"found": true, "devices": [{"kind", "lastOpenedAt"}]}`, du plus récent au plus ancien. 30 recherches par heure et par personne (429, `Retry-After: 3600`). Chaque recherche est au journal (`ACCOUNT_DEVICE_SEARCH`) avec le compte trouvé ou `NONE`, jamais l'adresse ; une adresse mal formée (400) n'y est pas.
+- **CORS.** `PUT /api/v1/me/device` est permis depuis ouimoon.com ; les deux routes d'administration ne répondent qu'aux origines de l'administration.
+
+Preuves : `AccountDevicesMySqlVerificationTest`, `AccountDeviceControllerTest`, `AccountDeletionMySqlVerificationTest`, `AdminWebCorsConfigurationTest`, `connection_zone_test.dart`, `device_kinds_test.dart`.

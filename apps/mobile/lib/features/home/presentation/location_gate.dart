@@ -77,28 +77,6 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
     }
   }
 
-  static List<String> _steps(BrowserDevice device) => switch (device) {
-    BrowserDevice.iphoneApp => [
-      tr('Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.'),
-      tr('Plus bas dans cette liste, touche « Sites web Safari », puis « Lorsque l’app est active ».'),
-      tr('Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».'),
-    ],
-    BrowserDevice.iphoneBrowser => [
-      tr('Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.'),
-      tr('Plus bas dans cette liste, touche le navigateur que tu utilises (pour Safari : « Sites web Safari »), puis « Lorsque l’app est active ».'),
-      tr('Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».'),
-    ],
-    BrowserDevice.androidApp => [
-      tr('Garde le doigt sur l’icône Ouimoon de ton écran d’accueil, puis touche « Infos sur l’appli ».'),
-      tr('Touche « Autorisations », puis « Position », puis autorise.'),
-      tr('Reviens ici et touche « J’ai autorisé ».'),
-    ],
-    BrowserDevice.androidBrowser || BrowserDevice.computer => [
-      tr('Touche l’icône à gauche de l’adresse du site, en haut.'),
-      tr('Ouvre « Autorisations », puis autorise « Position ».'),
-      tr('Reviens ici et touche « J’ai autorisé ».'),
-    ],
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -129,7 +107,7 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
               textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 24),
           if (browser != null) ...[
-            PermissionSteps(_steps(browser)),
+            PermissionSteps(locationSteps(browser, locationWebBrowser, Uri.base.host)),
             const SizedBox(height: 8),
           ] else ...[
             FilledButton(onPressed: _busy ? null : _allow, child: Text(button)),
@@ -151,4 +129,121 @@ class _LocationGateState extends State<LocationGate> with WidgetsBindingObserver
       )),
     )));
   }
+}
+
+/// The browser's own name, as its icon shows it.
+String _browserName(WebBrowser browser) => switch (browser) {
+  WebBrowser.safari => 'Safari',
+  WebBrowser.chrome => 'Chrome',
+  WebBrowser.firefox => 'Firefox',
+  WebBrowser.edge => 'Edge',
+  WebBrowser.samsung => 'Samsung Internet',
+  WebBrowser.opera => 'Opera',
+  WebBrowser.inApp || WebBrowser.other => tr('ton navigateur'),
+};
+
+/// Founder, 16 December 2026, then 18 December (« je veux aussi que le guide pour le partage de position s'adapte »):
+/// the steps that allow the position again, written for this phone and this browser. A website cannot open the
+/// settings: the steps name the menus. The words between « » are the ones the makers' own help pages give (checked on
+/// 18 December 2026); where they give none, the step says what to do without quoting a word nobody has seen.
+List<String> locationSteps(BrowserDevice device, WebBrowser browser, String site) {
+  final name = _browserName(browser);
+  final iphoneService = tr('Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.');
+  final iphoneBack = tr('Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».');
+  final androidService = tr('Vérifie que la localisation du téléphone est activée : fais glisser le haut de l’écran vers le bas deux fois et touche « Position » (ou « Localisation »).');
+  final androidApp = tr('Si {browser} n’a pas le droit lui-même : ouvre les Paramètres du téléphone, puis « Applications », « {browser} », « Autorisations », « Position » (ou « Localisation »), et autorise-la quand l’appli est utilisée.',
+      {'browser': name});
+  final back = tr('Reviens ici et touche « J’ai autorisé ».');
+  return switch ((device, browser)) {
+    // The browser of Facebook or Instagram follows that app: the page is opened in a real browser instead.
+    (BrowserDevice.iphoneBrowser, WebBrowser.inApp) => [
+      tr('Tu es dans le navigateur d’une autre app (Facebook, Instagram…). Touche les trois points ou le bouton de partage, puis choisis d’ouvrir la page dans Safari.'),
+      tr('Dans Safari, touche « Autoriser » quand la question de la position s’affiche.'),
+    ],
+    (BrowserDevice.androidBrowser, WebBrowser.inApp) => [
+      tr('Tu es dans le navigateur d’une autre app (Facebook, Instagram…). Touche les trois points en haut, puis choisis d’ouvrir la page dans Chrome.'),
+      tr('Dans Chrome, touche « Autoriser » quand la question de la position s’affiche.'),
+    ],
+    // The site on the iPhone's home screen, and Safari: the system's « Sites web Safari ».
+    (BrowserDevice.iphoneApp, _) => [
+      iphoneService,
+      tr('Plus bas dans cette liste, touche « Sites web Safari », choisis « Lorsque l’app est active » et active « Position exacte ».'),
+      iphoneBack,
+    ],
+    (BrowserDevice.iphoneBrowser, WebBrowser.safari) => [
+      iphoneService,
+      tr('Plus bas dans cette liste, touche « Sites web Safari », choisis « Lorsque l’app est active » et active « Position exacte ».'),
+      tr('Toujours refusé ? Dans Safari, touche le bouton à gauche de l’adresse du site, ouvre les réglages du site web et autorise la position.'),
+      iphoneBack,
+    ],
+    (BrowserDevice.iphoneBrowser, WebBrowser.chrome || WebBrowser.firefox || WebBrowser.edge || WebBrowser.opera) => [
+      iphoneService,
+      tr('Plus bas dans cette liste, touche « {browser} », choisis « Lorsque l’app est active » et active « Position exacte ».', {'browser': name}),
+      iphoneBack,
+    ],
+    (BrowserDevice.iphoneBrowser, _) => [
+      iphoneService,
+      tr('Plus bas dans cette liste, touche le navigateur que tu utilises (pour Safari : « Sites web Safari »), puis « Lorsque l’app est active ».'),
+      iphoneBack,
+    ],
+    // The site installed on Android's home screen: its own page in the settings, else the browser that installed it.
+    (BrowserDevice.androidApp, _) => [
+      androidService,
+      tr('Garde le doigt sur l’icône Ouimoon de ton écran d’accueil, puis touche « Infos sur l’appli ».'),
+      tr('Touche « Autorisations », puis « Position », puis autorise.'),
+      tr('Si « Position » n’y est pas : ouvre {site} dans {browser}, touche l’icône à gauche de l’adresse, puis autorise la position.',
+          {'site': site, 'browser': name}),
+      back,
+    ],
+    (BrowserDevice.androidBrowser, WebBrowser.chrome) => [
+      androidService,
+      tr('Dans Chrome, touche l’icône à gauche de l’adresse du site (ou ⋮ puis « Commandes du site »), puis « Autorisations », et autorise « Position ».'),
+      androidApp,
+      back,
+    ],
+    (BrowserDevice.androidBrowser, WebBrowser.samsung) => [
+      androidService,
+      tr('Dans Samsung Internet, touche le cadenas à gauche de l’adresse du site et autorise la localisation.'),
+      androidApp,
+      back,
+    ],
+    (BrowserDevice.androidBrowser, WebBrowser.firefox) => [
+      androidService,
+      tr('Dans Firefox, touche ⋮, puis « Paramètres », puis « Paramètres des sites », et autorise la position pour {site}.', {'site': site}),
+      androidApp,
+      back,
+    ],
+    (BrowserDevice.androidBrowser, WebBrowser.opera) => [
+      androidService,
+      tr('Dans Opera, ouvre le menu, puis « Paramètres », « Confidentialité » et « Paramètres du site », et autorise la position. Si la position reste fausse, désactive « Économies de données ».'),
+      androidApp,
+      back,
+    ],
+    (BrowserDevice.androidBrowser, _) => [
+      androidService,
+      tr('Touche l’icône à gauche de l’adresse du site, puis ouvre les autorisations et autorise la position.'),
+      androidApp,
+      back,
+    ],
+    (BrowserDevice.computer, WebBrowser.edge) => [
+      tr('Clique sur le cadenas à gauche de l’adresse du site, puis « Autorisations pour ce site », et mets « Emplacement » sur « Autoriser ».'),
+      tr('Si l’ordinateur ne donne toujours pas de position, active sa localisation dans ses réglages de confidentialité.'),
+      tr('Reviens ici et clique sur « J’ai autorisé ».'),
+    ],
+    (BrowserDevice.computer, WebBrowser.firefox) => [
+      tr('Clique sur l’icône des autorisations à gauche de l’adresse du site, puis retire le blocage de « Accéder à votre position ».'),
+      tr('Si l’ordinateur ne donne toujours pas de position, active sa localisation dans ses réglages de confidentialité.'),
+      tr('Reviens ici et clique sur « J’ai autorisé ».'),
+    ],
+    (BrowserDevice.computer, WebBrowser.safari) => [
+      tr('Dans le menu « Safari », ouvre « Réglages », puis « Sites web », puis « Emplacement », et mets {site} sur « Autoriser ».', {'site': site}),
+      tr('Si l’ordinateur ne donne toujours pas de position, active sa localisation dans ses réglages de confidentialité.'),
+      tr('Reviens ici et clique sur « J’ai autorisé ».'),
+    ],
+    (BrowserDevice.computer, _) => [
+      tr('Clique sur l’icône à gauche de l’adresse du site, puis « Paramètres des sites », et mets « Position » sur « Autoriser ».'),
+      tr('Si l’ordinateur ne donne toujours pas de position, active sa localisation dans ses réglages de confidentialité.'),
+      tr('Reviens ici et clique sur « J’ai autorisé ».'),
+    ],
+  };
 }

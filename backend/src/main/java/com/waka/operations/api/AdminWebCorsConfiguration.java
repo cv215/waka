@@ -36,7 +36,9 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
             // 13 December 2026: the language of the activity notifications, sent by the site of the drivers too.
             "/api/v1/me/notification-language",
             // 15 December 2026: the car on an intercity voyage, sent by the site of the drivers.
-            "/api/v1/voyages/{voyageId}/position");
+            "/api/v1/voyages/{voyageId}/position",
+            // 18 December 2026: the kind of device the app opens on (founder, « Oui, le type seulement »).
+            "/api/v1/me/device");
     private final List<String> origins, administration;
 
     public AdminWebCorsConfiguration(@Value("${waka.admin-web.allowed-origins:}") String configured,

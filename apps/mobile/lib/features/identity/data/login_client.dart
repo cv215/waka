@@ -32,7 +32,7 @@ class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
         PrivacyGateway, ReferralGateway, DriverAccessGateway, VoyageGateway, PaymentGateway, RideGateway, DriverRideGateway, OfferGateway,
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
-        ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
+        ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway {
   LoginClient(this.configuration);
@@ -85,6 +85,15 @@ class LoginClient
     if (city != otherCity && !connectionCities.any((c) => c.$1 == city)) throw const PhotoProblem(PhotoFailure.invalid);
     await _photoSend(session, client, 'PUT', '/api/v1/me/connection-zone', 204, contentType: 'application/json',
         bytes: _json({'city': city}));
+  }
+
+  /// The words the server knows (AccountDevices.KINDS); anything else stays on the phone.
+  static const deviceKinds = {'iphone_home', 'iphone_browser', 'android_store', 'android_home', 'android_browser', 'computer'};
+
+  @override
+  Future<void> reportDeviceKind(LoginSession session, String client, String kind) async {
+    if (!deviceKinds.contains(kind)) throw const PhotoProblem(PhotoFailure.invalid);
+    await _photoSend(session, client, 'PUT', '/api/v1/me/device', 204, contentType: 'application/json', bytes: _json({'kind': kind}));
   }
 
   @override

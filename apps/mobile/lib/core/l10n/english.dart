@@ -810,8 +810,6 @@ const english = <String, String>{
       'Install Ouimoon Chauffeur',
   'Ouvre l’app Réglages de ton iPhone, puis « Confidentialité et sécurité », puis « Service de localisation ». Active-le.':
       'Open the Settings app of your iPhone, then “Privacy & Security”, then “Location Services”. Turn it on.',
-  'Plus bas dans cette liste, touche « Sites web Safari », puis « Lorsque l’app est active ».':
-      'Further down this list, tap “Safari Websites”, then “While Using the App”.',
   'Plus bas dans cette liste, touche le navigateur que tu utilises (pour Safari : « Sites web Safari »), puis « Lorsque l’app est active ».':
       'Further down this list, tap the browser you use (for Safari: “Safari Websites”), then “While Using the App”.',
   'Reviens ici et touche « J’ai autorisé ». Si l’iPhone pose la question, touche « Autoriser ».':
@@ -824,14 +822,56 @@ const english = <String, String>{
       'Come back here and tap “I have allowed it”.',
   'Touche l’icône à gauche de l’adresse du site, en haut.':
       'Tap the icon left of the website’s address, at the top.',
-  'Ouvre « Autorisations », puis autorise « Position ».':
-      'Open “Permissions”, then allow “Location”.',
   'Ta position est encore refusée. Relance Ouimoon ; si l’iPhone refuse toujours, ouvre {site} dans Safari.':
       'Your location is still refused. Restart Ouimoon; if the iPhone still refuses, open {site} in Safari.',
   'Ta position est encore refusée. Relance Ouimoon après avoir changé le réglage.':
       'Your location is still refused. Restart Ouimoon after changing the setting.',
   'Ta position est encore refusée.':
       'Your location is still refused.',
+  'ton navigateur':
+      'your browser',
+  'Vérifie que la localisation du téléphone est activée : fais glisser le haut de l’écran vers le bas deux fois et touche « Position » (ou « Localisation »).':
+      'Check that the phone’s location is on: swipe down from the top of the screen twice and tap “Location”.',
+  'Si {browser} n’a pas le droit lui-même : ouvre les Paramètres du téléphone, puis « Applications », « {browser} », « Autorisations », « Position » (ou « Localisation »), et autorise-la quand l’appli est utilisée.':
+      'If {browser} itself is not allowed: open the phone’s Settings, then “Apps”, “{browser}”, “Permissions”, “Location”, and allow it while the app is in use.',
+  'Tu es dans le navigateur d’une autre app (Facebook, Instagram…). Touche les trois points ou le bouton de partage, puis choisis d’ouvrir la page dans Safari.':
+      'You are in another app’s browser (Facebook, Instagram…). Tap the three dots or the share button, then choose to open the page in Safari.',
+  'Dans Safari, touche « Autoriser » quand la question de la position s’affiche.':
+      'In Safari, tap “Allow” when the location question appears.',
+  'Tu es dans le navigateur d’une autre app (Facebook, Instagram…). Touche les trois points en haut, puis choisis d’ouvrir la page dans Chrome.':
+      'You are in another app’s browser (Facebook, Instagram…). Tap the three dots at the top, then choose to open the page in Chrome.',
+  'Dans Chrome, touche « Autoriser » quand la question de la position s’affiche.':
+      'In Chrome, tap “Allow” when the location question appears.',
+  'Plus bas dans cette liste, touche « Sites web Safari », choisis « Lorsque l’app est active » et active « Position exacte ».':
+      'Further down this list, tap “Safari Websites”, choose “While Using the App” and turn on “Precise Location”.',
+  'Toujours refusé ? Dans Safari, touche le bouton à gauche de l’adresse du site, ouvre les réglages du site web et autorise la position.':
+      'Still refused? In Safari, tap the button left of the website’s address, open the website settings and allow the location.',
+  'Plus bas dans cette liste, touche « {browser} », choisis « Lorsque l’app est active » et active « Position exacte ».':
+      'Further down this list, tap “{browser}”, choose “While Using the App” and turn on “Precise Location”.',
+  'Si « Position » n’y est pas : ouvre {site} dans {browser}, touche l’icône à gauche de l’adresse, puis autorise la position.':
+      'If “Location” is not there: open {site} in {browser}, tap the icon left of the address, then allow the location.',
+  'Dans Chrome, touche l’icône à gauche de l’adresse du site (ou ⋮ puis « Commandes du site »), puis « Autorisations », et autorise « Position ».':
+      'In Chrome, tap the icon left of the website’s address (or ⋮ then “Site controls”), then “Permissions”, and allow “Location”.',
+  'Dans Samsung Internet, touche le cadenas à gauche de l’adresse du site et autorise la localisation.':
+      'In Samsung Internet, tap the padlock left of the website’s address and allow the location.',
+  'Dans Firefox, touche ⋮, puis « Paramètres », puis « Paramètres des sites », et autorise la position pour {site}.':
+      'In Firefox, tap ⋮, then “Settings”, then “Site settings”, and allow the location for {site}.',
+  'Dans Opera, ouvre le menu, puis « Paramètres », « Confidentialité » et « Paramètres du site », et autorise la position. Si la position reste fausse, désactive « Économies de données ».':
+      'In Opera, open the menu, then “Settings”, “Privacy” and “Site settings”, and allow the location. If the location stays wrong, turn off “Data savings”.',
+  'Touche l’icône à gauche de l’adresse du site, puis ouvre les autorisations et autorise la position.':
+      'Tap the icon left of the website’s address, then open the permissions and allow the location.',
+  'Clique sur le cadenas à gauche de l’adresse du site, puis « Autorisations pour ce site », et mets « Emplacement » sur « Autoriser ».':
+      'Click the padlock left of the website’s address, then “Permissions for this site”, and set “Location” to “Allow”.',
+  'Si l’ordinateur ne donne toujours pas de position, active sa localisation dans ses réglages de confidentialité.':
+      'If the computer still gives no location, turn its location on in its privacy settings.',
+  'Reviens ici et clique sur « J’ai autorisé ».':
+      'Come back here and click “I have allowed it”.',
+  'Clique sur l’icône des autorisations à gauche de l’adresse du site, puis retire le blocage de « Accéder à votre position ».':
+      'Click the permissions icon left of the website’s address, then remove the block on “Access your location”.',
+  'Dans le menu « Safari », ouvre « Réglages », puis « Sites web », puis « Emplacement », et mets {site} sur « Autoriser ».':
+      'In the “Safari” menu, open “Settings”, then “Websites”, then “Location”, and set {site} to “Allow”.',
+  'Clique sur l’icône à gauche de l’adresse du site, puis « Paramètres des sites », et mets « Position » sur « Autoriser ».':
+      'Click the icon left of the website’s address, then “Site settings”, and set “Location” to “Allow”.',
   'Quitter':
       'Leave',
   'Le chauffeur est prévenu. Si tu as déjà payé, tu es remboursé en entier. Tu ne pourras pas revenir en arrière.':

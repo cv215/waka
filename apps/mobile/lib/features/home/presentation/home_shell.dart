@@ -74,6 +74,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     WidgetsBinding.instance.addObserver(this);
     _readAccess();
     _reportZone();
+    _reportDevice();
     // Founder, 13 December 2026: a phone or browser already allowed is tied to the account at once, without asking.
     // Founder, 14 December 2026 (« Dès l'ouverture »): the question a few seconds after opening, in the client app; after
     // « Plus tard », once more at the first useful action (a price, a route looked for).
@@ -134,6 +135,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     _reportZone(ask: false);
+    _reportDevice();
     _askArrival();
   }
 
@@ -159,6 +161,25 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       await (gateway as ConnectionZoneGateway).reportConnectionCity(session, client, city);
     } on Exception {
       // Nothing to show: the zone is a count for the team, never a step the person must take.
+    }
+  }
+
+  /// When the kind of device was last sent; at most once every 10 minutes (the server keeps the same spacing).
+  DateTime? _deviceSentAt;
+
+  /// Founder, 18 December 2026 (« Oui, le type seulement »): the kind of device (iPhone or Android, app or site, computer),
+  /// never its model. Nothing to show: a count for the team, never a step the person must take.
+  Future<void> _reportDevice() async {
+    final gateway = widget.login.gateway, session = widget.login.session, client = widget.login.clientInstance;
+    if (gateway is! DeviceKindGateway || session == null || client == null) return;
+    final kind = openingDeviceKind();
+    final now = DateTime.now();
+    if (kind == null || (_deviceSentAt != null && now.difference(_deviceSentAt!) < const Duration(minutes: 10))) return;
+    _deviceSentAt = now;
+    try {
+      await (gateway as DeviceKindGateway).reportDeviceKind(session, client, kind);
+    } on Exception {
+      // Refused or no network: tried again at the next opening.
     }
   }
 
