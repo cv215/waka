@@ -160,4 +160,22 @@ CheckLocation locationAccess = deviceLocationAccess;
 OpenLocationSettings openLocationSettings = openDeviceLocationSettings;
 /// The browser this page runs in, null in a phone app; and how to start the page again.
 BrowserDevice? locationBrowser = kIsWeb ? browserDevice : null;
+/// Which browser, for the steps that allow the position again (founder, 18 December 2026).
+WebBrowser locationWebBrowser = kIsWeb ? webBrowser : WebBrowser.other;
+
+/// Founder, 18 December 2026 (« tu arrives à reconnaître les téléphones sur lesquels chacun ouvre l'app ? », « Oui, le
+/// type seulement »): the kind of device sent when the app opens, one word of the server's list (AccountDevices.KINDS),
+/// never the model, the number nor the point. [browser] null: a phone app, the Play Store's on Android; null when there is
+/// none to send (a phone app elsewhere).
+String? deviceKindOf(BrowserDevice? browser, {required bool android}) => switch (browser) {
+  BrowserDevice.iphoneApp => 'iphone_home',
+  BrowserDevice.iphoneBrowser => 'iphone_browser',
+  BrowserDevice.androidApp => 'android_home',
+  BrowserDevice.androidBrowser => 'android_browser',
+  BrowserDevice.computer => 'computer',
+  null => android ? 'android_store' : null,
+};
+
+/// The kind of this device; tests replace it.
+String? Function() openingDeviceKind = () => deviceKindOf(locationBrowser, android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 void Function() restartPage = reloadPage;

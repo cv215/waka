@@ -103,6 +103,12 @@ abstract interface class ConnectionZoneGateway {
   Future<void> reportConnectionCity(LoginSession session, String client, String city);
 }
 
+/// Founder, 18 December 2026 (« Oui, le type seulement »): the kind of device the app opens on, never its model.
+abstract interface class DeviceKindGateway {
+  /// [kind]: one word of [deviceKindOf].
+  Future<void> reportDeviceKind(LoginSession session, String client, String kind);
+}
+
 /// Founder, 12 December 2026: the first name or nickname a driver calls the client by, never his full name.
 abstract interface class NicknameGateway {
   Future<NicknameView> nickname(LoginSession session, String client);

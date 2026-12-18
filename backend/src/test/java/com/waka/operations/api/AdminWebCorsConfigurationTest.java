@@ -140,7 +140,7 @@ class AdminWebCorsConfigurationTest {
         String headers = "authorization,content-type,idempotency-key,x-waka-client-instance";
         MockMvc installed = mvc(admin + "," + app + "," + driver);
         for (String path : new String[] { "/api/v1/driver/presence", "/api/v1/driver/alert-settings", "/api/v1/me/connection-zone",
-                "/api/v1/me/nickname" }) {
+                "/api/v1/me/nickname", "/api/v1/me/device" }) {
             for (String origin : new String[] { driver, app }) {
                 installed.perform(options(path).header("Origin", origin).header("Access-Control-Request-Method", "PUT")
                                 .header("Access-Control-Request-Headers", headers))

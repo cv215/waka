@@ -622,6 +622,20 @@ class AdminApi {
       ConnectionZonesView.parse(await _json('GET', '/api/v1/admin/statistics/zones', 200, session: session, clientRef: clientRef,
           admin: admin, maxBytes: 65536));
 
+  /// STATISTICS (founder, 18 December 2026): people by kind of device over 30 days, counts only. Journalled by the server.
+  Future<DeviceTotals> deviceTotals(ClientSession session, String clientRef, AdminSession admin) async =>
+      DeviceTotals.parse(await _json('GET', '/api/v1/admin/statistics/devices', 200, session: session, clientRef: clientRef,
+          admin: admin));
+
+  /// HABILITATIONS only: the kinds of device of one account, found by its address. The address goes in the body, never
+  /// in the page's address; the server journals each search without it.
+  Future<DeviceSearch> searchDevices(ClientSession session, String clientRef, AdminSession admin, String email) async {
+    final address = email.trim();
+    if (address.isEmpty || address.length > 254 || !address.contains('@')) throw const ApiProblem(400, 'EMAIL_INVALID');
+    return DeviceSearch.parse(await _json('POST', '/api/v1/admin/devices/search', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'email': address}));
+  }
+
   /// ADMISSION: the identity videos waiting for a decision, oldest first.
   Future<List<IdentityVideoItem>> identityVideos(ClientSession session, String clientRef, AdminSession admin) async =>
       IdentityVideoItem.parseList(await _json('GET', '/api/v1/admin/identity-videos', 200, session: session, clientRef: clientRef,
