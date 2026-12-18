@@ -8,7 +8,7 @@ public final class RideException extends RuntimeException {
         MEETING_CLOSED, MEETING_TOO_FAR, NO_PROPOSAL, PROPOSAL_CHANGED, TOO_MANY_CHANGES,
         /** « Es-tu bien arrivé ? » (founder, 16 December 2026). */
         ARRIVAL_NOT_ASKED, ALREADY_ANSWERED, ANSWER_CLOSED,
-        /** The voice guide asked too often by one driver (K70). */
+        /** The voice guide asked too often by one driver (K69). */
         TOO_MANY_GUIDES }
     private final Code code;
     public RideException(Code code) { super(code.name(), null, false, false); this.code = code; }

@@ -92,7 +92,7 @@ String newRideSentence(DriverProposalView p, {required bool onTheWay}) => onTheW
 
 enum _Spot { here, there }
 
-/// The clock of the voice guide's spacing between two questions to the server (K70); the tests move it.
+/// The clock of the voice guide's spacing between two questions to the server (K69); the tests move it.
 @visibleForTesting
 DateTime Function() voiceGuideClock = DateTime.now;
 
@@ -191,7 +191,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   RoadReportGateway? get _roads => widget.login.gateway is RoadReportGateway ? widget.login.gateway as RoadReportGateway : null;
   List<RoadReportView> _roadReports = const [];
   final Set<String> _announced = {}, _arrivalsSaid = {};
-  /// K70 (founder, 18 December 2026: « Oui, développe-le »): the voice guide of our own engine, on or off (kept on this
+  /// K69 (founder, 18 December 2026: « Oui, développe-le »): the voice guide of our own engine, on or off (kept on this
   /// phone), the road it follows and the ride and leg (`p` to the client, `d` to the arrival) it was asked for.
   bool _voiceGuideOn = false, _voiceGuideRead = false;
   VoiceGuide? _guide;
@@ -358,7 +358,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     Future.microtask(() => _followGuide(next));
   }
 
-  /// K70: the voice guide at each new position of the car, while he drives to his client or to the arrival. Our own road
+  /// K69: the voice guide at each new position of the car, while he drives to his client or to the arrival. Our own road
   /// (OpenStreetMap), never Google's: its terms forbid a voice to read its directions. Asked again when the car leaves it
   /// by more than 50 m, or when the next leg starts; quiet at the door of the client and once arrived.
   void _followGuide(RidePoint here) {
@@ -1314,7 +1314,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
 
   /// Turn by turn, on screen and aloud, by the app he prefers, one touch away while he drives; and since 18 December 2026
-  /// (K70) Ouimoon's own voice guide, whose roads come from OpenStreetMap: never a turn of Google's (its terms, 3.2.3).
+  /// (K69) Ouimoon's own voice guide, whose roads come from OpenStreetMap: never a turn of Google's (its terms, 3.2.3).
   Widget _guides(List<RidePoint> tour) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Column(
       mainAxisSize: MainAxisSize.min, spacing: 8, children: [
     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -1322,7 +1322,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       const SizedBox(width: 8),
       Flexible(child: _guideButton(Icons.navigation_outlined, 'Waze', () => _navigate(wazeNavigation(tour.first)))),
     ]),
-    // K70: our own voice guide, with a client to reach or on board; Waze and Google Maps stay there as a fallback.
+    // K69: our own voice guide, with a client to reach or on board; Waze and Google Maps stay there as a fallback.
     if (_guideGateway != null && _rides.any((r) => r.active)) _voiceGuideButton(),
   ]));
 

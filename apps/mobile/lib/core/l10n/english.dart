@@ -2,7 +2,7 @@
 // missing here stays in French: test/language_test.dart fails for any tr('…') of lib/ without its English entry.
 // `{name}` parts are kept as they are; the English sentence places them where English needs them.
 const english = <String, String>{
-  // K70, the driver's voice guide (founder, 18 December 2026), from our own engine on OpenStreetMap.
+  // K69, the driver's voice guide (founder, 18 December 2026), from our own engine on OpenStreetMap.
   'Guide vocal': 'Voice guide',
   'Allumer le guide vocal': 'Turn the voice guide on',
   'Couper le guide vocal': 'Turn the voice guide off',

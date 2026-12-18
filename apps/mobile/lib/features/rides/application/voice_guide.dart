@@ -8,7 +8,7 @@ import '../data/guide_models.dart';
 /// How near a manoeuvre is when it is told: from afar, nearby, now.
 enum _Stage { none, far, near, now }
 
-/// K70, the driver's voice guide (founder, 18 December 2026: « Oui, développe-le »). It follows the car along a road of our
+/// K69, the driver's voice guide (founder, 18 December 2026: « Oui, développe-le »). It follows the car along a road of our
 /// own engine (OpenStreetMap, never Google: its terms forbid a voice to read its directions) and says each manoeuvre
 /// three times at most: about 500 m before, about 200 m before, then as it comes. Worked out on the phone alone; it says
 /// when the car left the road, and goes quiet at the arrival.

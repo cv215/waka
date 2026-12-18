@@ -30,7 +30,7 @@ class DrivingRoad {
 
   /// The car is here. A road passing twice by the same crossing keeps both: it is looked for near its last place first.
   /// With [firstPassage], the first passage of the road near the car rather than the nearest one: a road that comes back
-  /// along the same street after a stop (the voice guide's, K70) is not read as already on its way back.
+  /// along the same street after a stop (the voice guide's, K69) is not read as already on its way back.
   void moved(RidePoint here, {bool firstPassage = false}) {
     final last = _progress, first = firstPassage ? 30.0 : null;
     var place = last == null ? _project(here, 0, double.infinity, firstUnder: first) : _project(here, last - 100, last + 1500, firstUnder: first);

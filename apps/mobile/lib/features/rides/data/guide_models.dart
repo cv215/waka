@@ -2,7 +2,7 @@ import '../../../core/geo/polyline.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/ride_models.dart';
 
-/// K70 (founder, 18 December 2026: « Oui, développe-le »): one manoeuvre of the driver's voice guide, computed by our own
+/// K69 (founder, 18 December 2026: « Oui, développe-le »): one manoeuvre of the driver's voice guide, computed by our own
 /// engine on OpenStreetMap, never by Google or Mapbox. [kind]: depart, continue, turn, slight, sharp, uturn, keep, ramp,
 /// exit, merge, roundabout, ferry, stop (his client's meeting point) or arrive. [along]: metres from the start of the road.
 class GuideStep {

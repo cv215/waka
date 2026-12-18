@@ -61,7 +61,7 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
-        <!-- K70: the phone's own voice (text-to-speech), for the driver's voice guide. -->
+        <!-- K69: the phone's own voice (text-to-speech), for the driver's voice guide. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>

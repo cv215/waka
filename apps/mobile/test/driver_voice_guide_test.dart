@@ -23,7 +23,7 @@ const _ride = '71111111-2222-4333-8444-555555555555';
 /// Where the driver starts, and his client's meeting point (the fixture's pickup), in Yaoundé.
 const start = RidePoint(3.8601, 11.5202), pickup = RidePoint(3.8667, 11.5167);
 
-/// K70: the server of the voice guide, as our own engine answers: north up to the client's street, a left turn onto
+/// K69: the server of the voice guide, as our own engine answers: north up to the client's street, a left turn onto
 /// Avenue Foch, then the meeting point on the right.
 class GuideFixture extends DriverFixture implements DriverGuideGateway {
   GuideFixture(super.session);

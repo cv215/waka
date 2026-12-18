@@ -113,7 +113,7 @@ class MainActivity : FlutterActivity() {
     /** Founder, 15 December 2026: an online driver stays reachable with the phone locked (lib/core/platform/stay_online_io.dart). */
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        // K70, the driver's voice guide, and the other sentences said aloud: the words come from the app, in its language.
+        // K69, the driver's voice guide, and the other sentences said aloud: the words come from the app, in its language.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/voice").setMethodCallHandler { call, result ->
             when (call.method) {
                 "speak" -> {

@@ -3,7 +3,7 @@ package com.waka.geo;
 import java.util.List;
 
 /**
- * The voice guide of the driver (K70, founder, 18 December 2026: « Oui, développe-le »): a road and its manoeuvres computed
+ * The voice guide of the driver (K69, founder, 18 December 2026: « Oui, développe-le »): a road and its manoeuvres computed
  * by our own engine on OpenStreetMap data (ODbL). Never Google's (its terms forbid a voice to read its directions) nor
  * Mapbox's (a licence is needed for an app used while driving). The words are the app's: only what to do is given here.
  */

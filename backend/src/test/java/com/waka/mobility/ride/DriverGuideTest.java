@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** K70, the driver's voice guide: who gets it, through which points, and how often our engine is asked. */
+/** K69, the driver's voice guide: who gets it, through which points, and how often our engine is asked. */
 class DriverGuideTest {
     private static final Instant START = Instant.parse("2026-12-18T07:00:00Z");
     // Yaoundé: the car, the client's meeting point, his arrival.

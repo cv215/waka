@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The voice guide of each driver (K70): a road from our own engine when he starts, leaves it by more than 50 m, or his
+ * The voice guide of each driver (K69): a road from our own engine when he starts, leaves it by more than 50 m, or his
  * next stop changes. The engine is free but shared by everyone on one machine, so each driver has his own limit, as
  * {@link DriverRoads} has for the maps: a phone that asks at every position, or a stranger's script, cannot take the
  * engine from the other drivers. The same question asked again within a few seconds gets the road already computed.

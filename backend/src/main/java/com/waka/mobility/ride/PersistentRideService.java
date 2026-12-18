@@ -179,7 +179,7 @@ public final class PersistentRideService {
     /** The way of each paid ride's driver to his client, as that client sees it; by default the drivers' maps service. */
     private volatile RoutePathProvider clientPaths;
     private volatile DriverRoads waysToClients;
-    /** K70: the voice guide's engine (none by default) and each driver's own limit. */
+    /** K69: the voice guide's engine (none by default) and each driver's own limit. */
     private volatile TurnByTurn turnByTurn;
     private final DriverGuides guides = new DriverGuides();
     /** The driver's name for his card; null when not assembled (the card then has no first name). */
@@ -1076,7 +1076,7 @@ public final class PersistentRideService {
     }
 
     /**
-     * K70, the driver's voice guide: the road from his position to his client, then to the arrival, with its manoeuvres;
+     * K69, the driver's voice guide: the road from his position to his client, then to the arrival, with its manoeuvres;
      * {@code path} null and no steps when there is nothing to guide (ride not paid yet or over, no road joins the points,
      * a position in another region or too far away). The words are the app's.
      */
@@ -1089,10 +1089,10 @@ public final class PersistentRideService {
     /** Farther than this in a straight line from his next stops, the position is not the car's: no road is asked. */
     static final double GUIDE_MAX_METRES = 150_000;
 
-    /** Our own engine on OpenStreetMap (K70); none by default: the guide then answers 503 and the phone keeps Waze and Google Maps. */
+    /** Our own engine on OpenStreetMap (K69); none by default: the guide then answers 503 and the phone keeps Waze and Google Maps. */
     public void guidesBy(TurnByTurn engine) { turnByTurn = engine; }
 
-    /** K70: the road and its manoeuvres for the driver of this ride, from where he is now. */
+    /** K69: the road and its manoeuvres for the driver of this ride, from where he is now. */
     public DriverGuide driverGuide(char[] token, String client, UUID rideId, GeoPoint from) {
         if (rideId == null || from == null) throw invalid();
         record Mine(RideView ride, String driver) { @Override public String toString() { return "Mine[REDACTED]"; } }

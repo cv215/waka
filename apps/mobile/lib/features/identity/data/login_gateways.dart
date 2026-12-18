@@ -222,7 +222,7 @@ abstract interface class DriverWayGateway {
   Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId);
 }
 
-/// K70 (founder, 18 December 2026): the driver's voice guide, a road and its manoeuvres from our own engine on
+/// K69 (founder, 18 December 2026): the driver's voice guide, a road and its manoeuvres from our own engine on
 /// OpenStreetMap, from [from] (his position now, sent in the body) to his client, then to the arrival.
 abstract interface class DriverGuideGateway {
   Future<GuideView> driverGuide(LoginSession session, String client, String rideId, RidePoint from);

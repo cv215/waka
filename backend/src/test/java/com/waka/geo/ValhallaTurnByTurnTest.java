@@ -22,7 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-/** K70: the voice guide's engine, Valhalla on the same machine, read into our own words (no sentence of its own is kept). */
+/** K69: the voice guide's engine, Valhalla on the same machine, read into our own words (no sentence of its own is kept). */
 class ValhallaTurnByTurnTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final GeoPoint CAR = at("3.866700", "11.516700"), CLIENT = at("3.870000", "11.516700"), ARRIVAL = at("3.889000", "11.506000");

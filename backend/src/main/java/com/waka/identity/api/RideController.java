@@ -180,7 +180,7 @@ public final class RideController {
     }
 
     /**
-     * K70, the driver's voice guide: body {latitude, longitude}, his position now (in the body, never in the address, so no
+     * K69, the driver's voice guide: body {latitude, longitude}, his position now (in the body, never in the address, so no
      * log of any proxy keeps it). Answer {path, metres, seconds, steps}: the road from there to his client, then to the
      * arrival, from our own engine on OpenStreetMap. For the driver of the ride only (404 for anybody else).
      */

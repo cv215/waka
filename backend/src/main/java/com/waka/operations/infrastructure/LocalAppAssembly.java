@@ -463,7 +463,7 @@ public class LocalAppAssembly {
         // His driver's way, drawn on the client's own map.
         rides.clientsSeeRoadsOf(roads != null ? roads : RoutePathProvider.STRAIGHT);
         if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
-        // K70, the driver's voice guide: our own engine (Valhalla, OpenStreetMap) on this machine, when its address is given.
+        // K69, the driver's voice guide: our own engine (Valhalla, OpenStreetMap) on this machine, when its address is given.
         String guideEngine = System.getenv("WAKA_GUIDE_ENGINE");
         if (guideEngine != null && !guideEngine.isBlank()) rides.guidesBy(new com.waka.geo.ValhallaTurnByTurn(guideEngine));
         // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.

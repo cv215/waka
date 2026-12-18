@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
- * K70, the driver's voice guide: {@code POST /api/v1/rides/{id}/guide} with his position in the body, never in the address.
+ * K69, the driver's voice guide: {@code POST /api/v1/rides/{id}/guide} with his position in the body, never in the address.
  * Who may read it is proven in DriverGuideTest and on MySQL.
  */
 class RideGuideControllerTest {
