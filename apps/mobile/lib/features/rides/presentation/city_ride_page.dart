@@ -54,7 +54,7 @@ const yaoundeCentre = RidePoint(3.848, 11.502);
 
 String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
-  PhotoFailure.outsideServiceArea => tr('Ouimoon roule partout au Cameroun, mais pas hors du pays : choisis un départ et une arrivée au Cameroun.'),
+  PhotoFailure.outsideServiceArea => tr('Ouimoon roule partout au Cameroun et dans le Nord de la France. Choisis un départ et une arrivée dans la même région.'),
   PhotoFailure.noRoute => tr('Aucune route praticable entre ces deux points. Choisis-en d’autres.'),
   // The server's cap for a city ride (30 km of road since the founder's grid of 6 December 2026); the Voyages tab goes
   // from one town to another.

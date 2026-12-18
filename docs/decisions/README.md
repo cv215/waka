@@ -259,6 +259,16 @@ Détail : K60 des contrats d'API.
 
 Détail : K65 des contrats d'API.
 
+18 décembre 2026, demande du fondateur sur **le Nord de la France** (« rends la utilisable ici », « en tout cas dans ma région du nord », puis « ouimoon.com pour tous » dans le formulaire) : les courses sont possibles dans le département du Nord, pour tout le monde, en plus de tout le Cameroun. Choix de l'équipe :
+- une course part et arrive dans la même région : jamais entre le Cameroun et la France ;
+- le Nord est décrit par les cercles de ses villes (Lille, Dunkerque, Hazebrouck, Douai, Valenciennes, Cambrai, Maubeuge, Avesnes) ; les bords débordent de quelques kilomètres sur le Pas-de-Calais et la Belgique ;
+- prix, monnaie (F CFA) et paiement (MTN et Orange Money du Cameroun) restent ceux du Cameroun ;
+- un téléphone dans le Nord cherche ses adresses en France et en Belgique ; toute autre recherche reste au Cameroun.
+
+À savoir : en France, transporter quelqu'un contre de l'argent est réservé aux chauffeurs VTC ou taxi qui ont leur carte, un particulier n'en a pas le droit. Ne valider en France que des chauffeurs qui l'ont.
+
+Détail : K67 des contrats d'API.
+
 16 décembre 2026, demande du fondateur sur **les notifications de l'équipe** (« je veux être notifié par mon compte admin et que les autres membres le soient aussi sur ce qui concerne leur travail ») :
 
 - le fondateur reçoit tout ce qui attend quelqu'un ; chacun reçoit seulement ce que son poste lui permet de traiter, et règle ses sujets un par un ;

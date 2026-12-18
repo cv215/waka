@@ -76,6 +76,11 @@ public final class GooglePlacesProvider {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
+    /** The countries searched: France and Belgium for a phone in the Nord (founder, 18 December 2026), else Cameroon. */
+    static List<String> regions(GeoPoint near) {
+        return near != null && ServedAreas.NORD.covers(near) ? List.of("fr", "be") : List.of("cm");
+    }
+
     /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
     public void countInto(MapsUsage usage) { this.usage = usage == null ? MapsUsage.NONE : usage; }
 
@@ -90,6 +95,7 @@ public final class GooglePlacesProvider {
      * With a point, a place Google puts more than {@link #MAX_SUGGESTION_METRES} away is left out (no distance: kept).
      */
     public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) throws PlacesUnavailableException {
+        // (18 December 2026) A phone in the Nord searches France and Belgium next to it; any other search stays in Cameroon.
         GeoPoint around = near == null ? centre : near;
         if (query == null || query.strip().length() < 2 || query.length() > 100 || !token(sessionToken)) {
             throw new IllegalArgumentException("INVALID_QUERY");
@@ -97,7 +103,7 @@ public final class GooglePlacesProvider {
         Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of(
                 "input", query.strip(),
                 "languageCode", "fr",
-                "includedRegionCodes", List.of("cm"),
+                "includedRegionCodes", regions(near),
                 "sessionToken", sessionToken,
                 "locationBias", Map.of("circle", Map.of(
                         "center", Map.of("latitude", around.latitude(), "longitude", around.longitude()),

@@ -73,6 +73,10 @@ class GooglePlacesProviderTest {
         String douala = seen.getLast();
         assertTrue(douala.contains("\"latitude\":4.0511") && douala.contains("\"longitude\":9.7679")
                 && douala.contains("\"includedRegionCodes\":[\"cm\"]"), douala);
+        // Founder, 18 December 2026: a phone in the Nord searches France and Belgium around it.
+        provider.suggestions("Gare", session, new GeoPoint(new BigDecimal("50.6292"), new BigDecimal("3.0573")));
+        String lille = seen.getLast();
+        assertTrue(lille.contains("\"latitude\":50.6292") && lille.contains("\"includedRegionCodes\":[\"fr\",\"be\"]"), lille);
     }
 
     /** Founder, 15 December 2026: « Carrefour Warda, Yaoundé » that Google places in Douala is no longer offered. */

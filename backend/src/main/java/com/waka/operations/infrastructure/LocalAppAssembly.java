@@ -13,7 +13,6 @@ import com.waka.finance.ProviderReconciliation;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.PaymentService;
 import com.waka.finance.PromotionService;
-import com.waka.geo.CountryServiceArea;
 import com.waka.geo.GeoPoint;
 import com.waka.geo.PickupTimeProvider;
 import com.waka.geo.RouteDistanceProvider;
@@ -445,7 +444,7 @@ public class LocalAppAssembly {
             com.waka.identity.admin.MapsCalls mapsCalls) {
         GoogleRoutesProvider google = routes(mapsCalls);
         return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v4",
-                google != null ? google : LocalAppAssembly::straightLineMetres, CountryServiceArea.CAMEROON, clock);
+                google != null ? google : LocalAppAssembly::straightLineMetres, com.waka.geo.ServedAreas.LAUNCH, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,

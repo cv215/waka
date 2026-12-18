@@ -52,12 +52,15 @@ class RoadReportRulesTest {
         assertEquals(11.5, PersistentRoadReportService.rounded(new BigDecimal("11.5")));
     }
 
-    @Test void onlyPointsInsideCameroonAreAccepted() {
-        PersistentRoadReportService.requireCameroon(point("3.848", "11.502"));
-        PersistentRoadReportService.requireCameroon(point("10.591", "14.316"));
+    @Test void onlyPointsInsideTheServedRegionsAreAccepted() {
+        PersistentRoadReportService.requireServed(point("3.848", "11.502"));
+        PersistentRoadReportService.requireServed(point("10.591", "14.316"));
+        PersistentRoadReportService.requireServed(point("50.6292", "3.0573")); // Lille, 18 December 2026
+        PersistentRoadReportService.requireServed(point("51.0344", "2.3768")); // Dunkerque
         for (GeoPoint outside : new GeoPoint[] { point("48.8566", "2.3522"), point("6.5244", "3.3792"), point("0", "0"),
-                point("1.4", "11"), point("13.3", "14"), point("5", "8.2"), point("5", "16.4"), null }) {
-            var refusal = assertThrows(RoadReportException.class, () -> PersistentRoadReportService.requireCameroon(outside));
+                point("1.4", "11"), point("13.3", "14"), point("5", "8.2"), point("5", "16.4"), point("49.8941", "2.2958"),
+                point("50.8503", "4.3517"), null }) {
+            var refusal = assertThrows(RoadReportException.class, () -> PersistentRoadReportService.requireServed(outside));
             assertEquals(RoadReportException.Code.INVALID_REQUEST, refusal.code());
         }
     }

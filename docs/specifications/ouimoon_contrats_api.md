@@ -504,7 +504,7 @@ Réponse 201 : `quoteId, mode, passengerCount, distanceMetres, fareVersion, band
 Même clé, même demande : le même devis est rendu en 200, même s'il a expiré. Son prix et son échéance ne changent pas, et le fournisseur n'est pas rappelé. Même clé avec une autre demande : 409 `IDEMPOTENCY_KEY_REUSED`.
 
 Refus :
-- 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026), sans appel au fournisseur ;
+- 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026) et hors du Nord de la France (K67, depuis le 18 décembre 2026), ou l'un au Cameroun et l'autre en France ; sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
 - 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` et `launch-v4` ensuite ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
 - 429 `TOO_MANY_REQUESTS` : plus de 10 nouveaux trajets mesurés en 10 minutes, ou 30 en 24 heures, par compte ; un trajet déjà mesuré depuis moins de 5 minutes ne compte pas ;
@@ -1333,3 +1333,17 @@ Un onglet peut rester ouvert des jours : il garde alors l'ancienne version et se
 Les pages ouvertes avant cette version ne connaissent pas la barre : il faut les fermer et rouvrir une dernière fois.
 
 Preuves : `new_version_test.dart`, `voyage_live_test.dart`. Aucune migration.
+
+### K67 - Courses dans le Nord de la France (fondateur, 18 décembre 2026 : « rends la utilisable ici », « en tout cas dans ma région du nord », « ouimoon.com pour tous »)
+
+(K66 est gardé pour la carte Mapbox des clients.)
+
+- **Zone.** Tout le Cameroun comme avant, plus le département du Nord, décrit par huit cercles : Lille 30 km, Dunkerque 25 km, Valenciennes 22 km, Hazebrouck, Douai, Cambrai, Maubeuge et Avesnes 20 km. Chaque cercle touche le suivant ; les bords débordent de quelques kilomètres sur le Pas-de-Calais et la Belgique.
+- **Une seule région par course.** Départ et arrivée au Cameroun, ou départ et arrivée dans le Nord. Sinon 422 `OUTSIDE_SERVICE_AREA`, sans appel au fournisseur, pour le devis comme pour l'aperçu sans compte.
+- **Ville du devis.** `city_code` vaut le cercle du départ (`LILLE`, `DUNKERQUE`...) ; au Cameroun, rien ne change.
+- **Recherche d'adresses.** Un `near` dans le Nord est gardé et la recherche Google porte sur la France et la Belgique (`includedRegionCodes` `fr`, `be`). Un `near` au Cameroun, ailleurs ou absent : le Cameroun seul, comme avant.
+- **Signalements de route.** Un point du Nord est accepté comme un point du Cameroun, pour signaler comme pour lire les signalements autour ; ailleurs, toujours `INVALID_REQUEST`.
+- **Administration.** Les clients actifs par ville montrent les villes du Nord sous leur nom (« Lille »).
+- **Inchangé.** Grille de prix, F CFA, paiements par MTN et Orange Money du Cameroun, voyages entre villes du Cameroun. Le message hors zone de l'application nomme les deux régions.
+
+Preuves : `ServedAreasTest`, `GooglePlacesProviderTest`, `PublicPreviewControllerTest`, `QuoteMySqlVerificationTest.theNordInFranceIsServedAsCameroonIs`, `RoadReportRulesTest`, `server_answers_test.dart`, `city_ride_test.dart`. Aucune migration.
