@@ -109,7 +109,7 @@ public final class PersistentRoadReportService {
      */
     public Reported report(char[] token, String client, String kind, GeoPoint where) {
         if (kind == null || !KINDS.contains(kind)) throw invalid();
-        requireCameroon(where);
+        requireServed(where);
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
@@ -172,7 +172,7 @@ public final class PersistentRoadReportService {
 
     /** Active reports within {@link #AROUND_METRES} m of {@code centre}, nearest first, {@link #LISTED} at most. */
     public List<ReportView> around(char[] token, String client, GeoPoint centre) {
-        requireCameroon(centre);
+        requireServed(centre);
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
             Instant now = micros(session.serverTime());
             if (!rights.test(session.accountId(), now)) return new Out<List<ReportView>>(RoadReportException.Code.DRIVER_NOT_ALLOWED);
@@ -269,11 +269,15 @@ public final class PersistentRoadReportService {
         return new double[] { lat - dLat, lat + dLat, lng - dLng, lng + dLng };
     }
 
-    /** A point given by the phone: finite, at most six decimals (GeoPoint), and inside Cameroon. */
-    static void requireCameroon(GeoPoint point) {
+    /**
+     * A point given by the phone: finite, at most six decimals (GeoPoint), and inside Cameroon or, since the founder's
+     * 18 December 2026 request (« en tout cas dans ma région du nord »), inside the Nord in France.
+     */
+    static void requireServed(GeoPoint point) {
         if (point == null) throw invalid();
         double lat = point.latitude().doubleValue(), lng = point.longitude().doubleValue();
-        if (!Double.isFinite(lat) || !Double.isFinite(lng) || !CameroonCities.inCameroon(lat, lng)) throw invalid();
+        if (!Double.isFinite(lat) || !Double.isFinite(lng)
+                || !(CameroonCities.inCameroon(lat, lng) || com.waka.geo.ServedAreas.NORD.covers(point))) throw invalid();
     }
 
     static long retryAfter(Instant free, Instant now) {

@@ -51,7 +51,7 @@ public final class PlaceController {
     public record SuggestionView(String placeId, String mainText, String secondaryText) { }
     public record LocationView(String placeId, java.math.BigDecimal latitude, java.math.BigDecimal longitude) { }
 
-    /** Body {query, sessionToken, near?}: at most five places in Cameroon, closest to {@code near} (else the launch city) first. */
+    /** Body {query, sessionToken, near?}: at most five places in Cameroon (in France around a phone in the Nord), closest to {@code near} (else the launch city) first. */
     @PostMapping(path = "/api/v1/places/suggestions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<SuggestionView>> suggestions(HttpServletRequest request) throws IOException {
         Map<String, String> body = read(request, Set.of("query", "sessionToken"), Set.of("near"));
@@ -109,7 +109,7 @@ public final class PlaceController {
 
     /**
      * The optional {@code near} of a search, « latitude,longitude » in degrees (founder, 11 December 2026: rides in every
-     * city of Cameroon). Malformed is refused; a point outside Cameroon is only not used.
+     * city of Cameroon; 18 December 2026: the Nord in France too). Malformed is refused; a point elsewhere is only not used.
      */
     static com.waka.geo.GeoPoint near(String text) {
         if (text == null) return null;
@@ -121,7 +121,7 @@ public final class PlaceController {
         } catch (IllegalArgumentException invalid) {
             throw LoginRequestReader.invalid();
         }
-        return com.waka.geo.CountryServiceArea.CAMEROON.covers(point) ? point : null;
+        return com.waka.geo.ServedAreas.LAUNCH.covers(point) ? point : null;
     }
 
     static Map<String, String> read(HttpServletRequest request, Set<String> fields, Set<String> optional) throws IOException {

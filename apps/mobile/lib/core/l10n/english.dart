@@ -1795,8 +1795,8 @@ const english = <String, String>{
       'My referrer’s code',
   'Enregistrer ce parrain':
       'Save this referrer',
-  'Ouimoon roule partout au Cameroun, mais pas hors du pays : choisis un départ et une arrivée au Cameroun.':
-      'Ouimoon runs everywhere in Cameroon, but not outside the country: choose a pickup and a destination in Cameroon.',
+  'Ouimoon roule partout au Cameroun et dans le Nord de la France. Choisis un départ et une arrivée dans la même région.':
+      'Ouimoon runs everywhere in Cameroon and in the Nord in France. Choose a pickup and a destination in the same region.',
   'Aucune route praticable entre ces deux points. Choisis-en d’autres.':
       'No drivable road between these two points. Choose others.',
   'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.':

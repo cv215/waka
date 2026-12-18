@@ -514,7 +514,7 @@ void main() {
     await _type(tester, 'champ-depart', 'Poste');
     await tester.tap(find.widgetWithText(ListTile, 'Poste centrale'));
     await settle(tester);
-    expect(find.textContaining('partout au Cameroun, mais pas hors du pays'), findsOneWidget);
+    expect(find.textContaining('partout au Cameroun et dans le Nord de la France'), findsOneWidget);
   });
 
   testWidgets('la recherche et le choix du prix prennent tout l’écran : les onglets se cachent, puis reviennent', (tester) async {

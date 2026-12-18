@@ -15,7 +15,6 @@ import com.waka.finance.ProviderReconciliation;
 import com.waka.finance.PaymentProvider;
 import com.waka.finance.PaymentService;
 import com.waka.finance.PromotionService;
-import com.waka.geo.CountryServiceArea;
 import com.waka.geo.GeoPoint;
 import com.waka.geo.PickupTimeProvider;
 import com.waka.geo.RouteDistanceProvider;
@@ -447,7 +446,7 @@ public class LocalAppAssembly {
             com.waka.identity.admin.MapsCalls mapsCalls) {
         RoadProvider roads = routes(mapsCalls);
         return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v4",
-                roads != null ? roads : LocalAppAssembly::straightLineMetres, CountryServiceArea.CAMEROON, clock);
+                roads != null ? roads : LocalAppAssembly::straightLineMetres, com.waka.geo.ServedAreas.LAUNCH, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,
@@ -495,13 +494,17 @@ public class LocalAppAssembly {
      */
     @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
         GeoPoint centre = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
-        String mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
-        if (mapbox != null && !mapbox.isBlank()) return new com.waka.geo.OwnPlacesProvider(centre);
-        String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
-        if (key == null) return null;
-        GooglePlacesProvider places = new GooglePlacesProvider(key, centre, 20_000);
-        places.countInto(mapsCalls);
-        return places;
+        String mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN"), key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
+        GooglePlacesProvider google = null;
+        if (key != null) {
+            google = new GooglePlacesProvider(key, centre, 20_000);
+            google.countInto(mapsCalls);
+        }
+        // Our own names for Cameroon with the Mapbox map; Google still searches the Nord of France (18 December 2026).
+        if (mapbox != null && !mapbox.isBlank()) {
+            return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre), google, com.waka.geo.ServedAreas.NORD);
+        }
+        return google;
     }
 
     /**

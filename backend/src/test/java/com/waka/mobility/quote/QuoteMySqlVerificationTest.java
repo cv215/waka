@@ -160,6 +160,32 @@ class QuoteMySqlVerificationTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM quote WHERE gate_hash=?", Integer.class, gate));
     }
 
+    /**
+     * Founder, 18 December 2026 (« rends la utilisable ici », « en tout cas dans ma région du nord », for everybody): the
+     * assembly's areas price a trip in the Nord as in Cameroon, never a trip between the two, nor beyond the Nord.
+     */
+    @Test void theNordInFranceIsServedAsCameroonIs() {
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v4", (from, to) -> { providerCalls.incrementAndGet(); return distance.get(); },
+                com.waka.geo.ServedAreas.LAUNCH, clock);
+        GeoPoint lille = new GeoPoint(new BigDecimal("50.6292"), new BigDecimal("3.0573")), roubaix = new GeoPoint(new BigDecimal("50.6942"), new BigDecimal("3.1746"));
+        GeoPoint paris = new GeoPoint(new BigDecimal("48.8566"), new BigDecimal("2.3522")), douala = new GeoPoint(new BigDecimal("4.051"), new BigDecimal("9.768"));
+        Login login = login(contact);
+        var quote = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, lille, roubaix);
+        assertEquals(served.preview(1, lille, roubaix).sharedXaf(), quote.totalXaf(), "the same grid as anywhere");
+        assertEquals("LILLE", jdbc.queryForObject("SELECT city_code FROM quote WHERE gate_hash=? AND id=?", String.class, gate, quote.quoteId().toString()));
+        var akwa = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, douala,
+                new GeoPoint(new BigDecimal("4.06"), new BigDecimal("9.70")));
+        assertEquals("DOUALA", jdbc.queryForObject("SELECT city_code FROM quote WHERE gate_hash=? AND id=?", String.class, gate, akwa.quoteId().toString()));
+        int before = providerCalls.get();
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA,
+                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, douala, lille));
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA,
+                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, lille, paris));
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> served.preview(1, paris, lille));
+        assertEquals(before, providerCalls.get(), "no maps call for a trip that is not served");
+    }
+
     /** R04, 6 December 2026: 25 km priced as the founder's table, 30 000 m accepted, 30 001 m refused; the preview follows. */
     @Test void cityRidesGoUpToThirtyKilometresOfRoad() {
         Login login = login(contact);

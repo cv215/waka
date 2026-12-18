@@ -147,7 +147,10 @@ public final class PersistentQuoteService {
         byte[] cipher = crypto.encrypt(points, pointsAad(actor, id, crypto.keyId()));
         // Founder, 6 December 2026: the city of the departure, in clear, for the active clients city by city. Since
         // 11 December every city of Cameroon is served: the town of the list, else AUTRE (elsewhere in Cameroon).
+        // Since 18 December 2026 the Nord in France too: the town of its circle (LILLE, DUNKERQUE...).
         String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin)
+                : area instanceof com.waka.geo.ServedAreas served && served.region(origin) == com.waka.geo.ServedAreas.Region.NORD
+                ? com.waka.geo.ServedAreas.NORD.city(origin)
                 : com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
         jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,"
                 + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -181,7 +184,7 @@ public final class PersistentQuoteService {
      * {@code account}: whose limit a new measure counts against; null for a preview, limited by its controller.
      */
     private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination, UUID account) {
-        if (!area.covers(origin) || !area.covers(destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
+        if (!area.joins(origin, destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
         String trip = origin.canonical() + ";" + destination.canonical();
         KeptRoad kept = roads.get(trip);
         RouteDistanceProvider.RoadRoute road;
