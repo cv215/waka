@@ -500,9 +500,11 @@ public class LocalAppAssembly {
             google = new GooglePlacesProvider(key, centre, 20_000);
             google.countInto(mapsCalls);
         }
-        // Our own names for Cameroon with the Mapbox map; Google still searches the Nord of France (18 December 2026).
+        // Our own names for Cameroon with the Mapbox map; the French State's open addresses for the Nord of France (founder,
+        // 18 December 2026: « Adresses de l'État »; Google's places may not be shown on a Mapbox map).
         if (mapbox != null && !mapbox.isBlank()) {
-            return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre), google, com.waka.geo.ServedAreas.NORD);
+            return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre),
+                    new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD), com.waka.geo.ServedAreas.NORD);
         }
         return google;
     }

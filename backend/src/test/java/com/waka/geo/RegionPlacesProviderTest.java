@@ -25,26 +25,26 @@ class RegionPlacesProviderTest {
         }
     }
 
-    @Test void a_phone_in_the_nord_searches_with_google_and_cameroon_with_our_names() throws Exception {
-        Fake own = new Fake("ouimoon"), google = new Fake("google");
-        var places = new RegionPlacesProvider(own, google, ServedAreas.NORD);
-        assertEquals("google", places.suggestions("Gare Lille Flandres", "session-1234567890", LILLE).get(0).secondaryText());
+    @Test void a_phone_in_the_nord_searches_the_states_addresses_and_cameroon_our_names() throws Exception {
+        Fake own = new Fake("ouimoon"), etat = new Fake("etat");
+        var places = new RegionPlacesProvider(own, etat, ServedAreas.NORD);
+        assertEquals("etat", places.suggestions("Gare Lille Flandres", "session-1234567890", LILLE).get(0).secondaryText());
         assertEquals("ouimoon", places.suggestions("Mokolo", "session-1234567890", YAOUNDE).get(0).secondaryText());
         assertEquals("ouimoon", places.suggestions("Mokolo", "session-1234567890", null).get(0).secondaryText());
-        assertEquals(List.of(LILLE), google.asked);
+        assertEquals(List.of(LILLE), etat.asked);
     }
 
     @Test void a_chosen_place_is_found_where_its_name_came_from() throws Exception {
-        var places = new RegionPlacesProvider(new Fake("ouimoon"), new Fake("google"), ServedAreas.NORD);
+        var places = new RegionPlacesProvider(new Fake("ouimoon"), new Fake("etat"), ServedAreas.NORD);
         assertEquals(YAOUNDE, places.location("ouimoon-lieu-1", "session-1234567890"));
-        assertEquals(LILLE, places.location("google-lieu-1", "session-1234567890"));
+        assertEquals(LILLE, places.location("etat-lieu-1", "session-1234567890"));
         assertNull(places.location("autre-lieu-1", "session-1234567890"));
     }
 
-    @Test void without_google_the_nord_finds_nothing_rather_than_a_cameroonian_place() throws Exception {
+    @Test void without_a_nord_search_the_nord_finds_nothing_rather_than_a_cameroonian_place() throws Exception {
         var places = new RegionPlacesProvider(new Fake("ouimoon"), null, ServedAreas.NORD);
         assertTrue(places.suggestions("Gare Lille Flandres", "session-1234567890", LILLE).isEmpty());
-        assertNull(places.location("google-lieu-1", "session-1234567890"));
+        assertNull(places.location("etat-lieu-1", "session-1234567890"));
     }
 
     private static GeoPoint point(String lat, String lng) { return new GeoPoint(new BigDecimal(lat), new BigDecimal(lng)); }
