@@ -543,9 +543,19 @@ public final class PaymentService {
      */
     private boolean notOpen() {
         return PaymentProvider.PAYOUTS_NOT_OPEN.equals(first(jdbc.query("SELECT COALESCE(refusal_code,'') FROM withdrawal WHERE gate_hash=? AND provider=? "
-                + "AND (refusal_code=? OR provider_reference<>id OR state='succeeded') ORDER BY created_at DESC LIMIT 1", (rs, n) -> rs.getString(1),
-                gate, provider.name(), PaymentProvider.PAYOUTS_NOT_OPEN)));
+                + "AND created_at>=? AND (refusal_code=? OR provider_reference<>id OR state='succeeded') ORDER BY created_at DESC LIMIT 1",
+                (rs, n) -> rs.getString(1), gate, provider.name(), sql(refusalsCountFrom), PaymentProvider.PAYOUTS_NOT_OPEN)));
     }
+
+    /**
+     * SasPay activated the withdrawals on 17 December 2026 around 10:30 (Douala). Founder, 18 December 2026 (« Oublier les
+     * anciens refus »): the refusals from before no longer keep « Retraits en maintenance »; a new one brings it back.
+     */
+    static final Instant PAYOUTS_ACTIVATED = Instant.parse("2026-12-17T09:30:00Z");
+    private volatile Instant refusalsCountFrom = PAYOUTS_ACTIVATED;
+
+    /** Tests whose clock is older than {@link #PAYOUTS_ACTIVATED}. */
+    void countRefusalsFrom(Instant from) { refusalsCountFrom = from; }
     private boolean askedSince(Instant time) {
         return !jdbc.query("SELECT 1 FROM withdrawal WHERE gate_hash=? AND provider=? AND created_at>? LIMIT 1", (rs, n) -> 1,
                 gate, provider.name(), sql(time)).isEmpty();

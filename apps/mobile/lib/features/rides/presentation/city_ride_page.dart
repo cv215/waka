@@ -113,16 +113,27 @@ String rideHeadline(CityRideView ride) {
 /// Where this phone is. Null when the position cannot be read (refused, no GPS, or a page without HTTPS).
 typedef ReadPosition = Future<RidePoint?> Function();
 
+/// One reading of the browser, as [readBrowserPosition] does it.
+typedef ReadBrowser = Future<(BrowserFix, double, double)> Function({Duration timeout, bool precise});
+
+/// Founder, 18 December 2026, on his iPhone (Ouimoon opened from the home screen): « je n'arrive même pas à activer ma
+/// loc ». The precise reading (GPS, nothing older) may find nothing in time indoors while the phone knows roughly where it
+/// is: the approximate position (Wi-Fi, of the last minute) is taken then. A refusal is not asked twice.
+Future<RidePoint?> browserPosition({ReadBrowser read = readBrowserPosition}) async {
+  final (fix, latitude, longitude) = await read(timeout: const Duration(seconds: 8), precise: true);
+  if (fix == BrowserFix.found) return RidePoint(latitude, longitude);
+  if (fix == BrowserFix.refused) return null;
+  final (again, lat, lng) = await read(timeout: const Duration(seconds: 10), precise: false);
+  return again == BrowserFix.found ? RidePoint(lat, lng) : null;
+}
+
 /// Android: Google's location service first. When the person declines Google's « Location Accuracy », it fails and each
 /// later call would ask again (every 2 seconds while driving), so the phone's own location is used for a day, also
 /// after the app is closed (kept on this device only); Google's location is tried again the next day.
 DateTime? _phoneLocationUntil;
 
 Future<RidePoint?> devicePosition() async {
-  if (kIsWeb) {
-    final (fix, latitude, longitude) = await readBrowserPosition();
-    return fix == BrowserFix.found ? RidePoint(latitude, longitude) : null;
-  }
+  if (kIsWeb) return browserPosition();
   final android = defaultTargetPlatform == TargetPlatform.android;
   try {
     if (!await Geolocator.isLocationServiceEnabled()) return null;
@@ -642,14 +653,27 @@ class _CityRidePageState extends State<CityRidePage> {
 
   /// The pickup at this phone's position (GPS; only over https in a browser).
   static String get _noPosition => tr('Position introuvable : autorise la localisation, ou écris le lieu de départ.');
+  /// Allowed, and still no point: the same words again would look as if nothing had happened (founder, 18 December 2026).
+  static String get _stillNoPosition => tr(
+      'Ouimoon est autorisé, mais ton téléphone ne donne pas encore ta position. Réessaie dans un instant, près d’une fenêtre, ou écris le lieu de départ.');
+  /// While the phone looks for its point (up to about twenty seconds): something visible happens.
+  bool _locating = false;
 
   /// The page that allows the position again, then the search of the point once more.
   Future<void> _allowPosition() async {
-    if (await openLocationHelp(context) && mounted) await _here();
+    if (!await openLocationHelp(context) || !mounted) return;
+    await _here();
+    if (mounted && _message == _noPosition) setState(() => _message = _stillNoPosition);
   }
 
   Future<void> _here() => _run(() async {
-    final point = await widget.readPosition();
+    setState(() => _locating = true);
+    final RidePoint? point;
+    try {
+      point = await widget.readPosition();
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
     if (!mounted) return;
     if (point == null) {
       setState(() => _message = _noPosition);
@@ -810,10 +834,13 @@ class _CityRidePageState extends State<CityRidePage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reportSentText(sent.$1, sent.$2))));
   }
 
+  Widget _locatingText() => Semantics(liveRegion: true, child: Text(tr('Recherche de ta position…'),
+      style: Theme.of(context).textTheme.bodyMedium));
+
   /// The refusal or problem of the last action, in full (never cut): read out by a screen reader when it appears.
   Widget _messageText({bool retry = false}) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
     Semantics(liveRegion: true, child: Text(_message!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-    if (_message == _noPosition) TextButton(onPressed: _busy ? null : _allowPosition, child: Text(tr('Autoriser ma position'))),
+    if (_message == _noPosition || _message == _stillNoPosition) TextButton(onPressed: _busy ? null : _allowPosition, child: Text(tr('Autoriser ma position'))),
     if (retry) TextButton(onPressed: _busy ? null : _retryNow, child: Text(tr('Réessayer'))),
   ]);
 
@@ -1019,6 +1046,7 @@ class _CityRidePageState extends State<CityRidePage> {
             ]))),
           ),
         )),
+        if (_locating) Padding(padding: const EdgeInsets.only(top: 12), child: _locatingText()),
         if (_showMessage) Padding(padding: const EdgeInsets.only(top: 12), child: _messageText()),
         if (places.isNotEmpty) ...[
           const SizedBox(height: 16),
@@ -1364,6 +1392,7 @@ class _CityRidePageState extends State<CityRidePage> {
           Icon(Icons.edit_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
         ])),
       )),
+      if (_locating) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: _locatingText()),
       if (_showMessage) Padding(padding: const EdgeInsets.only(top: 4, bottom: 8), child: _messageText()),
       if (_failure == PhotoFailure.distanceOutOfRange && widget.onOpenVoyages != null && widget.login.gateway is VoyageGateway)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: VoyageLink(login: widget.login,

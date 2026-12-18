@@ -1322,6 +1322,8 @@ Preuves : `ArrivalQuestionMySqlVerificationTest`, `VoyageLiveMySqlVerificationTe
 
 Preuves : `PaymentControllerTest`, `server_answers_test.dart`, `payments_test.dart`. Aucune migration.
 
+- **Depuis le 18 décembre 2026** (choix du fondateur, « Oublier les anciens refus ») : seuls comptent les retraits créés depuis l'activation par SasPay (17 décembre 2026, 9 h 30 UTC). L'ancien refus ne fait donc plus afficher « Retraits en maintenance », et la demande suivante part chez SasPay sans attendre. Un nouveau refus `payout_not_enabled` ramène l'annonce. Preuve : `OnePaymentPerServiceMySqlVerificationTest.theRefusalsFromBeforeTheActivationAreForgotten`.
+
 ### K65 - « Nouvelle version d'Ouimoon · Mettre à jour » (accord du fondateur du 17 décembre 2026, « Oui, ajoute-la »)
 
 Un onglet peut rester ouvert des jours : il garde alors l'ancienne version et ses anciens messages. Le site (et lui seul, pas les applications Android) propose désormais la nouvelle.

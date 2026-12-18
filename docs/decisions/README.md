@@ -269,6 +269,10 @@ Détail : K65 des contrats d'API.
 
 Détail : K67 des contrats d'API.
 
+18 décembre 2026, choix du fondateur sur **l'alerte des retraits** (« Oublier les anciens refus ») : SasPay a activé les retraits le 17 décembre vers 10 h 30. Les refus d'avant ne font plus afficher « Retraits en maintenance ». Seul un nouveau refus de SasPay pour retraits fermés la ferait revenir.
+
+18 décembre 2026, demande du fondateur sur **sa position** (« je n'arrive même pas à activer ma loc », iPhone, Ouimoon ouvert depuis l'écran d'accueil, « rien ne se passe ») : dans un navigateur, quand la position exacte ne vient pas à temps, Ouimoon prend la position approximative du téléphone. L'écran affiche « Recherche de ta position… » pendant la recherche. Si le téléphone autorise Ouimoon mais ne donne toujours pas de point, un autre message le dit, au lieu de répéter « Position introuvable ».
+
 16 décembre 2026, demande du fondateur sur **les notifications de l'équipe** (« je veux être notifié par mon compte admin et que les autres membres le soient aussi sur ce qui concerne leur travail ») :
 
 - le fondateur reçoit tout ce qui attend quelqu'un ; chacun reçoit seulement ce que son poste lui permet de traiter, et règle ses sujets un par un ;

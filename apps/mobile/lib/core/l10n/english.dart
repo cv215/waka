@@ -1843,6 +1843,9 @@ const english = <String, String>{
       'Remove {name}',
   'Payer la course':
       'Pay for the ride',
+  'Ouimoon est autorisé, mais ton téléphone ne donne pas encore ta position. Réessaie dans un instant, près d’une fenêtre, ou écris le lieu de départ.':
+      'Ouimoon is allowed, but your phone does not give your position yet. Try again in a moment, near a window, or type your pickup.',
+  'Recherche de ta position…': 'Finding your position…',
   'Position introuvable : autorise la localisation, ou écris le lieu de départ.':
       'Location not found: allow location, or write the pickup place.',
   'Service momentanément indisponible':

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:waka_mobile/core/platform/browser_location.dart' show BrowserFix;
 import 'package:waka_mobile/core/presentation/waka_theme.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
@@ -515,6 +516,43 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Poste centrale'));
     await settle(tester);
     expect(find.textContaining('partout au Cameroun et dans le Nord de la France'), findsOneWidget);
+  });
+
+  // Founder, 18 December 2026, on his iPhone: « je n'arrive même pas à activer ma loc ». Allowed but still no point:
+  // another message than before, with the button to try again, and something visible while the phone looks.
+  testWidgets('position autorisée mais introuvable : un autre message, pas le même qu’avant', (tester) async {
+    await _open(tester, gps: null);
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
+    await _type(tester, 'champ-arrivee', 'Bast');
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Ma position'));
+    await settle(tester);
+    expect(find.textContaining('Position introuvable'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Autoriser ma position'));
+    await settle(tester);
+    expect(find.textContaining('ne donne pas encore ta position'), findsOneWidget);
+    expect(find.textContaining('Position introuvable'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Autoriser ma position'), findsOneWidget, reason: 'still the button to try again');
+    expect(find.text('Recherche de ta position…'), findsNothing, reason: 'only while the phone looks');
+  });
+
+  test('navigateur : la position approximative quand la précise ne vient pas, jamais après un refus', () async {
+    final asked = <bool>[];
+    ReadBrowser reader(List<(BrowserFix, double, double)> answers) =>
+        ({Duration timeout = const Duration(seconds: 10), bool precise = true}) async { asked.add(precise); return answers.removeAt(0); };
+    var point = await browserPosition(read: reader([(BrowserFix.notFound, 0, 0), (BrowserFix.found, 50.63, 3.06)]));
+    expect((point?.latitude, point?.longitude), (50.63, 3.06));
+    expect(asked, [true, false], reason: 'precise first, then approximate');
+    asked.clear();
+    expect(await browserPosition(read: reader([(BrowserFix.refused, 0, 0)])), isNull);
+    expect(asked, [true], reason: 'a refusal is not asked twice');
+    asked.clear();
+    expect((await browserPosition(read: reader([(BrowserFix.found, 4.05, 9.77)])))?.longitude, 9.77);
+    expect(asked, [true]);
+    asked.clear();
+    expect(await browserPosition(read: reader([(BrowserFix.notFound, 0, 0), (BrowserFix.notFound, 0, 0)])), isNull);
   });
 
   testWidgets('la recherche et le choix du prix prennent tout l’écran : les onglets se cachent, puis reviennent', (tester) async {
