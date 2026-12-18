@@ -40,6 +40,12 @@ class MapPlacesControllerTest {
         }
     }
 
+    /** With the Nord of France our list sits behind the provider that asks Google there: its names still reach the map (bug found on the demo, 18 December 2026). */
+    @Test void ourListBehindTheNordSearchStillWritesTheMap() throws Exception {
+        var region = new com.waka.geo.RegionPlacesProvider(OWN, mock(PlacesProvider.class), com.waka.geo.ServedAreas.NORD);
+        server(region, 10).perform(get(YAOUNDE)).andExpect(status().isOk()).andExpect(content().contentType("application/x-protobuf"));
+    }
+
     /** Google's places never leave this way, and neither does anything when no search is set up. */
     @Test void onlyOurOwnList() throws Exception {
         server(mock(PlacesProvider.class), 10).perform(get(YAOUNDE)).andExpect(status().isNotFound());

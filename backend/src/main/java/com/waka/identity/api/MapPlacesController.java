@@ -39,7 +39,10 @@ public final class MapPlacesController {
 
     @GetMapping("/api/v1/public/map-places/{zoom:[0-9]{1,2}}/{x:[0-9]{1,6}}/{y:[0-9]{1,6}}")
     public ResponseEntity<byte[]> tile(@PathVariable int zoom, @PathVariable int x, @PathVariable int y, HttpServletRequest request) {
-        if (!(places.getIfAvailable() instanceof OwnPlacesProvider own)) return ResponseEntity.notFound().build();
+        var provider = places.getIfAvailable();
+        // With the Nord of France (18 December 2026) our list sits inside the provider that also asks Google there.
+        if (provider instanceof com.waka.geo.RegionPlacesProvider region) provider = region.own();
+        if (!(provider instanceof OwnPlacesProvider own)) return ResponseEntity.notFound().build();
         if (!limiter.allow(request)) return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore()).build();
         byte[] tile;
         try {

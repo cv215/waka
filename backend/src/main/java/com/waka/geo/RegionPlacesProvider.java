@@ -18,6 +18,9 @@ public final class RegionPlacesProvider implements PlacesProvider {
         this.nord = nord;
     }
 
+    /** Our own list, which also writes the names on the clients' map. */
+    public PlacesProvider own() { return own; }
+
     @Override public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) throws PlacesUnavailableException {
         if (near != null && nord.covers(near)) {
             if (google == null) return List.of();
