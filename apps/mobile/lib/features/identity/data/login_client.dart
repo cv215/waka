@@ -23,6 +23,7 @@ import 'vehicle_photo_models.dart';
 import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
+import '../../rides/data/guide_models.dart';
 
 // The interfaces stay reachable from here: every screen that imports the client sees them.
 export 'login_gateways.dart';
@@ -34,7 +35,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway {
+        DriverWayGateway, DriverGuideGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -399,6 +400,13 @@ class LoginClient
   Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId) async {
     if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
     return parseDriverWay(await _photoSend(session, client, 'GET', '/api/v1/rides/$rideId/driver-way', 200, maxBytes: 32768));
+  }
+
+  @override
+  Future<GuideView> driverGuide(LoginSession session, String client, String rideId, RidePoint from) async {
+    if (!isLoginUuid(rideId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return GuideView.parse(await _photoSend(session, client, 'POST', '/api/v1/rides/$rideId/guide', 200,
+        contentType: 'application/json', bytes: _json(from.toJson()), maxBytes: 262144));
   }
 
   @override

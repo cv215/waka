@@ -22,6 +22,7 @@ import 'vehicle_photo_models.dart';
 import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
+import '../../rides/data/guide_models.dart';
 
 abstract interface class LoginGateway {
   Future<LoginAccount> me(LoginSession session, String client);
@@ -219,6 +220,12 @@ abstract interface class MeetingPointGateway {
 abstract interface class DriverWayGateway {
   /// Null when there is none to show (not on his way, no recent position, no road).
   Future<List<RidePoint>?> driverWay(LoginSession session, String client, String rideId);
+}
+
+/// K70 (founder, 18 December 2026): the driver's voice guide, a road and its manoeuvres from our own engine on
+/// OpenStreetMap, from [from] (his position now, sent in the body) to his client, then to the arrival.
+abstract interface class DriverGuideGateway {
+  Future<GuideView> driverGuide(LoginSession session, String client, String rideId, RidePoint from);
 }
 
 /// Founder, 16 December 2026 (« un espace visible par le client mais pas sur son solde »).

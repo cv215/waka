@@ -1,10 +1,13 @@
 package com.waka.mobility.ride;
 
 import com.waka.drivers.DriverAccessService;
+import com.waka.geo.CircleServiceArea;
 import com.waka.geo.GeoPoint;
 import com.waka.geo.PickupTimeProvider;
 import com.waka.geo.RouteDistanceProvider;
 import com.waka.geo.RoutePathProvider;
+import com.waka.geo.ServedAreas;
+import com.waka.geo.TurnByTurn;
 import com.waka.identity.admission.PersistentDriverApplicationService;
 import com.waka.identity.profile.PersistentProfileService;
 import com.waka.identity.profile.ProfileCrypto;
@@ -176,6 +179,9 @@ public final class PersistentRideService {
     /** The way of each paid ride's driver to his client, as that client sees it; by default the drivers' maps service. */
     private volatile RoutePathProvider clientPaths;
     private volatile DriverRoads waysToClients;
+    /** K70: the voice guide's engine (none by default) and each driver's own limit. */
+    private volatile TurnByTurn turnByTurn;
+    private final DriverGuides guides = new DriverGuides();
     /** The driver's name for his card; null when not assembled (the card then has no first name). */
     private final PersistentProfileService profiles;
     /** Route shapes are asked once per proposal, then reused on every refresh (the driver's screen polls). */
@@ -1067,6 +1073,49 @@ public final class PersistentRideService {
         if (!"confirmed".equals(ride.state()) || ride.driverPosition() == null || !maps.spare()) return new DriverWay(null);
         return new DriverWay(ways.road(ride.reservationId().toString(), ride.driverPosition(),
                 List.of(new StopView("pickup", ride.reservationId(), ride.pickup())), null, now));
+    }
+
+    /**
+     * K70, the driver's voice guide: the road from his position to his client, then to the arrival, with its manoeuvres;
+     * {@code path} null and no steps when there is nothing to guide (ride not paid yet or over, no road joins the points,
+     * a position in another region or too far away). The words are the app's.
+     */
+    public record DriverGuide(String path, Long metres, Integer seconds, List<TurnByTurn.Step> steps) {
+        static final DriverGuide NONE = new DriverGuide(null, null, null, List.of());
+        public DriverGuide { steps = steps == null ? List.of() : List.copyOf(steps); }
+        @Override public String toString() { return "DriverGuide[REDACTED]"; }
+    }
+
+    /** Farther than this in a straight line from his next stops, the position is not the car's: no road is asked. */
+    static final double GUIDE_MAX_METRES = 150_000;
+
+    /** Our own engine on OpenStreetMap (K70); none by default: the guide then answers 503 and the phone keeps Waze and Google Maps. */
+    public void guidesBy(TurnByTurn engine) { turnByTurn = engine; }
+
+    /** K70: the road and its manoeuvres for the driver of this ride, from where he is now. */
+    public DriverGuide driverGuide(char[] token, String client, UUID rideId, GeoPoint from) {
+        if (rideId == null || from == null) throw invalid();
+        record Mine(RideView ride, String driver) { @Override public String toString() { return "Mine[REDACTED]"; } }
+        Mine mine = readRides(token, client, session -> {
+            String actor = session.accountId().toString();
+            return rideOf(rideId.toString(), actor).map(ride -> new Out<>(new Mine(ride, actor), null))
+                    .orElseGet(() -> new Out<>(null, RideException.Code.NOT_FOUND));
+        });
+        // Asked outside every transaction, like every maps call.
+        return guideOf(mine.ride(), mine.driver(), from, guides, turnByTurn, micros(clock.instant()));
+    }
+    static DriverGuide guideOf(RideView ride, String driver, GeoPoint from, DriverGuides guides, TurnByTurn engine, Instant now) {
+        if (!"driver".equals(ride.viewerRole())) throw new RideException(RideException.Code.NOT_FOUND);
+        List<GeoPoint> stops = switch (ride.state()) {
+            case "confirmed", "driver_arrived" -> List.of(from, ride.pickup(), ride.dropoff());
+            case "boarded" -> List.of(from, ride.dropoff());
+            default -> null;
+        };
+        if (stops == null || stops.stream().anyMatch(Objects::isNull)) return DriverGuide.NONE;
+        if (!ServedAreas.LAUNCH.joins(from, ride.dropoff()) || CircleServiceArea.metres(from, stops.get(1)) > GUIDE_MAX_METRES) return DriverGuide.NONE;
+        if (engine == null) throw new RideException(RideException.Code.SERVICE_UNAVAILABLE);
+        TurnByTurn.Guide guide = guides.guide(driver, ride.reservationId().toString(), stops, engine, now);
+        return guide == null ? DriverGuide.NONE : new DriverGuide(guide.path(), guide.metres(), guide.seconds(), guide.steps());
     }
 
     /**

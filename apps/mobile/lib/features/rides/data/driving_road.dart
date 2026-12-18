@@ -19,15 +19,24 @@ class DrivingRoad {
   double? _progress;
   /// The car is too far from the drawn road: nothing is measured until it is back, or until another road is drawn.
   bool offRoad = false;
+  /// How far the car was from the road at its last position, in metres (the voice guide asks for a new road past 50 m).
+  double offBy = 0;
+  /// How many metres along the road the car is, as last seen on it; null before.
+  double? get progress => _progress;
+  /// The road's whole length, in metres.
+  double get length => _along.last;
 
   static const offRoadMetres = 120.0;
 
   /// The car is here. A road passing twice by the same crossing keeps both: it is looked for near its last place first.
-  void moved(RidePoint here) {
-    final last = _progress;
-    var place = last == null ? _project(here, 0, double.infinity) : _project(here, last - 100, last + 1500);
-    if (place.$2 > offRoadMetres && last != null) place = _project(here, 0, double.infinity);
+  /// With [firstPassage], the first passage of the road near the car rather than the nearest one: a road that comes back
+  /// along the same street after a stop (the voice guide's, K70) is not read as already on its way back.
+  void moved(RidePoint here, {bool firstPassage = false}) {
+    final last = _progress, first = firstPassage ? 30.0 : null;
+    var place = last == null ? _project(here, 0, double.infinity, firstUnder: first) : _project(here, last - 100, last + 1500, firstUnder: first);
+    if (place.$2 > offRoadMetres && last != null) place = _project(here, 0, double.infinity, firstUnder: first);
     offRoad = place.$2 > offRoadMetres;
+    offBy = place.$2;
     if (!offRoad) _progress = place.$1;
   }
 

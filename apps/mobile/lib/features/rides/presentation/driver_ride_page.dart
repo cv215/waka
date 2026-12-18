@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/material.dart';
 import '../../../core/net/single_flight.dart';
 import '../../../core/presentation/ask_before.dart';
@@ -31,6 +31,8 @@ import 'meeting_point.dart';
 import 'ride_chat_page.dart';
 import 'road_reports.dart';
 import '../application/screen_changes.dart';
+import '../application/voice_guide.dart';
+import '../../../core/presentation/preference_store.dart';
 import '../data/driving_road.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
@@ -89,6 +91,10 @@ String newRideSentence(DriverProposalView p, {required bool onTheWay}) => onTheW
     : tr('Nouvelle course : tu gagnes {driverXaf} francs.', {'driverXaf': p.driverXaf});
 
 enum _Spot { here, there }
+
+/// The clock of the voice guide's spacing between two questions to the server (K70); the tests move it.
+@visibleForTesting
+DateTime Function() voiceGuideClock = DateTime.now;
 
 /// « Mode chauffeur » (R13, R15): be online with a fresh position; with a direction, take several shared clients on the
 /// way; answer proposals within 30 seconds, then take each ride through its steps. The server alone decides who
@@ -185,6 +191,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
   RoadReportGateway? get _roads => widget.login.gateway is RoadReportGateway ? widget.login.gateway as RoadReportGateway : null;
   List<RoadReportView> _roadReports = const [];
   final Set<String> _announced = {}, _arrivalsSaid = {};
+  /// K70 (founder, 18 December 2026: « Oui, développe-le »): the voice guide of our own engine, on or off (kept on this
+  /// phone), the road it follows and the ride and leg (`p` to the client, `d` to the arrival) it was asked for.
+  bool _voiceGuideOn = false, _voiceGuideRead = false;
+  VoiceGuide? _guide;
+  String? _guideFor, _guideFirstWords;
+  bool _guideAsking = false, _guideTold = false;
+  DateTime _guideAsked = DateTime.fromMillisecondsSinceEpoch(0), _guideRestsUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _voiceGuideKey = 'waka_voice_guide';
+  DriverGuideGateway? get _guideGateway => widget.login.gateway is DriverGuideGateway ? widget.login.gateway as DriverGuideGateway : null;
 
   @override
   void initState() {
@@ -196,6 +211,16 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _run(() => _sendPresence(true), quiet: true);
       // [_live] reads the rides by itself then.
       if (_live == null) _run(_refreshNow, quiet: true);
+    });
+    // On unless he turned it off last time; silent until the phone has said which.
+    readPreference(_voiceGuideKey).then((saved) => saved, onError: (Object _) => null).then((saved) {
+      if (!mounted || _voiceGuideRead) return;
+      setState(() {
+        _voiceGuideRead = true;
+        _voiceGuideOn = saved != 'off';
+      });
+      final here = _position;
+      if (_voiceGuideOn && here != null) _followGuide(here);
     });
     // The position is looked for once: « Où es-tu ? » only shows when the phone cannot tell.
     widget.readPosition().then((gps) {
@@ -329,6 +354,92 @@ class _DriverRidePageState extends State<DriverRidePage> {
     // The map looks where the road goes, not where a wandering GPS says.
     _road?.moved(next);
     _heading = drivingHeading(road: _road?.ahead(), driven: _heading);
+    // Once the screen is drawn: the guide may speak, show its line and ask the server.
+    Future.microtask(() => _followGuide(next));
+  }
+
+  /// K70: the voice guide at each new position of the car, while he drives to his client or to the arrival. Our own road
+  /// (OpenStreetMap), never Google's: its terms forbid a voice to read its directions. Asked again when the car leaves it
+  /// by more than 50 m, or when the next leg starts; quiet at the door of the client and once arrived.
+  void _followGuide(RidePoint here) {
+    final gateway = _guideGateway, ride = _nextRide;
+    if (!mounted || gateway == null || !_voiceGuideOn || !_following) return;
+    final leg = ride == null ? null : switch (ride.state) { 'confirmed' => 'p', 'boarded' => 'd', _ => null };
+    if (ride == null || leg == null) {
+      _guide = null;
+      _guideFor = null;
+      return;
+    }
+    // Lille, 18 December 2026 trial: the road went on 20 m past the client's door after « Tu es arrivé… ». Once the page
+    // said it, the guide is quiet for this leg.
+    if (_arrivalsSaid.contains(_nextStop(ride).$1)) return;
+    final key = '${ride.reservationId}/$leg', guide = _guide;
+    if (key != _guideFor || guide == null) {
+      if (key != _guideFor) _guide = null;
+      unawaited(_askGuide(gateway, ride, key, here, again: false));
+      return;
+    }
+    if (guide.arrived) return;
+    if (guide.moved(here)) {
+      unawaited(_askGuide(gateway, ride, key, here, again: true));
+      return;
+    }
+    final sentence = guide.next();
+    if (sentence != null) _speakGuide(sentence);
+  }
+
+  /// One road at a time, and the same leg asked again 15 seconds apart at the most (the server keeps its own limit).
+  Future<void> _askGuide(DriverGuideGateway gateway, CityRideView ride, String key, RidePoint here, {required bool again}) async {
+    final now = voiceGuideClock();
+    if (_guideAsking || now.isBefore(_guideRestsUntil) || (key == _guideFor && now.difference(_guideAsked) < const Duration(seconds: 15))) return;
+    _guideAsking = true;
+    _guideAsked = now;
+    _guideFor = key;
+    try {
+      final (session, client) = _context();
+      final view = await gateway.driverGuide(session, client, ride.reservationId, here);
+      if (!mounted || _guideFor != key || !_voiceGuideOn || !_following) return;
+      if (view.empty) {
+        _guide = null;
+        return;
+      }
+      final guide = VoiceGuide(view);
+      guide.moved(_position ?? here);
+      _guide = guide;
+      final words = [?_guideFirstWords, if (again) tr('Nouvel itinéraire.'), ?guide.first()];
+      _guideFirstWords = null;
+      if (words.isNotEmpty) _speakGuide(words.join(' '));
+    } on PhotoProblem catch (problem) {
+      // Refused for a while (too many questions, the engine down): the guide rests, Waze and Google Maps stay there.
+      _guideRestsUntil = voiceGuideClock().add(problem.failure == PhotoFailure.tooManyAttempts ? const Duration(minutes: 1) : const Duration(seconds: 30));
+      if (mounted && !_guideTold && problem.failure != PhotoFailure.denied) {
+        _guideTold = true;
+        _tell(tr('Le guide vocal est indisponible pour le moment : Waze et Google Maps restent là.'), seconds: 6);
+      }
+    } finally {
+      _guideAsking = false;
+    }
+  }
+
+  void _speakGuide(String sentence) {
+    try { widget.voice(sentence); } on Object { /* the line on the screen still says it */ }
+    if (mounted) _tell(sentence, seconds: 6);
+  }
+
+  void _toggleVoiceGuide() {
+    final on = !_voiceGuideOn;
+    setState(() {
+      _voiceGuideRead = true;
+      _voiceGuideOn = on;
+      _guide = null;
+      _guideFor = null;
+      _guideTold = false;
+      _guideRestsUntil = DateTime.fromMillisecondsSinceEpoch(0);
+      _guideFirstWords = on ? tr('Guide vocal activé.') : null;
+    });
+    unawaited(writePreference(_voiceGuideKey, on ? 'on' : 'off'));
+    final here = _position;
+    if (on && here != null) _followGuide(here);
   }
 
   /// The road to follow changed: the place of the car along it is read again.
@@ -690,6 +801,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (following == _following) return;
     _following = following;
     _panelOpen = false;
+    if (!following) {
+      _guide = null;
+      _guideFor = null;
+    }
     // A line shown just before he starts goes up with him.
     if (following) ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
     DrivingNotification(following).dispatch(context);
@@ -1198,14 +1313,29 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
 
-  /// Turn by turn, on screen and aloud, by the app he prefers, one touch away while he drives: Ouimoon itself gives no
-  /// turn (Google's terms, 3.2.3; founder, 15 December 2026).
-  Widget _guides(List<RidePoint> tour) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Row(
-      mainAxisAlignment: MainAxisAlignment.center, children: [
-    Flexible(child: _guideButton(Icons.map_outlined, 'Google Maps', () => _navigate(googleMapsTour(tour)))),
-    const SizedBox(width: 8),
-    Flexible(child: _guideButton(Icons.navigation_outlined, 'Waze', () => _navigate(wazeNavigation(tour.first)))),
+  /// Turn by turn, on screen and aloud, by the app he prefers, one touch away while he drives; and since 18 December 2026
+  /// (K70) Ouimoon's own voice guide, whose roads come from OpenStreetMap: never a turn of Google's (its terms, 3.2.3).
+  Widget _guides(List<RidePoint> tour) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Column(
+      mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Flexible(child: _guideButton(Icons.map_outlined, 'Google Maps', () => _navigate(googleMapsTour(tour)))),
+      const SizedBox(width: 8),
+      Flexible(child: _guideButton(Icons.navigation_outlined, 'Waze', () => _navigate(wazeNavigation(tour.first)))),
+    ]),
+    // K70: our own voice guide, with a client to reach or on board; Waze and Google Maps stay there as a fallback.
+    if (_guideGateway != null && _rides.any((r) => r.active)) _voiceGuideButton(),
   ]));
+
+  Widget _voiceGuideButton() {
+    final scheme = Theme.of(context).colorScheme, on = _voiceGuideOn;
+    // One node for a screen reader: « Guide vocal », a switch, on or off.
+    return MergeSemantics(child: Semantics(toggled: on, child: Tooltip(
+        message: on ? tr('Couper le guide vocal') : tr('Allumer le guide vocal'), child: FilledButton.icon(key: const Key('guide-vocal'),
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 44), padding: const EdgeInsets.symmetric(horizontal: 14), elevation: 3,
+                backgroundColor: on ? scheme.primary : scheme.surface, foregroundColor: on ? scheme.onPrimary : scheme.onSurface),
+            onPressed: _toggleVoiceGuide, icon: Icon(on ? Icons.record_voice_over : Icons.voice_over_off, size: 20),
+            label: Text(tr('Guide vocal'), maxLines: 1, overflow: TextOverflow.ellipsis)))));
+  }
 
   Widget _guideButton(IconData icon, String app, VoidCallback open) {
     final scheme = Theme.of(context).colorScheme;

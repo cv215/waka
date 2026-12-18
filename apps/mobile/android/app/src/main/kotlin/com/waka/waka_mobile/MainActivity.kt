@@ -12,6 +12,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
@@ -19,6 +21,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.os.Vibrator
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -41,6 +45,11 @@ class MainActivity : FlutterActivity() {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     /** Android 7 cannot end a notification by itself: without this it would ring until touched if the network fell. */
     private val ringEnds = Handler(Looper.getMainLooper())
+    /** The phone's own voice (lib/core/platform/speech_io.dart): opened at the first sentence, closed with the app. */
+    private var voice: TextToSpeech? = null
+    private var voiceReady = false
+    private var waitingWords: Pair<String, Boolean>? = null
+    private var focus: AudioFocusRequest? = null
     private val stopRinging = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             notifications?.cancel(NEW_RIDE)
@@ -82,6 +91,8 @@ class MainActivity : FlutterActivity() {
     override fun popSystemNavigator(): Boolean = keepsDriversOnline() && moveTaskToBack(true)
 
     override fun onDestroy() {
+        voice?.shutdown()
+        voice = null
         unregisterReceiver(stopRinging)
         ringEnds.removeCallbacksAndMessages(null)
         notifications?.cancel(NEW_RIDE)
@@ -102,6 +113,16 @@ class MainActivity : FlutterActivity() {
     /** Founder, 15 December 2026: an online driver stays reachable with the phone locked (lib/core/platform/stay_online_io.dart). */
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // K70, the driver's voice guide, and the other sentences said aloud: the words come from the app, in its language.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/voice").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "speak" -> {
+                    say(call.argument<String>("text").orEmpty().take(400), call.argument<Boolean>("english") == true)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/stay_online").setMethodCallHandler { call, result ->
             when (call.method) {
                 "ready" -> {
@@ -187,6 +208,48 @@ class MainActivity : FlutterActivity() {
             ringEnds.removeCallbacksAndMessages(null)
             ringEnds.postDelayed({ notifications?.cancel(NEW_RIDE) }, left)
         }
+    }
+
+    /** The sentence replaces the one being said; music or the radio of the car is lowered meanwhile, as a GPS does. */
+    private fun say(text: String, english: Boolean) {
+        if (text.isBlank()) return
+        val engine = voice
+        if (engine == null) {
+            waitingWords = text to english
+            voice = TextToSpeech(this) { status ->
+                voiceReady = status == TextToSpeech.SUCCESS
+                voice?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) { releaseFocus() }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) { releaseFocus() }
+                })
+                waitingWords?.let { (words, inEnglish) -> waitingWords = null; if (voiceReady) speakNow(words, inEnglish) }
+            }
+            return
+        }
+        if (!voiceReady) { waitingWords = text to english; return }
+        speakNow(text, english)
+    }
+
+    private fun speakNow(text: String, english: Boolean) {
+        val engine = voice ?: return
+        val locale = if (english) Locale.UK else Locale.FRANCE
+        if (engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) engine.language = locale
+        val use = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        engine.setAudioAttributes(use)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(use).build()
+            getSystemService(AudioManager::class.java)?.requestAudioFocus(request)
+            focus = request
+        }
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ouimoon")
+    }
+
+    private fun releaseFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focus?.let { getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
+        focus = null
     }
 
     private fun vibrate() {

@@ -179,6 +179,18 @@ public final class RideController {
         return call(request, (token, client) -> service().driverWay(token, client, id), HttpStatus.OK);
     }
 
+    /**
+     * K70, the driver's voice guide: body {latitude, longitude}, his position now (in the body, never in the address, so no
+     * log of any proxy keeps it). Answer {path, metres, seconds, steps}: the road from there to his client, then to the
+     * arrival, from our own engine on OpenStreetMap. For the driver of the ride only (404 for anybody else).
+     */
+    @PostMapping(path = "/api/v1/rides/{rideId}/guide", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentRideService.DriverGuide> driverGuide(@PathVariable String rideId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(rideId);
+        GeoPoint from = point(read(request, Set.of("latitude", "longitude"), Set.of()), "latitude", "longitude");
+        return call(request, (token, client) -> service().driverGuide(token, client, id, from), HttpStatus.OK);
+    }
+
     /** Body {action: arrive|board|finish|client_absent|cancel, boardingCode?}. */
     @PostMapping(path = "/api/v1/rides/{rideId}/driver-actions", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
@@ -295,7 +307,7 @@ public final class RideController {
                 case QUOTE_EXPIRED, PROPOSAL_EXPIRED, CAR_BUSY, NOT_PAID, NOT_BOARDED, NOT_ARRIVED, ALREADY_BOARDED, TOO_FAR -> HttpStatus.CONFLICT;
                 case MEETING_CLOSED, NO_PROPOSAL, PROPOSAL_CHANGED, ARRIVAL_NOT_ASKED, ALREADY_ANSWERED, ANSWER_CLOSED -> HttpStatus.CONFLICT;
                 case WRONG_CODE, TOO_EARLY, MEETING_TOO_FAR -> HttpStatus.UNPROCESSABLE_CONTENT;
-                case BOARDING_LOCKED, TOO_MANY_CHANGES -> HttpStatus.TOO_MANY_REQUESTS;
+                case BOARDING_LOCKED, TOO_MANY_CHANGES, TOO_MANY_GUIDES -> HttpStatus.TOO_MANY_REQUESTS;
                 case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             };
             throw new ProfileHttpException(status, error.code() == RideException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());
