@@ -68,7 +68,7 @@ Future<void> _open(WidgetTester tester) async {
   await tester.pumpWidget(MaterialApp(home: DriverRidePage(login: login, mapBuilder: _map, readPosition: () async => _gps,
       newRideAlert: () => true, voice: (sentence) { _spoken.add(sentence); return true; }, pollEvery: null, presenceEvery: null)));
   await settle(tester);
-  // His direction, then online and « Démarrer le trajet ».
+  // His direction, then online.
   await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
   await tester.pump(const Duration(milliseconds: 450));
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -76,9 +76,6 @@ Future<void> _open(WidgetTester tester) async {
   await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
   await settle(tester);
   await tester.tap(find.byKey(const Key('en-ligne')));
-  await settle(tester);
-  await tester.ensureVisible(find.text('Démarrer le trajet'));
-  await tester.tap(find.text('Démarrer le trajet'));
   await _wait(tester);
 }
 
@@ -96,18 +93,19 @@ Future<void> _driveTo(WidgetTester tester, double latitude, [double longitude = 
 
 void main() {
   // Founder, 15 December 2026, who gave up the spoken turns: Google's terms (3.2.3) forbid a voice to read its directions or
-  // its driving times. The map still follows the car; Google Maps and Waze guide.
-  testWidgets('en route, la carte suit la voiture et aucune voix ne dit un virage', (tester) async {
+  // its driving times. Founder, 19 December 2026: with his direction alone, no navigation; no Waze, no Google Maps.
+  testWidgets('avec sa seule direction : pas de navigation, aucune voix, ni Waze ni Google Maps', (tester) async {
     await _open(tester);
-    expect(find.text('suivi'), findsOneWidget);
+    expect(find.text('suivi'), findsNothing);
+    expect(find.text('Démarrer le trajet'), findsNothing);
     for (final latitude in [3.8677, 3.8697, 3.8700]) {
       await _driveTo(tester, latitude);
     }
     await _driveTo(tester, 3.87, 11.525);
     expect(_spoken, isEmpty);
     expect(find.textContaining('ourne à'), findsNothing);
-    expect(find.text('Google Maps'), findsWidgets);
-    expect(find.text('Waze'), findsWidgets);
+    expect(find.textContaining('Google Maps'), findsNothing);
+    expect(find.text('Waze'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

@@ -612,7 +612,7 @@ List<GuideChapter> driverGuideFor(String category) {
       ]),
       GuideStep(GuideStepId.pickup, Icons.navigation_outlined, tr('Va chercher le client'), [
         tr('Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».'),
-        tr('« Google Maps » ou « Waze » ouvre le guidage. Tu vois le prénom du client, rien d’autre.'),
+        tr('La carte de Ouimoon te mène au client. Tu vois le prénom du client, rien d’autre.'),
         tr('Sur place, touche « Je suis arrivé au départ ».'),
       ]),
       GuideStep(GuideStepId.board, Icons.pin_outlined, tr('Fais monter le client'), [

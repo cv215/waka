@@ -4,9 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../app_variant.dart';
-import '../platform/mapbox_token.dart';
-import '../platform/maps_script.dart';
 
 import 'waka_logo.dart';
 
@@ -80,8 +77,7 @@ class _OuimoonLaunchState extends State<OuimoonLaunch> with TickerProviderStateM
     _clock.stop();
     // The map script waits for the end of the opening, however long it took on a slow phone (review of 12 December
     // 2026: a fixed 4 s timer started it during the opening on exactly those phones).
-    // With Mapbox on the client side, Google's script only comes if a page really opens one of its maps.
-    if (mapboxToken.isEmpty || !appVariant.rides) startMapsScript();
+    // Every map is MapLibre's (19 December 2026): Google's script no longer comes at all.
     widget.onFinished();
   }
 

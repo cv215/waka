@@ -153,7 +153,7 @@ void main() {
 
   // Google's terms (3.2.3) forbid a voice to read its turns, and the founder gave them up (15 December 2026): the apps made
   // for that are one touch away, on the whole tour.
-  testWidgets('en suivi, aucun virage écrit ni dit ; Google Maps et Waze guident en un geste', (tester) async {
+  testWidgets('en suivi, aucun virage écrit ni dit ; ni Waze ni Google Maps : il reste dans Ouimoon', (tester) async {
     await _open(tester);
     for (final latitude in [3.8677, 3.8697, 3.8700]) {
       _gps = RidePoint(latitude, 11.52);
@@ -162,13 +162,10 @@ void main() {
     }
     expect(find.textContaining(RegExp('ourne à|rond-point|Continue tout droit')), findsNothing);
     expect(_spoken.where((s) => !s.startsWith('Tu es arrivé')), isEmpty);
-    await tester.tap(_button('Google Maps'));
-    await settle(tester);
-    await tester.tap(_button('Waze'));
-    await settle(tester);
-    expect(_opened.map((u) => u.host), ['www.google.com', 'waze.com']);
-    expect(_opened.first.queryParameters['waypoints'], '${corner.latitude},${corner.longitude}');
-    expect(_opened.last.queryParameters['ll'], '${corner.latitude},${corner.longitude}');
+    // Founder, 19 December 2026: « enlève aussi Waze et Google Maps, ils doivent rester sur mon app ».
+    expect(find.textContaining('Google Maps'), findsNothing);
+    expect(find.text('Waze'), findsNothing);
+    expect(_opened, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -193,7 +190,7 @@ void main() {
     await _open(tester);
     await tester.tap(find.text('Awa'));
     await settle(tester);
-    for (final label in ['Arrêter le suivi', 'Waze', 'Aller chercher Awa', 'Je suis arrivé au départ']) {
+    for (final label in ['Arrêter le suivi', 'Aller chercher Awa', 'Je suis arrivé au départ']) {
       await tester.ensureVisible(find.text(label).first);
       expect(find.text(label), findsWidgets, reason: label);
     }
@@ -220,8 +217,6 @@ void main() {
       await _open(tester, size: size, text: text);
       _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
       _reachable(tester, find.byType(RoadReportButton), 'signalement');
-      _reachable(tester, _button('Google Maps'), 'Google Maps');
-      _reachable(tester, _button('Waze'), 'Waze');
       _reachable(tester, find.byTooltip('Arrêter le suivi'), 'sortie du suivi');
       _reachable(tester, _open1, 'panneau');
       _reachable(tester, _button('Je suis arrivé au départ'), 'arrivé');
@@ -235,22 +230,6 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
-
-  testWidgets('le panneau ouvert, rien ne recouvre Google Maps ni Waze : ils sont dans le panneau', (tester) async {
-    await _open(tester, size: const Size(390, 568));
-    expect(find.byTooltip('Guidage avec Google Maps'), findsOneWidget);
-    await tester.tap(_open1);
-    await settle(tester);
-    expect(find.byTooltip('Guidage avec Google Maps'), findsNothing, reason: '« Urgence » covered it');
-    expect(find.byTooltip('Guidage avec Waze'), findsNothing, reason: 'the road report covered it');
-    _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
-    expect(find.textContaining('Google Maps'), findsWidgets);
-    expect(find.text('Waze'), findsWidgets);
-    await tester.tap(find.byTooltip('Réduire le panneau de conduite'));
-    await settle(tester);
-    _reachable(tester, find.byTooltip('Guidage avec Google Maps'), 'Google Maps');
-    await tester.pumpWidget(const SizedBox());
-  });
 
   testWidgets('l’action du moment suit la course : arrivé, faire monter, terminer', (tester) async {
     final server = await _open(tester);
@@ -322,7 +301,7 @@ void main() {
   for (final (size, text) in const [(Size(320, 568), 1.0), (Size(320, 568), 1.6), (Size(390, 844), 1.0), (Size(390, 844), 2.0),
       (Size(844, 390), 1.0), (Size(568, 320), 1.0)]) {
     testWidgets('en route, une nouvelle course garde sa carte et ses boutons : $size, texte ×$text', (tester) async {
-      // He drives towards his own direction and may receive clients on his way (R15).
+      // With his direction, he takes a first client, then may receive another one on his way (R15).
       final server = await _open(tester, text: text, before: (s) => s.accepted.clear());
       await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
       await tester.pump(const Duration(milliseconds: 450));
@@ -334,9 +313,15 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('en-ligne')));
       await tester.tap(find.byKey(const Key('en-ligne')));
       await settle(tester);
-      await tester.ensureVisible(find.text('Démarrer le trajet'));
-      await tester.tap(find.text('Démarrer le trajet'));
+      expect(find.text('Démarrer le trajet'), findsNothing, reason: 'his direction alone: no navigation (founder, 19 December 2026)');
+      server.offers = 1;
+      await tester.ensureVisible(find.byTooltip('Actualiser'));
+      await tester.tap(find.byTooltip('Actualiser'));
       await settle(tester);
+      await tester.ensureVisible(_button('Accepter'));
+      await tester.tap(_button('Accepter'));
+      await settle(tester);
+      expect(find.text('suivi'), findsOneWidget, reason: 'with a client, the navigation starts by itself');
       server.offers = 1;
       await tester.tap(_open1);
       await settle(tester);

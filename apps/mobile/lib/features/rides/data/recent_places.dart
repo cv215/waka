@@ -3,17 +3,15 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../../../core/app_variant.dart';
-import '../../../core/platform/mapbox_token.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/preference_store.dart';
 import '../../identity/data/ride_models.dart';
 
-/// True when the clients see the Mapbox map: the names chosen then come from our own list of places. Those kept before
+/// Every map is MapLibre's (19 December 2026): the names chosen come from our own list of places. Those kept before
 /// came from Google, whose terms forbid showing them with another map.
 @visibleForTesting
 bool? ownPlacesForTest;
-bool get _ownPlaces => ownPlacesForTest ?? (mapboxToken.isNotEmpty && appVariant.rides);
+bool get _ownPlaces => ownPlacesForTest ?? true;
 
 /// What this place may show: itself, or nothing of a name kept from Google under the Mapbox map.
 bool _mayShow(Object? value) => !_ownPlaces || (value is Map && value['source'] == 'ouimoon');

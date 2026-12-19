@@ -516,7 +516,7 @@ void main() {
     expect(() => ProposalPathsView.parse({'normal': null, 'client': 'a b', 'combined': null}), throwsA(isA<PhotoProblem>()));
   });
 
-  testWidgets('client possible en orange, bleu jusqu’à lui une fois accepté ; Démarrer suit la voiture ; tout le trajet dans Google Maps', (tester) async {
+  testWidgets('client possible en orange, bleu jusqu’à lui une fois accepté ; Démarrer suit la voiture ; ni Waze ni Google Maps : il reste dans Ouimoon', (tester) async {
     final server = await _open(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
     await tester.pump(const Duration(milliseconds: 450));
@@ -543,17 +543,11 @@ void main() {
     expect(find.text('Ton trajet avec tes clients'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
 
-    await tester.tap(find.text('Tout le trajet · Google Maps'));
-    await settle(tester);
-    expect(opened.single.queryParameters['waypoints'], '3.8667,11.5167|3.8935,11.509', reason: 'pickup, drop-off, then his direction');
-    expect(opened.single.queryParameters['destination'], '3.8935,11.509');
-    expect(opened.single.queryParameters['dir_action'], 'navigate');
-    await tester.tap(find.text('Waze').first);
-    await settle(tester);
-    expect(opened.last.toString(), 'https://waze.com/ul?ll=3.8667%2C11.5167&navigate=yes', reason: 'Waze: the next stop');
-    await tester.tap(find.textContaining('Aller au client'));
-    await settle(tester);
-    expect(opened.last.queryParameters['destination'], '3.8667,11.5167');
+    // Founder, 19 December 2026: « enlève aussi Waze et Google Maps, ils doivent rester sur mon app ».
+    expect(find.textContaining('Google Maps'), findsNothing);
+    expect(find.text('Waze'), findsNothing);
+    expect(find.textContaining('Aller au client'), findsNothing);
+    expect(opened, isEmpty);
 
     server.states[server.accepted.single] = 'cancelled_by_client';
     await tester.tap(find.byTooltip('Actualiser'));
@@ -598,6 +592,28 @@ void main() {
     await openDrivingPanel(tester);
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
+  });
+
+  // Founder, 19 December 2026 (« je ne vois pas ici comment tu fais pour publier ton parcours »): online, the field stays.
+  testWidgets('déjà en ligne, le chauffeur publie son trajet, puis le retire', (tester) async {
+    final server = await _open(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(server.driverCalls.single, 'presence:true:{latitude: 3.8601, longitude: 11.5202}');
+    await tester.enterText(find.widgetWithText(TextField, 'Publier mon trajet : où vas-tu ?'), 'Bast');
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    expect(server.driverCalls.last, 'presence:true:{latitude: 3.8601, longitude: 11.5202}:vers:{latitude: 3.8935, longitude: 11.509}',
+        reason: 'published at once, without going offline');
+    expect(find.textContaining('En route vers Bastos'), findsOneWidget);
+    expect(find.text('Trajet publié : tu reçois les clients qui vont dans ton sens.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Sans direction'));
+    await settle(tester);
+    expect(server.driverCalls.last, 'presence:true:{latitude: 3.8601, longitude: 11.5202}', reason: 'taken away just as simply');
+    expect(find.textContaining('En route vers'), findsNothing);
   });
 
   testWidgets('avec une direction, le chauffeur prend deux clients en partagé et mène chaque course', (tester) async {

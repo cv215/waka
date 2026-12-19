@@ -8,7 +8,7 @@ const english = <String, String>{
   'Couper le guide vocal': 'Turn the voice guide off',
   'Guide vocal activé.': 'Voice guide on.',
   'Nouvel itinéraire.': 'New route.',
-  'Le guide vocal est indisponible pour le moment : Waze et Google Maps restent là.': 'The voice guide is unavailable for now: Waze and Google Maps are still there.',
+  'Le guide vocal est indisponible pour le moment : il se relance tout seul.': 'The voice guide is unavailable for now: it will start again by itself.',
   'Suis la route sur {distance}.': 'Follow the road for {distance}.',
   'Dans {distance}, {action}.': 'In {distance}, {action}.',
   '{action}, puis {then}.': '{action}, then {then}.',
@@ -2159,6 +2159,12 @@ const english = <String, String>{
       'Where are you?',
   'Où vas-tu ? (facultatif)':
       'Where are you going? (optional)',
+  'Publier mon trajet : où vas-tu ?':
+      'Publish my route: where are you going?',
+  'Trajet publié : tu reçois les clients qui vont dans ton sens.':
+      'Route published: you receive clients going your way.',
+  'Trajet retiré : toutes les courses autour de toi.':
+      'Route removed: every ride around you.',
   'Avec une direction, tu reçois les clients proches qui vont dans ton sens.':
       'With a direction, you receive nearby clients who are going your way.',
   'Hors de ton chemin · glisse à droite pour prendre, à gauche pour ignorer':
@@ -2793,8 +2799,8 @@ const english = <String, String>{
       'An alert shows the mode (shared or VIP), the seats, the price, your share, the time to the customer and the detour.',
   'Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».':
       'The customer has 3 minutes to pay. Leave when “Ride paid: go to the pick-up point” appears.',
-  '« Google Maps » ou « Waze » ouvre le guidage. Tu vois le prénom du client, rien d’autre.':
-      '“Google Maps” or “Waze” opens the directions. You see the customer’s first name, nothing else.',
+  'La carte de Ouimoon te mène au client. Tu vois le prénom du client, rien d’autre.':
+      'Ouimoon’s map takes you to the customer. You see the customer’s first name, nothing else.',
   'Sur place, touche « Je suis arrivé au départ ».':
       'Once there, tap “I have arrived at the pick-up”.',
   'Scanne le QR code affiché sur son téléphone, ou saisis son code à 6 chiffres : sans le bon code, la course ne commence pas.':

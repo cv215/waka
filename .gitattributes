@@ -2,3 +2,5 @@
 *.sh text eol=lf
 tools/serveur/Caddyfile.modele text eol=lf
 tools/serveur/waka.service text eol=lf
+# MapLibre GL JS tel que publie sur npm (empreinte verifiee) : octet pour octet, sans conversion des fins de ligne.
+apps/mobile/web/maplibre/** -text

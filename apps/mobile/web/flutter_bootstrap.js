@@ -76,22 +76,7 @@
     };
   }
 
-  // Google's roads and places may not be shown on a Mapbox map: the clients see Mapbox only when the server works with it
-  // too (our own names then answer), and only on a phone able to draw it. In every other case they keep Google's map.
-  var mapChosen = Promise.resolve();
-  if (window.WAKA_MAPBOX_TOKEN && !location.hostname.startsWith('chauffeur.')) {
-    var keepGoogle = function (why) {
-      window.WAKA_MAPBOX_TOKEN = '';
-      console.info('Ouimoon: Google map (' + why + ')');
-    };
-    var drawn = false;
-    try { drawn = !!document.createElement('canvas').getContext('webgl2'); } catch (e) { /* not drawn */ }
-    if (!drawn) keepGoogle('no WebGL 2');
-    else mapChosen = fetch('/api/v1/public/map-places/14/8716/8014', { signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined })
-        // Only the server's own « no »: a slow network changes nothing.
-        .then(function (answer) { if (answer.status === 404) keepGoogle('server'); }, function () { });
-  }
-
+  // Every map is MapLibre's on OpenFreeMap's streets (19 December 2026): Google's script only comes if a page asks for it.
   var key = window.WAKA_MAPS_KEY || '';
   var startMaps;
   window.ouimoonMapsReady = /^AIza[0-9A-Za-z_-]{35}$/.test(key)
@@ -113,10 +98,6 @@
   window.ouimoonStartMaps = function () { if (startMaps) startMaps(); };
 
   window.addEventListener('flutter-first-frame', function () {
-    // The end of the opening starts the map script (lib/core/presentation/ouimoon_launch.dart); this timer is only a
-    // fallback, well after the opening even on a slow phone.
-    // The clients see Mapbox when its token is there: Google's script is then only asked for by a page that needs it.
-    if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 9000);
     // Flutter's first frame is the same still logo at the same place, and the opening only starts after it: the
     // splash goes at once, with no fade that would show the moving dot of the « i » twice.
     var splash = document.getElementById('demarrage');
@@ -126,10 +107,7 @@
   _flutter.loader.load({
     onEntrypointLoaded: async function (engineInitializer) {
       var appRunner = await engineInitializer.initializeEngine();
-      await mapChosen;
       await appRunner.runApp();
-      // Should the first-frame signal never come, the map script still starts a little later.
-      if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 12000);
     },
   });
 })();

@@ -281,16 +281,21 @@ void paintPersonFigure(Canvas canvas, Color colour) {
 Future<BitmapDescriptor> _roadDot(Color colour) async {
   const size = 48.0;
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
+  paintRoadDot(Canvas(recorder), colour);
+  final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 26, height: 26);
+}
+
+/// The drawing itself, on a 48 × 48 canvas.
+void paintRoadDot(Canvas canvas, Color colour) {
+  const size = 48.0;
   canvas.drawCircle(const Offset(size / 2, size / 2 + 1), 16, Paint()..color = const Color(0x55000000)
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
   canvas.drawCircle(const Offset(size / 2, size / 2), 15, Paint()..color = const Color(0xFFFFFFFF));
   canvas.drawCircle(const Offset(size / 2, size / 2), 11, Paint()..color = colour);
   canvas.drawRect(Rect.fromCenter(center: const Offset(size / 2, size / 2 - 2), width: 3, height: 9), Paint()..color = const Color(0xFFFFFFFF));
   canvas.drawCircle(const Offset(size / 2, size / 2 + 5), 1.8, Paint()..color = const Color(0xFFFFFFFF));
-  final image = await recorder.endRecording().toImage(size.toInt(), size.toInt());
-  final png = await image.toByteData(format: ui.ImageByteFormat.png);
-  return BitmapDescriptor.bytes(png!.buffer.asUint8List(), width: 26, height: 26);
 }
 
 Future<BitmapDescriptor> _personFigure(Color colour) async {

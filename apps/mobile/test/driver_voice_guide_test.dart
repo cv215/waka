@@ -143,8 +143,9 @@ void main() {
     ], reason: 'at the meeting point itself the page says it, with the client’s first name');
     expect(find.text('Tu es arrivé au point de rendez-vous d’Awa.'), findsOneWidget);
     expect(server.asked, hasLength(1), reason: 'the car stayed on the road: nothing asked again');
-    expect(find.text('Google Maps'), findsWidgets);
-    expect(find.text('Waze'), findsWidgets);
+    // Founder, 19 December 2026: « enlève aussi Waze et Google Maps, ils doivent rester sur mon app ».
+    expect(find.text('Google Maps'), findsNothing);
+    expect(find.text('Waze'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -226,8 +227,8 @@ void main() {
       final box = tester.getRect(button);
       expect(box.height, greaterThanOrEqualTo(44));
       expect(box.left >= 0 && box.right <= size.width && box.top >= 0 && box.bottom <= size.height, isTrue, reason: '$box');
-      expect(find.text('Google Maps'), findsWidgets);
-      expect(find.text('Waze'), findsWidgets);
+      expect(find.text('Google Maps'), findsNothing);
+      expect(find.text('Waze'), findsNothing);
       // The manoeuvre over the map (19 December 2026): whole, and never over the buttons.
       final card = tester.getRect(find.byKey(const Key('manoeuvre-guide')));
       expect(card.left >= 0 && card.right <= size.width && card.top >= 0 && card.bottom <= size.height, isTrue, reason: '$card');
@@ -240,9 +241,9 @@ void main() {
     });
   }
 
-  testWidgets('moteur indisponible : dit une fois à l’écran, rien à voix haute, Waze et Google Maps restent', (tester) async {
+  testWidgets('moteur indisponible : dit une fois à l’écran, rien à voix haute, il se relance seul 30 secondes plus tard', (tester) async {
     final server = await _open(tester, before: (s) => s.fails = PhotoFailure.unavailable);
-    expect(find.text('Le guide vocal est indisponible pour le moment : Waze et Google Maps restent là.'), findsOneWidget);
+    expect(find.text('Le guide vocal est indisponible pour le moment : il se relance tout seul.'), findsOneWidget);
     expect(_spoken, isEmpty);
     await _driveTo(tester, 3.8612, 11.5202);
     expect(server.asked, hasLength(1), reason: 'it rests 30 seconds before asking again');
@@ -251,7 +252,6 @@ void main() {
     await _driveTo(tester, 3.8616, 11.5202);
     expect(server.asked, hasLength(2));
     expect(_spoken.single, 'Dans 600 mètres, tourne à gauche sur Avenue Foch.');
-    expect(find.text('Google Maps'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
 
