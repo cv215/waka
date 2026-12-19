@@ -47,5 +47,18 @@ class RegionPlacesProviderTest {
         assertNull(places.location("etat-lieu-1", "session-1234567890"));
     }
 
+    @Test void a_nord_address_never_reaches_the_search_behind_ours_which_may_be_googles() throws Exception {
+        int[] located = {0};
+        PlacesProvider google = new PlacesProvider() {
+            @Override public List<Suggestion> suggestions(String query, String sessionToken, GeoPoint near) { return List.of(); }
+            @Override public GeoPoint location(String placeId, String sessionToken) { located[0]++; return YAOUNDE; }
+        };
+        var places = new RegionPlacesProvider(google, new IgnPlacesProvider(ServedAreas.NORD), ServedAreas.NORD);
+        assertEquals(LILLE.latitude().doubleValue(), places.location("fr_50636500_3063500", "session-1234567890").latitude().doubleValue(), 1e-6);
+        assertEquals(0, located[0], "no paid call for an address of the Nord");
+        assertEquals(YAOUNDE, places.location("ChIJyaounde0001", "session-1234567890"));
+        assertEquals(1, located[0]);
+    }
+
     private static GeoPoint point(String lat, String lng) { return new GeoPoint(new BigDecimal(lat), new BigDecimal(lng)); }
 }
