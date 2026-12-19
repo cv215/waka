@@ -58,3 +58,7 @@ Le câble doit rester branché pendant l'essai ; après un rebranchement, relanc
 **Clés de bac à sable Fapshi** : lancer `tools\save-fapshi-keys.ps1` et coller chaque valeur quand elle est demandée. Les clés sont protégées par Windows pour votre compte, jamais affichées et jamais versées dans Git. Au démarrage suivant avec `-LocalApp`, les paiements passent par le bac à sable Fapshi.
 
 La clé maîtresse locale est créée une seule fois dans `<dossier privé>\Secrets\local-app-master.dpapi`. Il ne faut pas la supprimer : les données chiffrées de la base locale en dépendent.
+
+## Surveillance d'ouimoon.com depuis l'extérieur (19 décembre 2026)
+
+Le fondateur, après l'audit d'ouverture : « Les 4 corrections ». Le Worker Cloudflare `tools\surveillance-worker` vérifie toutes les 5 minutes la base de données (`/api/v1/health/database`) et la page d'accueil d'ouimoon.com, avec un second essai 20 secondes plus tard. Après deux vérifications manquées de suite, il écrit au fondateur « Ouimoon ne répond plus » (ce qui ne marche pas, depuis quelle heure), puis un rappel toutes les 3 heures, puis « Ouimoon répond de nouveau » avec la durée de la panne. Chaque lundi matin, un bilan de la semaine prouve qu'il marche toujours. Il n'a aucune adresse web et n'accepte aucune demande ; il n'envoie que depuis surveillance@ouimoon.com. L'adresse du fondateur est son seul secret, mis par `tools\installer-surveillance.ps1` sans être affiché. Compris dans l'offre Workers payante déjà prise. Vérifications : `node --test test/` dans le dossier du Worker.
