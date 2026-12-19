@@ -9,8 +9,9 @@ part of 'city_ride_page.dart';
 const openFreeMapDay = 'https://tiles.openfreemap.org/styles/positron',
     openFreeMapNight = 'https://tiles.openfreemap.org/styles/dark';
 
-/// MapLibre GL JS served by our own site (web/maplibre), not by a third party: the page asks no one else for its code.
-const mapLibreJs = ml.MapLibreJsSource.urls(scriptUrl: 'maplibre/maplibre-gl.mjs', styleUrl: 'maplibre/maplibre-gl.css');
+/// MapLibre GL JS served by our own site (web/maplibre), not by a third party: the page asks no one else for its code. The
+/// « ./ » matters: a module path without it is taken for a package name and refused.
+const mapLibreJs = ml.MapLibreJsSource.urls(scriptUrl: './maplibre/maplibre-gl.mjs', styleUrl: './maplibre/maplibre-gl.css');
 
 /// The map of the pages, for the clients and the drivers. [onLongPress]: a long touch on the map (« Ajouter un lieu »).
 Widget ouimoonRideMap(BuildContext context, RidePoint? origin, RidePoint? destination, void Function(RidePoint point) onTap,
@@ -119,6 +120,24 @@ final _ourLayers = <(String, String, String, Map<String, Object>, Object?)>[
     ['==', ['geometry-type'], 'Point']),
 ];
 
+/// Our places, with their pictures, drawn according to the moment (founder, 19 December 2026: « laisse les emoji, la map est
+/// bonne, mais adapte-la selon la situation »): all of them while one looks at the map, only the big landmarks (hospitals,
+/// markets, stations, universities, stadiums, towns) once a trip is drawn, none in the driving view. The search knows all.
+enum PlacesShown { all, landmarks, none }
+
+PlacesShown placesShownFor({required bool driving, required bool trip}) =>
+    driving ? PlacesShown.none : trip ? PlacesShown.landmarks : PlacesShown.all;
+
+/// What a landmark weighs at least (tools/lieux/construire.py: hospital and market 68, station 66, town 100).
+const landmarkWeight = 60;
+
+/// The filter of our places' layer: null shows them all.
+Object? mapLibrePlacesFilter(PlacesShown shown) => switch (shown) {
+  PlacesShown.all => null,
+  PlacesShown.landmarks => ['>=', ['to-number', ['get', 'rang']], landmarkWeight],
+  PlacesShown.none => ['==', 1, 0],
+};
+
 /// The names of our own list, in the place of the map's own points of interest, which are far fewer: same rules as on the
 /// Mapbox map, in OpenFreeMap's letters.
 Map<String, Object> mapLibrePlacesLayout() {
@@ -223,6 +242,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     if (map == null || !mounted) return;
     _ready = false;
     _linesDrawn = _endsDrawn = _peopleDrawn = _roadDrawn = null;
+    _placesDrawn = null;
     _picturesAtNight = null;
     _carDrawn = null;
     final night = _night;
@@ -271,7 +291,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     }
     await map.addSymbolLayer(placesLayer, placesLayer,
         ml.SymbolLayerProperties.fromJson({...mapLibrePlacesLayout(), ...mapLibrePlacesPaint(night: night)}),
-        sourceLayer: 'lieux', minzoom: 11.5);
+        sourceLayer: 'lieux', minzoom: 11.5, filter: mapLibrePlacesFilter(_placesShown));
+    _placesDrawn = _placesShown;
   }
 
   /// The buildings rise a little when the map leans (the driver's navigation); seen from above they stay flat.
@@ -328,8 +349,16 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     await _map!.addImage(name, png!.buffer.asUint8List(), false, canvas.width / width);
   }
 
+  PlacesShown get _placesShown => placesShownFor(driving: widget.follow, trip: widget.paths.isNotEmpty || widget.driver != null);
+  PlacesShown? _placesDrawn;
+
   Future<void> _drawOnce() async {
     final night = _night;
+    final shown = _placesShown;
+    if (_placesDrawn != null && shown != _placesDrawn) {
+      _placesDrawn = shown;
+      await _map!.setLayerFilter(placesLayer, mapLibrePlacesFilter(shown));
+    }
     _linesDrawn = await _fill(_linesSource, mapLibreLines(widget.paths, follow: widget.follow), _linesDrawn);
     if (night != _picturesAtNight) {
       _picturesAtNight = night;
@@ -679,6 +708,10 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   @override
   Widget build(BuildContext context) {
     final night = _night, inset = _inset, safe = MediaQuery.paddingOf(context);
+    // The driver's page floats « Signaler sur la route » (64 high) just above its panel: the sources go over it.
+    final sources = widget.follow ? 8.0 : math.max(_covered, safe.bottom) + mapLibreNameRoom(riding: widget.driver != null)
+        + (RoadMarks.maybeOf(context) != null ? 76 : 0);
+    liftMapSources(sources);
     return Stack(fit: StackFit.expand, children: [
       // The ground colour of the map while it loads.
       ColoredBox(color: night ? const Color(0xFF2B2D33) : const Color(0xFFEEEEEE)),
@@ -700,8 +733,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           tiltGesturesEnabled: false,
           rotateGesturesEnabled: widget.follow,
           attributionButtonPosition: ml.AttributionButtonPosition.bottomRight,
-          attributionButtonMargins: math.Point(8, widget.follow ? 8 : math.max(_covered, safe.bottom)
-              + mapLibreNameRoom(riding: widget.driver != null)),
+          attributionButtonMargins: math.Point(8, sources),
           gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)},
         );
       })),

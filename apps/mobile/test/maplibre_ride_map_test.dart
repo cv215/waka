@@ -88,10 +88,19 @@ void main() {
     expect(mapLibrePlacesPaint(night: false).keys.where((k) => k.contains('emissive')), isEmpty, reason: 'Mapbox only');
   });
 
+  test('our places follow the moment: all on the map alone, the landmarks with a trip, none while driving', () {
+    expect(placesShownFor(driving: false, trip: false), PlacesShown.all);
+    expect(placesShownFor(driving: false, trip: true), PlacesShown.landmarks);
+    expect(placesShownFor(driving: true, trip: true), PlacesShown.none, reason: 'the driver sees the road, not the shops');
+    expect(mapLibrePlacesFilter(PlacesShown.all), isNull);
+    expect(mapLibrePlacesFilter(PlacesShown.landmarks), ['>=', ['to-number', ['get', 'rang']], 60]);
+    expect(landmarkWeight, lessThanOrEqualTo(66), reason: 'hospitals, markets, stations and universities stay');
+  });
+
   test('the streets come from OpenFreeMap, in greys, and MapLibre from our own site', () {
     expect(openFreeMapDay, 'https://tiles.openfreemap.org/styles/positron');
     expect(openFreeMapNight, 'https://tiles.openfreemap.org/styles/dark');
-    expect(mapLibreJs.scriptUrl, 'maplibre/maplibre-gl.mjs');
+    expect(mapLibreJs.scriptUrl, './maplibre/maplibre-gl.mjs', reason: 'a path without « ./ » is refused by the browser');
   });
 
   testWidgets('our own places name their sources, Google’s do not', (tester) async {

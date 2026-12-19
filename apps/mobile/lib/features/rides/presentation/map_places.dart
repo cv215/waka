@@ -28,8 +28,9 @@ Map<String, Object> placesSource(Uri site) => {
   'tiles': ['${site.origin}/api/v1/public/map-places/{z}/{x}/{y}'],
   'minzoom': 11,
   'maxzoom': 16,
-  // What the « i » of the map lists, beside Mapbox's own sources.
-  'attribution': '© OpenStreetMap, Overture Maps, Foursquare, Wikidata, GeoNames, OMS',
+  // What the « i » of the map lists, beside the streets' own sources.
+  // OpenStreetMap is already named by the streets' own sources (OpenFreeMap): a second time would only lengthen the line.
+  'attribution': 'Overture Maps, Foursquare, Wikidata, GeoNames, OMS',
 };
 
 const _areas = ['ville', 'quartier', 'village'];

@@ -49,6 +49,8 @@
     html, body { margin: 0; height: 100%; background: #000; }
     /* The map's sources stay inside the map, or they would float over the app's panels. */
     flt-platform-view:has(.maplibregl-map) { isolation: isolate; }
+    /* Its sources (« © OpenStreetMap… ») just above the page's panel: the app sets the height (map_sources_web.dart). */
+    .maplibregl-map .maplibregl-ctrl-bottom-right, .maplibregl-map .maplibregl-ctrl-bottom-left { bottom: var(--ouimoon-sources-carte, 0px); }
     #demarrage { position: fixed; inset: 0; z-index: 10; background: #fff; color: #000;
       /* As wide as the opening animation draws the word: 84 % of the screen, 340 px at most, a third of its height. */
       --w: min(84vw, 340px, calc(35vh * 4.4547)); }
