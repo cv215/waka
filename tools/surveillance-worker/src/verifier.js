@@ -1,5 +1,6 @@
 // What is checked each round, from Cloudflare's network: the API with its database, and the site itself.
-// Only reads; nothing is sent to the server but these two requests.
+// Only reads; nothing is sent to the server but these two requests. A redirection is followed (a future www or
+// language page is not an outage); only the final answer counts.
 
 export const CIBLES = [
   { nom: "la base de données", url: "https://ouimoon.com/api/v1/health/database", attendu: (texte) => /"UP"/.test(texte) },
@@ -20,7 +21,7 @@ export async function verifier(fetcher = fetch, attendre = (ms) => new Promise((
 async function essai(fetcher, cibles) {
   const resultats = await Promise.all(cibles.map(async (cible) => {
     try {
-      const reponse = await fetcher(cible.url, { redirect: "manual", signal: AbortSignal.timeout(DELAI_MS), headers: { "user-agent": "ouimoon-surveillance" } });
+      const reponse = await fetcher(cible.url, { redirect: "follow", signal: AbortSignal.timeout(DELAI_MS), headers: { "user-agent": "ouimoon-surveillance" } });
       const texte = (await reponse.text()).slice(0, 2000);
       if (reponse.status !== 200) return { nom: cible.nom, detail: `réponse ${reponse.status}` };
       if (!cible.attendu(texte)) return { nom: cible.nom, detail: "réponse inattendue" };

@@ -98,8 +98,9 @@ test("une base en panne, un délai dépassé ou une redirection sont des problè
   assert.deepEqual(panne.problemes, [{ nom: "la base de données", detail: "réponse 503" }]);
   const lent = await verifier(async () => { throw Object.assign(new Error("lent"), { name: "TimeoutError" }); }, async () => {});
   assert.deepEqual(lent.problemes.map((p) => p.detail), ["aucune réponse en 10 secondes", "aucune réponse en 10 secondes"]);
-  const ailleurs = await verifier(async () => new Response("", { status: 302 }), async () => {});
-  assert.equal(ailleurs.ok, false);
+  const options = [];
+  await verifier(async (url, o) => { options.push(o.redirect); return new Response('{"status":"UP"}'); }, async () => {});
+  assert.deepEqual(options, ["follow", "follow"], "a redirection is followed, only the final answer counts");
   const inattendu = await verifier(async (url) => new Response(url.endsWith("/database") ? "<html>maintenance</html>" : "x"), async () => {});
   assert.deepEqual(inattendu.problemes, [{ nom: "la base de données", detail: "réponse inattendue" }]);
 });
