@@ -15,7 +15,7 @@ class PlaceSources extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Text(tr('Lieux : © contributeurs OpenStreetMap, Overture Maps, Wikidata, GeoNames, OMS ; en France : IGN, Base Adresse Nationale'),
+    child: Text(tr('Lieux : © contributeurs OpenStreetMap, Overture Maps, Foursquare, Wikidata, GeoNames, OMS ; en France : IGN, Base Adresse Nationale'),
         style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
   );
 }

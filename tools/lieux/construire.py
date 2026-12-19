@@ -203,6 +203,32 @@ for ident, name, genre, confidence, city, lat, lon in over:
 div = o.sql(f"SELECT id, nom, subtype, lat, lon FROM '{os.path.join(src, 'overture', 'divisions.parquet').replace(chr(92), '/')}' WHERE subtype IN ('microhood','neighborhood','macrohood')").fetchall()
 for ident, name, subtype, lat, lon in div: add('ov' + ident.replace('-', ''), name, [], 'quartier', lat, lon, 74, 'overture')
 print('Overture', len(places) - n, dict(lost))
+# ---------------------------------------------------------------- Foursquare Open Source Places (Apache 2.0)
+# Seulement le nom, la position, le genre et les dates : ni téléphone, ni e-mail, ni site web. Un lieu fermé, signalé
+# (doublon, privé, inapproprié) ou vieux de plus de dix ans est écarté ; un lieu revu depuis 2022 passe devant les autres.
+n = len(places)
+FSQ = [('hospital', 'hospital'), ('medical center', 'clinic'), ('clinic', 'clinic'), ('doctor', 'doctors'), ('dentist', 'dentist'), ('pharmacy', 'pharmacy'),
+       ('university', 'university'), ('college', 'college'), ('school', 'school'), ('library', 'library'), ('fuel station', 'fuel'), ('bank', 'bank'),
+       ('atm', 'atm'), ('money transfer', 'money_transfer'), ('church', 'place_of_worship'), ('mosque', 'place_of_worship'), ('spiritual center', 'place_of_worship'),
+       ('hotel', 'hotel'), ('lodging', 'hotel'), ('restaurant', 'restaurant'), ('bar', 'bar'), ('lounge', 'bar'), ('night club', 'nightclub'), ('café', 'cafe'),
+       ('bakery', 'bakery'), ('fast food', 'fast_food'), ('market', 'marketplace'), ('shopping mall', 'shopping_mall'), ('bus station', 'bus_station'),
+       ('bus stop', 'bus'), ('airport', 'airport'), ('train station', 'station'), ('embassy', 'embassy'), ('police', 'police'), ('post office', 'post_office'),
+       ('government', 'government'), ('courthouse', 'courthouse'), ('stadium', 'stadium'), ('park', 'park'), ('museum', 'museum'), ('movie theater', 'cinema'),
+       ('gym', 'fitness_centre'), ('retail', 'shop'), ('store', 'shop'), ('shop', 'shop')]
+SKIP = ('residential building', 'apartment or condo', 'housing development', 'home (private)', 'residence', 'office', 'structure', 'building')
+lost = collections.Counter()
+fsq_rows = o.sql(f"""SELECT fsq_place_id, name, latitude, longitude, fsq_category_labels, substr(date_refreshed, 1, 4)::INT
+  FROM '{os.path.join(src, 'foursquare', 'lieux-cm.parquet').replace(chr(92), '/')}'
+  WHERE date_closed IS NULL AND name IS NOT NULL AND (unresolved_flags IS NULL OR len(unresolved_flags) = 0) ORDER BY fsq_place_id""").fetchall()
+fsq_stack = collections.Counter((round(r[2], 4), round(r[3], 4)) for r in fsq_rows)
+for ident, name, lat, lon, labels, year in fsq_rows:
+    if (year or 0) < 2016: lost['revu avant 2016'] += 1; continue
+    if fsq_stack[(round(lat, 4), round(lon, 4))] >= 4: lost['point posé au centre de la ville'] += 1; continue
+    label = (labels or [''])[0].split('>')[-1].strip().lower()
+    if any(x in label for x in SKIP): lost['bureau, logement ou simple bâtiment'] += 1; continue
+    kind = next((k for word, k in FSQ if word in label), 'shop' if label else 'lieu')
+    add('fsq' + ident, name, [], kind, lat, lon, (AMENITY.get(kind, 34) if kind in AMENITY else 34) - 6 + (4 if year >= 2022 else 0) - (6 if year < 2019 else 0), 'foursquare')
+print('Foursquare', len(places) - n, dict(lost))
 
 # Le genre décide du dessin et de la couleur sur la carte ; le premier mot du nom aide quand la source ne dit rien.
 GENRE = {'sante': {'hospital', 'clinic', 'doctors', 'healthcare', 'dentist', 'health_centre'}, 'pharmacie': {'pharmacy'},
@@ -226,10 +252,12 @@ def genre(q):
     known = BY_KIND.get(q['kind'])
     if known and known != 'commerce': return known
     words = plain(q['name'])
-    return next((g for rule, g in FIRST if re.match(rule, words)), known or ('commerce' if 'overture' in q['sources'] else 'lieu'))
+    return next((g for rule, g in FIRST if re.match(rule, words)), known or ('commerce' if q['sources'] & {'overture', 'foursquare'} else 'lieu'))
 # ---------------------------------------------------------------- Doublons
-RANK = {'osm': 0, 'wikidata': 1, 'overture': 2, 'geonames': 3, 'oms': 4}
-WIDE = {'ville': 6000, 'village': 2500, 'quartier': 1500, 'aerodrome': 3000, 'rue': 0}
+RANK = {'osm': 0, 'wikidata': 1, 'overture': 2, 'foursquare': 3, 'geonames': 4, 'oms': 5}
+# Un grand lieu (marché, hôpital, université, stade) est un point au milieu d'une grande surface : son double est plus loin.
+WIDE = {'ville': 6000, 'village': 2500, 'quartier': 1500, 'aerodrome': 3000, 'rue': 0, 'marketplace': 800, 'hospital': 800, 'university': 1500,
+        'stadium': 800, 'sport_stadium': 800}
 AREA = {'ville', 'village', 'quartier'}
 places.sort(key=lambda p: (RANK[p.source], -p.weight, p.id))
 kept, where = [], collections.defaultdict(list)
