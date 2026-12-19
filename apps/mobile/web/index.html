@@ -33,7 +33,7 @@
   <title>Ouimoon</title>
   <link rel="manifest" href="manifest.json">
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-  <link rel="preconnect" href="https://maps.googleapis.com">
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <!-- The fonts the first screen needs, fetched while the app downloads instead of after it. "fetch" and crossorigin
        make them the very requests the Flutter engine sends later (Roboto: its fallback font of this Flutter version;
        after an upgrade of Flutter that changes it, this line only costs one useless download). The start script
@@ -47,8 +47,8 @@
   <link rel="preload" href="https://fonts.gstatic.com/s/roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2" as="fetch" crossorigin fetchpriority="low">
   <style>
     html, body { margin: 0; height: 100%; background: #000; }
-    /* Mapbox raises its logo and its sources above its map: kept inside the map, or they would float over the app's panels. */
-    flt-platform-view:has(.mapboxgl-map) { isolation: isolate; }
+    /* The map's sources stay inside the map, or they would float over the app's panels. */
+    flt-platform-view:has(.maplibregl-map) { isolation: isolate; }
     #demarrage { position: fixed; inset: 0; z-index: 10; background: #fff; color: #000;
       /* As wide as the opening animation draws the word: 84 % of the screen, 340 px at most, a third of its height. */
       --w: min(84vw, 340px, calc(35vh * 4.4547)); }

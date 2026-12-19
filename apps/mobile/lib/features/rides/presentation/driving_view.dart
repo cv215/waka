@@ -41,10 +41,12 @@ class DrivingNotification extends Notification {
 
 /// The point of the ground a browser's map must look at so that [car] is drawn [below] points under the middle of a map
 /// [height] points high: a browser's map knows no padding. Google's vector map sees as a camera of 25 degrees, that is
-/// 2.257 times the height away from what it looks at (measured on the real map, 15 December 2026, upright and lying).
+/// 2.257 times the height away from what it looks at (measured on the real map, 15 December 2026, upright and lying);
+/// MapLibre's, 1.5 times ([away]). [zoom] in Google's levels.
 LatLng lookAhead(RidePoint car, {required double below, required double height, required double zoom, required double tilt,
-    required double heading}) {
-  final away = height * 2.257, lean = tilt * math.pi / 180;
+    required double heading, double away = 2.257}) {
+  final lean = tilt * math.pi / 180;
+  away *= height;
   final ahead = below * away / (away * math.cos(lean) + below * math.sin(lean));
   final metres = ahead * 156543.03392 * math.cos(car.latitude * math.pi / 180) / math.pow(2, zoom);
   final way = heading * math.pi / 180;
