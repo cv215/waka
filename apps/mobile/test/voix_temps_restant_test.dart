@@ -13,6 +13,11 @@ void main() {
     expect(minutesToSay(lastSaid: 5, minutes: 2), 2);
     expect(minutesToSay(lastSaid: 2, minutes: 1), 1);
     expect(minutesToSay(lastSaid: 1, minutes: 1), isNull);
+    // Just said a minute above a mark: not said again at once.
+    expect(minutesToSay(lastSaid: 11, minutes: 10), isNull);
+    expect(minutesToSay(lastSaid: 11, minutes: 5), 5);
+    expect(minutesToSay(lastSaid: 6, minutes: 5), isNull);
+    expect(minutesToSay(lastSaid: 6, minutes: 2), 2);
   });
 
   test('la phrase parle de temps, jamais de mètres ni de virages', () {

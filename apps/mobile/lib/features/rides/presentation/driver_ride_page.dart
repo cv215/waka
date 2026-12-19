@@ -92,10 +92,12 @@ const timeLeftMarks = [10, 5, 2, 1];
 /// The minutes to say now, or null: the first time on this trip, then each mark newly reached.
 int? minutesToSay({required int? lastSaid, required int minutes}) {
   if (lastSaid == null) return minutes;
-  for (final mark in timeLeftMarks) {
-    if (minutes <= mark && lastSaid > mark) return minutes;
-  }
-  return null;
+  final reached = timeLeftMarks.where((mark) => minutes <= mark && lastSaid > mark);
+  if (reached.isEmpty) return null;
+  // « 11 minutes » just said, then « 10 minutes » ten seconds later (demo, 19 December 2026): nothing new, kept silent.
+  final mark = reached.last;
+  if (mark >= 5 && lastSaid <= mark + 1) return null;
+  return minutes;
 }
 
 String timeLeftSentence({required bool pickup, required String? who, required int minutes}) {
