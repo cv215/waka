@@ -373,7 +373,9 @@ class DriverProposalView {
     if (!{'shared', 'vip'}.contains(m['mode'])) throw const FormatException();
     final share = _amount(m['driverXaf'], min: 1);
     return DriverProposalView(_id(m['proposalId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5), share,
-        _amount(m['pickupSeconds'], max: 600), _instant(m['expiresAt']), RidePoint.parse(m['pickup']), RidePoint.parse(m['dropoff']),
+        // Up to the server's own bound (V90: 1 800 s): with Mapbox times a driver up to 12 min 30 away is asked, and a
+        // proposal read as broken here vanishes without a word on the driver's screen (19 December 2026, Lille).
+        _amount(m['pickupSeconds'], max: 1800), _instant(m['expiresAt']), RidePoint.parse(m['pickup']), RidePoint.parse(m['dropoff']),
         detourSeconds: _amount(m['detourSeconds'], max: 7200), route: _tripShape(m['route']));
   }
   static List<DriverProposalView> parseList(Object? value) {
