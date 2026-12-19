@@ -8,6 +8,7 @@ Mapbox : les adresses de Google ne peuvent pas être montrées sur une autre car
 |---|---|---|
 | OpenStreetMap (Geofabrik, 14 décembre 2026) | quartiers, carrefours, rues, marchés, écoles | ODbL 1.0 |
 | Overture Maps 2026-11-18.0 (Meta, Microsoft, Foursquare, AllThePlaces) | commerces, hôtels, stations | CDLA-Permissive 2.0, Apache 2.0, CC0 ; quartiers : ODbL |
+| Foursquare Open Source Places (17 décembre 2026) | commerces, bars, restaurants, hôtels revus depuis 2016 | Apache 2.0 (Copyright Foursquare Labs, Inc.) |
 | Wikidata | quartiers, lycées, monuments | CC0 |
 | GeoNames | villages | CC BY 4.0 |
 | Établissements de santé d'Afrique subsaharienne (OMS, KEMRI) | centres de santé | CC BY 4.0 |
@@ -23,7 +24,8 @@ particuliers, téléphones et adresses e-mail. Les positions n'ont pas été vé
 
 ## Refaire la liste
 
-Un dossier hors de Git contient `osm/osm.duckdb` (tables tirées de `cameroon-latest.osm.pbf`), `overture/`,
+Un dossier hors de Git contient `osm/osm.duckdb` (tables tirées de `cameroon-latest.osm.pbf`), `overture/`, `foursquare/lieux-cm.parquet` (lignes du Cameroun de
+`foursquare/fsq-os-places` sur Hugging Face, accès gratuit avec un compte),
 `wikidata/`, `geonames/`, `sante/` et `wof/` (régions, Who's On First). `preparer_osm.py` et `preparer_overture.py`
 fabriquent les deux premiers. Puis :
 

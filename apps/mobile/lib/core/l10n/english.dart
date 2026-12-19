@@ -3027,8 +3027,8 @@ const english = <String, String>{
   'En attente du paiement du client': 'Waiting for the client’s payment',
   'Lieux : © contributeurs OpenStreetMap, Overture Maps, Wikidata, GeoNames, OMS':
       'Places: © OpenStreetMap contributors, Overture Maps, Wikidata, GeoNames, WHO',
-  'Lieux : © contributeurs OpenStreetMap, Overture Maps, Wikidata, GeoNames, OMS ; en France : IGN, Base Adresse Nationale':
-      'Places: © OpenStreetMap contributors, Overture Maps, Wikidata, GeoNames, WHO; in France: IGN, Base Adresse Nationale',
+  'Lieux : © contributeurs OpenStreetMap, Overture Maps, Foursquare, Wikidata, GeoNames, OMS ; en France : IGN, Base Adresse Nationale':
+      'Places: © OpenStreetMap contributors, Overture Maps, Foursquare, Wikidata, GeoNames, WHO; in France: IGN, Base Adresse Nationale',
   'Ton client propose un autre point de rendez-vous': 'Your client suggests another meeting point',
   // « Mes pièces » (founder, 16 December 2026, K58).
   'Mes pièces': 'My documents',

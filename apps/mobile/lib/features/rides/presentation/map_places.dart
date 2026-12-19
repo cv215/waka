@@ -29,7 +29,7 @@ Map<String, Object> placesSource(Uri site) => {
   'minzoom': 11,
   'maxzoom': 16,
   // What the « i » of the map lists, beside Mapbox's own sources.
-  'attribution': '© OpenStreetMap, Overture Maps, Wikidata, GeoNames, OMS',
+  'attribution': '© OpenStreetMap, Overture Maps, Foursquare, Wikidata, GeoNames, OMS',
 };
 
 const _areas = ['ville', 'quartier', 'village'];
