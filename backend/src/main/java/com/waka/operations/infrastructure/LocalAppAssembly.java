@@ -444,7 +444,8 @@ public class LocalAppAssembly {
     }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
-        RoadProvider roads = routes(mapsCalls);
+        // The quote's length and price from the maps service, its drawn shape from our own engine (founder, 19 December 2026).
+        RoadProvider roads = drawn(routes(mapsCalls));
         return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v4",
                 roads != null ? roads : LocalAppAssembly::straightLineMetres, com.waka.geo.ServedAreas.LAUNCH, clock);
     }
@@ -459,16 +460,15 @@ public class LocalAppAssembly {
         // K69, our own engine (Valhalla, OpenStreetMap) on this machine, when its address is given: the voice guide, and since
         // 19 December 2026 every line of the driver's map, no longer Google's (founder, « Notre moteur »): his way to his own
         // direction, the possible clients, the ride. Google's roads may only be drawn on a Google map (its terms, 3.2.3).
-        String guideEngine = System.getenv("WAKA_GUIDE_ENGINE");
-        com.waka.geo.ValhallaTurnByTurn ours = guideEngine == null || guideEngine.isBlank() ? null : new com.waka.geo.ValhallaTurnByTurn(guideEngine);
+        com.waka.geo.ValhallaTurnByTurn ours = ours();
         RoadProvider driven = ours != null ? null : driverRoutes(mapsCalls);
         RoutePathProvider drawn = ours != null ? ours : driven != null ? driven : RoutePathProvider.STRAIGHT;
         PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
                 drawn, profiles, profileCrypto("ride"), clock);
         // Another service than the clients': the quote's shape is never shown to a driver, his own engine draws it.
         rides.driverRoadsApart(ours != null || driven != roads);
-        // His driver's way, drawn on the client's own map.
-        rides.clientsSeeRoadsOf(roads != null ? roads : RoutePathProvider.STRAIGHT);
+        // His driver's way, drawn on the client's own map: by our own engine too (founder, 19 December 2026).
+        rides.clientsSeeRoadsOf(roads != null ? drawn(roads) : RoutePathProvider.STRAIGHT);
         if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
         if (ours != null) rides.guidesBy(ours);
         // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
@@ -523,6 +523,27 @@ public class LocalAppAssembly {
      * One instance for quotes, pickups and voyages, so the daily allowance is shared.
      */
     private RoadProvider routes, driverRoutes;
+    private com.waka.geo.ValhallaTurnByTurn ours;
+    private boolean oursRead;
+
+    /**
+     * K69, our own engine (Valhalla, OpenStreetMap) on this machine when WAKA_GUIDE_ENGINE gives its address; null
+     * otherwise. One instance, so that its two turns at a time are shared by the guide and every drawn line.
+     */
+    private synchronized com.waka.geo.ValhallaTurnByTurn ours() {
+        if (!oursRead) {
+            String address = System.getenv("WAKA_GUIDE_ENGINE");
+            ours = address == null || address.isBlank() ? null : new com.waka.geo.ValhallaTurnByTurn(address);
+            oursRead = true;
+        }
+        return ours;
+    }
+
+    /** The maps service's lengths and times with our engine's shapes, when the engine is there (founder, « Notre moteur, prix inchangés »). */
+    private RoadProvider drawn(RoadProvider roads) {
+        var engine = ours();
+        return roads == null || engine == null ? roads : new com.waka.geo.DrawnByOurEngine(roads, engine);
+    }
     private synchronized RoadProvider routes(com.waka.geo.MapsUsage usage) {
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY"), mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
         if (routes == null && mapbox != null && !mapbox.isBlank()) {
@@ -561,7 +582,8 @@ public class LocalAppAssembly {
     /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */
     @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
-        RoadProvider roads = routes(mapsCalls);
+        // A voyage's length and time from the maps service, the road shown from our own engine (founder, 19 December 2026).
+        RoadProvider roads = drawn(routes(mapsCalls));
         return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
                 new com.waka.mobility.voyage.VoyageRoads(roads != null ? roads : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
     }
