@@ -128,6 +128,9 @@ enum PlacesShown { all, landmarks, none }
 PlacesShown placesShownFor({required bool driving, required bool trip}) =>
     driving ? PlacesShown.none : trip ? PlacesShown.landmarks : PlacesShown.all;
 
+/// Room left under the map's sources in navigation: the thumb row (a 64 high button, its 10 below) and a little air.
+const mapLibreThumbRoom = 84.0;
+
 /// What a landmark weighs at least (tools/lieux/construire.py: hospital and market 68, station 66, town 100).
 const landmarkWeight = 60;
 
@@ -292,6 +295,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     await map.addSymbolLayer(placesLayer, placesLayer,
         ml.SymbolLayerProperties.fromJson({...mapLibrePlacesLayout(), ...mapLibrePlacesPaint(night: night)}),
         sourceLayer: 'lieux', minzoom: 11.5, filter: mapLibrePlacesFilter(_placesShown));
+    if (_placesShown == PlacesShown.none) await map.setLayerVisibility(placesLayer, false);
     _placesDrawn = _placesShown;
   }
 
@@ -356,8 +360,13 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     final night = _night;
     final shown = _placesShown;
     if (_placesDrawn != null && shown != _placesDrawn) {
-      _placesDrawn = shown;
-      await _map!.setLayerFilter(placesLayer, mapLibrePlacesFilter(shown));
+      try {
+        await _map!.setLayerVisibility(placesLayer, shown != PlacesShown.none);
+        if (shown != PlacesShown.none) await _map!.setLayerFilter(placesLayer, mapLibrePlacesFilter(shown));
+        _placesDrawn = shown;
+      } catch (e) {
+        debugPrint('Ouimoon carte, lieux : $e'); // tried again at the next drawing; the lines are drawn all the same
+      }
     }
     _linesDrawn = await _fill(_linesSource, mapLibreLines(widget.paths, follow: widget.follow), _linesDrawn);
     if (night != _picturesAtNight) {
@@ -708,9 +717,10 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   @override
   Widget build(BuildContext context) {
     final night = _night, inset = _inset, safe = MediaQuery.paddingOf(context);
-    // The driver's page floats « Signaler sur la route » (64 high) just above its panel: the sources go over it.
-    final sources = widget.follow ? 8.0 : math.max(_covered, safe.bottom) + mapLibreNameRoom(riding: widget.driver != null)
-        + (RoadMarks.maybeOf(context) != null ? 76 : 0);
+    // The driver's page floats « Signaler sur la route » (64 high) just above its panel, and in navigation the thumb row
+    // (« Urgence », the road report) above its bottom bar: the sources go over them.
+    final sources = widget.follow ? mapLibreThumbRoom
+        : math.max(_covered, safe.bottom) + mapLibreNameRoom(riding: widget.driver != null) + (RoadMarks.maybeOf(context) != null ? 76 : 0);
     liftMapSources(sources);
     return Stack(fit: StackFit.expand, children: [
       // The ground colour of the map while it loads.
