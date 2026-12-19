@@ -498,7 +498,7 @@ public class LocalAppAssembly {
         String mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN"), key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
         GooglePlacesProvider google = null;
         if (key != null) {
-            google = new GooglePlacesProvider(key, centre, 20_000);
+            google = new GooglePlacesProvider(key, centre, 20_000, mapsLimit("WAKA_GOOGLE_PLACES_DAILY_LIMIT", GooglePlacesProvider.DAILY_LIMIT));
             google.countInto(mapsCalls);
         }
         // Our own names for Cameroon with the Mapbox map; the French State's open addresses for the Nord of France (founder,
@@ -523,7 +523,8 @@ public class LocalAppAssembly {
     private synchronized RoadProvider routes(com.waka.geo.MapsUsage usage) {
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY"), mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
         if (routes == null && mapbox != null && !mapbox.isBlank()) {
-            var roads = new com.waka.geo.MapboxRoutesProvider(mapbox.strip());
+            var roads = new com.waka.geo.MapboxRoutesProvider(mapbox.strip(),
+                    mapsLimit("WAKA_MAPBOX_DAILY_LIMIT", com.waka.geo.MapboxRoutesProvider.DAILY_LIMIT));
             roads.countInto(usage);
             routes = roads;
         }
@@ -546,9 +547,25 @@ public class LocalAppAssembly {
 
     private static RoadProvider googleRoutes(String key, com.waka.geo.MapsUsage usage) {
         if (key == null || key.isBlank()) return null;
-        var roads = new GoogleRoutesProvider(key.strip());
+        var roads = new GoogleRoutesProvider(key.strip(), mapsLimit("WAKA_GOOGLE_ROUTES_DAILY_LIMIT", GoogleRoutesProvider.DAILY_LIMIT));
         roads.countInto(usage);
         return roads;
+    }
+
+    /**
+     * Founder, 19 December 2026 (« Les 4 corrections »): a maps allowance raised in the server's settings, without a new
+     * version; from 100 to 100 000 calls a day. Anything else stops the start, so that a typing error never removes the limit.
+     */
+    static int mapsLimit(String name, int standard) { return mapsLimit(System.getenv(name), standard, name); }
+    static int mapsLimit(String value, int standard, String name) {
+        if (value == null || value.isBlank()) return standard;
+        try {
+            int limit = Integer.parseInt(value.strip());
+            if (limit >= 100 && limit <= 100_000) return limit;
+        } catch (NumberFormatException wrong) {
+            // Refused below.
+        }
+        throw new IllegalStateException("MAPS_DAILY_LIMIT");
     }
     @Bean PersistentVoyageService voyages(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentProfileService profiles, Clock clock) {

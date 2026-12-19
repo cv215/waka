@@ -30,6 +30,24 @@ public interface MapsUsage {
 
     void counted(Kind kind);
 
+    /**
+     * Founder, 19 December 2026 (« Les 4 corrections »): the services whose allowance of the UTC day is kept in the database,
+     * so that a restart never gives a new one and the founder is told at 80 % and when it is spent.
+     */
+    enum Service {
+        MAPBOX_ROUTES("mapbox_routes"), GOOGLE_ROUTES("google_routes"), GOOGLE_PLACES("google_places");
+
+        private final String code;
+        Service(String code) { this.code = code; }
+        public String code() { return code; }
+    }
+
+    /** What an earlier run of the server already spent of this service's allowance this UTC day; 0 when nothing is known. */
+    default int usedToday(Service service, java.time.LocalDate utcDay) { return 0; }
+
+    /** Where this service's allowance of the day stands after a call, or a refusal; must return at once. */
+    default void spent(Service service, java.time.LocalDate utcDay, int used, int dailyLimit) { }
+
     /** Counts nothing (tests, and the server without a Google key). */
     MapsUsage NONE = kind -> { };
 }

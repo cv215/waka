@@ -140,19 +140,19 @@ class QuoteMySqlVerificationTest {
         var shared = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 3, origin, destination);
         assertEquals(1800, shared.totalXaf());
         assertEquals(1, providerCalls.get(), "Partagé and VIP side by side: the same road, one maps call");
-        clock.advance(301); // the road is kept five minutes; a new distance needs a new measure
+        // The road is kept half a day for the same two neighbourhoods: another destination needs a new measure.
         distance.set(new BigDecimal("1000.4"));
-        var small = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, origin, destination);
+        var small = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, origin, away(1));
         assertEquals(205, small.placePriceXaf());
         assertEquals(2563, small.totalXaf(), "25 x 205 / 2 = 2562.5, rounded once at the end");
         clock.advance(301);
         distance.set(new BigDecimal("17900.5"));
         assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
-                () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination));
+                () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(2)));
         clock.advance(301);
         distance.set(null);
         assertFailure(QuoteException.Code.NO_ROUTE,
-                () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination));
+                () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(3)));
         int before = providerCalls.get();
         assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA,
                 () -> quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, outside));
@@ -204,22 +204,23 @@ class QuoteMySqlVerificationTest {
         assertEquals(20688, vip.totalXaf());
         assertEquals(1655, vip.placePriceXaf());
 
-        clock.advance(301);
+        // Kept half a day for the same two neighbourhoods: another destination is measured again.
         distance.set(new BigDecimal("30000"));
-        assertEquals(23938, thirtyKm.preview(1, origin, destination).vipXaf());
-        var last = thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination);
+        assertEquals(23938, thirtyKm.preview(1, origin, away(1)).vipXaf());
+        var last = thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(1));
         assertEquals(30000, last.distanceMetres());
         assertEquals("B30", last.bandCode());
         assertEquals(1915, last.totalXaf());
         assertEquals(30000, jdbc.queryForObject("SELECT distance_metres FROM quote WHERE gate_hash=? AND id=?", Integer.class,
                 gate, last.quoteId().toString()), "the stored quote accepts the new limit");
 
+        int step = 2;
         for (String refused : List.of("30001", "30000.5")) {
-            clock.advance(301);
+            GeoPoint further = away(step++);
             distance.set(new BigDecimal(refused));
-            assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> thirtyKm.preview(1, origin, destination));
+            assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> thirtyKm.preview(1, origin, further));
             assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
-                    () -> thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, origin, destination));
+                    () -> thirtyKm.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, origin, further));
         }
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM quote WHERE gate_hash=?", Integer.class, gate));
     }
@@ -333,9 +334,36 @@ class QuoteMySqlVerificationTest {
     private void order(Login login, int step) {
         quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(step));
     }
-    /** Another point about {@code step} metres from the destination. */
+    /** Another point about {@code step} times 110 m from the destination: each step another neighbourhood. */
     private GeoPoint away(int step) {
-        return new GeoPoint(destination.latitude().subtract(new BigDecimal(step).movePointLeft(5)), destination.longitude());
+        return new GeoPoint(destination.latitude().subtract(new BigDecimal(step).movePointLeft(3)), destination.longitude());
+    }
+
+    /**
+     * Founder, 19 December 2026 (« Les 4 corrections »): the road of a neighbourhood towards another is kept half a day for
+     * everybody; the price is calculated again each time, and another neighbourhood is measured.
+     */
+    @Test void theNextClientOfTheSameNeighbourhoodCostsNoMapsCall() {
+        Login login = login(contact);
+        int before = providerCalls.get();
+        var first = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination);
+        GeoPoint nextDoor = new GeoPoint(origin.latitude().add(new BigDecimal("0.0002")), origin.longitude().add(new BigDecimal("0.0002")));
+        assertEquals(PersistentQuoteService.neighbourhood(origin), PersistentQuoteService.neighbourhood(nextDoor), "about 30 m away");
+        clock.advance(6 * 3600);
+        login = login(contact);
+        var neighbour = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, nextDoor, destination);
+        assertEquals(before + 1, providerCalls.get(), "the same two neighbourhoods six hours later: no call");
+        assertEquals(first.distanceMetres(), neighbour.distanceMetres());
+        assertEquals(first.totalXaf(), neighbour.totalXaf());
+        var vip = quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, nextDoor, destination);
+        assertNotEquals(first.totalXaf(), vip.totalXaf(), "the price follows the request, only the road is kept");
+        assertEquals(before + 1, providerCalls.get());
+        quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, away(1));
+        assertEquals(before + 2, providerCalls.get(), "110 m further: another neighbourhood, measured");
+        clock.advance(PersistentQuoteService.ROAD_KEPT.toSeconds());
+        login = login(contact);
+        quotes.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination);
+        assertEquals(before + 3, providerCalls.get(), "after half a day the road is measured again");
     }
 
     @Test void pointsAreEncryptedAndBoundToTheirQuote() {

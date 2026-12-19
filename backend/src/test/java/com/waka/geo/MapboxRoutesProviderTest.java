@@ -109,6 +109,29 @@ class MapboxRoutesProviderTest {
         assertTrue(31 * MapboxRoutesProvider.DAILY_LIMIT <= 100_000, "Mapbox bills nothing up to 100 000 calls a month");
     }
 
+    /** Founder, 19 December 2026 (« Les 4 corrections »): what an earlier run spent today counts, and each call says where the day stands. */
+    @Test void aRestartNeverGivesANewAllowanceAndEachCallSaysWhereTheDayStands() throws Exception {
+        answer = route("\"distance\":12,\"duration\":5");
+        var limited = provider(5);
+        List<String> told = new CopyOnWriteArrayList<>();
+        limited.countInto(new MapsUsage() {
+            @Override public void counted(Kind kind) { }
+            @Override public int usedToday(Service service, java.time.LocalDate day) { return service == Service.MAPBOX_ROUTES ? 3 : 0; }
+            @Override public void spent(Service service, java.time.LocalDate day, int used, int limit) { told.add(service.code() + " " + used + "/" + limit); }
+        });
+        limited.roadDistanceMetres(AKWA, BONAPRISO);
+        limited.pickupSeconds(AKWA, BONAPRISO);
+        assertThrows(RouteUnavailableException.class, () -> limited.roadDistanceMetres(AKWA, BONAPRISO));
+        assertEquals(2, seen.size(), "3 spent before the restart: 2 left of 5");
+        assertEquals(List.of("mapbox_routes 4/5", "mapbox_routes 5/5", "mapbox_routes 5/5"), told, "the refusal is told too");
+        var unreadable = provider(2);
+        unreadable.countInto(new MapsUsage() {
+            @Override public void counted(Kind kind) { }
+            @Override public int usedToday(Service service, java.time.LocalDate day) { throw new IllegalStateException("base"); }
+        });
+        assertEquals(new BigDecimal(12), unreadable.roadDistanceMetres(AKWA, BONAPRISO), "a count that cannot be read never stops the prices");
+    }
+
     @Test void onlyMapboxOrALocalStandInAndAPublicTokenThatIsNeverPrinted() {
         assertThrows(IllegalArgumentException.class, () -> new MapboxRoutesProvider(URI.create("https://evil.example"), TOKEN, Clock.systemUTC(), 1));
         for (String bad : List.of("short", "sk." + TOKEN.substring(3), TOKEN + "&x=1", "")) {

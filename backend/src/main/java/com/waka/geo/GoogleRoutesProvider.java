@@ -47,6 +47,8 @@ public final class GoogleRoutesProvider implements RoadProvider {
     private volatile MapsUsage usage = MapsUsage.NONE;
 
     public GoogleRoutesProvider(String key) { this(GOOGLE, key, Clock.systemUTC(), DAILY_LIMIT); }
+    /** With the allowance set on the server (founder, 19 December 2026). */
+    public GoogleRoutesProvider(String key, int dailyLimit) { this(GOOGLE, key, Clock.systemUTC(), dailyLimit); }
 
     // Bounded test seam: only Google or a local http server on 127.0.0.1.
     GoogleRoutesProvider(URI base, String key) { this(base, key, Clock.systemUTC(), DAILY_LIMIT); }
@@ -65,6 +67,11 @@ public final class GoogleRoutesProvider implements RoadProvider {
     }
 
     private record Route(long metres, long seconds, String path) {}
+
+    /** What an earlier run already spent today, read once a day; a failed reading counts nothing. */
+    private int alreadySpent(LocalDate today) {
+        try { return Math.max(0, usage.usedToday(MapsUsage.Service.GOOGLE_ROUTES, today)); } catch (RuntimeException unread) { return 0; }
+    }
 
     /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
     public void countInto(MapsUsage usage) { this.usage = usage == null ? MapsUsage.NONE : usage; }
@@ -102,15 +109,20 @@ public final class GoogleRoutesProvider implements RoadProvider {
 
     private void spend(MapsUsage.Kind kind) throws RouteUnavailableException {
         boolean allowed;
+        LocalDate today;
+        int spent;
         synchronized (this) {
-            LocalDate today = LocalDate.now(clock);
+            today = LocalDate.now(clock);
             if (!today.equals(day)) {
                 day = today;
-                used = 0;
+                // A restart never gives a new allowance: what an earlier run spent today counts (founder, 19 December 2026).
+                used = alreadySpent(today);
             }
             allowed = used < dailyLimit;
             if (allowed) used++;
+            spent = used;
         }
+        try { usage.spent(MapsUsage.Service.GOOGLE_ROUTES, today, spent, dailyLimit); } catch (RuntimeException ignored) { /* never stops the call */ }
         count(allowed ? kind : MapsUsage.Kind.ROUTE_REFUSED);
         if (!allowed) throw new RouteUnavailableException();
     }

@@ -4,6 +4,7 @@ import com.waka.identity.admission.PieceReviews;
 import com.waka.mobility.voyage.PersistentVoyageService;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -105,6 +106,24 @@ enum StaffNoticeKind {
     PRIVACY_REQUEST(Subject.PRIVACY, AdminFunction.PRIVACY, "privacy", "Demande sur des données personnelles à traiter",
             "demandes sur des données personnelles à traiter",
             "SELECT id AS ref,received_at AS since,account_id AS a FROM privacy_request WHERE gate_hash=? AND state='received'"),
+    /**
+     * Founder, 19 December 2026 (« Les 4 corrections »): 80 % of a maps service's allowance of the UTC day is spent. Told
+     * to the founder alone, who decides what more calls may cost; ends by itself the next day.
+     */
+    MAPS_NEAR(Subject.MAPS, AdminFunction.STATISTICS, "statistics", "Cartes : plafond du jour bientôt atteint",
+            "plafonds de cartes bientôt atteints",
+            "SELECT CONCAT(service,'-',day) AS ref,updated_at AS since FROM maps_allowance WHERE gate_hash=? AND day=? "
+                    + "AND used*10>=daily_limit*8 AND used<daily_limit") {
+        @Override Object[] values(String gate, Instant now) { return new Object[] { gate, LocalDate.ofInstant(now, ZoneOffset.UTC) }; }
+        @Override boolean suits(Member member) { return member.founder(); }
+    },
+    /** The allowance is spent: no client gets a price from this service until 1:00 in Douala. */
+    MAPS_SPENT(Subject.MAPS, AdminFunction.STATISTICS, "statistics", "Cartes : plafond du jour atteint, plus de prix pour les clients",
+            "plafonds de cartes atteints",
+            "SELECT CONCAT(service,'-',day) AS ref,updated_at AS since FROM maps_allowance WHERE gate_hash=? AND day=? AND used>=daily_limit") {
+        @Override Object[] values(String gate, Instant now) { return new Object[] { gate, LocalDate.ofInstant(now, ZoneOffset.UTC) }; }
+        @Override boolean suits(Member member) { return member.founder(); }
+    },
     /** Told to those who see that post on the « Équipe » page (the founder, the deputy, human resources, the chief of that service). */
     TEAM_JOINED(Subject.TEAM, AdminFunction.TEAM, "team", "Une personne invitée est arrivée dans l’équipe",
             "personnes invitées arrivées dans l’équipe",
@@ -127,7 +146,7 @@ enum StaffNoticeKind {
         REPORTS("Signalements", false), DISPUTES("Litiges de paiement", false), VOYAGES("Voyages bloqués ou à régler", false),
         MAIL("E-mails de la boîte assistance", false), PAYMENTS("Paiements et retraits à régler", false),
         REFUNDS("Remboursements à accorder", false), GAPS("Écarts avec SasPay", false), OFFERS("Offres", false),
-        PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false);
+        PRIVACY("Données personnelles", false), TEAM("Arrivées dans l’équipe", false), MAPS("Plafond des cartes", false);
 
         final String label;
         /** Arrives day and night, with one short sound (« Urgences jour et nuit », « Son pour les urgences »). */
@@ -206,6 +225,8 @@ enum StaffNoticeKind {
             case OFFER_REFUSED -> "offre" + s + " refusée" + s;
             case PRIVACY_REQUEST -> "demande" + s + " sur des données personnelles";
             case TEAM_JOINED -> "arrivée" + s + " dans l’équipe";
+            case MAPS_NEAR -> "plafond" + s + " de cartes bientôt atteint" + s;
+            case MAPS_SPENT -> "plafond" + s + " de cartes atteint" + s;
         };
     }
 

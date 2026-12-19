@@ -50,6 +50,10 @@ public final class GooglePlacesProvider implements PlacesProvider {
     public GooglePlacesProvider(String key, GeoPoint centre, int radiusMetres) {
         this(GOOGLE, key, centre, radiusMetres, Clock.systemUTC(), DAILY_LIMIT);
     }
+    /** With the allowance set on the server (founder, 19 December 2026). */
+    public GooglePlacesProvider(String key, GeoPoint centre, int radiusMetres, int dailyLimit) {
+        this(GOOGLE, key, centre, radiusMetres, Clock.systemUTC(), dailyLimit);
+    }
 
     // Bounded test seam: only Google or a local http server on 127.0.0.1.
     GooglePlacesProvider(URI base, String key, GeoPoint centre, int radiusMetres, Clock clock, int dailyLimit) {
@@ -70,6 +74,11 @@ public final class GooglePlacesProvider implements PlacesProvider {
     /** The countries searched: France and Belgium for a phone in the Nord (founder, 18 December 2026), else Cameroon. */
     static List<String> regions(GeoPoint near) {
         return near != null && ServedAreas.NORD.covers(near) ? List.of("fr", "be") : List.of("cm");
+    }
+
+    /** What an earlier run already spent today, read once a day; a failed reading counts nothing. */
+    private int alreadySpent(LocalDate today) {
+        try { return Math.max(0, usage.usedToday(MapsUsage.Service.GOOGLE_PLACES, today)); } catch (RuntimeException unread) { return 0; }
     }
 
     /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
@@ -146,15 +155,20 @@ public final class GooglePlacesProvider implements PlacesProvider {
 
     private void spend(MapsUsage.Kind kind) throws PlacesUnavailableException {
         boolean allowed;
+        LocalDate today;
+        int spent;
         synchronized (this) {
-            LocalDate today = LocalDate.now(clock);
+            today = LocalDate.now(clock);
             if (!today.equals(day)) {
                 day = today;
-                used = 0;
+                // A restart never gives a new allowance: what an earlier run spent today counts (founder, 19 December 2026).
+                used = alreadySpent(today);
             }
             allowed = used < dailyLimit;
             if (allowed) used++;
+            spent = used;
         }
+        try { usage.spent(MapsUsage.Service.GOOGLE_PLACES, today, spent, dailyLimit); } catch (RuntimeException ignored) { /* never stops the call */ }
         try { usage.counted(allowed ? kind : MapsUsage.Kind.PLACE_REFUSED); } catch (RuntimeException ignored) { /* never stops the call */ }
         if (!allowed) throw new PlacesUnavailableException();
     }

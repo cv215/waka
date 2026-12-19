@@ -124,7 +124,7 @@ class StaffNoticesMySqlVerificationTest {
         List<String> refs = new ArrayList<>(jdbc.queryForList("SELECT id FROM identity_account WHERE gate_hash=?", String.class, gate));
         for (String table : List.of("admin_invitation", "admin_grant", "promotion", "staff_push_device")) refs.addAll(jdbc.queryForList("SELECT id FROM " + table + " WHERE gate_hash=?", String.class, gate));
         for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-        for (String table : List.of("staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
+        for (String table : List.of("maps_allowance", "staff_notice_recipient", "staff_notice", "staff_notice_mute", "staff_push_device", "money_seal", "ledger_alarm", "ledger_checkpoint",
                 "ledger_late_seal", "promotion", "provider_gap", "support_mail_thread", "privacy_request", "payment", "withdrawal", "refund_request", "incident_message", "incident",
                 "voyage_reservation", "voyage_live", "voyage_stop", "voyage", "driver_piece_review", "vehicle_photo", "driver_document", "vehicle_condition", "identity_video",
                 "driver_withdrawal", "driver_application", "account_deletion", "admin_staff_post", "admin_invitation", "admin_session", "admin_totp", "admin_grant",
@@ -193,6 +193,37 @@ class StaffNoticesMySqlVerificationTest {
         assertFalse(told(founder).containsKey("OFFER_REFUSED"), "he refused it himself");
         assertTrue(listed(founder).stream().filter(notice -> notice.kind().equals("OFFER_WAITING")).allMatch(StaffNotices.Notice::done));
         assertNotNull(all);
+    }
+
+    /**
+     * Founder, 19 December 2026 (« Les 4 corrections »): a maps allowance is told to the founder alone, at 80 % and when
+     * spent; the count written never goes down, survives a restart, and the notices end the next day.
+     */
+    @Test void theMapsAllowanceIsToldToTheFounderAloneAtEightyPercentThenSpent() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff marketing = member(founder, DENIS, StaffPost.MARKETING, MEMBRE);
+        var calls = new MapsCalls(jdbc, gate, clock);
+        var service = com.waka.geo.MapsUsage.Service.MAPBOX_ROUTES;
+        java.time.LocalDate today = java.time.LocalDate.ofInstant(now(), ZoneOffset.UTC);
+        calls.spent(service, today, 79, 100);
+        notices.run(now());
+        assertFalse(told(founder).containsKey("MAPS_NEAR"), "79 %: nothing yet");
+        calls.spent(service, today, 80, 100);
+        notices.run(now());
+        assertEquals(1, told(founder).get("MAPS_NEAR"));
+        assertEquals(Map.of(), withoutTeam(told(marketing)), "his post sees the statistics; what more calls cost is the founder's decision");
+        calls.spent(service, today, 50, 100);
+        assertEquals(80, calls.usedToday(service, today), "never lower: a restart starts again from the highest count");
+        assertEquals(0, calls.usedToday(com.waka.geo.MapsUsage.Service.GOOGLE_ROUTES, today), "each service its own allowance");
+        calls.spent(service, today, 100, 100);
+        notices.run(now());
+        assertEquals(1, told(founder).get("MAPS_SPENT"));
+        assertTrue(listed(founder).stream().filter(notice -> notice.kind().equals("MAPS_NEAR")).allMatch(StaffNotices.Notice::done));
+        assertEquals(Map.of(), withoutTeam(told(marketing)));
+        clock.advance(24 * 3600);
+        notices.run(now());
+        assertEquals(0, count("staff_notice WHERE kind LIKE 'MAPS!_%' ESCAPE '!' AND open_marker=1"), "a new day, a new allowance");
+        assertEquals(0, calls.usedToday(service, java.time.LocalDate.ofInstant(now(), ZoneOffset.UTC)));
     }
 
     /** « Jamais son propre dossier, sa propre course, son propre argent »; the founder alone examines his own file. */
@@ -373,7 +404,7 @@ class StaffNoticesMySqlVerificationTest {
         notices.run(now());
         phone(founder, "a"); phone(examiner, "b");
         phones.sent.clear();
-        assertEquals(14, settings(founder).subjects().size());
+        assertEquals(15, settings(founder).subjects().size(), "the maps allowance since 19 December 2026");
         assertEquals(List.of("files", "pieces"), settings(examiner).subjects().stream().map(StaffNotices.SubjectView::code).toList());
         assertAdmin(AdminException.Code.NOT_FOUND, () -> choose(examiner, "refunds", false), "not his work");
         for (String wrong : new String[] { "argent", "FILES", "", "files;" }) assertAdmin(AdminException.Code.INVALID_REQUEST, () -> choose(examiner, wrong, false), wrong);
@@ -657,7 +688,7 @@ class StaffNoticesMySqlVerificationTest {
         }
         for (StaffNoticeKind kind : StaffNoticeKind.values()) for (int n : new int[] { 1, 12 }) {
             new PushSender.Message(kind.title(n), n + " " + kind.brief(n), StaffNotices.ORDINARY, Map.of("section", kind.section), null, 60, false);
-            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team").contains(kind.section));
+            assertTrue(Set.of("applications", "assistance", "supportMail", "finance", "promotions", "privacy", "team", "statistics").contains(kind.section));
         }
         assertFalse(PushSender.RINGING.contains(StaffNotices.URGENT), "the apps of the clients and drivers ring for the rides only");
         choose(examiner, "files", false);

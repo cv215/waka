@@ -119,6 +119,21 @@ class GoogleRoutesProviderTest {
         assertEquals(new BigDecimal(12), limited.roadDistanceMetres(AKWA, BONAPRISO));
     }
 
+    /** Founder, 19 December 2026 (« Les 4 corrections »): a restart never gives Google's allowance again. */
+    @Test void aRestartNeverGivesANewAllowance() throws Exception {
+        answer = "{\"routes\":[{\"distanceMeters\":12,\"duration\":\"5s\"}]}";
+        var limited = new GoogleRoutesProvider(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), KEY, java.time.Clock.systemUTC(), 2);
+        List<String> told = new CopyOnWriteArrayList<>();
+        limited.countInto(new MapsUsage() {
+            @Override public void counted(Kind kind) { }
+            @Override public int usedToday(Service service, java.time.LocalDate day) { return service == Service.GOOGLE_ROUTES ? 2 : 0; }
+            @Override public void spent(Service service, java.time.LocalDate day, int used, int limit) { told.add(service.code() + " " + used + "/" + limit); }
+        });
+        assertThrows(RouteDistanceProvider.RouteUnavailableException.class, () -> limited.roadDistanceMetres(AKWA, BONAPRISO));
+        assertEquals(0, seen.size(), "spent before the restart");
+        assertEquals(List.of("google_routes 2/2"), told);
+    }
+
     /**
      * Founder, 15 December 2026, who gave up the spoken turns: Google's terms (3.2.3) forbid its directions and driving times to
      * be read by a voice. No manoeuvre is ever asked, so none can reach a phone.

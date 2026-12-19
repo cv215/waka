@@ -42,6 +42,8 @@ public final class MapboxRoutesProvider implements RoadProvider {
     private volatile MapsUsage usage = MapsUsage.NONE;
 
     public MapboxRoutesProvider(String token) { this(MAPBOX, token, Clock.systemUTC(), DAILY_LIMIT); }
+    /** With the allowance set on the server (founder, 19 December 2026): beyond 3 000 a day, Mapbox bills the calls. */
+    public MapboxRoutesProvider(String token, int dailyLimit) { this(MAPBOX, token, Clock.systemUTC(), dailyLimit); }
 
     // Bounded test seam: only Mapbox or a local http server on 127.0.0.1.
     MapboxRoutesProvider(URI base, String token, Clock clock, int dailyLimit) {
@@ -56,6 +58,11 @@ public final class MapboxRoutesProvider implements RoadProvider {
         this.clock = clock;
         this.dailyLimit = dailyLimit;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+    }
+
+    /** What an earlier run already spent today, read once a day; a failed reading counts nothing. */
+    private int alreadySpent(LocalDate today) {
+        try { return Math.max(0, usage.usedToday(MapsUsage.Service.MAPBOX_ROUTES, today)); } catch (RuntimeException unread) { return 0; }
     }
 
     /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
@@ -101,15 +108,20 @@ public final class MapboxRoutesProvider implements RoadProvider {
 
     private void spend(MapsUsage.Kind kind) throws RouteUnavailableException {
         boolean allowed;
+        LocalDate today;
+        int spent;
         synchronized (this) {
-            LocalDate today = LocalDate.now(clock);
+            today = LocalDate.now(clock);
             if (!today.equals(day)) {
                 day = today;
-                used = 0;
+                // A restart never gives a new allowance: what an earlier run spent today counts (founder, 19 December 2026).
+                used = alreadySpent(today);
             }
             allowed = used < dailyLimit;
             if (allowed) used++;
+            spent = used;
         }
+        try { usage.spent(MapsUsage.Service.MAPBOX_ROUTES, today, spent, dailyLimit); } catch (RuntimeException ignored) { /* never stops the call */ }
         try { usage.counted(allowed ? kind : MapsUsage.Kind.ROUTE_REFUSED); } catch (RuntimeException ignored) { /* a lost count never stops the call */ }
         if (!allowed) throw new RouteUnavailableException();
     }

@@ -1362,3 +1362,14 @@ Preuves : `ServedAreasTest`, `GooglePlacesProviderTest`, `PublicPreviewControlle
 - **CORS.** `PUT /api/v1/me/device` est permis depuis ouimoon.com ; les deux routes d'administration ne répondent qu'aux origines de l'administration.
 
 Preuves : `AccountDevicesMySqlVerificationTest`, `AccountDeviceControllerTest`, `AccountDeletionMySqlVerificationTest`, `AdminWebCorsConfigurationTest`, `connection_zone_test.dart`, `device_kinds_test.dart`.
+
+## Plafond des cartes : compté en base, réglable, alerte au fondateur (19 décembre 2026)
+
+Le fondateur, après l'audit d'ouverture : « Les 4 corrections ».
+
+- **Compté en base.** Chaque service de cartes (`mapbox_routes`, `google_routes`, `google_places`) écrit où en est son plafond du jour UTC dans la table `maps_allowance` (migration V91) : le plus grand nombre d'appels connu, le plafond et l'heure. Seuls des nombres y sont gardés : aucun point, recherche ou compte. Un redémarrage reprend le compte du jour au lieu de donner un nouveau plafond. Si la base ne répond pas, le compte repart de zéro et les prix continuent.
+- **Réglable sur le serveur.** `WAKA_MAPBOX_DAILY_LIMIT` (3 000 par défaut), `WAKA_GOOGLE_ROUTES_DAILY_LIMIT` (1 000) et `WAKA_GOOGLE_PLACES_DAILY_LIMIT` (300) acceptent de 100 à 100 000 appels par jour, sans nouvelle version. Toute autre valeur arrête le démarrage, pour qu'une faute de frappe ne supprime jamais la limite. Au-delà des quotas gratuits, chaque appel est facturé : c'est au fondateur de relever la valeur.
+- **Alerte.** Deux alertes de l'équipe, `MAPS_NEAR` (80 % du plafond du jour) et `MAPS_SPENT` (plafond atteint, plus de prix pour les clients), sujet « Plafond des cartes », page Statistiques. Elles vont au seul fondateur et se ferment d'elles-mêmes le lendemain.
+- **Prix gardés par quartier.** La route d'un devis est gardée 12 heures pour les deux points arrondis à environ 110 m (trois décimales) : le client suivant du même quartier vers le même endroit ne coûte aucun appel. Le prix est recalculé chaque fois, et la limite par compte ne compte que les nouvelles mesures.
+
+Preuves : `MapboxRoutesProviderTest`, `GoogleRoutesProviderTest`, `QuoteMySqlVerificationTest` (`theNextClientOfTheSameNeighbourhoodCostsNoMapsCall`), `StaffNoticesMySqlVerificationTest` (`theMapsAllowanceIsToldToTheFounderAloneAtEightyPercentThenSpent`), `MapsLimitSettingTest`.

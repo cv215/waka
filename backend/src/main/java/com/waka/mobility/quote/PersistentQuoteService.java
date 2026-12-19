@@ -56,9 +56,14 @@ public final class PersistentQuoteService {
      * Partagé and VIP side by side costs one maps call. Exact points only; a missing road is never kept.
      */
     private record KeptRoad(RouteDistanceProvider.RoadRoute road, java.time.Instant at) { }
-    private static final Duration ROAD_KEPT = Duration.ofMinutes(5);
+    /**
+     * Founder, 19 December 2026 (« Les 4 corrections »): a road measured is kept half a day for both points rounded to about
+     * 110 m (three decimals), so the next client of the same neighbourhood towards the same place costs no maps call. The
+     * distance of a road does not change with the hour (no traffic is asked); the price is calculated again each time.
+     */
+    static final Duration ROAD_KEPT = Duration.ofHours(12);
     private final java.util.Map<String, KeptRoad> roads = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, KeptRoad> eldest) { return size() > 500; }
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, KeptRoad> eldest) { return size() > 5000; }
     });
     /**
      * New roads measured per account (a maps call each, on the day's allowance shared by everybody): one account cannot use
@@ -180,12 +185,12 @@ public final class PersistentQuoteService {
     }
 
     /**
-     * The road between two points of the service area, measured once per five minutes for the same exact points.
+     * The road between two points of the service area, measured once per half day for the same two neighbourhoods.
      * {@code account}: whose limit a new measure counts against; null for a preview, limited by its controller.
      */
     private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination, UUID account) {
         if (!area.joins(origin, destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
-        String trip = origin.canonical() + ";" + destination.canonical();
+        String trip = neighbourhood(origin) + ";" + neighbourhood(destination);
         KeptRoad kept = roads.get(trip);
         RouteDistanceProvider.RoadRoute road;
         if (kept != null && clock.instant().isBefore(kept.at().plus(ROAD_KEPT))) {
@@ -200,6 +205,12 @@ public final class PersistentQuoteService {
         }
         if (road == null || road.metres() == null) throw new QuoteException(QuoteException.Code.NO_ROUTE);
         return road;
+    }
+
+    /** A point rounded to three decimals: about 110 m at Douala and in the Nord. */
+    static String neighbourhood(GeoPoint point) {
+        return point.latitude().setScale(3, java.math.RoundingMode.HALF_UP).toPlainString() + ","
+                + point.longitude().setScale(3, java.math.RoundingMode.HALF_UP).toPlainString();
     }
 
     private boolean allowed(UUID account) {
