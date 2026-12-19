@@ -84,9 +84,43 @@ bool phoneVoice(String sentence) => speak(sentence, english: appLanguage.value =
 
 /// What the phone says when a new ride arrives: what he earns. Never how far the client is: that time comes from Google,
 /// whose terms (3.2.3) forbid a voice to read it; the card shows it.
-String newRideSentence(DriverProposalView p, {required bool onTheWay}) => onTheWay
-    ? tr('Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs.', {'driverXaf': p.driverXaf})
-    : tr('Nouvelle course : tu gagnes {driverXaf} francs.', {'driverXaf': p.driverXaf});
+/// Founder, 19 December 2026: « pas d'assistant vocal sur les distances pour la navigation, que pour le temps restant
+/// avant l'arrivée chez le prochain client ou à la destination du client ». Said when the trip to a stop begins, then at
+/// 10, 5, 2 and 1 minute(s) left; never a turn, never a distance.
+const timeLeftMarks = [10, 5, 2, 1];
+
+/// The minutes to say now, or null: the first time on this trip, then each mark newly reached.
+int? minutesToSay({required int? lastSaid, required int minutes}) {
+  if (lastSaid == null) return minutes;
+  for (final mark in timeLeftMarks) {
+    if (minutes <= mark && lastSaid > mark) return minutes;
+  }
+  return null;
+}
+
+String timeLeftSentence({required bool pickup, required String? who, required int minutes}) {
+  final time = minutes <= 1 ? tr('moins d’une minute') : tr('{n} minutes', {'n': minutes});
+  if (pickup) return tr('{who} dans {time}.', {'who': who ?? tr('Ton client'), 'time': time});
+  return tr('Arrivée dans {time}.', {'time': time});
+}
+
+/// Founder, 19 December 2026: « préviens le chauffeur si pour prendre un nouveau client il doit faire un léger détour, un
+/// moyen détour ou un grand détour pour déposer le client ». Up to 3 minutes is slight, up to 8 medium, beyond that long.
+enum Detour { none, slight, medium, long }
+
+Detour detourOf(int seconds) => seconds <= 30 ? Detour.none : seconds <= 180 ? Detour.slight
+    : seconds <= 480 ? Detour.medium : Detour.long;
+
+String newRideSentence(DriverProposalView p, {required bool onTheWay}) {
+  final earns = {'driverXaf': p.driverXaf};
+  if (!onTheWay) return tr('Nouvelle course : tu gagnes {driverXaf} francs.', earns);
+  return switch (detourOf(p.detourSeconds)) {
+    Detour.none => tr('Nouvelle course sur ton chemin, sans détour : tu gagnes {driverXaf} francs.', earns),
+    Detour.slight => tr('Nouvelle course sur ton chemin, léger détour pour déposer le client : tu gagnes {driverXaf} francs.', earns),
+    Detour.medium => tr('Nouvelle course sur ton chemin, détour moyen pour déposer le client : tu gagnes {driverXaf} francs.', earns),
+    Detour.long => tr('Nouvelle course, grand détour pour déposer le client : tu gagnes {driverXaf} francs.', earns),
+  };
+}
 
 enum _Spot { here, there }
 
@@ -314,6 +348,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
     });
     // The last client set down, and no direction of his own: nothing left to follow, the usual screen comes back.
     if (_following && _tour.isEmpty && !_carrying) _toggleFollow();
+    if (_directionFromClient && !_carrying) {
+      _directionFromClient = false;
+      _destination = null;
+      _whereTo.clear();
+      if (_online) _run(() => _sendPresence(true), quiet: true);
+    }
     unawaited(_online ? widget.stay.start() : widget.stay.stop());
   }
 
@@ -326,6 +366,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     }
     _position = next;
     _checkArrivals(next);
+    _sayTimeLeft(next);
     // The map looks where the road goes, not where a wandering GPS says.
     _road?.moved(next);
     _heading = drivingHeading(road: _road?.ahead(), driven: _heading);
@@ -358,6 +399,26 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
   static const _stopMetres = 70.0;
+
+  /// The minutes last said for each stop (pickup or drop-off of a ride).
+  final Map<String, int> _timeSaid = {};
+
+  void _sayTimeLeft(RidePoint here) {
+    final next = _stops.firstOrNull;
+    if (!_following || next == null) return;
+    final key = '${next.pickup ? 'p' : 'd'}${next.reservationId}';
+    if (_arrivalsSaid.contains(key) || metresBetween(here, next.point) <= _stopMetres) return;
+    final metres = _road?.leftTo(next.point) ?? townMetres(here, next.point);
+    final minutes = (townTime(metres).inSeconds / 60).ceil().clamp(1, 600);
+    final say = minutesToSay(lastSaid: _timeSaid[key], minutes: minutes);
+    if (say == null) return;
+    _timeSaid[key] = say;
+    String? who;
+    for (final ride in _rides) {
+      if (ride.reservationId == next.reservationId) who = ride.clientFirstName;
+    }
+    _say(timeLeftSentence(pickup: next.pickup, who: who, minutes: say));
+  }
 
   /// Where this client gets in, then gets out, and the key its arrival is said under.
   (String?, RidePoint?) _nextStop(CityRideView ride) => switch (ride.state) {
@@ -740,10 +801,28 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (ride != null) _rides = [..._rides, ride];
     });
     if (ride != null) {
+      _followClient(ride);
       await _refreshTour();
       _navigateNow();
     }
   });
+
+  /// True when his direction is the one of a client he took with none of his own.
+  bool _directionFromClient = false;
+
+  /// Founder, 19 December 2026: with no direction of his own, accepting a client makes the client's destination his
+  /// direction, so that the next clients offered go that way; once the car is empty again, the whole town comes back.
+  void _followClient(CityRideView ride) {
+    if (_destination != null) return;
+    setState(() {
+      _destination = ride.dropoff;
+      _whereTo.text = withElision(tr('Vers la destination de {who}', {'who': ride.clientFirstName ?? tr('ton client')}),
+          ride.clientFirstName ?? '');
+      _directionFromClient = true;
+    });
+    _tell(tr('Ta direction suit celle de ton client : les nouvelles courses vont dans ce sens.'), seconds: 5);
+    if (_online) _run(() => _sendPresence(true), quiet: true);
+  }
 
   /// R15: he takes a client off his way (swipe to the right on a red one).
   Future<void> _take(NearbyClientView n) => _run(() async {
@@ -754,6 +833,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _nearby = _nearby.where((x) => x.searchId != n.searchId).toList();
       _rides = [..._rides, ride];
     });
+    _followClient(ride);
     await _refreshTour();
     _navigateNow();
   });
