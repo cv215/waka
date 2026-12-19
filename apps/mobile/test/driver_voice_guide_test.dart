@@ -158,6 +158,8 @@ void main() {
     expect(find.text('Tu es arrivé au point de rendez-vous d’Awa.'), findsOneWidget);
     expect(_spoken, contains('Dans 250 mètres, tourne à droite sur Rue Joseph Essono.'));
     expect(_spoken, isNot(contains('Tourne à droite sur Rue Joseph Essono.')));
+    expect(find.byKey(const Key('manoeuvre-guide')), findsNothing,
+        reason: 'arrived: no last turn left on screen either (Lille trial, « Dans 70 mètres, tourne à droite »)');
     await tester.pumpWidget(const SizedBox());
   });
 

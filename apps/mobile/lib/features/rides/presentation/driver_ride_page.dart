@@ -589,9 +589,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (next == null) return null;
     final (step, left) = next;
     final here = _position, target = _guideTarget, last = const {'stop', 'arrive'}.contains(step.kind);
-    // Yaoundé trial, 19 December 2026: « Tu es arrivé… » said, the banner still showed « Dans 50 mètres ». Within the
-    // page's own 70 m of the meeting point or the arrival, it goes.
-    if (last && here != null && target != null && metresBetween(here, target) <= _stopMetres) return null;
+    // Yaoundé and Lille trials, 19 December 2026: « Tu es arrivé… » said, the banner still showed « Dans 50 mètres », then a
+    // last turn (« Dans 70 mètres, tourne à droite »). Within the page's own 70 m of the meeting point or the arrival,
+    // whatever the step, it goes.
+    if (here != null && target != null && metresBetween(here, target) <= _stopMetres) return null;
     final street = last ? null : step.street;
     final action = guideAction(step), distance = guideDistance(left);
     return IgnorePointer(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520),
