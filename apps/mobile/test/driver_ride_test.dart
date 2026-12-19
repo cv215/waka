@@ -271,6 +271,14 @@ void main() {
       'driverXaf': 333, 'pickupSeconds': 600, 'expiresAt': '2026-10-30T10:00:00Z', 'pickup': {'latitude': 3.8, 'longitude': 11.5},
       'dropoff': {'latitude': 3.9, 'longitude': 11.5}, 'detourSeconds': 1500, 'route': null}]).single.detourSeconds, 1500,
         reason: 'revised R15: a long detour is shown, no longer refused');
+    Map<String, Object?> offered(int pickup) => {'proposalId': _proposalIds.first, 'mode': 'shared', 'seats': 1,
+      'driverXaf': 333, 'pickupSeconds': pickup, 'expiresAt': '2026-10-30T10:00:00Z', 'pickup': {'latitude': 50.63, 'longitude': 3.06},
+      'dropoff': {'latitude': 50.69, 'longitude': 3.17}, 'detourSeconds': 0, 'route': null};
+    expect(DriverProposalView.parseList([offered(678)]).single.pickupSeconds, 678,
+        reason: 'Lille, 19 December: a driver 11 min away by Mapbox times must see the ride');
+    expect(DriverProposalView.parseList([offered(750)]).single.pickupSeconds, 750, reason: 'MAX_PICKUP_SECONDS_MAPBOX');
+    expect(DriverProposalView.parseList([offered(1800)]).single.pickupSeconds, 1800, reason: 'the base allows up to 1 800 s (V90)');
+    expect(() => DriverProposalView.parseList([offered(1801)]), throwsA(isA<PhotoProblem>()));
     Map<String, Object?> seen(String role, int price, int share) => {'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1,
       'priceXaf': price, 'driverXaf': share, 'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null, 'viewerRole': role,
       'boardingCode': null, 'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
