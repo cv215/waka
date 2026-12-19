@@ -34,6 +34,7 @@ import '../application/screen_changes.dart';
 import '../application/voice_guide.dart';
 import '../../../core/presentation/preference_store.dart';
 import '../data/driving_road.dart';
+import '../data/guide_models.dart';
 import '../../../core/platform/speech.dart';
 import '../../../core/platform/alert.dart' as platform_alert;
 import '../../../core/platform/stay_online.dart';
@@ -91,6 +92,60 @@ String newRideSentence(DriverProposalView p, {required bool onTheWay}) => onTheW
     : tr('Nouvelle course : tu gagnes {driverXaf} francs.', {'driverXaf': p.driverXaf});
 
 enum _Spot { here, there }
+
+/// Founder, 19 December 2026 (« passe tout sur MapLibre… et commence le suivi vocal »): with the voice guide on, the
+/// line of the leg he drives is the road the voice says ([ahead], what is left of it in front of the car, up to
+/// [target]), no longer the server's: blue up to the client ([toClient]), black with the client on board. The tour after
+/// [target] and the other lines stay as they were, in the same order (orange underneath, possible clients on top).
+@visibleForTesting
+List<RidePath> guidedPaths(List<RidePath> drawn, List<RidePoint> ahead, RidePoint target, {required bool toClient, required Color black}) {
+  if (ahead.length < 2) return drawn;
+  const tourNames = {RidePath.toClient, 'combine', 'normal'};
+  final tour = <RidePoint>[];
+  for (final p in drawn.where((p) => tourNames.contains(p.name))) {
+    tour.addAll(tour.isNotEmpty && p.points.isNotEmpty && p.points.first == tour.last ? p.points.skip(1) : p.points);
+  }
+  // The rest of the tour after the stop the guide leads to; nothing when the tour does not pass near it (200 m).
+  var after = const <RidePoint>[];
+  if (tour.length >= 2) {
+    var nearest = 0;
+    var best = double.infinity;
+    for (final (i, point) in tour.indexed) {
+      final d = metresBetween(point, target);
+      if (d < best) { best = d; nearest = i; }
+    }
+    if (best <= 200 && nearest < tour.length - 1) after = [target, ...tour.sublist(nearest + 1)];
+  }
+  final guided = toClient
+      ? [RidePath.approach(ahead), if (after.length >= 2) RidePath.combined(after, black)]
+      : [RidePath.combined([...ahead, ...after.skip(1)], black)];
+  // In the place of the server's tour: above the orange lines of nearby clients, under the possible clients.
+  final firstTour = drawn.indexWhere((p) => tourNames.contains(p.name));
+  final others = [for (final p in drawn) if (!tourNames.contains(p.name)) p];
+  final at = firstTour >= 0 ? drawn.take(firstTour).where((p) => !tourNames.contains(p.name)).length
+      : others.lastIndexWhere((p) => p.name == 'nearby') + 1;
+  return [...others.take(at), ...guided, ...others.skip(at)];
+}
+
+/// The arrow of a manoeuvre on the screen, as navigation apps draw it.
+@visibleForTesting
+IconData guideIcon(GuideStep s) {
+  final right = s.side == 'right', left = s.side == 'left';
+  return switch (s.kind) {
+    'turn' => right ? Icons.turn_right : Icons.turn_left,
+    'slight' => right ? Icons.turn_slight_right : Icons.turn_slight_left,
+    'sharp' => right ? Icons.turn_sharp_right : Icons.turn_sharp_left,
+    'uturn' => right ? Icons.u_turn_right : Icons.u_turn_left,
+    'keep' => right ? Icons.fork_right : left ? Icons.fork_left : Icons.straight,
+    'ramp' || 'exit' => right ? Icons.ramp_right : left ? Icons.ramp_left : Icons.straight,
+    'merge' => Icons.merge,
+    'roundabout' => left ? Icons.roundabout_left : Icons.roundabout_right,
+    'ferry' => Icons.directions_boat_outlined,
+    'stop' => Icons.person_pin_circle,
+    'arrive' => Icons.flag,
+    _ => Icons.straight,
+  };
+}
 
 /// The clock of the voice guide's spacing between two questions to the server (K69); the tests move it.
 @visibleForTesting
@@ -195,6 +250,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// phone), the road it follows and the ride and leg (`p` to the client, `d` to the arrival) it was asked for.
   bool _voiceGuideOn = false, _voiceGuideRead = false;
   VoiceGuide? _guide;
+  /// Where the road of [_guide] leads (the client, or the arrival once he is on board), for the line on the map.
+  RidePoint? _guideTarget;
   String? _guideFor, _guideFirstWords;
   bool _guideAsking = false, _guideTold = false;
   DateTime _guideAsked = DateTime.fromMillisecondsSinceEpoch(0), _guideRestsUntil = DateTime.fromMillisecondsSinceEpoch(0);
@@ -353,7 +410,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _checkArrivals(next);
     // The map looks where the road goes, not where a wandering GPS says.
     _road?.moved(next);
-    _heading = drivingHeading(road: _road?.ahead(), driven: _heading);
+    // With the voice guide, the road drawn and said is its own (MapLibre, 19 December 2026): the map looks along it. The
+    // same fix read again by the guide just after counts once.
+    final guide = _guide;
+    if (guide != null && !guide.arrived) guide.moved(next);
+    _heading = drivingHeading(road: guide?.road.ahead() ?? _road?.ahead(), driven: _heading);
     // Once the screen is drawn: the guide may speak, show its line and ask the server.
     Future.microtask(() => _followGuide(next));
   }
@@ -366,7 +427,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (!mounted || gateway == null || !_voiceGuideOn || !_following) return;
     final leg = ride == null ? null : switch (ride.state) { 'confirmed' => 'p', 'boarded' => 'd', _ => null };
     if (ride == null || leg == null) {
-      _guide = null;
+      // The map goes back to the server's lines.
+      if (_guide != null) setState(() => _guide = null);
       _guideFor = null;
       return;
     }
@@ -375,7 +437,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (_arrivalsSaid.contains(_nextStop(ride).$1)) return;
     final key = '${ride.reservationId}/$leg', guide = _guide;
     if (key != _guideFor || guide == null) {
-      if (key != _guideFor) _guide = null;
+      if (key != _guideFor && _guide != null) setState(() => _guide = null);
       unawaited(_askGuide(gateway, ride, key, here, again: false));
       return;
     }
@@ -400,12 +462,15 @@ class _DriverRidePageState extends State<DriverRidePage> {
       final view = await gateway.driverGuide(session, client, ride.reservationId, here);
       if (!mounted || _guideFor != key || !_voiceGuideOn || !_following) return;
       if (view.empty) {
-        _guide = null;
+        setState(() => _guide = null);
         return;
       }
       final guide = VoiceGuide(view);
       guide.moved(_position ?? here);
-      _guide = guide;
+      setState(() {
+        _guide = guide;
+        _guideTarget = _nextStop(ride).$2;
+      });
       final words = [?_guideFirstWords, if (again) tr('Nouvel itinéraire.'), ?guide.first()];
       _guideFirstWords = null;
       if (words.isNotEmpty) _speakGuide(words.join(' '));
@@ -515,6 +580,28 @@ class _DriverRidePageState extends State<DriverRidePage> {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text), duration: Duration(seconds: seconds)));
+  }
+
+  /// The next manoeuvre of the voice guide over the map, as navigation apps show it (founder, 19 December 2026: « commence
+  /// le suivi vocal »): its arrow, the distance left, the street. Nothing without the guide, or off its road.
+  Widget? _manoeuvreCard(ColorScheme scheme) {
+    final next = _guide?.upcoming;
+    if (next == null) return null;
+    final (step, left) = next;
+    final street = const {'stop', 'arrive'}.contains(step.kind) ? null : step.street;
+    final action = guideAction(step), distance = guideDistance(left);
+    return IgnorePointer(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520),
+        child: Semantics(container: true, label: tr('Dans {distance}, {action}.', {'distance': distance, 'action': action}), excludeSemantics: true,
+            child: Material(key: const Key('manoeuvre-guide'), elevation: 6, color: scheme.inverseSurface, borderRadius: BorderRadius.circular(12),
+                child: Padding(padding: const EdgeInsets.fromLTRB(12, 10, 16, 10), child: Row(spacing: 12, children: [
+                  Icon(guideIcon(step), size: 40, color: scheme.onInverseSurface),
+                  Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(distance, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: scheme.onInverseSurface, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15)),
+                    Text(street ?? action[0].toUpperCase() + action.substring(1), maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: scheme.onInverseSurface, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
+                  ])),
+                ]))))));
   }
 
   /// [_notice] over the map; it never takes a touch.
@@ -771,7 +858,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Founder, 4 December 2026: his route in black; once a client is added, blue up to that client and black for the
   /// rest; possible clients in orange (those waiting for his answer, and those off his way, almost transparent).
   /// Widest underneath so all stay readable.
-  List<RidePath> _drawn(Color black) => [
+  List<RidePath> _drawn(Color black) {
+    final served = _served(black), guide = _guide, target = _guideTarget, ahead = guide?.road.rest();
+    if (guide == null || target == null || ahead == null || guide.arrived) return served;
+    return guidedPaths(served, ahead, target, toClient: _guideFor?.endsWith('/p') ?? false, black: black);
+  }
+
+  /// The lines as the server draws them, without the voice guide.
+  List<RidePath> _served(Color black) => [
     // Orange first, underneath everything: almost transparent, it never hides the road.
     for (final n in _visibleNearby) RidePath.nearby([n.pickup, n.dropoff]),
     if (_plan != null) ...RidePath.tour(_plan!, _stops.where((s) => s.pickup).firstOrNull?.point, black)
@@ -1223,6 +1317,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final drawn = _drawn(scheme.primary);
+    final manoeuvre = _following ? _manoeuvreCard(scheme) : null;
     final tour = _tour;
     // His clients in blue; the possible ones in orange.
     final mine = [for (final s in _stops) if (s.pickup) s.point];
@@ -1259,17 +1354,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
             }, paths: drawn, clients: mine, prospects: possible, driver: _following ? _position : null, follow: _following, heading: _heading))))),
         if (lying) ...[
           _dashboard(theme, media, drawn, tour, offer),
-          if (_notice != null)
+          if (_notice != null || manoeuvre != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(left: false, bottom: false, child: Padding(
-                padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: _noticeCard(scheme)))),
+                padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0),
+                child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [?manoeuvre, if (_notice != null) _noticeCard(scheme)])))),
         ] else ...[
           if (widget.title.isNotEmpty) SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: _backButton(scheme))),
           // The apps that guide turn by turn, clear of the back arrow.
-          if (_following && (tour.isNotEmpty || _notice != null))
+          if (_following && (tour.isNotEmpty || _notice != null || manoeuvre != null))
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
                   // In the open panel too, where « Urgence » and the road report no longer cover them.
+                  if (manoeuvre != null && !_panelOpen) manoeuvre,
                   if (tour.isNotEmpty && !_panelOpen)
                     ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour))),
                   if (_notice != null) _noticeCard(scheme),

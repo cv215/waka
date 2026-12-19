@@ -84,6 +84,15 @@ class VoiceGuide {
     return _capital('${guideAction(step)}.');
   }
 
+  /// The manoeuvre shown on the screen (founder, 19 December 2026: « commence le suivi vocal »): the next one ahead of
+  /// the car and how many metres are left before it; null off the road, before the car is seen on it and once arrived.
+  (GuideStep, double)? get upcoming {
+    final at = road.progress;
+    if (at == null || _arrived || road.offRoad || road.offBy > offRoadMetres) return null;
+    final i = _nextStep(at);
+    return i == null ? null : (view.steps[i], math.max(0.0, view.steps[i].along - at));
+  }
+
   /// The next manoeuvre ahead of the car; one just reached still counts for a few metres.
   int? _nextStep(double at) {
     for (var i = 0; i < view.steps.length; i++) {

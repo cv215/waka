@@ -125,6 +125,24 @@ void main() {
     expect(townMetres(start, corner), closeTo(half * 2 * 1.3, 1));
   });
 
+  test('ce qui reste de la route devant la voiture, pour la ligne de la carte (MapLibre, 19 décembre 2026)', () {
+    final road = DrivingRoad(const [start, corner, arrival]);
+    expect(road.rest(), [start, corner, arrival], reason: 'before the first position, the whole road');
+    final middle = RidePoint((start.latitude + corner.latitude) / 2, start.longitude);
+    road.moved(middle);
+    final rest = road.rest()!;
+    expect(rest.length, 3);
+    expect(metresBetween(rest.first, middle), lessThan(2));
+    expect(rest.sublist(1), [corner, arrival]);
+    road.moved(corner);
+    expect(road.rest()!.last, arrival);
+    expect(road.rest()!.length, 2);
+    road.moved(arrival);
+    expect(road.rest(), isNull, reason: 'nothing left once there');
+    road.moved(const RidePoint(3.85, 11.54));
+    expect(road.rest(), isNull, reason: 'off the road');
+  });
+
   test('la carte suit la route, sauf s’il roule vraiment ailleurs', () {
     expect(drivingHeading(road: 90, driven: 120), 90);
     expect(drivingHeading(road: 350, driven: 20), 350, reason: 'through north');

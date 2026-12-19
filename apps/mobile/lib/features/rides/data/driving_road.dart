@@ -60,6 +60,21 @@ class DrivingRoad {
     return (math.atan2(east, north) * 180 / math.pi + 360) % 360;
   }
 
+  /// What is left of the road in front of the car, from the point of the road where it is; the whole road before it is
+  /// seen on it, null off the road. The map draws only this (founder, 19 December 2026, MapLibre: the line drawn is the
+  /// road the voice says).
+  List<RidePoint>? rest() {
+    final here = _progress;
+    if (offRoad) return null;
+    if (here == null) return path;
+    if (path.length < 2 || here >= _along.last) return null;
+    var i = 1;
+    while (i < path.length - 1 && _along[i] <= here) {
+      i++;
+    }
+    return [_pointAt(here), ...path.sublist(i)];
+  }
+
   RidePoint _pointAt(double along) {
     var i = 1;
     while (i < path.length - 1 && _along[i] < along) {

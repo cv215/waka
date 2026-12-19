@@ -59,15 +59,26 @@ RidePoint _gps = start;
 final _spoken = <String>[];
 var _now = DateTime(2026, 12, 18, 10);
 
+/// What the map was last asked to draw: its lines and which way it looks.
+List<RidePath> _paths = const [];
+double? _heading;
+
 Widget _map(BuildContext context, RidePoint? a, RidePoint? b, void Function(RidePoint) onTap,
         {RidePoint? driver, List<RidePath>? paths, List<RidePoint>? clients, bool follow = false, double? heading,
-        String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) =>
-    ColoredBox(color: Colors.green, child: Text(follow ? 'suivi' : 'carte'));
+        String? carColour, List<RidePoint>? prospects, void Function(RidePoint)? onCentre}) {
+  _paths = paths ?? const [];
+  _heading = heading;
+  return ColoredBox(color: Colors.green, child: Text(follow ? 'suivi' : 'carte'));
+}
+
+RidePath? _line(String name) => _paths.where((p) => p.name == name).firstOrNull;
 
 /// The driver's screen during a paid ride: navigation starts by itself, the guide asks for its road.
 Future<GuideFixture> _open(WidgetTester tester, {void Function(GuideFixture)? before, String saved = 'on', Size size = const Size(390, 844)}) async {
   _gps = start;
   _spoken.clear();
+  _paths = const [];
+  _heading = null;
   _now = DateTime(2026, 12, 18, 10);
   FlutterSecureStorage.setMockInitialValues({'waka_voice_guide': saved}); // the phone's own store, played here
   voiceGuideClock = () => _now;
@@ -217,6 +228,11 @@ void main() {
       expect(box.left >= 0 && box.right <= size.width && box.top >= 0 && box.bottom <= size.height, isTrue, reason: '$box');
       expect(find.text('Google Maps'), findsWidgets);
       expect(find.text('Waze'), findsWidgets);
+      // The manoeuvre over the map (19 December 2026): whole, and never over the buttons.
+      final card = tester.getRect(find.byKey(const Key('manoeuvre-guide')));
+      expect(card.left >= 0 && card.right <= size.width && card.top >= 0 && card.bottom <= size.height, isTrue, reason: '$card');
+      expect(card.overlaps(box), isFalse, reason: '$card $box');
+      expect(button.hitTestable(), findsOneWidget);
       await tester.tap(button);
       await settle(tester);
       expect(find.byIcon(Icons.voice_over_off), findsOneWidget);
@@ -237,5 +253,95 @@ void main() {
     expect(_spoken.single, 'Dans 600 mètres, tourne à gauche sur Avenue Foch.');
     expect(find.text('Google Maps'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  // Founder, 19 December 2026: « passe tout sur MapLibre, d'abord sur la démo et commence le suivi vocal ».
+  testWidgets('suivi vocal : la ligne bleue est la route dite, coupée derrière la voiture, et la carte regarde où elle va', (tester) async {
+    await _open(tester);
+    var blue = _line(RidePath.toClient)!;
+    expect(metresBetween(blue.points.first, start), lessThan(5));
+    expect(metresBetween(blue.points.last, pickup), lessThan(5));
+    expect(blue.color, RidePath.blue);
+    // North up the street.
+    expect(_heading, closeTo(0, 1));
+    await _driveTo(tester, 3.8645, 11.5202);
+    blue = _line(RidePath.toClient)!;
+    expect(metresBetween(blue.points.first, const RidePoint(3.8645, 11.5202)), lessThan(5));
+    expect(blue.points.length, 3);
+    // Past the corner, west along Avenue Foch.
+    await _driveTo(tester, 3.8667, 11.5200);
+    await _driveTo(tester, 3.8667, 11.5191);
+    expect(_heading, closeTo(270, 2));
+    expect(_line(RidePath.toClient)!.points.length, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('suivi vocal : la prochaine manœuvre à l’écran, sa flèche, sa distance et sa rue', (tester) async {
+    await _open(tester);
+    expect(find.byKey(const Key('manoeuvre-guide')), findsOneWidget);
+    expect(find.text('Avenue Foch'), findsOneWidget);
+    expect(find.byIcon(Icons.turn_left), findsOneWidget);
+    expect(find.text('700 mètres'), findsOneWidget);
+    expect(find.bySemanticsLabel('Dans 700 mètres, tourne à gauche sur Avenue Foch.'), findsOneWidget);
+    await _driveTo(tester, 3.8667, 11.5191);
+    // Then the meeting point: no street, what to look for.
+    expect(find.text('Ton point de rendez-vous est sur ta droite'), findsOneWidget);
+    expect(find.byIcon(Icons.person_pin_circle), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('guide coupé : ni bandeau ni ligne du guide, la ligne du serveur revient', (tester) async {
+    await _open(tester);
+    expect(_line(RidePath.toClient)!.points.length, 3);
+    await tester.tap(find.byKey(const Key('guide-vocal')));
+    await tester.pump();
+    expect(find.byKey(const Key('manoeuvre-guide')), findsNothing);
+    final blue = _line(RidePath.toClient);
+    expect(blue == null || blue.points.length != 3 || metresBetween(blue.points[1], const RidePoint(3.8667, 11.5202)) > 5, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('hors de la route du guide : plus de bandeau tant qu’un nouvel itinéraire n’est pas là', (tester) async {
+    final server = await _open(tester);
+    server.fails = PhotoFailure.tooManyAttempts;
+    await _driveTo(tester, 3.8612, 11.5230);
+    await _driveTo(tester, 3.8616, 11.5232);
+    expect(find.byKey(const Key('manoeuvre-guide')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  group('guidedPaths', () {
+    const black = Colors.black, a = RidePoint(3.86, 11.52), b = RidePoint(3.87, 11.52), c = RidePoint(3.88, 11.52), d = RidePoint(3.89, 11.52);
+    final nearby = RidePath.nearby([a, d]), possible = RidePath.client([c, d]);
+
+    test('vers le client : la route du guide en bleu, la suite de la tournée du serveur en noir, l’ordre gardé', () {
+      final served = [nearby, RidePath.approach([a, const RidePoint(3.865, 11.53), b]), RidePath.combined([b, c, d], black), possible];
+      final out = guidedPaths(served, [a, const RidePoint(3.865, 11.52), b], b, toClient: true, black: black);
+      expect(out.map((p) => p.name), ['nearby', RidePath.toClient, 'combine', 'client']);
+      expect(out[1].points, [a, const RidePoint(3.865, 11.52), b]);
+      expect(out[2].points, [b, c, d]);
+    });
+
+    test('client à bord : la route du guide puis la suite, en noir, d’un seul trait', () {
+      final served = [RidePath.combined([a, const RidePoint(3.875, 11.53), c, d], black)];
+      final out = guidedPaths(served, [a, b, c], c, toClient: false, black: black);
+      expect(out.single.name, 'combine');
+      expect(out.single.points, [a, b, c, d]);
+    });
+
+    test('sans tournée du serveur : la route du guide seule, au-dessus des lignes orange', () {
+      final out = guidedPaths([nearby, possible], [a, b], b, toClient: true, black: black);
+      expect(out.map((p) => p.name), ['nearby', RidePath.toClient, 'client']);
+    });
+
+    test('une tournée qui ne passe pas près du but : rien de la suite n’est inventé', () {
+      final out = guidedPaths([RidePath.combined([c, d], black)], [a, b], b, toClient: true, black: black);
+      expect(out.map((p) => p.name), [RidePath.toClient]);
+    });
+
+    test('moins de deux points : les lignes du serveur telles quelles', () {
+      final served = [nearby];
+      expect(guidedPaths(served, [a], b, toClient: true, black: black), same(served));
+    });
   });
 }
