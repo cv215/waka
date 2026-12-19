@@ -142,6 +142,7 @@ void main() {
       'Dans 250 mètres, ton point de rendez-vous est sur ta droite.',
     ], reason: 'at the meeting point itself the page says it, with the client’s first name');
     expect(find.text('Tu es arrivé au point de rendez-vous d’Awa.'), findsOneWidget);
+    expect(find.byKey(const Key('manoeuvre-guide')), findsNothing, reason: 'arrived: no « Dans 50 mètres » left on screen (Yaoundé trial)');
     expect(server.asked, hasLength(1), reason: 'the car stayed on the road: nothing asked again');
     // Founder, 19 December 2026: « enlève aussi Waze et Google Maps, ils doivent rester sur mon app ».
     expect(find.text('Google Maps'), findsNothing);
