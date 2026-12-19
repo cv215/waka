@@ -3128,6 +3128,7 @@ const english = <String, String>{
   'Elle sert à trouver ton point de départ et à te montrer la voiture qui arrive.': 'It is used to find your pickup point and to show you the car on its way.',
   'Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.': 'If your email app does not open, write to us at {address}.',
   'Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.': 'No email app opened. Write to us at {address}.',
+  'Ton compte est suspendu. Pour en savoir plus, écris-nous à {address}.': 'Your account is suspended. To find out more, write to us at {address}.',
   'Copier l’adresse': 'Copy the address',
   'Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.': 'Your car’s number of seats is missing: no request can reach you.',
   'Ajouter mes places': 'Add my seats',

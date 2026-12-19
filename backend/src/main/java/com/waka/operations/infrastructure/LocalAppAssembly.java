@@ -626,6 +626,10 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
         return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team);
     }
+    /** Founder, 19 December 2026 (« Les 4 corrections »): suspending an account and lifting it, ASSISTANCE. */
+    @Bean com.waka.identity.admin.AccountSuspensions accountSuspensions(PersistentAdminService admin, AdminTeam team) {
+        return new com.waka.identity.admin.AccountSuspensions(admin, team);
+    }
     /** Founder, 6 December 2026 (« Alertes, puis toi »): the payment disputes waiting more than 24 hours, told to him. */
     @Bean com.waka.identity.admin.PaymentDisputeWatch paymentDisputeWatch(PersistentAdminService admin, EmailAccounts emailAccounts, Clock clock) {
         return new com.waka.identity.admin.PaymentDisputeWatch(admin, emailAccounts, clock);

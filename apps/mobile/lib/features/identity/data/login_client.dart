@@ -1305,7 +1305,9 @@ class LoginClient
             >= 500 => LoginFailure.unavailable,
             _ => LoginFailure.invalidResponse,
           }, retryAfter: response.statusCode == 429 ? parseRetryAfter(response.headers.value('retry-after')) : null,
-              code: response.statusCode == 422 ? await _problemCode(response.headers.contentType?.mimeType, response) : null);
+              // Founder, 19 December 2026: a 403 tells a suspended account (ACCOUNT_SUSPENDED) from any other refusal.
+              code: response.statusCode == 422 || response.statusCode == 403
+                  ? await _problemCode(response.headers.contentType?.mimeType, response) : null);
         }
         final bytes = <int>[];
         await for (final chunk in response) {

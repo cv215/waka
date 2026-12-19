@@ -1755,3 +1755,60 @@ class DeviceSearch {
     return DeviceSearch(found, List.unmodifiable(rows));
   }
 }
+
+/// Founder, 19 December 2026 (« Les 4 corrections »): one decision on an account, newest first in [AccountSheet.history].
+/// [by] is a post label (« Fondateur », « Service client »...), never an address; [reason] is null when it cannot be read.
+class AccountDecision {
+  const AccountDecision(this.action, this.at, this.by, this.reason);
+  final String action, by;
+  final DateTime at;
+  final String? reason;
+  bool get suspends => action == 'suspend';
+  factory AccountDecision.parse(Object? value) {
+    final m = exact(value, {'action', 'at', 'by', 'reason'});
+    final action = m['action'], by = m['by'], reason = m['reason'];
+    if (action is! String || !{'suspend', 'lift'}.contains(action) || by is! String || by.isEmpty || by.length > 80) {
+      throw const ResponseShapeError();
+    }
+    if (reason != null && (reason is! String || reason.isEmpty || reason.runes.length > accountReasonMax)) throw const ResponseShapeError();
+    return AccountDecision(action, instant(m['at']), by, reason as String?);
+  }
+}
+
+/// The reason of a suspension or of its lifting: 1 to 300 characters, as the server counts them.
+const accountReasonMax = 300;
+
+/// Founder, 19 December 2026: the sheet of one account for the assistance. [state]: active, suspended or closing.
+/// [blockedBy]: why this agent may neither suspend nor lift now (SELF, FOUNDER, FOUNDER_DECISION, CLOSING), null when he may.
+class AccountSheet {
+  const AccountSheet(this.accountId, this.state, this.driver, this.team, this.suspension, this.rides, this.voyages, this.payments,
+      this.blockedBy, this.history);
+  final String accountId, state;
+  final bool driver, team;
+  final AccountDecision? suspension;
+  final int rides, voyages, payments;
+  final String? blockedBy;
+  final List<AccountDecision> history;
+  bool get suspended => state == 'suspended';
+  bool get mayDecide => blockedBy == null && state != 'closing';
+  factory AccountSheet.parse(Object? value) {
+    final m = exact(value, {'accountId', 'state', 'driver', 'team', 'suspension', 'engagements', 'blockedBy', 'history'});
+    final state = m['state'], driver = m['driver'], team = m['team'], blocked = m['blockedBy'], history = m['history'];
+    if (state is! String || !{'active', 'suspended', 'closing'}.contains(state) || driver is! bool || team is! bool) {
+      throw const ResponseShapeError();
+    }
+    if (blocked != null && (blocked is! String || !{'SELF', 'FOUNDER', 'FOUNDER_DECISION', 'CLOSING'}.contains(blocked))) {
+      throw const ResponseShapeError();
+    }
+    final e = exact(m['engagements'], {'rides', 'voyages', 'payments'});
+    int count(Object? n) => n is int && n >= 0 && n <= 100000 ? n : throw const ResponseShapeError();
+    if (history is! List || history.length > 10) throw const ResponseShapeError();
+    final decisions = List<AccountDecision>.unmodifiable(history.map(AccountDecision.parse));
+    final suspension = m['suspension'] == null ? null : AccountDecision.parse(m['suspension']);
+    // A decision in force only while suspended, and always a suspension.
+    if ((suspension != null) != (state == 'suspended' && decisions.isNotEmpty && decisions.first.suspends)) throw const ResponseShapeError();
+    if (suspension != null && !suspension.suspends) throw const ResponseShapeError();
+    return AccountSheet(uuid(m['accountId']), state, driver, team, suspension, count(e['rides']), count(e['voyages']),
+        count(e['payments']), blocked as String?, decisions);
+  }
+}

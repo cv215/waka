@@ -315,6 +315,18 @@ public final class PersistentSessionService {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /**
+     * Founder, 19 December 2026: a suspended account loses every session at once, inside the caller's transaction (the
+     * administration's, which holds the gate). The account must already be suspended, so that nothing opens again.
+     */
+    public void endAllSessionsOfSuspended(UUID accountId, Instant current) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("TRANSACTION_REQUIRED");
+        var status = jdbc.query("SELECT status FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
+                (rs, n) -> rs.getString(1), gate, accountId.toString());
+        if (status.isEmpty() || !"DISABLED".equals(status.getFirst())) throw new IllegalStateException("ACCOUNT_NOT_SUSPENDED");
+        endAllSessions(accountId, current);
+    }
+
     /** Inside the caller's transaction: ends every open session of the account (a new password closes them all). */
     void endAllSessions(UUID accountId, Instant current) {
         // Trusted administration devices too: after a new password, each one signs in fully again.

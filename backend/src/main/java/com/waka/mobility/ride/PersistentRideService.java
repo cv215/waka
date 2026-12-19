@@ -1772,6 +1772,10 @@ public final class PersistentRideService {
     /** Seats the driver's approved vehicle offers, when his access is effective; null otherwise. */
     private Integer offeredSeats(String driver, Instant now) { return rights(driver, now).seats(); }
     private Rights rights(String driver, Instant now) {
+        // Founder, 19 December 2026: a suspended (or closed) account drives nobody, whatever its file says.
+        if (jdbc.queryForList("SELECT 1 FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE'", Integer.class, gate, driver).isEmpty()) {
+            return new Rights(false, null);
+        }
         var basis = applications.accessBasisLocked(UUID.fromString(driver), now);
         boolean drives = Set.of("active", "provisional").contains(DriverAccessService.evaluate(basis, now).access());
         return new Rights(drives, drives ? basis.offeredSeats() : null);

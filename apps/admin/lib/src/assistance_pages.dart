@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'account_sheet.dart';
 import 'admin_api.dart' show ApiProblem;
 import 'admin_theme.dart';
 import 'agent_session.dart';
@@ -467,6 +468,9 @@ class _AssistancePageState extends State<AssistancePage> {
             child: const Text('Débloquer'),
           ),
         )),
+      const Divider(height: 32),
+      // Founder, 19 December 2026 (« Les 4 corrections »): suspending an account, and lifting it.
+      AccountSheetCard(key: const ValueKey('fiche-compte'), session: s),
     ]);
   }
 }

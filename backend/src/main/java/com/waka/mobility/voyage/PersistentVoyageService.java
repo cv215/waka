@@ -77,10 +77,11 @@ public final class PersistentVoyageService {
     /**
      * Founder, 13 December 2026: the voyages of a driver whose approval was withdrawn leave the search and take no new
      * booking; those already booked stay for the assistance. A driver still approved has an approved file, open or still
-     * serving during a change of situation.
+     * serving during a change of situation. Founder, 19 December 2026: and an account that is not suspended.
      */
     private static final String DRIVER_STILL_APPROVED = "EXISTS (SELECT 1 FROM driver_application a WHERE a.gate_hash=v.gate_hash "
-            + "AND a.account_id=v.driver_account_id AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1))";
+            + "AND a.account_id=v.driver_account_id AND a.state='approved' AND (a.open_marker=1 OR a.serving_marker=1)) "
+            + "AND EXISTS (SELECT 1 FROM identity_account i WHERE i.gate_hash=v.gate_hash AND i.id=v.driver_account_id AND i.status='ACTIVE')";
     private final SecureRandom random = new SecureRandom();
     /** For {@link #settleUnsettled}, which nobody's session opens. */
     private final TransactionTemplate settlements;
@@ -328,6 +329,11 @@ public final class PersistentVoyageService {
             // A locking read: never the snapshot from before a withdrawal committed just now (security review, 13 December).
             if (jdbc.queryForObject("SELECT COUNT(*) FROM driver_application a WHERE a.gate_hash=? AND a.account_id=? AND a.state='approved' "
                     + "AND (a.open_marker=1 OR a.serving_marker=1) FOR SHARE", Integer.class, gate, voyage.getFirst()[0]) == 0) {
+                return new Out<ReservationView>(null, VoyageException.Code.NOT_FOUND);
+            }
+            // Founder, 19 December 2026: nor a suspended driver's voyage (read with a lock, like the withdrawal above).
+            if (jdbc.queryForObject("SELECT COUNT(*) FROM identity_account WHERE gate_hash=? AND id=? AND status='ACTIVE' FOR SHARE",
+                    Integer.class, gate, voyage.getFirst()[0]) == 0) {
                 return new Out<ReservationView>(null, VoyageException.Code.NOT_FOUND);
             }
             if (actor.equals(voyage.getFirst()[0])) return new Out<ReservationView>(null, VoyageException.Code.OWN_VOYAGE);

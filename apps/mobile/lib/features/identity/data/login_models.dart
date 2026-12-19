@@ -26,7 +26,8 @@ class LoginProblem implements Exception {
   final LoginFailure failure;
   /// A 429 with a Retry-After header: how long the server asks to wait (null without the header).
   final Duration? retryAfter;
-  /// The server's own code of a 422 when it could be read (the price preview tells its refusals apart); null otherwise.
+  /// The server's own code of a 422 or a 403 when it could be read (the price preview tells its refusals apart, a 403 a
+  /// suspended account); null otherwise.
   final String? code;
   @override
   String toString() => 'LoginProblem(${failure.name})';

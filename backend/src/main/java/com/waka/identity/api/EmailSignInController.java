@@ -238,6 +238,8 @@ public class EmailSignInController {
         if (error.code() == EmailException.Code.RATE_LIMITED) {
             return new ProfileHttpException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", error.retryAfterSeconds());
         }
+        // Founder, 19 December 2026: the app says the account is suspended, in French and in English.
+        if (error.code() == EmailException.Code.ACCOUNT_SUSPENDED) return new ProfileHttpException(HttpStatus.FORBIDDEN, "ACCOUNT_SUSPENDED", 0);
         return new ResponseStatusException(switch (error.code()) {
             case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
             case WEAK_PASSWORD -> HttpStatus.UNPROCESSABLE_CONTENT;
@@ -245,6 +247,7 @@ public class EmailSignInController {
             case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case EMAIL_ALREADY_USED, PHONE_ALREADY_USED, NO_EMAIL -> HttpStatus.CONFLICT;
             case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case ACCOUNT_SUSPENDED -> HttpStatus.FORBIDDEN;
         });
     }
 }

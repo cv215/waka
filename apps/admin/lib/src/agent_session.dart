@@ -81,6 +81,8 @@ String messageFor(Object error) {
     'TOO_MANY_PENDING' => 'Tu as déjà 20 demandes de retrait en attente. Attends qu’une décision soit prise avant d’en faire une autre.',
     'WITHDRAWAL_PENDING' => 'Une demande de retrait attend déjà pour ce chauffeur. Elle est dans « Demandes de retrait ».',
     'ALREADY_DECIDED' => 'Cette demande a déjà été décidée par quelqu’un d’autre. Actualise la liste.',
+    // Founder, 19 December 2026: an agent whose own account is suspended cannot sign in to the administration either.
+    'ACCOUNT_SUSPENDED' => 'Ce compte est suspendu. Seul le fondateur peut lever la suspension.',
     'SUPER_ADMIN_ONLY' => 'Le rôle de super administrateur ne se donne pas depuis l’administration : il reste au fondateur.',
     _ => error.status == 400 ? 'Demande refusée : vérifie les informations saisies.' : 'Action refusée (${error.status}).',
   };

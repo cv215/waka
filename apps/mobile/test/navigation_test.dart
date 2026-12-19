@@ -190,6 +190,14 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
     await tester.pumpAndSettle();
     expect(find.text('Adresse ou mot de passe incorrect.'), findsOneWidget);
+    // Founder, 19 December 2026: the right password of a suspended account gets the reason, and where to ask.
+    server.failureCode = 'ACCOUNT_SUSPENDED';
+    await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ton compte est suspendu. Pour en savoir plus, écris-nous à assistance@ouimoon.com.'), findsOneWidget);
+    expect(find.text('Adresse ou mot de passe incorrect.'), findsNothing);
+    expect(find.text('carte de Awa Ngono'), findsNothing);
+    server.failureCode = null;
     server.signInFailure = LoginFailure.limited;
     await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
     await tester.pumpAndSettle();

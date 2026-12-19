@@ -719,6 +719,21 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 
 Les textes font de 1 à 1 000 caractères et sont stockés chiffrés ; depuis le 6 décembre 2026 (revue 7, H1), aussi 2 000 octets UTF-8 au plus, et un incident a ses limites de taille (K47). Aucune pièce jointe n'est acceptée pour l'instant. Les messages portent l'un des rôles `client`, `driver`, `assistance` ou `finance` (K47).
 
+#### Suspendre un compte (T40, migration V92)
+
+Fondateur, 19 décembre 2026 : « Les 4 corrections ». Fonction `ASSISTANCE` (T40 : « agent compétent et assistance » ; A02 : l'assistance traite engagements et incidents avec motif), avec la session client et la session d'administration. Sans la fonction : 403 `ACTION_NOT_ALLOWED`.
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /api/v1/admin/accounts/{accountId}` | Sans corps. | 200 exactement `{accountId, state, driver, team, suspension, engagements, blockedBy, history}` : `state` vaut `active`, `suspended` ou `closing` ; `suspension` (la suspension en cours, sinon `null`) et chaque entrée de `history` (10 au plus, la plus récente d'abord) valent `{action: suspend\|lift, at, by, reason}`, où `by` est le libellé du poste (« Fondateur », « Service client »…), jamais une adresse ; `engagements` vaut `{rides, voyages, payments}` (courses en cours, voyages à venir, paiements ou retraits pas encore réglés) ; `blockedBy` dit pourquoi cet agent ne peut ni suspendre ni lever maintenant (`SELF`, `FOUNDER`, `FOUNDER_DECISION`, `CLOSING`), sinon `null`. |
+| `POST /api/v1/admin/accounts/{accountId}/suspensions` | `Idempotency-Key` obligatoire. Exactement `{"reason": "..."}`, 1 à 300 caractères, stocké chiffré et jamais écrit dans les journaux du serveur. | 200 la fiche, suspendue. La même clé avec le même corps rend la même fiche, sans nouvelle ligne ; la même clé avec un autre corps : 409 `IDEMPOTENCY_KEY_REUSED`. |
+| `POST /api/v1/admin/accounts/{accountId}/suspension-lifts` | Idem. | 200 la fiche, active. |
+
+Refus : 403 `SELF_SUSPENSION_FORBIDDEN` (sur soi-même), 403 `FOUNDER_PROTECTED` (le fondateur), 403 `FOUNDER_ONLY` (lever une suspension décidée par le fondateur, ou posée avant le 19 décembre 2026, est réservé au fondateur), 409 `ALREADY_SUSPENDED`, 409 `NOT_SUSPENDED`, 409 `ACCOUNT_NOT_ACTIVE` (compte en cours de fermeture), 429 `TOO_MANY_REQUESTS` (30 décisions par jour pour un agent ; le fondateur n'a pas de limite). Un identifiant inconnu, ou un membre de l'équipe pour quelqu'un d'autre que le fondateur (suspendre l'équipe lui est réservé) : 404. Chaque décision est inscrite au journal d'audit (`ACCOUNT_SUSPENDED`, `ACCOUNT_SUSPENSION_LIFTED`, motif `SUSPENDED_BY_FOUNDER`, `SUSPENDED_BY_ASSISTANCE`, `LIFTED_BY_FOUNDER` ou `LIFTED_BY_ASSISTANCE`, jamais le texte). Un refus qui touche aux droits (soi-même, le fondateur, l'équipe) y laisse une ligne `DENIED` (`ACCOUNT_SUSPENSION_DENIED` ou `ACCOUNT_SHEET_DENIED`), une fois par minute au plus pour la même personne, le même compte et le même motif ; un identifiant inconnu n'écrit rien. Un motif illisible (altéré en base) est rendu `null`.
+
+Effets d'une suspension, dans la même transaction : le compte passe à `DISABLED` ; toutes ses sessions (application et administration) et ses appareils de confiance s'arrêtent ; ses appareils de notification sont oubliés ; un chauffeur passe hors ligne, ses propositions sans réponse expirent, et ses voyages ne sont plus proposés ; ses recherches de course et ses demandes de voyage ouvertes sont annulées. Aucun argent ne bouge : ni ligne du registre, ni subvention. Une course ou un voyage déjà commencé continue (T40 : pas d'arrêt automatique dangereux) ; la fiche montre ce qui est en cours. Ensuite, la connexion par e-mail (après le bon mot de passe seulement) et par Google répond 403 `ACCOUNT_SUSPENDED` ; un mauvais mot de passe reste 401. Lever la suspension rend le compte actif ; les anciennes sessions ne reviennent pas.
+
+
 ### K31 - Courses en ville (R13)
 
 Ces routes sont réalisées côté serveur et ne sont pas assemblées par défaut (503). Elles attendent le fournisseur de cartes (distance du devis, temps de route jusqu'au client) et le paiement.

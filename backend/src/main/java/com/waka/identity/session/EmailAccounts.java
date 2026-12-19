@@ -280,7 +280,8 @@ public final class EmailAccounts {
             });
             if (snapshot.locked) throw failure(EmailException.Code.RATE_LIMITED);
             // Always one slow check, even for an unknown address or an account without a password.
-            boolean right = passwords.matches(password, snapshot.hash) && usable(snapshot.status);
+            // Founder, 19 December 2026: a suspended account is told so, but only once the password is right.
+            boolean right = passwords.matches(password, snapshot.hash) && (usable(snapshot.status) || SUSPENDED.equals(snapshot.status));
             if (!right) throw failure(EmailException.Code.INVALID_CREDENTIALS);
             String upgraded = passwords.outdated(snapshot.hash) ? passwords.hash(password) : null;
             char[] token = crypto.newToken();
@@ -293,10 +294,13 @@ public final class EmailAccounts {
                             (rs, n) -> new String[] { rs.getString(1), rs.getString(2) }, gate, snapshot.id.toString());
                     // The password changed, or the account was closed, between the check and now.
                     // Or somebody who holds the database put there a password of their own, or the address of another account.
-                    if (current.isEmpty() || !usable(current.getFirst()[0]) || !snapshot.hash.equals(current.getFirst()[1])
+                    if (current.isEmpty() || !snapshot.hash.equals(current.getFirst()[1])
                             || !genuine(MoneySeals.Kind.PASSWORD, snapshot.id) || !genuine(MoneySeals.Kind.EMAIL, snapshot.id)) {
                         return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                     }
+                    // Suspended (by the assistance or the founder): no session at all, and the app says why.
+                    if (SUSPENDED.equals(current.getFirst()[0])) return Outcome.refused(EmailException.Code.ACCOUNT_SUSPENDED);
+                    if (!usable(current.getFirst()[0])) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                     AccountDeletions.reopen(jdbc, gate, snapshot.id, now);
                     jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, emailMac);
                     if (upgraded != null) {
@@ -624,6 +628,8 @@ public final class EmailAccounts {
 
     /** An account in its deletion delay can still sign in: that cancels the deletion. */
     private static boolean usable(String status) { return "ACTIVE".equals(status) || "CLOSING".equals(status); }
+    /** Founder, 19 December 2026: the status of a suspended account. */
+    private static final String SUSPENDED = "DISABLED";
 
     // ---- Google (K40 + K41) ----
 
@@ -654,6 +660,10 @@ public final class EmailAccounts {
                     UUID accountId;
                     if (!byGoogle.isEmpty()) {
                         AccountRow account = byGoogle.getFirst();
+                        // Founder, 19 December 2026: Google proved this very account; it is told it is suspended.
+                        if (SUSPENDED.equals(account.status) && genuine(MoneySeals.Kind.GOOGLE, account.id)) {
+                            return Outcome.refused(EmailException.Code.ACCOUNT_SUSPENDED);
+                        }
                         // A Google account put by hand on somebody else's account opens nothing.
                         if (!usable(account.status) || !genuine(MoneySeals.Kind.GOOGLE, account.id)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                         accountId = account.id;
@@ -666,6 +676,10 @@ public final class EmailAccounts {
                         }
                     } else if (!byEmail.isEmpty()) {
                         AccountRow account = byEmail.getFirst();
+                        // Google proved the address of this account: it is told it is suspended, and nothing of it changes.
+                        if (SUSPENDED.equals(account.status) && genuine(MoneySeals.Kind.EMAIL, account.id)) {
+                            return Outcome.refused(EmailException.Code.ACCOUNT_SUSPENDED);
+                        }
                         if (!usable(account.status) || !genuine(MoneySeals.Kind.EMAIL, account.id)) return Outcome.refused(EmailException.Code.INVALID_CREDENTIALS);
                         // The address already belongs to an account opened with another Google account.
                         if (account.googleMac != null) return Outcome.refused(EmailException.Code.EMAIL_ALREADY_USED);

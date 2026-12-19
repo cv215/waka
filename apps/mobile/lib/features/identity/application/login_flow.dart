@@ -62,6 +62,9 @@ class LoginFlow extends ChangeNotifier {
   LoginFailure? failure;
   /// With [LoginFailure.limited]: the wait the server asked for (Retry-After), when it said one.
   Duration? failureRetryAfter;
+  /// Founder, 19 December 2026: the last sign-in was refused because the account is suspended (said only after the right
+  /// password, or Google's proof).
+  bool accountSuspended = false;
   ProfileFailure? profileFailure;
   ProfileSnapshot? _profile;
   bool profileNeedsReview = false;
@@ -615,6 +618,7 @@ class LoginFlow extends ChangeNotifier {
     busy = true;
     failure = null;
     failureRetryAfter = null;
+    accountSuspended = false;
     profileFailure = null;
     applicationFailure = null;
     notice = null;
@@ -624,6 +628,7 @@ class LoginFlow extends ChangeNotifier {
     } on LoginProblem catch (problem) {
       failure = problem.failure;
       failureRetryAfter = problem.retryAfter;
+      accountSuspended = problem.failure == LoginFailure.denied && problem.code == 'ACCOUNT_SUSPENDED';
     } on ProfileProblem catch (problem) {
       profileFailure = problem.failure;
     } on ApplicationProblem catch (problem) {

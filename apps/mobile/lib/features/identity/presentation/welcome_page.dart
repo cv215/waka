@@ -8,6 +8,7 @@ import '../../../core/presentation/language_step.dart';
 import '../../../core/presentation/ouimoon_launch.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_logo.dart';
+import '../../drivers/presentation/authorization_withdrawn.dart' show supportAddress;
 import '../../home/presentation/home_shell.dart';
 import '../application/login_flow.dart';
 import '../data/login_client.dart';
@@ -97,8 +98,12 @@ class _WelcomePageState extends State<WelcomePage> {
     _hadSession = has;
   }
 
+  /// Founder, 19 December 2026: what a suspended account reads when it signs in (with its right password, or Google).
+  static String get suspendedText =>
+      tr('Ton compte est suspendu. Pour en savoir plus, écris-nous à {address}.', {'address': supportAddress});
+
   /// The refusal of the last e-mail action, in plain words. [signIn]: a 401 is a wrong address or password, not a code.
-  String? _failure({bool signIn = false}) => _viaGoogle ? null : switch (_flow.failure) {
+  String? _failure({bool signIn = false}) => _viaGoogle ? null : _flow.accountSuspended ? suspendedText : switch (_flow.failure) {
     null => null,
     LoginFailure.denied => signIn ? tr('Adresse ou mot de passe incorrect.') : tr('Code incorrect ou expiré.'),
     LoginFailure.passwordRefused => passwordRule,
@@ -113,7 +118,7 @@ class _WelcomePageState extends State<WelcomePage> {
     LoginFailure.alreadyLinked => tr('Ce compte a déjà ce moyen de connexion.'),
   };
 
-  String? get _googleError => switch (_flow.failure) {
+  String? get _googleError => _flow.accountSuspended ? suspendedText : switch (_flow.failure) {
     null => null,
     LoginFailure.denied => tr('Google n’a pas confirmé la connexion. Réessaie.'),
     LoginFailure.unavailable => tr('Connexion avec Google indisponible pour le moment. Utilise ton adresse e-mail.'),

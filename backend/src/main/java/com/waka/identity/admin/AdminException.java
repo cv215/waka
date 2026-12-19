@@ -36,7 +36,17 @@ public final class AdminException extends RuntimeException {
          * Founder, 12 December 2026: an account without any function whose address is not verified yet (opened in the app
          * with an address and a password). An invitation only reaches a verified address, so the person confirms it first.
          */
-        EMAIL_NOT_VERIFIED }
+        EMAIL_NOT_VERIFIED,
+        /** Founder, 19 December 2026: nobody suspends their own account, nor lifts their own suspension. */
+        SELF_SUSPENSION_FORBIDDEN,
+        /** Founder, 19 December 2026: nobody suspends the founder (the super administrator). */
+        FOUNDER_PROTECTED,
+        /** Founder, 19 December 2026: a suspension the founder decided is lifted by the founder only. */
+        FOUNDER_ONLY,
+        /** The account is already suspended. */
+        ALREADY_SUSPENDED,
+        /** The account is not suspended: nothing to lift. */
+        NOT_SUSPENDED }
     private final Code code;
     private final long retryAfterSeconds;
     public AdminException(Code code) { this(code, 0); }

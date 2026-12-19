@@ -280,6 +280,24 @@ void main() {
     }
   });
 
+  // Founder, 19 December 2026 (« Les 4 corrections »): a suspended account is told so, with the right password or Google;
+  // any other 403 stays a plain refusal.
+  test('403 ACCOUNT_SUSPENDED (corps réel du serveur) : connexion par e-mail et par Google disent la suspension', () async {
+    final (client, seen) = await _serve({
+      '/api/v1/auth/email-sessions': (403, _problem(403, 'ACCOUNT_SUSPENDED'), _traced),
+      '/api/v1/auth/google-sessions': (403, _problem(403, 'ACCOUNT_SUSPENDED'), _traced),
+    });
+    Matcher suspended = throwsA(isA<LoginProblem>()
+        .having((p) => p.failure, 'failure', LoginFailure.denied)
+        .having((p) => p.code, 'code', 'ACCOUNT_SUSPENDED'));
+    await expectLater(client.emailSession('paul.etoa@gmail.com', 'Soleil-de-Kribi-2026', context), suspended);
+    await expectLater(client.googleSession('eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl', context), suspended);
+    expect(seen, hasLength(2), reason: 'one request each, no retry behind the person');
+    final (other, _) = await _serve({'/api/v1/auth/email-sessions': (403, _problem(403, 'ACTION_NOT_ALLOWED'), _traced)});
+    await expectLater(other.emailSession('paul.etoa@gmail.com', 'Soleil-de-Kribi-2026', context), throwsA(isA<LoginProblem>()
+        .having((p) => p.failure, 'failure', LoginFailure.denied).having((p) => p.code, 'code', 'ACTION_NOT_ALLOWED')));
+  });
+
   test('suppression du compte : DEBT_TO_SETTLE est lu (vérification et refus du code), jamais une réponse illisible', () async {
     final (client, _) = await _serve({
       '/api/v1/me/account-deletion': (200, {'creditXaf': 0, 'earningsXaf': 0, 'blocker': 'DEBT_TO_SETTLE',

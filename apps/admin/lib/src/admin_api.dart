@@ -364,6 +364,28 @@ class AdminApi {
         session: session, clientRef: clientRef, admin: admin, body: {'reasonCode': reasonCode}));
   }
 
+  /// Founder, 19 December 2026 (« Les 4 corrections »): the sheet of one account, for ASSISTANCE; each reading is in the
+  /// journal. An account out of reach (the team for anybody but the founder, or unknown) is RESOURCE_NOT_FOUND.
+  Future<AccountSheet> accountSheet(ClientSession session, String clientRef, AdminSession admin, String accountId) async {
+    final sheet = AccountSheet.parse(await _json('GET', '/api/v1/admin/accounts/${uuid(accountId)}', 200, session: session,
+        clientRef: clientRef, admin: admin, maxBytes: 65536));
+    if (sheet.accountId != accountId) throw const ResponseShapeError();
+    return sheet;
+  }
+
+  /// Suspends the account ([lift] false) or lifts its suspension, with the agent's reason. The same [key] with the same
+  /// reason is the same decision: a retry after a lost answer never decides twice.
+  Future<AccountSheet> decideSuspension(ClientSession session, String clientRef, AdminSession admin, String accountId, String key,
+      String reason, {required bool lift}) async {
+    uuid(accountId); uuid(key);
+    final text = reason.trim();
+    if (text.isEmpty || text.runes.length > accountReasonMax) throw const ApiProblem(400, 'REASON_INVALID');
+    final sheet = AccountSheet.parse(await _json('POST', '/api/v1/admin/accounts/$accountId/${lift ? 'suspension-lifts' : 'suspensions'}',
+        200, session: session, clientRef: clientRef, admin: admin, key: key, body: {'reason': text}, maxBytes: 65536));
+    if (sheet.accountId != accountId) throw const ResponseShapeError();
+    return sheet;
+  }
+
   Future<List<UnsettledSeat>> unsettledSeats(ClientSession session, String clientRef, AdminSession admin) async =>
       UnsettledSeat.parseList(await _json('GET', '/api/v1/admin/unsettled-voyage-seats', 200, session: session, clientRef: clientRef,
           admin: admin));

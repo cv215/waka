@@ -51,6 +51,8 @@ class Gateway implements LoginGateway, EmailSignInGateway {
   LoginFailure? signUpFailure, codeFailure, signInFailure, resetFailure, logoutFailure, accountFailure;
   /// The Retry-After of a refusal on the e-mail routes, as the server sends with its 429 (null: none).
   Duration? failureWait;
+  /// The server's code of a sign-in refusal (ACCOUNT_SUSPENDED for a suspended account; null: none).
+  String? failureCode;
   int accountReads = 0;
   DateTime? accountServerTime;
   Completer<LoginAccount>? delayedAccount;
@@ -104,7 +106,7 @@ class Gateway implements LoginGateway, EmailSignInGateway {
   Future<LoginSession> emailSession(String email, String password, String client) async {
     requests.add('signin:$email');
     passwords.add(password);
-    if (signInFailure != null) throw LoginProblem(signInFailure!, retryAfter: failureWait);
+    if (signInFailure != null) throw LoginProblem(signInFailure!, retryAfter: failureWait, code: failureCode);
     return session;
   }
 

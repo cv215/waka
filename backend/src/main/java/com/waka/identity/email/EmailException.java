@@ -20,7 +20,12 @@ public final class EmailException extends RuntimeException {
         /** The account has no e-mail address to send a code to (409). */
         NO_EMAIL,
         /** Sending or the database failed, or e-mail is not configured (503). */
-        SERVICE_UNAVAILABLE
+        SERVICE_UNAVAILABLE,
+        /**
+         * Founder, 19 December 2026: the account is suspended (403 ACCOUNT_SUSPENDED). Said only after the right password
+         * or a Google proof of the account, never to someone who only knows the address.
+         */
+        ACCOUNT_SUSPENDED
     }
 
     private final Code code;
