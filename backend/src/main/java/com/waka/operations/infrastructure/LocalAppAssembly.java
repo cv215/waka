@@ -490,7 +490,8 @@ public class LocalAppAssembly {
 
     /**
      * Address search (K35) around the launch city: our own list of places with the Mapbox map (Google's addresses may not
-     * be shown there), else Google when its server key is given; otherwise none (503).
+     * be shown there), else Google when its server key is given, then our own list once its daily allowance is spent;
+     * otherwise none (503).
      */
     @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
         GeoPoint centre = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
@@ -506,7 +507,11 @@ public class LocalAppAssembly {
             return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre),
                     new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD), com.waka.geo.ServedAreas.NORD);
         }
-        return google;
+        if (google == null) return null;
+        // Founder, 19 December 2026 (« Puis nos lieux »): with the clients' Google map, Google while today's allowance lasts,
+        // then our own list; the Nord keeps the French State's addresses.
+        return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.FallbackPlacesProvider(google, new com.waka.geo.OwnPlacesProvider(centre)),
+                new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD), com.waka.geo.ServedAreas.NORD);
     }
 
     /**
