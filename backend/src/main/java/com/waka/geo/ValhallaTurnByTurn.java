@@ -30,11 +30,15 @@ import tools.jackson.databind.node.ObjectNode;
  * OpenStreetMap (ODbL): free, no account, no allowance. Only an engine on this machine is accepted ({@code 127.0.0.1} or
  * {@code localhost}); the points go nowhere else. Never logged: neither the points nor what the engine answers.
  * At most {@link #AT_ONCE} questions at a time, so that a burst of drivers never takes the machine from the rest.
+ * Since 19 December 2026 it also draws every line of the driver's map (founder: « Notre moteur »), which is no longer
+ * Google's: Google's roads may only be shown on a Google map (its terms, 3.2.3).
  */
-public final class ValhallaTurnByTurn implements TurnByTurn {
+public final class ValhallaTurnByTurn implements TurnByTurn, RoutePathProvider {
     /** What one machine of the size of ouimoon.com's gives without slowing the rest (measured on 18 December 2026). */
     static final int AT_ONCE = 2;
     private static final int MAX_RESPONSE = 4 * 1024 * 1024, MAX_STREET = 60, MAX_POINTS = 3_000;
+    /** A drawn line: the driver's map asks for at most 12 stops (DriverRoads); 1 500 points stay well under 20 000 characters. */
+    private static final int MAX_PATH_STOPS = 12, MAX_PATH_POINTS = 1_500;
     /** No road joins the points: locations far from any road (171), in pieces of map not joined (170), no path (442). */
     private static final Set<Integer> NO_ROAD = Set.of(170, 171, 442);
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -80,13 +84,62 @@ public final class ValhallaTurnByTurn implements TurnByTurn {
         }
     }
 
-    private JsonNode ask(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
+    /**
+     * The shape alone of the road through these stops (no manoeuvre), in Google's five-decimal format the map reads;
+     * {@code null} when no road joins them. For the lines of the driver's map: the way to his own direction, the possible
+     * clients, the ride.
+     */
+    @Override
+    public String encodedPath(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
+        if (stops == null || stops.size() < 2 || stops.size() > MAX_PATH_STOPS || stops.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("INVALID_POINT");
+        }
+        boolean mine;
+        try { mine = turns.tryAcquire(3, TimeUnit.SECONDS); }
+        catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new RouteDistanceProvider.RouteUnavailableException(); }
+        if (!mine) throw new RouteDistanceProvider.RouteUnavailableException();
+        try {
+            return shape(ask(stops, false));
+        } finally {
+            turns.release();
+        }
+    }
+
+    /** The engine is ours and free: drawing again for a driver who took another road never takes from the prices. */
+    @Override public boolean spare() { return true; }
+
+    /** The legs' shapes joined end to end, lighter past {@link #MAX_PATH_POINTS}; anything unusual is "unavailable". */
+    static String shape(JsonNode json) throws RouteDistanceProvider.RouteUnavailableException {
+        if (json == null) return null;
+        JsonNode trip = json.path("trip"), legs = trip.path("legs");
+        if (trip.path("status").asInt(-1) != 0 || !legs.isArray() || legs.isEmpty() || legs.size() >= MAX_PATH_STOPS) {
+            throw new RouteDistanceProvider.RouteUnavailableException();
+        }
+        List<GeoPoint> shape = new ArrayList<>();
+        for (JsonNode leg : legs) {
+            if (!leg.path("shape").isString()) throw new RouteDistanceProvider.RouteUnavailableException();
+            List<GeoPoint> points = decode6(leg.path("shape").asString());
+            shape.addAll(shape.isEmpty() ? points : points.subList(1, points.size()));
+        }
+        if (shape.size() > MAX_PATH_POINTS) {
+            int every = (shape.size() + MAX_PATH_POINTS - 1) / MAX_PATH_POINTS;
+            List<GeoPoint> kept = new ArrayList<>();
+            for (int i = 0; i < shape.size(); i++) if (i % every == 0 || i == shape.size() - 1) kept.add(shape.get(i));
+            shape = kept;
+        }
+        return Polylines.encode(shape);
+    }
+
+    private JsonNode ask(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException { return ask(stops, true); }
+
+    private JsonNode ask(List<GeoPoint> stops, boolean manoeuvres) throws RouteDistanceProvider.RouteUnavailableException {
         ObjectNode body = JSON.createObjectNode();
         ArrayNode locations = body.putArray("locations");
         for (GeoPoint p : stops) locations.addObject().put("lat", p.latitude()).put("lon", p.longitude()).put("type", "break");
         body.put("costing", "auto");
-        // The words are the app's: only the manoeuvres are read. Kilometres for the lengths.
-        body.putObject("directions_options").put("units", "kilometers").put("language", "fr-FR");
+        // The words are the app's: only the manoeuvres are read. Kilometres for the lengths. A drawn line needs none.
+        if (manoeuvres) body.putObject("directions_options").put("units", "kilometers").put("language", "fr-FR");
+        else body.putObject("directions_options").put("directions_type", "none");
         HttpRequest request = HttpRequest.newBuilder(route).timeout(wait).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8)).build();
         long deadline = System.nanoTime() + wait.toNanos();

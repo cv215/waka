@@ -456,16 +456,21 @@ public class LocalAppAssembly {
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
         PickupTimeProvider pickup = roads != null ? new com.waka.geo.CachedPickupTimes(roads, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
-        RoadProvider driven = driverRoutes(mapsCalls);
+        // K69, our own engine (Valhalla, OpenStreetMap) on this machine, when its address is given: the voice guide, and since
+        // 19 December 2026 every line of the driver's map, no longer Google's (founder, « Notre moteur »): his way to his own
+        // direction, the possible clients, the ride. Google's roads may only be drawn on a Google map (its terms, 3.2.3).
+        String guideEngine = System.getenv("WAKA_GUIDE_ENGINE");
+        com.waka.geo.ValhallaTurnByTurn ours = guideEngine == null || guideEngine.isBlank() ? null : new com.waka.geo.ValhallaTurnByTurn(guideEngine);
+        RoadProvider driven = ours != null ? null : driverRoutes(mapsCalls);
+        RoutePathProvider drawn = ours != null ? ours : driven != null ? driven : RoutePathProvider.STRAIGHT;
         PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
-                driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
-        rides.driverRoadsApart(driven != roads);
+                drawn, profiles, profileCrypto("ride"), clock);
+        // Another service than the clients': the quote's shape is never shown to a driver, his own engine draws it.
+        rides.driverRoadsApart(ours != null || driven != roads);
         // His driver's way, drawn on the client's own map.
         rides.clientsSeeRoadsOf(roads != null ? roads : RoutePathProvider.STRAIGHT);
         if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
-        // K69, the driver's voice guide: our own engine (Valhalla, OpenStreetMap) on this machine, when its address is given.
-        String guideEngine = System.getenv("WAKA_GUIDE_ENGINE");
-        if (guideEngine != null && !guideEngine.isBlank()) rides.guidesBy(new com.waka.geo.ValhallaTurnByTurn(guideEngine));
+        if (ours != null) rides.guidesBy(ours);
         // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
         rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
         return rides;
@@ -532,8 +537,9 @@ public class LocalAppAssembly {
     }
 
     /**
-     * The roads drawn for the drivers, whose map stays Google's (founder, 15 December 2026: « Clients, en aperçu »; Mapbox
-     * wants to be asked first for an app used in a vehicle). The same instance as the clients' when only one service is given.
+     * The roads drawn for the drivers without our own engine (local trials): Google's, as when their map was Google's (founder,
+     * 15 December 2026; Mapbox wants to be asked first for an app used in a vehicle). The same instance as the clients' when
+     * only one service is given.
      */
     private synchronized RoadProvider driverRoutes(com.waka.geo.MapsUsage usage) {
         RoadProvider clients = routes(usage);

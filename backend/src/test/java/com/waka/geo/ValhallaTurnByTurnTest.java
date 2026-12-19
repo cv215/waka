@@ -205,6 +205,36 @@ class ValhallaTurnByTurnTest {
         assertThrows(IllegalArgumentException.class, () -> new ValhallaTurnByTurn("http://127.0.0.1:8002").guide(List.of(CAR)));
     }
 
+    /** Founder, 19 December 2026 (« Notre moteur »): the lines of the driver's map, the shape alone, never a manoeuvre asked. */
+    @Test void theLinesOfTheDriversMapAreOurEnginesShapeAlone() throws Exception {
+        answer = twoLegs();
+        ValhallaTurnByTurn engine = engine();
+        String path = engine.encodedPath(List.of(CAR, CLIENT, ARRIVAL));
+        assertTrue(Polylines.valid(path), path);
+        for (GeoPoint p : List.of(CAR, at("3.868000", "11.516700"), CLIENT, at("3.880000", "11.510000"), ARRIVAL)) {
+            assertTrue(Polylines.metresTo(path, p) < 2, "both legs joined, every point kept");
+        }
+        String sent = bodies.getFirst();
+        assertTrue(sent.contains("\"directions_type\":\"none\"") && !sent.contains("language"), sent);
+        assertTrue(engine.spare(), "our engine costs nothing: drawing again never takes from the prices");
+        status = 400;
+        answer = "{\"error_code\":442,\"status_code\":400}";
+        assertNull(engine.encodedPath(List.of(CAR, ARRIVAL)), "no road: no line");
+        status = 500;
+        assertThrows(RouteDistanceProvider.RouteUnavailableException.class, () -> engine.encodedPath(List.of(CAR, ARRIVAL)));
+        for (List<GeoPoint> bad : List.of(List.of(CAR), java.util.Collections.nCopies(13, CAR))) {
+            assertThrows(IllegalArgumentException.class, () -> engine.encodedPath(bad), "at most the 12 stops the map asks for");
+        }
+        // A very long road stays light enough to send: one point in n, the start and the end kept.
+        GeoPoint[] many = new GeoPoint[4_000];
+        for (int i = 0; i < many.length; i++) many[i] = at(new BigDecimal("3.800000").add(BigDecimal.valueOf(i, 5)).toPlainString(), "11.500000");
+        status = 200;
+        answer = "{\"trip\":{\"status\":0,\"summary\":{\"length\":44,\"time\":3000},\"legs\":[{\"shape\":\"" + encode6(many).replace("\\", "\\\\") + "\"}]}}";
+        String light = engine.encodedPath(List.of(many[0], many[many.length - 1]));
+        assertTrue(Polylines.valid(light) && light.length() < 20_000, "length " + light.length());
+        assertTrue(Polylines.metresTo(light, many[0]) < 1 && Polylines.metresTo(light, many[many.length - 1]) < 1);
+    }
+
     @Test void theShapeOfValhallaIsReadExactly() throws Exception {
         var points = ValhallaTurnByTurn.decode6(encode6(CAR, at("-3.123456", "-11.654321"), ARRIVAL));
         assertEquals(List.of(CAR, at("-3.123456", "-11.654321"), ARRIVAL), points);
