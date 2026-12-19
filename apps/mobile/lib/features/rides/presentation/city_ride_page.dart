@@ -242,17 +242,31 @@ class _CityRidePageState extends State<CityRidePage> {
   /// point it leads to. Asked once; again when the meeting point moves, or when the car left it, twice a minute at most.
   WayLeft? _way;
   String? _wayFor;
+  WayLeft? _tripLeft;
+
+  /// Founder, 19 December 2026: on board, only the road still ahead of the car is drawn, from where the car is: the car's
+  /// real road once the server has it, else what is left of the trip shown at the order.
+  List<RidePoint> _tripShown(CityRideView? ride, List<RidePoint> trip) {
+    final car = ride?.driverPosition;
+    if (ride == null || car == null || ride.state != 'boarded') return trip;
+    final real = _way?.from(car);
+    if (real != null) return real;
+    final left = identical(_tripLeft?.road, trip) ? _tripLeft! : (_tripLeft = WayLeft(trip));
+    return left.from(car) ?? trip;
+  }
   DateTime? _wayAskedAt;
   static const _wayEvery = Duration(seconds: 30);
 
   Future<void> _drawWay(CityRideView? ride) async {
     final gateway = widget.login.gateway, car = ride?.driverPosition;
-    if (ride == null || ride.state != 'confirmed' || ride.viewerRole != 'client' || gateway is! DriverWayGateway) {
+    // Founder, 19 December 2026: also once he is in the car, the road from the car to his destination.
+    if (ride == null || !{'confirmed', 'boarded'}.contains(ride.state) || ride.viewerRole != 'client' || gateway is! DriverWayGateway) {
       _way = null;
       _wayFor = null;
       return;
     }
-    final goal = '${ride.reservationId} ${ride.pickup.toJson()}', now = DateTime.now();
+    final target = ride.state == 'boarded' ? ride.dropoff : ride.pickup;
+    final goal = '${ride.reservationId} ${ride.state == 'boarded'} ${target.toJson()}', now = DateTime.now();
     if (goal != _wayFor) {
       _wayFor = goal;
       _way = null;
@@ -264,7 +278,7 @@ class _CityRidePageState extends State<CityRidePage> {
       final (session, client) = _context();
       final road = await (gateway as DriverWayGateway).driverWay(session, client, ride.reservationId);
       // The server ends it on the street: the last steps go to the meeting point itself.
-      if (road != null && mounted && goal == _wayFor) setState(() => _way = WayLeft([...road, ride.pickup]));
+      if (road != null && mounted && goal == _wayFor) setState(() => _way = WayLeft([...road, target]));
     } on Object { /* the car and the time left are shown all the same */ }
   }
   /// Whether the driver still has to read the client's code: his QR code closes by itself once he is in.
@@ -719,8 +733,8 @@ class _CityRidePageState extends State<CityRidePage> {
         Positioned.fill(child: widget.mapBuilder(context, ride?.pickup ?? (_pinning && _active == _Field.origin ? null : _origin),
             ride?.dropoff ?? (_pinning && _active == _Field.destination ? null : _destination), _tapped,
             driver: ride?.driverPosition, paths: _pinning || (trip == null && _way == null) ? null : [
-              if (trip != null) RidePath.trip(trip, aboard: ride != null && _aboard(ride.state), black: scheme.primary),
-              if (_way != null) RidePath.coming(_way!.road),
+              if (trip != null) RidePath.trip(_tripShown(ride, trip), aboard: ride != null && _aboard(ride.state), black: scheme.primary),
+              if (_way != null && !(ride != null && _aboard(ride.state))) RidePath.coming(_way!.road),
             ],
             carColour: ride?.driver?.color, onCentre: _pinning ? (centre) => _centre = centre : null)),
         if (_pinning) const IgnorePointer(child: Center(child: FractionalTranslation(translation: Offset(0, -0.5), child: _CentrePin()))),

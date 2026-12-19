@@ -1057,6 +1057,9 @@ public final class PersistentRideService {
      * his way; nobody else, and no other moment. It starts where this client already sees the car. One maps call per ride,
      * a new one only when the car took another road or the meeting point moved, within the limits of {@link DriverRoads};
      * none at all once the day's comfort share is spent, the rest being for the prices.
+     * Founder, 19 December 2026 (« il faut que la route prise par le chauffeur pour arriver à destination se mette à jour
+     * en fonction de celle du chauffeur pour un meilleur suivi »): once the client is in the car, the same road goes from
+     * the car to his destination, under the same limits.
      */
     public DriverWay driverWay(char[] token, String client, UUID rideId) {
         // Asked outside every transaction, like every maps call.
@@ -1064,9 +1067,11 @@ public final class PersistentRideService {
     }
     static DriverWay wayOf(RideView ride, DriverRoads ways, RoutePathProvider maps, Instant now) {
         if (!"client".equals(ride.viewerRole())) throw new RideException(RideException.Code.NOT_FOUND);
-        if (!"confirmed".equals(ride.state()) || ride.driverPosition() == null || !maps.spare()) return new DriverWay(null);
-        return new DriverWay(ways.road(ride.reservationId().toString(), ride.driverPosition(),
-                List.of(new StopView("pickup", ride.reservationId(), ride.pickup())), null, now));
+        boolean aboard = "boarded".equals(ride.state());
+        if (!(aboard || "confirmed".equals(ride.state())) || ride.driverPosition() == null || !maps.spare()) return new DriverWay(null);
+        StopView next = aboard ? new StopView("dropoff", ride.reservationId(), ride.dropoff())
+                : new StopView("pickup", ride.reservationId(), ride.pickup());
+        return new DriverWay(ways.road(ride.reservationId().toString(), ride.driverPosition(), List.of(next), null, now));
     }
 
     /**

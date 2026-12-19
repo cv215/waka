@@ -52,9 +52,21 @@ class DriverWayTest {
 
     @Test void neverForTheDriverNorAtAnotherMoment() {
         assertEquals(RideException.Code.NOT_FOUND, assertThrows(RideException.class, () -> way("driver", "confirmed", CAR, CLIENT, 0)).code());
-        for (String state : List.of("awaiting_payment", "driver_arrived", "boarded", "finished", "cancelled_by_client")) assertNull(way("client", state, CAR, CLIENT, 0), state);
+        for (String state : List.of("awaiting_payment", "driver_arrived", "finished", "cancelled_by_client")) assertNull(way("client", state, CAR, CLIENT, 0), state);
+        assertEquals(RideException.Code.NOT_FOUND, assertThrows(RideException.class, () -> way("driver", "boarded", CAR, CLIENT, 0)).code());
         assertNull(way("client", "confirmed", null, CLIENT, 0), "his position is too old");
         assertEquals(0, maps.calls.size());
+    }
+
+    /** Founder, 19 December 2026: on board, the client follows the car's real road to his destination. */
+    @Test void onBoardTheRoadGoesFromTheCarToTheDestinationAndFollowsTheCar() {
+        GeoPoint destination = at(4.03, 9.70);
+        assertEquals(Polylines.encode(List.of(CAR, destination)), way("client", "boarded", CAR, CLIENT, 0));
+        for (int s = 3; s <= 60; s += 3) assertNotNull(way("client", "boarded", at(4.0600 - s * 0.00008, 9.7400 - s * 0.00008), CLIENT, s));
+        assertEquals(1, maps.calls.size(), "the car follows it: one call");
+        GeoPoint detour = at(4.0700, 9.7600);
+        way("client", "boarded", detour, CLIENT, 120);
+        assertEquals(List.of(detour, destination), maps.calls.getLast(), "the car left it: drawn again from where it is");
     }
 
     @Test void anotherRoadOrAnotherMeetingPointGivesANewWayWithinLimits() {

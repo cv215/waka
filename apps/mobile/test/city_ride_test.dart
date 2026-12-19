@@ -359,6 +359,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('à bord, la ligne part de la voiture et suit sa vraie route jusqu’à la destination (fondateur, 19 décembre 2026)', (tester) async {
+    final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'boarded'; }, pollEvery: const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1), reason: 'the car\'s road to the destination');
+    // The car, where it stands on the road, the rest of the road, then the destination: what is behind is gone.
+    expect(find.textContaining('client:4'), findsOneWidget);
+    expect(find.textContaining('vient'), findsNothing, reason: 'no yellow line once on board');
+    for (var i = 0; i < 5; i++) { await tester.pump(const Duration(seconds: 3)); }
+    expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1), reason: 'the car follows it');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('à bord sans la route du serveur : ce qui reste du trajet, depuis la voiture', (tester) async {
+    final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'boarded'; g.wayFails = true; });
+    await tester.pumpAndSettle();
+    expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1));
+    expect(find.textContaining('client:'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('without the yellow line the ride is shown all the same', (tester) async {
     final (_, gateway) = await _open(tester, before: (g) { g.inProgress = true; g.rideState = 'confirmed'; g.wayFails = true; g.etaSeconds = 180; });
     expect(gateway.rideCalls.where((c) => c.startsWith('way')), hasLength(1));

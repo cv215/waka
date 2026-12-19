@@ -41,6 +41,7 @@ import '../../../core/presentation/boarding_qr.dart';
 // The maps-app links live in their own file; exported so the screens that import this page still see them.
 export 'navigation_links.dart';
 import 'navigation_links.dart';
+import 'way_left.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
@@ -84,6 +85,10 @@ bool phoneVoice(String sentence) => speak(sentence, english: appLanguage.value =
 
 /// What the phone says when a new ride arrives: what he earns. Never how far the client is: that time comes from Google,
 /// whose terms (3.2.3) forbid a voice to read it; the card shows it.
+/// What is drawn of a road for a car at [here]: from the car on, the part already driven gone; the whole road while the
+/// car is off it (the server then draws a new one from where it is) or its position is unknown.
+List<RidePoint> roadAhead(WayLeft way, RidePoint? here) => here == null ? way.road : way.from(here) ?? way.road;
+
 /// Founder, 19 December 2026: « pas d'assistant vocal sur les distances pour la navigation, que pour le temps restant
 /// avant l'arrivée chez le prochain client ou à la destination du client ». Said when the trip to a stop begins, then at
 /// 10, 5, 2 and 1 minute(s) left; never a turn, never a distance.
@@ -726,12 +731,20 @@ class _DriverRidePageState extends State<DriverRidePage> {
   List<RidePath> _drawn(Color black) => [
     // Orange first, underneath everything: almost transparent, it never hides the road.
     for (final n in _visibleNearby) RidePath.nearby([n.pickup, n.dropoff]),
-    if (_plan != null) ...RidePath.tour(_plan!, _stops.where((s) => s.pickup).firstOrNull?.point, black)
-    else if (_myRoute != null) RidePath.normal(_myRoute!, black),
+    if (_plan != null) ...RidePath.tour(_ahead(_plan!), _stops.where((s) => s.pickup).firstOrNull?.point, black)
+    else if (_myRoute != null) RidePath.normal(_ahead(_myRoute!), black),
     if (_canReceive)
       for (final p in _proposals)
         if (p.route != null) RidePath.client(p.route!),
   ];
+
+  WayLeft? _aheadOf;
+
+  /// Founder, 19 December 2026 (« la route prise par le chauffeur […] se mette à jour en fonction de celle du chauffeur »):
+  /// only the road ahead of the car is drawn, starting at the car; the part already driven goes away. Off it, the whole
+  /// road stays until the server draws a new one from where the car is.
+  List<RidePoint> _ahead(List<RidePoint> road) =>
+      roadAhead(identical(_aheadOf?.road, road) ? _aheadOf! : (_aheadOf = WayLeft(road)), _position);
 
   /// The rest of the tour, in order: the stops, then his direction.
   List<RidePoint> get _tour => [for (final s in _stops) s.point, ?_destination];
