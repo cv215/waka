@@ -45,6 +45,8 @@ public final class GooglePlacesProvider implements PlacesProvider {
     private final int dailyLimit;
     private LocalDate day;
     private int used;
+    /** The day whose earlier count was read from the database; a failed reading is tried again at the next call. */
+    private volatile LocalDate counted;
     private volatile MapsUsage usage = MapsUsage.NONE;
 
     public GooglePlacesProvider(String key, GeoPoint centre, int radiusMetres) {
@@ -76,9 +78,9 @@ public final class GooglePlacesProvider implements PlacesProvider {
         return near != null && ServedAreas.NORD.covers(near) ? List.of("fr", "be") : List.of("cm");
     }
 
-    /** What an earlier run already spent today, read once a day; a failed reading counts nothing. */
-    private int alreadySpent(LocalDate today) {
-        try { return Math.max(0, usage.usedToday(MapsUsage.Service.GOOGLE_PLACES, today)); } catch (RuntimeException unread) { return 0; }
+    /** What an earlier run already spent today, read outside the lock; null when the database does not answer. */
+    private Integer alreadySpent(LocalDate today) {
+        try { return Math.max(0, usage.usedToday(MapsUsage.Service.GOOGLE_PLACES, today)); } catch (RuntimeException unread) { return null; }
     }
 
     /** Where each call (and each call refused for the day's allowance) is counted; by default nowhere. */
@@ -157,13 +159,13 @@ public final class GooglePlacesProvider implements PlacesProvider {
         boolean allowed;
         LocalDate today;
         int spent;
+        today = LocalDate.now(clock);
+        // A restart never gives a new allowance: what an earlier run spent today counts (founder, 19 December 2026). The
+        // database is read outside the lock, so a slow answer never holds the other calls; until it answers, each call asks.
+        Integer earlier = today.equals(counted) ? null : alreadySpent(today);
         synchronized (this) {
-            today = LocalDate.now(clock);
-            if (!today.equals(day)) {
-                day = today;
-                // A restart never gives a new allowance: what an earlier run spent today counts (founder, 19 December 2026).
-                used = alreadySpent(today);
-            }
+            if (!today.equals(day)) { day = today; used = 0; }
+            if (earlier != null && !today.equals(counted)) { used = Math.max(used, earlier); counted = today; }
             allowed = used < dailyLimit;
             if (allowed) used++;
             spent = used;

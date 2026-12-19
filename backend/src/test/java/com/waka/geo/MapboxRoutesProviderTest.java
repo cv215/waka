@@ -132,6 +132,37 @@ class MapboxRoutesProviderTest {
         assertEquals(new BigDecimal(12), unreadable.roadDistanceMetres(AKWA, BONAPRISO), "a count that cannot be read never stops the prices");
     }
 
+    /** Review, 19 December 2026: a database that answers late is asked again, and what it says still counts. */
+    @Test void aCountNotReadIsAskedAgainAtTheNextCall() throws Exception {
+        answer = route("\"distance\":12,\"duration\":5");
+        var limited = provider(6);
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        limited.countInto(new MapsUsage() {
+            @Override public void counted(Kind kind) { }
+            @Override public int usedToday(Service service, java.time.LocalDate day) {
+                if (asked.incrementAndGet() == 1) throw new IllegalStateException("base");
+                return 4;
+            }
+        });
+        limited.pickupSeconds(AKWA, BONAPRISO);
+        limited.pickupSeconds(AKWA, BONAPRISO);
+        limited.pickupSeconds(AKWA, BONAPRISO);
+        assertThrows(RouteUnavailableException.class, () -> limited.pickupSeconds(AKWA, BONAPRISO));
+        assertEquals(2, asked.get(), "asked again once, then never during the day");
+        assertEquals(3, seen.size(), "1 before the answer, then 4 counted elsewhere: 6 reached at the third call");
+    }
+
+    /** Review, 19 December 2026: prices stop at 90 % of the day; the last tenth is kept for the rides under way. */
+    @Test void theLastTenthOfTheDayIsKeptForTheRidesUnderWay() throws Exception {
+        answer = route("\"distance\":12,\"duration\":5");
+        var limited = provider(10);
+        for (int i = 0; i < 9; i++) limited.roadDistanceMetres(AKWA, BONAPRISO);
+        assertThrows(RouteUnavailableException.class, () -> limited.roadDistanceMetres(AKWA, BONAPRISO), "the tenth price waits for tomorrow");
+        assertEquals(Integer.valueOf(5), limited.pickupSeconds(AKWA, BONAPRISO), "a ride under way still gets its time");
+        assertThrows(RouteUnavailableException.class, () -> limited.pickupSeconds(AKWA, BONAPRISO));
+        assertEquals(10, seen.size());
+    }
+
     @Test void onlyMapboxOrALocalStandInAndAPublicTokenThatIsNeverPrinted() {
         assertThrows(IllegalArgumentException.class, () -> new MapboxRoutesProvider(URI.create("https://evil.example"), TOKEN, Clock.systemUTC(), 1));
         for (String bad : List.of("short", "sk." + TOKEN.substring(3), TOKEN + "&x=1", "")) {
