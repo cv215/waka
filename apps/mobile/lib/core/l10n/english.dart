@@ -1839,8 +1839,8 @@ const english = <String, String>{
       'Ouimoon runs everywhere in Cameroon and in the Nord in France. Choose a pickup and a destination in the same region.',
   'Aucune route praticable entre ces deux points. Choisis-en d’autres.':
       'No drivable road between these two points. Choose others.',
-  'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.':
-      'Too far for a ride in town: 30 km of road at most for now. For another city, look at Trips.',
+  'Trop loin pour une course en ville : 30\u00a0km entre deux villes, 60\u00a0km dans la même ville. Sinon, regarde les Voyages.':
+      'Too far for a ride in town: 30 km between two cities, 60 km within the same city. Otherwise, look at Trips.',
   'Ce prix a expiré. Redemande le prix.':
       'This price has expired. Ask for the price again.',
   'Cette course ne peut plus être modifiée.':

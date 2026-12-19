@@ -65,10 +65,10 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
   PhotoFailure.outsideServiceArea => tr('Ouimoon roule partout au Cameroun et dans le Nord de la France. Choisis un départ et une arrivée dans la même région.'),
   PhotoFailure.noRoute => tr('Aucune route praticable entre ces deux points. Choisis-en d’autres.'),
-  // The server's cap for a city ride (30 km of road since the founder's grid of 6 December 2026); the Voyages tab goes
-  // from one town to another.
+  // The server's cap for a city ride: 30 km of road between two towns, up to 60 km inside one same city (founder,
+  // 19 December 2026); the Voyages tab goes from one town to another.
   PhotoFailure.distanceOutOfRange =>
-    tr('Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. Pour une autre ville, regarde les Voyages.'),
+    tr('Trop loin pour une course en ville : 30\u00a0km entre deux villes, 60\u00a0km dans la même ville. Sinon, regarde les Voyages.'),
   PhotoFailure.expired => tr('Ce prix a expiré. Redemande le prix.'),
   PhotoFailure.notEditable => tr('Cette course ne peut plus être modifiée.'),
   PhotoFailure.notFound => tr('Cette course n’existe plus.'),

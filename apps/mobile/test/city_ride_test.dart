@@ -732,8 +732,8 @@ void main() {
   });
   test('trop loin pour une course en ville : son propre message, distinct de « aucune route »', () {
     final far = rideMessage(PhotoFailure.distanceOutOfRange);
-    expect(far, 'Trop loin pour une course en ville : 30\u00a0km de route au plus pour l’instant. '
-        'Pour une autre ville, regarde les Voyages.');
+    expect(far, 'Trop loin pour une course en ville : 30\u00a0km entre deux villes, 60\u00a0km dans la même ville. '
+        'Sinon, regarde les Voyages.');
     expect(far, isNot(rideMessage(PhotoFailure.noRoute)));
     expect(rideMessage(PhotoFailure.tooManyAttempts), contains('Attends un peu'));
     expect(far, isNot(rideMessage(PhotoFailure.outsideServiceArea)));

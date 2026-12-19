@@ -36,6 +36,24 @@ final class PricingOracle {
     /** launch-v4, decision of 16 December 2026: the seats of launch-v3, the whole car 100 to 300 F above Yango at most. */
     static FareSchedule vipCloseToYango() { return writtenVip("launch-v4", "10_grille_vip_proche_yango.csv", 5, 2); }
 
+    /**
+     * launch-v5, decision of 19 December 2026 (« La grille continue »): launch-v4 unchanged up to 30 000 m included (its last
+     * band now ends before 30 001 m), then the bands of the founder's rule, +60 F a seat and +150 F the car every 1 100 m.
+     */
+    static FareSchedule cityBeyondThirtyKm() {
+        var bands = new java.util.ArrayList<FareBand>();
+        for (FareBand band : vipCloseToYango().bands()) {
+            // 30 000 m itself keeps the price of launch-v4: its last band now ends before 30 001 m.
+            int upper = band.upperMetres() == 30_000 ? 30_001 : band.upperMetres();
+            bands.add(new FareBand(band.id(), band.lowerMetres(), upper, false, band.unitPriceXaf(), band.vipPriceXaf()));
+        }
+        for (String[] row : rows("11_grille_ville_au_dela_30km.csv")) {
+            bands.add(new FareBand(row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),
+                    Boolean.parseBoolean(row[3]), Integer.parseInt(row[4]), Integer.valueOf(row[5])));
+        }
+        return new FareSchedule("launch-v5", "XAF", bands, 2, 5, 2);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),

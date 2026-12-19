@@ -23,11 +23,17 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
     }
 
     /**
-     * Fins de grille adoptees : 17 900 m (launch-v1) et 30 000 m (launch-v2, grille validee
-     * par le fondateur le 6 decembre 2026). Chaque grille s'arrete a sa propre derniere borne.
+     * Fins de grille adoptees : 17 900 m (launch-v1), 30 000 m (launch-v2, grille validee
+     * par le fondateur le 6 decembre 2026) et 60 000 m (launch-v5, 19 decembre 2026 : « La grille continue »).
+     * Chaque grille s'arrete a sa propre derniere borne.
      */
-    public static final Set<Integer> ADOPTED_LAST_METRES = Set.of(17_900, 30_000);
-    public static final int MAX_SUPPORTED_METRE = 30_000;
+    public static final Set<Integer> ADOPTED_LAST_METRES = Set.of(17_900, 30_000, 60_000);
+    public static final int MAX_SUPPORTED_METRE = 60_000;
+    /**
+     * Fondateur, 19 decembre 2026 : au-dela de 30 000 m de route, une course n'est permise que si le depart et l'arrivee
+     * sont dans le rayon d'une meme ville (« Depart et arrivee dans le rayon ») ; entre deux villes, ce sont les voyages.
+     */
+    public static final int OPEN_ROAD_LAST_METRE = 30_000;
 
     public FareSchedule {
         if (version == null || !version.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")

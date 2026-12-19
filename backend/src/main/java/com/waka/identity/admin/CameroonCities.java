@@ -70,6 +70,21 @@ public final class CameroonCities {
         return best == null ? OTHER : best.code();
     }
 
+    /**
+     * Founder, 19 December 2026 (« Départ et arrivée dans le rayon »): both points within the radius of one same town of
+     * the list, so a city ride may go beyond 30 km of road. Elsewhere in Cameroon, never.
+     */
+    public static boolean sameTown(double lat1, double lng1, double lat2, double lng2) {
+        if (!Double.isFinite(lat1) || !Double.isFinite(lng1) || !Double.isFinite(lat2) || !Double.isFinite(lng2)) return false;
+        for (City city : CITIES) if (km(lat1, lng1, city) <= city.radiusKm() && km(lat2, lng2, city) <= city.radiusKm()) return true;
+        return false;
+    }
+
+    private static double km(double lat, double lng, City city) {
+        double dy = (lat - city.lat()) * 110.57, dx = (lng - city.lng()) * 111.32 * Math.cos(Math.toRadians((lat + city.lat()) / 2));
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
     /** A town of the list, or null. */
     public static City city(String code) {
         for (City city : CITIES) if (city.code().equals(code)) return city;

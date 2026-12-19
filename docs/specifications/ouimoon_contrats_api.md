@@ -506,7 +506,7 @@ Même clé, même demande : le même devis est rendu en 200, même s'il a expir�
 Refus :
 - 422 `OUTSIDE_SERVICE_AREA` : départ ou arrivée hors du Cameroun (frontière à 1,2 km près, R11 depuis le 11 décembre 2026) et hors du Nord de la France (K67, depuis le 18 décembre 2026), ou l'un au Cameroun et l'autre en France ; sans appel au fournisseur ;
 - 422 `NO_ROUTE` : aucun itinéraire entre les deux points ;
-- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi (6 décembre 2026, grille validée par le fondateur : la grille `launch-v2` va jusqu'à 30 km de route, R04, comme `launch-v3` et `launch-v4` ensuite ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
+- 422 `DISTANCE_OUT_OF_RANGE` : plus de 30 000 m après arrondi entre deux villes, ou plus de 60 000 m dans une même ville (19 décembre 2026, fondateur : « tant qu'on reste dans la ville le transport d'un point à un autre reste possible même si ça dépasse la limite de distance fixée », puis « La grille continue » et « Départ et arrivée dans le rayon » : la grille `launch-v5` reprend `launch-v4` jusqu'à 30 000 m inclus, puis +60 F la place et +150 F le VIP tous les 1 100 m jusqu'à 60 000 m ; au-delà de 30 000 m, le départ et l'arrivée doivent être dans le rayon d'une même ville, celui des villes du Cameroun connues du serveur ou celui des cercles du Nord ; du 6 au 19 décembre, 30 000 m partout avec `launch-v2` à `launch-v4` ; avant le 6 décembre, 17 900 m avec `launch-v1`) ;
 - 429 `TOO_MANY_REQUESTS` : plus de 10 nouveaux trajets mesurés en 10 minutes, ou 30 en 24 heures, par compte ; un trajet déjà mesuré depuis moins de 5 minutes ne compte pas ;
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
 - 503 : service non assemblé.

@@ -445,7 +445,7 @@ public class LocalAppAssembly {
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls) {
         RoadProvider roads = routes(mapsCalls);
-        return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v4",
+        return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v5",
                 roads != null ? roads : LocalAppAssembly::straightLineMetres, com.waka.geo.ServedAreas.LAUNCH, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,

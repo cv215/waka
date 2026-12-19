@@ -186,6 +186,40 @@ class QuoteMySqlVerificationTest {
         assertEquals(before, providerCalls.get(), "no maps call for a trip that is not served");
     }
 
+    /**
+     * Founder, 19 December 2026: « tant qu'on reste dans la ville le transport d'un point à un autre reste possible même si ça
+     * dépasse la limite de distance fixée », then « La grille continue » and « Départ et arrivée dans le rayon ».
+     */
+    @Test void insideOneCityARideGoesBeyondThirtyKilometres() {
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
+        GeoPoint bonaberi = point("4.0717", "9.6600"), logbessou = point("4.1000", "9.8000"), akwa = point("4.0500", "9.7000");
+        GeoPoint edea = point("3.8000", "10.1300"), lille = point("50.6292", "3.0573"), roubaix = point("50.6942", "3.1746");
+        GeoPoint dunkerque = point("51.0344", "2.3768"), deido = point("4.0600", "9.7100");
+        Login login = login(contact);
+        distance.set(new BigDecimal("35000"));
+        var seat = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, logbessou);
+        assertEquals("B35", seat.bandCode());
+        assertEquals(1940, seat.totalXaf(), "the founder's example: 35 km, 1 940 F a seat");
+        assertEquals("launch-v5", seat.fareVersion());
+        assertEquals(35000, jdbc.queryForObject("SELECT distance_metres FROM quote WHERE gate_hash=? AND id=?", Integer.class, gate, seat.quoteId().toString()));
+        assertEquals(5250, served.preview(1, bonaberi, logbessou).vipXaf(), "and 5 250 F the whole car");
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
+                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, edea));
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, logbessou, edea));
+        assertEquals(1940, served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, lille, roubaix).totalXaf(),
+                "inside the circle of Lille too");
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
+                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, lille, dunkerque));
+        distance.set(new BigDecimal("29000"));
+        assertEquals("B30", served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, edea).bandCode(),
+                "up to 30 km, between two towns as before");
+        distance.set(new BigDecimal("60000.5"));
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
+                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, deido));
+    }
+    private static GeoPoint point(String latitude, String longitude) { return new GeoPoint(new BigDecimal(latitude), new BigDecimal(longitude)); }
+
     /** R04, 6 December 2026: 25 km priced as the founder's table, 30 000 m accepted, 30 001 m refused; the preview follows. */
     @Test void cityRidesGoUpToThirtyKilometresOfRoad() {
         Login login = login(contact);

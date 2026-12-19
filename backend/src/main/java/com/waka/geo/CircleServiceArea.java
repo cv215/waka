@@ -37,6 +37,15 @@ public final class CircleServiceArea implements ServiceArea {
         return null;
     }
 
+    /** Founder, 19 December 2026: both points within the circle of one same city (a city ride may then pass 30 km of road). */
+    public boolean sameCity(GeoPoint origin, GeoPoint destination) {
+        if (origin == null || destination == null) return false;
+        for (City city : cities) {
+            if (metres(city.centre(), origin) <= city.radiusMetres() && metres(city.centre(), destination) <= city.radiusMetres()) return true;
+        }
+        return false;
+    }
+
     /** Straight-line (great-circle) distance in metres; no maps call. */
     public static double metres(GeoPoint a, GeoPoint b) {
         double lat1 = Math.toRadians(a.latitude().doubleValue()), lat2 = Math.toRadians(b.latitude().doubleValue());
