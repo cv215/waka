@@ -490,7 +490,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
       }
       _places = const [];
     });
+    // Already online: the new direction is published at once, the clients on his way come to him.
+    if (_online && _spot == _Spot.there) await _publishDirection();
   });
+
+  /// Sends his direction (or none) while he is online, and says so.
+  Future<void> _publishDirection() async {
+    await _sendPresence(true);
+    if (!mounted || !_online) return;
+    _tell(_destination == null ? tr('Trajet retiré : toutes les courses autour de toi.')
+        : tr('Trajet publié : tu reçois les clients qui vont dans ton sens.'));
+  }
 
   /// What stops him, each with the button that repairs it (founder, 16 December 2026).
   Widget _blocked(ThemeData theme, String text, String action, VoidCallback repair, {Key? key}) => Card(
@@ -702,11 +712,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (_online) await _sendPresence(true);
   }
 
-  Future<void> _navigate(Uri link) async {
-    final opened = await widget.openLink(link);
-    if (!opened && mounted) setState(() => _message = tr('Impossible d’ouvrir l’application de navigation sur ce téléphone.'));
-  }
-
   Widget _legend(List<RidePath> drawn) => Wrap(spacing: 12, runSpacing: 4, children: [
     for (final path in {for (final p in drawn) p.name: p}.values)
       _swatch(path.color, switch (path.name) {
@@ -722,13 +727,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     Container(width: 18, height: 6, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
     const SizedBox(width: 6),
     Flexible(child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
-  ]);
-
-  Widget _navigation(String label, RidePoint to) => Row(children: [
-    Expanded(child: OutlinedButton.icon(onPressed: () => _navigate(googleMapsNavigation(to)), icon: const Icon(Icons.navigation_outlined),
-        label: Text(tr('{label} · Google Maps', {'label': label})))),
-    const SizedBox(width: 8),
-    OutlinedButton(onPressed: () => _navigate(wazeNavigation(to)), child: const Text('Waze')),
   ]);
 
   Future<void> _answer(DriverProposalView proposal, bool accept) => _run(() async {
@@ -924,7 +922,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Widget _placeField(_Spot spot, TextEditingController controller, String label, IconData icon, RidePoint? chosen) =>
       TextField(
         controller: controller,
-        enabled: !_busy && !_online,
+        // Online, his direction still changes (founder, 19 December 2026: « comment tu fais pour publier ton parcours »);
+        // where he is comes from the phone.
+        enabled: !_busy && (!_online || spot == _Spot.there),
         onTap: () => setState(() { _spot = spot; _places = const []; }),
         onChanged: (text) => _typedPlace(spot, text),
         decoration: InputDecoration(
@@ -937,7 +937,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
               ? null
               : spot == _Spot.there
                   ? IconButton(tooltip: tr('Sans direction'), icon: const Icon(Icons.clear),
-                      onPressed: _busy ? null : () => setState(() { _destination = null; _whereTo.clear(); }))
+                      onPressed: _busy ? null : () {
+                        setState(() { _destination = null; _whereTo.clear(); });
+                        if (_online) _run(_publishDirection);
+                      })
                   : const Icon(Icons.check_circle_outline),
         ),
       );
@@ -984,12 +987,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 : tr('{mode} · aucun gain', {'mode': mode}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
-        if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),
         if (_meeting != null)
           ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
               onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
         if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
-        if (ride.state == 'boarded') _navigation(tr('Aller à l’arrivée'), ride.dropoff),
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
               icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
@@ -1149,15 +1150,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: _noticeCard(scheme)))),
         ] else ...[
           if (widget.title.isNotEmpty) SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: _backButton(scheme))),
-          // The apps that guide turn by turn, clear of the back arrow.
-          if (_following && (tour.isNotEmpty || _notice != null))
+          // What he must know while he drives, clear of the back arrow.
+          if (_following && _notice != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
                 padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
                 child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
-                  // In the open panel too, where « Urgence » and the road report no longer cover them.
-                  if (tour.isNotEmpty && !_panelOpen)
-                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour))),
-                  if (_notice != null) _noticeCard(scheme),
+                  _noticeCard(scheme),
                 ])))),
           // In a browser the map is a page element that would take the touches meant for the panel over it.
           // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
@@ -1198,22 +1196,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
 
-  /// Turn by turn, on screen and aloud, by the app he prefers, one touch away while he drives: Ouimoon itself gives no
-  /// turn (Google's terms, 3.2.3; founder, 15 December 2026).
-  Widget _guides(List<RidePoint> tour) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Row(
-      mainAxisAlignment: MainAxisAlignment.center, children: [
-    Flexible(child: _guideButton(Icons.map_outlined, 'Google Maps', () => _navigate(googleMapsTour(tour)))),
-    const SizedBox(width: 8),
-    Flexible(child: _guideButton(Icons.navigation_outlined, 'Waze', () => _navigate(wazeNavigation(tour.first)))),
-  ]));
-
-  Widget _guideButton(IconData icon, String app, VoidCallback open) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(message: tr('Guidage avec {app}', {'app': app}), child: FilledButton.icon(
-        style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 14), elevation: 3,
-            backgroundColor: scheme.surface, foregroundColor: scheme.onSurface),
-        onPressed: open, icon: Icon(icon, size: 20), label: Text(app, maxLines: 1, overflow: TextOverflow.ellipsis)));
-  }
 
   /// Contract E1: a paid client not yet dropped off.
   bool get _urgent => _rides.any((r) => urgencyRideStates.contains(r.state));
@@ -1244,9 +1226,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         SizedBox(width: _dashboardWidth(media), child: MapShield(child: Material(color: theme.colorScheme.surface, elevation: 8,
             child: SafeArea(right: false, child: _panelOpen ? _panel(theme, drawn, tour, offer) : Column(children: [
               Expanded(child: SingleChildScrollView(child: Column(children: [
-                if (widget.title.isNotEmpty || (tour.isNotEmpty && offer == null)) Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 0), child: Row(children: [
-                  if (widget.title.isNotEmpty) _backButton(theme.colorScheme),
-                  if (tour.isNotEmpty && offer == null) Expanded(child: _guides(tour)),
+                if (widget.title.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 0), child: Row(children: [
+                  _backButton(theme.colorScheme),
                 ])),
               ]))),
               // While a ride waits for his answer, its card has the column.
@@ -1398,19 +1379,24 @@ class _DriverRidePageState extends State<DriverRidePage> {
             child: _nearbyCard(theme, n),
           ),
         ],
-        if (_online && tour.isNotEmpty) ...[
-          Row(children: [
-            Expanded(flex: 2, child: FilledButton.icon(
-              onPressed: _toggleFollow,
-              icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
-              label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
-            )),
-            const SizedBox(width: 8),
-            OutlinedButton(onPressed: () => _navigate(wazeNavigation(tour.first)), child: const Text('Waze')),
-          ]),
-          TextButton.icon(onPressed: () => _navigate(googleMapsTour(tour)), icon: const Icon(Icons.map_outlined),
-              label: Text(tour.length > 1 ? tr('Tout le trajet · Google Maps') : tr('Google Maps'))),
+        // Navigation only with a client to fetch or carry: online with his route alone, the screen stays as it was (founder,
+        // 19 December 2026: « enlève la navigation après le en ligne, laisse comme c'était »). The driver stays in Ouimoon:
+        // no Waze, no Google Maps (same day: « ils doivent rester sur mon app »).
+        if (_online && _stops.isNotEmpty) ...[
+          FilledButton.icon(
+            onPressed: _toggleFollow,
+            icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
+            label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
+          ),
           const SizedBox(height: 4),
+        ],
+        // Online without a client: his route can still be published, changed or taken away.
+        if (_online && !_carrying && !_following && widget.login.gateway is RideGateway) ...[
+          _placeField(_Spot.there, _whereTo, tr('Publier mon trajet : où vas-tu ?'), Icons.flag_outlined, _destination),
+          ..._suggestions(_Spot.there),
+          if (_destination == null) Padding(padding: const EdgeInsets.only(top: 4),
+              child: Text(tr('Avec une direction, tu reçois les clients proches qui vont dans ton sens.'), style: theme.textTheme.bodySmall)),
+          const SizedBox(height: 12),
         ],
         for (final (i, ride) in _rides.indexed) _rideCard(theme, ride, i, _rides.length),
         if (_canReceive && offer == null)
