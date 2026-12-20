@@ -33,7 +33,8 @@ class PublicMapsControllerTest {
     }
     private MockMvc mvc(AddressLimiter limiter, PublicPreviewController.Ceiling phones) {
         return MockMvcBuilders.standaloneSetup(new PublicMapsController(a -> chosen.getOrDefault(a, MapProvider.GOOGLE), engine::get,
-                limiter, phones, new PublicPreviewController.Ceiling(2_000, 20_000, Clock.systemUTC())))
+                limiter, phones, new AddressLimiter(30, Duration.ofMinutes(15), 1_000, Duration.ofDays(1), Clock.systemUTC()),
+                new PublicPreviewController.Ceiling(2_000, 20_000, Clock.systemUTC())))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
     }
 
@@ -46,6 +47,33 @@ class PublicMapsControllerTest {
         assertEquals(200, mvc.perform(get("/api/v1/health/maps")).andReturn().getResponse().getStatus());
     }
     private MockMvc mvc() { return mvc(new AddressLimiter(60, Duration.ofMinutes(15), 1000, Duration.ofDays(1), Clock.systemUTC())); }
+
+    /**
+     * Final review of 20 December 2026: a carrier gives one address to many phones, each reading once a minute at most;
+     * a few dozen of them, all day, still follow the founder's choice.
+     */
+    @Test void manyPhonesBehindOneCarrierAddress() throws Exception {
+        var beans = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicMapsController(beans.getBeanProvider(MapsChoice.class),
+                beans.getBeanProvider(RouteEngineWatch.class))).setControllerAdvice(new ApiExceptionHandler()).build();
+        for (int read = 1; read <= 1_200; read++) {
+            assertEquals(200, mvc.perform(get("/api/v1/public/maps")).andReturn().getResponse().getStatus(), "read " + read);
+        }
+    }
+
+    /** Final review of 20 December 2026: the monitoring's address has its own count, never eaten by the phones' route. */
+    @Test void theMonitoringHasItsOwnAddressCount() throws Exception {
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PublicMapsController(a -> chosen.getOrDefault(a, MapProvider.GOOGLE), engine::get,
+                new AddressLimiter(2, Duration.ofMinutes(15), 100, Duration.ofDays(1), Clock.systemUTC()),
+                new PublicPreviewController.Ceiling(20_000, 200_000, Clock.systemUTC()),
+                new AddressLimiter(2, Duration.ofMinutes(15), 100, Duration.ofDays(1), Clock.systemUTC()),
+                new PublicPreviewController.Ceiling(2_000, 20_000, Clock.systemUTC())))
+                .setControllerAdvice(new ApiExceptionHandler()).build();
+        assertEquals(200, mvc.perform(get("/api/v1/public/maps")).andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(get("/api/v1/public/maps")).andReturn().getResponse().getStatus());
+        assertEquals(429, mvc.perform(get("/api/v1/public/maps")).andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(get("/api/v1/health/maps")).andReturn().getResponse().getStatus(), "its own count");
+    }
     private static String body(MvcResult result) throws Exception { return result.getResponse().getContentAsString(StandardCharsets.UTF_8); }
 
     @Test void googleWhenNothingIsChosen() throws Exception {
