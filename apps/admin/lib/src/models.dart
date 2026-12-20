@@ -1288,6 +1288,59 @@ class DisputeWindow {
 /// The contract's bounds (6 December 2026): nothing outside them is sent or accepted.
 const disputeWindowLowest = 1, disputeWindowHighest = 4;
 
+/// Founder, 20 December 2026 (« Bouton dans l'admin »): the two maps a public can be on, and the two publics.
+const mapProviders = {'google', 'ouimoon'}, mapAudiences = {'passengers', 'drivers'};
+
+/// Why a map cannot be chosen now, as the server says it.
+const mapRefusals = {'MAPS_ENGINE_DOWN', 'MAPS_PLACES_MISSING', 'MAPS_GOOGLE_KEY_MISSING'};
+
+/// At most this many changes of map in 24 hours (the server refuses the next one).
+const mapChangesPerDay = 20;
+
+/// One public's map: [previous] and [changedAt] are null until its first change; [refusedReason] says why the other map
+/// cannot be chosen now, or null.
+class MapChoice {
+  const MapChoice(this.provider, this.previous, this.changedAt, this.refusedReason);
+  final String provider;
+  final String? previous, refusedReason;
+  final DateTime? changedAt;
+  String get other => provider == 'google' ? 'ouimoon' : 'google';
+
+  factory MapChoice.parse(Object? value) {
+    final m = exact(value, {'provider', 'previous', 'changedAt', 'refusedReason'});
+    final provider = m['provider'], previous = m['previous'], refused = m['refusedReason'];
+    final at = optionalInstant(m['changedAt']);
+    if (provider is! String || !mapProviders.contains(provider) || (previous != null && !mapProviders.contains(previous)) ||
+        (previous == null) != (at == null) || (refused != null && !mapRefusals.contains(refused))) {
+      throw const ResponseShapeError();
+    }
+    return MapChoice(provider, previous as String?, at, refused as String?);
+  }
+}
+
+/// Founder, 20 December 2026: the map of the passengers and the drivers' one, our engine, today's Google calls against
+/// their ceilings and the changes left. Only numbers and the two words of each map: never a key.
+class MapsSettings {
+  const MapsSettings(this.passengers, this.drivers, this.engineAnswers, this.googleConfigured, this.googleRoutesUsed,
+      this.googleRoutesLimit, this.googlePlacesUsed, this.googlePlacesLimit, this.changesLeftToday);
+  final MapChoice passengers, drivers;
+  final bool engineAnswers, googleConfigured;
+  final int googleRoutesUsed, googleRoutesLimit, googlePlacesUsed, googlePlacesLimit, changesLeftToday;
+  MapChoice of(String audience) => audience == 'drivers' ? drivers : passengers;
+
+  factory MapsSettings.parse(Object? value) {
+    final m = exact(value, {'passengers', 'drivers', 'engineAnswers', 'googleConfigured', 'googleRoutesUsed', 'googleRoutesLimit',
+      'googlePlacesUsed', 'googlePlacesLimit', 'changesLeftToday'});
+    final engine = m['engineAnswers'], google = m['googleConfigured'];
+    final numbers = [m['googleRoutesUsed'], m['googleRoutesLimit'], m['googlePlacesUsed'], m['googlePlacesLimit'], m['changesLeftToday']];
+    if (engine is! bool || google is! bool || numbers.any((n) => n is! int || n < 0) || (m['changesLeftToday'] as int) > mapChangesPerDay) {
+      throw const ResponseShapeError();
+    }
+    return MapsSettings(MapChoice.parse(m['passengers']), MapChoice.parse(m['drivers']), engine, google, numbers[0] as int,
+        numbers[1] as int, numbers[2] as int, numbers[3] as int, numbers[4] as int);
+  }
+}
+
 /// Founder, 13 December 2026 (« 5 notifications minimum par jour »): how many activity notifications a person may receive
 /// a day (0 stops them), between which hours of Douala, and from how many trips in a week a city's figure is told.
 class ActivitySettings {

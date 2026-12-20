@@ -185,6 +185,8 @@ void main() {
     await tester.tap(find.text('Plus'));
     await tester.pumpAndSettle();
     expect(find.text('Journal'), findsOneWidget);
+    // Founder, 20 December 2026: with « Cartes » too, the founder's list scrolls on a 360 × 740 phone.
+    await tester.scrollUntilVisible(find.text('Se déconnecter'), 120, scrollable: find.byType(Scrollable).last);
     expect(find.text('Se déconnecter'), findsOneWidget);
     await tester.tap(find.text('Mon identifiant'));
     await tester.pumpAndSettle();

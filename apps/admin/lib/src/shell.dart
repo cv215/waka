@@ -12,6 +12,7 @@ import 'governance_pages.dart';
 import 'media_page.dart';
 import 'pages.dart';
 import 'promotions_page.dart';
+import 'maps_page.dart';
 import 'settings_page.dart';
 import 'staff_notices.dart';
 import 'staff_notices_page.dart';
@@ -46,6 +47,7 @@ const _infos = {
   AdminSection.grants: _Info('Accès des agents', 'Accès', Icons.key_outlined, Icons.key),
   AdminSection.emailBudget: _Info('Budget d’e-mails', 'E-mails', Icons.forward_to_inbox_outlined, Icons.forward_to_inbox),
   AdminSection.settings: _Info('Réglages', 'Réglages', Icons.tune_outlined, Icons.tune),
+  AdminSection.maps: _Info('Cartes', 'Cartes', Icons.map_outlined, Icons.map),
   AdminSection.notes: _Info('Carnet du fondateur', 'Carnet', Icons.menu_book_outlined, Icons.menu_book),
   AdminSection.audit: _Info('Journal', 'Journal', Icons.receipt_long_outlined, Icons.receipt_long),
   AdminSection.upcoming: _Info('Mes outils', 'Mes outils', Icons.construction_outlined, Icons.construction),
@@ -57,7 +59,7 @@ const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
   ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.supportMail, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
   ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
-  ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.notes,
+  ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.maps, AdminSection.notes,
     AdminSection.audit,
     AdminSection.upcoming]),
 ];
@@ -88,6 +90,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canManageEmailBudget) AdminSection.emailBudget,
     // Founder, 6 December 2026: the payment-dispute window is the super administrator's alone.
     if (s.canManageGrants) AdminSection.settings,
+    // Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one.
+    if (s.canManageGrants) AdminSection.maps,
     if (s.canManageGrants) AdminSection.notes,
     if (s.canReadAudit) AdminSection.audit,
   };
@@ -303,6 +307,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.grants => GrantsPage(session: s),
     AdminSection.emailBudget => EmailBudgetPage(session: s),
     AdminSection.settings => SettingsPage(session: s),
+    AdminSection.maps => MapsPage(session: s),
     AdminSection.notes => FounderNotesPage(session: s),
     AdminSection.audit => AuditPage(session: s),
     AdminSection.upcoming => ComingSoonPage(session: s),

@@ -870,6 +870,36 @@ class AdminApi {
   /// Set by this client when the window's answer is readable but does not carry the hours asked.
   static const windowChanged = 'WINDOW_CHANGED';
 
+  /// Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one. The super
+  /// administrator only.
+  Future<MapsSettings> maps(ClientSession session, String clientRef, AdminSession admin) async =>
+      MapsSettings.parse(await _json('GET', _maps, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// Puts [audience] (passengers or drivers) on [provider] (google or ouimoon). [key] stays the same when the agent retries
+  /// after a lost answer. An answer that does not carry the map asked is [mapChanged]; one that cannot be read leaves the
+  /// outcome unknown.
+  Future<MapsSettings> setMap(ClientSession session, String clientRef, AdminSession admin, String key, String audience,
+      String provider) async {
+    if (!uuidPattern.hasMatch(key) || !mapAudiences.contains(audience) || !mapProviders.contains(provider)) {
+      throw const ApiProblem(400, null);
+    }
+    final response = await _send('PUT', '$_maps/$audience', session: session, clientRef: clientRef, admin: admin, key: key,
+        body: {'provider': provider});
+    final value = _accepted(response, {200});
+    final MapsSettings maps;
+    try {
+      maps = MapsSettings.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (maps.of(audience).provider != provider) throw ApiProblem(response.statusCode, mapChanged);
+    return maps;
+  }
+
+  /// Set by this client when the maps' answer is readable but does not carry the map asked.
+  static const mapChanged = 'MAP_CHANGED';
+  static const _maps = '/api/v1/admin/maps';
+
   /// Founder, 13 December 2026: the activity notifications' setting (HABILITATIONS).
   Future<ActivitySettings> activitySettings(ClientSession session, String clientRef, AdminSession admin) async =>
       ActivitySettings.parse(await _json('GET', _activitySettings, 200, session: session, clientRef: clientRef, admin: admin));
