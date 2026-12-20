@@ -247,11 +247,9 @@ public final class PersistentQuoteService {
             if (road != null && road.metres() != null) roads.put(trip, new KeptRoad(road, clock.instant()));
         }
         if (road == null || road.metres() == null) throw new QuoteException(QuoteException.Code.NO_ROUTE);
-        // Founder, 19 December 2026: beyond 30 km of road, only inside one same city; between two towns, the voyages.
-        if (road.metres().compareTo(BigDecimal.valueOf(FareSchedule.OPEN_ROAD_LAST_METRE).add(new BigDecimal("0.5"))) >= 0
-                && !sameCity(origin, destination)) {
-            throw new QuoteException(QuoteException.Code.DISTANCE_OUT_OF_RANGE);
-        }
+        // Founder, 21 December 2026: « la navigation d'une ville à l'autre doit rester possible tant qu'elle est sous la barre
+        // des 60km ». The grid's own last metre (60 000 m for launch-v5) is the only limit, inside a city or between two towns;
+        // a ride still starts and ends in one region (area.joins above).
         return new Measured(road, by);
     }
 
@@ -264,22 +262,6 @@ public final class PersistentQuoteService {
             if (region == com.waka.geo.ServedAreas.Region.FRANCE) return "FRANCE";
         }
         return com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
-    }
-
-    /**
-     * Both points within the radius of one same city: a circle of the Nord, or a town of Cameroon's list. Elsewhere in France
-     * (founder, 20 December 2026) no city is known: beyond 30 km, the voyages.
-     */
-    private boolean sameCity(GeoPoint origin, GeoPoint destination) {
-        if (area instanceof com.waka.geo.CircleServiceArea circles) return circles.sameCity(origin, destination);
-        if (area instanceof com.waka.geo.ServedAreas served) {
-            var region = served.region(origin);
-            if (region == com.waka.geo.ServedAreas.Region.NORD) return com.waka.geo.ServedAreas.NORD.sameCity(origin, destination);
-            if (region == com.waka.geo.ServedAreas.Region.FRANCE) return false;
-            return com.waka.identity.admin.CameroonCities.sameTown(origin.latitude().doubleValue(), origin.longitude().doubleValue(),
-                    destination.latitude().doubleValue(), destination.longitude().doubleValue());
-        }
-        return false;
     }
 
     /** A point rounded to three decimals: about 110 m at Douala and in the Nord. */

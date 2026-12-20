@@ -129,7 +129,7 @@ class _MapsPageState extends State<MapsPage> {
           children: [
         for (final line in open ? const [
           'Départ et arrivée partout en France métropolitaine (sans la Corse), jamais entre la France et le Cameroun.',
-          'Entre deux villes, 30 km au plus, comme ailleurs.',
+          '60 km de route au plus, d’une ville à l’autre aussi, comme ailleurs.',
           'Avec la carte Ouimoon, les prix marchent dans le Nord-Pas-de-Calais ; ailleurs en France, mets la carte Google.',
           'Tu pourras refermer quand tu veux. C’est inscrit au journal.',
         ] : const [

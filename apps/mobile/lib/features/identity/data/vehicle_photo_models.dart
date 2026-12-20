@@ -21,7 +21,7 @@ enum PhotoFailure {
   /// Road reports (10 December 2026): the driver is offline, or more than a kilometre from the place.
   tooFarFromReport,
   noRoute,
-  /// City ride: the road is longer than a city ride allows (30 km between two towns, 60 km inside one city, 19 December 2026).
+  /// City ride: the road is longer than a city ride allows (60 km of road, inside a city or between two towns, 21 December 2026).
   distanceOutOfRange,
   notFound,
   /// The server examined the file and refused it (format, size, dimensions).

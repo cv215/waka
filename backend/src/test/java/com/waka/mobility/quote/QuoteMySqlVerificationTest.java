@@ -190,7 +190,8 @@ class QuoteMySqlVerificationTest {
     /**
      * Founder, 20 December 2026: « active aussi la possibilité de rouler à toute la france j'ai besoin de tester mais permet moi
      * de fermer cette possibilité moi meme depuis mon poste admin ». Open, a trip anywhere in mainland France is priced like
-     * one in the Nord (city FRANCE outside the Nord's circles, 30 km at most between two towns); closed again, only the Nord.
+     * one in the Nord (city FRANCE outside the Nord's circles, 60 km of road at most, between two towns too); closed again,
+     * only the Nord.
      */
     @Test void allOfFranceWhileTheFounderKeepsItOpen() {
         var open = new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -211,8 +212,11 @@ class QuoteMySqlVerificationTest {
         assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> served.preview(1, douala, paris));
         assertEquals(before, providerCalls.get(), "no maps call for a trip that is not served");
         distance.set(new BigDecimal("35000"));
-        // Beyond 30 km, the voyages, as between two towns.
-        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, point("48.8000", "2.1300"), point("48.9500", "2.5500")));
+        // Founder, 21 December 2026: « la navigation d'une ville à l'autre doit rester possible tant qu'elle est sous la barre
+        // des 60km ». Versailles to Roissy, 35 km: priced like anywhere else.
+        assertEquals(1940L, served.preview(1, point("48.8000", "2.1300"), point("48.9500", "2.5500")).sharedXaf());
+        distance.set(new BigDecimal("60000.5"));
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, point("48.8000", "2.1300"), point("49.0000", "2.6000")));
         distance.set(new BigDecimal("3000"));
         open.set(false);
         assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA,
@@ -226,9 +230,11 @@ class QuoteMySqlVerificationTest {
 
     /**
      * Founder, 19 December 2026: « tant qu'on reste dans la ville le transport d'un point à un autre reste possible même si ça
-     * dépasse la limite de distance fixée », then « La grille continue » and « Départ et arrivée dans le rayon ».
+     * dépasse la limite de distance fixée », then « La grille continue ». And 21 December 2026: « la navigation d'une ville à
+     * l'autre doit rester possible tant qu'elle est sous la barre des 60km » : up to 60 km of road, inside one city or between
+     * two towns of the same region.
      */
-    @Test void insideOneCityARideGoesBeyondThirtyKilometres() {
+    @Test void aRideGoesUpToSixtyKilometresInsideOneCityOrBetweenTwoTowns() {
         var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
                 new JdbcFareScheduleRepository(jdbc), "launch-v5", (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
         GeoPoint bonaberi = point("4.0717", "9.6600"), logbessou = point("4.1000", "9.8000"), akwa = point("4.0500", "9.7000");
@@ -242,13 +248,13 @@ class QuoteMySqlVerificationTest {
         assertEquals("launch-v5", seat.fareVersion());
         assertEquals(35000, jdbc.queryForObject("SELECT distance_metres FROM quote WHERE gate_hash=? AND id=?", Integer.class, gate, seat.quoteId().toString()));
         assertEquals(5250, served.preview(1, bonaberi, logbessou).vipXaf(), "and 5 250 F the whole car");
-        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
-                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, edea));
-        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, logbessou, edea));
+        assertEquals(1940, served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, edea).totalXaf(),
+                "Douala to Edea, two towns, 35 km: allowed since 21 December");
+        assertEquals(1940L, served.preview(1, logbessou, edea).sharedXaf());
         assertEquals(1940, served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, lille, roubaix).totalXaf(),
                 "inside the circle of Lille too");
-        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
-                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, lille, dunkerque));
+        assertEquals(5250, served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 1, lille, dunkerque).totalXaf(),
+                "Lille to Dunkerque, the whole car");
         distance.set(new BigDecimal("29000"));
         assertEquals("B30", served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, edea).bandCode(),
                 "up to 30 km, between two towns as before");
@@ -256,7 +262,6 @@ class QuoteMySqlVerificationTest {
         assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
                 () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, deido));
     }
-    /** Second reading of 19 December 2026: the exact edges, 30 000.4 m and 30 000.5 m between two towns, 60 000 m inside one. */
     /** Founder, 20 December 2026 (« Accepter l'écart »): a road measured for one map is never reused for the other. */
     @Test void theRoadCacheKnowsItsService() {
         var chosen = new java.util.concurrent.atomic.AtomicReference<>(com.waka.geo.MapProvider.GOOGLE);
@@ -365,6 +370,10 @@ class QuoteMySqlVerificationTest {
         };
     }
 
+    /**
+     * The exact edges: 30 000.4 m keeps launch-v4's last band; 30 000.5 m is the next band, between two towns too since
+     * 21 December 2026; 60 000 m is the last band, inside a city or between two towns; 60 000.5 m is refused.
+     */
     @Test void theEdgesOfTheCityRule() {
         var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
                 new JdbcFareScheduleRepository(jdbc), "launch-v5", (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
@@ -373,11 +382,18 @@ class QuoteMySqlVerificationTest {
         assertEquals(List.of(30000, 1640L, 4500L), List.of(edge.distanceMetres(), edge.sharedXaf(), edge.vipXaf()),
                 "Akwa to Edea at 30 000.4 m: still the price of launch-v4");
         distance.set(new BigDecimal("30000.5"));
-        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, point("4.0300", "9.6950"), point("3.8100", "10.1300")));
+        var beyond = served.preview(1, point("4.0300", "9.6950"), point("3.8100", "10.1300"));
+        assertEquals(List.of(30001, 1700L, 4650L), List.of(beyond.distanceMetres(), beyond.sharedXaf(), beyond.vipXaf()),
+                "Douala to Edea at 30 000.5 m: the next band, two towns allowed since 21 December");
         distance.set(new BigDecimal("60000"));
         var longest = served.preview(1, point("4.0717", "9.6600"), point("4.0600", "9.7100"));
         assertEquals(List.of(60000, 3320L, 8700L), List.of(longest.distanceMetres(), longest.sharedXaf(), longest.vipXaf()),
                 "60 000 m inside Douala, the last band");
+        var farthest = served.preview(1, point("4.0500", "9.7000"), point("3.6000", "10.2000"));
+        assertEquals(List.of(60000, 3320L, 8700L), List.of(farthest.distanceMetres(), farthest.sharedXaf(), farthest.vipXaf()),
+                "60 000 m between two towns too");
+        distance.set(new BigDecimal("60000.5"));
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, point("4.0500", "9.7000"), point("3.5900", "10.2100")));
     }
     private static GeoPoint point(String latitude, String longitude) { return new GeoPoint(new BigDecimal(latitude), new BigDecimal(longitude)); }
 
