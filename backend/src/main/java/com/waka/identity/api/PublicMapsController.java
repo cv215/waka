@@ -37,6 +37,8 @@ public final class PublicMapsController {
     private final BooleanSupplier engine;
     private final AddressLimiter perAddress;
     private final Ceiling ceiling;
+    /** Security review of 20 December 2026: the monitoring's route has its own ceiling, never eaten by the phones'. */
+    private final Ceiling healthCeiling;
 
     @Autowired
     public PublicMapsController(ObjectProvider<MapsChoice> choices, ObjectProvider<RouteEngineWatch> engines) {
@@ -47,20 +49,22 @@ public final class PublicMapsController {
             RouteEngineWatch engine = engines.getIfAvailable();
             return engine != null && engine.answers();
         }, new AddressLimiter(60, Duration.ofMinutes(15), 1000, Duration.ofDays(1), Clock.systemUTC()),
-                new Ceiling(20_000, 200_000, Clock.systemUTC()));
+                new Ceiling(20_000, 200_000, Clock.systemUTC()), new Ceiling(2_000, 20_000, Clock.systemUTC()));
     }
 
-    PublicMapsController(Function<MapsChoice.Audience, MapProvider> choice, BooleanSupplier engine, AddressLimiter perAddress, Ceiling ceiling) {
+    PublicMapsController(Function<MapsChoice.Audience, MapProvider> choice, BooleanSupplier engine, AddressLimiter perAddress, Ceiling ceiling,
+            Ceiling healthCeiling) {
         this.choice = Objects.requireNonNull(choice);
         this.engine = Objects.requireNonNull(engine);
         this.perAddress = Objects.requireNonNull(perAddress);
         this.ceiling = Objects.requireNonNull(ceiling);
+        this.healthCeiling = Objects.requireNonNull(healthCeiling);
     }
 
     /** Exactly {@code {"passengers", "drivers", "streets": {"day", "night"}}}; read again by the phones every 30 seconds at most. */
     @GetMapping(path = "/api/v1/public/maps", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> maps(HttpServletRequest request) {
-        allow(request);
+        allow(request, ceiling);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("passengers", choice.apply(MapsChoice.Audience.PASSENGERS).wire());
         body.put("drivers", choice.apply(MapsChoice.Audience.DRIVERS).wire());
@@ -74,7 +78,7 @@ public final class PublicMapsController {
     /** 200 {@code {"ok": true}}; 503 {@code {"ok": false, "reason": "ROUTE_ENGINE_DOWN"}} when a public on Ouimoon has no engine. */
     @GetMapping(path = "/api/v1/health/maps", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> health(HttpServletRequest request) {
-        allow(request);
+        allow(request, healthCeiling);
         boolean ours = choice.apply(MapsChoice.Audience.PASSENGERS) == MapProvider.OUIMOON
                 || choice.apply(MapsChoice.Audience.DRIVERS) == MapProvider.OUIMOON;
         boolean down = ours && !engine.getAsBoolean();
@@ -84,8 +88,8 @@ public final class PublicMapsController {
         return ResponseEntity.status(down ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.OK).cacheControl(CacheControl.noStore()).body(body);
     }
 
-    private void allow(HttpServletRequest request) {
+    private void allow(HttpServletRequest request, Ceiling route) {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
-        if (!perAddress.allow(request) || !ceiling.allow()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        if (!perAddress.allow(request) || !route.allow()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
     }
 }

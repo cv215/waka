@@ -41,6 +41,18 @@ class MapScreenHeaderTest {
         assertEquals(200, response.getStatus());
     }
 
+    /** Security review of 20 December 2026: with both publics on our map, a screen that says « google » costs no Google call. */
+    @Test void googleOnlyWhileAPublicIsOnGoogle() throws Exception {
+        var seen = new AtomicReference<MapProvider>();
+        new MapScreenFilter(() -> false).doFilter(request("google"), new MockHttpServletResponse(), (req, res) -> seen.set(MapScreen.current()));
+        assertEquals(MapProvider.OUIMOON, seen.get(), "no public on Google: our lines and places, whatever the screen says");
+        new MapScreenFilter(() -> true).doFilter(request("google"), new MockHttpServletResponse(), (req, res) -> seen.set(MapScreen.current()));
+        assertEquals(MapProvider.GOOGLE, seen.get());
+        new MapScreenFilter(() -> { throw new AssertionError("asked for nothing"); })
+                .doFilter(request("ouimoon"), new MockHttpServletResponse(), (req, res) -> seen.set(MapScreen.current()));
+        assertEquals(MapProvider.OUIMOON, seen.get(), "the choice is only read for a screen that says « google »");
+    }
+
     @Test void aWrongScreenIsRefusedBeforeAnything() throws Exception {
         var seen = new AtomicReference<MapProvider>();
         var response = new MockHttpServletResponse();

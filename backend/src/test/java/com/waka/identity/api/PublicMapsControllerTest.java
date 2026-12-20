@@ -29,9 +29,21 @@ class PublicMapsControllerTest {
     private final AtomicBoolean engine = new AtomicBoolean(true);
 
     private MockMvc mvc(AddressLimiter limiter) {
+        return mvc(limiter, new PublicPreviewController.Ceiling(20_000, 200_000, Clock.systemUTC()));
+    }
+    private MockMvc mvc(AddressLimiter limiter, PublicPreviewController.Ceiling phones) {
         return MockMvcBuilders.standaloneSetup(new PublicMapsController(a -> chosen.getOrDefault(a, MapProvider.GOOGLE), engine::get,
-                limiter, new PublicPreviewController.Ceiling(20_000, 200_000, Clock.systemUTC())))
+                limiter, phones, new PublicPreviewController.Ceiling(2_000, 20_000, Clock.systemUTC())))
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
+    }
+
+    /** Security review of 20 December 2026: a flood of the phones' route never makes the monitoring believe our engine fell. */
+    @Test void theMonitoringHasItsOwnCeiling() throws Exception {
+        MockMvc mvc = mvc(new AddressLimiter(60, Duration.ofMinutes(15), 1000, Duration.ofDays(1), Clock.systemUTC()),
+                new PublicPreviewController.Ceiling(1, 1, Clock.systemUTC()));
+        assertEquals(200, mvc.perform(get("/api/v1/public/maps")).andReturn().getResponse().getStatus());
+        assertEquals(429, mvc.perform(get("/api/v1/public/maps")).andReturn().getResponse().getStatus());
+        assertEquals(200, mvc.perform(get("/api/v1/health/maps")).andReturn().getResponse().getStatus());
     }
     private MockMvc mvc() { return mvc(new AddressLimiter(60, Duration.ofMinutes(15), 1000, Duration.ofDays(1), Clock.systemUTC())); }
     private static String body(MvcResult result) throws Exception { return result.getResponse().getContentAsString(StandardCharsets.UTF_8); }
