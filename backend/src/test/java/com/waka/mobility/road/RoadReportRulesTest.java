@@ -57,9 +57,13 @@ class RoadReportRulesTest {
         PersistentRoadReportService.requireServed(point("10.591", "14.316"));
         PersistentRoadReportService.requireServed(point("50.6292", "3.0573")); // Lille, 18 December 2026
         PersistentRoadReportService.requireServed(point("51.0344", "2.3768")); // Dunkerque
-        for (GeoPoint outside : new GeoPoint[] { point("48.8566", "2.3522"), point("6.5244", "3.3792"), point("0", "0"),
-                point("1.4", "11"), point("13.3", "14"), point("5", "8.2"), point("5", "16.4"), point("49.8941", "2.2958"),
-                point("50.8503", "4.3517"), null }) {
+        // 20 December 2026: all of mainland France may be opened by the founder; a report there is kept either way.
+        PersistentRoadReportService.requireServed(point("48.8566", "2.3522")); // Paris
+        PersistentRoadReportService.requireServed(point("49.8941", "2.2958")); // Amiens
+        PersistentRoadReportService.requireServed(point("45.7640", "4.8357")); // Lyon
+        for (GeoPoint outside : new GeoPoint[] { point("6.5244", "3.3792"), point("0", "0"),
+                point("1.4", "11"), point("13.3", "14"), point("5", "8.2"), point("5", "16.4"),
+                point("50.8503", "4.3517"), point("41.3874", "2.1686"), null }) {
             var refusal = assertThrows(RoadReportException.class, () -> PersistentRoadReportService.requireServed(outside));
             assertEquals(RoadReportException.Code.INVALID_REQUEST, refusal.code());
         }

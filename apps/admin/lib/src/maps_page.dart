@@ -33,6 +33,7 @@ String mapsMessage(Object error) {
       'IDEMPOTENCY_KEY_REUSED' => 'Ce changement ne correspond plus à la tentative précédente. Vérifie la carte choisie, puis '
           'confirme à nouveau.',
       AdminApi.mapChanged => 'La carte a changé entre-temps : vérifie le choix affiché avant de recommencer.',
+      AdminApi.franceChanged => 'L’ouverture de la France a changé entre-temps : vérifie l’état affiché avant de recommencer.',
       _ => null,
     };
     if (text != null) return text;
@@ -40,11 +41,18 @@ String mapsMessage(Object error) {
   return messageFor(error);
 }
 
-/// A change asked, kept with its key while its answer is unknown: retried as it was confirmed, never applied twice.
+/// A change asked, kept with its key while its answer is unknown: retried as it was confirmed, never applied twice. For all
+/// of France, [audience] is [_france] and [provider] is « open » or « closed ».
 class _Pending {
   const _Pending(this.key, this.audience, this.provider);
   final String key, audience, provider;
+  bool get france => audience == _france;
+  String get retry => france
+      ? (provider == 'open' ? 'Réessayer : ouvrir toute la France' : 'Réessayer : refermer toute la France')
+      : 'Réessayer : ${mapName(provider)} pour les ${audienceName(audience)}';
 }
+
+const _france = 'france';
 
 /// Founder, 20 December 2026 (« Bouton dans l'admin », « mais pas que le basculement sur le passager hein chauffeur compris
 /// aussi »): Google or the Ouimoon map (MapLibre and our engine), for the passengers and for the drivers. A ride under way
@@ -110,16 +118,51 @@ class _MapsPageState extends State<MapsPage> {
     await _send(_Pending(same ? pending.key : randomKey(), audience, provider));
   }
 
+  /// Founder, 20 December 2026: « active aussi la possibilité de rouler à toute la france j'ai besoin de tester mais permet moi
+  /// de fermer cette possibilité moi meme depuis mon poste admin ».
+  Future<void> _askFrance(bool open) async {
+    final view = _view;
+    if (view == null || _busy || view.franceOpen == open) return;
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(open ? 'Ouvrir toute la France ?' : 'Refermer toute la France ?'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+        for (final line in open ? const [
+          'Départ et arrivée partout en France métropolitaine (sans la Corse), jamais entre la France et le Cameroun.',
+          'Entre deux villes, 30 km au plus, comme ailleurs.',
+          'Avec la carte Ouimoon, les prix marchent dans le Nord-Pas-de-Calais ; ailleurs en France, mets la carte Google.',
+          'Tu pourras refermer quand tu veux. C’est inscrit au journal.',
+        ] : const [
+          'Seuls le Cameroun et le Nord restent ouverts.',
+          'Les courses déjà commandées continuent ; un prix déjà affiché peut encore être commandé pendant 5 minutes au plus.',
+          'C’est inscrit au journal.',
+        ]) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(line)),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Retour')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(open ? 'Ouvrir' : 'Refermer')),
+      ],
+    ));
+    if (ok != true || !mounted) return;
+    final provider = open ? 'open' : 'closed', pending = _pending;
+    final same = pending != null && pending.france && pending.provider == provider;
+    await _send(_Pending(same ? pending.key : randomKey(), _france, provider));
+  }
+
   Future<void> _send(_Pending pending) async {
     if (_busy) return;
     setState(() { _busy = true; _message = null; _pending = pending; });
     try {
-      final view = await s.api.setMap(s.client!, s.clientRef, s.admin!, pending.key, pending.audience, pending.provider);
+      final view = pending.france
+          ? await s.api.setFrance(s.client!, s.clientRef, s.admin!, pending.key, pending.provider == 'open')
+          : await s.api.setMap(s.client!, s.clientRef, s.admin!, pending.key, pending.audience, pending.provider);
       if (mounted) {
         setState(() {
           _view = view;
           _pending = null;
-          _message = 'Carte des ${audienceName(pending.audience)} : ${mapName(view.of(pending.audience).provider)}.';
+          _message = pending.france
+              ? (view.franceOpen ? 'Toute la France : ouverte.' : 'Toute la France : fermée. Le Cameroun et le Nord restent ouverts.')
+              : 'Carte des ${audienceName(pending.audience)} : ${mapName(view.of(pending.audience).provider)}.';
         });
       }
     } on Object catch (problem) {
@@ -160,8 +203,7 @@ class _MapsPageState extends State<MapsPage> {
             child: Semantics(liveRegion: true, child: Text(_message!))),
         if (pending != null && !_busy) Padding(padding: const EdgeInsets.only(top: 8), child: Align(
             alignment: Alignment.centerLeft,
-            child: OutlinedButton(onPressed: () => _send(pending),
-                child: Text('Réessayer : ${mapName(pending.provider)} pour les ${audienceName(pending.audience)}')))),
+            child: OutlinedButton(onPressed: () => _send(pending), child: Text(pending.retry)))),
         if (view == null && !_loading) Padding(padding: const EdgeInsets.only(top: 8),
             child: Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _load, child: const Text('Réessayer')))),
         if (view != null) ...[
@@ -169,6 +211,8 @@ class _MapsPageState extends State<MapsPage> {
           _map(context, view, 'passengers', 'Carte des passagers'),
           const SizedBox(height: 12),
           _map(context, view, 'drivers', 'Carte des chauffeurs'),
+          const SizedBox(height: 12),
+          _franceTile(context, view),
           const SizedBox(height: 16),
           _state(context, view),
         ],
@@ -204,6 +248,34 @@ class _MapsPageState extends State<MapsPage> {
         ),
         if (refused != null) Padding(padding: const EdgeInsets.only(top: 10),
             child: Text(refused, style: text.bodySmall?.copyWith(color: AdminColors.mute))),
+      ]),
+    );
+  }
+
+  Widget _franceTile(BuildContext context, MapsSettings view) {
+    final text = Theme.of(context).textTheme;
+    final at = view.franceChangedAt;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(color: AdminColors.wash, borderRadius: AdminRadii.tile),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Rouler dans toute la France', style: text.titleMedium),
+        const SizedBox(height: 2),
+        Text(view.franceOpen
+            ? 'Ouvert depuis le ${doualaMoment(at!)}, heure de Douala : toute la France métropolitaine.'
+            : at == null ? 'Fermé : le Cameroun et le Nord seulement.'
+            : 'Fermé depuis le ${doualaMoment(at)}, heure de Douala : le Cameroun et le Nord seulement.', style: text.bodySmall),
+        const SizedBox(height: 12),
+        SegmentedButton<bool>(
+          key: const ValueKey('france'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('Fermé')),
+            ButtonSegment(value: true, label: Text('Ouvert')),
+          ],
+          selected: {view.franceOpen},
+          onSelectionChanged: _busy ? null : (picked) => _askFrance(picked.first),
+        ),
       ]),
     );
   }

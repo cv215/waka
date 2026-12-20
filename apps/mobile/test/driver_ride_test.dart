@@ -572,17 +572,9 @@ void main() {
     expect(find.text('Ton trajet avec tes clients'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
 
-    await tester.tap(find.text('Tout le trajet · Google Maps'));
-    await settle(tester);
-    expect(opened.single.queryParameters['waypoints'], '3.8667,11.5167|3.8935,11.509', reason: 'pickup, drop-off, then his direction');
-    expect(opened.single.queryParameters['destination'], '3.8935,11.509');
-    expect(opened.single.queryParameters['dir_action'], 'navigate');
-    await tester.tap(find.text('Waze').first);
-    await settle(tester);
-    expect(opened.last.toString(), 'https://waze.com/ul?ll=3.8667%2C11.5167&navigate=yes', reason: 'Waze: the next stop');
-    await tester.tap(find.textContaining('Aller au client'));
-    await settle(tester);
-    expect(opened.last.queryParameters['destination'], '3.8667,11.5167');
+    // Founder, 20 December 2026 (« faut enlever l'option google map et l'option waze que ma map »): the Ouimoon map alone.
+    expect(find.textContaining(RegExp('Google Maps|Waze|Aller au client')), findsNothing);
+    expect(opened, isEmpty, reason: 'no other maps app is opened');
 
     server.states[server.accepted.single] = 'cancelled_by_client';
     await tester.tap(find.byTooltip('Actualiser'));

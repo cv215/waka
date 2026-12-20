@@ -133,9 +133,9 @@ void main() {
     expect(drivingHeading(road: 45, driven: null), 45);
   });
 
-  // Google's terms (3.2.3) forbid a voice to read its turns, and the founder gave them up (15 December 2026): the apps made
-  // for that are one touch away, on the whole tour.
-  testWidgets('en suivi, aucun virage écrit ni dit ; Google Maps et Waze guident en un geste', (tester) async {
+  // Google's terms (3.2.3) forbid a voice to read its turns, and the founder gave them up (15 December 2026); since
+  // 20 December 2026 no other app is offered either (« faut enlever l'option google map et l'option waze que ma map »).
+  testWidgets('en suivi, aucun virage écrit ni dit, et ni Google Maps ni Waze : la carte Ouimoon seule', (tester) async {
     await _open(tester);
     for (final latitude in [3.8677, 3.8697, 3.8700]) {
       _gps = RidePoint(latitude, 11.52);
@@ -144,13 +144,11 @@ void main() {
     }
     expect(find.textContaining(RegExp('ourne à|rond-point|Continue tout droit')), findsNothing);
     expect(_spoken.where((s) => !s.startsWith('Tu es arrivé')), isEmpty);
-    await tester.tap(_button('Google Maps'));
+    expect(find.textContaining(RegExp('Google Maps|Waze')), findsNothing);
+    await tester.tap(find.text('Awa'));
     await settle(tester);
-    await tester.tap(_button('Waze'));
-    await settle(tester);
-    expect(_opened.map((u) => u.host), ['www.google.com', 'waze.com']);
-    expect(_opened.first.queryParameters['waypoints'], '${corner.latitude},${corner.longitude}');
-    expect(_opened.last.queryParameters['ll'], '${corner.latitude},${corner.longitude}');
+    expect(find.textContaining(RegExp('Google Maps|Waze')), findsNothing, reason: 'nor in the open panel');
+    expect(_opened, isEmpty, reason: 'no other maps app is ever opened');
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -175,7 +173,7 @@ void main() {
     await _open(tester);
     await tester.tap(find.text('Awa'));
     await settle(tester);
-    for (final label in ['Arrêter le suivi', 'Waze', 'Aller chercher Awa', 'Je suis arrivé au départ']) {
+    for (final label in ['Arrêter le suivi', 'Aller chercher Awa', 'Je suis arrivé au départ']) {
       await tester.ensureVisible(find.text(label).first);
       expect(find.text(label), findsWidgets, reason: label);
     }
@@ -202,8 +200,6 @@ void main() {
       await _open(tester, size: size, text: text);
       _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
       _reachable(tester, find.byType(RoadReportButton), 'signalement');
-      _reachable(tester, _button('Google Maps'), 'Google Maps');
-      _reachable(tester, _button('Waze'), 'Waze');
       _reachable(tester, find.byTooltip('Arrêter le suivi'), 'sortie du suivi');
       _reachable(tester, _open1, 'panneau');
       _reachable(tester, _button('Je suis arrivé au départ'), 'arrivé');
@@ -218,19 +214,15 @@ void main() {
     });
   }
 
-  testWidgets('le panneau ouvert, rien ne recouvre Google Maps ni Waze : ils sont dans le panneau', (tester) async {
+  testWidgets('le panneau ouvert sur un petit écran, « Urgence » reste joignable et aucune autre carte n’est proposée', (tester) async {
     await _open(tester, size: const Size(390, 568));
-    expect(find.byTooltip('Guidage avec Google Maps'), findsOneWidget);
     await tester.tap(_open1);
     await settle(tester);
-    expect(find.byTooltip('Guidage avec Google Maps'), findsNothing, reason: '« Urgence » covered it');
-    expect(find.byTooltip('Guidage avec Waze'), findsNothing, reason: 'the road report covered it');
     _reachable(tester, find.byKey(const Key('urgence')), 'Urgence');
-    expect(find.textContaining('Google Maps'), findsWidgets);
-    expect(find.text('Waze'), findsWidgets);
+    expect(find.textContaining(RegExp('Google Maps|Waze')), findsNothing);
     await tester.tap(find.byTooltip('Réduire le panneau de conduite'));
     await settle(tester);
-    _reachable(tester, find.byTooltip('Guidage avec Google Maps'), 'Google Maps');
+    expect(find.textContaining(RegExp('Google Maps|Waze')), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

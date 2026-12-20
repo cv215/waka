@@ -80,6 +80,70 @@ class ServedAreasTest {
         assertEquals(List.of("fr", "be"), GooglePlacesProvider.regions(LILLE));
         assertEquals(List.of("cm"), GooglePlacesProvider.regions(DOUALA));
         assertEquals(List.of("cm"), GooglePlacesProvider.regions(null), "without a point, Cameroon as before");
-        assertEquals(List.of("cm"), GooglePlacesProvider.regions(PARIS));
+        assertEquals(List.of("fr", "be"), GooglePlacesProvider.regions(PARIS), "anywhere in France: the switch is checked before");
+        assertEquals(List.of("cm"), GooglePlacesProvider.regions(p("50.8503", "4.3517")), "Bruxelles is not France");
+    }
+
+    // Founder, 20 December 2026: « active aussi la possibilité de rouler à toute la france j'ai besoin de tester mais permet moi
+    // de fermer cette possibilité moi meme depuis mon poste admin ».
+    private static final String[][] FRANCE = { {"Paris", "48.8566", "2.3522"}, {"Lyon", "45.7640", "4.8357"}, {"Marseille", "43.2965", "5.3698"},
+            {"Bordeaux", "44.8378", "-0.5792"}, {"Brest", "48.3904", "-4.4861"}, {"Strasbourg", "48.5734", "7.7521"}, {"Nice", "43.7102", "7.2620"},
+            {"Arras", "50.2910", "2.7775"}, {"Calais", "50.9513", "1.8587"}, {"Amiens", "49.8941", "2.2958"}, {"Perpignan", "42.6887", "2.8948"} };
+    private static final String[][] ABROAD = { {"Bruxelles", "50.8503", "4.3517"}, {"Luxembourg", "49.6116", "6.1319"}, {"Barcelone", "41.3874", "2.1686"},
+            {"Turin", "45.0703", "7.6869"}, {"Londres", "51.5074", "-0.1278"}, {"Francfort", "50.1109", "8.6821"}, {"N'Djamena", "12.107", "15.044"} };
+
+    @Test void withFranceOpenEveryMainlandTownIsServed() {
+        var open = new ServedAreas(() -> true);
+        for (String[] town : FRANCE) assertEquals(ServedAreas.Region.FRANCE, open.region(p(town[1], town[2])), town[0]);
+        assertEquals(ServedAreas.Region.NORD, open.region(LILLE), "the Nord keeps its cities");
+        assertEquals(ServedAreas.Region.CAMEROON, open.region(DOUALA));
+        for (String[] place : ABROAD) assertNull(open.region(p(place[1], place[2])), place[0]);
+        assertNull(open.region(null));
+    }
+
+    @Test void withFranceOpenARideGoesAnywhereInFranceButNeverAbroad() {
+        var open = new ServedAreas(() -> true);
+        GeoPoint lyon = p("45.7640", "4.8357"), arras = p("50.2910", "2.7775"), bruxelles = p("50.8503", "4.3517");
+        assertTrue(open.joins(LILLE, PARIS), "from the Nord to the rest of France");
+        assertTrue(open.joins(PARIS, LILLE));
+        assertTrue(open.joins(PARIS, lyon));
+        assertTrue(open.joins(LILLE, arras));
+        assertTrue(open.joins(LILLE, DUNKERQUE));
+        assertFalse(open.joins(PARIS, bruxelles));
+        assertFalse(open.joins(PARIS, DOUALA), "never between Cameroon and France");
+        assertFalse(open.joins(DOUALA, PARIS));
+        assertTrue(open.joins(DOUALA, YAOUNDE));
+    }
+
+    @Test void theFounderClosesFranceAgain() {
+        var open = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var areas = new ServedAreas(open::get);
+        assertTrue(areas.covers(PARIS));
+        assertTrue(areas.frenchSide().covers(PARIS));
+        open.set(false);
+        assertNull(areas.region(PARIS), "closed: Paris at once");
+        assertFalse(areas.joins(LILLE, PARIS));
+        assertFalse(areas.frenchSide().covers(PARIS));
+        assertEquals(ServedAreas.Region.NORD, areas.region(LILLE), "the Nord stays open");
+        assertTrue(areas.frenchSide().covers(LILLE));
+        assertFalse(areas.frenchSide().covers(DOUALA));
+        assertTrue(areas.joins(LILLE, ROUBAIX));
+    }
+
+    @Test void theLaunchAreasKeepFranceClosed() {
+        for (String[] town : FRANCE) assertFalse(AREAS.covers(p(town[1], town[2])), town[0]);
+    }
+
+    @Test void francePointsAreKnownWhateverTheSwitch() {
+        for (String[] town : FRANCE) {
+            assertTrue(ServedAreas.inFrance(p(town[1], town[2])), town[0]);
+            assertTrue(ServedAreas.servable(p(town[1], town[2])), town[0]);
+        }
+        assertTrue(ServedAreas.inFrance(LILLE));
+        assertFalse(ServedAreas.inFrance(DOUALA));
+        assertTrue(ServedAreas.servable(DOUALA));
+        for (String[] place : ABROAD) assertFalse(ServedAreas.servable(p(place[1], place[2])), place[0]);
+        assertFalse(ServedAreas.inFrance(null));
+        assertFalse(ServedAreas.servable(null));
     }
 }

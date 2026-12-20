@@ -96,7 +96,8 @@ Future<void> _driveTo(WidgetTester tester, double latitude, [double longitude = 
 
 void main() {
   // Founder, 15 December 2026, who gave up the spoken turns: Google's terms (3.2.3) forbid a voice to read its directions or
-  // its driving times. The map still follows the car; Google Maps and Waze guide.
+  // its driving times. The map still follows the car. Founder, 20 December 2026: « faut enlever l'option google map et l'option
+  // waze que ma map » : the Ouimoon map alone guides him.
   testWidgets('en route, la carte suit la voiture et aucune voix ne dit un virage', (tester) async {
     await _open(tester);
     expect(find.text('suivi'), findsOneWidget);
@@ -106,8 +107,8 @@ void main() {
     await _driveTo(tester, 3.87, 11.525);
     expect(_spoken, isEmpty);
     expect(find.textContaining('ourne à'), findsNothing);
-    expect(find.text('Google Maps'), findsWidgets);
-    expect(find.text('Waze'), findsWidgets);
+    expect(find.textContaining('Google Maps'), findsNothing);
+    expect(find.textContaining('Waze'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

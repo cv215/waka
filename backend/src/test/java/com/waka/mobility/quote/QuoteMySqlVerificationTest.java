@@ -188,6 +188,43 @@ class QuoteMySqlVerificationTest {
     }
 
     /**
+     * Founder, 20 December 2026: « active aussi la possibilité de rouler à toute la france j'ai besoin de tester mais permet moi
+     * de fermer cette possibilité moi meme depuis mon poste admin ». Open, a trip anywhere in mainland France is priced like
+     * one in the Nord (city FRANCE outside the Nord's circles, 30 km at most between two towns); closed again, only the Nord.
+     */
+    @Test void allOfFranceWhileTheFounderKeepsItOpen() {
+        var open = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", (from, to) -> { providerCalls.incrementAndGet(); return distance.get(); },
+                new com.waka.geo.ServedAreas(open::get), clock);
+        GeoPoint paris = point("48.8566", "2.3522"), louvre = point("48.8606", "2.3376"), lille = point("50.6292", "3.0573");
+        GeoPoint arras = point("50.2910", "2.7775"), bruxelles = point("50.8503", "4.3517"), douala = point("4.051", "9.768");
+        Login login = login(contact);
+        var quote = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, paris, louvre);
+        assertEquals(served.preview(1, paris, louvre).sharedXaf(), quote.totalXaf(), "the same grid as anywhere");
+        assertEquals("FRANCE", jdbc.queryForObject("SELECT city_code FROM quote WHERE gate_hash=? AND id=?", String.class, gate, quote.quoteId().toString()));
+        var nord = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, lille, arras);
+        assertEquals("LILLE", jdbc.queryForObject("SELECT city_code FROM quote WHERE gate_hash=? AND id=?", String.class, gate, nord.quoteId().toString()),
+                "from the Nord, its city as before");
+        int before = providerCalls.get();
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> served.preview(1, paris, bruxelles));
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> served.preview(1, douala, paris));
+        assertEquals(before, providerCalls.get(), "no maps call for a trip that is not served");
+        distance.set(new BigDecimal("35000"));
+        // Beyond 30 km, the voyages, as between two towns.
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, point("48.8000", "2.1300"), point("48.9500", "2.5500")));
+        distance.set(new BigDecimal("3000"));
+        open.set(false);
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA,
+                () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, paris, louvre));
+        // Closed: the Nord alone again.
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> served.preview(1, lille, paris));
+        // Arras is beyond the Nord's circles.
+        assertFailure(QuoteException.Code.OUTSIDE_SERVICE_AREA, () -> served.preview(1, lille, arras));
+        assertTrue(served.preview(1, lille, point("50.6942", "3.1746")).sharedXaf() > 0, "Lille to Roubaix still priced");
+    }
+
+    /**
      * Founder, 19 December 2026: « tant qu'on reste dans la ville le transport d'un point à un autre reste possible même si ça
      * dépasse la limite de distance fixée », then « La grille continue » and « Départ et arrivée dans le rayon ».
      */

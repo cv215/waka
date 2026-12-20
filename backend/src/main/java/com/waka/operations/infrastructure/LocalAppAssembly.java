@@ -446,13 +446,21 @@ public class LocalAppAssembly {
     @Bean com.waka.geo.MapsChoice mapsChoice(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
         return new com.waka.geo.MapsChoice(jdbc, sessions.identityGateHash(), clock);
     }
+    /** Founder, 20 December 2026 (« permet moi de fermer cette possibilité moi meme »): all of France open or not (V95), read every 30 seconds. */
+    @Bean com.waka.geo.FranceOpening franceOpening(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
+        return new com.waka.geo.FranceOpening(jdbc, sessions.identityGateHash(), clock);
+    }
+    /** Cameroon, the Nord, and mainland France while the founder keeps it open. */
+    @Bean com.waka.geo.ServedAreas servedAreas(com.waka.geo.FranceOpening franceOpening) {
+        return new com.waka.geo.ServedAreas(franceOpening::open);
+    }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice, com.waka.geo.ServedAreas servedAreas) {
         // The prices follow the passengers' map, chosen again at each new road.
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
         var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v5",
                 router != null ? router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS) : LocalAppAssembly::straightLineMetres,
-                com.waka.geo.ServedAreas.LAUNCH, clock);
+                servedAreas, clock);
         // A line drawn by Google goes only to a screen showing Google's map; the others get ours.
         if (router != null) quotes.drawWith(router::drawingFor);
         return quotes;
@@ -508,7 +516,7 @@ public class LocalAppAssembly {
      * allowance is spent; otherwise none (503). Since 20 December 2026 the Mapbox token no longer changes it: the map is
      * chosen in the administration.
      */
-    @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
+    @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.ServedAreas servedAreas) {
         GeoPoint centre = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
         String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
         GooglePlacesProvider google = null;
@@ -520,10 +528,12 @@ public class LocalAppAssembly {
         // list; the Nord keeps the French State's addresses. Founder, 20 December 2026: every other screen, and every screen
         // without Google's key, searches our own list (Google's places may only be shown on Google's map).
         var own = new com.waka.geo.OwnPlacesProvider(centre);
-        var nord = new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD);
+        // Founder, 20 December 2026: the French State's addresses for all of France while he keeps it open, the Nord otherwise.
+        var french = servedAreas.frenchSide();
+        var nord = new com.waka.geo.IgnPlacesProvider(french);
         PlacesProvider withGoogle = google == null ? null : new com.waka.geo.RegionPlacesProvider(
-                new com.waka.geo.FallbackPlacesProvider(google, own), nord, com.waka.geo.ServedAreas.NORD);
-        return new com.waka.geo.ScreenPlacesProvider(withGoogle, new com.waka.geo.RegionPlacesProvider(own, nord, com.waka.geo.ServedAreas.NORD), own);
+                new com.waka.geo.FallbackPlacesProvider(google, own), nord, french);
+        return new com.waka.geo.ScreenPlacesProvider(withGoogle, new com.waka.geo.RegionPlacesProvider(own, nord, french), own);
     }
 
     /**
@@ -634,9 +644,9 @@ public class LocalAppAssembly {
      * with the same router as the prices and the rides, and the allowances the server was started with.
      */
     @Bean com.waka.identity.admin.MapsAdmin mapsAdmin(PersistentAdminService admin, com.waka.geo.MapsChoice mapsChoice,
-            com.waka.identity.admin.MapsCalls mapsCalls, PlacesProvider places) {
+            com.waka.geo.FranceOpening franceOpening, com.waka.identity.admin.MapsCalls mapsCalls, PlacesProvider places) {
         java.util.function.IntSupplier ours = places instanceof com.waka.geo.ScreenPlacesProvider screen ? screen.own()::size : () -> 0;
-        return new com.waka.identity.admin.MapsAdmin(admin, mapsChoice, router(mapsChoice, mapsCalls), ours, mapsCalls,
+        return new com.waka.identity.admin.MapsAdmin(admin, mapsChoice, franceOpening, router(mapsChoice, mapsCalls), ours, mapsCalls,
                 mapsLimit("WAKA_GOOGLE_ROUTES_DAILY_LIMIT", GoogleRoutesProvider.DAILY_LIMIT),
                 mapsLimit("WAKA_GOOGLE_PLACES_DAILY_LIMIT", GooglePlacesProvider.DAILY_LIMIT));
     }

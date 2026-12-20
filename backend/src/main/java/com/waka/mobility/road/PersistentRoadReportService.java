@@ -277,7 +277,7 @@ public final class PersistentRoadReportService {
         if (point == null) throw invalid();
         double lat = point.latitude().doubleValue(), lng = point.longitude().doubleValue();
         if (!Double.isFinite(lat) || !Double.isFinite(lng)
-                || !(CameroonCities.inCameroon(lat, lng) || com.waka.geo.ServedAreas.NORD.covers(point))) throw invalid();
+                || !(CameroonCities.inCameroon(lat, lng) || com.waka.geo.ServedAreas.inFrance(point))) throw invalid();
     }
 
     static long retryAfter(Instant free, Instant now) {

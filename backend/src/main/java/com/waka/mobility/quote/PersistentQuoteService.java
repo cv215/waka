@@ -188,11 +188,9 @@ public final class PersistentQuoteService {
         byte[] cipher = crypto.encrypt(points, pointsAad(actor, id, crypto.keyId()));
         // Founder, 6 December 2026: the city of the departure, in clear, for the active clients city by city. Since
         // 11 December every city of Cameroon is served: the town of the list, else AUTRE (elsewhere in Cameroon).
-        // Since 18 December 2026 the Nord in France too: the town of its circle (LILLE, DUNKERQUE...).
-        String city = area instanceof com.waka.geo.CircleServiceArea circles ? circles.city(origin)
-                : area instanceof com.waka.geo.ServedAreas served && served.region(origin) == com.waka.geo.ServedAreas.Region.NORD
-                ? com.waka.geo.ServedAreas.NORD.city(origin)
-                : com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
+        // Since 18 December 2026 the Nord in France too: the town of its circle (LILLE, DUNKERQUE...); since 20 December
+        // 2026, while the founder keeps all of France open, FRANCE elsewhere in it.
+        String city = cityOf(origin);
         jdbc.update("INSERT INTO quote (gate_hash,id,account_id,request_mac,payload_mac,mode,passenger_count,distance_metres,"
                 + "fare_version,band_code,place_price_xaf,total_xaf,key_id,points_cipher,created_at,expires_at,city_code) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 gate, id.toString(), actor, requestMac(actor, key), payloadMac(actor, payloadFields), mode.name().toLowerCase(),
@@ -257,11 +255,27 @@ public final class PersistentQuoteService {
         return new Measured(road, by);
     }
 
-    /** Both points within the radius of one same city: a circle of the Nord, or a town of Cameroon's list. */
+    /** The city of a departure, in clear: the Nord's circle, FRANCE elsewhere in France, else Cameroon's town (or AUTRE). */
+    private String cityOf(GeoPoint origin) {
+        if (area instanceof com.waka.geo.CircleServiceArea circles) return circles.city(origin);
+        if (area instanceof com.waka.geo.ServedAreas served) {
+            var region = served.region(origin);
+            if (region == com.waka.geo.ServedAreas.Region.NORD) return com.waka.geo.ServedAreas.NORD.city(origin);
+            if (region == com.waka.geo.ServedAreas.Region.FRANCE) return "FRANCE";
+        }
+        return com.waka.identity.admin.CameroonCities.nearest(origin.latitude().doubleValue(), origin.longitude().doubleValue());
+    }
+
+    /**
+     * Both points within the radius of one same city: a circle of the Nord, or a town of Cameroon's list. Elsewhere in France
+     * (founder, 20 December 2026) no city is known: beyond 30 km, the voyages.
+     */
     private boolean sameCity(GeoPoint origin, GeoPoint destination) {
         if (area instanceof com.waka.geo.CircleServiceArea circles) return circles.sameCity(origin, destination);
         if (area instanceof com.waka.geo.ServedAreas served) {
-            if (served.region(origin) == com.waka.geo.ServedAreas.Region.NORD) return com.waka.geo.ServedAreas.NORD.sameCity(origin, destination);
+            var region = served.region(origin);
+            if (region == com.waka.geo.ServedAreas.Region.NORD) return com.waka.geo.ServedAreas.NORD.sameCity(origin, destination);
+            if (region == com.waka.geo.ServedAreas.Region.FRANCE) return false;
             return com.waka.identity.admin.CameroonCities.sameTown(origin.latitude().doubleValue(), origin.longitude().doubleValue(),
                     destination.latitude().doubleValue(), destination.longitude().doubleValue());
         }

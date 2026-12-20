@@ -1322,22 +1322,29 @@ class MapChoice {
 /// their ceilings and the changes left. Only numbers and the two words of each map: never a key.
 class MapsSettings {
   const MapsSettings(this.passengers, this.drivers, this.engineAnswers, this.googleConfigured, this.googleRoutesUsed,
-      this.googleRoutesLimit, this.googlePlacesUsed, this.googlePlacesLimit, this.changesLeftToday);
+      this.googleRoutesLimit, this.googlePlacesUsed, this.googlePlacesLimit, this.changesLeftToday,
+      {this.franceOpen = false, this.franceChangedAt});
   final MapChoice passengers, drivers;
   final bool engineAnswers, googleConfigured;
   final int googleRoutesUsed, googleRoutesLimit, googlePlacesUsed, googlePlacesLimit, changesLeftToday;
+  /// Founder, 20 December 2026 (« permet moi de fermer cette possibilité moi meme depuis mon poste admin »): all of mainland
+  /// France open, and since when (null while never changed).
+  final bool franceOpen;
+  final DateTime? franceChangedAt;
   MapChoice of(String audience) => audience == 'drivers' ? drivers : passengers;
 
   factory MapsSettings.parse(Object? value) {
     final m = exact(value, {'passengers', 'drivers', 'engineAnswers', 'googleConfigured', 'googleRoutesUsed', 'googleRoutesLimit',
-      'googlePlacesUsed', 'googlePlacesLimit', 'changesLeftToday'});
-    final engine = m['engineAnswers'], google = m['googleConfigured'];
+      'googlePlacesUsed', 'googlePlacesLimit', 'changesLeftToday', 'franceOpen', 'franceChangedAt'});
+    final engine = m['engineAnswers'], google = m['googleConfigured'], france = m['franceOpen'];
+    final franceAt = optionalInstant(m['franceChangedAt']);
     final numbers = [m['googleRoutesUsed'], m['googleRoutesLimit'], m['googlePlacesUsed'], m['googlePlacesLimit'], m['changesLeftToday']];
-    if (engine is! bool || google is! bool || numbers.any((n) => n is! int || n < 0) || (m['changesLeftToday'] as int) > mapChangesPerDay) {
+    if (engine is! bool || google is! bool || france is! bool || (france && franceAt == null) || numbers.any((n) => n is! int || n < 0)
+        || (m['changesLeftToday'] as int) > mapChangesPerDay) {
       throw const ResponseShapeError();
     }
     return MapsSettings(MapChoice.parse(m['passengers']), MapChoice.parse(m['drivers']), engine, google, numbers[0] as int,
-        numbers[1] as int, numbers[2] as int, numbers[3] as int, numbers[4] as int);
+        numbers[1] as int, numbers[2] as int, numbers[3] as int, numbers[4] as int, franceOpen: france, franceChangedAt: franceAt);
   }
 }
 

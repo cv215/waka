@@ -70,13 +70,60 @@ public final class AdminMapsController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
-    /** Exactly one field, provider, holding exactly google or ouimoon; anything else is 400, more than 256 bytes 413. */
-    private static MapProvider read(HttpServletRequest request) throws IOException {
+    /**
+     * Founder, 20 December 2026 (« permet moi de fermer cette possibilité moi meme depuis mon poste admin »): all of mainland
+     * France open or closed. Exactly {@code {"open": true | false}}, 256 bytes at most, and an Idempotency-Key; 200 with the
+     * maps as GET gives them (franceOpen, franceChangedAt). 409 IDEMPOTENCY_KEY_REUSED; 429 RATE_LIMITED with Retry-After
+     * beyond 20 changes in 24 hours; 403 without HABILITATIONS; 400 for anything else.
+     */
+    @PutMapping(path = PATH + "/france", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<MapsAdmin.MapsView> france(HttpServletRequest request) throws IOException {
+        UUID key = LoginRequestReader.key(request);
+        boolean open = readOpen(request);
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var outcome = AdminAccessController.invoke(() -> service().france(token, client, adminToken, key, open));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(outcome.maps());
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
+    /** Exactly one field, open, holding true or false; anything else is 400, more than 256 bytes 413. */
+    private static boolean readOpen(HttpServletRequest request) throws IOException {
+        byte[] bytes = small(request);
+        Boolean open = null;
+        try (JsonParser parser = JSON.createParser(new InputStreamReader(new ByteArrayInputStream(bytes),
+                StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)))) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) throw LoginRequestReader.invalid();
+            while (parser.nextToken() != JsonToken.END_OBJECT) {
+                if (parser.currentToken() != JsonToken.PROPERTY_NAME) throw LoginRequestReader.invalid();
+                String name = parser.getString();
+                JsonToken value = parser.nextToken();
+                if (!"open".equals(name) || open != null || (value != JsonToken.VALUE_TRUE && value != JsonToken.VALUE_FALSE)) {
+                    throw LoginRequestReader.invalid();
+                }
+                open = value == JsonToken.VALUE_TRUE;
+            }
+            if (open == null || parser.nextToken() != null) throw LoginRequestReader.invalid();
+            return open;
+        } catch (JacksonException | IllegalArgumentException hidden) {
+            throw LoginRequestReader.invalid();
+        }
+    }
+
+    /** No query, no compression, 256 bytes at most (413 beyond). */
+    private static byte[] small(HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         String encoding = request.getHeader("Content-Encoding");
         if (encoding != null && !"identity".equalsIgnoreCase(encoding)) throw LoginRequestReader.invalid();
         byte[] bytes = request.getInputStream().readNBytes(257);
         if (bytes.length > 256) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+        return bytes;
+    }
+
+    /** Exactly one field, provider, holding exactly google or ouimoon; anything else is 400, more than 256 bytes 413. */
+    private static MapProvider read(HttpServletRequest request) throws IOException {
+        byte[] bytes = small(request);
         MapProvider provider = null;
         try (JsonParser parser = JSON.createParser(new InputStreamReader(new ByteArrayInputStream(bytes),
                 StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)))) {

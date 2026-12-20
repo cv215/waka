@@ -46,6 +46,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import com.waka.geo.FranceOpening;
 import com.waka.geo.GeoPoint;
 import com.waka.geo.MapProvider;
 import com.waka.geo.MapsChoice;
@@ -80,8 +81,9 @@ class AdminMapsMySqlVerificationTest {
             Duration.ofMinutes(2), Duration.ofMinutes(5));
     private static final String ROUTE = "/api/v1/admin/maps", ADMIN_HEADER = "X-Waka-Admin-Session";
     private static final String TO_OURS = "{\"provider\":\"ouimoon\"}", TO_GOOGLE = "{\"provider\":\"google\"}";
+    private static final String OPEN = "{\"open\":true}", CLOSE = "{\"open\":false}";
     private static final Set<String> VIEW = Set.of("passengers", "drivers", "engineAnswers", "googleConfigured", "googleRoutesUsed",
-            "googleRoutesLimit", "googlePlacesUsed", "googlePlacesLimit", "changesLeftToday");
+            "googleRoutesLimit", "googlePlacesUsed", "googlePlacesLimit", "changesLeftToday", "franceOpen", "franceChangedAt");
     private static final JsonMapper JSON = new JsonMapper();
     private final String client = UUID.randomUUID().toString();
     private final AtomicBoolean engine = new AtomicBoolean(true);
@@ -93,6 +95,7 @@ class AdminMapsMySqlVerificationTest {
     private PersistentAdminService admin;
     private AdminTeam team;
     private MapsChoice choice;
+    private FranceOpening opening;
     private MapsAdmin maps;
     private MockMvc mvc;
     private byte[] adminEnc, adminMac;
@@ -123,6 +126,7 @@ class AdminMapsMySqlVerificationTest {
                     FOUNDER);
             team = new AdminTeam(admin, mailbox);
             choice = new MapsChoice(jdbc, gate, clock);
+            opening = new FranceOpening(jdbc, gate, clock);
             maps = maps(true);
             mvc = mvc(maps);
             auditStart = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM audit_event", Long.class);
@@ -146,7 +150,7 @@ class AdminMapsMySqlVerificationTest {
                 return service == Service.GOOGLE_ROUTES ? 123 : service == Service.GOOGLE_PLACES ? 45 : 0;
             }
         };
-        return new MapsAdmin(admin, choice, router, places::get, usage, 1000, 300);
+        return new MapsAdmin(admin, choice, opening, router, places::get, usage, 1000, 300);
     }
 
     private MockMvc mvc(MapsAdmin service) {
@@ -163,7 +167,7 @@ class AdminMapsMySqlVerificationTest {
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_invitation WHERE gate_hash=?", String.class, gate));
                 refs.addAll(jdbc.queryForList("SELECT id FROM admin_grant WHERE gate_hash=?", String.class, gate));
                 for (String ref : refs) jdbc.update("DELETE FROM audit_event WHERE object_ref=? OR actor_ref=?", ref, ref);
-                for (String table : List.of("maps_choice_change", "maps_choice", "admin_staff_post", "admin_invitation", "admin_session",
+                for (String table : List.of("region_opening_change", "region_opening", "maps_choice_change", "maps_choice", "admin_staff_post", "admin_invitation", "admin_session",
                         "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure", "identity_session_recovery",
                         "identity_session", "identity_account", "identity_google_token_use", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -178,7 +182,7 @@ class AdminMapsMySqlVerificationTest {
     @Test void theFounderSwitchesThePassengers() throws Exception {
         Staff founder = staff(signUp(FOUNDER));
         JsonNode before = json(expect(as(founder, get(ROUTE)), 200, null));
-        assertEquals(VIEW, Set.copyOf(before.propertyNames()), "exactly nine fields");
+        assertEquals(VIEW, Set.copyOf(before.propertyNames()), "exactly eleven fields");
         assertEquals("google", before.get("passengers").get("provider").asString(), "no row: Google");
         assertTrue(before.get("passengers").get("previous").isNull());
         clock.advance(5);
@@ -229,8 +233,11 @@ class AdminMapsMySqlVerificationTest {
         expect(change(clarisse, UUID.randomUUID(), "passengers", TO_OURS), 403, "ACTION_NOT_ALLOWED");
         engine.set(false);
         expect(change(clarisse, UUID.randomUUID(), "drivers", TO_OURS), 403, "ACTION_NOT_ALLOWED", "the rights before the reason");
+        expect(france(clarisse, UUID.randomUUID(), OPEN), 403, "ACTION_NOT_ALLOWED", "all of France: the founder's alone");
         assertEquals(0, count("SELECT COUNT(*) FROM maps_choice WHERE gate_hash=?"), "nothing written");
         assertEquals(0, count("SELECT COUNT(*) FROM maps_choice_change WHERE gate_hash=?"));
+        assertEquals(0, count("SELECT COUNT(*) FROM region_opening WHERE gate_hash=?"));
+        assertFalse(opening.open());
         mvc.perform(get(ROUTE).header("X-Waka-Client-Instance", client)).andExpect(result ->
                 assertEquals(401, result.getResponse().getStatus(), "without a session"));
     }
@@ -319,12 +326,92 @@ class AdminMapsMySqlVerificationTest {
         assertEquals(2, count("SELECT COUNT(*) FROM maps_choice_change WHERE gate_hash=?"));
     }
 
+    /**
+     * Founder, 20 December 2026: « active aussi la possibilité de rouler à toute la france j'ai besoin de tester mais permet moi
+     * de fermer cette possibilité moi meme depuis mon poste admin ». Points 1 and 8: opened, then closed, each kept and audited.
+     */
+    @Test void theFounderOpensAllOfFranceThenClosesIt() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        JsonNode before = json(expect(as(founder, get(ROUTE)), 200, null));
+        assertFalse(before.get("franceOpen").asBoolean(), "no row: closed");
+        assertTrue(before.get("franceChangedAt").isNull());
+        assertFalse(opening.open());
+        clock.advance(5);
+        MvcResult opened = expect(france(founder, UUID.randomUUID(), OPEN), 200, null);
+        assertTrue(opened.getResponse().getHeader("Cache-Control").contains("no-store"));
+        JsonNode view = json(opened);
+        assertTrue(view.get("franceOpen").asBoolean());
+        assertEquals(clock.instant(), Instant.parse(view.get("franceChangedAt").asString()));
+        assertEquals("google", view.get("passengers").get("provider").asString(), "the maps do not move");
+        assertTrue(opening.open(), "the servers read it at once");
+        assertEquals(List.of("1|" + founder.person.account), jdbc.queryForList(
+                "SELECT CONCAT(opened,'|',changed_by) FROM region_opening WHERE gate_hash=? AND region='france'", String.class, gate));
+        clock.advance(5);
+        assertFalse(json(expect(france(founder, UUID.randomUUID(), CLOSE), 200, null)).get("franceOpen").asBoolean());
+        assertFalse(opening.open(), "closed by him, at once");
+        assertEquals(List.of("FRANCE_OPENING_CHANGED|" + founder.person.account + "|HABILITATIONS|region_opening|CLOSED_TO_OPEN",
+                        "FRANCE_OPENING_CHANGED|" + founder.person.account + "|HABILITATIONS|region_opening|OPEN_TO_CLOSED"),
+                jdbc.queryForList("SELECT CONCAT(event_type,'|',actor_ref,'|',actor_scope,'|',object_type,'|',reason_code) FROM audit_event "
+                        + "WHERE id>? AND event_type='FRANCE_OPENING_CHANGED' AND object_ref='france' AND actor_ref=? ORDER BY id", String.class,
+                        auditStart, founder.person.account.toString()), "audited, each once");
+        // Closing what is closed changes nothing and costs nothing; the maps' changes are counted apart.
+        clock.advance(5);
+        expect(france(founder, UUID.randomUUID(), CLOSE), 200, null);
+        assertEquals(2, count("SELECT COUNT(*) FROM region_opening_change WHERE gate_hash=?"));
+        assertEquals(20, json(expect(as(founder, get(ROUTE)), 200, null)).get("changesLeftToday").asInt());
+    }
+
+    /** Point 7: the same key and body is the same opening, once; the same key with the other answer is refused. */
+    @Test void openingFranceTwiceWithOneKeyIsAReplay() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        UUID key = UUID.randomUUID();
+        String first = body(expect(france(founder, key, OPEN), 200, null));
+        clock.advance(5);
+        assertEquals(first, body(expect(france(founder, key, OPEN), 200, null)), "the same answer");
+        assertTrue(maps.france(founder.person.token, client, founder.adminToken, key, true).idempotentReplay());
+        expect(france(founder, key, CLOSE), 409, "IDEMPOTENCY_KEY_REUSED");
+        assertEquals(1, count("SELECT COUNT(*) FROM region_opening_change WHERE gate_hash=?"), "one change");
+        assertTrue(opening.open());
+    }
+
+    /** Point 7: 20 openings or closings in 24 hours at most; the 21st says when to try again and writes nothing. */
+    @Test void franceTwentyChangesADay() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        for (int n = 0; n < 20; n++) {
+            clock.advance(60);
+            expect(france(founder, UUID.randomUUID(), n % 2 == 0 ? OPEN : CLOSE), 200, null);
+        }
+        clock.advance(60);
+        MvcResult refused = expect(france(founder, UUID.randomUUID(), OPEN), 429, "RATE_LIMITED");
+        assertEquals(Long.toString(24 * 3600 - 20 * 60), refused.getResponse().getHeader("Retry-After"));
+        assertEquals(20, count("SELECT COUNT(*) FROM region_opening_change WHERE gate_hash=?"));
+        assertFalse(opening.open());
+    }
+
+    /** Point 5: exactly {"open": true|false}, 256 bytes at most, an Idempotency-Key. */
+    @Test void franceBadInputs() throws Exception {
+        Staff founder = staff(signUp(FOUNDER));
+        for (String bad : List.of("{\"open\":\"true\"}", "{\"open\":1}", "{\"open\":null}", "{\"open\":true,\"open\":false}",
+                "{\"open\":true,\"region\":\"france\"}", "{}", "[]", "true", "{\"Open\":true}")) {
+            expect(france(founder, UUID.randomUUID(), bad), 400, null, bad);
+        }
+        expect(france(founder, UUID.randomUUID(), OPEN + " ".repeat(280)), 413, null);
+        expect(france(founder, null, OPEN), 400, null);
+        assertEquals(0, count("SELECT COUNT(*) FROM region_opening_change WHERE gate_hash=?"), "nothing written");
+        assertFalse(opening.open());
+    }
+
     private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(Staff who, B builder) {
         return builder.header("Authorization", "Bearer " + new String(who.person.token)).header("X-Waka-Client-Instance", client)
                 .header(ADMIN_HEADER, new String(who.adminToken));
     }
     private MockHttpServletRequestBuilder change(Staff who, UUID key, String audience, String body) {
         MockHttpServletRequestBuilder builder = put(ROUTE + "/" + audience).contentType(MediaType.APPLICATION_JSON).content(body);
+        if (key != null) builder.header("Idempotency-Key", key.toString());
+        return as(who, builder);
+    }
+    private MockHttpServletRequestBuilder france(Staff who, UUID key, String body) {
+        MockHttpServletRequestBuilder builder = put(ROUTE + "/france").contentType(MediaType.APPLICATION_JSON).content(body);
         if (key != null) builder.header("Idempotency-Key", key.toString());
         return as(who, builder);
     }

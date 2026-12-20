@@ -168,7 +168,11 @@ class RoadReportControllerTest {
         verify(service, times(2)).around(any(), eq(client), any());
     }
 
-    /** The real service refuses an unknown kind and a point outside Cameroon before opening any session. */
+    /**
+     * The real service refuses an unknown kind and a point outside the served countries before opening any session. Since
+     * 20 December 2026 France is served (founder: « active aussi la possibilité de rouler à toute la france »), so Madrid
+     * stands for abroad.
+     */
     @Test void outsideCameroonIsRefusedBeforeAnySession() throws Exception {
         var sessions = mock(PersistentSessionService.class);
         var jdbc = mock(JdbcTemplate.class);
@@ -178,7 +182,7 @@ class RoadReportControllerTest {
         when(sessions.identityGateHash()).thenReturn("g".repeat(64));
         MockMvc real = mvc(new PersistentRoadReportService(sessions, jdbc, mock(PersistentDriverApplicationService.class), (driver, now, freshness) -> null));
         for (String body : new String[] {
-                "{\"kind\":\"camera\",\"latitude\":48.8566,\"longitude\":2.3522}",
+                "{\"kind\":\"camera\",\"latitude\":40.4168,\"longitude\":-3.7038}",
                 "{\"kind\":\"camera\",\"latitude\":0,\"longitude\":11.5}",
                 "{\"kind\":\"camera\",\"latitude\":3.84,\"longitude\":-11.5}",
                 "{\"kind\":\"camera\",\"latitude\":13.3,\"longitude\":14}" }) {

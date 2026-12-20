@@ -21,11 +21,11 @@ Map<String, Object?> choice(String provider, {String? previous, String? at, Stri
 
 /// The server's view of both maps.
 Map<String, Object?> maps({Map<String, Object?>? passengers, Map<String, Object?>? drivers, bool engine = true, bool google = true,
-        int left = 20}) =>
+        int left = 20, bool france = false, String? franceAt}) =>
     {
       'passengers': passengers ?? choice('google'), 'drivers': drivers ?? choice('google'), 'engineAnswers': engine,
       'googleConfigured': google, 'googleRoutesUsed': 123, 'googleRoutesLimit': 1000, 'googlePlacesUsed': 45,
-      'googlePlacesLimit': 300, 'changesLeftToday': left,
+      'googlePlacesLimit': 300, 'changesLeftToday': left, 'franceOpen': france, 'franceChangedAt': franceAt,
     };
 
 Iterable<http.Request> _puts(g.Server server) => server.requests.where((r) => r.method == 'PUT');
@@ -48,9 +48,93 @@ void main() {
       ('un nombre à virgule', {...maps(), 'googleRoutesUsed': 1.5}),
       ('plus de 20 changements', maps(left: 21)),
       ('une date sans fuseau', maps(drivers: choice('ouimoon', previous: 'google', at: '2026-12-20T09:00:00'))),
+      ('la France sans son champ', {...maps()}..remove('franceOpen')),
+      ('la France en texte', {...maps(), 'franceOpen': 'true'}),
+      ('la France ouverte sans date', maps(france: true)),
     ]) {
       expect(() => MapsSettings.parse(bad), throwsA(isA<ResponseShapeError>()), reason: reason);
     }
+  });
+
+  test('lecture de toute la France : fermée sans date, ouverte avec sa date', () {
+    expect(MapsSettings.parse(maps()).franceOpen, isFalse);
+    expect(MapsSettings.parse(maps()).franceChangedAt, isNull);
+    final open = MapsSettings.parse(maps(france: true, franceAt: '2026-12-20T21:00:00Z'));
+    expect((open.franceOpen, open.franceChangedAt), (true, DateTime.utc(2026, 12, 20, 21)));
+  });
+
+  testWidgets('client France : PUT avec sa clé et exactement {"open": vrai ou faux} ; une réponse contraire est signalée',
+      (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
+    final key = randomKey();
+    server.on('PUT $_path/france', (_) => g.json(200, maps(france: true, franceAt: g.now())));
+    server.on('PUT $_path/france', (_) => g.json(200, maps()));
+    await tester.runAsync(() async {
+      expect((await s.api.setFrance(s.client!, s.clientRef, s.admin!, key, true)).franceOpen, isTrue);
+      final sent = _puts(server).single;
+      expect(jsonDecode(sent.body), {'open': true});
+      expect(sent.headers['Idempotency-Key'], key);
+      await expectLater(s.api.setFrance(s.client!, s.clientRef, s.admin!, key, true),
+          throwsA(isA<ApiProblem>().having((p) => (p.code, p.uncertain), 'code', (AdminApi.franceChanged, false))));
+      await expectLater(s.api.setFrance(s.client!, s.clientRef, s.admin!, 'pas-une-cle', false),
+          throwsA(isA<ApiProblem>().having((p) => p.status, 'status', 400)));
+      expect(_puts(server), hasLength(2), reason: 'rien ne part sans une vraie clé');
+    });
+  });
+
+  testWidgets('franceOpensThenCloses : confirmation, envoi, état affiché ; refermer de même', (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
+    server.on('GET $_path', (_) => g.json(200, maps()));
+    server.on('PUT $_path/france', (_) => g.json(200, maps(france: true, franceAt: '2026-12-20T21:00:00Z')));
+    server.on('PUT $_path/france', (_) => g.json(200, maps(franceAt: '2026-12-20T21:05:00Z')));
+    await phone(tester, MapsPage(session: s));
+    expect(find.text('Rouler dans toute la France'), findsOneWidget);
+    expect(find.text('Fermé : le Cameroun et le Nord seulement.'), findsOneWidget);
+    expect(tester.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('france'))).selected, {false});
+    await tester.ensureVisible(find.byKey(const ValueKey('france')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('france')), matching: find.text('Ouvert')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ouvrir toute la France ?'), findsOneWidget);
+    expect(find.textContaining('Nord-Pas-de-Calais'), findsOneWidget, reason: 'he knows where our engine has roads');
+    await tester.tap(find.widgetWithText(FilledButton, 'Ouvrir'));
+    await settle(tester);
+    expect(jsonDecode(_puts(server).single.body), {'open': true});
+    expect(find.text('Toute la France : ouverte.'), findsOneWidget);
+    expect(tester.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('france'))).selected, {true});
+    expect(find.textContaining('Ouvert depuis le'), findsOneWidget);
+    // He closes it himself.
+    await tester.ensureVisible(find.byKey(const ValueKey('france')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('france')), matching: find.text('Fermé')));
+    await tester.pumpAndSettle();
+    expect(find.text('Refermer toute la France ?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Refermer'));
+    await settle(tester);
+    final sent = _puts(server).toList();
+    expect(sent.map((r) => jsonDecode(r.body)['open']), [true, false]);
+    expect(sent.map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(2), reason: 'two changes, two keys');
+    expect(tester.widget<SegmentedButton<bool>>(find.byKey(const ValueKey('france'))).selected, {false});
+    expect(find.textContaining('Fermé depuis le'), findsOneWidget);
+  });
+
+  testWidgets('franceRetriesWithTheSameKey : réponse perdue, « Réessayer » ne l’applique jamais deux fois', (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
+    server.on('GET $_path', (_) => g.json(200, maps()));
+    server.on('PUT $_path/france', (_) => throw http.ClientException('connexion coupée'));
+    server.on('PUT $_path/france', (_) => g.json(200, maps(france: true, franceAt: g.now())));
+    await phone(tester, MapsPage(session: s));
+    await tester.ensureVisible(find.byKey(const ValueKey('france')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('france')), matching: find.text('Ouvert')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Ouvrir'));
+    await settle(tester);
+    expect(find.textContaining('Pas de réponse fiable du serveur'), findsOneWidget);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Réessayer : ouvrir toute la France'));
+    await settle(tester);
+    final sent = _puts(server).toList();
+    expect(sent, hasLength(2));
+    expect(sent.map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(1));
+    expect(find.text('Toute la France : ouverte.'), findsOneWidget);
+    expect(mapsMessage(const ApiProblem(409, AdminApi.franceChanged)), startsWith('L’ouverture de la France a changé'));
   });
 
   testWidgets('client : PUT sur le public avec sa clé et le corps exact ; rien ne part pour un autre public ou une autre carte',

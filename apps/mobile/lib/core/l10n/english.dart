@@ -15,7 +15,6 @@ const english = <String, String>{
   'Bip bip': 'Beep beep',
   'Marimba': 'Marimba',
   'Klaxon doux': 'Soft horn',
-  'Guidage avec {app}': 'Guidance with {app}',
   'Nouvelle course : tu gagnes {driverXaf} francs.': 'New ride: you earn {driverXaf} francs.',
   'Nouvelle course sur ton chemin : tu gagnes {driverXaf} francs.': 'New ride on your way: you earn {driverXaf} francs.',
   'Tu es en ligne': 'You are online',
@@ -539,8 +538,6 @@ const english = <String, String>{
       'Pick up the client',
   'Après ton accord, le client a 3 minutes pour payer. Attends le message « Course payée : rends-toi au point de départ ».':
       'After you accept, the client has 3 minutes to pay. Wait for the message “Ride paid: go to the pickup point”.',
-  '« Google Maps » ou « Waze » ouvre le guidage, gratuit, avec le point de départ déjà rempli.':
-      '“Google Maps” or “Waze” opens free navigation, with the pickup point already filled in.',
   'Tu vois le prénom du client, rien d’autre.':
       'You see the client’s first name, nothing else.',
   'Une fois sur place, touche « Je suis arrivé au départ ».':
@@ -2028,8 +2025,6 @@ const english = <String, String>{
       'The client did not pay in time: the ride is cancelled.',
   'Ta position est introuvable : écris où tu es, ou touche la carte.':
       'Your location cannot be found: write where you are, or tap the map.',
-  'Impossible d’ouvrir l’application de navigation sur ce téléphone.':
-      'Cannot open the navigation app on this phone.',
   'Ton trajet':
       'Your route',
   'Jusqu’à ton client':
@@ -2040,8 +2035,6 @@ const english = <String, String>{
       'Client off your route',
   'Ton trajet avec tes clients':
       'Your route with your clients',
-  '{label} · Google Maps':
-      '{label} · Google Maps',
   'Le code du client a 6 chiffres.':
       'The client’s code has 6 digits.',
   'moins d’une minute':
@@ -2056,10 +2049,6 @@ const english = <String, String>{
       'Drop off {who}',
   'Course {v1} sur {count}':
       'Ride {v1} of {count}',
-  'Aller au client':
-      'Go to the client',
-  'Aller à l’arrivée':
-      'Go to the destination',
   'Je suis arrivé au départ':
       'I have arrived at pickup',
   'Code du client (6 chiffres)':
@@ -2120,10 +2109,6 @@ const english = <String, String>{
       'Stop following',
   'Démarrer le trajet':
       'Start the route',
-  'Tout le trajet · Google Maps':
-      'The whole route · Google Maps',
-  'Google Maps':
-      'Google Maps',
   'En attente d’un autre client sur ton chemin…':
       'Waiting for another client on your route…',
   'En attente d’une course…':
@@ -2746,8 +2731,8 @@ const english = <String, String>{
       'An alert shows the mode (shared or VIP), the seats, the price, your share, the time to the customer and the detour.',
   'Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».':
       'The customer has 3 minutes to pay. Leave when “Ride paid: go to the pick-up point” appears.',
-  '« Google Maps » ou « Waze » ouvre le guidage. Tu vois le prénom du client, rien d’autre.':
-      '“Google Maps” or “Waze” opens the directions. You see the customer’s first name, nothing else.',
+  '« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, rien d’autre.':
+      '“Start the trip” guides you on the Ouimoon map. You see the customer’s first name, nothing else.',
   'Sur place, touche « Je suis arrivé au départ ».':
       'Once there, tap “I have arrived at the pick-up”.',
   'Scanne le QR code affiché sur son téléphone, ou saisis son code à 6 chiffres : sans le bon code, la course ne commence pas.':

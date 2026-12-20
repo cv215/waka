@@ -75,7 +75,7 @@ public final class GooglePlacesProvider implements PlacesProvider {
 
     /** The countries searched: France and Belgium for a phone in the Nord (founder, 18 December 2026), else Cameroon. */
     static List<String> regions(GeoPoint near) {
-        return near != null && ServedAreas.NORD.covers(near) ? List.of("fr", "be") : List.of("cm");
+        return ServedAreas.inFrance(near) ? List.of("fr", "be") : List.of("cm");
     }
 
     /** What an earlier run already spent today, read outside the lock; null when the database does not answer. */

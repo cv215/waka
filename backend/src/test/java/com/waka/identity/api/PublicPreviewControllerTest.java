@@ -129,15 +129,18 @@ class PublicPreviewControllerTest {
                 .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
         mvc.perform(near("Akwa", "4.0511,9.7679")).andExpect(status().isOk());
         verify(places).suggestions(eq("Akwa"), any(), eq(new com.waka.geo.GeoPoint(new java.math.BigDecimal("4.0511"), new java.math.BigDecimal("9.7679"))));
+        // 20 December 2026: all of France may be opened by the founder, so a phone in Paris guides its search too.
         mvc.perform(near("Gare", "48.8566,2.3522")).andExpect(status().isOk());
-        verify(places).suggestions(eq("Gare"), any(), isNull()); // Paris: not used, the search stays in Cameroon
+        verify(places).suggestions(eq("Gare"), any(), eq(new com.waka.geo.GeoPoint(new java.math.BigDecimal("48.8566"), new java.math.BigDecimal("2.3522"))));
+        mvc.perform(near("Manneken", "50.8503,4.3517")).andExpect(status().isOk());
+        verify(places).suggestions(eq("Manneken"), any(), isNull()); // Bruxelles: never served, not used
         // 18 December 2026: the Nord in France is served, so a phone in Lille guides its search.
         mvc.perform(near("Grand Place", "50.6292,3.0573")).andExpect(status().isOk());
         verify(places).suggestions(eq("Grand Place"), any(), eq(new com.waka.geo.GeoPoint(new java.math.BigDecimal("50.6292"), new java.math.BigDecimal("3.0573"))));
         for (String bad : List.of("abc", "4.05", "4.0511;9.7679", "4.0511,9.7679,1", "91,9.7", "4.1234567,9.7")) {
             mvc.perform(near("Bonapriso", bad)).andExpect(status().isBadRequest());
         }
-        verify(places, times(3)).suggestions(any(), any(), any());
+        verify(places, times(4)).suggestions(any(), any(), any());
     }
 
     private static org.springframework.test.web.servlet.RequestBuilder near(String query, String near) {

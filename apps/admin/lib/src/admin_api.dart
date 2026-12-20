@@ -898,6 +898,27 @@ class AdminApi {
 
   /// Set by this client when the maps' answer is readable but does not carry the map asked.
   static const mapChanged = 'MAP_CHANGED';
+
+  /// Founder, 20 December 2026 (« permet moi de fermer cette possibilité moi meme depuis mon poste admin »): opens or closes
+  /// all of mainland France. [key] stays the same when the agent retries after a lost answer. An answer that does not carry
+  /// the state asked is [franceChanged]; one that cannot be read leaves the outcome unknown.
+  Future<MapsSettings> setFrance(ClientSession session, String clientRef, AdminSession admin, String key, bool open) async {
+    if (!uuidPattern.hasMatch(key)) throw const ApiProblem(400, null);
+    final response = await _send('PUT', '$_maps/france', session: session, clientRef: clientRef, admin: admin, key: key,
+        body: {'open': open});
+    final value = _accepted(response, {200});
+    final MapsSettings maps;
+    try {
+      maps = MapsSettings.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (maps.franceOpen != open) throw ApiProblem(response.statusCode, franceChanged);
+    return maps;
+  }
+
+  /// Set by this client when the answer is readable but does not carry the opening asked.
+  static const franceChanged = 'FRANCE_CHANGED';
   static const _maps = '/api/v1/admin/maps';
 
   /// Founder, 13 December 2026: the activity notifications' setting (HABILITATIONS).

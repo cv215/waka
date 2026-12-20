@@ -61,6 +61,15 @@
     .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button {
       background-color: transparent; background-repeat: no-repeat; background-position: center; background-size: 15px; opacity: .75;
       background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' fill='none' stroke='%238a8f98' stroke-width='1.5'/%3E%3Ccircle cx='10' cy='6.3' r='1.15' fill='%238a8f98'/%3E%3Crect x='9.15' y='8.6' width='1.7' height='5.6' rx='.85' fill='%238a8f98'/%3E%3C/svg%3E"); }
+    /* At the opening, before they fold (map_sources_web.dart), the sources are spread out but almost invisible (founder,
+       20 December 2026: « je veux que l'ecriture soit invisible ou quasiment »): very small, pale, without their white
+       strip. They are there for the first seconds and behind the « i » afterwards, as OpenStreetMap's rules ask; once
+       folded, a touch on the « i » shows them readable. Written stronger than maplibre-gl.css, which the page loads later. */
+    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) { background-color: transparent; font-size: 8px;
+      line-height: 11px; min-height: 0; opacity: .35; box-shadow: none; }
+    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) a { color: #8a8f98; }
+    .maplibregl-map .maplibregl-ctrl-attrib:not([data-ouimoon-replie]) .maplibregl-ctrl-attrib-button { background-color: transparent;
+      background-size: 12px; }
     #demarrage { position: fixed; inset: 0; z-index: 10; background: #fff; color: #000;
       /* As wide as the opening animation draws the word: 84 % of the screen, 340 px at most, a third of its height. */
       --w: min(84vw, 340px, calc(35vh * 4.4547)); }

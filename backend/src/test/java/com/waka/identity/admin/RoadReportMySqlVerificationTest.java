@@ -177,7 +177,8 @@ class RoadReportMySqlVerificationTest {
         assertThrows(SessionException.class, () -> roads.around(first.token, UUID.randomUUID().toString(), here), "another client context");
         assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> report(first, "police", here), "unknown kind");
         assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> report(first, "check' OR '1'='1", here), "never reaches SQL");
-        assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> report(first, "camera", point("48.8566", "2.3522")), "Paris");
+        // Since 20 December 2026 all of France is served for road reports; Madrid stands for abroad.
+        assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> report(first, "camera", point("40.4168", "-3.7038")), "Madrid");
         assertRoad(RoadReportException.Code.INVALID_REQUEST, () -> around(first, point("6.5244", "3.3792")), "Lagos");
         assertRoad(RoadReportException.Code.NOT_FOUND, () -> roads.gone(first.token, client, UUID.randomUUID()), "unknown report");
     }

@@ -121,7 +121,8 @@ public final class PlaceController {
         } catch (IllegalArgumentException invalid) {
             throw LoginRequestReader.invalid();
         }
-        return com.waka.geo.ServedAreas.LAUNCH.covers(point) ? point : null;
+        // Wherever a ride could be taken (founder, 20 December 2026: all of France while he keeps it open).
+        return com.waka.geo.ServedAreas.servable(point) ? point : null;
     }
 
     static Map<String, String> read(HttpServletRequest request, Set<String> fields, Set<String> optional) throws IOException {

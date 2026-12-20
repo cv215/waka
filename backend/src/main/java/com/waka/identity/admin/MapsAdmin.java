@@ -1,5 +1,6 @@
 package com.waka.identity.admin;
 
+import com.waka.geo.FranceOpening;
 import com.waka.geo.MapProvider;
 import com.waka.geo.MapsChoice;
 import com.waka.geo.MapsRouter;
@@ -24,6 +25,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * missing (MAPS_GOOGLE_KEY_MISSING). {@value #CHANGES_PER_DAY} changes in 24 hours at most. Each change is kept apart with
  * its author and audited; the same Idempotency-Key with the same public and map is the same change, with another
  * IDEMPOTENCY_KEY_REUSED. Choosing the map already chosen changes nothing and costs nothing.
+ * <p>
+ * Founder, 20 December 2026: « active aussi la possibilité de rouler à toute la france j'ai besoin de tester mais permet moi
+ * de fermer cette possibilité moi meme depuis mon poste admin ». On the same page, by the same super administrator only:
+ * all of mainland France open or closed ({@link #france}), with its own {@value #CHANGES_PER_DAY} changes a day, kept apart
+ * and audited the same way.
  */
 public final class MapsAdmin {
     public static final int CHANGES_PER_DAY = 20;
@@ -32,7 +38,8 @@ public final class MapsAdmin {
     /** {@code refusedReason}: why the other map cannot be chosen now for this public, or null. */
     public record Choice(String provider, String previous, Instant changedAt, String refusedReason) { }
     public record MapsView(Choice passengers, Choice drivers, boolean engineAnswers, boolean googleConfigured, int googleRoutesUsed,
-            int googleRoutesLimit, int googlePlacesUsed, int googlePlacesLimit, int changesLeftToday) { }
+            int googleRoutesLimit, int googlePlacesUsed, int googlePlacesLimit, int changesLeftToday, boolean franceOpen,
+            Instant franceChangedAt) { }
     public record ChangeOutcome(MapsView maps, boolean idempotentReplay) { }
     private record Outcome<T>(T value, AdminException.Code refusal, long retryAfter) {
         Outcome(T value, AdminException.Code refusal) { this(value, refusal, 0); }
@@ -48,6 +55,7 @@ public final class MapsAdmin {
 
     private final PersistentAdminService admin;
     private final MapsChoice choice;
+    private final FranceOpening opening;
     private final MapsRouter router;
     private final IntSupplier ourPlaces;
     private final MapsUsage usage;
@@ -59,10 +67,11 @@ public final class MapsAdmin {
      * {@code router}: null without any maps service (local trials: nothing can be chosen). {@code ourPlaces}: how many places
      * our list holds. The two limits: the daily allowances the server was started with.
      */
-    public MapsAdmin(PersistentAdminService admin, MapsChoice choice, MapsRouter router, IntSupplier ourPlaces, MapsUsage usage,
-            int googleRoutesLimit, int googlePlacesLimit) {
+    public MapsAdmin(PersistentAdminService admin, MapsChoice choice, FranceOpening opening, MapsRouter router, IntSupplier ourPlaces,
+            MapsUsage usage, int googleRoutesLimit, int googlePlacesLimit) {
         this.admin = Objects.requireNonNull(admin);
         this.choice = Objects.requireNonNull(choice);
+        this.opening = Objects.requireNonNull(opening);
         this.router = router;
         this.ourPlaces = Objects.requireNonNull(ourPlaces);
         this.usage = Objects.requireNonNull(usage);
@@ -121,6 +130,45 @@ public final class MapsAdmin {
         return new ChangeOutcome(maps, replay[0]);
     }
 
+    /** Opens or closes all of mainland France; doing what is already done changes nothing and costs nothing. */
+    public ChangeOutcome france(char[] token, String client, char[] adminToken, UUID key, boolean open) {
+        if (key == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        boolean[] replay = new boolean[1];
+        MapsView maps = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.HABILITATIONS, (session, context) -> {
+            String actor = context.accountId().toString();
+            String request = admin.crypto().requestHash("waka-france-opening-v1", gate, actor, key.toString());
+            String payload = admin.crypto().requestHash("waka-france-opening-payload-v1", gate, actor, open ? "open" : "closed");
+            Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
+            List<String> previous = jdbc.query("SELECT payload_mac FROM region_opening_change WHERE gate_hash=? AND request_mac=? FOR UPDATE",
+                    (rs, n) -> rs.getString(1), gate, request);
+            if (!previous.isEmpty()) {
+                if (!AdminCrypto.equal(previous.getFirst(), payload)) return new Outcome<MapsView>(null, AdminException.Code.IDEMPOTENCY_KEY_REUSED);
+                replay[0] = true;
+                return new Outcome<>(view(means(), now), null);
+            }
+            List<Boolean> rows = jdbc.query("SELECT opened FROM region_opening WHERE gate_hash=? AND region='france' FOR UPDATE",
+                    (rs, n) -> rs.getBoolean(1), gate);
+            boolean current = !rows.isEmpty() && rows.getFirst();
+            if (current == open) return new Outcome<>(view(means(), now), null);
+            List<Instant> recent = jdbc.query("SELECT changed_at FROM region_opening_change WHERE gate_hash=? AND changed_at>? ORDER BY changed_at DESC "
+                    + "LIMIT " + CHANGES_PER_DAY, (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, sql(now.minus(DAY)));
+            if (recent.size() >= CHANGES_PER_DAY) {
+                long wait = Math.max(1, Duration.between(now, recent.getLast().plus(DAY)).toSeconds());
+                return new Outcome<MapsView>(null, AdminException.Code.RATE_LIMITED, wait);
+            }
+            jdbc.update("INSERT INTO region_opening (gate_hash,region,opened,changed_at,changed_by) VALUES (?,'france',?,?,?) "
+                    + "ON DUPLICATE KEY UPDATE opened=?,changed_at=?,changed_by=?", gate, open, sql(now), actor, open, sql(now), actor);
+            jdbc.update("INSERT INTO region_opening_change (gate_hash,region,opened,changed_at,changed_by,request_mac,payload_mac) "
+                    + "VALUES (?,'france',?,?,?,?,?)", gate, open, sql(now), actor, request, payload);
+            admin.auditEvent(now, "FRANCE_OPENING_CHANGED", actor, AdminFunction.HABILITATIONS.name(), "region_opening", "france",
+                    open ? "CLOSED_TO_OPEN" : "OPEN_TO_CLOSED", context.adminSessionId().toString());
+            return new Outcome<>(view(means(), now), null);
+        }, code -> new Outcome<MapsView>(null, code)));
+        // Every server of this machine reads it at its next request; the others within 30 seconds.
+        if (!replay[0]) opening.forget();
+        return new ChangeOutcome(maps, replay[0]);
+    }
+
     private Means means() {
         return new Means(router != null && router.oursAnswers(), ourPlaces.getAsInt() > 0, router != null && router.googleConfigured());
     }
@@ -132,10 +180,13 @@ public final class MapsAdmin {
         Integer done = jdbc.queryForObject("SELECT COUNT(*) FROM maps_choice_change WHERE gate_hash=? AND changed_at>?", Integer.class, gate,
                 sql(now.minus(DAY)));
         LocalDate day = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        List<Object[]> france = jdbc.query("SELECT opened,changed_at FROM region_opening WHERE gate_hash=? AND region='france'",
+                (rs, n) -> new Object[] { rs.getBoolean(1), instant(rs.getObject(2, LocalDateTime.class)) }, gate);
+        boolean franceOpen = !france.isEmpty() && (Boolean) france.getFirst()[0];
         return new MapsView(passengers, drivers, means.engineAnswers(), means.googleConfigured(),
                 usage.usedToday(MapsUsage.Service.GOOGLE_ROUTES, day), googleRoutesLimit,
                 usage.usedToday(MapsUsage.Service.GOOGLE_PLACES, day), googlePlacesLimit,
-                Math.max(0, CHANGES_PER_DAY - (done == null ? 0 : done)));
+                Math.max(0, CHANGES_PER_DAY - (done == null ? 0 : done)), franceOpen, france.isEmpty() ? null : (Instant) france.getFirst()[1]);
     }
 
     private static Choice choice(List<Object[]> rows, MapsChoice.Audience audience, Means means) {

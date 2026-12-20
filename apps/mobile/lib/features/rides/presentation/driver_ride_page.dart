@@ -135,7 +135,7 @@ enum _Spot { here, there }
 /// « Mode chauffeur » (R13, R15): be online with a fresh position; with a direction, take several shared clients on the
 /// way; answer proposals within 30 seconds, then take each ride through its steps. The server alone decides who
 /// receives a proposal, the price, the driver's share and the order of the stops. « Démarrer » keeps the map on the
-/// car and sends the position more often; Google Maps and Waze, one touch away, guide turn by turn. While he follows, the
+/// car and sends the position more often; the Ouimoon map alone guides him (no other app since 20 December 2026). While he follows, the
 /// screen is for the road (founder, 15 December 2026: « en mode navigation comme sur google map »): the map from behind
 /// the car and one low bar that opens the whole panel.
 class DriverRidePage extends StatefulWidget {
@@ -801,11 +801,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (_online) await _sendPresence(true);
   }
 
-  Future<void> _navigate(Uri link) async {
-    final opened = await widget.openLink(link);
-    if (!opened && mounted) setState(() => _message = tr('Impossible d’ouvrir l’application de navigation sur ce téléphone.'));
-  }
-
   Widget _legend(List<RidePath> drawn) => Wrap(spacing: 12, runSpacing: 4, children: [
     for (final path in {for (final p in drawn) p.name: p}.values)
       _swatch(path.color, switch (path.name) {
@@ -821,13 +816,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
     Container(width: 18, height: 6, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
     const SizedBox(width: 6),
     Flexible(child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
-  ]);
-
-  Widget _navigation(String label, RidePoint to) => Row(children: [
-    Expanded(child: OutlinedButton.icon(onPressed: () => _navigate(googleMapsNavigation(to)), icon: const Icon(Icons.navigation_outlined),
-        label: Text(tr('{label} · Google Maps', {'label': label})))),
-    const SizedBox(width: 8),
-    OutlinedButton(onPressed: () => _navigate(wazeNavigation(to)), child: const Text('Waze')),
   ]);
 
   Future<void> _answer(DriverProposalView proposal, bool accept) => _run(() async {
@@ -1102,12 +1090,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 : tr('{mode} · aucun gain', {'mode': mode}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 10),
-        if ({'awaiting_payment', 'confirmed'}.contains(ride.state)) _navigation(tr('Aller au client'), ride.pickup),
         if (_meeting != null)
           ...meetingPointSection(context, ride, busy: _busy, onPropose: () => _proposeMeeting(ride),
               onAnswer: (accept) => _answerMeeting(ride, accept), onView: () => _viewMeeting(ride)),
         if (_chat != null && activeRideStates.contains(ride.state)) _chatButton(ride),
-        if (ride.state == 'boarded') _navigation(tr('Aller à l’arrivée'), ride.dropoff),
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
               icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
@@ -1267,16 +1253,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
                 padding: EdgeInsets.fromLTRB(_dashboardWidth(media) + 10, 10, 10, 0), child: _noticeCard(scheme)))),
         ] else ...[
           if (widget.title.isNotEmpty) SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: _backButton(scheme))),
-          // The apps that guide turn by turn, clear of the back arrow.
-          if (_following && (tour.isNotEmpty || _notice != null))
+          // Founder, 20 December 2026 (« faut enlever l'option google map et l'option waze que ma map »): the Ouimoon map
+          // alone guides him, no other app is offered; only a notice floats here, clear of the back arrow.
+          if (_following && _notice != null)
             Align(alignment: Alignment.topCenter, child: SafeArea(bottom: false, child: Padding(
-                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0),
-                child: Column(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
-                  // In the open panel too, where « Urgence » and the road report no longer cover them.
-                  if (tour.isNotEmpty && !_panelOpen)
-                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: MapShield(child: _guides(tour))),
-                  if (_notice != null) _noticeCard(scheme),
-                ])))),
+                padding: EdgeInsets.fromLTRB(widget.title.isEmpty ? 10 : 70, 10, 10, 0), child: _noticeCard(scheme)))),
           // In a browser the map is a page element that would take the touches meant for the panel over it.
           // Contract E1: with a paid client not yet dropped off, « Urgence » floats just above the panel, over the map.
           Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1316,22 +1297,6 @@ class _DriverRidePageState extends State<DriverRidePage> {
   }
 
 
-  /// Turn by turn, on screen and aloud, by the app he prefers, one touch away while he drives: Ouimoon itself gives no
-  /// turn (Google's terms, 3.2.3; founder, 15 December 2026).
-  Widget _guides(List<RidePoint> tour) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: Row(
-      mainAxisAlignment: MainAxisAlignment.center, children: [
-    Flexible(child: _guideButton(Icons.map_outlined, 'Google Maps', () => _navigate(googleMapsTour(tour)))),
-    const SizedBox(width: 8),
-    Flexible(child: _guideButton(Icons.navigation_outlined, 'Waze', () => _navigate(wazeNavigation(tour.first)))),
-  ]));
-
-  Widget _guideButton(IconData icon, String app, VoidCallback open) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(message: tr('Guidage avec {app}', {'app': app}), child: FilledButton.icon(
-        style: FilledButton.styleFrom(minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 14), elevation: 3,
-            backgroundColor: scheme.surface, foregroundColor: scheme.onSurface),
-        onPressed: open, icon: Icon(icon, size: 20), label: Text(app, maxLines: 1, overflow: TextOverflow.ellipsis)));
-  }
 
   /// Contract E1: a paid client not yet dropped off.
   bool get _urgent => _rides.any((r) => urgencyRideStates.contains(r.state));
@@ -1362,9 +1327,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
         SizedBox(width: _dashboardWidth(media), child: MapShield(child: Material(color: theme.colorScheme.surface, elevation: 8,
             child: SafeArea(right: false, child: _panelOpen ? _panel(theme, drawn, tour, offer) : Column(children: [
               Expanded(child: SingleChildScrollView(child: Column(children: [
-                if (widget.title.isNotEmpty || (tour.isNotEmpty && offer == null)) Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 0), child: Row(children: [
-                  if (widget.title.isNotEmpty) _backButton(theme.colorScheme),
-                  if (tour.isNotEmpty && offer == null) Expanded(child: _guides(tour)),
+                if (widget.title.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 8, 8, 0), child: Row(children: [
+                  _backButton(theme.colorScheme),
                 ])),
               ]))),
               // While a ride waits for his answer, its card has the column.
@@ -1517,18 +1481,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
           ),
         ],
         if (_online && tour.isNotEmpty) ...[
-          Row(children: [
-            Expanded(flex: 2, child: FilledButton.icon(
-              onPressed: _toggleFollow,
-              icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
-              label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
-            )),
-            const SizedBox(width: 8),
-            OutlinedButton(onPressed: () => _navigate(wazeNavigation(tour.first)), child: const Text('Waze')),
-          ]),
-          TextButton.icon(onPressed: () => _navigate(googleMapsTour(tour)), icon: const Icon(Icons.map_outlined),
-              label: Text(tour.length > 1 ? tr('Tout le trajet · Google Maps') : tr('Google Maps'))),
-          const SizedBox(height: 4),
+          // The Ouimoon map guides him (founder, 20 December 2026): no Google Maps or Waze button any more.
+          SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: _toggleFollow,
+            icon: Icon(_following ? Icons.stop_circle_outlined : Icons.navigation),
+            label: Text(_following ? tr('Arrêter le suivi') : tr('Démarrer le trajet')),
+          )),
+          const SizedBox(height: 8),
         ],
         for (final (i, ride) in _rides.indexed) _rideCard(theme, ride, i, _rides.length),
         if (_canReceive && offer == null)
