@@ -218,6 +218,21 @@ class QuoteMySqlVerificationTest {
         assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE,
                 () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, deido));
     }
+    /** Second reading of 19 December 2026: the exact edges, 30 000.4 m and 30 000.5 m between two towns, 60 000 m inside one. */
+    @Test void theEdgesOfTheCityRule() {
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
+        distance.set(new BigDecimal("30000.4"));
+        var edge = served.preview(1, point("4.0500", "9.7000"), point("3.8000", "10.1300"));
+        assertEquals(List.of(30000, 1640L, 4500L), List.of(edge.distanceMetres(), edge.sharedXaf(), edge.vipXaf()),
+                "Akwa to Edea at 30 000.4 m: still the price of launch-v4");
+        distance.set(new BigDecimal("30000.5"));
+        assertFailure(QuoteException.Code.DISTANCE_OUT_OF_RANGE, () -> served.preview(1, point("4.0300", "9.6950"), point("3.8100", "10.1300")));
+        distance.set(new BigDecimal("60000"));
+        var longest = served.preview(1, point("4.0717", "9.6600"), point("4.0600", "9.7100"));
+        assertEquals(List.of(60000, 3320L, 8700L), List.of(longest.distanceMetres(), longest.sharedXaf(), longest.vipXaf()),
+                "60 000 m inside Douala, the last band");
+    }
     private static GeoPoint point(String latitude, String longitude) { return new GeoPoint(new BigDecimal(latitude), new BigDecimal(longitude)); }
 
     /** R04, 6 December 2026: 25 km priced as the founder's table, 30 000 m accepted, 30 001 m refused; the preview follows. */

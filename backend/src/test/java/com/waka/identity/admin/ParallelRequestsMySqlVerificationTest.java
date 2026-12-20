@@ -263,7 +263,8 @@ class ParallelRequestsMySqlVerificationTest {
         rides.presence(paul.token, paul.client, true, CENTRE, THERE);
         assertEquals(6, counting.nearby(paul.token, paul.client).size());
         assertEquals(forOne, questions.get(), "as many questions for six clients as for one");
-        assertTrue(forOne <= 13, "asked " + forOne);
+        // 14 since 19 December 2026: one look at the account, a suspended driver is shown nobody (« Les 4 corrections »).
+        assertTrue(forOne <= 14, "asked " + forOne);
     }
 
     /** The same rules as before for who is shown: nobody already offered to a driver, nobody he refused a moment ago. */
@@ -1122,7 +1123,8 @@ class ParallelRequestsMySqlVerificationTest {
         assertEquals(2, held.size(), "the search, then its first proposal");
         assertHeld(held.getFirst(), 9, "the search");
         assertTrue(held.getFirst().stream().noneMatch(sql -> sql.contains(" OR ")), "one index for each question, never all the searches read");
-        assertHeld(held.get(1), 18, "the proposal");
+        // 19 since 19 December 2026: the account is still active before a ride is proposed to him (« Les 4 corrections »).
+        assertHeld(held.get(1), 19, "the proposal");
         assertEquals(1, count("SELECT COUNT(*) FROM connection_city WHERE gate_hash=? AND source='ride'"), "her town is counted all the same");
         UUID proposal = counting.proposals(jean.token, jean.client).getFirst().proposalId();
         asked.clear();
