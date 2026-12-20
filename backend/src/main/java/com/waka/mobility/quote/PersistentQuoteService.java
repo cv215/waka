@@ -92,6 +92,25 @@ public final class PersistentQuoteService {
     public void drawWith(java.util.function.Function<com.waka.geo.MapProvider, com.waka.geo.RoutePathProvider> drawing) {
         this.drawing = drawing;
     }
+    /**
+     * Final review of 20 December 2026: a line asked during a read (a ride read inside its transaction, locks held) is
+     * never drawn there; it is drawn beside, one drawing at a time per line, and given at the next view.
+     */
+    private static final java.util.concurrent.Executor REDRAWING = new java.util.concurrent.ThreadPoolExecutor(1, 2, 30,
+            java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(64), work -> {
+                Thread thread = new Thread(work, "quote-redraw");
+                thread.setDaemon(true);
+                return thread;
+            });
+    /** A line our engine could not draw again is asked again after this, never at each view. */
+    static final Duration REDRAW_RETRY = Duration.ofMinutes(1);
+    private volatile java.util.concurrent.Executor redrawing = REDRAWING;
+    private final java.util.Set<String> redrawingNow = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, Instant> redrawFailed = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Instant> eldest) { return size() > 1000; }
+    });
+    /** For trials: where the lines asked during a read are drawn. */
+    void redrawOn(java.util.concurrent.Executor executor) { this.redrawing = Objects.requireNonNull(executor); }
     /** Trip times by quote, measured by the same call as its distance: the drivers' detours never ask for them again. */
     private final java.util.Map<UUID, Integer> tripSeconds = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<UUID, Integer> eldest) { return size() > 5000; }
@@ -156,7 +175,8 @@ public final class PersistentQuoteService {
         QuoteView created = kept[0];
         if (created.route() != null) routeCache.put(created.quoteId().toString(), new KeptRoute(created.route(), measured.by(), origin, destination));
         if (road.seconds() != null) tripSeconds.put(created.quoteId(), road.seconds());
-        return withRoute(created, route(created.quoteId()));
+        // Outside every transaction: the line may be drawn here, before the quote is shown.
+        return withRoute(created, route(created.quoteId(), true));
     }
 
     /** Inside {@link PersistentSessionService#writeOwn}: one quote for one key, held by {@code uq_quote_request}. */
@@ -291,7 +311,10 @@ public final class PersistentQuoteService {
      * 2026: a line drawn by Google goes only to a screen that shows Google's map; any other screen gets it drawn again by
      * our engine (on this machine: never an outside call), once per quote, or none.
      */
-    public String route(UUID quoteId) {
+    public String route(UUID quoteId) { return route(quoteId, false); }
+
+    /** {@code wait}: drawn here when needed (only outside a transaction); otherwise drawn beside, for the next view. */
+    private String route(UUID quoteId, boolean wait) {
         if (quoteId == null) return null;
         KeptRoute kept = routeCache.get(quoteId.toString());
         if (kept == null) return null;
@@ -302,13 +325,32 @@ public final class PersistentQuoteService {
         String key = quoteId + ";" + screen.wire();
         String known = redrawn.get(key);
         if (known != null) return known.isEmpty() ? null : known;
+        Instant failed = redrawFailed.get(key);
+        if (failed != null && clock.instant().isBefore(failed.plus(REDRAW_RETRY))) return null;
+        if (wait) return redraw(key, drawer, screen, kept);
+        if (redrawingNow.add(key)) {
+            try {
+                redrawing.execute(() -> {
+                    try { redraw(key, drawer, screen, kept); } finally { redrawingNow.remove(key); }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                redrawingNow.remove(key); // asked again at the next view
+            }
+        }
+        return null;
+    }
+
+    private String redraw(String key, java.util.function.Function<com.waka.geo.MapProvider, com.waka.geo.RoutePathProvider> drawer,
+            com.waka.geo.MapProvider screen, KeptRoute kept) {
         String path;
         try {
             com.waka.geo.RoutePathProvider ours = drawer.apply(screen);
             path = ours == null ? null : ours.encodedPath(java.util.List.of(kept.origin(), kept.destination()));
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
-            return null; // asked again at the next view
+            redrawFailed.put(key, clock.instant());
+            return null;
         }
+        redrawFailed.remove(key);
         redrawn.put(key, path == null ? "" : path);
         return path;
     }

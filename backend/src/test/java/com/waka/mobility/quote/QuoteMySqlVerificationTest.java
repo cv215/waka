@@ -267,6 +267,46 @@ class QuoteMySqlVerificationTest {
         assertEquals("_googleline_", plain.route(), "a provider that is not switched keeps its line (local trials)");
     }
 
+    /**
+     * Final review of 20 December 2026: a ride read (inside its transaction) never waits for our engine; the line is drawn
+     * beside, one drawing at a time, and given at the next view; a failure is asked again after a minute, not at each view.
+     */
+    @Test void aRedrawNeverWaitsInARead() {
+        var ours = new java.util.concurrent.atomic.AtomicInteger();
+        var failing = new java.util.concurrent.atomic.AtomicBoolean(true);
+        RoadProvider googleRoads = drawn(new java.util.concurrent.atomic.AtomicInteger(), 2874, "_googleline_");
+        var router = new com.waka.geo.MapsRouter(audience -> com.waka.geo.MapProvider.GOOGLE, googleRoads,
+                drawn(new java.util.concurrent.atomic.AtomicInteger(), 3215, "_measured_"), () -> true);
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS),
+                com.waka.geo.ServedAreas.LAUNCH, clock);
+        var queued = new java.util.ArrayList<Runnable>();
+        served.drawWith(screen -> screen == com.waka.geo.MapProvider.GOOGLE ? googleRoads : stops -> {
+            ours.incrementAndGet();
+            if (failing.get()) throw new IllegalStateException("our engine does not answer");
+            return "_ourline_";
+        });
+        served.redrawOn(queued::add);
+        Login login = login(contact);
+        var quote = com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> served.create(login.token, client,
+                UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, point("4.0500", "9.7000"), point("4.0300", "9.6950")));
+        assertEquals("_googleline_", quote.route());
+        assertNull(served.route(quote.quoteId()), "not drawn yet for our map");
+        assertEquals(0, ours.get(), "a read never waits for our engine");
+        assertNull(served.route(quote.quoteId()));
+        assertEquals(1, queued.size(), "one drawing at a time for a line");
+        queued.removeFirst().run();
+        assertEquals(1, ours.get());
+        assertNull(served.route(quote.quoteId()), "our engine failed: nothing to show");
+        assertEquals(List.of(), queued, "not asked again within the minute");
+        clock.advance(61);
+        failing.set(false);
+        assertNull(served.route(quote.quoteId()));
+        queued.removeFirst().run();
+        assertEquals("_ourline_", served.route(quote.quoteId()), "drawn beside, given at the next view");
+        assertEquals(2, ours.get());
+    }
+
     private static RoadProvider drawn(java.util.concurrent.atomic.AtomicInteger calls, long metres, String line) {
         return new RoadProvider() {
             @Override public BigDecimal roadDistanceMetres(GeoPoint from, GeoPoint to) { calls.incrementAndGet(); return BigDecimal.valueOf(metres); }
