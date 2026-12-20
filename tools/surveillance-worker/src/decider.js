@@ -61,6 +61,7 @@ export function nonEnvoye(etatAvant, etatApres, genre) {
 }
 
 function alerte(panne) {
+  if (moteurSeul(panne)) return alerteMoteur(panne);
   return {
     genre: "alerte",
     sujet: "Ouimoon ne répond plus",
@@ -81,10 +82,37 @@ function alerte(panne) {
   };
 }
 
+// Founder, 20 December 2026 (« Notre moteur »): the site answers but our route engine is silent while a public is on the
+// Ouimoon map: prices and routes of that map no longer work. Its own words, and the button that repairs it.
+function moteurSeul(panne) { return panne.problemes.length > 0 && panne.problemes.every((p) => p.moteur); }
+
+function alerteMoteur(panne) {
+  return {
+    genre: "alerte",
+    sujet: "Notre moteur de routes ne répond pas",
+    texte: [
+      "Bonjour,",
+      "",
+      `Notre moteur de routes ne répond plus depuis ${heure(panne.depuis)}, alors qu'un public est sur la carte Ouimoon.`,
+      "",
+      "Ce qui ne marche pas :",
+      ...panne.problemes.map((p) => `- ${p.nom} : ${p.detail}`),
+      "",
+      "Les clients ou les chauffeurs sur la carte Ouimoon ne peuvent sans doute plus avoir de prix ni de trajet.",
+      "Que faire tout de suite : dans l'administration, section « Cartes », remettre la carte Google pour ce public.",
+      "Puis ouvrir une session Claude Code et écrire « notre moteur de routes ne répond pas ».",
+      "",
+      "Un message partira quand tout répondra de nouveau, et un rappel toutes les 3 heures tant que la panne dure.",
+      ...signature(),
+    ].join("\n"),
+  };
+}
+
 function rappel(panne, maintenant) {
   return {
     genre: "rappel",
-    sujet: `Ouimoon est toujours en panne (${duree(maintenant - panne.depuis)})`,
+    sujet: moteurSeul(panne) ? `Notre moteur de routes ne répond toujours pas (${duree(maintenant - panne.depuis)})`
+      : `Ouimoon est toujours en panne (${duree(maintenant - panne.depuis)})`,
     texte: [
       "Bonjour,",
       "",

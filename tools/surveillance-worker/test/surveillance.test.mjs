@@ -85,22 +85,44 @@ test("les durées se lisent simplement", () => {
 test("la vérification refait un second essai avant de parler de panne", async () => {
   const vus = [];
   let tour = 0;
-  const faux = async (url) => { vus.push(url); tour++; return new Response(url.endsWith("/database") ? (tour <= 2 ? "" : '{"status":"UP"}') : "<html>", { status: url.endsWith("/database") && tour <= 2 ? 503 : 200 }); };
+  const faux = async (url) => { vus.push(url); tour++; if (url.endsWith("/maps")) return new Response('{"ok":true}'); return new Response(url.endsWith("/database") ? (tour <= 3 ? "" : '{"status":"UP"}') : "<html>", { status: url.endsWith("/database") && tour <= 3 ? 503 : 200 }); };
   const attentes = [];
   const r = await verifier(faux, async (ms) => attentes.push(ms));
   assert.deepEqual(r, { ok: true, problemes: [] });
   assert.equal(attentes.length, 1);
-  assert.equal(vus.length, 3, "only what failed is tried again");
+  assert.equal(vus.length, 4, "only what failed is tried again");
 });
 
 test("une base en panne, un délai dépassé ou une redirection sont des problèmes", async () => {
-  const panne = await verifier(async (url) => new Response(url.endsWith("/database") ? '{"status":"DOWN"}' : "x", { status: url.endsWith("/database") ? 503 : 200 }), async () => {});
+  const panne = await verifier(async (url) => new Response(url.endsWith("/database") ? '{"status":"DOWN"}' : url.endsWith("/maps") ? '{"ok":true}' : "x", { status: url.endsWith("/database") ? 503 : 200 }), async () => {});
   assert.deepEqual(panne.problemes, [{ nom: "la base de données", detail: "réponse 503" }]);
   const lent = await verifier(async () => { throw Object.assign(new Error("lent"), { name: "TimeoutError" }); }, async () => {});
-  assert.deepEqual(lent.problemes.map((p) => p.detail), ["aucune réponse en 10 secondes", "aucune réponse en 10 secondes"]);
+  assert.deepEqual(lent.problemes.map((p) => p.detail), ["aucune réponse en 10 secondes", "aucune réponse en 10 secondes", "aucune réponse en 10 secondes"]);
   const options = [];
-  await verifier(async (url, o) => { options.push(o.redirect); return new Response('{"status":"UP"}'); }, async () => {});
-  assert.deepEqual(options, ["follow", "follow"], "a redirection is followed, only the final answer counts");
-  const inattendu = await verifier(async (url) => new Response(url.endsWith("/database") ? "<html>maintenance</html>" : "x"), async () => {});
+  await verifier(async (url, o) => { options.push(o.redirect); return new Response(url.endsWith("/maps") ? '{"ok":true}' : '{"status":"UP"}'); }, async () => {});
+  assert.deepEqual(options, ["follow", "follow", "follow"], "a redirection is followed, only the final answer counts");
+  const inattendu = await verifier(async (url) => new Response(url.endsWith("/database") ? "<html>maintenance</html>" : url.endsWith("/maps") ? '{"ok":true}' : "x"), async () => {});
   assert.deepEqual(inattendu.problemes, [{ nom: "la base de données", detail: "réponse inattendue" }]);
+});
+
+// Fondateur, 20 décembre 2026 (« Notre moteur ») : quand un public est sur la carte Ouimoon et que notre moteur de routes
+// se tait, les prix et les trajets ne se calculent plus : la surveillance le dit avec ce qu'il faut faire.
+test("notre moteur de routes muet donne sa propre alerte, avec ce qu'il faut faire", async () => {
+  const vus = [];
+  const muet = await verifier(async (url) => {
+    vus.push(url);
+    if (url.endsWith("/health/maps")) return new Response('{"ok":false,"reason":"ROUTE_ENGINE_DOWN"}', { status: 503 });
+    return new Response(url.endsWith("/database") ? '{"status":"UP"}' : "<html>");
+  }, async () => {});
+  assert.ok(vus.includes("https://ouimoon.com/api/v1/health/maps"));
+  assert.deepEqual(muet.problemes, [{ nom: "notre moteur de routes (carte Ouimoon)", detail: "réponse 503", moteur: true }]);
+  const depart = suite(undefined, [[OK, T0]]).etat;
+  const panne = suite(depart, [[muet, T0 + 5 * MIN], [muet, T0 + 10 * MIN]]);
+  assert.deepEqual(panne.messages.map((m) => m.genre), ["alerte"]);
+  assert.equal(panne.messages[0].sujet, "Notre moteur de routes ne répond pas");
+  assert.match(panne.messages[0].texte, /- notre moteur de routes \(carte Ouimoon\) : réponse 503/);
+  assert.match(panne.messages[0].texte, /administration, section « Cartes »/);
+  // With the site down too, the general alert stays.
+  const tout = { ok: false, problemes: [...KO.problemes, ...muet.problemes] };
+  assert.equal(suite(depart, [[tout, T0 + 5 * MIN], [tout, T0 + 10 * MIN]]).messages[0].sujet, "Ouimoon ne répond plus");
 });
