@@ -8,3 +8,12 @@ void liftMapSources(double pixels) {
     // An old browser without custom properties: the sources stay at the bottom of the map.
   }
 }
+
+/// How high the sources of the page's map stand now, 0 without a map: spread out, a strip as wide as the map.
+double mapSourcesHeight() {
+  try {
+    return web.document.querySelector('.maplibregl-ctrl-attrib')?.getBoundingClientRect().height.toDouble() ?? 0;
+  } catch (_) {
+    return 0;
+  }
+}

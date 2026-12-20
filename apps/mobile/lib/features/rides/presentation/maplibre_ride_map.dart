@@ -28,6 +28,13 @@ double mapLibreZoom(double google) => google - 1;
 /// The space between the page's panel and the map's sources. [riding]: « Urgence » may float there, up to 50 pixels high.
 double mapLibreNameRoom({required bool riding}) => riding ? 60 : 8;
 
+/// The part of a map of [size] left free to frame a trip: under the top of the screen ([top]), above the page's panel
+/// ([covered]) and above the sources when they stand as a strip ([sourcesTop] from the bottom, 0 when they do not). Demo of
+/// 20 December 2026: MapLibre spreads them out, as wide as the map, until its first drag, and they hid the destination of
+/// a priced trip. Always a strip of 120 to frame in.
+Rect mapLibreFree(Size size, {required double top, required double covered, required double sourcesTop}) =>
+    Rect.fromLTRB(0, top, size.width, math.max(top + 120, size.height - math.max(covered, sourcesTop)));
+
 /// MapLibre's camera stands 1.5 heights of the map away from what it looks at (a 36.87 degree view): in navigation the
 /// car is put in its place with this sum ([lookAhead]), the same on a phone and in a browser.
 const mapLibreCameraAway = 1.5;
@@ -559,8 +566,18 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   Rect? get _free {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
-    final size = box.size, top = MediaQuery.paddingOf(context).top;
-    return Rect.fromLTRB(0, top, size.width, math.max(top + 120, size.height - _covered));
+    final strip = mapSourcesHeight();
+    return mapLibreFree(box.size, top: MediaQuery.paddingOf(context).top, covered: _covered,
+        sourcesTop: strip > 0 ? _sourcesLift + strip : 0);
+  }
+
+  /// How far above the bottom of the map its sources sit.
+  double get _sourcesLift {
+    // The driver's page floats « Signaler sur la route » (64 high) just above its panel, and in navigation the thumb row
+    // (« Urgence », the road report) above its bottom bar: the sources go over them.
+    return widget.follow ? mapLibreThumbRoom
+        : math.max(_covered, MediaQuery.paddingOf(context).bottom) + mapLibreNameRoom(riding: widget.driver != null)
+            + (RoadMarks.maybeOf(context) != null ? 76 : 0);
   }
 
   void _show(List<RidePoint> points, {bool now = false, bool figures = false}) {
@@ -717,10 +734,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   @override
   Widget build(BuildContext context) {
     final night = _night, inset = _inset, safe = MediaQuery.paddingOf(context);
-    // The driver's page floats « Signaler sur la route » (64 high) just above its panel, and in navigation the thumb row
-    // (« Urgence », the road report) above its bottom bar: the sources go over them.
-    final sources = widget.follow ? mapLibreThumbRoom
-        : math.max(_covered, safe.bottom) + mapLibreNameRoom(riding: widget.driver != null) + (RoadMarks.maybeOf(context) != null ? 76 : 0);
+    final sources = _sourcesLift;
     liftMapSources(sources);
     return Stack(fit: StackFit.expand, children: [
       // The ground colour of the map while it loads.

@@ -63,6 +63,18 @@ void main() {
     expect(mapLibreNameRoom(riding: true), greaterThan(50));
   });
 
+  // Demo of 20 December 2026: a priced trip framed above the panel, its destination under the white strip of the sources,
+  // spread out until the map is first dragged.
+  test('a framed trip stays above the spread-out sources, not only above the panel', () {
+    const size = Size(390, 797);
+    // The panel hides the bottom 335; the sources sit 8 above it and stand 44 high.
+    expect(mapLibreFree(size, top: 0, covered: 335, sourcesTop: 335 + 8 + 44), const Rect.fromLTRB(0, 0, 390, 797 - 387));
+    // No strip (a phone's map shows a small button inside its margins): the panel alone.
+    expect(mapLibreFree(size, top: 0, covered: 335, sourcesTop: 0), const Rect.fromLTRB(0, 0, 390, 797 - 335));
+    // Always a strip to frame in, under the top of the screen.
+    expect(mapLibreFree(size, top: 40, covered: 790, sourcesTop: 0).height, 120);
+  });
+
   test('in navigation the car sits lower than the middle: the camera looks ahead of it, closer with MapLibre’s view', () {
     const car = RidePoint(3.8667, 11.5167);
     final google = lookAhead(car, below: 100, height: 600, zoom: 17.6, tilt: 55, heading: 0);

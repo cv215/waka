@@ -1,2 +1,5 @@
 /// Nothing to do on a phone: the map's own margins keep its sources in sight.
 void liftMapSources(double pixels) {}
+
+/// A phone's map shows its sources as a small button inside its own margins: nothing to keep free above them.
+double mapSourcesHeight() => 0;
