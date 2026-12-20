@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
@@ -55,14 +53,14 @@ void main() {
   });
 
   test('on the map: a yellow line edged in black, longitude first, with the car; nothing without a car', () {
-    final drawn = (jsonDecode(mapboxCar(start, 180, const [start, client])) as Map<String, dynamic>)['features'] as List;
+    final drawn = mapLibreCar(start, 180, const [start, client])['features'] as List;
     expect([for (final f in drawn) f['geometry']['type']], ['LineString', 'LineString', 'Point']);
     expect([for (final f in drawn.take(2)) f['properties']['couleur']], ['#1a1a1a', '#ffc400']);
     expect(drawn[0]['properties']['largeur'], greaterThan(drawn[1]['properties']['largeur'] as int));
     expect(drawn[1]['geometry']['coordinates'], [[9.74, 4.06], [9.75, 4.05]]);
-    expect((jsonDecode(mapboxCar(null, 0, const [start, client])) as Map)['features'], isEmpty);
-    expect(((jsonDecode(mapboxCar(start, 0, null)) as Map)['features'] as List), hasLength(1));
-    expect((jsonDecode(mapboxLines([RidePath.coming(const [start, client])])) as Map)['features'], isEmpty, reason: 'never drawn whole as well');
+    expect(mapLibreCar(null, 0, const [start, client])['features'], isEmpty);
+    expect((mapLibreCar(start, 0, null)['features'] as List), hasLength(1));
+    expect(mapLibreLines([RidePath.coming(const [start, client])])['features'], isEmpty, reason: 'never drawn whole as well');
   });
 
   test('the answer of the server: a road, none, or nothing readable', () {

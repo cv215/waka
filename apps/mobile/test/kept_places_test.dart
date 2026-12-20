@@ -19,7 +19,7 @@ void main() {
     expect((await loadSavedPlaces()).home?.label, 'Bastos, Yaoundé');
   });
 
-  test('carte Mapbox : les noms venus de Google ne sont plus montrés, « Maison » garde son point', () async {
+  test('carte Ouimoon : les noms venus de Google ne sont plus montrés, « Maison » garde son point', () async {
     ownPlacesForTest = true;
     expect(await loadRecentPlaces(), isEmpty);
     final home = (await loadSavedPlaces()).home!;
@@ -28,7 +28,7 @@ void main() {
     expect((home.point.latitude, home.point.longitude), (3.894, 11.5109));
   });
 
-  test('carte Mapbox : un lieu choisi dans notre liste reste avec son nom', () async {
+  test('carte Ouimoon : un lieu choisi dans notre liste reste avec son nom', () async {
     ownPlacesForTest = true;
     const mokolo = RecentPlace('Marché Mokolo', RidePoint(3.8741, 11.5008), detail: 'Yaoundé');
     await rememberPlace(await loadRecentPlaces(), mokolo);

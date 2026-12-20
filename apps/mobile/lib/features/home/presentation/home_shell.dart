@@ -39,7 +39,7 @@ import '../../rides/application/maps_setting.dart';
 /// between Client and Chauffeur at its top.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.login, this.course, this.voyages, this.driver, this.hub,
-      this.readPosition = devicePosition, this.mapBuilder = clientRideMap});
+      this.readPosition = devicePosition, this.mapBuilder = chosenRideMap});
   final LoginFlow login;
   /// Where the phone is, for its zone when the app opens (tests give a fixed point).
   final ReadPosition readPosition;

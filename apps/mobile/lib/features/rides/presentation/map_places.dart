@@ -28,8 +28,9 @@ Map<String, Object> placesSource(Uri site) => {
   'tiles': ['${site.origin}/api/v1/public/map-places/{z}/{x}/{y}'],
   'minzoom': 11,
   'maxzoom': 16,
-  // What the « i » of the map lists, beside Mapbox's own sources.
-  'attribution': '© OpenStreetMap, Overture Maps, Foursquare, Wikidata, GeoNames, OMS',
+  // What the « i » of the map lists, beside the streets' own sources.
+  // OpenStreetMap is already named by the streets' own sources (OpenFreeMap): a second time would only lengthen the line.
+  'attribution': 'Overture Maps, Foursquare, Wikidata, GeoNames, OMS',
 };
 
 const _areas = ['ville', 'quartier', 'village'];
@@ -37,7 +38,7 @@ const _areas = ['ville', 'quartier', 'village'];
 /// The names: the main places first when there is no room for all, and around their drawing wherever there is room.
 Map<String, Object> placesNames({required bool night}) => {
   'id': placesLayer, 'source': placesLayer, 'source-layer': 'lieux', 'type': 'symbol', 'minzoom': 11.5,
-  // Under Mapbox's own names: the streets and the districts keep their place, ours take all the room that is left.
+  // Under the streets' own names: the streets and the districts keep their place, ours take all the room that is left.
   'slot': 'middle',
   'layout': {
     'text-field': ['get', 'nom'],

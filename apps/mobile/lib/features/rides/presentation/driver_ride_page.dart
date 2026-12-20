@@ -139,7 +139,7 @@ enum _Spot { here, there }
 /// screen is for the road (founder, 15 December 2026: « en mode navigation comme sur google map »): the map from behind
 /// the car and one low bar that opens the whole panel.
 class DriverRidePage extends StatefulWidget {
-  DriverRidePage({super.key, required this.login, this.mapBuilder = googleRideMap, this.readPosition = devicePosition,
+  DriverRidePage({super.key, required this.login, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
       this.followEvery = const Duration(seconds: 5), this.newRideAlert = platform_alert.newRideAlert, this.voice = phoneVoice,
       this.stay = const PhoneStayOnline(), this.rideAlerts = websiteRideAlerts, String? title})

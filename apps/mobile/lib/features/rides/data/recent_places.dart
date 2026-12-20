@@ -3,19 +3,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../../../core/app_variant.dart';
-import '../../../core/platform/mapbox_token.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/preference_store.dart';
 import '../../identity/data/ride_models.dart';
+import '../application/maps_setting.dart';
 
-/// True when the clients see the Mapbox map: the names chosen then come from our own list of places. Those kept before
+/// True when this screen shows our map (founder, 20 December 2026): the names chosen then come from our own list of places. Those kept before
 /// came from Google, whose terms forbid showing them with another map.
 @visibleForTesting
 bool? ownPlacesForTest;
-bool get _ownPlaces => ownPlacesForTest ?? (mapboxToken.isNotEmpty && appVariant.rides);
+bool get _ownPlaces => ownPlacesForTest ?? mapsSetting.shown == MapChoice.ouimoon;
 
-/// What this place may show: itself, or nothing of a name kept from Google under the Mapbox map.
+/// What this place may show: itself, or nothing of a name kept from Google under our map.
 bool _mayShow(Object? value) => !_ownPlaces || (value is Map && value['source'] == 'ouimoon');
 
 /// A destination chosen before, kept on this device only (five at most) to choose it again in one touch and to name

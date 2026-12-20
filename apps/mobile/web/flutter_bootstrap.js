@@ -76,21 +76,9 @@
     };
   }
 
-  // Google's roads and places may not be shown on a Mapbox map: the clients see Mapbox only when the server works with it
-  // too (our own names then answer), and only on a phone able to draw it. In every other case they keep Google's map.
-  var mapChosen = Promise.resolve();
-  if (window.WAKA_MAPBOX_TOKEN && !location.hostname.startsWith('chauffeur.')) {
-    var keepGoogle = function (why) {
-      window.WAKA_MAPBOX_TOKEN = '';
-      console.info('Ouimoon: Google map (' + why + ')');
-    };
-    var drawn = false;
-    try { drawn = !!document.createElement('canvas').getContext('webgl2'); } catch (e) { /* not drawn */ }
-    if (!drawn) keepGoogle('no WebGL 2');
-    else mapChosen = fetch('/api/v1/public/map-places/14/8716/8014', { signal: AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined })
-        // Only the server's own « no »: a slow network changes nothing.
-        .then(function (answer) { if (answer.status === 404) keepGoogle('server'); }, function () { });
-  }
+  // Founder, 20 December 2026: the screens show the map the administration chose (GET /api/v1/public/maps). Ours,
+  // MapLibre GL JS 6, needs WebGL 2: without it the app keeps Google's map, with our lines (lib/core/platform/map_engine_web.dart).
+  try { window.OUIMOON_WEBGL = !!document.createElement('canvas').getContext('webgl2'); } catch (e) { window.OUIMOON_WEBGL = false; }
 
   var key = window.WAKA_MAPS_KEY || '';
   var startMaps;
@@ -113,10 +101,7 @@
   window.ouimoonStartMaps = function () { if (startMaps) startMaps(); };
 
   window.addEventListener('flutter-first-frame', function () {
-    // The end of the opening starts the map script (lib/core/presentation/ouimoon_launch.dart); this timer is only a
-    // fallback, well after the opening even on a slow phone.
-    // The clients see Mapbox when its token is there: Google's script is then only asked for by a page that needs it.
-    if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 9000);
+    // Google's script is only asked for by a screen that shows Google's map (lib/core/platform/maps_script_web.dart).
     // Flutter's first frame is the same still logo at the same place, and the opening only starts after it: the
     // splash goes at once, with no fade that would show the moving dot of the « i » twice.
     var splash = document.getElementById('demarrage');
@@ -126,10 +111,7 @@
   _flutter.loader.load({
     onEntrypointLoaded: async function (engineInitializer) {
       var appRunner = await engineInitializer.initializeEngine();
-      await mapChosen;
       await appRunner.runApp();
-      // Should the first-frame signal never come, the map script still starts a little later.
-      if (!window.WAKA_MAPBOX_TOKEN || location.hostname.startsWith('chauffeur.')) setTimeout(window.ouimoonStartMaps, 12000);
     },
   });
 })();
