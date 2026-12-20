@@ -11,6 +11,7 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/rides/application/maps_setting.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 
 import 'driver_document_test.dart' as fixture;
@@ -166,6 +167,34 @@ Widget _fakeMap(BuildContext context, RidePoint? origin, RidePoint? destination,
           child: Text('carte ${origin != null ? 'D' : '-'}${destination != null ? 'A' : '-'}${driver != null ? 'C' : ''}'
               '${paths == null ? '' : ' ${paths.map((p) => '${p.name}:${p.points.length}').join(',')}'}')),
     );
+}
+
+/// The administration's choice, changed during a test (founder, 20 December 2026: « Bouton dans l'admin »).
+class _Maps implements MapsGateway {
+  _Maps(this.choice);
+  MapChoice choice;
+  @override
+  Future<({MapChoice passengers, MapChoice drivers})> maps() async => (passengers: choice, drivers: choice);
+}
+
+class _NothingKept extends KeptMapChoice {
+  @override
+  Future<MapChoice?> read() async => null;
+  @override
+  Future<void> write(MapChoice choice) async {}
+}
+
+/// Google's map until [switchTo] is called; the global setting is given back after the test.
+Future<void> Function(WidgetTester) _googleThen(MapChoice next) {
+  final before = mapsSetting;
+  addTearDown(() => mapsSetting = before);
+  final maps = _Maps(MapChoice.google);
+  mapsSetting = MapsSetting(maps, kept: _NothingKept());
+  return (tester) async {
+    maps.choice = next;
+    await tester.runAsync(() => mapsSetting.refresh(force: true));
+    await tester.pump();
+  };
 }
 
 /// The map of these tests, for the other files that open the page.
@@ -441,6 +470,20 @@ void main() {
     await settle(tester);
     expect(find.text('Payer la course'), findsOneWidget);
     expect(find.text('Montant : 370 F'), findsOneWidget, reason: 'the amount is the server ride price');
+  });
+
+  testWidgets('aCaughtLineNeverChangesMap : le tracé d’un prix demandé pour Google disparaît quand la carte passe sur Ouimoon (relecture du 20 décembre 2026)', (tester) async {
+    final switchTo = _googleThen(MapChoice.ouimoon);
+    await tester.runAsync(mapsSetting.refresh);
+    await _open(tester);
+    await tester.tap(find.text('Où vas-tu ?'));
+    await settle(tester);
+    await _type(tester, 'champ-arrivee', 'Bast');
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    expect(find.text('carte DA client:3'), findsOneWidget, reason: 'drawn for Google, shown on Google');
+    await switchTo(tester);
+    expect(find.text('carte DA'), findsOneWidget, reason: 'a line drawn for Google never stays on our map');
   });
 
   testWidgets('la destination revient sur l’accueil ; le départ se change dans la recherche', (tester) async {

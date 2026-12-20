@@ -179,6 +179,17 @@ class _DriverRidePageState extends State<DriverRidePage> {
   RidePoint? _position, _destination;
   /// The driver's own route to his direction, as the server drew it (green).
   List<RidePoint>? _myRoute;
+  /// The map the server drew [_myRoute] and the lines of [_proposals] for (review of 20 December 2026): a line drawn
+  /// for another map than the one shown now is dropped, never Google's on ours; the next answer brings it for this one.
+  MapChoice? _myRouteFor, _proposalsFor;
+  final MapsSetting _maps = mapsSetting;
+  void _mapChanged() {
+    if (!mounted) return;
+    final dropped = _myRoute != null && _myRouteFor != mapsSetting.shown;
+    setState(() { if (dropped) _myRoute = null; });
+    // His road drawn again for the new map at once, not at the next tick.
+    if (dropped && _online) _run(() => _sendPresence(true), quiet: true);
+  }
   /// His tour through the clients he carries, then his direction (yellow), and its stops in order.
   List<RidePoint>? _plan;
   List<RideStop> _stops = const [];
@@ -233,6 +244,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   @override
   void initState() {
     super.initState();
+    _maps.addListener(_mapChanged);
     // Back in front (phone unlocked, notification touched, Waze left): the position and the rides at once, not at the
     // next tick, so that a ride still waiting can be accepted.
     _lifecycle = AppLifecycleListener(onResume: () {
@@ -265,6 +277,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   @override
   void dispose() {
+    _maps.removeListener(_mapChanged);
     newVersion.busy(this, false);
     _lifecycle.dispose();
     unawaited(widget.stay.stop());
@@ -320,8 +333,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// Sends the presence with the freshest position (GPS, else the place typed or touched) and the direction, if any.
   Future<void> _sendPresence(bool online) async {
-    // The roads of the answer are drawn for his map: the choice of the last minute (once a minute at most).
-    if (online) unawaited(mapsSetting.refresh());
+    // The roads of the answer are drawn for his map: the choice of the last minute first (once a minute at most, 3 s).
+    if (online) await mapsSetting.refresh();
     final (session, client) = _context();
     final choice = online ? _offlineAsked : ++_offlineAsked;
     RidePoint? where;
@@ -339,6 +352,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     // One at a time: on a slow network, the server reads « hors ligne » after the position already on its way.
     await _presenceSent;
     if (!mounted || choice != _offlineAsked) return;
+    final drawnFor = mapsSetting.shown;
     final sent = _gateway.setPresence(session, client, online, where, destination: online ? _destination : null);
     _presenceSent = sent.then((_) {}, onError: (_) {});
     final presence = await sent;
@@ -347,8 +361,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
       _online = presence.online;
       _position = online ? where : _position;
       _positionAt = presence.positionAt;
-      // Keep the last route drawn if this refresh brought none (the server redraws it at most every five minutes).
-      _myRoute = !online || _destination == null ? null : (presence.route ?? _myRoute);
+      // Keep the last route drawn if this refresh brought none (the server redraws it at most every five minutes), as
+      // long as it was drawn for the map shown; one drawn while the map changed is never shown.
+      final fresh = mapsSetting.shown == drawnFor ? presence.route : null;
+      _myRoute = !online || _destination == null ? null : (fresh ?? (_myRouteFor == mapsSetting.shown ? _myRoute : null));
+      _myRouteFor = mapsSetting.shown;
       // Same for the tour: kept while it still has stops, dropped with the last one.
       _stops = presence.stops;
       _plan = _stops.isEmpty ? null : (presence.plan ?? _plan);
@@ -694,8 +711,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
       if (ended.any((r) => !r.active) && _stops.any((s) => ended.any((r) => r.reservationId == s.reservationId))) await _refreshTour();
     }
     if (_canReceive && parts.contains('proposals')) {
+      final drawnFor = mapsSetting.shown;
       final list = await _gateway.driverProposals(session, client);
-      if (mounted) setState(() => _proposals = list);
+      if (mounted) setState(() { _proposals = list; _proposalsFor = drawnFor; });
       _alertNew(list);
       if (list.isEmpty && _ringing) widget.stay.rideGone();
       _ringing = list.isNotEmpty;
@@ -738,7 +756,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
     for (final n in _visibleNearby) RidePath.nearby([n.pickup, n.dropoff]),
     if (_plan != null) ...RidePath.tour(_ahead(_plan!), _stops.where((s) => s.pickup).firstOrNull?.point, black)
     else if (_myRoute != null) RidePath.normal(_ahead(_myRoute!), black),
-    if (_canReceive)
+    if (_canReceive && _proposalsFor == mapsSetting.shown)
       for (final p in _proposals)
         if (p.route != null) RidePath.client(p.route!),
   ];

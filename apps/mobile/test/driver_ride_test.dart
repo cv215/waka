@@ -10,6 +10,7 @@ import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/rides/application/maps_setting.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart' show RidePath;
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/road_reports.dart';
@@ -176,6 +177,34 @@ class RoadFixture extends DriverFixture implements RoadReportGateway {
     roadCalls.add('gone:$reportId');
     roadsKept.remove(reportId);
   }
+}
+
+/// The administration's choice, changed during a test (founder, 20 December 2026: « Bouton dans l'admin »).
+class _Maps implements MapsGateway {
+  _Maps(this.choice);
+  MapChoice choice;
+  @override
+  Future<({MapChoice passengers, MapChoice drivers})> maps() async => (passengers: choice, drivers: choice);
+}
+
+class _NothingKept extends KeptMapChoice {
+  @override
+  Future<MapChoice?> read() async => null;
+  @override
+  Future<void> write(MapChoice choice) async {}
+}
+
+/// Google's map until [switchTo] is called; the global setting is given back after the test.
+Future<void> Function(WidgetTester) _googleThen(MapChoice next) {
+  final before = mapsSetting;
+  addTearDown(() => mapsSetting = before);
+  final maps = _Maps(MapChoice.google);
+  mapsSetting = MapsSetting(maps, kept: _NothingKept());
+  return (tester) async {
+    maps.choice = next;
+    await tester.runAsync(() => mapsSetting.refresh(force: true));
+    await tester.pump();
+  };
 }
 
 Widget _fakeMap(BuildContext context, RidePoint? a, RidePoint? b, void Function(RidePoint) onTap,
@@ -598,6 +627,36 @@ void main() {
     await openDrivingPanel(tester);
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('Arrêter le suivi'), findsOneWidget);
+  });
+
+  testWidgets('aCaughtLineNeverChangesMap : sa route et celle du client proposé, tracées pour Google, disparaissent quand la carte passe sur Ouimoon (relecture du 20 décembre 2026)', (tester) async {
+    final switchTo = _googleThen(MapChoice.ouimoon);
+    await tester.runAsync(mapsSetting.refresh);
+    final server = await _open(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('tracés normal+client possibles:1'), findsOneWidget, reason: 'drawn for Google, shown on Google');
+    final held = server.slow = Completer<void>();
+    final presences = server.driverCalls.where((c) => c.startsWith('presence:true')).length;
+    await switchTo(tester);
+    expect(find.text('tracés  possibles:1'), findsOneWidget, reason: 'no line drawn for Google stays on our map');
+    held.complete();
+    server.slow = null;
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c.startsWith('presence:true')).length, presences + 1,
+        reason: 'his road is asked again at once for our map');
+    expect(find.text('tracés normal possibles:1'), findsOneWidget, reason: 'his road, drawn for our map');
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('tracés normal+client possibles:1'), findsOneWidget, reason: 'drawn again for our map');
   });
 
   testWidgets('avec une direction, le chauffeur prend deux clients en partagé et mène chaque course', (tester) async {

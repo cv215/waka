@@ -228,6 +228,11 @@ class _CityRidePageState extends State<CityRidePage> {
   int _people = 1;
   /// Both prices of the same trip ('shared', 'vip'); the server measures the road once for the two.
   Map<String, RideQuoteView> _quotes = const {};
+  /// The map the server drew the lines of [_quotes] and of [_ride] for (review of 20 December 2026): a line drawn for
+  /// another map than the one shown now is not drawn, never Google's on ours; the next answer brings it for this one.
+  MapChoice? _quotesFor, _rideFor;
+  final MapsSetting _maps = mapsSetting;
+  void _mapChanged() { if (mounted) setState(() {}); }
   RideSearchView? _search;
   /// The ride as the server last answered it, whatever asked for it: each answer may ring (see [_ringFor]).
   CityRideView? _lastRide;
@@ -237,6 +242,7 @@ class _CityRidePageState extends State<CityRidePage> {
     _qrWaiting.value = _waitsAtTheDoor(ride);
     // A ride accepted or found again keeps its map until it ends or is cancelled (founder, 20 December 2026).
     mapsSetting.underWay(ride != null && ride.active ? {ride.reservationId} : const {});
+    _rideFor = mapsSetting.shown;
     if (ride != null) unawaited(_ringFor(ride));
     unawaited(_drawWay(ride));
   }
@@ -330,6 +336,7 @@ class _CityRidePageState extends State<CityRidePage> {
   @override
   void initState() {
     super.initState();
+    _maps.addListener(_mapChanged);
     unawaited(_rungRead);
     unawaited(ringtone.loadRingtoneChoice());
     loadRecentPlaces().then((list) { if (mounted) setState(() => _recents = list); });
@@ -374,6 +381,7 @@ class _CityRidePageState extends State<CityRidePage> {
 
   @override
   void dispose() {
+    _maps.removeListener(_mapChanged);
     newVersion.busy(this, false);
     _typing?.cancel();
     _live?.stop();
@@ -527,13 +535,14 @@ class _CityRidePageState extends State<CityRidePage> {
   Future<void> _askPrices() async {
     // The line of the price is drawn for the map of the screen: the choice of the last minute first.
     await mapsSetting.refresh();
+    final drawnFor = mapsSetting.shown;
     final (session, client) = _context();
     final found = <String, RideQuoteView>{};
     for (final mode in const ['shared', 'vip']) {
       final request = 'quote:$mode:$_people:${_origin!.toJson()}:${_destination!.toJson()}';
       found[mode] = await _gateway.quoteRide(session, client, _key(request), mode, _people, _origin!, _destination!);
       _keys.remove(request);
-      if (mounted) setState(() => _quotes = Map.unmodifiable({..._quotes, ...found}));
+      if (mounted) setState(() { _quotes = Map.unmodifiable({..._quotes, ...found}); _quotesFor = drawnFor; });
     }
     // A price shown: a useful moment for the question about notifications (founder, 13 December 2026).
     markUsefulAction();
@@ -559,9 +568,10 @@ class _CityRidePageState extends State<CityRidePage> {
     if (fresh || !DateTime.now().toUtc().isBefore(quote.expiresAt)) {
       // A price is valid five minutes: ask it again before ordering, never order on a stale one.
       final request = 'quote:$_mode:$_people:${_origin!.toJson()}:${_destination!.toJson()}';
+      final drawnFor = mapsSetting.shown;
       quote = await _gateway.quoteRide(session, client, _key(request), _mode, _people, _origin!, _destination!);
       _keys.remove(request);
-      if (mounted) setState(() => _quotes = Map.unmodifiable({..._quotes, _mode: quote}));
+      if (mounted) setState(() { _quotes = Map.unmodifiable({_mode: quote}); _quotesFor = drawnFor; });
     }
     final search = await _gateway.startRideSearch(session, client, _key('search:${quote.quoteId}'), quote.quoteId);
     if (mounted) setState(() { _search = search; _ride = search.ride; });
@@ -714,7 +724,9 @@ class _CityRidePageState extends State<CityRidePage> {
     final planning = choosing && _editing && !_pinning;
     // Uber: no tabs from the search to the choice of the car.
     _tellImmersive(choosing && (_editing || _pinning || priced));
-    final trip = ride?.route ?? (_quotes[_mode] ?? _quotes.values.firstOrNull)?.route;
+    final shown = mapsSetting.shown;
+    final trip = (_rideFor == shown ? ride?.route : null)
+        ?? (_quotesFor == shown ? (_quotes[_mode] ?? _quotes.values.firstOrNull)?.route : null);
     final scheme = Theme.of(context).colorScheme;
     final offline = _failure == PhotoFailure.uncertain || _failure == PhotoFailure.unavailable;
     // The phone's back button closes the search, the pin or the prices before it leaves the app.
