@@ -53,12 +53,24 @@ class ValhallaRoadsTest {
         var route = roads.roadRoute(AKWA, BONAPRISO);
         assertEquals(new BigDecimal("3215"), route.metres());
         assertEquals(path, route.path());
-        assertEquals(267, route.seconds());
+        assertEquals(535, route.seconds(), "the engine's 267.487 s, doubled");
         assertEquals(new BigDecimal("3215"), roads.roadDistanceMetres(AKWA, BONAPRISO));
-        assertEquals(267, roads.pickupSeconds(AKWA, BONAPRISO));
-        assertEquals(new RoutePathProvider.Road(3215, 267, path), roads.road(AKWA, BONAPRISO));
+        assertEquals(535, roads.pickupSeconds(AKWA, BONAPRISO));
+        assertEquals(new RoutePathProvider.Road(3215, 535, path), roads.road(AKWA, BONAPRISO));
         assertEquals(path, roads.encodedPath(List.of(AKWA, BONAPRISO)));
         assertTrue(roads.spare(), "ours and free");
+    }
+
+    /**
+     * Founder, 20 December 2026 (« Corriger puis mettre en ligne »): on 100 trips in Douala and Yaoundé the engine counted
+     * 40 to 47 km/h in town and Google 21 to 23 (our times: median x0.505). Its times are doubled, never its lengths.
+     */
+    @Test void cityTimesAsMeasuredAgainstGoogle() throws Exception {
+        answer.set(trip(4.5, 300));
+        var road = new ValhallaRoads(base).road(AKWA, BONAPRISO);
+        assertEquals(4500, road.metres());
+        assertEquals(600, road.seconds());
+        assertEquals(2.0, ValhallaRoads.CITY_TIME_FACTOR);
     }
 
     @Test void asksOnlyForTheRoad() throws Exception {

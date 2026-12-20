@@ -19,10 +19,10 @@ public final class MapsRouter {
     /** The usual longest road time to a client, with Google's times. */
     public static final int MAX_PICKUP_SECONDS_GOOGLE = 600;
     /**
-     * With our engine's times: like Mapbox, it announces times longer than Google's on the same trips (to be measured again
-     * on 100 trips before the switch), so the same drivers stay within reach.
+     * With our engine's times, doubled to follow Google's after the measure of 100 trips (founder, 20 December 2026,
+     * « Corriger puis mettre en ligne »): the same 10 minutes, so the same drivers stay within reach.
      */
-    public static final int MAX_PICKUP_SECONDS_OURS = 750;
+    public static final int MAX_PICKUP_SECONDS_OURS = MAX_PICKUP_SECONDS_GOOGLE;
 
     /** The service that answers a public now, and which map it is. */
     public record Pick(MapProvider provider, RoadProvider roads) { }

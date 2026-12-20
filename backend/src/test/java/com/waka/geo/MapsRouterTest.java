@@ -65,7 +65,7 @@ class MapsRouterTest {
         chosen.put(MapsChoice.Audience.DRIVERS, MapProvider.OUIMOON);
         assertTrue(router.driverRoadsApart());
         assertEquals(MapsRouter.MAX_PICKUP_SECONDS_OURS, router.maxPickupSeconds());
-        assertEquals(750, MapsRouter.MAX_PICKUP_SECONDS_OURS);
+        assertEquals(MapsRouter.MAX_PICKUP_SECONDS_GOOGLE, MapsRouter.MAX_PICKUP_SECONDS_OURS, "our times follow Google's now: the same 10 minutes");
         chosen.put(MapsChoice.Audience.PASSENGERS, MapProvider.OUIMOON);
         assertFalse(router.driverRoadsApart());
         assertFalse(router(google, null).driverRoadsApart(), "one service only: never apart");

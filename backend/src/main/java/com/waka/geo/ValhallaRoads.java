@@ -55,6 +55,13 @@ public final class ValhallaRoads implements RoadProvider {
     private final Duration wait;
     private final Semaphore turns = new Semaphore(AT_ONCE, true);
 
+    /**
+     * Founder, 20 December 2026 (« Corriger puis mettre en ligne »): on 100 trips in Douala and Yaoundé the engine counted
+     * 40 to 47 km/h in town where Google counts 21 to 23 (our times: median x0.505), and on 12 voyages between towns x0.545.
+     * Its times are doubled, never its lengths: the waits shown and the drivers' reach follow Google's.
+     */
+    public static final double CITY_TIME_FACTOR = 2.0;
+
     /** {@code base}: the engine's address, such as {@code http://127.0.0.1:8002}. */
     public ValhallaRoads(String base) { this(base, Duration.ofSeconds(6)); }
 
@@ -192,7 +199,7 @@ public final class ValhallaRoads implements RoadProvider {
             for (int i = 0; i < shape.size(); i++) if (i % every == 0 || i == shape.size() - 1) kept.add(shape.get(i));
             shape = kept;
         }
-        return new Road(Math.round(km * 1000), (int) Math.round(seconds), Polylines.encode(shape));
+        return new Road(Math.round(km * 1000), (int) Math.round(seconds * CITY_TIME_FACTOR), Polylines.encode(shape));
     }
 
     /** Valhalla's six-decimal polyline into points; a broken one is "unavailable". */
