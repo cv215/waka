@@ -51,6 +51,7 @@ import 'way_left.dart';
 import '../../../core/presentation/language_choice.dart';
 import 'car_pictures.dart';
 import '../../../core/presentation/boarding_qr.dart';
+import '../application/maps_setting.dart';
 
 // The map and what is drawn on it live in their own file.
 part 'ride_map.dart';
@@ -234,6 +235,8 @@ class _CityRidePageState extends State<CityRidePage> {
   set _ride(CityRideView? ride) {
     _lastRide = ride;
     _qrWaiting.value = _waitsAtTheDoor(ride);
+    // A ride accepted or found again keeps its map until it ends or is cancelled (founder, 20 December 2026).
+    mapsSetting.underWay(ride != null && ride.active ? {ride.reservationId} : const {});
     if (ride != null) unawaited(_ringFor(ride));
     unawaited(_drawWay(ride));
   }
@@ -522,6 +525,8 @@ class _CityRidePageState extends State<CityRidePage> {
   Future<void> _prices() => _run(_askPrices);
 
   Future<void> _askPrices() async {
+    // The line of the price is drawn for the map of the screen: the choice of the last minute first.
+    await mapsSetting.refresh();
     final (session, client) = _context();
     final found = <String, RideQuoteView>{};
     for (final mode in const ['shared', 'vip']) {
@@ -548,6 +553,7 @@ class _CityRidePageState extends State<CityRidePage> {
   }
 
   Future<void> _startSearch(bool fresh) async {
+    await mapsSetting.refresh();
     final (session, client) = _context();
     var quote = _quotes[_mode]!;
     if (fresh || !DateTime.now().toUtc().isBefore(quote.expiresAt)) {

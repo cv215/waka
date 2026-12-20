@@ -27,6 +27,7 @@ import 'voyage_request_models.dart';
 // The interfaces stay reachable from here: every screen that imports the client sees them.
 export 'login_gateways.dart';
 import 'login_gateways.dart';
+import '../../rides/application/maps_setting.dart';
 
 class LoginClient
     implements LoginGateway, EmailSignInGateway, GoogleSignInGateway, PayoutNumberGateway, ProfileGateway, DriverApplicationGateway, VehiclePhotoGateway, DriverDocumentGateway,
@@ -34,7 +35,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway {
+        DriverWayGateway, MapsGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -887,6 +888,8 @@ class LoginClient
         request.headers.set(HttpHeaders.acceptHeader, image ? 'image/jpeg, application/problem+json' : 'application/json, application/problem+json');
         request.headers.set('Authorization', 'Bearer ${session.token}');
         request.headers.set('X-Waka-Client-Instance', client);
+        // Founder, 20 December 2026: a line or a place from Google only goes to a screen that shows Google.
+        request.headers.set(mapScreenHeader, mapsSetting.shown.name);
         extra.forEach(request.headers.set);
         if (bytes != null) {
           if (key != null) request.headers.set('Idempotency-Key', key);
@@ -1263,6 +1266,22 @@ class LoginClient
         session,
       );
 
+  /// Founder, 20 December 2026: the map of each public, without a key or an account. A word this app does not know is an
+  /// answer it cannot read: the map shown stays.
+  @override
+  Future<({MapChoice passengers, MapChoice drivers})> maps() async {
+    final body = await _send(_publicMaps, null, 200, null, const {}, 'GET');
+    final passengers = body is Map ? MapChoice.parse(body['passengers']) : null;
+    final drivers = body is Map ? MapChoice.parse(body['drivers']) : null;
+    if (passengers == null || drivers == null) throw const LoginProblem(LoginFailure.invalidResponse);
+    return (passengers: passengers, drivers: drivers);
+  }
+
+  static const _publicMaps = '/api/v1/public/maps';
+
+  /// The header that tells the server which map this screen shows.
+  static const mapScreenHeader = 'X-Ouimoon-Carte';
+
   Future<Object?> _send(
     String path,
     String? key,
@@ -1289,6 +1308,8 @@ class LoginClient
           HttpHeaders.acceptHeader,
           'application/json, application/problem+json',
         );
+        // The previews too (prices and places before signing in): the map of this screen.
+        request.headers.set(mapScreenHeader, mapsSetting.shown.name);
         extra.forEach(request.headers.set);
         if (body != null) {
           request.headers.contentType = ContentType.json;
@@ -1316,8 +1337,10 @@ class LoginClient
           }
           bytes.addAll(chunk);
         }
+        // The maps' choice is the same for everybody and may be kept 30 s; every other answer is personal.
         if (response.headers.value(HttpHeaders.cacheControlHeader) !=
-            'no-store') {
+                'no-store' &&
+            path != _publicMaps) {
           throw const LoginProblem(LoginFailure.invalidResponse);
         }
         if (expected == 204) {

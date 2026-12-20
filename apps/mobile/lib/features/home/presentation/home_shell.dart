@@ -32,6 +32,7 @@ import 'account_tab.dart';
 import 'activity_tab.dart';
 import 'floating_tabs.dart';
 import 'new_version_bar.dart';
+import '../../rides/application/maps_setting.dart';
 
 /// Step 3 of the redesign: four tabs at the bottom · Course (the map), Voyages, Activité (in progress and history),
 /// Compte. Each tab keeps its state while another one is shown. Step 4: an approved driver switches the Course tab
@@ -134,6 +135,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // Back in the app: the map chosen meanwhile (once a minute at most).
+    unawaited(mapsSetting.refresh());
     _reportZone(ask: false);
     _reportDevice();
     _askArrival();

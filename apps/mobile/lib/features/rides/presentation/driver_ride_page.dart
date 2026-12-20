@@ -42,6 +42,7 @@ import '../../../core/presentation/boarding_qr.dart';
 export 'navigation_links.dart';
 import 'navigation_links.dart';
 import 'way_left.dart';
+import '../application/maps_setting.dart';
 
 String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
@@ -211,6 +212,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   List<CityRideView> get _rides => _lastRides;
   set _rides(List<CityRideView> rides) {
     _lastRides = rides;
+    // Each ride under way keeps its map until it ends (founder, 20 December 2026).
+    mapsSetting.underWay({for (final ride in rides) if (ride.active) ride.reservationId});
     final asked = _codeOf;
     if (asked != null) _codeWaiting.value = _waitsForCode(asked);
   }
@@ -317,6 +320,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// Sends the presence with the freshest position (GPS, else the place typed or touched) and the direction, if any.
   Future<void> _sendPresence(bool online) async {
+    // The roads of the answer are drawn for his map: the choice of the last minute (once a minute at most).
+    if (online) unawaited(mapsSetting.refresh());
     final (session, client) = _context();
     final choice = online ? _offlineAsked : ++_offlineAsked;
     RidePoint? where;
