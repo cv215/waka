@@ -81,6 +81,17 @@ class MapsRouterTest {
         assertEquals("path3215", router(null, ours).drawingFor(MapProvider.GOOGLE).encodedPath(List.of(A, B)));
     }
 
+    @Test void anOldAppGetsOurLinesOnly() throws Exception {
+        RoutePathProvider screen = router(google, ours).drawingForTheScreen();
+        assertEquals("path3215", screen.encodedPath(List.of(A, B)), "no header: our map, our line");
+        assertEquals(0, google.calls.get());
+        assertEquals("path2874", MapScreen.showing(MapProvider.GOOGLE, () -> {
+            try { return screen.encodedPath(List.of(A, B)); } catch (RouteDistanceProvider.RouteUnavailableException e) { throw new IllegalStateException(e); }
+        }));
+        assertNull(router(google, null).drawingForTheScreen().encodedPath(List.of(A, B)));
+        assertEquals(new RoutePathProvider.Road(3215, 100, "path3215"), screen.road(A, B));
+    }
+
     @Test void sparesAsTheServiceInUse() {
         google.spare = false;
         var passengers = router(google, ours).measuring(MapsChoice.Audience.PASSENGERS);

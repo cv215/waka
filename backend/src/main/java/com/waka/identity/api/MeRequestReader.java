@@ -34,6 +34,19 @@ final class MeRequestReader {
         return value;
     }
 
+    /** Founder, 20 December 2026: the map of the screen, exactly google or ouimoon, once; without it, our map (an older app). */
+    static com.waka.geo.MapProvider mapScreen(HttpServletRequest request) {
+        Enumeration<String> values = request.getHeaders("X-Ouimoon-Carte");
+        if (values == null || !values.hasMoreElements()) return com.waka.geo.MapProvider.OUIMOON;
+        String value = values.nextElement();
+        if (values.hasMoreElements()) throw LoginRequestReader.invalid();
+        try {
+            return com.waka.geo.MapProvider.fromHeader(value);
+        } catch (IllegalArgumentException unknown) {
+            throw LoginRequestReader.invalid();
+        }
+    }
+
     private static String one(HttpServletRequest request, String name) {
         Enumeration<String> values = request.getHeaders(name);
         if (values == null || !values.hasMoreElements()) throw unauthorized();

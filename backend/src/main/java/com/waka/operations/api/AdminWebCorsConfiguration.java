@@ -24,7 +24,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class AdminWebCorsConfiguration implements WebMvcConfigurer {
     static final List<String> HEADERS = List.of("Authorization", "Content-Type", "Idempotency-Key",
-            "X-Waka-Client-Instance", "X-Waka-Admin-Session", "X-Waka-Valid-Until", "X-Waka-Consent");
+            "X-Waka-Client-Instance", "X-Waka-Admin-Session", "X-Waka-Valid-Until", "X-Waka-Consent",
+            // Founder, 20 December 2026: the map the screen shows, sent by the drivers' site too.
+            "X-Ouimoon-Carte");
     /** Response headers a page of another origin may read: the request reference and the wait after a refusal. */
     static final List<String> EXPOSED = List.of("X-Request-Id", "Retry-After");
     /**

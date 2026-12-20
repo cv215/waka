@@ -450,9 +450,12 @@ public class LocalAppAssembly {
             com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
         // The prices follow the passengers' map, chosen again at each new road.
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
-        return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v5",
+        var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v5",
                 router != null ? router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS) : LocalAppAssembly::straightLineMetres,
                 com.waka.geo.ServedAreas.LAUNCH, clock);
+        // A line drawn by Google goes only to a screen showing Google's map; the others get ours.
+        if (router != null) quotes.drawWith(router::drawingFor);
+        return quotes;
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,
@@ -464,12 +467,13 @@ public class LocalAppAssembly {
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
         PickupTimeProvider pickup = driven != null ? new com.waka.geo.CachedPickupTimes(driven, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
+        // The lines are drawn for the map each screen shows (X-Ouimoon-Carte): Google's only on Google's map.
         PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
-                driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
+                router != null ? router.drawingForTheScreen() : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
         if (router != null) {
             rides.driverRoadsApart(router::driverRoadsApart);
             // His driver's way, drawn on the client's own map.
-            rides.clientsSeeRoadsOf(router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS));
+            rides.clientsSeeRoadsOf(router.drawingForTheScreen());
             rides.pickupWithin(router::maxPickupSeconds);
         } else {
             rides.clientsSeeRoadsOf(RoutePathProvider.STRAIGHT);
@@ -512,11 +516,14 @@ public class LocalAppAssembly {
             google = new GooglePlacesProvider(key, centre, 20_000, mapsLimit("WAKA_GOOGLE_PLACES_DAILY_LIMIT", GooglePlacesProvider.DAILY_LIMIT));
             google.countInto(mapsCalls);
         }
-        if (google == null) return null;
-        // Founder, 19 December 2026 (« Puis nos lieux »): with the clients' Google map, Google while today's allowance lasts,
-        // then our own list; the Nord keeps the French State's addresses.
-        return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.FallbackPlacesProvider(google, new com.waka.geo.OwnPlacesProvider(centre)),
-                new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD), com.waka.geo.ServedAreas.NORD);
+        // Founder, 19 December 2026 (« Puis nos lieux »): with Google's map, Google while today's allowance lasts, then our own
+        // list; the Nord keeps the French State's addresses. Founder, 20 December 2026: every other screen, and every screen
+        // without Google's key, searches our own list (Google's places may only be shown on Google's map).
+        var own = new com.waka.geo.OwnPlacesProvider(centre);
+        var nord = new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD);
+        PlacesProvider withGoogle = google == null ? null : new com.waka.geo.RegionPlacesProvider(
+                new com.waka.geo.FallbackPlacesProvider(google, own), nord, com.waka.geo.ServedAreas.NORD);
+        return new com.waka.geo.ScreenPlacesProvider(withGoogle, new com.waka.geo.RegionPlacesProvider(own, nord, com.waka.geo.ServedAreas.NORD), own);
     }
 
     /**
@@ -569,7 +576,8 @@ public class LocalAppAssembly {
     @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
             com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
-        RoadProvider roads = router == null ? null : router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS);
+        // The road of a voyage is shown: drawn for the map of the screen that asks.
+        RoutePathProvider roads = router == null ? null : router.drawingForTheScreen();
         return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
                 new com.waka.mobility.voyage.VoyageRoads(roads != null ? roads : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
     }

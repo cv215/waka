@@ -173,11 +173,15 @@ public final class PersistentRideService {
     private final PickupTimeProvider pickupTimes;
     private final DriverChoice choice;
     private final RoutePathProvider paths;
-    private final DriverRoads roads;
-    private final DriverTrips driverTrips;
+    /**
+     * Founder, 20 December 2026: the lines kept for each map apart, so that what was drawn for one map's screen is never
+     * given to a screen showing the other ({@link com.waka.geo.MapScreen}).
+     */
+    private final Map<com.waka.geo.MapProvider, DriverRoads> roads = new java.util.EnumMap<>(com.waka.geo.MapProvider.class);
+    private final Map<com.waka.geo.MapProvider, DriverTrips> driverTrips = new java.util.EnumMap<>(com.waka.geo.MapProvider.class);
     /** The way of each paid ride's driver to his client, as that client sees it; by default the drivers' maps service. */
     private volatile RoutePathProvider clientPaths;
-    private volatile DriverRoads waysToClients;
+    private volatile Map<com.waka.geo.MapProvider, DriverRoads> waysToClients;
     /** The driver's name for his card; null when not assembled (the card then has no first name). */
     private final PersistentProfileService profiles;
     /** Route shapes are asked once per proposal, then reused on every refresh (the driver's screen polls). */
@@ -282,8 +286,10 @@ public final class PersistentRideService {
             PersistentProfileService profiles, ProfileCrypto crypto, Clock clock) {
         this.profiles = profiles;
         this.paths = Objects.requireNonNull(paths);
-        this.driverTrips = new DriverTrips(this.paths);
-        this.roads = new DriverRoads(paths);
+        for (com.waka.geo.MapProvider screen : com.waka.geo.MapProvider.values()) {
+            this.driverTrips.put(screen, new DriverTrips(this.paths));
+            this.roads.put(screen, new DriverRoads(paths));
+        }
         clientsSeeRoadsOf(paths);
         this.sessions = Objects.requireNonNull(sessions);
         this.jdbc = Objects.requireNonNull(jdbc);
@@ -368,7 +374,7 @@ public final class PersistentRideService {
         }
         // The drawn routes are asked outside the transaction, like every maps call.
         List<StopView> tour = online ? order(position, saved.stops()) : List.of();
-        String road = roads.road(saved.driver(), position, tour, direction, saved.now());
+        String road = roads.get(com.waka.geo.MapScreen.current()).road(saved.driver(), position, tour, direction, saved.now());
         return new PresenceView(online, saved.positionAt(), direction, tour.isEmpty() ? road : null,
                 tour.isEmpty() ? null : road, tour);
     }
@@ -735,8 +741,9 @@ public final class PersistentRideService {
         }));
         if (apart.isEmpty()) return found;
         Instant now = clock.instant();
+        DriverTrips trips = driverTrips.get(com.waka.geo.MapScreen.current());
         return found.stream().map(v -> new ProposalView(v.proposalId(), v.mode(), v.seats(), v.driverXaf(), v.pickupSeconds(), v.expiresAt(),
-                v.pickup(), v.dropoff(), v.detourSeconds(), driverTrips.of(apart.get(v.proposalId()), v.pickup(), v.dropoff(), now))).toList();
+                v.pickup(), v.dropoff(), v.detourSeconds(), trips.of(apart.get(v.proposalId()), v.pickup(), v.dropoff(), now))).toList();
     }
 
     private volatile IntSupplier maxPickupSeconds = () -> MAX_PICKUP_SECONDS;
@@ -789,7 +796,8 @@ public final class PersistentRideService {
             if (car == null || car.position() == null) return new Out<Stops>(null, RideException.Code.NOT_FOUND);
             return new Out<>(new Stops(car.position(), car.destination(), quote.origin(), quote.destination(), quote.quoteId()), null);
         }));
-        ProposalPaths cached = pathCache.get(proposalId.toString());
+        String cacheKey = com.waka.geo.MapScreen.current().wire() + ";" + proposalId;
+        ProposalPaths cached = pathCache.get(cacheKey);
         if (cached != null) return cached;
         try {
             String known = driverRoadsApart.getAsBoolean() ? null : quotes.route(stops.quote());
@@ -799,7 +807,7 @@ public final class PersistentRideService {
                     ? List.of(stops.position(), stops.pickup(), stops.dropoff())
                     : List.of(stops.position(), stops.pickup(), stops.dropoff(), stops.destination()));
             ProposalPaths found = new ProposalPaths(normal, trip, combined);
-            pathCache.put(proposalId.toString(), found);
+            pathCache.put(cacheKey, found);
             return found;
         } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
             throw new RideException(RideException.Code.SERVICE_UNAVAILABLE);
@@ -1067,7 +1075,9 @@ public final class PersistentRideService {
     /** The maps service of the clients' map: what Google draws may not be shown on another map. */
     public void clientsSeeRoadsOf(RoutePathProvider paths) {
         clientPaths = Objects.requireNonNull(paths);
-        waysToClients = new DriverRoads(paths);
+        var ways = new java.util.EnumMap<com.waka.geo.MapProvider, DriverRoads>(com.waka.geo.MapProvider.class);
+        for (com.waka.geo.MapProvider screen : com.waka.geo.MapProvider.values()) ways.put(screen, new DriverRoads(paths));
+        waysToClients = ways;
     }
 
     /**
@@ -1082,7 +1092,7 @@ public final class PersistentRideService {
      */
     public DriverWay driverWay(char[] token, String client, UUID rideId) {
         // Asked outside every transaction, like every maps call.
-        return wayOf(ride(token, client, rideId), waysToClients, clientPaths, micros(clock.instant()));
+        return wayOf(ride(token, client, rideId), waysToClients.get(com.waka.geo.MapScreen.current()), clientPaths, micros(clock.instant()));
     }
     static DriverWay wayOf(RideView ride, DriverRoads ways, RoutePathProvider maps, Instant now) {
         if (!"client".equals(ride.viewerRole())) throw new RideException(RideException.Code.NOT_FOUND);

@@ -25,6 +25,11 @@ class AdminWebCorsConfigurationTest {
         }
     }
 
+    /** Founder, 20 December 2026: the drivers' site, on another origin, says which map it shows. */
+    @Test void theMapOfTheScreenCrossesOrigins() {
+        assertTrue(AdminWebCorsConfiguration.HEADERS.contains("X-Ouimoon-Carte"));
+    }
+
     @Test void preflightIsAnsweredOnlyForTheConfiguredOrigin() throws Exception {
         MockMvc open = mvc(ADMIN);
         open.perform(options("/api/v1/me").header("Origin", ADMIN).header("Access-Control-Request-Method", "GET")

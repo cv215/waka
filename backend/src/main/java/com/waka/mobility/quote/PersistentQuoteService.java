@@ -56,6 +56,10 @@ public final class PersistentQuoteService {
      * Partagé and VIP side by side costs one maps call. Exact points only; a missing road is never kept.
      */
     private record KeptRoad(RouteDistanceProvider.RoadRoute road, java.time.Instant at) { }
+    /** A road and the map whose service measured it (null for a service that is not switched: local trials). */
+    private record Measured(RouteDistanceProvider.RoadRoute road, com.waka.geo.MapProvider by) { }
+    /** A quote's line, the map whose service drew it, and its two ends to draw it again for another map. */
+    private record KeptRoute(String path, com.waka.geo.MapProvider by, GeoPoint origin, GeoPoint destination) { }
     /**
      * Founder, 19 December 2026 (« Les 4 corrections »): a road measured is kept half a day for both points rounded to about
      * 110 m (three decimals), so the next client of the same neighbourhood towards the same place costs no maps call. The
@@ -74,9 +78,20 @@ public final class PersistentQuoteService {
     private final java.util.Map<UUID, java.util.ArrayDeque<Instant>> asked = new java.util.HashMap<>();
     private Instant askedSwept = Instant.EPOCH;
     /** Trip shapes by quote, reused for the ride (client's map) and the driver's proposal: never asked twice. */
-    private final java.util.Map<String, String> routeCache = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+    private final java.util.Map<String, KeptRoute> routeCache = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, KeptRoute> eldest) { return size() > 1000; }
+    });
+    /** Google's lines drawn again by our engine for a screen showing our map (empty: no road), by quote and map. */
+    private final java.util.Map<String, String> redrawn = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) { return size() > 1000; }
     });
+    /** Who draws for each map's screen; null: a Google line is never drawn again, it is simply not shown elsewhere. */
+    private volatile java.util.function.Function<com.waka.geo.MapProvider, com.waka.geo.RoutePathProvider> drawing;
+
+    /** Founder, 20 December 2026: who draws a quote's line again for a screen that does not show Google's map. */
+    public void drawWith(java.util.function.Function<com.waka.geo.MapProvider, com.waka.geo.RoutePathProvider> drawing) {
+        this.drawing = drawing;
+    }
     /** Trip times by quote, measured by the same call as its distance: the drivers' detours never ask for them again. */
     private final java.util.Map<UUID, Integer> tripSeconds = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<UUID, Integer> eldest) { return size() > 5000; }
@@ -124,7 +139,8 @@ public final class PersistentQuoteService {
         });
         if (first != null) return unwrap(first);
         UUID account = session[0].accountId();
-        RouteDistanceProvider.RoadRoute road = road(origin, destination, account);
+        Measured measured = road(origin, destination, account);
+        RouteDistanceProvider.RoadRoute road = measured.road();
         FareCalculation calculation = fare(mode, passengerCount, road.metres());
         QuoteView[] kept = new QuoteView[1];
         sessions.writeOwn(session[0], () -> {
@@ -138,9 +154,9 @@ public final class PersistentQuoteService {
             return unwrap(again);
         }
         QuoteView created = kept[0];
-        if (created.route() != null) routeCache.put(created.quoteId().toString(), created.route());
+        if (created.route() != null) routeCache.put(created.quoteId().toString(), new KeptRoute(created.route(), measured.by(), origin, destination));
         if (road.seconds() != null) tripSeconds.put(created.quoteId(), road.seconds());
-        return created;
+        return withRoute(created, route(created.quoteId()));
     }
 
     /** Inside {@link PersistentSessionService#writeOwn}: one quote for one key, held by {@code uq_quote_request}. */
@@ -178,7 +194,7 @@ public final class PersistentQuoteService {
         if (origin == null || destination == null || passengerCount < 1 || passengerCount > 5 || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
-        RouteDistanceProvider.RoadRoute road = road(origin, destination, null);
+        RouteDistanceProvider.RoadRoute road = road(origin, destination, null).road();
         FareCalculation shared = fare(Mode.SHARED, passengerCount, road.metres()), vip = fare(Mode.VIP, passengerCount, road.metres());
         return new Preview(shared.distanceMetres(), passengerCount, shared.priceXaf(), vip.priceXaf(), shared.currency(),
                 shared.fareVersion());
@@ -188,15 +204,17 @@ public final class PersistentQuoteService {
      * The road between two points of the service area, measured once per half day for the same two neighbourhoods.
      * {@code account}: whose limit a new measure counts against; null for a preview, limited by its controller.
      */
-    private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination, UUID account) {
+    private Measured road(GeoPoint origin, GeoPoint destination, UUID account) {
         if (!area.joins(origin, destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
         String trip = neighbourhood(origin) + ";" + neighbourhood(destination);
         // Founder, 20 December 2026 (« Accepter l'écart »): a road measured for one map is never reused for the other.
         RouteDistanceProvider measuring = routes;
+        com.waka.geo.MapProvider by = null;
         if (routes instanceof com.waka.geo.MapsRouter.Switched switched) {
             var pick = switched.pick();
             measuring = pick.roads();
-            trip = pick.provider().wire() + ";" + trip;
+            by = pick.provider();
+            trip = by.wire() + ";" + trip;
         }
         KeptRoad kept = roads.get(trip);
         RouteDistanceProvider.RoadRoute road;
@@ -216,7 +234,7 @@ public final class PersistentQuoteService {
                 && !sameCity(origin, destination)) {
             throw new QuoteException(QuoteException.Code.DISTANCE_OUT_OF_RANGE);
         }
-        return road;
+        return new Measured(road, by);
     }
 
     /** Both points within the radius of one same city: a circle of the Nord, or a town of Cameroon's list. */
@@ -268,9 +286,37 @@ public final class PersistentQuoteService {
         }
     }
 
-    /** The trip shape kept for this quote, or null (none given, or forgotten since). Display only. */
+    /**
+     * The trip shape kept for this quote, or null (none given, or forgotten since). Display only. Founder, 20 December
+     * 2026: a line drawn by Google goes only to a screen that shows Google's map; any other screen gets it drawn again by
+     * our engine (on this machine: never an outside call), once per quote, or none.
+     */
     public String route(UUID quoteId) {
-        return quoteId == null ? null : routeCache.get(quoteId.toString());
+        if (quoteId == null) return null;
+        KeptRoute kept = routeCache.get(quoteId.toString());
+        if (kept == null) return null;
+        com.waka.geo.MapProvider screen = com.waka.geo.MapScreen.current();
+        if (kept.by() != com.waka.geo.MapProvider.GOOGLE || screen == com.waka.geo.MapProvider.GOOGLE) return kept.path();
+        var drawer = drawing;
+        if (drawer == null) return null;
+        String key = quoteId + ";" + screen.wire();
+        String known = redrawn.get(key);
+        if (known != null) return known.isEmpty() ? null : known;
+        String path;
+        try {
+            com.waka.geo.RoutePathProvider ours = drawer.apply(screen);
+            path = ours == null ? null : ours.encodedPath(java.util.List.of(kept.origin(), kept.destination()));
+        } catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException unavailable) {
+            return null; // asked again at the next view
+        }
+        redrawn.put(key, path == null ? "" : path);
+        return path;
+    }
+
+    private static QuoteView withRoute(QuoteView view, String route) {
+        return new QuoteView(view.quoteId(), view.mode(), view.passengerCount(), view.distanceMetres(), view.fareVersion(),
+                view.bandCode(), view.placePriceXaf(), view.totalXaf(), view.currency(), view.createdAt(), view.expiresAt(),
+                view.idempotentReplay(), route);
     }
 
     /** The trip's time by road without traffic kept for this quote, or null (none given, or forgotten since). */
@@ -284,7 +330,7 @@ public final class PersistentQuoteService {
                         rs.getInt("passenger_count"), rs.getInt("distance_metres"), rs.getString("fare_version"),
                         rs.getString("band_code"), rs.getLong("place_price_xaf"), rs.getLong("total_xaf"), "XAF",
                         instant(rs.getObject("created_at", LocalDateTime.class)),
-                        instant(rs.getObject("expires_at", LocalDateTime.class)), true, routeCache.get(rs.getString("id"))) },
+                        instant(rs.getObject("expires_at", LocalDateTime.class)), true, route(UUID.fromString(rs.getString("id")))) },
                 gate, requestMac(actor, key));
         if (rows.isEmpty()) return null;
         if (!MessageDigest.isEqual(((String) rows.getFirst()[0]).getBytes(StandardCharsets.US_ASCII),

@@ -46,6 +46,12 @@ class MapPlacesControllerTest {
         server(region, 10).perform(get(YAOUNDE)).andExpect(status().isOk()).andExpect(content().contentType("application/x-protobuf"));
     }
 
+    /** Founder, 20 December 2026: the names of our map are written whatever map the founder chose, Google included. */
+    @Test void mapPlacesAreServedWhateverTheChoice() throws Exception {
+        var screen = new com.waka.geo.ScreenPlacesProvider(mock(PlacesProvider.class), OWN, (OwnPlacesProvider) OWN);
+        server(screen, 10).perform(get(YAOUNDE)).andExpect(status().isOk()).andExpect(content().contentType("application/x-protobuf"));
+    }
+
     /** Google's places never leave this way, and neither does anything when no search is set up. */
     @Test void onlyOurOwnList() throws Exception {
         server(mock(PlacesProvider.class), 10).perform(get(YAOUNDE)).andExpect(status().isNotFound());

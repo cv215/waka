@@ -2,6 +2,7 @@ package com.waka.mobility.quote;
 
 import com.waka.geo.GeoPoint;
 import com.waka.geo.RouteDistanceProvider;
+import com.waka.geo.RoadProvider;
 import com.waka.identity.otp.OtpCrypto;
 import com.waka.identity.otp.OtpPolicy;
 import com.waka.identity.otp.PersistentOtpService;
@@ -240,6 +241,39 @@ class QuoteMySqlVerificationTest {
         assertEquals(2874, metres(third.quoteId()), "Google's road kept for Google");
         assertEquals(1, googleCalls.get());
         assertEquals(1, ourCalls.get());
+    }
+
+    /** Founder, 20 December 2026: a line measured by Google never reaches a screen that shows another map. */
+    @Test void aGoogleQuoteIsRedrawnForOurMap() {
+        var google = new java.util.concurrent.atomic.AtomicInteger();
+        var ours = new java.util.concurrent.atomic.AtomicInteger();
+        RoadProvider googleRoads = drawn(google, 2874, "_googleline_"), ourRoads = drawn(ours, 3215, "_ourline_");
+        var router = new com.waka.geo.MapsRouter(audience -> com.waka.geo.MapProvider.GOOGLE, googleRoads, ourRoads, () -> true);
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS),
+                com.waka.geo.ServedAreas.LAUNCH, clock);
+        served.drawWith(router::drawingFor);
+        GeoPoint akwa = point("4.0500", "9.7000"), bonapriso = point("4.0300", "9.6950");
+        Login login = login(contact);
+        var quote = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, bonapriso);
+        assertEquals("_ourline_", quote.route(), "an older app or our map: never Google's line");
+        assertEquals("_googleline_", com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> served.route(quote.quoteId())));
+        assertEquals("_ourline_", served.route(quote.quoteId()));
+        assertEquals(1, google.get(), "measured once");
+        var withoutOurs = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", googleRoads, com.waka.geo.ServedAreas.LAUNCH, clock);
+        withoutOurs.drawWith(screen -> screen == com.waka.geo.MapProvider.GOOGLE ? googleRoads : stops -> null);
+        var plain = withoutOurs.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, point("4.0200", "9.6900"));
+        assertEquals("_googleline_", plain.route(), "a provider that is not switched keeps its line (local trials)");
+    }
+
+    private static RoadProvider drawn(java.util.concurrent.atomic.AtomicInteger calls, long metres, String line) {
+        return new RoadProvider() {
+            @Override public BigDecimal roadDistanceMetres(GeoPoint from, GeoPoint to) { calls.incrementAndGet(); return BigDecimal.valueOf(metres); }
+            @Override public RoadRoute roadRoute(GeoPoint from, GeoPoint to) { calls.incrementAndGet(); return new RoadRoute(BigDecimal.valueOf(metres), line, 200); }
+            @Override public Integer pickupSeconds(GeoPoint from, GeoPoint to) { return 100; }
+            @Override public String encodedPath(List<GeoPoint> stops) { return line; }
+        };
     }
 
     private int metres(UUID quote) {

@@ -57,7 +57,8 @@ public final class VoyageRoads {
         java.util.Objects.requireNonNull(account);
         CameroonCities.City from = CameroonCities.city(fromCity), to = CameroonCities.city(toCity);
         if (from == null || to == null || from.code().equals(to.code())) return Optional.empty();
-        String key = from.code() + ">" + to.code();
+        // Founder, 20 December 2026: a road drawn for one map is never shown on the other.
+        String key = com.waka.geo.MapScreen.current().wire() + ";" + from.code() + ">" + to.code();
         Kept known = kept.get(key);
         if (fresh(known)) return known.road();
         // Two people opening the same trip together: one call, the second waits for the first.

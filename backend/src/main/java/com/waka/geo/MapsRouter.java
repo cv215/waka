@@ -71,6 +71,20 @@ public final class MapsRouter {
         return ours != null ? ours : NOTHING_DRAWN;
     }
 
+    /** Lines for the screen of the current request ({@link MapScreen}): the request decides at each call. */
+    public RoutePathProvider drawingForTheScreen() { return forTheScreen; }
+
+    private final RoutePathProvider forTheScreen = new RoutePathProvider() {
+        @Override public String encodedPath(List<GeoPoint> stops) throws RouteDistanceProvider.RouteUnavailableException {
+            return drawingFor(MapScreen.current()).encodedPath(stops);
+        }
+        @Override public Road road(GeoPoint from, GeoPoint to) throws RouteDistanceProvider.RouteUnavailableException {
+            return drawingFor(MapScreen.current()).road(from, to);
+        }
+        @Override public boolean spare() { return drawingFor(MapScreen.current()).spare(); }
+        @Override public String toString() { return "MapsRouter.ForTheScreen"; }
+    };
+
     /** True when the passengers' and the drivers' roads come from two services: a quote's shape then never reaches a driver. */
     public boolean driverRoadsApart() {
         return pick(MapsChoice.Audience.PASSENGERS).provider() != pick(MapsChoice.Audience.DRIVERS).provider();

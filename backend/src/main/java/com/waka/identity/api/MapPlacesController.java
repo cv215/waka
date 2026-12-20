@@ -41,6 +41,8 @@ public final class MapPlacesController {
     public ResponseEntity<byte[]> tile(@PathVariable int zoom, @PathVariable int x, @PathVariable int y, HttpServletRequest request) {
         var provider = places.getIfAvailable();
         // With the Nord of France (18 December 2026) our list sits inside the provider that also asks Google there.
+        // Founder, 20 December 2026: whatever map is chosen, our list writes the names of our map.
+        if (provider instanceof com.waka.geo.ScreenPlacesProvider screen) provider = screen.own();
         if (provider instanceof com.waka.geo.RegionPlacesProvider region) provider = region.own();
         if (!(provider instanceof OwnPlacesProvider own)) return ResponseEntity.notFound().build();
         if (!limiter.allow(request)) return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).cacheControl(CacheControl.noStore()).build();

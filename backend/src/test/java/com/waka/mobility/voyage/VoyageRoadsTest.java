@@ -44,6 +44,15 @@ class VoyageRoadsTest {
         assertEquals(3, calls.size());
     }
 
+    /** Founder, 20 December 2026: a road drawn for Google's map is never shown on ours, and the reverse is measured apart. */
+    @Test void eachMapItsOwnRoad() {
+        roads.between("awa", "DSCHANG", "BAFOUSSAM");
+        com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> roads.between("awa", "DSCHANG", "BAFOUSSAM"));
+        assertEquals(2, calls.size());
+        roads.between("awa", "DSCHANG", "BAFOUSSAM");
+        assertEquals(2, calls.size(), "kept for our map");
+    }
+
     @Test void nothingIsAskedForUnknownOrEqualTowns() {
         assertTrue(roads.between("awa", "YAOUNDE", "YAOUNDE").isEmpty());
         assertTrue(roads.between("awa", "PARIS", "DOUALA").isEmpty());

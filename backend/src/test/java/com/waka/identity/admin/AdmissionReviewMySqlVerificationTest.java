@@ -791,6 +791,8 @@ class AdmissionReviewMySqlVerificationTest {
         assertNull(rides.ride(driver.token, client, ride.reservationId()).etaSeconds(), "the driver gets no such time");
         // Founder, 17 December 2026: the yellow line from the car to the client, for this client only, until the car is there.
         String way = rides.driverWay(rider.token, client, ride.reservationId()).path();
+        assertEquals(way, com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> rides.driverWay(rider.token, client, ride.reservationId()).path()),
+                "drawn again for a Google screen, by the same lines here");
         assertTrue(com.waka.geo.Polylines.metresTo(way, south.apply(1_500)) < 20 && com.waka.geo.Polylines.metresTo(way, meetingPoint) < 20, "from the car to the meeting point");
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, code.apply(() -> rides.driverWay(driver.token, client, ride.reservationId())));
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, code.apply(() -> rides.driverWay(agent.token, client, ride.reservationId())), "nobody else");
@@ -1098,6 +1100,8 @@ class AdmissionReviewMySqlVerificationTest {
         assertNotNull(shapes.client(), "blue: the client's trip");
         assertNotNull(shapes.combined(), "yellow: his route with this client");
         assertSame(shapes, rides.proposalPaths(driver.token, client, p1.proposalId()), "asked once, then reused");
+        // Founder, 20 December 2026: the lines kept for one map are never given to a screen showing the other.
+        assertNotSame(shapes, com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> rides.proposalPaths(driver.token, client, p1.proposalId())));
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, assertThrows(com.waka.mobility.ride.RideException.class,
                 () -> rides.proposalPaths(rider.token, client, p1.proposalId())).code(), "only the driver it was sent to");
         var r1 = rides.respond(driver.token, client, p1.proposalId(), true);
