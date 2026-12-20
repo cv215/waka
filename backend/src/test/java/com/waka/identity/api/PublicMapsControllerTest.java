@@ -79,8 +79,8 @@ class PublicMapsControllerTest {
     @Test void googleWhenNothingIsChosen() throws Exception {
         MvcResult result = mvc().perform(get("/api/v1/public/maps")).andReturn();
         assertEquals(200, result.getResponse().getStatus());
-        assertEquals("{\"passengers\":\"google\",\"drivers\":\"google\",\"streets\":{\"day\":\"https://tiles.openfreemap.org/styles/positron\","
-                + "\"night\":\"https://tiles.openfreemap.org/styles/dark\"}}", body(result));
+        assertEquals("{\"passengers\":\"google\",\"drivers\":\"google\",\"streets\":{\"day\":\"/assets/assets/carte/ouimoon-jour.json\","
+                + "\"night\":\"/assets/assets/carte/ouimoon-nuit.json\"}}", body(result));
         assertEquals("max-age=30", result.getResponse().getHeader("Cache-Control"));
     }
 

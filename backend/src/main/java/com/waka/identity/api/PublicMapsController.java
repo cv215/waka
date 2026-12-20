@@ -31,8 +31,12 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 public final class PublicMapsController {
-    public static final String DAY_STYLE = "https://tiles.openfreemap.org/styles/positron";
-    public static final String NIGHT_STYLE = "https://tiles.openfreemap.org/styles/dark";
+    /**
+     * Our own day and night styles (20 December 2026), carried by the app and served by our site at these paths: OpenFreeMap's
+     * tiles with the streets, the water and the buildings of the founder's own map. The phones use their own copy.
+     */
+    public static final String DAY_STYLE = "/assets/assets/carte/ouimoon-jour.json";
+    public static final String NIGHT_STYLE = "/assets/assets/carte/ouimoon-nuit.json";
     private final Function<MapsChoice.Audience, MapProvider> choice;
     private final BooleanSupplier engine;
     private final AddressLimiter perAddress;

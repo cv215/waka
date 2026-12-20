@@ -5,9 +5,11 @@
 // Part of city_ride_page.dart, like ride_map.dart, whose drawings and sums it shares.
 part of 'city_ride_page.dart';
 
-/// OpenFreeMap's streets in greys, like Uber's (founder, 5 December 2026): a light map by day, a dark one at night.
-const openFreeMapDay = 'https://tiles.openfreemap.org/styles/positron',
-    openFreeMapNight = 'https://tiles.openfreemap.org/styles/dark';
+/// OpenFreeMap's streets in greys, like Uber's (founder, 5 December 2026): a light map by day, a dark one at night. Our own
+/// day and night styles, carried by the app (assets/carte, built by tools/carte/construire-styles.mjs): OpenFreeMap's
+/// positron and dark, with the streets, the water and the buildings of the founder's own map, far easier to read at night
+/// (20 December 2026). The tiles, letters, shields and credits stay OpenFreeMap's; our places keep their emoji.
+const ouimoonMapDay = 'assets/carte/ouimoon-jour.json', ouimoonMapNight = 'assets/carte/ouimoon-nuit.json';
 
 /// MapLibre GL JS served by our own site (web/maplibre), not by a third party: the page asks no one else for its code. The
 /// « ./ » matters: a module path without it is taken for a package name and refused.
@@ -743,7 +745,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       Padding(padding: inset, child: LayoutBuilder(builder: (context, constraints) {
         _size = constraints.biggest;
         return ml.MapLibreMap(
-          styleString: night ? openFreeMapNight : openFreeMapDay,
+          styleString: night ? ouimoonMapNight : ouimoonMapDay,
           initialCameraPosition: _theirs(_first),
           onMapCreated: _created,
           onStyleLoadedCallback: _styled,

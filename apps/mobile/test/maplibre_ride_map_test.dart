@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap;
 import 'package:maplibre_gl/maplibre_gl.dart' show MapLibreMap;
@@ -110,9 +114,46 @@ void main() {
   });
 
   test('the streets come from OpenFreeMap, in greys, and MapLibre from our own site', () {
-    expect(openFreeMapDay, 'https://tiles.openfreemap.org/styles/positron');
-    expect(openFreeMapNight, 'https://tiles.openfreemap.org/styles/dark');
+    expect(ouimoonMapDay, 'assets/carte/ouimoon-jour.json', reason: 'carried by the app: « assets/ » is how MapLibre reads it');
+    expect(ouimoonMapNight, 'assets/carte/ouimoon-nuit.json');
     expect(mapLibreJs.scriptUrl, './maplibre/maplibre-gl.mjs', reason: 'a path without « ./ » is refused by the browser');
+  });
+
+  // Founder, 20 December 2026: the streets, the water and the buildings of his own map (far easier to read at night), on
+  // OpenFreeMap's tiles; the emoji of our places stay. Read as the app reads them, from its own assets.
+  for (final (style, name) in [(ouimoonMapDay, 'Ouimoon jour'), (ouimoonMapNight, 'Ouimoon nuit')]) {
+    test('$name: OpenFreeMap’s tiles, letters and credits, the founder’s streets, room for our own layers', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final json = jsonDecode(await rootBundle.loadString(style)) as Map<String, dynamic>;
+      expect(json['version'], 8);
+      expect(json['name'], name);
+      // The credits (OpenFreeMap, OpenMapTiles, OpenStreetMap) come with OpenFreeMap's own description of its tiles.
+      expect((json['sources'] as Map)['openmaptiles'], {'type': 'vector', 'url': 'https://tiles.openfreemap.org/planet'});
+      expect(json['glyphs'], startsWith('https://tiles.openfreemap.org/fonts/'));
+      expect(json['sprite'], startsWith('https://tiles.openfreemap.org/sprites/'));
+      final text = jsonEncode(json);
+      expect(RegExp(r'https?://([^/"]+)').allMatches(text).map((m) => m.group(1)).toSet(), {'tiles.openfreemap.org'},
+          reason: 'no other server, no key');
+      expect(text.toLowerCase(), isNot(contains('ouimoonmap')));
+      final layers = [for (final layer in json['layers'] as List) layer as Map<String, dynamic>];
+      final ids = [for (final layer in layers) layer['id'] as String];
+      expect(ids.toSet().length, ids.length);
+      expect(ids.where((id) => id.startsWith('ouimoon-')), isEmpty, reason: 'our places, buildings, lines and car add their own');
+      expect(ids, containsAll(['eau', 'rivieres', 'rues-bord', 'rues', 'boulevards', 'empreintes']));
+      // Our places are written in Noto Sans Regular: the style's letters must have it.
+      expect(text, contains('"Noto Sans Regular"'));
+      expect([for (final layer in layers) if (layer['type'] == 'symbol') (layer['layout'] as Map?)?['text-font']].whereType<List>()
+          .expand((fonts) => fonts).toSet().difference({'Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'}), isEmpty);
+    });
+  }
+
+  test('at night the streets stand out from the ground, which OpenFreeMap’s dark map did not', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final layers = (jsonDecode(await rootBundle.loadString(ouimoonMapNight)) as Map)['layers'] as List;
+    String paint(String id, String key) => ((layers.firstWhere((l) => (l as Map)['id'] == id) as Map)['paint'] as Map)[key] as String;
+    final ground = _colour(paint('background', 'background-color'));
+    expect(_contrast(_colour(paint('rues', 'line-color')), ground), greaterThan(2.5));
+    expect(_contrast(_colour(paint('boulevards', 'line-color')), ground), greaterThan(5));
   });
 
   testWidgets('our own places name their sources, Google’s do not', (tester) async {
@@ -133,4 +174,18 @@ void main() {
     expect(find.byType(MapLibreMap), findsOneWidget);
     expect(find.byType(GoogleMap), findsNothing);
   });
+}
+
+/// A colour of a style: « #rrggbb » or « rgb(r, g, b) ».
+Color _colour(String written) {
+  final hex = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch(written);
+  if (hex != null) return Color(0xFF000000 | int.parse(hex.group(1)!, radix: 16));
+  final rgb = RegExp(r'^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$').firstMatch(written)!;
+  return Color.fromARGB(255, int.parse(rgb.group(1)!), int.parse(rgb.group(2)!), int.parse(rgb.group(3)!));
+}
+
+/// The contrast of two colours, as the accessibility rules count it (1 to 21).
+double _contrast(Color a, Color b) {
+  final (light, dark) = (math.max(a.computeLuminance(), b.computeLuminance()), math.min(a.computeLuminance(), b.computeLuminance()));
+  return (light + 0.05) / (dark + 0.05);
 }

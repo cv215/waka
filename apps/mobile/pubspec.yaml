@@ -46,6 +46,7 @@ flutter:
   # Manrope (SIL Open Font License 1.1, assets/fonts/Manrope-OFL.txt): bundled, never fetched at run time.
   assets:
     - assets/photos/
+    - assets/carte/
   fonts:
     - family: Manrope
       fonts:

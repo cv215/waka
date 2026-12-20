@@ -134,7 +134,7 @@ void main() {
       if (request.uri.path == '/api/v1/public/maps') {
         request.response.headers.set('Cache-Control', 'max-age=30');
         request.response.headers.contentType = ContentType.json;
-        request.response.write(jsonEncode({'passengers': 'google', 'drivers': 'ouimoon', 'streets': {'day': 'https://tiles.openfreemap.org/styles/positron', 'night': 'https://tiles.openfreemap.org/styles/dark'}}));
+        request.response.write(jsonEncode({'passengers': 'google', 'drivers': 'ouimoon', 'streets': {'day': '/assets/assets/carte/ouimoon-jour.json', 'night': '/assets/assets/carte/ouimoon-nuit.json'}}));
       } else {
         request.response.statusCode = 503;
         request.response.headers.set('Cache-Control', 'no-store');
