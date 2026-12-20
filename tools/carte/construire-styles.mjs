@@ -5,7 +5,9 @@
 // at night) and takes from his map only the colours and drawing rules of the streets, the water and the buildings, with
 // the colours of the street names that ride on them. Everything else stays OpenFreeMap's: ground, parks, borders, names
 // of towns and districts, letters, shields, one-way arrows, sources and credits (OpenFreeMap, OpenMapTiles,
-// OpenStreetMap). His pictograms, letters and name are not taken; his own raised buildings neither (the app raises ours).
+// OpenStreetMap). His pictograms, letters and name are not taken; his own raised buildings neither (the app raises ours,
+// with his colours). The same evening (« qu'elle soit en 3D »): his light too, which shades the raised
+// buildings, a little brighter at night.
 //
 //   node tools/carte/construire-styles.mjs <positron.json> <dark.json> <his day.json> <his night.json>
 //
@@ -50,6 +52,16 @@ const theirs = {
 
 const namePaint = ['text-color', 'text-halo-color', 'text-halo-width', 'text-halo-blur'];
 
+/** His light, which only shades the raised buildings: nothing but its four settings. */
+function lightOf(his, kind) {
+  const light = his.light;
+  const keys = ['anchor', 'color', 'intensity', 'position'];
+  if (!light || Object.keys(light).some((k) => !keys.includes(k)) || keys.some((k) => light[k] === undefined)) {
+    throw new Error(`the light of his ${kind === 'dark' ? 'night' : 'day'} style is not a plain light`);
+  }
+  return structuredClone(light);
+}
+
 function build(base, his, kind, name) {
   const replace = theirs[kind];
   const take = (ids) => ids.map((id) => {
@@ -81,7 +93,7 @@ function build(base, his, kind, name) {
   for (const id of [...water, ...streets, ...buildings]) {
     if (layers.filter((l) => l.id === id).length !== 1) throw new Error(`${id} placed ${layers.filter((l) => l.id === id).length} times`);
   }
-  return { version: 8, name, sources: base.sources, sprite: base.sprite, glyphs: base.glyphs, layers };
+  return { version: 8, name, sources: base.sources, sprite: base.sprite, glyphs: base.glyphs, light: lightOf(his, kind), layers };
 }
 
 fs.mkdirSync(out, { recursive: true });

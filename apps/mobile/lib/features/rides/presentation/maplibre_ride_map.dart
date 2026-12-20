@@ -41,6 +41,105 @@ Rect mapLibreFree(Size size, {required double top, required double covered, requ
 /// car is put in its place with this sum ([lookAhead]), the same on a phone and in a browser.
 const mapLibreCameraAway = 1.5;
 
+/// How much our map leans (founder, 20 December 2026: « qu'elle soit en 3D »), north kept at the top so its
+/// raised buildings show: on one place and on the city, and a little less on a whole trip, whose far end would otherwise
+/// shrink. The driver's navigation keeps its own ([drivingTilt]); Google's map stays flat.
+const mapLibreTilt = 55.0, mapLibreTripTilt = 45.0;
+
+/// The camera on one place, leaning among its buildings.
+CameraPosition mapLibrePlaceCamera(RidePoint place) {
+  final flat = placeCamera(place);
+  return CameraPosition(target: flat.target, zoom: flat.zoom, tilt: mapLibreTilt, bearing: flat.bearing);
+}
+
+/// The camera on the city before any place is known, leaning.
+CameraPosition get mapLibreCityCamera {
+  final flat = cityCamera;
+  return CameraPosition(target: flat.target, zoom: flat.zoom, tilt: mapLibreTilt);
+}
+
+/// Where [point] is drawn on our map when its [camera] leans (north at the top), looking at the spot [centre] of a map
+/// [height] points high from [mapLibreCameraAway] heights away: the far side shrinks, the near side grows. Flat, the flat
+/// spot ([spotOnMap]).
+Offset spotOnLeaningMap(RidePoint point, CameraPosition camera, Offset centre, {required double height}) {
+  final ground = spotOnMap(point, camera, centre) - centre;
+  if (camera.tilt <= 0 || height <= 0) return centre + ground;
+  final lean = camera.tilt * math.pi / 180, away = mapLibreCameraAway * height;
+  final depth = away - ground.dy * math.sin(lean);
+  // Behind the camera (never on a framed map): far under the screen.
+  if (depth < away * 0.02) return Offset(centre.dx + ground.dx, centre.dy + 1e9);
+  return centre + Offset(ground.dx * away / depth, ground.dy * math.cos(lean) * away / depth);
+}
+
+/// The camera, leaning by [tilt] with north at the top, that shows every one of [points] in the [free] part of a map
+/// [height] points high, filling the share [room] of it, never closer than [closest]: [cameraOn] on a leaning map.
+CameraPosition cameraOnLeaning(List<RidePoint> points, {required Rect free, required Offset centre, required double height,
+    double tilt = mapLibreTripTilt, double room = 0.6, double closest = _placeZoom}) {
+  final flat = cameraOn(points, free: free, centre: centre, closest: closest, room: room);
+  if (tilt <= 0 || height <= 0) return flat;
+  // The view at [zoom] whose points are drawn around the middle of the free part, and whether they fit in it.
+  (CameraPosition, bool) at(double zoom) {
+    var camera = CameraPosition(target: flat.target, zoom: zoom, tilt: tilt);
+    var box = Rect.zero;
+    for (var i = 0; i < 12; i++) {
+      final spots = [for (final p in points) spotOnLeaningMap(p, camera, centre, height: height)];
+      box = spots.skip(1).fold(spots.first & Size.zero, (b, s) => b.expandToInclude(s & Size.zero));
+      final shift = free.center - box.center;
+      if (shift.distance < 0.25) break;
+      camera = _lookingAt(camera, -shift, height);
+    }
+    return (camera, box.width <= free.width * room + 0.5 && box.height <= free.height * room + 0.5);
+  }
+  var low = flat.zoom - 3, high = math.min(closest, flat.zoom + 2);
+  final (closer, fitsCloser) = at(high);
+  if (fitsCloser) return closer;
+  var best = at(low).$1;
+  for (var i = 0; i < 20; i++) {
+    final middle = (low + high) / 2;
+    final (camera, fits) = at(middle);
+    if (fits) {
+      best = camera;
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return best;
+}
+
+/// The same leaning camera, looking now at the ground drawn [offset] from the middle of the map.
+CameraPosition _lookingAt(CameraPosition camera, Offset offset, double height) {
+  final lean = camera.tilt * math.pi / 180, away = mapLibreCameraAway * height;
+  // Never above the horizon.
+  final down = math.max(offset.dy, -0.9 * away * math.cos(lean) / math.max(math.sin(lean), 1e-9));
+  final south = down * away / (away * math.cos(lean) + down * math.sin(lean));
+  final east = offset.dx * (away - south * math.sin(lean)) / away;
+  final world = _onWorld(camera.target.latitude, camera.target.longitude) + Offset(east, south) / math.pow(2, camera.zoom).toDouble();
+  final y = math.pi * (1 - 2 * world.dy / 256);
+  return CameraPosition(target: LatLng(math.atan((math.exp(y) - math.exp(-y)) / 2) * 180 / math.pi, world.dx / 256 * 360 - 180),
+      zoom: camera.zoom, tilt: camera.tilt, bearing: camera.bearing);
+}
+
+/// From which zoom the buildings rise, as on the founder's map: to their full height at 15.75, growing as one comes closer.
+const mapLibreBuildingsFrom = 14.25;
+
+/// A building drawn in parts is raised once.
+const mapLibreBuildingsFilter = ['!=', ['get', 'hide_3d'], true];
+
+/// The raised buildings in the founder's greys (by day the higher the darker, at night the higher the lighter), shaded by
+/// his light (the styles' own) from bottom to top.
+Map<String, Object> mapLibreBuildingsPaint({required bool night}) => {
+  'fill-extrusion-color': ['interpolate', ['linear'], ['to-number', ['get', 'render_height'], 6],
+    for (final (height, day, dark) in const [(0, '#d9d9d9', '#2a2d31'), (6, '#d4d4d4', '#33353a'), (13, '#d1d1d1', '#393c41'),
+        (26, '#cbcbcb', '#43464b'), (50, '#c7c7c7', '#4c5055'), (100, '#bfbfbf', '#55595d')]) ...[height, night ? dark : day]],
+  'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], mapLibreBuildingsFrom, 0, 15.75,
+    ['to-number', ['get', 'render_height'], 6]],
+  'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], mapLibreBuildingsFrom, 0, 15.75,
+    ['to-number', ['get', 'render_min_height'], 0]],
+  'fill-extrusion-opacity': 0.94,
+  'fill-extrusion-vertical-gradient': true,
+};
+
 /// What is drawn on the map goes through sources of its own, over the streets.
 const _linesSource = 'ouimoon-lignes', _endsSource = 'ouimoon-reperes', _carSource = 'ouimoon-voiture',
     _peopleSource = 'ouimoon-personnes', _roadSource = 'ouimoon-signalements';
@@ -213,7 +312,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   // How much of the bottom of the map the page's panel hides: the sources and « Recentrer » stay above it.
   double _covered = 0;
   double? _width;
-  Timer? _turning;
+  Timer? _turning, _folding;
   // Google's way of writing a camera (its zoom levels), for the sums every map shares.
   late CameraPosition _camera;
 
@@ -228,12 +327,14 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     _shownHeading = _headingTo = widget.heading ?? 0;
     _positionAt = _now;
     final place = widget.origin ?? widget.destination;
-    _camera = place != null && !(widget.origin != null && widget.destination != null) ? placeCamera(place) : cityCamera;
+    _camera = place != null && !(widget.origin != null && widget.destination != null)
+        ? mapLibrePlaceCamera(place) : mapLibreCityCamera;
   }
 
   @override
   void dispose() {
     _turning?.cancel();
+    _folding?.cancel();
     _heldHere?.removeListener(_heldChanged);
     _ownHeld.dispose();
     _arriving.dispose();
@@ -279,8 +380,17 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     }
     if (!mounted) return;
     _ready = true;
+    if (_folding == null) _foldSourcesLater();
     _draw();
     _afterLayout(() { _panelMoved(); if (widget.follow) { _navigate(); } else { _open(); } });
+  }
+
+  /// The sources fold into their « i » button five seconds after the opening, as OpenStreetMap's rules allow (founder,
+  /// 20 December 2026: « faut enlever cette écriture »); tried again each second while the map has not written them yet.
+  void _foldSourcesLater([int tries = 0]) {
+    _folding = Timer(tries == 0 ? mapSourcesShown : const Duration(seconds: 1), () {
+      if (mounted && !foldMapSources() && tries < 10) _foldSourcesLater(tries + 1);
+    });
   }
 
   /// OpenFreeMap's points of interest are few and often old: ours take their place.
@@ -308,15 +418,10 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     _placesDrawn = _placesShown;
   }
 
-  /// The buildings rise a little when the map leans (the driver's navigation); seen from above they stay flat.
+  /// The buildings rise on the leaning map, under our places, our lines and the car.
   Future<void> _raiseBuildings(ml.MapLibreMapController map, bool night) => map.addFillExtrusionLayer('openmaptiles', 'ouimoon-batiments',
-      ml.FillExtrusionLayerProperties(
-        fillExtrusionColor: night ? '#2f323a' : '#e3e3e3',
-        fillExtrusionHeight: ['interpolate', ['linear'], ['zoom'], 15, 0, 16, ['coalesce', ['get', 'render_height'], 6]],
-        fillExtrusionBase: ['coalesce', ['get', 'render_min_height'], 0],
-        fillExtrusionOpacity: 0.85,
-      ),
-      sourceLayer: 'building', minzoom: 15, belowLayerId: placesLayerIfAny);
+      ml.FillExtrusionLayerProperties.fromJson(mapLibreBuildingsPaint(night: night)),
+      sourceLayer: 'building', minzoom: mapLibreBuildingsFrom, filter: mapLibreBuildingsFilter, belowLayerId: placesLayerIfAny);
 
   String? get placesLayerIfAny => kIsWeb || LocalApiConfiguration.fromDefines().baseUri != null ? placesLayer : null;
 
@@ -587,7 +692,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     if (part == null || points.isEmpty) return;
     // A client's figure stands above his place: room for it under the top of the screen.
     final free = figures ? Rect.fromLTRB(part.left, part.top + math.min(44, part.height / 4), part.right, part.bottom) : part;
-    _goTo(cameraOn(points, free: free, centre: (box as RenderBox).size.center(Offset.zero), room: figures ? 0.78 : 0.85),
+    final size = (box as RenderBox).size;
+    _goTo(cameraOnLeaning(points, free: free, centre: size.center(Offset.zero), height: size.height, room: figures ? 0.78 : 0.85),
         now: now);
   }
 
@@ -606,7 +712,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
     } else if (o != null && d != null) {
       _show([o, d], now: now);
     } else if (o != null || d != null) {
-      _goTo(placeCamera((o ?? d)!), now: now);
+      _goTo(mapLibrePlaceCamera((o ?? d)!), now: now);
     }
   }
 
@@ -614,14 +720,18 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
   void _keepInView() {
     final car = widget.driver, box = context.findRenderObject(), free = _free;
     if (car == null || widget.follow || !_tracking || free == null) return;
-    final centre = (box as RenderBox).size.center(Offset.zero), seen = [car, ?_goal(widget)];
-    final framed = cameraOn([?_shown, ...seen], free: free, centre: centre);
-    if (framed.zoom < _camera.zoom + 1 && !seen.any((p) => nearEdge(free, spotOnMap(p, _camera, centre)))) return;
+    final size = (box as RenderBox).size, centre = size.center(Offset.zero), seen = [car, ?_goal(widget)];
+    final framed = cameraOnLeaning([?_shown, ...seen], free: free, centre: centre, height: size.height);
+    if (framed.zoom < _camera.zoom + 1
+        && !seen.any((p) => nearEdge(free, spotOnLeaningMap(p, _camera, centre, height: size.height)))) {
+      return;
+    }
     _goTo(framed);
   }
 
   /// The person moves the map himself: the passenger's map stops following, the driver's waits for him.
   void _moveStarted(ml.CameraMoveReason reason) {
+    if (reason == ml.CameraMoveReason.gesture) foldMapSources();
     if (reason != ml.CameraMoveReason.gesture || widget.driver == null) return;
     if (widget.follow) {
       _heldAt = _now;
@@ -653,6 +763,7 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
 
   /// A touch on the map: a road report when it lands on one, else the page's own use of a touch.
   Future<void> _tapped(math.Point<double> spot, ml.LatLng at) async {
+    foldMapSources();
     final road = RoadMarks.maybeOf(context), map = _map;
     if (road != null && road.reports.isNotEmpty && map != null) {
       try {
@@ -702,12 +813,13 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
       return;
     }
     if (old.follow) {
-      // Out of navigation: flat again, north at the top.
+      // Out of navigation: leaning as everywhere else, north at the top again.
       _arriving.stop();
       _riding = false;
       _afterLayout(() => _held.value = false);
       final seen = old.driver ?? widget.origin;
-      _goTo(CameraPosition(target: seen == null ? _camera.target : LatLng(seen.latitude, seen.longitude), zoom: 15, tilt: 0));
+      _goTo(CameraPosition(target: seen == null ? _camera.target : LatLng(seen.latitude, seen.longitude), zoom: 15,
+          tilt: mapLibreTilt));
       return;
     }
     final look = car != old.driver || _goal(widget) != _goal(old);
@@ -755,7 +867,8 @@ class _MapLibreRideMapState extends State<_MapLibreRideMap> with TickerProviderS
           onMapClick: _tapped,
           onMapLongClick: widget.onLongPress == null ? null : (_, at) => widget.onLongPress!(RidePoint(at.latitude, at.longitude)),
           compassEnabled: false,
-          // Two fingers zoom and turn the map; they do not lay it on its side (« permanent », 5 December 2026).
+          // Two fingers zoom and turn the map; they neither lay it flat nor on its side: it keeps leaning, and the trips
+          // are framed for that view.
           tiltGesturesEnabled: false,
           rotateGesturesEnabled: widget.follow,
           attributionButtonPosition: ml.AttributionButtonPosition.bottomRight,

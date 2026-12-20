@@ -17,6 +17,16 @@
  },
  "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+ "light": {
+  "anchor": "viewport",
+  "color": "#ffffff",
+  "intensity": 0.3,
+  "position": [
+   1.35,
+   210,
+   39
+  ]
+ },
  "layers": [
   {
    "id": "background",

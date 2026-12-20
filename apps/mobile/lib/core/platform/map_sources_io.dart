@@ -3,3 +3,6 @@ void liftMapSources(double pixels) {}
 
 /// A phone's map shows its sources as a small button inside its own margins: nothing to keep free above them.
 double mapSourcesHeight() => 0;
+
+/// A phone's map has only its button: nothing to fold.
+bool foldMapSources() => true;

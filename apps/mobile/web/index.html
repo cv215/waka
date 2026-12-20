@@ -53,6 +53,14 @@
     flt-platform-view:has(.maplibregl-map) { isolation: isolate; }
     /* Its sources (« © OpenStreetMap… ») just above the page's panel: the app sets the height (map_sources_web.dart). */
     .maplibregl-map .maplibregl-ctrl-bottom-right, .maplibregl-map .maplibregl-ctrl-bottom-left { bottom: var(--ouimoon-sources-carte, 0px); }
+    /* Once folded (map_sources_web.dart), the sources leave only a very discreet « i » (founder, 20 December 2026): a thin
+       grey ring with no white disc, seen on the day and the night map alike; a touch still spreads them out, as
+       OpenStreetMap's rules ask. The touch area stays 24 points wide. */
+    .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) { background-color: transparent; min-height: 24px;
+      padding: 0 24px 0 0; margin: 4px; }
+    .maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-button {
+      background-color: transparent; background-repeat: no-repeat; background-position: center; background-size: 15px; opacity: .75;
+      background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' fill='none' stroke='%238a8f98' stroke-width='1.5'/%3E%3Ccircle cx='10' cy='6.3' r='1.15' fill='%238a8f98'/%3E%3Crect x='9.15' y='8.6' width='1.7' height='5.6' rx='.85' fill='%238a8f98'/%3E%3C/svg%3E"); }
     #demarrage { position: fixed; inset: 0; z-index: 10; background: #fff; color: #000;
       /* As wide as the opening animation draws the word: 84 % of the screen, 340 px at most, a third of its height. */
       --w: min(84vw, 340px, calc(35vh * 4.4547)); }

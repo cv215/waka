@@ -4,8 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' show GoogleMap;
+import 'package:google_maps_flutter/google_maps_flutter.dart' show CameraPosition, GoogleMap, LatLng;
 import 'package:maplibre_gl/maplibre_gl.dart' show MapLibreMap;
+import 'package:waka_mobile/core/platform/map_sources.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driving_view.dart';
@@ -91,6 +92,87 @@ void main() {
     expect(east.latitude, closeTo(car.latitude, 1e-9));
   });
 
+  // Founder, 20 December 2026 (« qu'elle soit en 3D »): our map leans everywhere, north at the top, so its
+  // raised buildings show; Google's map is not touched.
+  test('our map leans on one place, on the city and on a trip, north at the top; Google’s stays flat', () {
+    const place = RidePoint(3.8667, 11.5167);
+    final close = mapLibrePlaceCamera(place);
+    expect(close.tilt, mapLibreTilt);
+    expect(close.bearing, 0, reason: 'north at the top, as before');
+    expect(close.zoom, placeCamera(place).zoom);
+    expect(mapLibreCityCamera.tilt, mapLibreTilt);
+    expect(mapLibreTilt, inInclusiveRange(45, 60), reason: 'MapLibre leans 60 degrees at most');
+    expect(mapLibreTripTilt, inInclusiveRange(30, mapLibreTilt));
+    expect(placeCamera(place).tilt, 0, reason: 'Google’s map is unchanged');
+  });
+
+  test('a spot on a leaning map: the flat spot when flat, where the navigation sums put the car when leaning', () {
+    const car = RidePoint(3.8667, 11.5167), centre = Offset(195, 300);
+    const flat = CameraPosition(target: LatLng(3.87, 11.52), zoom: 16);
+    expect(spotOnLeaningMap(car, flat, centre, height: 600), spotOnMap(car, flat, centre));
+    // The navigation puts the car 100 under the middle of a 600 high map leaning 55 degrees: it is drawn there.
+    final target = lookAhead(car, below: 100, height: 600, zoom: 17.6, tilt: 55, heading: 0, away: mapLibreCameraAway);
+    final spot = spotOnLeaningMap(car, CameraPosition(target: target, zoom: 17.6, tilt: 55), centre, height: 600);
+    expect(spot.dy - centre.dy, closeTo(100, 0.5));
+    expect(spot.dx, closeTo(centre.dx, 0.5));
+    // The far side shrinks: a step north is drawn shorter than the same step south.
+    const north = RidePoint(3.8687, 11.5167), south = RidePoint(3.8647, 11.5167);
+    final leaning = CameraPosition(target: const LatLng(3.8667, 11.5167), zoom: 16, tilt: 55);
+    final up = centre.dy - spotOnLeaningMap(north, leaning, centre, height: 600).dy;
+    final down = spotOnLeaningMap(south, leaning, centre, height: 600).dy - centre.dy;
+    expect(up, lessThan(down));
+  });
+
+  test('a whole trip on the leaning map: both ends and every point in the free part, filling it', () {
+    const height = 797.0, centre = Offset(195, height / 2);
+    // Under the top of the screen, above the panel and the sources.
+    const free = Rect.fromLTRB(0, 47, 390, 410);
+    const trips = [
+      [RidePoint(3.8612, 11.5172), RidePoint(3.8640, 11.5160), RidePoint(3.8702, 11.5156), RidePoint(3.8728, 11.5163)],
+      [RidePoint(3.8728, 11.5163), RidePoint(3.8612, 11.5172)],
+      [RidePoint(3.8667, 11.49), RidePoint(3.8667, 11.54)],
+      [RidePoint(3.8352, 11.5262), RidePoint(3.8612, 11.5172), RidePoint(3.8941, 11.5089)],
+    ];
+    for (final trip in trips) {
+      final camera = cameraOnLeaning(trip, free: free, centre: centre, height: height, room: 0.85);
+      expect(camera.tilt, mapLibreTripTilt);
+      expect(camera.bearing, 0);
+      final spots = [for (final p in trip) spotOnLeaningMap(p, camera, centre, height: height)];
+      for (final (i, spot) in spots.indexed) {
+        expect(free.contains(spot), isTrue, reason: '${trip[i]} of $trip is out of the free part: $spot');
+      }
+      final box = spots.skip(1).fold(spots.first & Size.zero, (b, s) => b.expandToInclude(s & Size.zero));
+      expect(math.max(box.width / free.width, box.height / free.height), greaterThan(0.8), reason: 'not too far: $trip');
+    }
+    // Two points side by side: never closer than one place.
+    final close = cameraOnLeaning(const [RidePoint(3.8667, 11.5167), RidePoint(3.8668, 11.5168)], free: free, centre: centre,
+        height: height);
+    expect(close.zoom, lessThanOrEqualTo(placeCamera(const RidePoint(3.8667, 11.5167)).zoom));
+  });
+
+  test('the buildings rise from zoom 14.25 to their own height, in the founder’s greys, lit, day and night', () {
+    for (final night in [false, true]) {
+      final paint = mapLibreBuildingsPaint(night: night);
+      expect(paint['fill-extrusion-height'],
+          ['interpolate', ['linear'], ['zoom'], 14.25, 0, 15.75, ['to-number', ['get', 'render_height'], 6]]);
+      expect(paint['fill-extrusion-base'],
+          ['interpolate', ['linear'], ['zoom'], 14.25, 0, 15.75, ['to-number', ['get', 'render_min_height'], 0]]);
+      expect(paint['fill-extrusion-vertical-gradient'], isTrue);
+      expect(paint['fill-extrusion-opacity'], inInclusiveRange(0.85, 1));
+    }
+    expect(mapLibreBuildingsPaint(night: true)['fill-extrusion-color'],
+        isNot(mapLibreBuildingsPaint(night: false)['fill-extrusion-color']));
+    expect(mapLibreBuildingsFrom, 14.25);
+    expect(mapLibreBuildingsFilter, ['!=', ['get', 'hide_3d'], true], reason: 'a building part drawn once');
+  });
+
+  // Founder, 20 December 2026: « faut enlever cette écriture ». OpenStreetMap's rules let the sources fold after five
+  // seconds or at the first touch, so long as the « i » button stays.
+  test('the sources fold into their button five seconds after the opening; a phone has only the button', () {
+    expect(mapSourcesShown, const Duration(seconds: 5));
+    expect(foldMapSources(), isTrue, reason: 'nothing to fold on a phone');
+  });
+
   test('our places come from our own server only, the main ones first, in OpenFreeMap’s letters, a colour for each kind', () {
     final source = placesSource(Uri.parse('https://ouimoon.com'));
     expect(source['tiles'], ['https://ouimoon.com/api/v1/public/map-places/{z}/{x}/{y}']);
@@ -140,6 +222,9 @@ void main() {
       expect(ids.toSet().length, ids.length);
       expect(ids.where((id) => id.startsWith('ouimoon-')), isEmpty, reason: 'our places, buildings, lines and car add their own');
       expect(ids, containsAll(['eau', 'rivieres', 'rues-bord', 'rues', 'boulevards', 'empreintes']));
+      // The founder's light, which shades our raised buildings.
+      expect((json['light'] as Map).keys.toSet(), {'anchor', 'color', 'intensity', 'position'});
+      expect((json['light'] as Map)['anchor'], 'viewport');
       // Our places are written in Noto Sans Regular: the style's letters must have it.
       expect(text, contains('"Noto Sans Regular"'));
       expect([for (final layer in layers) if (layer['type'] == 'symbol') (layer['layout'] as Map?)?['text-font']].whereType<List>()
