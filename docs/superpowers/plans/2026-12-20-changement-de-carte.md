@@ -34,7 +34,7 @@
 
 ---
 
-### Tâche 1 : le réglage en base
+### Task 1: le réglage en base
 
 **Fichiers :**
 - Créer : `backend/src/main/resources/db/migration/V94__maps_choice.sql`
@@ -61,7 +61,7 @@ Tables (style de V91 et V92, commentaires en français) :
 - [ ] **Étape 4 : relancer, tout passe.**
 - [ ] **Étape 5 : commit** « Carte : le choix des passagers et des chauffeurs en base (V94), Google tant que rien n'est choisi ».
 
-### Tâche 2 : notre moteur comme service de routes
+### Task 2: notre moteur comme service de routes
 
 **Fichiers :**
 - Créer : `backend/src/main/java/com/waka/geo/ValhallaRoads.java` (reprend le client HTTP de `ValhallaTurnByTurn`, branche `origin/guide-vocal-maplibre`)
@@ -84,7 +84,7 @@ Requête : POST `/route`, `{"locations":[{"lat","lon","type":"break"}…],"costi
 - [ ] **Étape 4 : relancer, tout passe.**
 - [ ] **Étape 5 : commit** « Carte : notre moteur mesure les routes (distance, temps, tracé), sans aucun appel extérieur ».
 
-### Tâche 3 : l'aiguillage et son branchement
+### Task 3: l'aiguillage et son branchement
 
 **Fichiers :**
 - Créer : `backend/src/main/java/com/waka/geo/MapsRouter.java`
@@ -113,7 +113,7 @@ Branchement : `quotes` reçoit `router.measuring(PASSENGERS)` ; `CachedPickupTim
 - [ ] **Étape 4 : relancer ces essais, puis `ParallelRequestsMySqlVerificationTest` et `RideMySqlVerificationTest` : tout passe.** Le budget de requêtes peut monter d'une lecture au plus ; l'écrire dans l'essai avec la raison.
 - [ ] **Étape 5 : commit** « Carte : le serveur suit le choix des passagers pour les prix et celui des chauffeurs pour les approches, à chaque appel ».
 
-### Tâche 4 : tracés et lieux selon la carte de l'écran
+### Task 4: tracés et lieux selon la carte de l'écran
 
 **Fichiers :**
 - Modifier : `backend/src/main/java/com/waka/identity/api/MeRequestReader.java` (lecture de l'en-tête), `RideController.java` (:45, :55, :167, :175), `QuoteController.java` (:44), `PlaceController.java` (:55, :72), `PublicPreviewController.java`, `MapPlacesController.java` (:40-45), le contrôleur des voyages en direct
@@ -138,7 +138,7 @@ Branchement : `quotes` reçoit `router.measuring(PASSENGERS)` ; `CachedPickupTim
 - [ ] **Étape 4 : relancer ces essais et les essais existants des contrôleurs de course, de devis et de lieux : tout passe.**
 - [ ] **Étape 5 : commit** « Carte : un tracé ou un lieu de Google ne va qu'à un écran qui montre Google ; les autres reçoivent ceux de notre moteur ».
 
-### Tâche 5 : le bouton du fondateur, côté serveur
+### Task 5: le bouton du fondateur, côté serveur
 
 **Fichiers :**
 - Créer : `backend/src/main/java/com/waka/identity/admin/MapsAdmin.java`, `backend/src/main/java/com/waka/identity/api/AdminMapsController.java`
@@ -166,7 +166,7 @@ Branchement : `quotes` reçoit `router.measuring(PASSENGERS)` ; `CachedPickupTim
 - [ ] **Étape 4 : relancer, tout passe.**
 - [ ] **Étape 5 : commit** « Administration : le fondateur choisit la carte des passagers et celle des chauffeurs, avec la raison quand c'est impossible ».
 
-### Tâche 6 : la réponse publique et l'alerte du moteur
+### Task 6: la réponse publique et l'alerte du moteur
 
 **Fichiers :**
 - Créer : `backend/src/main/java/com/waka/identity/api/PublicMapsController.java`
@@ -192,7 +192,7 @@ Branchement : `quotes` reçoit `router.measuring(PASSENGERS)` ; `CachedPickupTim
 - [ ] **Étape 4 : relancer, tout passe.**
 - [ ] **Étape 5 : commit** « Carte : les téléphones lisent le choix de la carte sans aucune clé, et la surveillance prévient si notre moteur tombe ».
 
-### Tâche 7 : l'écran « Cartes » de l'administration
+### Task 7: l'écran « Cartes » de l'administration
 
 **Fichiers :**
 - Créer : `apps/admin/lib/src/maps_page.dart`
@@ -217,7 +217,7 @@ Messages par code : `MAPS_ENGINE_DOWN` « Notre moteur ne répond pas : la carte
 - [ ] **Étape 4 : relancer, puis toute la suite de l'administration : tout passe.**
 - [ ] **Étape 5 : commit** « Administration : l'écran Cartes, Google ou Ouimoon pour les passagers et les chauffeurs ».
 
-### Tâche 8 : l'application lit le choix et le garde pendant une course
+### Task 8: l'application lit le choix et le garde pendant une course
 
 **Fichiers :**
 - Créer : `apps/mobile/lib/features/rides/application/maps_setting.dart`
@@ -242,7 +242,7 @@ Messages par code : `MAPS_ENGINE_DOWN` « Notre moteur ne répond pas : la carte
 - [ ] **Étape 4 : relancer, tout passe.**
 - [ ] **Étape 5 : commit** « Application : elle suit le choix de la carte et garde la carte d'une course jusqu'au bout ».
 
-### Tâche 9 : la carte MapLibre revient, Mapbox sort
+### Task 9: la carte MapLibre revient, Mapbox sort
 
 **Fichiers :**
 - Reprendre de `origin/guide-vocal-maplibre` (carte seulement, pas les changements d'écran de cette branche) : `apps/mobile/lib/features/rides/presentation/maplibre_ride_map.dart`, `apps/mobile/lib/core/platform/map_sources.dart` (+ `_io.dart`, `_web.dart`), `apps/mobile/web/maplibre/` (4 fichiers, octet pour octet), `apps/mobile/test/maplibre_ride_map_test.dart`
@@ -269,7 +269,7 @@ Messages par code : `MAPS_ENGINE_DOWN` « Notre moteur ne répond pas : la carte
 - [ ] **Étape 4 : relancer, puis toute la suite de l'application ; construire Android une fois (`flutter build apk --debug --flavor driver`) : tout passe.**
 - [ ] **Étape 5 : commit** « Application : la carte Ouimoon (MapLibre) pour les passagers et les chauffeurs quand le fondateur la choisit, Mapbox retiré ».
 
-### Tâche 10 : la construction n'écrit plus de jeton Mapbox
+### Task 10: la construction n'écrit plus de jeton Mapbox
 
 **Fichiers :**
 - Modifier : `tools/build-release.ps1` (:155-161)
@@ -278,7 +278,7 @@ Messages par code : `MAPS_ENGINE_DOWN` « Notre moteur ne répond pas : la carte
 - [ ] **Étape 2 : vérifier** : `Select-String -Path tools/build-release.ps1 -Pattern 'MAPBOX'` ne trouve plus rien.
 - [ ] **Étape 3 : commit** « Construction : plus de jeton Mapbox dans le site, la carte se choisit dans l'administration ».
 
-### Tâche 11 : vérifications, relecture et démo
+### Task 11: vérifications, relecture et démo
 
 - [ ] **Étape 1 : suite complète du serveur** (`tests-corrections.ps1` sans filtre, base MySQL de test 3324) : 0 échec ; un essai de temps qui échoue sous charge est relancé seul et noté.
 - [ ] **Étape 2 : suites complètes de l'application et de l'administration** : 0 échec.
