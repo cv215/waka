@@ -37,11 +37,19 @@ public final class CircleServiceArea implements ServiceArea {
         return null;
     }
 
+    /**
+     * For the city rule only, a city counts this far from its centre at most, as Douala and Yaoundé (founder, 20 December 2026:
+     * « 20 km suffit »): Lille keeps Roubaix, Tourcoing, Villeneuve-d'Ascq and Armentières, not Douai. Where rides are taken
+     * does not change.
+     */
+    public static final int SAME_CITY_MAX_METRES = 20_000;
+
     /** Founder, 19 December 2026: both points within the circle of one same city (a city ride may then pass 30 km of road). */
     public boolean sameCity(GeoPoint origin, GeoPoint destination) {
         if (origin == null || destination == null) return false;
         for (City city : cities) {
-            if (metres(city.centre(), origin) <= city.radiusMetres() && metres(city.centre(), destination) <= city.radiusMetres()) return true;
+            int radius = Math.min(city.radiusMetres(), SAME_CITY_MAX_METRES);
+            if (metres(city.centre(), origin) <= radius && metres(city.centre(), destination) <= radius) return true;
         }
         return false;
     }

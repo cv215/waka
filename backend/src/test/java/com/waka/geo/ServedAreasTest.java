@@ -30,6 +30,16 @@ class ServedAreasTest {
         }
     }
 
+    /** Founder, 20 December 2026: « 20 km suffit » for the city rule; Douai stays served, but is not Lille. */
+    @Test void aCityOfTheNordCountsTwentyKilometresForTheCityRule() {
+        GeoPoint douai = p("50.3703", "3.0794"), armentieres = p("50.6880", "2.8810"), tourcoing = p("50.7239", "3.1612");
+        assertTrue(ServedAreas.NORD.sameCity(LILLE, ROUBAIX));
+        assertTrue(ServedAreas.NORD.sameCity(armentieres, tourcoing));
+        assertFalse(ServedAreas.NORD.sameCity(LILLE, douai));
+        assertFalse(ServedAreas.NORD.sameCity(LILLE, DUNKERQUE));
+        assertTrue(AREAS.covers(douai));
+    }
+
     @Test void cameroonStaysServedEverywhere() {
         for (GeoPoint town : List.of(DOUALA, YAOUNDE, p("9.301", "13.397"), p("12.077", "15.031"))) {
             assertEquals(ServedAreas.Region.CAMEROON, AREAS.region(town));
