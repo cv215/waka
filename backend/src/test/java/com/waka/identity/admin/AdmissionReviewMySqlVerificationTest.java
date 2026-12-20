@@ -794,6 +794,38 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(way, com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> rides.driverWay(rider.token, client, ride.reservationId()).path()),
                 "drawn again for a Google screen, by the same lines here");
         assertTrue(com.waka.geo.Polylines.metresTo(way, south.apply(1_500)) < 20 && com.waka.geo.Polylines.metresTo(way, meetingPoint) < 20, "from the car to the meeting point");
+        // Final review of 20 December 2026 (plan, point 2): the drivers on Google's map, an older app (no X-Ouimoon-Carte)
+        // gets the way drawn by our engine and Google is never asked for it; a screen showing Google gets Google's.
+        var googleAsked = new java.util.concurrent.atomic.AtomicInteger();
+        var oursAsked = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Function<com.waka.geo.GeoPoint, com.waka.geo.GeoPoint> east = point -> new com.waka.geo.GeoPoint(point.latitude(),
+                point.longitude().add(new java.math.BigDecimal("0.05")));
+        com.waka.geo.RoadProvider googleRoads = new com.waka.geo.RoadProvider() {
+            @Override public java.math.BigDecimal roadDistanceMetres(com.waka.geo.GeoPoint from, com.waka.geo.GeoPoint to) { return java.math.BigDecimal.valueOf(2_000); }
+            @Override public Integer pickupSeconds(com.waka.geo.GeoPoint from, com.waka.geo.GeoPoint to) { return 300; }
+            @Override public String encodedPath(List<com.waka.geo.GeoPoint> stops) {
+                googleAsked.incrementAndGet();
+                return com.waka.geo.Polylines.encode(List.of(stops.getFirst(), east.apply(stops.getFirst()), stops.getLast()));
+            }
+        };
+        com.waka.geo.RoadProvider ourRoads = new com.waka.geo.RoadProvider() {
+            @Override public java.math.BigDecimal roadDistanceMetres(com.waka.geo.GeoPoint from, com.waka.geo.GeoPoint to) { return java.math.BigDecimal.valueOf(2_000); }
+            @Override public Integer pickupSeconds(com.waka.geo.GeoPoint from, com.waka.geo.GeoPoint to) { return 300; }
+            @Override public String encodedPath(List<com.waka.geo.GeoPoint> stops) { oursAsked.incrementAndGet(); return com.waka.geo.Polylines.encode(stops); }
+        };
+        var maps = new com.waka.geo.MapsRouter(audience -> com.waka.geo.MapProvider.GOOGLE, googleRoads, ourRoads, () -> true);
+        var drawnForTheScreen = new com.waka.mobility.ride.PersistentRideService(sessions, jdbc, current.applications, quotes, fares,
+                (from, to) -> 300, maps.drawingForTheScreen(), new com.waka.identity.profile.ProfileCrypto(e2, m2, "test-key", random), clock);
+        String oursWay = drawnForTheScreen.driverWay(rider.token, client, ride.reservationId()).path();
+        assertEquals(0, googleAsked.get(), "an older app never makes Google draw");
+        assertEquals(1, oursAsked.get());
+        assertTrue(com.waka.geo.Polylines.metresTo(oursWay, east.apply(south.apply(1_500))) > 1_000, "our engine's line");
+        String googleWay = com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE,
+                () -> drawnForTheScreen.driverWay(rider.token, client, ride.reservationId()).path());
+        assertEquals(1, googleAsked.get());
+        assertTrue(com.waka.geo.Polylines.metresTo(googleWay, east.apply(south.apply(1_500))) < 20, "Google's, on Google's map only");
+        assertEquals(oursWay, drawnForTheScreen.driverWay(rider.token, client, ride.reservationId()).path(), "ours again for our map");
+        assertEquals(1, googleAsked.get(), "the two maps' lines are kept apart");
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, code.apply(() -> rides.driverWay(driver.token, client, ride.reservationId())));
         assertEquals(com.waka.mobility.ride.RideException.Code.NOT_FOUND, code.apply(() -> rides.driverWay(agent.token, client, ride.reservationId())), "nobody else");
         assertEquals(List.of(), told, "too far to ring");
