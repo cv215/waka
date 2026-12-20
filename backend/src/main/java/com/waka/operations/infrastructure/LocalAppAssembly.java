@@ -629,6 +629,17 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
         return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team);
     }
+    /**
+     * Founder, 20 December 2026 (« Bouton dans l'admin »): the map of the passengers and the drivers' one, HABILITATIONS only,
+     * with the same router as the prices and the rides, and the allowances the server was started with.
+     */
+    @Bean com.waka.identity.admin.MapsAdmin mapsAdmin(PersistentAdminService admin, com.waka.geo.MapsChoice mapsChoice,
+            com.waka.identity.admin.MapsCalls mapsCalls, PlacesProvider places) {
+        java.util.function.IntSupplier ours = places instanceof com.waka.geo.ScreenPlacesProvider screen ? screen.own()::size : () -> 0;
+        return new com.waka.identity.admin.MapsAdmin(admin, mapsChoice, router(mapsChoice, mapsCalls), ours, mapsCalls,
+                mapsLimit("WAKA_GOOGLE_ROUTES_DAILY_LIMIT", GoogleRoutesProvider.DAILY_LIMIT),
+                mapsLimit("WAKA_GOOGLE_PLACES_DAILY_LIMIT", GooglePlacesProvider.DAILY_LIMIT));
+    }
     /** Founder, 19 December 2026 (« Les 4 corrections »): suspending an account and lifting it, ASSISTANCE. */
     @Bean com.waka.identity.admin.AccountSuspensions accountSuspensions(PersistentAdminService admin, AdminTeam team) {
         return new com.waka.identity.admin.AccountSuspensions(admin, team);

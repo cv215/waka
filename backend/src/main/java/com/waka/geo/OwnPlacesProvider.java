@@ -105,7 +105,8 @@ public final class OwnPlacesProvider implements PlacesProvider {
         }
     }
 
-    int size() { return places.length; }
+    /** How many places the list holds (the founder's map button checks it is not empty). */
+    public int size() { return places.length; }
 
     /** The same places, for the names written on the map. */
     public PlaceTiles tiles() { return tiles; }

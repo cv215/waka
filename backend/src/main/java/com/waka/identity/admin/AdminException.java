@@ -46,7 +46,13 @@ public final class AdminException extends RuntimeException {
         /** The account is already suspended. */
         ALREADY_SUSPENDED,
         /** The account is not suspended: nothing to lift. */
-        NOT_SUSPENDED }
+        NOT_SUSPENDED,
+        /** Founder, 20 December 2026: the Ouimoon map is not possible now, our route engine does not answer. */
+        MAPS_ENGINE_DOWN,
+        /** Founder, 20 December 2026: the Ouimoon map is not possible now, the list of our places is missing. */
+        MAPS_PLACES_MISSING,
+        /** Founder, 20 December 2026: Google's map is not possible now, the server has no Google key. */
+        MAPS_GOOGLE_KEY_MISSING }
     private final Code code;
     private final long retryAfterSeconds;
     public AdminException(Code code) { this(code, 0); }
