@@ -36,7 +36,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -723,10 +725,11 @@ public final class PersistentRideService {
             for (Object[] r : rows) {
                 var quote = quotes.forRideLocked(UUID.fromString((String) r[4]), UUID.fromString((String) r[3]));
                 FareCalculation fare = fare(quote);
-                if (driverRoadsApart) apart.put(UUID.fromString((String) r[0]), quote.quoteId().toString());
+                boolean roadsApart = driverRoadsApart.getAsBoolean();
+                if (roadsApart) apart.put(UUID.fromString((String) r[0]), quote.quoteId().toString());
                 views.add(new ProposalView(UUID.fromString((String) r[0]), quote.mode(), quote.passengerCount(),
                         fare.driverXaf(), (Integer) r[1], (Instant) r[2], quote.origin(), quote.destination(), (Integer) r[5],
-                        driverRoadsApart ? null : quotes.route(quote.quoteId())));
+                        roadsApart ? null : quotes.route(quote.quoteId())));
             }
             return new Out<>(List.copyOf(views), null);
         }));
@@ -736,19 +739,35 @@ public final class PersistentRideService {
                 v.pickup(), v.dropoff(), v.detourSeconds(), driverTrips.of(apart.get(v.proposalId()), v.pickup(), v.dropoff(), now))).toList();
     }
 
-    private volatile int maxPickupSeconds = MAX_PICKUP_SECONDS;
+    private volatile IntSupplier maxPickupSeconds = () -> MAX_PICKUP_SECONDS;
 
     /** The longest road time to a client, as the maps service in use counts it. */
     public void pickupWithin(int seconds) {
         if (seconds < 60 || seconds > 1800) throw new IllegalArgumentException("PICKUP_LIMIT");
-        maxPickupSeconds = seconds;
-        choice.pickupWithin(seconds);
+        pickupWithin(() -> seconds);
     }
 
-    private volatile boolean driverRoadsApart;
+    /**
+     * Founder, 20 December 2026 (« chauffeur compris aussi »): the longest road time read at each search, as the drivers'
+     * map of the moment counts it; a value out of 1 to 30 minutes counts as the usual 10.
+     */
+    public void pickupWithin(IntSupplier seconds) {
+        Objects.requireNonNull(seconds);
+        IntSupplier bounded = () -> {
+            int value = seconds.getAsInt();
+            return value < 60 || value > 1800 ? MAX_PICKUP_SECONDS : value;
+        };
+        maxPickupSeconds = bounded;
+        choice.pickupWithin(bounded);
+    }
+
+    private volatile BooleanSupplier driverRoadsApart = () -> false;
 
     /** True when the drivers' roads come from another service than the clients': the quote's shape is then never shown to a driver. */
-    public void driverRoadsApart(boolean apart) { driverRoadsApart = apart; }
+    public void driverRoadsApart(boolean apart) { driverRoadsApart = () -> apart; }
+
+    /** The same, read at each call: the two maps are chosen apart by the founder (20 December 2026). */
+    public void driverRoadsApart(BooleanSupplier apart) { driverRoadsApart = Objects.requireNonNull(apart); }
 
     /**
      * The three route shapes of one of the driver's pending proposals, asked from the maps provider at most once
@@ -773,7 +792,7 @@ public final class PersistentRideService {
         ProposalPaths cached = pathCache.get(proposalId.toString());
         if (cached != null) return cached;
         try {
-            String known = driverRoadsApart ? null : quotes.route(stops.quote());
+            String known = driverRoadsApart.getAsBoolean() ? null : quotes.route(stops.quote());
             String trip = known != null ? known : paths.encodedPath(List.of(stops.pickup(), stops.dropoff()));
             String normal = stops.destination() == null ? null : paths.encodedPath(List.of(stops.position(), stops.destination()));
             String combined = paths.encodedPath(stops.destination() == null
@@ -979,7 +998,7 @@ public final class PersistentRideService {
         int seconds, detour;
         try {
             Integer pickup = pickupTimes.pickupSeconds(trip.position(), trip.pickup());
-            if (pickup == null || pickup > maxPickupSeconds) throw new RideException(RideException.Code.TOO_FAR);
+            if (pickup == null || pickup > maxPickupSeconds.getAsInt()) throw new RideException(RideException.Code.TOO_FAR);
             Integer ride = trip.seconds() != null ? trip.seconds() : pickupTimes.pickupSeconds(trip.pickup(), trip.dropoff());
             Integer onward = pickupTimes.pickupSeconds(trip.dropoff(), trip.destination());
             Integer direct = pickupTimes.pickupSeconds(trip.position(), trip.destination());
@@ -1879,7 +1898,7 @@ public final class PersistentRideService {
                     state, instant(rs.getObject("hold_expires_at", LocalDateTime.class)), arrived == null ? null : instant(arrived),
                     isClient ? "client" : "driver", code, (Long) rs.getObject("refund_xaf", Long.class), pickup, quote.destination(),
                     driver == null ? null : driver.position(), driver == null ? null : driver.at(),
-                    isClient || !driverRoadsApart ? quotes.route(quote.quoteId()) : null, card, clientName,
+                    isClient || !driverRoadsApart.getAsBoolean() ? quotes.route(quote.quoteId()) : null, card, clientName,
                     // K43: only the client sees his launch offer; the driver sees his normal price and share.
                     isClient ? rs.getLong("discount_xaf") : 0, proposal,
                     // Founder, 9 December 2026: how many messages the other party sent, so the screen shows a new one.

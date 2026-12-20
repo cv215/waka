@@ -219,6 +219,41 @@ class QuoteMySqlVerificationTest {
                 () -> served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, bonaberi, deido));
     }
     /** Second reading of 19 December 2026: the exact edges, 30 000.4 m and 30 000.5 m between two towns, 60 000 m inside one. */
+    /** Founder, 20 December 2026 (« Accepter l'écart »): a road measured for one map is never reused for the other. */
+    @Test void theRoadCacheKnowsItsService() {
+        var chosen = new java.util.concurrent.atomic.AtomicReference<>(com.waka.geo.MapProvider.GOOGLE);
+        var googleCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var ourCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var router = new com.waka.geo.MapsRouter(audience -> chosen.get(), roads(googleCalls, 2874), roads(ourCalls, 3215), () -> true);
+        var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                new JdbcFareScheduleRepository(jdbc), "launch-v5", router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS),
+                com.waka.geo.ServedAreas.LAUNCH, clock);
+        GeoPoint akwa = point("4.0500", "9.7000"), bonapriso = point("4.0300", "9.6950");
+        Login login = login(contact);
+        var first = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, bonapriso);
+        chosen.set(com.waka.geo.MapProvider.OUIMOON);
+        var second = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, bonapriso);
+        chosen.set(com.waka.geo.MapProvider.GOOGLE);
+        var third = served.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, akwa, bonapriso);
+        assertEquals(2874, metres(first.quoteId()));
+        assertEquals(3215, metres(second.quoteId()), "measured by our engine, not the road kept for Google");
+        assertEquals(2874, metres(third.quoteId()), "Google's road kept for Google");
+        assertEquals(1, googleCalls.get());
+        assertEquals(1, ourCalls.get());
+    }
+
+    private int metres(UUID quote) {
+        return jdbc.queryForObject("SELECT distance_metres FROM quote WHERE gate_hash=? AND id=?", Integer.class, gate, quote.toString());
+    }
+
+    private static com.waka.geo.RoadProvider roads(java.util.concurrent.atomic.AtomicInteger calls, long metres) {
+        return new com.waka.geo.RoadProvider() {
+            @Override public BigDecimal roadDistanceMetres(GeoPoint from, GeoPoint to) { calls.incrementAndGet(); return BigDecimal.valueOf(metres); }
+            @Override public Integer pickupSeconds(GeoPoint from, GeoPoint to) { calls.incrementAndGet(); return 100; }
+            @Override public String encodedPath(List<GeoPoint> stops) { calls.incrementAndGet(); return null; }
+        };
+    }
+
     @Test void theEdgesOfTheCityRule() {
         var served = new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
                 new JdbcFareScheduleRepository(jdbc), "launch-v5", (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);

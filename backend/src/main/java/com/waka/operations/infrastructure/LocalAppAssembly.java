@@ -442,27 +442,38 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.MapsCalls mapsCalls(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
         return new com.waka.identity.admin.MapsCalls(jdbc, sessions.identityGateHash(), clock, SMALL_WRITES);
     }
+    /** Founder, 20 December 2026 (« Bouton dans l'admin »): the passengers' and the drivers' map (V94), read every 30 seconds. */
+    @Bean com.waka.geo.MapsChoice mapsChoice(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
+        return new com.waka.geo.MapsChoice(jdbc, sessions.identityGateHash(), clock);
+    }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls) {
-        RoadProvider roads = routes(mapsCalls);
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
+        // The prices follow the passengers' map, chosen again at each new road.
+        com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
         return new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v5",
-                roads != null ? roads : LocalAppAssembly::straightLineMetres, com.waka.geo.ServedAreas.LAUNCH, clock);
+                router != null ? router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS) : LocalAppAssembly::straightLineMetres,
+                com.waka.geo.ServedAreas.LAUNCH, clock);
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls) {
-        // Google road time when its key is given; otherwise about 25 km/h in town, from the straight-line estimate.
-        RoadProvider roads = routes(mapsCalls);
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
+        // The pickups, the proposals and the drivers' roads follow the drivers' map; without any maps service (local trials
+        // only), about 25 km/h in town from the straight-line estimate.
+        com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
+        RoadProvider driven = router == null ? null : router.measuring(com.waka.geo.MapsChoice.Audience.DRIVERS);
         // Kept a few minutes: the screens poll, the matching weighs the same points again (no new maps call).
-        PickupTimeProvider pickup = roads != null ? new com.waka.geo.CachedPickupTimes(roads, clock)
+        PickupTimeProvider pickup = driven != null ? new com.waka.geo.CachedPickupTimes(driven, clock)
                 : (from, to) -> straightLineMetres(from, to).divide(BigDecimal.valueOf(6.94), 0, RoundingMode.UP).intValueExact();
-        RoadProvider driven = driverRoutes(mapsCalls);
         PersistentRideService rides = new PersistentRideService(sessions, jdbc, applications, quotes, fares, pickup,
                 driven != null ? driven : RoutePathProvider.STRAIGHT, profiles, profileCrypto("ride"), clock);
-        rides.driverRoadsApart(driven != roads);
-        // His driver's way, drawn on the client's own map.
-        rides.clientsSeeRoadsOf(roads != null ? roads : RoutePathProvider.STRAIGHT);
-        if (roads instanceof com.waka.geo.MapboxRoutesProvider) rides.pickupWithin(PersistentRideService.MAX_PICKUP_SECONDS_MAPBOX);
+        if (router != null) {
+            rides.driverRoadsApart(router::driverRoadsApart);
+            // His driver's way, drawn on the client's own map.
+            rides.clientsSeeRoadsOf(router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS));
+            rides.pickupWithin(router::maxPickupSeconds);
+        } else {
+            rides.clientsSeeRoadsOf(RoutePathProvider.STRAIGHT);
+        }
         // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
         rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
         return rides;
@@ -489,23 +500,17 @@ public class LocalAppAssembly {
     }
 
     /**
-     * Address search (K35) around the launch city: our own list of places with the Mapbox map (Google's addresses may not
-     * be shown there), else Google when its server key is given, then our own list once its daily allowance is spent;
-     * otherwise none (503).
+     * Address search (K35) around the launch city: Google when its server key is given, then our own list once its daily
+     * allowance is spent; otherwise none (503). Since 20 December 2026 the Mapbox token no longer changes it: the map is
+     * chosen in the administration.
      */
     @Bean PlacesProvider places(com.waka.identity.admin.MapsCalls mapsCalls) {
         GeoPoint centre = new GeoPoint(new BigDecimal("3.848"), new BigDecimal("11.502"));
-        String mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN"), key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
+        String key = System.getenv("WAKA_GOOGLE_SERVER_KEY");
         GooglePlacesProvider google = null;
         if (key != null) {
             google = new GooglePlacesProvider(key, centre, 20_000, mapsLimit("WAKA_GOOGLE_PLACES_DAILY_LIMIT", GooglePlacesProvider.DAILY_LIMIT));
             google.countInto(mapsCalls);
-        }
-        // Our own names for Cameroon with the Mapbox map; the French State's open addresses for the Nord of France (founder,
-        // 18 December 2026: « Adresses de l'État »; Google's places may not be shown on a Mapbox map).
-        if (mapbox != null && !mapbox.isBlank()) {
-            return new com.waka.geo.RegionPlacesProvider(new com.waka.geo.OwnPlacesProvider(centre),
-                    new com.waka.geo.IgnPlacesProvider(com.waka.geo.ServedAreas.NORD), com.waka.geo.ServedAreas.NORD);
         }
         if (google == null) return null;
         // Founder, 19 December 2026 (« Puis nos lieux »): with the clients' Google map, Google while today's allowance lasts,
@@ -515,34 +520,23 @@ public class LocalAppAssembly {
     }
 
     /**
-     * Mapbox when its token is given (its roads may then be drawn on the clients' Mapbox map, which Google's may not); else
-     * Google Routes when the server key was saved by tools/save-google-maps-keys.ps1; otherwise null (straight lines).
-     * One instance for quotes, pickups and voyages, so the daily allowance is shared.
+     * Founder, 20 December 2026 (« Bouton dans l'admin », « Notre moteur »): Google Routes when the server key was saved by
+     * tools/save-google-maps-keys.ps1, our own engine when WAKA_ROUTE_ENGINE gives its address on this machine, each public
+     * following its map. One router for quotes, pickups and voyages, so Google's daily allowance is shared. Without any
+     * service, null: straight lines, for local trials only. The Mapbox classes stay, no longer assembled.
      */
-    private RoadProvider routes, driverRoutes;
-    private synchronized RoadProvider routes(com.waka.geo.MapsUsage usage) {
-        String key = System.getenv("WAKA_GOOGLE_SERVER_KEY"), mapbox = System.getenv("WAKA_MAPBOX_PUBLIC_TOKEN");
-        if (routes == null && mapbox != null && !mapbox.isBlank()) {
-            var roads = new com.waka.geo.MapboxRoutesProvider(mapbox.strip(),
-                    mapsLimit("WAKA_MAPBOX_DAILY_LIMIT", com.waka.geo.MapboxRoutesProvider.DAILY_LIMIT));
-            roads.countInto(usage);
-            routes = roads;
-        }
-        if (routes == null) routes = googleRoutes(key, usage);
+    private com.waka.geo.MapsRouter router;
+    private boolean routerBuilt;
+    private synchronized com.waka.geo.MapsRouter router(com.waka.geo.MapsChoice choice, com.waka.geo.MapsUsage usage) {
+        if (routerBuilt) return router;
+        RoadProvider google = googleRoutes(System.getenv("WAKA_GOOGLE_SERVER_KEY"), usage);
+        String engine = System.getenv("WAKA_ROUTE_ENGINE");
+        com.waka.geo.ValhallaRoads ours = engine == null || engine.isBlank() ? null : new com.waka.geo.ValhallaRoads(engine);
         // Real prices need real road distances: never straight lines in production.
-        if (routes == null && production) throw new IllegalStateException("PRODUCTION_MAPS_REQUIRED");
-        return routes;
-    }
-
-    /**
-     * The roads drawn for the drivers, whose map stays Google's (founder, 15 December 2026: « Clients, en aperçu »; Mapbox
-     * wants to be asked first for an app used in a vehicle). The same instance as the clients' when only one service is given.
-     */
-    private synchronized RoadProvider driverRoutes(com.waka.geo.MapsUsage usage) {
-        RoadProvider clients = routes(usage);
-        if (!(clients instanceof com.waka.geo.MapboxRoutesProvider)) return clients;
-        if (driverRoutes == null) driverRoutes = googleRoutes(System.getenv("WAKA_GOOGLE_SERVER_KEY"), usage);
-        return driverRoutes == null ? clients : driverRoutes;
+        if (google == null && ours == null && production) throw new IllegalStateException("PRODUCTION_MAPS_REQUIRED");
+        router = google == null && ours == null ? null : new com.waka.geo.MapsRouter(choice, google, ours);
+        routerBuilt = true;
+        return router;
     }
 
     private static RoadProvider googleRoutes(String key, com.waka.geo.MapsUsage usage) {
@@ -573,8 +567,9 @@ public class LocalAppAssembly {
     }
     /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */
     @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls) {
-        RoadProvider roads = routes(mapsCalls);
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
+        com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
+        RoadProvider roads = router == null ? null : router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS);
         return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
                 new com.waka.mobility.voyage.VoyageRoads(roads != null ? roads : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
     }

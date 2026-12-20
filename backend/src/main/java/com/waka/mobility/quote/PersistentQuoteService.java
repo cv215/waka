@@ -191,13 +191,20 @@ public final class PersistentQuoteService {
     private RouteDistanceProvider.RoadRoute road(GeoPoint origin, GeoPoint destination, UUID account) {
         if (!area.joins(origin, destination)) throw new QuoteException(QuoteException.Code.OUTSIDE_SERVICE_AREA);
         String trip = neighbourhood(origin) + ";" + neighbourhood(destination);
+        // Founder, 20 December 2026 (« Accepter l'écart »): a road measured for one map is never reused for the other.
+        RouteDistanceProvider measuring = routes;
+        if (routes instanceof com.waka.geo.MapsRouter.Switched switched) {
+            var pick = switched.pick();
+            measuring = pick.roads();
+            trip = pick.provider().wire() + ";" + trip;
+        }
         KeptRoad kept = roads.get(trip);
         RouteDistanceProvider.RoadRoute road;
         if (kept != null && clock.instant().isBefore(kept.at().plus(ROAD_KEPT))) {
             road = kept.road();
         } else {
             if (account != null && !allowed(account)) throw new QuoteException(QuoteException.Code.TOO_MANY_REQUESTS);
-            try { road = routes.roadRoute(origin, destination); }
+            try { road = measuring.roadRoute(origin, destination); }
             catch (RouteDistanceProvider.RouteUnavailableException | RuntimeException hidden) {
                 throw new QuoteException(QuoteException.Code.ROUTE_UNAVAILABLE);
             }

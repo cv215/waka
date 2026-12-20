@@ -65,12 +65,15 @@ final class DriverChoice {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Weighed> eldest) { return size() > SIZE; }
     });
 
-    private volatile int longest = PersistentRideService.MAX_PICKUP_SECONDS;
+    private volatile java.util.function.IntSupplier longest = () -> PersistentRideService.MAX_PICKUP_SECONDS;
 
     DriverChoice(PickupTimeProvider roads) { this.roads = Objects.requireNonNull(roads); }
 
     /** The longest road time to a client, as the maps service in use counts it. */
-    void pickupWithin(int seconds) { longest = seconds; }
+    void pickupWithin(int seconds) { longest = () -> seconds; }
+
+    /** Read at each search: the drivers' map of the moment (founder, 20 December 2026). */
+    void pickupWithin(java.util.function.IntSupplier seconds) { longest = java.util.Objects.requireNonNull(seconds); }
 
     /** Null: to be weighed, as one of the round's {@link #NEW_TIMINGS_PER_ROUND}; false: not proposable for the minute. */
     Boolean known(UUID search, Candidate driver, Instant now) {
@@ -126,7 +129,7 @@ final class DriverChoice {
     private Weighed time(Weighed driver, GeoPoint pickup) {
         try {
             Integer seconds = roads.pickupSeconds(driver.position(), pickup);
-            return seconds == null || seconds < 0 || seconds > longest ? driver.refuse() : driver.timed(seconds);
+            return seconds == null || seconds < 0 || seconds > longest.getAsInt() ? driver.refuse() : driver.timed(seconds);
         } catch (RouteUnavailableException | RuntimeException unavailable) { return driver.refuse(); }
     }
 
