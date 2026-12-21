@@ -129,4 +129,68 @@ class VoyageRoadsTest {
         var city = CameroonCities.city(code);
         return new GeoPoint(java.math.BigDecimal.valueOf(city.lat()), java.math.BigDecimal.valueOf(city.lng()));
     }
+
+    // Founder, 22 December 2026: the times of a voyage come from our own engine, between the places the driver chose.
+    private static final VoyagePlaces.Place EDEA = new VoyagePlaces.Place("p1", "Edéa", "Littoral", null, 3.799, 10.126, true);
+    private static final VoyagePlaces.Place DOUALA = new VoyagePlaces.Place("p2", "Douala", "Littoral", null, 4.043, 9.706, true);
+
+    private VoyageRoads ours(int perAccount) {
+        return new VoyageRoads(new RoutePathProvider() {
+            @Override public String encodedPath(List<GeoPoint> stops) { throw new AssertionError(); }
+            @Override public Road road(GeoPoint from, GeoPoint to) throws RouteUnavailableException {
+                calls.add(from.canonical() + ">" + to.canonical());
+                if (down) throw new RouteUnavailableException();
+                return none ? null : new Road(90_000, 5_400, "_p~iF~ps|U");
+            }
+        }, clock, perAccount, 2_000);
+    }
+
+    @Test void placesRoadReadOncePerDay() throws RouteUnavailableException {
+        VoyageRoads roads = ours(60);
+        for (int i = 0; i < 20; i++) assertEquals(5_400, roads.betweenPlaces("awa", EDEA, DOUALA).orElseThrow().seconds());
+        assertEquals(1, calls.size());
+        now = now.plus(Duration.ofHours(25));
+        roads.betweenPlaces("ben", EDEA, DOUALA);
+        assertEquals(2, calls.size(), "read again the next day");
+        assertEquals(java.util.Optional.empty(), roads.betweenPlaces("awa", EDEA, EDEA));
+        assertEquals(2, calls.size(), "nothing asked for one place");
+    }
+
+    @Test void placesRoadIgnoresTheScreen() throws RouteUnavailableException {
+        VoyageRoads roads = ours(60);
+        var onGoogle = com.waka.geo.MapScreen.showing(com.waka.geo.MapProvider.GOOGLE, () -> {
+            try { return roads.betweenPlaces("awa", EDEA, DOUALA); } catch (RouteUnavailableException e) { throw new AssertionError(e); }
+        });
+        assertEquals(onGoogle, roads.betweenPlaces("awa", EDEA, DOUALA));
+        assertEquals(1, calls.size(), "the same road whatever the screen shows");
+    }
+
+    @Test void placesPerAccountCap() throws RouteUnavailableException {
+        VoyageRoads roads = ours(3);
+        for (int i = 0; i < 3; i++) {
+            var other = new VoyagePlaces.Place("q" + i, "Lieu " + i, "Littoral", null, 4 + i * 0.1, 9.8, false);
+            roads.betweenPlaces("awa", EDEA, other);
+        }
+        var fourth = new VoyagePlaces.Place("q9", "Lieu 9", "Littoral", null, 4.9, 9.8, false);
+        assertThrows(RouteUnavailableException.class, () -> roads.betweenPlaces("awa", EDEA, fourth), "try again later, never « no road »");
+        assertEquals(3, calls.size());
+        assertTrue(roads.betweenPlaces("awa", EDEA, new VoyagePlaces.Place("q0", "Lieu 0", "Littoral", null, 4, 9.8, false)).isPresent(),
+                "the roads already read stay open");
+        roads.betweenPlaces("ben", EDEA, fourth);
+        assertEquals(4, calls.size(), "another account is not held back");
+    }
+
+    @Test void placesEngineDownThrows() throws RouteUnavailableException {
+        VoyageRoads roads = ours(60);
+        down = true;
+        assertThrows(RouteUnavailableException.class, () -> roads.betweenPlaces("awa", EDEA, DOUALA));
+        assertThrows(RouteUnavailableException.class, () -> roads.betweenPlaces("awa", EDEA, DOUALA));
+        assertEquals(1, calls.size(), "not asked again before ten minutes");
+        down = false;
+        now = now.plus(Duration.ofMinutes(11));
+        assertTrue(roads.betweenPlaces("awa", EDEA, DOUALA).isPresent());
+        none = true;
+        now = now.plus(Duration.ofDays(2));
+        assertEquals(java.util.Optional.empty(), roads.betweenPlaces("awa", DOUALA, EDEA), "no road at all is an answer");
+    }
 }
