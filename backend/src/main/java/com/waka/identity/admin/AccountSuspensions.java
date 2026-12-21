@@ -88,6 +88,25 @@ public final class AccountSuspensions {
         }, code -> new Result<AccountSheet>(null, code)));
     }
 
+    /**
+     * For the full sheet of a person ({@link PeopleDirectory}), inside the agent's administrative transaction: whether this
+     * account exists for him. Never a closed account; an attempt on the team leaves its DENIED line, as here.
+     */
+    boolean reaches(Instant now, PersistentAdminService.AdminContext context, UUID accountId, String deniedEvent) {
+        boolean founder = context.allows(AdminFunction.HABILITATIONS);
+        Target target = target(accountId.toString(), false);
+        if (target == null || "CLOSING".equals(target.status)) return false;
+        if (visible(target, context.accountId().toString(), founder)) return true;
+        denied(now, context, founder, target, deniedEvent, AdminException.Code.NOT_FOUND);
+        return false;
+    }
+
+    /** The same sheet as {@link #sheet}, for {@link PeopleDirectory}, inside its read-only transaction; null once out of reach. */
+    AccountSheet shown(UUID accountId, String actor, boolean founder, Instant now) {
+        Target target = target(accountId.toString(), false);
+        return !visible(target, actor, founder) || "CLOSING".equals(target.status) ? null : view(target, actor, founder, now);
+    }
+
     /** Suspends the account: see the class. */
     public AccountSheet suspend(char[] token, String client, char[] adminToken, UUID accountId, UUID key, String reason) {
         return decide("suspend", token, client, adminToken, accountId, key, reason);

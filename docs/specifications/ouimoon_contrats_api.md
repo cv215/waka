@@ -1543,3 +1543,43 @@ Quand les droits d'un chauffeur s'arrêtent pendant une course (essai fini, piè
 **Message à tous.** En haut de l'application (`shown`), par notification silencieuse (`push`, genre `announcement`), ou les deux, dans la langue de chacun. Un message retiré ne part plus à ceux qui restent. « Important » part avant un envoi « information » en cours, à toute heure et vers tous les téléphones inscrits.
 
 Preuves : `FounderControlsMySqlVerificationTest` (23 scénarios), `PricesInPercentTest`, `PublicAppControllerTest`, `EmailAccountsMySqlVerificationTest.theSignUpsOnHoldOpenNoNewAccountByAnyWay`, `controls_page_test.dart` (administration), `app_controls_test.dart` et `founder_settings_test.dart` (application).
+
+### K76 - Personnes : la liste et la fiche des clients et des chauffeurs (21 décembre 2026)
+
+Le fondateur : « il nous faut garder les infos des utilisateurs dans l'admin et meme de ceux des chauffeurs ». L'administration n'ouvrait une fiche que par son identifiant technique, sans nom ni e-mail. Rien de nouveau n'est recueilli : ces deux routes lisent ce que le serveur garde déjà.
+
+- **Qui.** Le super administrateur (`HABILITATIONS`) et l'assistance (`ASSISTANCE`), avec les deux preuves de l'administration ; toute autre fonction : 403 `ACTION_NOT_ALLOWED`. Réponses `no-store`. Aucun export.
+- **La liste et la recherche.** `POST /api/v1/admin/people` avec `{"filter": "all" | "clients" | "drivers" | "suspended", "search": "…", "cursor": "…"}`, les deux derniers facultatifs. C'est un POST pour que le nom ou l'adresse cherchés ne passent jamais dans une adresse web. 30 personnes par page, les plus récentes d'abord. Une recherche est une adresse e-mail entière, un identifiant, ou une partie du nom (2 à 80 caractères, sans tenir compte des accents, des majuscules ni de l'ordre des mots). Réponse 200 :
+
+```json
+{"people": [{"accountId": "…", "name": "Marie Ngo", "email": "ma…@gmail.com", "kind": "client", "team": false, "registeredAt": "…", "lastOpenedAt": "…", "state": "active"}],
+ "next": "1766223000000000_…", "capReached": false, "namesRead": 20000,
+ "totals": {"accounts": 1254, "clients": 1200, "drivers": 54, "suspended": 3}, "remaining": 119}
+```
+
+  `kind` : `client`, `application` (dossier de chauffeur en cours), `taxi` ou `private` (dossier validé). `state` : `active` ou `suspended`. `name`, `email`, `lastOpenedAt` et `next` peuvent être `null`. `totals` : avec la première page sans recherche seulement ; `accounts` compte aussi les comptes suspendus, `clients` tous ceux dont aucun dossier n'est validé. `remaining` : les pages ou recherches encore possibles, `null` pour le super administrateur. Les noms sont chiffrés en base : une recherche par nom les lit par blocs de 1 000, sur les 20 000 comptes les plus récents (`namesRead`), et le dit quand elle s'arrête là (`capReached`).
+- **La fiche.** `GET /api/v1/admin/people/{accountId}`, réponse 200 :
+
+```json
+{"accountId": "…", "name": "Samuel Ondoa", "shownToDrivers": "Sam", "email": "samuel.ondoa@gmail.com", "emailVerified": true, "signIn": ["email", "google"],
+ "kind": "private", "registeredAt": "…", "lastOpenedAt": "…", "devices": [{"kind": "android_store", "lastOpenedAt": "…"}],
+ "account": {"…": "la fiche de suspension de GET /api/v1/admin/accounts/{accountId}, à l'identique"},
+ "client": {"ridesFinished": 17, "ridesCancelled": 4, "voyageSeats": 3, "spentXaf": 45600, "heldXaf": 1250, "creditXaf": 2750, "earningsXaf": 0},
+ "driver": {"category": "private", "applicationId": null, "fileState": "approved", "submittedAt": "…", "updatedAt": "…",
+            "vehicle": {"brand": "Kia", "model": "Rio", "year": 2018, "color": "Grise", "registration": "LT 455-CD", "seats": 3},
+            "subscriptionOn": false, "trialStartedAt": "…", "trialEndsAt": null, "paidUntil": null, "paidDaysLeft": 0, "ridesDriven": 41, "voyagesDriven": 2,
+            "earningsXaf": 9000, "earnedXaf": 112000, "withdrawnXaf": 103000},
+ "withdrawalNumber": {"registered": true, "lastDigits": "31"}, "incidents": {"reported": 1, "against": 2},
+ "latest": [{"kind": "ride", "role": "client", "at": "…", "from": "Yaoundé", "to": null, "seats": 1, "priceXaf": 380, "state": "finished"}],
+ "remaining": 59}
+```
+
+  `driver` vaut `null` sans dossier. `subscriptionOn` : l'abonnement est demandé (contrat K77) ; éteint, aucun essai ni jour payé ne court, `trialEndsAt` et `paidUntil` valent `null`, et `paidDaysLeft` compte les jours payés gardés. `applicationId` : seulement pour qui examine aussi les dossiers (`ADMISSION`, ou le super administrateur). `signIn` vaut `["phone"]` pour un compte d'avant le 4 décembre 2026. Le numéro de retrait vérifié n'est gardé que par son empreinte : `lastDigits` (deux chiffres, jamais plus) vient d'un retrait ou d'un dépôt déjà fait avec ce numéro, sinon `null`. Une course en ville ne garde pas de ville d'arrivée lisible : `to` vaut `null`. `latest` : 20 trajets au plus. L'argent vient du registre par les classes de paiement existantes ; la fiche n'écrit aucune ligne d'argent.
+- **L'assistance.** Dans la liste, l'adresse est masquée (« pa…@gmail.com ») ; dans la fiche, elle est entière. Les comptes de l'équipe et celui du fondateur n'existent pas pour elle : absents de la liste, des totaux et des recherches, 404 en fiche. Par agent et sur 24 heures glissantes : 120 pages ou recherches et 60 fiches différentes (la même fiche rouverte ne compte pas), puis 429 `RATE_LIMITED` avec `Retry-After`. Le compte se fait sur la ligne de l'agent verrouillée : des demandes envoyées ensemble ne passent pas la limite. Le super administrateur n'a pas de limite.
+- **404 et comptes fermés.** Un identifiant inconnu, un compte fermé ou effacé, un compte de l'équipe pour l'assistance : le même 404 `RESOURCE_NOT_FOUND`. Un compte fermé ou effacé n'apparaît nulle part, même pour le super administrateur ; l'effacement à 30 jours ne change pas.
+- **400.** Filtre, curseur ou recherche invalides, champ en plus, paramètre dans l'adresse. Aucune réponse d'erreur ne répète ce qui a été demandé.
+- **Journal.** `PEOPLE_LIST_READ` (motif `LIST_ALL`, `LIST_CLIENTS`, `LIST_DRIVERS`, `LIST_SUSPENDED`, `SEARCH_NAME`, `SEARCH_EMAIL` ou `SEARCH_ACCOUNT`), `PERSON_SHEET_READ` (`FULL_SHEET`), et le refus `PERSON_SHEET_DENIED` d'un compte de l'équipe. Jamais le texte cherché, un nom ni une adresse.
+- **Base.** Migration V100 : table `people_lookup` (le compte du jour de chaque agent, effacé au-delà de 24 heures à sa lecture suivante) et les index de la liste et de la fiche.
+- **Écran.** Rubrique « Personnes » dans « Opérations » : liste puis fiche dans une nouvelle page sur téléphone, côte à côte à partir de 1 180 px. La suspension y est le bloc de « Assistance », avec ses règles et ses limites (`POST /api/v1/admin/accounts/{accountId}/suspensions` et `/suspension-lifts`).
+
+Preuves : `PeopleDirectoryMySqlVerificationTest` (droits, totaux, pages, recherche, plafond, équipe invisible, limites sous demandes simultanées, comptes fermés, argent et trajets de la fiche, journal sans donnée personnelle, aucune autre écriture), `AdminPeopleControllerTest` (les deux preuves, corps strict, refus sans écho), `people_page_test.dart` (lecture stricte, recherche dans le corps, nom contenant du script affiché en texte, refus à l'endroit du geste, 280 à 1 920 px en clair et en sombre).

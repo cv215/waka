@@ -10,10 +10,13 @@ import 'models.dart';
 /// Founder, 19 December 2026 (« Les 4 corrections »): the sheet of one account, found by its identifier (the person reads
 /// it in Ouimoon, Compte, Mes données), with « Suspendre le compte » and « Lever la suspension ». Each needs a reason and
 /// a confirmation; the server decides who may (never oneself nor the founder; the team is the founder's) and writes every
-/// decision and every reading to the journal.
+/// decision and every reading to the journal. With [known], the sheet of « Personnes » already read it: no identifier to
+/// type, and [onChanged] says what a decision made of the account.
 class AccountSheetCard extends StatefulWidget {
-  const AccountSheetCard({super.key, required this.session});
+  const AccountSheetCard({super.key, required this.session, this.known, this.onChanged});
   final AgentSession session;
+  final AccountSheet? known;
+  final ValueChanged<AccountSheet>? onChanged;
   @override
   State<AccountSheetCard> createState() => _AccountSheetCardState();
 }
@@ -23,7 +26,7 @@ typedef _Pending = ({String account, bool lift, String reason, String key});
 
 class _AccountSheetCardState extends State<AccountSheetCard> {
   final _id = TextEditingController();
-  AccountSheet? _sheet;
+  late AccountSheet? _sheet = widget.known;
   String? _problem, _done;
   bool _busy = false;
   _Pending? _pending;
@@ -114,6 +117,7 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
             _done = lift ? 'Suspension levée. Le compte est actif ; la personne se reconnecte.' : 'Compte suspendu. Toutes ses '
                 'connexions sont coupées.';
           });
+          widget.onChanged?.call(after);
         }
       } on ApiProblem catch (problem) {
         // A definite answer: a new attempt is a new decision. Unknown (no reliable answer): the same key is kept.
@@ -122,7 +126,10 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
         if ({'ALREADY_SUSPENDED', 'NOT_SUSPENDED', 'FOUNDER_ONLY', 'ACCOUNT_NOT_ACTIVE'}.contains(problem.code)) {
           try {
             final fresh = await s.api.accountSheet(s.client!, s.clientRef, s.admin!, sheet.accountId);
-            if (mounted) setState(() => _sheet = fresh);
+            if (mounted) {
+              setState(() => _sheet = fresh);
+              widget.onChanged?.call(fresh);
+            }
           } on Object {
             // The refusal says enough; the sheet stays as it was read.
           }
@@ -163,6 +170,8 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
     final scheme = theme.colorScheme;
     final busyNow = sheet?.rides != 0 || sheet?.voyages != 0 || sheet?.payments != 0;
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.known != null) Text('État du compte', style: theme.textTheme.titleMedium)
+      else ...[
       Text('Fiche d’un compte', style: theme.textTheme.titleMedium),
       const Text('Saisis l’identifiant du compte : la personne le trouve dans Ouimoon, Compte, Mes données. Chaque lecture est '
           'inscrite au journal.'),
@@ -174,10 +183,10 @@ class _AccountSheetCardState extends State<AccountSheetCard> {
         )),
         FilledButton(onPressed: _busy || _id.text.trim().isEmpty ? null : _open, child: const Text('Afficher la fiche')),
       ]),
+      ],
       if (sheet != null) ...[
         const SizedBox(height: 12),
-        AccountIdLine(sheet.accountId),
-        const SizedBox(height: 8),
+        if (widget.known == null) ...[AccountIdLine(sheet.accountId), const SizedBox(height: 8)],
         Wrap(spacing: 8, runSpacing: 4, children: [
           Chip(
             avatar: Icon(sheet.suspended ? Icons.block : sheet.state == 'closing' ? Icons.hourglass_bottom : Icons.check_circle_outline,

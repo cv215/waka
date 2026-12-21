@@ -101,6 +101,18 @@ public final class Ledger {
         return in == null ? 0 : in;
     }
 
+    /** One line an account took part in, with the journal it belongs to. */
+    public record Movement(String journal, String debit, String credit, long amountXaf) { }
+
+    /** Every line of one account as the server wrote it, oldest first, for a summary to read: nothing is decided from it. */
+    public static List<Movement> movements(JdbcTemplate jdbc, String gate, String account) {
+        LedgerGuard guard = LedgerGuard.of(gate);
+        if (guard != null) return guard.movements(account);
+        return jdbc.query("SELECT id,journal,debit_account,credit_account,amount_xaf FROM ledger_entry WHERE gate_hash=? AND credit_account=? UNION ALL "
+                + "SELECT id,journal,debit_account,credit_account,amount_xaf FROM ledger_entry WHERE gate_hash=? AND debit_account=? ORDER BY id",
+                (rs, n) -> new Movement(rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5)), gate, account, gate, account);
+    }
+
     /** The lines of a journal as the server wrote them; empty when it wrote none. */
     public static List<Line> lines(JdbcTemplate jdbc, String gate, String journal) {
         LedgerGuard guard = LedgerGuard.of(gate);

@@ -9,8 +9,8 @@ export 'finance_page.dart' show francs;
 import 'models.dart';
 
 /// Where a task is handled: one section of the administration per kind of work.
-enum AdminSection { today, tasks, controls, applications, assistance, supportMail, finance, promotions, privacy, statistics, zones, media, team, grants, emailBudget,
-  settings, maps, notes, audit, upcoming }
+enum AdminSection { today, tasks, controls, applications, assistance, people, supportMail, finance, promotions, privacy, statistics, zones, media, team, grants,
+  emailBudget, settings, maps, notes, audit, upcoming }
 
 /// A payment dispute waiting longer than this brings one line to « À traiter » (decision due at 24 hours).
 const _alertAfter = Duration(hours: 12), _decisionWithin = Duration(hours: 24);

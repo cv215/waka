@@ -313,6 +313,13 @@ public final class LedgerGuard {
                 .mapToLong(line -> line.credit.equals(account) ? line.amount : -line.amount).sum();
     }
 
+    /** The genuine lines this account took part in, oldest first ({@link Ledger#movements}). */
+    List<Ledger.Movement> movements(String account) {
+        return genuine(jdbc.query("SELECT * FROM ledger_entry WHERE gate_hash=? AND credit_account=? UNION ALL "
+                + "SELECT * FROM ledger_entry WHERE gate_hash=? AND debit_account=? ORDER BY id", ENTRY, gate, account, gate, account)).stream()
+                .map(line -> new Ledger.Movement(line.journal, line.debit, line.credit, line.amount)).toList();
+    }
+
     /** The lines of one journal, in order. */
     List<Written> journal(String journal) {
         var lines = jdbc.query("SELECT * FROM ledger_entry WHERE gate_hash=? AND journal=? ORDER BY line_no", ENTRY, gate, journal);

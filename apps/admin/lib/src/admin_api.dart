@@ -8,6 +8,7 @@ import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web
 import 'driver_withdrawals.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
+import 'people.dart';
 import 'staff_notices.dart' show NoticeSettings, StaffNoticePage;
 import 'support_mail.dart';
 
@@ -657,6 +658,25 @@ class AdminApi {
     if (address.isEmpty || address.length > 254 || !address.contains('@')) throw const ApiProblem(400, 'EMAIL_INVALID');
     return DeviceSearch.parse(await _json('POST', '/api/v1/admin/devices/search', 200, session: session, clientRef: clientRef,
         admin: admin, body: {'email': address}));
+  }
+
+  /// Founder, 21 December 2026, the super administrator and ASSISTANCE: a page of the people, newest first, or a search by a
+  /// whole address, an identifier or a part of a name. What is searched travels in the body, never in an address that a
+  /// server or a history keeps. A search reads up to 20 000 names: it has more time than the other calls.
+  Future<PeoplePageData> people(ClientSession session, String clientRef, AdminSession admin, {required String filter, String? search,
+      String? cursor}) async {
+    if (!peopleFilters.containsKey(filter) || (search?.length ?? 1) > 254) throw const ApiProblem(400, 'INVALID_REQUEST');
+    if (cursor != null) pageCursor(cursor);
+    return PeoplePageData.parse(await _json('POST', '/api/v1/admin/people', 200, session: session, clientRef: clientRef, admin: admin,
+        body: {'filter': filter, 'search': ?search, 'cursor': ?cursor}, maxBytes: 131072, timeout: const Duration(seconds: 30)));
+  }
+
+  /// The whole sheet of one person; the server writes the reading to the journal.
+  Future<PersonSheet> person(ClientSession session, String clientRef, AdminSession admin, String accountId) async {
+    final sheet = PersonSheet.parse(await _json('GET', '/api/v1/admin/people/${uuid(accountId)}', 200, session: session,
+        clientRef: clientRef, admin: admin, maxBytes: 131072));
+    if (sheet.accountId != accountId) throw const ResponseShapeError();
+    return sheet;
   }
 
   /// ADMISSION: the identity videos waiting for a decision, oldest first.

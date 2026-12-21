@@ -13,8 +13,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -142,6 +147,24 @@ public final class EmailAccounts {
         if (rows.isEmpty() || rows.getFirst()[1] == null) return null;
         try { return decrypt((byte[]) rows.getFirst()[1], (String) rows.getFirst()[0]); }
         catch (RuntimeException unreadable) { return null; }
+    }
+
+    /**
+     * Founder, 21 December 2026 (« Personnes » of the administration): the addresses of these accounts, open or suspended,
+     * read together inside the caller's transaction. An account without an address, closed, erased, or whose address cannot
+     * be read is absent. Who may read them is decided by PeopleDirectory; they never reach a log or an exception.
+     */
+    public Map<UUID, String> addressesForReading(Collection<UUID> accounts) {
+        Map<UUID, String> addresses = new HashMap<>();
+        if (accounts.isEmpty()) return addresses;
+        List<Object> arguments = new ArrayList<>(List.of(gate));
+        accounts.forEach(account -> arguments.add(account.toString()));
+        jdbc.query("SELECT id,email_lookup_mac,email_cipher FROM identity_account WHERE gate_hash=? AND status IN ('ACTIVE','DISABLED') "
+                + "AND email_cipher IS NOT NULL AND id IN (" + String.join(",", Collections.nCopies(accounts.size(), "?")) + ")", rs -> {
+            try { addresses.put(UUID.fromString(rs.getString(1)), decrypt(rs.getBytes(3), rs.getString(2))); }
+            catch (RuntimeException unreadable) { /* one address altered never hides the others */ }
+        }, arguments.toArray());
+        return addresses;
     }
 
     // ---- Sign-up ----
