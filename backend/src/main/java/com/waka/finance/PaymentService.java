@@ -143,6 +143,13 @@ public final class PaymentService {
     private volatile LedgerGuard guard;
     public void guardedBy(LedgerGuard ledgerGuard) { guard = Objects.requireNonNull(ledgerGuard); }
 
+    /**
+     * Founder, 21 December 2026: no new top-up, or no new withdrawal, while he keeps them on hold. Paying a ride, a seat or
+     * the subscription always works, and what was already asked is followed to its end.
+     */
+    private volatile java.util.function.Consumer<com.waka.controls.AppService> open = service -> { };
+    public void askingFirst(java.util.function.Consumer<com.waka.controls.AppService> open) { this.open = Objects.requireNonNull(open); }
+
     // ---- Paying ----
 
     /**
@@ -237,6 +244,7 @@ public final class PaymentService {
             long credited;
             int fee = 0;
             if (topup) {
+                open.accept(com.waka.controls.AppService.TOP_UPS);
                 credited = amountXaf;
                 // Deposits still waiting for the provider count too, so several at once cannot pass the cap.
                 Long waiting = jdbc.queryForObject("SELECT COALESCE(SUM(credited_xaf),0) FROM payment WHERE gate_hash=? AND account_id=? "
@@ -521,6 +529,7 @@ public final class PaymentService {
             String request = crypto.requestMac(actor, "withdrawal-v1", key.toString());
             var previous = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND request_mac=?", (rs, n) -> rs.getString(1), gate, request);
             if (!previous.isEmpty()) return sameWithdrawal(previous.getFirst());
+            open.accept(com.waka.controls.AppService.WITHDRAWALS);
             if (!sessions.isAccountPhone(session.accountId(), number)
                     || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.PHONE, actor)) return new Object[] { null, PaymentException.Code.PHONE_NOT_ACCOUNT };
             Instant now = micros(session.serverTime());
@@ -691,9 +700,14 @@ public final class PaymentService {
                         || !PromotionService.covers(jdbc, gate, payer, ride[1]) ? null : ride[0];
             }
             case "voyage" -> seatPayable(target, payer, now);
-            // The price is the one of the rules, never the figure of the row.
-            case "subscription" -> first(jdbc.query("SELECT id FROM subscription_period WHERE gate_hash=? AND id=? AND account_id=? "
-                    + "AND state='awaiting_payment' FOR UPDATE", (rs, n) -> (long) com.waka.drivers.SubscriptionService.PRICE_XAF, gate, target, payer));
+            // The price is the one the founder asks for now (21 December 2026), never the figure of the row alone: a purchase left
+            // unpaid before a new price, or before the switching off, is not payable any more; the money then stays in the credit.
+            case "subscription" -> {
+                Long asked = first(jdbc.query("SELECT price_xaf FROM subscription_period WHERE gate_hash=? AND id=? AND account_id=? "
+                        + "AND state='awaiting_payment' FOR UPDATE", (rs, n) -> rs.getLong(1), gate, target, payer));
+                var policy = com.waka.controls.SubscriptionPolicy.read(jdbc, gate);
+                yield asked != null && policy.started(now) && asked == policy.priceXaf() ? asked : null;
+            }
             default -> null;
         };
     }

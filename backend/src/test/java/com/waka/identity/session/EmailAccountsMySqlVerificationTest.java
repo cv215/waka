@@ -168,6 +168,30 @@ class EmailAccountsMySqlVerificationTest {
     }
 
     /** Someone opened an account under Amina's address without proof: Google proves it is hers and takes it back. */
+    /** Founder, 21 December 2026: the sign-ups on hold open no new account, by any of the three ways; everyone else still signs in. */
+    @Test void theSignUpsOnHoldOpenNoNewAccountByAnyWay() {
+        var held = new java.util.concurrent.atomic.AtomicBoolean();
+        sessions.askingFirst(service -> {
+            if (held.get()) throw new com.waka.controls.ServicePausedException(service);
+        });
+        UUID account;
+        try (SessionGrant grant = emails.register(PAUL, PASSWORD, client)) { account = grant.accountId(); }
+        UUID sent = emails.startSignup(AMINA, PASSWORD, client);
+        String code = String.valueOf(mailbox.code());
+        held.set(true);
+        for (org.junit.jupiter.api.function.Executable way : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> emails.register("brice.douala@gmail.com", PASSWORD, client),
+                () -> emails.register(PAUL, PASSWORD, client),
+                () -> emails.startSignup("brice.douala@gmail.com", PASSWORD, client),
+                () -> emails.openGoogle("108234567890123456780", "brice.douala@gmail.com", "eyJhbGciOi.eyJzdWIiOi.brice", clock.instant().plusSeconds(3600), client))) {
+            assertEquals(com.waka.controls.AppService.SIGN_UPS,
+                    assertThrows(com.waka.controls.ServicePausedException.class, way).service());
+        }
+        assertEquals(1, count("identity_account"), "nobody new");
+        try (SessionGrant grant = emails.signIn(PAUL, PASSWORD, client)) { assertEquals(account, grant.accountId()); }
+        try (SessionGrant grant = emails.confirmSignup(sent, code.toCharArray(), client)) { assertNotNull(grant.accountId(), "a code already sent keeps its word"); }
+    }
+
     @Test void googleTakesBackAnAccountOpenedUnderTheAddressWithoutProof() {
         UUID account;
         char[] intruder;

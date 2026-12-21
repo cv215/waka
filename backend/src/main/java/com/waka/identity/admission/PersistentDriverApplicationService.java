@@ -381,7 +381,11 @@ public final class PersistentDriverApplicationService {
 
     /** What A32 needs about the caller's open file; null when the account has none. */
     /** {@code waivedCodes}: vehicle documents waived by the approving decision (catalogue v2), with their traced reason. */
-    /** {@code trialEndsAt}: end of the private driver's trial once started; {@code paidUntil}: end of the paid period covering now. */
+    /**
+     * {@code trialEndsAt}: when the private driver's trial really ends, once started: never while the subscription is switched
+     * off, and never before the trial given to everyone when the founder switches it on ({@link com.waka.controls.SubscriptionPolicy}).
+     * {@code paidUntil}: end of the paid period covering now.
+     */
     public record AccessBasis(UUID applicationId, String category, String state, List<RequirementStatus> requirements,
             Set<String> waivedCodes, Integer offeredSeats, Instant trialEndsAt, Instant paidUntil) {
         public AccessBasis(UUID applicationId, String category, String state, List<RequirementStatus> requirements,
@@ -434,7 +438,7 @@ public final class PersistentDriverApplicationService {
                 (rs, n) -> { var v = rs.getObject(1, LocalDateTime.class); return v == null ? null : v.toInstant(ZoneOffset.UTC); },
                 gate, candidate.toString(), LocalDateTime.ofInstant(now, ZoneOffset.UTC), LocalDateTime.ofInstant(now, ZoneOffset.UTC));
         return new AccessBasis(row.id, row.category, row.state, statuses(candidate, row.category, fields, now), Set.copyOf(waived),
-                fields.offeredPassengerSeats(), trial.isEmpty() ? null : trial.getFirst(), paid.isEmpty() ? null : paid.getFirst());
+                fields.offeredPassengerSeats(), trial.isEmpty() ? null : com.waka.controls.SubscriptionPolicy.read(jdbc, gate).trialEnd(trial.getFirst()), paid.isEmpty() ? null : paid.getFirst());
     }
 
     /** Recorded with each decision: the catalogue version used ("v1", "v2"), or "test" for any other list. */

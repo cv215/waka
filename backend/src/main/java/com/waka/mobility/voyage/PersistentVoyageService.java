@@ -117,6 +117,10 @@ public final class PersistentVoyageService {
     /** The breaks a driver may announce: short ones and meals. */
     public static final int MAX_SHORT_BREAKS = 6, MAX_MEAL_BREAKS = 3;
 
+    /** Founder, 21 December 2026: no new voyage and no new booking while he keeps them on hold; those made go on. */
+    private volatile java.util.function.Consumer<com.waka.controls.AppService> open = service -> { };
+    public void askingFirst(java.util.function.Consumer<com.waka.controls.AppService> open) { this.open = Objects.requireNonNull(open); }
+
     /** A voyage without announced break. */
     public VoyageView publish(char[] token, String client, UUID key, List<Stop> stopsInput, int seats, Map<String, Integer> prices) {
         return publish(token, client, key, stopsInput, seats, prices, 0, 0);
@@ -157,6 +161,7 @@ public final class PersistentVoyageService {
                 }
                 return new Out<>(view(UUID.fromString(previous.getFirst()[0]), true, session.serverTime()), null);
             }
+            open.accept(com.waka.controls.AppService.VOYAGES);
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             Instant departure = stops.getFirst().plannedAt;
             if (departure.isBefore(now.plus(MIN_NOTICE)) || departure.isAfter(now.plus(MAX_ADVANCE))) {
@@ -321,6 +326,7 @@ public final class PersistentVoyageService {
                 }
                 return new Out<>(reservationView(reservations("id", previous.getFirst()[0]).getFirst(), now, true), null);
             }
+            open.accept(com.waka.controls.AppService.VOYAGES);
             // The voyage row is the lock: two clients never take the last seat of a leg together.
             var voyage = jdbc.query("SELECT driver_account_id,seats,state FROM voyage WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getInt(2), rs.getString(3) }, gate, voyageId.toString());

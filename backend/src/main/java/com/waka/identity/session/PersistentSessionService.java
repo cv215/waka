@@ -167,6 +167,11 @@ public final class PersistentSessionService {
 
     // ---- Google (founder, 3 December 2026) ----
 
+    /** Founder, 21 December 2026: refuses a new account while he has put the sign-ups on hold; signing in always works. */
+    private volatile java.util.function.Consumer<com.waka.controls.AppService> open = service -> { };
+    public void askingFirst(java.util.function.Consumer<com.waka.controls.AppService> open) { this.open = Objects.requireNonNull(open); }
+    java.util.function.Consumer<com.waka.controls.AppService> asking() { return open; }
+
     /**
      * Opens a session for a Google sign-in already checked by GoogleIdTokenVerifier. The account is the one linked to
      * this Google account, or a new one. Each Google token opens at most one session, until it expires.
@@ -187,6 +192,7 @@ public final class PersistentSessionService {
                             (rs, n) -> new Account(UUID.fromString(rs.getString("id")), rs.getString("status")), gate, googleHash);
                     UUID accountId;
                     if (accounts.isEmpty()) {
+                        open.accept(com.waka.controls.AppService.SIGN_UPS);
                         accountId = UUID.randomUUID();
                         jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,?,'ACTIVE',?,NULL,?)",
                                 accountId.toString(), gate, googleHash, sql(current), sql(current));
@@ -827,6 +833,7 @@ public final class PersistentSessionService {
                 (rs, n) -> new Account(UUID.fromString(rs.getString("id")), rs.getString("status")), gate, phoneHash);
         UUID accountId;
         if (accounts.isEmpty()) {
+            open.accept(com.waka.controls.AppService.SIGN_UPS);
             accountId = UUID.randomUUID();
             jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,status,created_at,phone_verified_at) VALUES (?,?,?,'ACTIVE',?,?)",
                     accountId.toString(), gate, phoneHash, sql(current), sql(current));
@@ -945,7 +952,7 @@ public final class PersistentSessionService {
                 throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
             }
             return operation.get();
-        } catch (SessionException known) { throw known; }
+        } catch (SessionException | com.waka.controls.ServicePausedException known) { throw known; }
         catch (OtpException invalid) {
             throw failure(invalid.code() == OtpException.Code.VERIFICATION_INVALID
                     || invalid.code() == OtpException.Code.INVALID_REQUEST

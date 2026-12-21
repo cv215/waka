@@ -450,26 +450,69 @@ public class LocalAppAssembly {
     @Bean com.waka.geo.FranceOpening franceOpening(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
         return new com.waka.geo.FranceOpening(jdbc, sessions.identityGateHash(), clock);
     }
+    /**
+     * Founder, 21 December 2026 (« une main mise total sur l'app »): the services on hold, the builds asked for, his messages,
+     * the prices on sale and the subscription (V99), read every ten seconds. The sign-ups follow it from here.
+     */
+    @Bean com.waka.controls.AppControls appControls(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock) {
+        var controls = new com.waka.controls.AppControls(jdbc, sessions.identityGateHash(), clock);
+        sessions.askingFirst(controls::require);
+        return controls;
+    }
+    @Bean com.waka.identity.admin.FounderControls founderControls(PersistentAdminService admin, com.waka.controls.AppControls controls,
+            NotificationService notifications) {
+        return new com.waka.identity.admin.FounderControls(admin, controls, notifications::alertsConfigured);
+    }
+    @Bean com.waka.identity.admin.FounderPrices founderPrices(PersistentAdminService admin, com.waka.identity.admin.FounderControls controls,
+            JdbcFareScheduleRepository fares) {
+        return new com.waka.identity.admin.FounderPrices(admin, controls, fares);
+    }
+    @Bean com.waka.notifications.Announcements announcements(PersistentSessionService sessions, JdbcTemplate jdbc, NotificationService notifications,
+            Clock clock) {
+        return new com.waka.notifications.Announcements(jdbc, sessions.identityGateHash(), notifications, clock);
+    }
+    /** His messages by notification: looked at every 20 seconds, each round a minute at most. */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService announcementRounds(com.waka.notifications.Announcements announcements,
+            NotificationService notifications) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-announcements");
+            thread.setDaemon(true);
+            return thread;
+        });
+        if (!notifications.alertsConfigured()) return executor; // nothing leaves here: they wait, then are written off
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = announcements.run(Duration.ofMinutes(1));
+                if (round.people() > 0) OperationalEvents.announcementRound(round.people(), round.sent(), round.failed(), round.left());
+            } catch (RuntimeException failure) {
+                OperationalEvents.announcementRoundFailed(failure.getClass().getSimpleName()); // the next round goes on
+            }
+        }, 40, 20, TimeUnit.SECONDS);
+        return executor;
+    }
     /** Cameroon, the Nord, and mainland France while the founder keeps it open. */
     @Bean com.waka.geo.ServedAreas servedAreas(com.waka.geo.FranceOpening franceOpening) {
         return new com.waka.geo.ServedAreas(franceOpening::open);
     }
     @Bean PersistentQuoteService quotes(PersistentSessionService sessions, JdbcTemplate jdbc, JdbcFareScheduleRepository fares, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice, com.waka.geo.ServedAreas servedAreas) {
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice, com.waka.geo.ServedAreas servedAreas,
+            com.waka.controls.AppControls appControls) {
         // The prices follow the passengers' map, chosen again at each new road.
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
         // Founder, 21 December 2026 (« 20% », « Moitié-moitié »): shared seats plus 20 % (V96); then « VIP + 10% »,
         // « Moitié-moitié »: every VIP plus 10 %, the seats unchanged (V97).
-        var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v7",
+        var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, com.waka.controls.AppControls.DEFAULT_FARES,
                 router != null ? router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS) : LocalAppAssembly::straightLineMetres,
                 servedAreas, clock);
         // A line drawn by Google goes only to a screen showing Google's map; the others get ours.
         if (router != null) quotes.drawWith(router::drawingFor);
+        // Founder, 21 December 2026: the prices he put on sale from the administration, and the rides or the VIP on hold.
+        quotes.follow(appControls::fareVersion, appControls::require);
         return quotes;
     }
     @Bean PersistentRideService rides(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
             PersistentQuoteService quotes, JdbcFareScheduleRepository fares, PersistentProfileService profiles, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice, com.waka.controls.AppControls appControls) {
         // The pickups, the proposals and the drivers' roads follow the drivers' map; without any maps service (local trials
         // only), about 25 km/h in town from the straight-line estimate.
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
@@ -490,6 +533,7 @@ public class LocalAppAssembly {
         }
         // Founder, 15 December 2026: hundreds of phones ask for the same two lists, read once for all of them.
         rides.shareReadings(Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(30));
+        rides.askingFirst(appControls::require);
         return rides;
     }
     /**
@@ -581,8 +625,10 @@ public class LocalAppAssembly {
         throw new IllegalStateException("MAPS_DAILY_LIMIT");
     }
     @Bean PersistentVoyageService voyages(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
-            PersistentProfileService profiles, Clock clock) {
-        return new PersistentVoyageService(sessions, jdbc, applications, profiles, profileCrypto("voyage"), clock);
+            PersistentProfileService profiles, Clock clock, com.waka.controls.AppControls appControls) {
+        var voyages = new PersistentVoyageService(sessions, jdbc, applications, profiles, profileCrypto("voyage"), clock);
+        voyages.askingFirst(appControls::require);
+        return voyages;
     }
     /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */
     @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
@@ -715,9 +761,10 @@ public class LocalAppAssembly {
     /** One provider for payments and for the finance gauge, so the gauge always follows the provider in use. */
     @Bean PaymentProvider paymentProvider() { return provider(); }
     @Bean PaymentService payments(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx, Clock clock,
-            PaymentProvider paymentProvider, LedgerGuard ledgerGuard) {
+            PaymentProvider paymentProvider, LedgerGuard ledgerGuard, com.waka.controls.AppControls appControls) {
         var payments = new PaymentService(sessions, jdbc, tx, paymentProvider, profileCrypto("payment"), clock);
         payments.guardedBy(ledgerGuard);
+        payments.askingFirst(appControls::require);
         return payments;
     }
     /** Founder, 16 December 2026: the history of the money and SasPay's list, checked every night and shown in « Finance ». */

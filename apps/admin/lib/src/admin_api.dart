@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'controls_models.dart';
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
 import 'models.dart';
@@ -920,6 +921,43 @@ class AdminApi {
   /// Set by this client when the answer is readable but does not carry the opening asked.
   static const franceChanged = 'FRANCE_CHANGED';
   static const _maps = '/api/v1/admin/maps';
+
+  /// Founder, 21 December 2026 (« une main mise total sur l'app »): the services, the subscription, the Android versions and
+  /// the messages to everyone; then the prices on sale. The super administrator only.
+  Future<ControlsView> controls(ClientSession session, String clientRef, AdminSession admin) async =>
+      ControlsView.parse(await _json('GET', _controls, 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: _controlsBytes));
+  Future<PricesView> prices(ClientSession session, String clientRef, AdminSession admin) async =>
+      PricesView.parse(await _json('GET', '$_controls/prices', 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// What these percentages would sell, without selling it.
+  Future<PricesPreview> previewPrices(ClientSession session, String clientRef, AdminSession admin, String from, int seatPercent,
+      int vipPercent) async {
+    if ([seatPercent, vipPercent].any((n) => n < priceMinPercent || n > priceMaxPercent)) {
+      throw const ApiProblem(422, 'SETTING_OUT_OF_RANGE');
+    }
+    final preview = PricesPreview.parse(await _json('POST', '$_controls/prices/preview', 200, session: session, clientRef: clientRef,
+        admin: admin, body: {'from': from, 'seatPercent': seatPercent, 'vipPercent': vipPercent}));
+    if (preview.from != from || preview.seatPercent != seatPercent || preview.vipPercent != vipPercent) throw const ResponseShapeError();
+    return preview;
+  }
+
+  /// Sends a change the founder confirmed. Its key stays the same when he sends it again after a lost answer; an answer that
+  /// cannot be read leaves the outcome unknown.
+  Future<(ControlsView?, PricesView?)> change(ClientSession session, String clientRef, AdminSession admin, ControlChange change) async {
+    if (!uuidPattern.hasMatch(change.key)) throw const ApiProblem(400, null);
+    final response = await _send(change.method, '$_controls${change.path}', session: session, clientRef: clientRef, admin: admin,
+        key: change.key, body: change.body);
+    final value = _accepted(response, {200}, maxBytes: _controlsBytes);
+    try {
+      return change.prices ? (null, PricesView.parse(value)) : (ControlsView.parse(value), null);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+  }
+  static const _controls = '/api/v1/admin/controls';
+  /// Twenty messages in two languages.
+  static const _controlsBytes = 98304;
 
   /// Founder, 13 December 2026: the activity notifications' setting (HABILITATIONS).
   Future<ActivitySettings> activitySettings(ClientSession session, String clientRef, AdminSession admin) async =>

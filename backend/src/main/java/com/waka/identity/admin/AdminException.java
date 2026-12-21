@@ -52,7 +52,11 @@ public final class AdminException extends RuntimeException {
         /** Founder, 20 December 2026: the Ouimoon map is not possible now, the list of our places is missing. */
         MAPS_PLACES_MISSING,
         /** Founder, 20 December 2026: Google's map is not possible now, the server has no Google key. */
-        MAPS_GOOGLE_KEY_MISSING }
+        MAPS_GOOGLE_KEY_MISSING,
+        /** Founder, 21 December 2026: the prices on sale are no longer those he was looking at. */
+        PRICES_CHANGED,
+        /** Founder, 21 December 2026: a price would leave half to twice the one of 21 December 2026, or a VIP would cost less than a seat. */
+        PRICES_OUT_OF_RANGE }
     private final Code code;
     private final long retryAfterSeconds;
     public AdminException(Code code) { this(code, 0); }

@@ -60,6 +60,12 @@ public final class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<>(safe.getBody(), headers, safe.getStatusCode());
     }
 
+    /** Founder, 21 December 2026: he put this service on hold; the app says so and offers what still works. */
+    @ExceptionHandler(com.waka.controls.ServicePausedException.class)
+    public ResponseEntity<SafeApiProblem> handlePaused(com.waka.controls.ServicePausedException paused, HttpServletRequest request) {
+        return SafeApiProblem.response(409, request, "SERVICE_PAUSED");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<SafeApiProblem> handle(Exception exception, HttpServletRequest request) {
         int status = exception instanceof ErrorResponse error ? error.getStatusCode().value() : 500;

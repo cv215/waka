@@ -1494,3 +1494,52 @@ X-Request-Id: <uuid>
 Les limites de Google restent chaque fois que Google pourrait répondre : une recherche depuis un écran qui montre la carte Google, ou des prix quand notre moteur n'est pas configuré. Au-delà : 429 `RATE_LIMITED`, sans `Retry-After`, comme avant. Un refus dû au plafond du site n'est plus compté contre l'adresse.
 
 Preuves : `PaymentPromptsMySqlVerificationTest` (chaque limite et son délai exact, la même clé, le crédit, « Payer autrement », dix demandes d'un compte puis huit comptes vers un numéro au même moment sur deux serveurs, l'effacement, cinquante paiements puis cinquante retraits bloqués, une relecture par heure), `PaymentControllerTest` (corps et en-têtes du 429, 120 et 3 000 par adresse), `PublicPreviewControllerTest` (chaque nombre, le changement de carte en cours de route, l'écran Google, sans notre moteur), `QuoteMySqlVerificationTest.theServiceThatMeasuresIsSaidAtEachRequest`.
+
+### K77 - Commandes du fondateur : pauses, abonnement, prix en pourcentage, message à tous, versions Android (21 décembre 2026)
+
+Le fondateur, le 21 décembre : « laisse moi la main pour decider depuis cet espace quand l'activer et à combien et met aussi d'autres fonctionnalité du style dans le mode admin pour que je puisse avoir une main mise total sur l'app ». Ses choix : abonnement éteint au départ, essai complet pour tous les chauffeurs particuliers à l'activation, et les trois blocs (pauses, prix, message). Tables et colonnes : migration V99.
+
+**Lecture sans compte.** `GET /api/v1/public/app`, `Cache-Control: max-age=30`, exactement :
+
+```json
+{"android": {"client": {"minimum": 0, "latest": 0}, "driver": {"minimum": 0, "latest": 0}},
+ "paused": ["rides", "vip", "voyages", "sign_ups", "top_ups", "withdrawals"],
+ "announcements": [{"id": "uuid", "fr": "…", "en": "…", "audience": "everyone|passengers|drivers", "tone": "info|important"}],
+ "subscription": {"active": false, "startsAt": null, "trialUntil": null, "priceXaf": 3000, "trialDays": 7}}
+```
+
+`paused` : les seuls services en pause. `announcements` : 4 au plus, le plus récent d'abord. `minimum` : une application Android plus ancienne demande sa mise à jour avant de continuer ; `latest` : elle la propose. Un paramètre dans l'adresse : 400. 3 000 lectures par 15 minutes et 300 000 par jour et par adresse, 600 000 par heure et 6 000 000 par jour en tout (429). Rien de personnel, rien sur qui a décidé.
+
+**Administration.** Fonction `HABILITATIONS` seulement (403 `ACTION_NOT_ALLOWED` pour les autres), sur `/api/v1/admin/controls`. Chaque changement demande une `Idempotency-Key` et entre dans l'historique, qui ne se modifie pas.
+
+| Route | Corps |
+|---|---|
+| `GET /` | vue : services, abonnement (`privateDrivers`, `paidPeriods`), Android, 20 messages, 20 changements, `changesLeftToday`, `pushesLeftToday`, `pushConfigured` |
+| `PUT /services/{service}` | `{"paused": bool}` |
+| `PUT /subscription` | `{"active", "priceXaf", "trialDays", "startsAt": instant ou null}` |
+| `PUT /android/{client\|driver}` | `{"minimum", "latest"}` |
+| `POST /messages` | `{"fr", "en" ou null, "audience", "tone", "shown", "push", "days"}` |
+| `PUT /messages/{id}` | `{"withdrawn": true}` |
+| `GET /prices` | vue : version, version précédente, prix à 1,5, 4,5, 8, 15, 30 et 60 km |
+| `POST /prices/preview` | `{"from", "seatPercent", "vipPercent"}` (sans clé, rien n'est enregistré) |
+| `PUT /prices` | même corps |
+| `PUT /prices/previous` | `{"from"}` : les prix d'avant le dernier changement |
+| `PUT /prices/first` | `{"from"}` : les prix du 21 décembre 2026 (`launch-v7`), quel que soit le nombre de changements |
+
+Limites : 40 changements par 24 h en tout (429 `RATE_LIMITED` avec `Retry-After`) ; 3 messages par notification par 24 h ; prix de l'abonnement de 500 à 20 000 F ; pourcentages de −30 à +50, chaque prix restant entre la moitié et le double de `launch-v7` ; message de 3 à 240 caractères, 30 jours au plus. Refus : 409 `PRICES_CHANGED` (les prix ont changé depuis la lecture), 422 `SETTING_OUT_OF_RANGE`, 422 `PRICES_OUT_OF_RANGE`, 409 `IDEMPOTENCY_KEY_REUSED`, 404 message inconnu, 413 corps trop long.
+
+**Pauses, côté clients.** 409 `SERVICE_PAUSED` sur : prix et recherche d'une course (`rides`, ou `vip` pour le VIP seul), publication et réservation d'un voyage (`voyages`), nouveau compte par e-mail, Google ou téléphone (`sign_ups`), nouvelle recharge (`top_ups`), nouveau retrait (`withdrawals`). Ce qui est commencé continue : une course acceptée, une place réservée, la connexion d'un compte connu, le paiement d'une course, d'une place ou de l'abonnement. L'aperçu des prix sans compte continue aussi.
+
+**Abonnement.** Éteint, un chauffeur particulier roule sans payer et `POST /api/v1/subscription-purchases` répond 409 `NOT_ON_SALE`, comme avant le premier jour choisi. Allumé, chacun reçoit l'essai entier à partir de ce jour ; un chauffeur dont la première course vient plus tard a l'essai entier après elle. Après le premier jour, la date ne change plus ; un essai plus long allonge l'essai de tous et celui des chauffeurs encore en essai, sans rouvrir un essai fini, et un plus court n'enlève rien ; une demande non payée d'avant un nouveau prix n'est plus payable (`NOT_PAYABLE`). Un taxi ne paie jamais.
+
+Les jours payés ne se perdent pas : une période garde son prix et ses 30 jours, et les jours qui restent viennent toujours après l'essai. Éteint, ils s'arrêtent de compter (`frozen_at`) et reprennent après l'essai si l'abonnement est rallumé ; un essai allongé ou un premier jour déplacé les déplace d'autant. `paidPeriods` compte les chauffeurs à qui il reste des jours payés, commencés ou non. Rien n'est remboursé automatiquement.
+
+Les chauffeurs particuliers sont prévenus par notification du premier jour, d'un nouveau prix, d'une fin d'essai repoussée (la vraie date) et de l'arrêt, jamais quand rien ne change pour eux. Un avis qui n'a pas encore atteint tout le monde est remplacé par le nouveau, qui dit tout.
+
+Quand les droits d'un chauffeur s'arrêtent pendant une course (essai fini, pièce expirée), `PUT /api/v1/driver/presence` accepte encore sa position jusqu'à la fin de cette course, pour que son client voie la voiture ; aucune nouvelle course ne lui est proposée.
+
+**Prix.** Un changement crée une nouvelle version de grille, contrôlée comme les autres (parts du chauffeur et d'Ouimoon, bonus, arrondis). Au-dessus des prix de base de `launch-v7`, la hausse ou la baisse se partage moitié-moitié entre le chauffeur et Ouimoon ; en dessous, chacun garde sa part habituelle du prix (règle R03). Les parts ne dépendent que du prix : baisser puis revenir au même prix rend au chauffeur la même part. Un prix déjà donné, une course acceptée ou en route gardent leur version.
+
+**Message à tous.** En haut de l'application (`shown`), par notification silencieuse (`push`, genre `announcement`), ou les deux, dans la langue de chacun. Un message retiré ne part plus à ceux qui restent. « Important » part avant un envoi « information » en cours, à toute heure et vers tous les téléphones inscrits.
+
+Preuves : `FounderControlsMySqlVerificationTest` (23 scénarios), `PricesInPercentTest`, `PublicAppControllerTest`, `EmailAccountsMySqlVerificationTest.theSignUpsOnHoldOpenNoNewAccountByAnyWay`, `controls_page_test.dart` (administration), `app_controls_test.dart` et `founder_settings_test.dart` (application).
