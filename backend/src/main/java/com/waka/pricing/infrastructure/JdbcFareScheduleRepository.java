@@ -34,7 +34,7 @@ public class JdbcFareScheduleRepository {
         return jdbc.query("""
                 SELECT s.version, s.currency, s.vip_referral_units, s.seat_payer_referral_xaf,
                        s.seat_driver_referral_xaf, b.band_code, b.lower_metres,
-                       b.upper_metres, b.upper_inclusive, b.unit_price_xaf, b.vip_price_xaf, b.base_unit_price_xaf
+                       b.upper_metres, b.upper_inclusive, b.unit_price_xaf, b.vip_price_xaf, b.base_unit_price_xaf, b.base_vip_price_xaf
                 FROM fare_schedule s
                 LEFT JOIN fare_band b ON b.schedule_version = s.version
                 WHERE s.version = ?
@@ -55,7 +55,7 @@ public class JdbcFareScheduleRepository {
                     bands.add(new FareBand(rs.getString("band_code"), rs.getInt("lower_metres"),
                             rs.getInt("upper_metres"), rs.getBoolean("upper_inclusive"),
                             rs.getInt("unit_price_xaf"), rs.getObject("vip_price_xaf", Integer.class),
-                            rs.getObject("base_unit_price_xaf", Integer.class)));
+                            rs.getObject("base_unit_price_xaf", Integer.class), rs.getObject("base_vip_price_xaf", Integer.class)));
                 }
             }
             if (foundVersion == null) {

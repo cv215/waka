@@ -12,7 +12,7 @@ public final class PricingEngine {
         }
         Objects.requireNonNull(schedule, "fareSchedule");
         FareBand band = schedule.bandAt(schedule.roundedDistance(distanceMetres));
-        return calculate(schedule, distanceMetres, FareCalculation.Mode.SHARED, paidSeats, 1, band.unitPriceXaf(),
+        return calculate(schedule, distanceMetres, FareCalculation.Mode.SHARED, paidSeats, 1, band.unitPriceXaf(), 0,
                 paidSeats, schedule.seatPayerReferralXaf(), schedule.seatDriverReferralXaf(), payerReferrerEligible, driverReferrerEligible);
     }
 
@@ -21,6 +21,8 @@ public final class PricingEngine {
      * launch-v3 il vaut V/p, ou V est le prix VIP ecrit dans la tranche : le prix est donc exactement V
      * et la commission garde la formule R03, m x (p + 300) / 15. Depuis launch-v6, p est le prix de place d'avant la
      * hausse (la base de la tranche) : ni le prix VIP, ni sa commission, ni la part du chauffeur ne bougent.
+     * Depuis launch-v7 (fondateur, 21 decembre 2026 : « VIP + 10% », « Moitie-moitie »), la commission VIP est celle
+     * du prix VIP d'avant la hausse, plus la moitie de la hausse : m = Vb/p pour R03, puis (V - Vb) / 2, un seul arrondi.
      */
     public FareCalculation vip(FareSchedule schedule, BigDecimal distanceMetres,
             boolean payerReferrerEligible, boolean driverReferrerEligible) {
@@ -29,12 +31,13 @@ public final class PricingEngine {
         boolean written = band.vipPriceXaf() != null;
         return calculate(schedule, distanceMetres, FareCalculation.Mode.VIP,
                 written ? band.vipPriceXaf() : 25, written ? band.commissionBaseXaf() : 2, band.commissionBaseXaf(),
+                written ? band.vipPriceXaf() - band.vipBaseXaf() : 0,
                 schedule.vipReferralUnits(), FareSchedule.ORIGINAL_PAYER_REFERRAL_XAF,
                 FareSchedule.ORIGINAL_DRIVER_REFERRAL_XAF, payerReferrerEligible, driverReferrerEligible);
     }
 
     private FareCalculation calculate(FareSchedule schedule, BigDecimal rawMetres,
-            FareCalculation.Mode mode, int numerator, int denominator, int seatPriceXaf, int referrals,
+            FareCalculation.Mode mode, int numerator, int denominator, int seatPriceXaf, int vipRiseXaf, int referrals,
             int payerReferralXaf, int driverReferralXaf, boolean payerEligible, boolean driverEligible) {
         Objects.requireNonNull(schedule, "fareSchedule");
         int metres = schedule.roundedDistance(rawMetres);
@@ -45,7 +48,10 @@ public final class PricingEngine {
         // R03 sur la base, m x (b + 300) / 15, plus la moitie de la hausse de la place, m x (s - b) / 2 (fondateur,
         // 21 decembre 2026, « Moitie-moitie ») : un seul nombre rationnel, arrondi une seule fois. Sans hausse (s = b),
         // c'est exactement la formule d'origine.
-        long commission = halfUp((long) numerator * (2L * (base + 300L) + 15L * (seatPriceXaf - base)), denominator * 30L);
+        // VIP de launch-v7 : la commission R03 du prix VIP d'avant (V - h au lieu de V), plus h / 2, h la hausse du VIP,
+        // d = p : (V - h) x 2 (b + 300) / 30 p + h / 2, toujours en un seul arrondi. Sans hausse (h = 0), rien ne change.
+        long commission = halfUp(((long) numerator - vipRiseXaf) * (2L * (base + 300L) + 15L * (seatPriceXaf - base))
+                + 15L * denominator * vipRiseXaf, denominator * 30L);
         long payerBonus = payerEligible ? (long) payerReferralXaf * referrals : 0;
         long driverBonus = driverEligible ? (long) driverReferralXaf * referrals : 0;
         return new FareCalculation(schedule.version(), schedule.currency(), metres, band, mode,

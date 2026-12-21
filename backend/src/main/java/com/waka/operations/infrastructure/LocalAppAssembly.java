@@ -458,8 +458,9 @@ public class LocalAppAssembly {
             com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice, com.waka.geo.ServedAreas servedAreas) {
         // The prices follow the passengers' map, chosen again at each new road.
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
-        // Founder, 21 December 2026 (« 20% », « Moitié-moitié »): shared seats plus 20 %, the VIP unchanged (V96).
-        var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v6",
+        // Founder, 21 December 2026 (« 20% », « Moitié-moitié »): shared seats plus 20 % (V96); then « VIP + 10% »,
+        // « Moitié-moitié »: every VIP plus 10 %, the seats unchanged (V97).
+        var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, "launch-v7",
                 router != null ? router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS) : LocalAppAssembly::straightLineMetres,
                 servedAreas, clock);
         // A line drawn by Google goes only to a screen showing Google's map; the others get ours.

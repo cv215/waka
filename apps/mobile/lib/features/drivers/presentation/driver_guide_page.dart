@@ -640,7 +640,7 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.earnings, Icons.payments_outlined, tr('Ce que tu gagnes'), [
         tr('Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.'),
         tr('Demander des espèces à un client est interdit : un signalement vaut un avertissement, puis la suspension de ton compte.'),
-        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 380 F, ta part est de 309 F ; pour un VIP à 950 F, elle est de 827 F.'),
+        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 380 F, ta part est de 309 F ; pour un VIP à 1 050 F, elle est de 877 F.'),
         tr('Taxi et particulier ont les mêmes prix et la même commission.'),
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [

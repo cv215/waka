@@ -7,15 +7,24 @@ package com.waka.pricing.domain;
  * baseUnitPriceXaf : depuis launch-v6 (fondateur, 21 decembre 2026 : « 20% », « Moitie-moitie »), le prix de place
  * d'avant la hausse ; la regle R03 et le VIP restent calcules sur lui, et Ouimoon garde la moitie de la hausse.
  * Null : la place n'a pas monte, la base est le prix de la place.
+ * baseVipPriceXaf : depuis launch-v7 (fondateur, 21 decembre 2026 : « VIP + 10% », « Moitie-moitie »), le prix VIP
+ * d'avant la hausse ; la commission VIP reste calculee sur lui, et Ouimoon garde la moitie de la hausse.
+ * Null : le VIP n'a pas monte.
  */
 public record FareBand(String id, int lowerMetres, int upperMetres,
-                       boolean upperInclusive, int unitPriceXaf, Integer vipPriceXaf, Integer baseUnitPriceXaf) {
+                       boolean upperInclusive, int unitPriceXaf, Integer vipPriceXaf, Integer baseUnitPriceXaf,
+                       Integer baseVipPriceXaf) {
     public FareBand(String id, int lowerMetres, int upperMetres, boolean upperInclusive, int unitPriceXaf) {
-        this(id, lowerMetres, upperMetres, upperInclusive, unitPriceXaf, null, null);
+        this(id, lowerMetres, upperMetres, upperInclusive, unitPriceXaf, null, null, null);
     }
 
     public FareBand(String id, int lowerMetres, int upperMetres, boolean upperInclusive, int unitPriceXaf, Integer vipPriceXaf) {
-        this(id, lowerMetres, upperMetres, upperInclusive, unitPriceXaf, vipPriceXaf, null);
+        this(id, lowerMetres, upperMetres, upperInclusive, unitPriceXaf, vipPriceXaf, null, null);
+    }
+
+    public FareBand(String id, int lowerMetres, int upperMetres, boolean upperInclusive, int unitPriceXaf, Integer vipPriceXaf,
+                    Integer baseUnitPriceXaf) {
+        this(id, lowerMetres, upperMetres, upperInclusive, unitPriceXaf, vipPriceXaf, baseUnitPriceXaf, null);
     }
 
     public FareBand {
@@ -25,7 +34,10 @@ public record FareBand(String id, int lowerMetres, int upperMetres,
                 // Une hausse seulement, paire pour se partager en deux au franc pres, et jamais sans prix VIP ecrit :
                 // le VIP d'origine (25/2 places) suivrait la place.
                 || (baseUnitPriceXaf != null && (baseUnitPriceXaf <= 0 || baseUnitPriceXaf > unitPriceXaf
-                        || (unitPriceXaf - baseUnitPriceXaf) % 2 != 0 || vipPriceXaf == null))) {
+                        || (unitPriceXaf - baseUnitPriceXaf) % 2 != 0 || vipPriceXaf == null))
+                // De meme pour le VIP : une hausse paire, sur un prix VIP ecrit.
+                || (baseVipPriceXaf != null && (vipPriceXaf == null || baseVipPriceXaf <= 0 || baseVipPriceXaf > vipPriceXaf
+                        || (vipPriceXaf - baseVipPriceXaf) % 2 != 0))) {
             throw new PricingException(PricingException.Code.INVALID_FARE_SCHEDULE);
         }
     }
@@ -33,6 +45,11 @@ public record FareBand(String id, int lowerMetres, int upperMetres,
     /** Le prix de place sur lequel la commission R03 et le VIP sont calcules. */
     public int commissionBaseXaf() {
         return baseUnitPriceXaf != null ? baseUnitPriceXaf : unitPriceXaf;
+    }
+
+    /** Le prix VIP sur lequel sa commission R03 est calculee (le prix VIP ecrit s'il n'a pas monte), ou null. */
+    public Integer vipBaseXaf() {
+        return baseVipPriceXaf != null ? baseVipPriceXaf : vipPriceXaf;
     }
 
     public boolean contains(int metres) {

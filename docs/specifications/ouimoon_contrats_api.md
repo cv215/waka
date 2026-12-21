@@ -1442,3 +1442,15 @@ Audit fonctionnel du 21 décembre 2026, point F2, dans la phase 1 acceptée par 
 - **Argent.** Le paiement abandonné n'est pas annulé ici : seul le prestataire connaît sa fin. Des deux, le premier confirmé paie le service ; l'autre, s'il est confirmé aussi, va au crédit Ouimoon du client (R07). Le service n'est payé qu'une fois. La fenêtre de paiement le dit avant le bouton. Coût à connaître : un petit montant resté au crédit ne se retire qu'à partir de 2 000 F, et Ouimoon paie deux fois les frais d'encaissement du prestataire.
 
 Preuves : `OnePaymentPerServiceMySqlVerificationTest` (`aPayerWhoAbandonsAStuckPaymentPaysAnotherWayAndTheServiceIsPaidOnce`, `givingUpAsksThreeNumbersAtMostButTheCreditStaysOpen`, et la règle du 5 décembre inchangée), `PaymentControllerTest.aPaymentGivenUpIsNamedByTheWindowAndNothingElseIsRead`, `pay_dialog_test.dart`.
+
+### K74 - VIP plus 10 %, places inchangées (21 décembre 2026)
+
+Le fondateur, après la hausse des places (K72) : « reajuste encore que le prix du vip soit plus grand que 3,7 places je crois c'etait ca », puis par formulaire « VIP + 10% » et « Moitié-moitié (Recommandé) ».
+
+- **Grille.** Les nouveaux devis prennent la version `launch-v7` (migration V97) : les 58 tranches et les places de `launch-v6`, chaque prix VIP à 1,1 fois son prix de `launch-v6` arrondi à 10 F près, moitié vers le haut (4,5 km : 1 050 F au lieu de 950 F). Aucun champ nouveau dans les réponses de l'API.
+- **Base du VIP.** La colonne `fare_band.base_vip_price_xaf` garde le prix VIP de `launch-v6`. Vide pour les grilles d'avant, elle vaut alors le prix VIP. Contrôle dans le code et en base : positive, au plus égale au prix VIP, prix VIP écrit, hausse paire.
+- **Commission VIP.** C = Arrondi(Vb × 2 × (b + 300) / (30 × b) + (V − Vb) / 2), b la base de place de la tranche : R03 sur l'ancien prix VIP, plus la moitié de la hausse, en un seul arrondi. À 4,5 km : Ouimoon 173 F au lieu de 123 F, le chauffeur 877 F au lieu de 827 F. Bonus VIP inchangés (20 F et 10 F).
+- **Places.** Prix, commission, part du chauffeur et bonus identiques à `launch-v6`, au franc près, à toutes les distances.
+- **Devis déjà donnés.** Un devis ou une course garde sa version ; un devis `launch-v6` commandé après la mise en ligne garde 950 F. Les versions `launch-v1` à `launch-v6` restent dans la base, inchangées. Retour à un serveur d'avant V97 : voir `docs/mise-en-ligne/README.md`.
+
+Preuves : `VipPlusTenGridTest` (tranche par tranche, 0 à 60 000 m : places identiques, VIP +10 %, hausse partagée moitié-moitié, conservation, refus d'une base impaire), `PricingMySqlVerificationTest` (la grille lue en base est la grille de référence, la base refuse une hausse impaire et ne garde rien), `QuoteMySqlVerificationTest.theVipRisesTenPercentAndTheSeatsStay`, `driver_guide_test.dart` (exemple du guide : VIP à 1 050 F, part de 877 F).

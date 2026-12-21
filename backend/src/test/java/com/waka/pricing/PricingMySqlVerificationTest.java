@@ -99,12 +99,56 @@ class PricingMySqlVerificationTest {
         datasource.setUsername(required("WAKA_DB_USER"));
         datasource.setPassword(required("WAKA_DB_PASSWORD"));
         var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
-        assertEquals(PricingOracle.sharedSeatsPlusTwenty(), repository.findByVersion("launch-v6"), "V96, 21 December 2026");
+        assertEquals(PricingOracle.vipPlusTen(), repository.findByVersion("launch-v7"), "V97, 21 December 2026");
+        assertEquals(PricingOracle.sharedSeatsPlusTwenty(), repository.findByVersion("launch-v6"), "launch-v6 is unchanged");
         assertEquals(PricingOracle.cityBeyondThirtyKm(), repository.findByVersion("launch-v5"), "launch-v5 is unchanged");
         assertEquals(PricingOracle.vipCloseToYango(), repository.findByVersion("launch-v4"), "launch-v4 is unchanged");
         assertEquals(PricingOracle.belowYangoSchedule(), repository.findByVersion("launch-v3"), "launch-v3 is unchanged");
         assertEquals(PricingOracle.thirtyKmSchedule(), repository.findByVersion("launch-v2"), "launch-v2 is unchanged");
         assertEquals(PricingOracle.schedule(), repository.findByVersion("launch-v1"), "launch-v1 is unchanged");
+    }
+
+    /** V97: the database itself refuses a VIP base that is not an even rise of a written VIP; nothing stays. */
+    @Test
+    void theDatabaseRefusesAVipBaseThatIsNotAnEvenRiseAndKeepsNothing() throws Exception {
+        String insert = "INSERT INTO fare_band (schedule_version, band_code, lower_metres, upper_metres, upper_inclusive, "
+                + "unit_price_xaf, vip_price_xaf, base_unit_price_xaf, base_vip_price_xaf) VALUES ('launch-v7', ?, ?, 59900, 0, 380, ?, 320, ?)";
+        try (var connection = java.sql.DriverManager.getConnection(required("WAKA_DB_URL"), required("WAKA_DB_USER"), required("WAKA_DB_PASSWORD"))) {
+            connection.setAutoCommit(false);
+            try {
+                Object[][] bad = { { 1055, 950 }, { 950, 1060 }, { 1050, 0 }, { 1050, -50 } };
+                for (Object[] row : bad) {
+                    try (var statement = connection.prepareStatement(insert)) {
+                        statement.setString(1, "B98");
+                        statement.setInt(2, 59800);
+                        statement.setObject(3, row[0]);
+                        statement.setInt(4, (Integer) row[1]);
+                        assertThrows(java.sql.SQLException.class, statement::executeUpdate, java.util.Arrays.toString(row));
+                    }
+                }
+                // A VIP base without a written VIP (and without a seat base, so that only this check can refuse it).
+                try (var statement = connection.prepareStatement("INSERT INTO fare_band (schedule_version, band_code, lower_metres, "
+                        + "upper_metres, upper_inclusive, unit_price_xaf, vip_price_xaf, base_unit_price_xaf, base_vip_price_xaf) "
+                        + "VALUES ('launch-v7', 'B98', 59800, 59900, 0, 380, NULL, NULL, 950)")) {
+                    assertThrows(java.sql.SQLException.class, statement::executeUpdate, "no written VIP");
+                }
+                try (var statement = connection.prepareStatement(insert)) {
+                    statement.setString(1, "B99");
+                    statement.setInt(2, 59810);
+                    statement.setInt(3, 1050);
+                    statement.setInt(4, 950);
+                    assertEquals(1, statement.executeUpdate(), "an even VIP rise is accepted");
+                }
+            } finally {
+                connection.rollback();
+            }
+            try (var statement = connection.prepareStatement(
+                    "SELECT COUNT(*) FROM fare_band WHERE schedule_version='launch-v7' AND band_code IN ('B98', 'B99')");
+                    var rows = statement.executeQuery()) {
+                rows.next();
+                assertEquals(0, rows.getInt(1), "nothing stays");
+            }
+        }
     }
 
     /**

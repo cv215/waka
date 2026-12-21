@@ -66,6 +66,13 @@ La commission d’une réservation de plusieurs places se calcule sur l’ensemb
 | 4,5 km, partagé 3 places | 1 140 | 214 | 926 | 15 | 6 | 193 |
 | 4,5 km, VIP | **950** | **123** | **827** | **20** | **10** | **93** |
 
+**Depuis le 21 décembre 2026, plus tard dans la journée (launch-v7)**, chaque prix VIP monte de 10 %, les places ne changent pas (« reajuste encore que le prix du vip soit plus grand », puis « VIP + 10% » et « Moitié-moitié (Recommandé) »). Chaque tranche garde Vb, son prix VIP d'avant la hausse. La commission VIP devient C = Arrondi(Vb × 2 × (b + 300) / (30 × b) + (V − Vb) / 2) : R03 sur l'ancien prix VIP, plus la moitié de la hausse, en un seul arrondi. La hausse, multiple de 10 F, se partage au franc près. Les bonus VIP (20 F et 10 F) ne changent pas.
+
+| launch-v7, deux parrains éligibles | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
+|---|---:|---:|---:|---:|---:|---:|
+| 4,5 km, partagé 1 place (inchangé) | 380 | 71 | 309 | 5 | 2 | 64 |
+| 4,5 km, VIP (V = 1 050 F, Vb = 950 F) | **1 050** | **173** | **877** | **20** | **10** | **143** |
+
 Exemples de la grille launch-v4, avec les deux parrains éligibles :
 
 | Trajet et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
@@ -111,7 +118,9 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 
 **Places de launch-v6, en vigueur pour les nouveaux devis.** 21 décembre 2026 (migration V96) : les tranches de launch-v5 (jusqu'à 60 km de route, d'une ville à l'autre aussi), chaque place à 1,2 fois son prix arrondi à 10 F près (320 F devient 380 F à 4,5 km), le prix VIP inchangé. Le tableau ci-dessous donne les places de launch-v4 ; pour launch-v6, multiplier par 1,2 puis arrondir à 10 F.
 
-Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 à launch-v5 restent dans la base, inchangées.
+**VIP de launch-v7, en vigueur pour les nouveaux devis.** 21 décembre 2026 (migration V97) : les tranches et les places de launch-v6, chaque prix VIP à 1,1 fois son prix de launch-v6 arrondi à 10 F près, moitié vers le haut (950 F devient 1 050 F à 4,5 km ; 1 750 F devient 1 930 F à 10 km ; 3 150 F devient 3 470 F à 20 km). Le VIP vaut alors 2,4 à 3,4 places. Il est environ 200 F au-dessus du tarif Yango relevé le 15 décembre à 4,5 km, et l'écart grandit avec la distance : ne plus le présenter comme proche de Yango.
+
+Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 à launch-v6 restent dans la base, inchangées.
 
 C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, recalculer C selon R03 ; multiplier C1 est incorrect lorsque son arrondi intervient.
 

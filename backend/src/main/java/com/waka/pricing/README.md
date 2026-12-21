@@ -10,8 +10,11 @@ d'unites des bonus VIP vient de la grille (`fare_schedule.vip_referral_units` : 
 10 avant). La migration V83 (16 decembre 2026, decisions du fondateur) ajoute `launch-v4` : memes places
 que `launch-v3`, bonus de 5 F et 2 F par place partagee (`fare_schedule.seat_payer_referral_xaf` et
 `seat_driver_referral_xaf` : 10 F et 5 F avant), memes bonus VIP de 20 F et 10 F, VIP a Yango plus 100 F (300 F au plus sur les longs
-trajets), jamais plus de 3,8 places. La version en vente
-est `launch-v4` (`LocalAppAssembly`) ; les precedentes restent inchangees pour les devis deja faits.
+trajets), jamais plus de 3,8 places. La migration V96 (21 decembre 2026) ajoute `launch-v6` : chaque place
+partagee plus 20 %, la base `base_unit_price_xaf` garde l'ancien prix de place, moitie de la hausse a Ouimoon. La
+migration V97 (21 decembre 2026) ajoute `launch-v7` : chaque VIP plus 10 %, la base `base_vip_price_xaf` garde
+l'ancien prix VIP, moitie de la hausse a Ouimoon. La version en vente est `launch-v7` (`LocalAppAssembly`) ; les
+precedentes restent inchangees pour les devis deja faits.
 La migration V2 ne modifie pas V1,
 ne fixe aucune date de vente et ne cree aucun compte, course, paiement ou bonus acquis.
 Chaque version doit rester immuable ; une evolution demande une nouvelle version

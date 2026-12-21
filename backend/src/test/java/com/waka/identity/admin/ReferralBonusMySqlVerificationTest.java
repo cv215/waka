@@ -357,6 +357,42 @@ class ReferralBonusMySqlVerificationTest {
         } finally { quotes = before; }
     }
 
+    /**
+     * Founder, 21 December 2026: « VIP + 10% », « Moitié-moitié » (V97). A whole ride on launch-v7, from the order to the
+     * driver's money: 1 050 F, the driver 877 F, Ouimoon 173 F, the VIP bonuses still 20 F and 10 F; a VIP ordered on
+     * launch-v6 before the change keeps 950 F, 827 F and 123 F, and settles without a mismatch.
+     */
+    @Test void aVipOfTheGridPlusTenPercentSettlesHalfTheRiseToEachWhileAnOlderRideKeepsItsTerms() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
+        attach(aminata, brice);
+        attach(paul, chantal);
+        fund(aminata, 50_000);
+        var before = quotes;
+        java.util.function.Function<String, PersistentQuoteService> selling = version -> new PersistentQuoteService(sessions, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()),
+                new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), version,
+                (a, b) -> new BigDecimal("4500"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        try {
+            quotes = selling.apply("launch-v6");
+            UUID older = boarded(aminata, paul, Mode.VIP, 3);
+            quotes = selling.apply("launch-v7");
+            rides.presence(paul.token, paul.client, true, THERE);
+            rides.driverAction(paul.token, paul.client, older, "finish", null);
+            assertEquals(950, price(older), "a VIP ordered before keeps its price");
+            assertEquals(827, earnings(paul));
+
+            UUID vip = finished(aminata, paul, Mode.VIP, 3);
+            assertEquals(1_050, price(vip));
+            assertArrayEquals(new int[] { 20, 10 }, bonuses(vip));
+            assertEquals("20:HELD", bonus(vip, brice));
+            assertEquals("10:HELD", bonus(vip, chantal));
+            assertEquals(827 + 877, earnings(paul), "half of the 100 F rise to the driver");
+            assertEquals(123 + 173, revenue(), "the other half to Ouimoon");
+            assertEquals(1_050, released(vip));
+            assertNoMoneyInHolds();
+        } finally { quotes = before; }
+    }
+
     @Test void aPartWithoutAnEligibleReferrerStaysWithOuimoon() {
         Login joseph = driver(phone(10), "CE 202-CD");        // driver without referrer
         Login clarisse = login(phone(20)), rodrigue = login(phone(21)), mireille = login(phone(22)), ibrahim = login(phone(23));

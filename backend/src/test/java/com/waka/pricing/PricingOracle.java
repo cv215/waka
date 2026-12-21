@@ -66,6 +66,14 @@ final class PricingOracle {
         return new FareSchedule("launch-v6", "XAF", bands, 2, 5, 2);
     }
 
+    /** launch-v7 (founder, 21 December 2026: « VIP + 10% », « Moitié-moitié »): the launch-v6 grid, each VIP plus 10 %. */
+    static FareSchedule vipPlusTen() {
+        var bands = rows("13_grille_vip_plus_10.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]), Boolean.parseBoolean(row[3]),
+                Integer.parseInt(row[4]), Integer.valueOf(row[5]), Integer.valueOf(row[6]), Integer.valueOf(row[7]))).toList();
+        return new FareSchedule("launch-v7", "XAF", bands, 2, 5, 2);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),
