@@ -208,6 +208,11 @@ public final class PersistentQuoteService {
      */
     public record Preview(int distanceMetres, int passengerCount, long sharedXaf, long vipXaf, String currency, String fareVersion) { }
 
+    /** The map whose service would measure a new road now, as {@link #road} picks it; null for one that is not switched (local trials). */
+    public com.waka.geo.MapProvider measuredBy() {
+        return routes instanceof com.waka.geo.MapsRouter.Switched switched ? switched.pick().provider() : null;
+    }
+
     public Preview preview(int passengerCount, GeoPoint origin, GeoPoint destination) {
         if (origin == null || destination == null || passengerCount < 1 || passengerCount > 5 || origin.equals(destination)) {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);

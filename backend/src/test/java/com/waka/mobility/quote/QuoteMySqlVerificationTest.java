@@ -285,6 +285,22 @@ class QuoteMySqlVerificationTest {
         assertEquals(1, ourCalls.get());
     }
 
+    /** Audit of 21 December 2026 (K75): who measures now decides how many previews are given; without our engine, it is Google. */
+    @Test void theServiceThatMeasuresIsSaidAtEachRequest() {
+        var chosen = new java.util.concurrent.atomic.AtomicReference<>(com.waka.geo.MapProvider.GOOGLE);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Function<RoadProvider, PersistentQuoteService> with = ours -> new PersistentQuoteService(sessions, jdbc,
+                new ProfileCrypto(enc, mac, "cle-locale", new SecureRandom()), new JdbcFareScheduleRepository(jdbc), "launch-v5",
+                new com.waka.geo.MapsRouter(audience -> audience == com.waka.geo.MapsChoice.Audience.PASSENGERS ? chosen.get() : com.waka.geo.MapProvider.GOOGLE,
+                        roads(calls, 2874), ours, () -> true).measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS), com.waka.geo.ServedAreas.LAUNCH, clock);
+        var both = with.apply(roads(calls, 3215));
+        assertEquals(com.waka.geo.MapProvider.GOOGLE, both.measuredBy());
+        chosen.set(com.waka.geo.MapProvider.OUIMOON);
+        assertEquals(com.waka.geo.MapProvider.OUIMOON, both.measuredBy());
+        assertEquals(com.waka.geo.MapProvider.GOOGLE, with.apply(null).measuredBy(), "our engine is not there: Google measures, and costs");
+        assertEquals(0, calls.get(), "saying it measures nothing");
+    }
+
     /** Founder, 20 December 2026: a line measured by Google never reaches a screen that shows another map. */
     @Test void aGoogleQuoteIsRedrawnForOurMap() {
         var google = new java.util.concurrent.atomic.AtomicInteger();

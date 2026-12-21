@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,6 +76,12 @@ public final class PaymentService {
      * The credit and the earnings ask nobody and stay open.
      */
     static final int WAITING_PER_SERVICE = 3;
+    /**
+     * Audit of 21 December 2026 (K75): what has waited at the provider for more than a day is looked up at most once an
+     * hour. What the follow-up and {@link PaymentPrompts} noted is erased after two days.
+     */
+    static final java.time.Duration LONG_WAITED = java.time.Duration.ofHours(24), LONG_WAITED_EVERY = java.time.Duration.ofHours(1),
+            NOTES_KEPT = java.time.Duration.ofHours(48);
     /** While the provider has not activated the withdrawals, a request goes to it at most this often to see whether it has. */
     static final java.time.Duration NOT_OPEN_ASKED_AGAIN = java.time.Duration.ofMinutes(10);
     /** withdrawal.refusal_code (V86). */
@@ -103,6 +110,7 @@ public final class PaymentService {
     private final JdbcTemplate jdbc;
     private final PaymentProvider provider;
     private final ProfileCrypto crypto;
+    private final PaymentPrompts prompts;
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final String gate;
@@ -122,6 +130,7 @@ public final class PaymentService {
         this.clock = Objects.requireNonNull(clock);
         if (!sessions.usesDataSource(jdbc.getDataSource()) || !sessions.usesClock(clock)) throw new IllegalArgumentException("PAYMENT_MISMATCH");
         gate = sessions.identityGateHash();
+        prompts = new PaymentPrompts(jdbc, gate, crypto);
     }
 
     /**
@@ -153,6 +162,17 @@ public final class PaymentService {
      */
     public PaymentView pay(char[] token, String client, UUID key, String purpose, UUID target, String method, String phone, Integer amountXaf,
             UUID replaces) {
+        return pay(token, client, key, purpose, target, method, phone, amountXaf, replaces, () -> 0);
+    }
+
+    /**
+     * As above, with the limits of K75: a Mobile Money request past those of {@link PaymentPrompts} is refused with
+     * TOO_MANY_PAYMENT_REQUESTS and the seconds to wait; nothing is written and nobody's phone rings. {@code networkWait}
+     * is the limit of the caller's network, 0 or the seconds to wait: asked last, once, for a request that would leave.
+     * A replay, a payment already waiting that comes back and a payment with the credit or the earnings never count.
+     */
+    public PaymentView pay(char[] token, String client, UUID key, String purpose, UUID target, String method, String phone, Integer amountXaf,
+            UUID replaces, LongSupplier networkWait) {
         if (key == null || !PURPOSES.contains(purpose) || method == null || !(CHANNELS.contains(method) || POCKETS.contains(method))) throw invalid();
         boolean topup = "topup".equals(purpose), internal = POCKETS.contains(method);
         if (topup == (target != null) || topup != (amountXaf != null) || (topup && internal) || (topup && replaces != null)) throw invalid();
@@ -163,7 +183,8 @@ public final class PaymentService {
         String number = normalized;
         boolean givenUpRead = false;
         for (int attempt = 0; ; attempt++) {
-            Object[] first = start(token, client, key, purpose, target, method, number, amountXaf, topup, internal, replaces, givenUpRead);
+            Object[] first = start(token, client, key, purpose, target, method, number, amountXaf, topup, internal, replaces, givenUpRead, networkWait);
+            if (first[0] instanceof TooMany refused) throw new PaymentException(PaymentException.Code.TOO_MANY_PAYMENT_REQUESTS, refused.seconds());
             if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
             if (first[0] instanceof PaymentView done) {
                 if (done.applied() && !done.idempotentReplay()) servicePaid(purpose, target);
@@ -195,10 +216,12 @@ public final class PaymentService {
     private record Waiting(String id) { }
     /** The newest payment waiting for this service, which the payer gives up (F2): read again before a new one. */
     private record GivenUp(String id) { }
+    /** One Mobile Money request too many (K75): the seconds to wait, never which limit was reached. */
+    private record TooMany(long seconds) { }
 
     /** Phase 1, in one transaction: the payment row, or the payment already made with this key or for this service. */
     private Object[] start(char[] token, String client, UUID key, String purpose, UUID target, String method, String number,
-            Integer amountXaf, boolean topup, boolean internal, UUID replaces, boolean givenUpRead) {
+            Integer amountXaf, boolean topup, boolean internal, UUID replaces, boolean givenUpRead, LongSupplier networkWait) {
         var watched = guard;
         List<Long> forged = new java.util.ArrayList<>();
         Object[] started = sessions.withAuthenticatedSession(token, client, session -> {
@@ -248,7 +271,11 @@ public final class PaymentService {
                 jdbc.update("UPDATE payment SET applied=1,settled_at=? WHERE gate_hash=? AND id=?", sql(now), gate, id);
                 return new Object[] { view(id, false), null };
             }
+            long wait = prompts.waitSeconds(actor, number, topup, now);
+            if (wait == 0) wait = networkWait.getAsLong();
+            if (wait > 0) return new Object[] { new TooMany(wait), null };
             insert(id, actor, purpose, target, method, charged, credited, fee, perMilleUp(charged, PROVIDER_COLLECT_PER_MILLE), "pending", number, request, now);
+            prompts.asked(id, actor, number, now);
             return new Object[] { id, null };
         });
         // Money added by hand in this pocket paid nothing (it is never spendable); it is told at once, and the withdrawals stop.
@@ -748,22 +775,45 @@ public final class PaymentService {
      * Fapshi never repeats a lost notification: payments and withdrawals still open after a minute are looked
      * up again. To be called periodically once the service is assembled. One that cannot be read or settled never stops
      * the others: it is tried again at the next round. A provider that does not answer is no failure: the item just waits.
+     * Audit of 21 December 2026 (K75): the oldest first, for ever, let fifty stuck payments keep all the others waiting. The
+     * ones never looked up, then the least recently looked up, come first. Nothing is ever ended here for having waited.
      */
     public FollowUp refreshPending(int limit) {
-        var cutoff = sql(now().minusSeconds(60));
-        var payments = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND state='pending' AND provider_reference IS NOT NULL "
-                + "AND created_at<=? ORDER BY created_at LIMIT ?", (rs, n) -> rs.getString(1), gate, cutoff, limit);
         int failed = 0;
         String failure = null;
-        for (String id : payments) {
-            try { refreshPayment(id); } catch (RuntimeException next) { failed++; failure = next.getClass().getSimpleName(); }
+        for (String id : waiting("payment", "i.state='pending' AND i.provider_reference IS NOT NULL", limit)) {
+            try { looked("payment", id); refreshPayment(id); } catch (RuntimeException next) { failed++; failure = next.getClass().getSimpleName(); }
         }
-        var withdrawals = jdbc.query("SELECT id FROM withdrawal WHERE gate_hash=? AND state='sent' AND created_at<=? ORDER BY created_at LIMIT ?",
-                (rs, n) -> rs.getString(1), gate, cutoff, limit);
-        for (String id : withdrawals) {
-            try { refreshWithdrawal(id); } catch (RuntimeException next) { failed++; failure = next.getClass().getSimpleName(); }
+        for (String id : waiting("withdrawal", "i.state='sent'", limit)) {
+            try { looked("withdrawal", id); refreshWithdrawal(id); } catch (RuntimeException next) { failed++; failure = next.getClass().getSimpleName(); }
         }
         return new FollowUp(failed, failure);
+    }
+
+    private List<String> waiting(String kind, String open, int limit) {
+        Instant now = now();
+        return jdbc.query("SELECT i.id FROM " + kind + " i LEFT JOIN payment_follow_up f ON f.gate_hash=i.gate_hash AND f.kind=? AND f.item_id=i.id "
+                + "WHERE i.gate_hash=? AND " + open + " AND i.created_at<=? AND (i.created_at>? OR f.checked_at IS NULL OR f.checked_at<=?) "
+                // MySQL sorts the ones without a line (NULL) first.
+                + "ORDER BY f.checked_at,i.created_at,i.id LIMIT ?", (rs, n) -> rs.getString(1),
+                kind, gate, sql(now.minusSeconds(60)), sql(now.minus(LONG_WAITED)), sql(now.minus(LONG_WAITED_EVERY)), limit);
+    }
+
+    /** Noted before the look-up: one that fails, or stops the server, goes behind the others all the same. */
+    private void looked(String kind, String id) {
+        var at = sql(now());
+        jdbc.update("INSERT INTO payment_follow_up (gate_hash,kind,item_id,checked_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE checked_at=?",
+                gate, kind, id, at, at);
+    }
+
+    /**
+     * Erases the requests counted and the look-ups noted more than two days ago, at most {@code limit} of each; how many.
+     * Something still waiting is noted every hour: only the notes of what has ended get that old.
+     */
+    public int sweep(int limit) {
+        var before = sql(now().minus(NOTES_KEPT));
+        return jdbc.update("DELETE FROM payment_prompt WHERE gate_hash=? AND asked_at<? LIMIT ?", gate, before, limit)
+                + jdbc.update("DELETE FROM payment_follow_up WHERE gate_hash=? AND checked_at<? LIMIT ?", gate, before, limit);
     }
 
     /** Serializes the money operations of one person. */

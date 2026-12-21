@@ -511,7 +511,7 @@ Refus :
 - 503 `ROUTE_UNAVAILABLE` : fournisseur sans réponse fiable ;
 - 503 : service non assemblé.
 
-L'aperçu des prix sans compte (`POST /api/v1/public/quote-previews`, 4 décembre 2026) répond les mêmes 422. Depuis le 6 décembre 2026, un trajet au-delà de la grille répond `DISTANCE_OUT_OF_RANGE` et non plus `NO_ROUTE` : l'application peut dire que le trajet est trop long, au lieu de dire qu'aucune route n'existe.
+L'aperçu des prix sans compte (`POST /api/v1/public/quote-previews`, 4 décembre 2026) répond les mêmes 422. Depuis le 6 décembre 2026, un trajet au-delà de la grille répond `DISTANCE_OUT_OF_RANGE` et non plus `NO_ROUTE` : l'application peut dire que le trajet est trop long, au lieu de dire qu'aucune route n'existe. Le nombre d'aperçus sans compte dépend de la carte des passagers (K75).
 
 **Non assemblé** tant que trois points restent ouverts : le fournisseur d'itinéraire (API cartographique externe, reportée à la fin par le fondateur), le territoire servi (R10) et la version de grille mise en vente (aucune date de vente adoptée). Le devis ne réserve rien. A09 et la suite restent à faire.
 
@@ -824,7 +824,7 @@ Réalisées côté serveur, non assemblées par défaut (503). Le prestataire Fa
 
 | Route | Qui | Rôle |
 |---|---|---|
-| `POST /api/v1/payments` | Client | `Idempotency-Key`. Corps `{purpose: ride\|voyage\|subscription\|topup, targetId?, method: cm.mtn\|cm.orange\|credit\|earnings, phone?, amountXaf?}`. `targetId` pour une prestation, `amountXaf` pour un dépôt seulement ; le montant d'une prestation est celui du serveur. Aucun frais pour le client. Avec `credit` ou `earnings`, le paiement est immédiat ; avec Mobile Money, il reste `pending` jusqu'au statut du prestataire. 409 `NOT_PAYABLE`, `INSUFFICIENT_CREDIT` ou `CREDIT_LIMIT`. |
+| `POST /api/v1/payments` | Client | `Idempotency-Key`. Corps `{purpose: ride\|voyage\|subscription\|topup, targetId?, method: cm.mtn\|cm.orange\|credit\|earnings, phone?, amountXaf?}`. `targetId` pour une prestation, `amountXaf` pour un dépôt seulement ; le montant d'une prestation est celui du serveur. Aucun frais pour le client. Avec `credit` ou `earnings`, le paiement est immédiat ; avec Mobile Money, il reste `pending` jusqu'au statut du prestataire. 409 `NOT_PAYABLE`, `INSUFFICIENT_CREDIT` ou `CREDIT_LIMIT` ; 429 `TOO_MANY_PAYMENT_REQUESTS` avec `Retry-After` (K75). |
 | `GET /api/v1/payments/{id}` | Le payeur | État : `pending`, `succeeded`, `failed` ou `review`. `applied` indique si la prestation a été confirmée. Un paiement `pending` est relu chez le prestataire avant la réponse. |
 | `GET /api/v1/wallet` | Chacun | Soldes des deux poches (`creditXaf`, `earningsXaf`) et 50 derniers mouvements avec leur poche : dépôt, paiement de prestation, règlement, bonus de parrainage (`referral_bonus`, affiché « Bonus de parrainage » avec seulement le montant et la date, jamais la course ni le filleul ; depuis le 6 décembre 2026, la date est le jour seulement, à minuit heure de Douala, jamais l'heure, pour qu'un filleul ne soit pas reconnu à l'heure de sa course ; depuis M4, c'est le minuit du versement, K22), bonus repris (`referral_bonus_reversal`, depuis le 6 décembre 2026 : débit des gains d'un parrain après le remboursement total d'une course dont le bonus était déjà versé, jamais au-delà de ses gains, K22, daté du jour seulement de la même façon), retrait, retrait annulé. |
 | `POST /api/v1/withdrawals` | Chacun | `Idempotency-Key`. Corps `{pocket: credit\|earnings, totalXaf, method, phone}` : `totalXaf` (2 000 à 200 000 F) est la somme qui quitte la poche, **frais compris** ; la réponse donne `amountXaf` (reçu) et `feeXaf`, dont la somme vaut `totalXaf`. Les applications installées avant le 15 décembre 2026 envoient `amountXaf` (somme reçue, frais en plus) à la place ; les deux champs ensemble, ou aucun, sont refusés (400). Seulement vers le numéro vérifié du compte, sinon 422 `PHONE_NOT_ACCOUNT`. 409 `WITHDRAWALS_PAUSED` pendant un arrêt de sécurité (K34) : rien ne quitte la poche. 503 `WITHDRAWALS_SOON` tant que le prestataire n'a pas activé les retraits d'Ouimoon (K60, K64) : tout reste dans la poche. Un autre envoi refusé tout de suite par le prestataire répond `failed` : tout est déjà rendu. Frais, sur la somme reçue : gains MTN 2,5 % + 100 F, Orange 4,2 % + 50 F ; crédit MTN 6,5 % + 105 F, Orange 8 % + 55 F (arrondi une fois au franc supérieur). |
@@ -1454,3 +1454,43 @@ Le fondateur, après la hausse des places (K72) : « reajuste encore que le prix
 - **Devis déjà donnés.** Un devis ou une course garde sa version ; un devis `launch-v6` commandé après la mise en ligne garde 950 F. Les versions `launch-v1` à `launch-v6` restent dans la base, inchangées. Retour à un serveur d'avant V97 : voir `docs/mise-en-ligne/README.md`.
 
 Preuves : `VipPlusTenGridTest` (tranche par tranche, 0 à 60 000 m : places identiques, VIP +10 %, hausse partagée moitié-moitié, conservation, refus d'une base impaire), `PricingMySqlVerificationTest` (la grille lue en base est la grille de référence, la base refuse une hausse impaire et ne garde rien), `QuoteMySqlVerificationTest.theVipRisesTenPercentAndTheSeatsStay`, `driver_guide_test.dart` (exemple du guide : VIP à 1 050 F, part de 877 F).
+
+### K75 - Limites des demandes Mobile Money, suivi des paiements bloqués et aperçu sans compte (audit du 21 décembre 2026)
+
+Audit du 21 décembre 2026, constats 1, 6 et 10. Trois besoins : que personne ne puisse faire sonner un téléphone sans fin avec des demandes de paiement Mobile Money ; que cinquante paiements qui ne finissent jamais n'empêchent plus le suivi de lire les autres ; que l'aperçu sans compte ne soit plus limité comme s'il coûtait de l'argent quand la carte Ouimoon répond gratuitement.
+
+**Demandes Mobile Money** (`POST /api/v1/payments`, méthodes `cm.mtn` et `cm.orange`, pour une course, un voyage, un abonnement ou une recharge).
+
+- **Par compte**, quel que soit le sort des demandes : 6 en 10 minutes, 30 en 24 heures, et 3 recharges en attente en même temps. Une recharge que le prestataire n'a pas terminée en 24 heures ne compte plus parmi les trois : elle ne bloque pas le compte pour toujours, et le serveur ne la termine pas lui-même.
+- **Par numéro à débiter**, tous comptes confondus : 5 en 10 minutes, 20 en 24 heures, quelle que soit l'écriture du numéro.
+- **Par adresse réseau** : 120 en 10 minutes, 3 000 en 24 heures (les opérateurs mettent beaucoup de téléphones derrière une même adresse). Compté en mémoire, en dernier, seulement pour une demande qui allait partir.
+- **Jamais comptés, jamais refusés** : la même `Idempotency-Key` renvoyée, le paiement déjà en attente qui revient (règle du 5 décembre, K73), un paiement par le crédit ou les gains. « Payer autrement » (3 paiements en attente par prestation) tient dans ces limites ; au-delà, le paiement déjà en attente reste en place.
+- **Refus.** 429 `TOO_MANY_PAYMENT_REQUESTS`, avec `Retry-After` en secondes entières (au moins 1). Même code et même corps pour les trois limites : la réponse ne dit pas laquelle est atteinte, donc pas qu'un numéro sert à d'autres. Rien n'est écrit et aucune demande de paiement ne part chez le prestataire. Le délai est exact pour les demandes comptées par durée ; pour trois recharges en attente, il est indicatif : le temps habituel d'un paiement (15 minutes depuis la plus ancienne des trois), puis 60 secondes, car seul le prestataire sait quand elles finissent. Une recharge terminée libère sa place tout de suite.
+
+```
+HTTP/1.1 429
+Content-Type: application/problem+json
+Cache-Control: no-store
+Retry-After: 420
+X-Request-Id: <uuid>
+
+{"type":"about:blank","title":"Demande refusee","status":429,"detail":"La demande ne peut pas etre traitee dans ce format ou ce contexte.","code":"TOO_MANY_PAYMENT_REQUESTS","requestId":"<uuid>","serverTime":"<date UTC>"}
+```
+
+- **Tables à part** (migration V98). Les paiements et les retraits sont scellés : leurs tables ne changent pas. `payment_prompt` garde une ligne par demande partie, écrite avec son paiement : le compte, l'heure et une empreinte à clé du numéro, jamais le numéro. Les paiements d'avant n'en ont pas et ne comptent pas, sauf les recharges encore en attente. Lignes effacées après 48 heures par la tâche de suivi, 1 000 au plus à chaque passage.
+- **Deux demandes au même moment.** Le verrou de la file (`identity_session_gate`), tenu jusqu'à la fin de la transaction pour tous les comptes et tous les serveurs, fait compter les demandes l'une après l'autre : celles d'un compte comme celles de plusieurs comptes vers un même numéro.
+
+**Suivi des paiements et des retraits en attente** (toutes les 30 secondes, 50 paiements et 50 retraits au plus). Ceux qui n'ont jamais été relus passent d'abord, puis les moins récemment relus ; avant, c'étaient toujours les 50 plus anciens. Au-delà de 24 heures d'attente, au plus une relecture par heure ; la relecture demandée par le payeur lui-même reste immédiate. L'heure de la dernière relecture est dans `payment_follow_up` (V98), effacée 48 heures après la dernière. Aucun paiement ni retrait n'est terminé pour avoir attendu, aucune somme ne bouge sans la réponse du prestataire.
+
+**Aperçu sans compte** (`/api/v1/public/places/suggestions`, `/api/v1/public/places/locations`, `/api/v1/public/quote-previews`). Les limites suivent la carte des passagers, relue à chaque demande (un changement est pris en compte en 30 secondes au plus) ; chaque carte a ses propres compteurs.
+
+| | Carte Google (inchangé) | Carte Ouimoon |
+|---|---|---|
+| Recherches, par adresse réseau | 40 en 15 minutes, 200 par jour | 600 en 15 minutes, 10 000 par jour |
+| Lieux choisis et prix, par adresse réseau | 20 en 15 minutes, 100 par jour | 200 en 15 minutes, 3 000 par jour |
+| Recherches, tout le site | 600 par heure, 3 000 par jour | 20 000 par heure, 200 000 par jour |
+| Lieux choisis et prix, tout le site | 100 par heure, 500 par jour | 6 000 par heure, 60 000 par jour |
+
+Les limites de Google restent chaque fois que Google pourrait répondre : une recherche depuis un écran qui montre la carte Google, ou des prix quand notre moteur n'est pas configuré. Au-delà : 429 `RATE_LIMITED`, sans `Retry-After`, comme avant. Un refus dû au plafond du site n'est plus compté contre l'adresse.
+
+Preuves : `PaymentPromptsMySqlVerificationTest` (chaque limite et son délai exact, la même clé, le crédit, « Payer autrement », dix demandes d'un compte puis huit comptes vers un numéro au même moment sur deux serveurs, l'effacement, cinquante paiements puis cinquante retraits bloqués, une relecture par heure), `PaymentControllerTest` (corps et en-têtes du 429, 120 et 3 000 par adresse), `PublicPreviewControllerTest` (chaque nombre, le changement de carte en cours de route, l'écran Google, sans notre moteur), `QuoteMySqlVerificationTest.theServiceThatMeasuresIsSaidAtEachRequest`.

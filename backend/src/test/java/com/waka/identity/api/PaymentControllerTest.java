@@ -93,16 +93,71 @@ class PaymentControllerTest {
         UUID period = UUID.randomUUID(), stuck = UUID.randomUUID();
         var view = new PaymentService.PaymentView(UUID.randomUUID(), "subscription", period, "cm.orange", 3_000, 3_000, 0, "pending", false,
                 Instant.now(), null, false, null);
-        when(payments.pay(any(), anyString(), any(), anyString(), any(), anyString(), any(), any(), any())).thenReturn(view);
+        when(payments.pay(any(), anyString(), any(), anyString(), any(), anyString(), any(), any(), any(), any())).thenReturn(view);
         String body = "{\"purpose\":\"subscription\",\"targetId\":\"" + period + "\",\"method\":\"cm.orange\",\"phone\":\"696666666\"";
         send("/api/v1/payments", body + ",\"replacesPaymentId\":\"" + stuck + "\"}").andExpect(status().isCreated());
-        verify(payments).pay(any(), eq(client), eq(key), eq("subscription"), eq(period), eq("cm.orange"), eq("696666666"), isNull(), eq(stuck));
+        verify(payments).pay(any(), eq(client), eq(key), eq("subscription"), eq(period), eq("cm.orange"), eq("696666666"), isNull(), eq(stuck), any());
         send("/api/v1/payments", body + "}").andExpect(status().isCreated());
-        verify(payments).pay(any(), eq(client), eq(key), eq("subscription"), eq(period), eq("cm.orange"), eq("696666666"), isNull(), isNull());
+        verify(payments).pay(any(), eq(client), eq(key), eq("subscription"), eq(period), eq("cm.orange"), eq("696666666"), isNull(), isNull(), any());
         for (String wrong : new String[] { "\"abc\"", "42", "null", "[\"" + stuck + "\"]" }) {
             send("/api/v1/payments", body + ",\"replacesPaymentId\":" + wrong + "}").andExpect(status().isBadRequest());
         }
         verifyNoMoreInteractions(payments);
+    }
+
+    /** K75 (audit of 21 December 2026): one answer for the account, the number and the network, with the time to wait. */
+    @Test void tooManyRequestsSayWhenToTryAgainAndNotWhy() throws Exception {
+        when(payments.pay(any(), anyString(), any(), anyString(), any(), anyString(), any(), any(), any(), any()))
+                .thenThrow(new PaymentException(PaymentException.Code.TOO_MANY_PAYMENT_REQUESTS, 420));
+        send("/api/v1/payments", TOPUP).andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "420")).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.type").value("about:blank")).andExpect(jsonPath("$.title").value("Demande refusee"))
+                .andExpect(jsonPath("$.status").value(429)).andExpect(jsonPath("$.code").value("TOO_MANY_PAYMENT_REQUESTS"))
+                .andExpect(jsonPath("$.detail").value("La demande ne peut pas etre traitee dans ce format ou ce contexte."))
+                .andExpect(jsonPath("$.requestId").exists()).andExpect(jsonPath("$.serverTime").exists()).andExpect(jsonPath("$.length()").value(7));
+    }
+
+    /** 120 requests in ten minutes for one network address; the service asks for the count last, once per real request. */
+    @Test void aNetworkAsksOneHundredAndTwentyTimesInTenMinutes() throws Exception {
+        var view = new PaymentService.PaymentView(UUID.randomUUID(), "topup", null, "cm.mtn", 500, 500, 0, "pending", false, Instant.now(), null, false, null);
+        when(payments.pay(any(), anyString(), any(), anyString(), any(), anyString(), any(), any(), any(), any())).thenAnswer(call -> {
+            long wait = call.<java.util.function.LongSupplier>getArgument(9).getAsLong();
+            if (wait > 0) throw new PaymentException(PaymentException.Code.TOO_MANY_PAYMENT_REQUESTS, wait);
+            return view;
+        });
+        for (int i = 0; i < 120; i++) from("198.51.100.7").andExpect(status().isCreated());
+        String wait = from("198.51.100.7").andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("TOO_MANY_PAYMENT_REQUESTS"))
+                .andReturn().getResponse().getHeader("Retry-After");
+        org.junit.jupiter.api.Assertions.assertTrue(Integer.parseInt(wait) > 500 && Integer.parseInt(wait) <= 600, wait);
+        from("203.0.113.20").andExpect(status().isCreated()); // another network
+        // A replay, or a payment with the credit, never asks for the count: the service returns before.
+        reset(payments);
+        when(payments.pay(any(), anyString(), any(), anyString(), any(), anyString(), any(), any(), any(), any())).thenReturn(view);
+        from("198.51.100.7").andExpect(status().isCreated());
+    }
+    /** And 3 000 in a day: many phones of one operator share an address. */
+    @Test void aNetworkAsksThreeThousandTimesInADay() {
+        var now = new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-12-21T10:00:00Z"));
+        var limiter = PaymentController.perNetwork(clock(now::get));
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("198.51.100.7");
+        int counted = 0;
+        for (int wave = 0; wave < 30; wave++) {
+            for (int i = 0; i < 121; i++) if (limiter.acquire(request) == 0) counted++;
+            now.set(now.get().plusSeconds(600));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(3_000, counted);
+        org.junit.jupiter.api.Assertions.assertEquals(86_400 - 30 * 600, limiter.acquire(request), "until the first ones are a day old");
+    }
+    private static java.time.Clock clock(java.util.function.Supplier<Instant> now) {
+        java.time.InstantSource source = now::get;
+        return source.withZone(java.time.ZoneOffset.UTC);
+    }
+    private static final String TOPUP = "{\"purpose\":\"topup\",\"method\":\"cm.mtn\",\"phone\":\"670000001\",\"amountXaf\":500}";
+    private ResultActions from(String address) throws Exception {
+        return mvc.perform(post("/api/v1/payments").with(request -> { request.setRemoteAddr(address); return request; }).header("Authorization", bearer)
+                .header("X-Waka-Client-Instance", client).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(TOPUP));
     }
 
     @Test void aPhoneNeverDecidesAFeeABalanceOrSomebodyElsesAccount() throws Exception {

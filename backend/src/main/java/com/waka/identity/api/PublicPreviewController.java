@@ -1,6 +1,9 @@
 package com.waka.identity.api;
 
 import com.waka.geo.GeoPoint;
+import com.waka.geo.MapProvider;
+import com.waka.geo.MapScreen;
+import com.waka.geo.MapsChoice;
 import com.waka.geo.PlacesProvider;
 import com.waka.mobility.quote.PersistentQuoteService;
 import com.waka.mobility.quote.QuoteException;
@@ -33,34 +36,58 @@ import tools.jackson.core.json.JsonFactory;
 
 /**
  * K44, « Voir, puis compte rapide » (founder, 4 December 2026): someone without an account searches an address and sees the
- * two prices of a trip; ordering still needs an account and a real quote. Nothing is stored. Each call costs a maps request,
- * so every address has its own ceiling and the whole service a ceiling per hour and per day: past it the answer is 429 and
- * the person is invited to create an account (signed-in searches are not counted here).
+ * two prices of a trip; ordering still needs an account and a real quote. Nothing is stored. Every address has its own
+ * ceiling and the whole service a ceiling per hour and per day: past it the answer is 429 and the person is invited to
+ * create an account (signed-in searches are not counted here). Narrow on Google's map, where each call costs a maps
+ * request; wide on ours, which costs nothing (K75, audit of 21 December 2026).
  */
 @RestController
 public final class PublicPreviewController {
     private static final JsonFactory JSON = new JsonFactory();
     private final ObjectProvider<PlacesProvider> places;
     private final ObjectProvider<PersistentQuoteService> quotes;
-    private final AddressLimiter typing, choosing;
-    private final Ceiling suggestionsCeiling, choicesCeiling;
+    private final ObjectProvider<MapsChoice> choices;
+    private final Limits google, ours;
+
+    /** One visitor's suggestions and choices (a place, the prices), then those of the whole site. */
+    record Limits(AddressLimiter typing, AddressLimiter choosing, Ceiling suggestions, Ceiling choices) {
+        /** Each call is paid to Google. */
+        static Limits google(Clock clock) {
+            return new Limits(new AddressLimiter(40, Duration.ofMinutes(15), 200, Duration.ofDays(1), clock),
+                    new AddressLimiter(20, Duration.ofMinutes(15), 100, Duration.ofDays(1), clock),
+                    new Ceiling(600, 3_000, clock), new Ceiling(100, 500, clock));
+        }
+        /** Our own engine and places answer for nothing: only the server itself is protected. */
+        static Limits ours(Clock clock) {
+            return new Limits(new AddressLimiter(600, Duration.ofMinutes(15), 10_000, Duration.ofDays(1), clock),
+                    new AddressLimiter(200, Duration.ofMinutes(15), 3_000, Duration.ofDays(1), clock),
+                    new Ceiling(20_000, 200_000, clock), new Ceiling(6_000, 60_000, clock));
+        }
+    }
 
     @Autowired
-    public PublicPreviewController(ObjectProvider<PlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes) {
-        this(places, quotes,
-                new AddressLimiter(40, Duration.ofMinutes(15), 200, Duration.ofDays(1), Clock.systemUTC()),
-                new AddressLimiter(20, Duration.ofMinutes(15), 100, Duration.ofDays(1), Clock.systemUTC()),
-                new Ceiling(600, 3000, Clock.systemUTC()), new Ceiling(100, 500, Clock.systemUTC()));
+    public PublicPreviewController(ObjectProvider<PlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes,
+            ObjectProvider<MapsChoice> choices) {
+        this(places, quotes, choices, Limits.google(Clock.systemUTC()), Limits.ours(Clock.systemUTC()));
     }
 
     PublicPreviewController(ObjectProvider<PlacesProvider> places, ObjectProvider<PersistentQuoteService> quotes,
-            AddressLimiter typing, AddressLimiter choosing, Ceiling suggestionsCeiling, Ceiling choicesCeiling) {
+            ObjectProvider<MapsChoice> choices, Limits google, Limits ours) {
         this.places = places;
         this.quotes = quotes;
-        this.typing = typing;
-        this.choosing = choosing;
-        this.suggestionsCeiling = suggestionsCeiling;
-        this.choicesCeiling = choicesCeiling;
+        this.choices = choices;
+        this.google = google;
+        this.ours = ours;
+    }
+
+    /**
+     * Whose numbers a search follows, chosen again at each request: ours while the passengers' map is Ouimoon. A screen
+     * that shows Google's map (believed while the drivers are on it) is answered by Google's places, hence by its numbers.
+     */
+    private Limits searching() {
+        MapsChoice choice = choices.getIfAvailable();
+        return choice != null && choice.of(MapsChoice.Audience.PASSENGERS) == MapProvider.OUIMOON
+                && MapScreen.current() == MapProvider.OUIMOON ? ours : google;
     }
 
     /** Body {query, sessionToken, near?}: the same five suggestions as for a signed-in account. */
@@ -70,7 +97,8 @@ public final class PublicPreviewController {
         Map<String, String> body = PlaceController.read(request, Set.of("query", "sessionToken"), Set.of("near"));
         var near = PlaceController.near(body.get("near"));
         PlacesProvider provider = provider();
-        allow(typing, suggestionsCeiling, request);
+        Limits limits = searching();
+        allow(limits.typing(), limits.suggestions(), request);
         try {
             var list = provider.suggestions(body.get("query"), body.get("sessionToken"), near);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
@@ -88,7 +116,8 @@ public final class PublicPreviewController {
     public ResponseEntity<PlaceController.LocationView> location(HttpServletRequest request) throws IOException {
         Map<String, String> body = PlaceController.read(request, Set.of("placeId", "sessionToken"));
         PlacesProvider provider = provider();
-        allow(choosing, choicesCeiling, request);
+        Limits limits = searching();
+        allow(limits.choosing(), limits.choices(), request);
         try {
             var point = provider.location(body.get("placeId"), body.get("sessionToken"));
             if (point == null) throw new ProfileHttpException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND");
@@ -108,7 +137,9 @@ public final class PublicPreviewController {
         Object[] input = readTrip(request);
         var service = quotes.getIfAvailable();
         if (service == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-        allow(choosing, choicesCeiling, request);
+        // Measured for the passengers' map whatever the screen shows; by Google when our engine is not there.
+        Limits limits = service.measuredBy() == MapProvider.OUIMOON ? ours : google;
+        allow(limits.choosing(), limits.choices(), request);
         try {
             return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                     .body(service.preview((Integer) input[0], (GeoPoint) input[1], (GeoPoint) input[2]));
@@ -130,9 +161,12 @@ public final class PublicPreviewController {
         return provider;
     }
 
-    /** The address first (one sender cannot use up the service's ceiling), then the service's ceiling. */
+    /**
+     * The address first (one sender cannot use up the service's ceiling), then the service's ceiling. Once that one is
+     * reached, addresses are no longer counted: what is kept in memory never exceeds the ceiling of the day.
+     */
     private static void allow(AddressLimiter limiter, Ceiling ceiling, HttpServletRequest request) {
-        if (!limiter.allow(request) || !ceiling.allow()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        if (ceiling.reached() || !limiter.allow(request) || !ceiling.allow()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
     }
 
     /** [passengerCount, origin, destination], plain numbers only (the same reading as a signed-in quote). */
@@ -187,11 +221,16 @@ public final class PublicPreviewController {
             this.hourly = hourly; this.daily = daily; this.clock = clock;
         }
 
-        synchronized boolean allow() {
+        /** Whether the next call would be refused; counts nothing. */
+        synchronized boolean reached() {
             long now = clock.millis(), h = now / 3_600_000L, d = now / 86_400_000L;
             if (h != hour) { hour = h; inHour = 0; }
             if (d != day) { day = d; inDay = 0; }
-            if (inHour >= hourly || inDay >= daily) return false;
+            return inHour >= hourly || inDay >= daily;
+        }
+
+        synchronized boolean allow() {
+            if (reached()) return false;
             inHour++;
             inDay++;
             return true;

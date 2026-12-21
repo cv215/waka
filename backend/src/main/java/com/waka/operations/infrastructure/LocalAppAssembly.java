@@ -1152,6 +1152,8 @@ public class LocalAppAssembly {
                 var round = payments.refreshPending(50);
                 if (round.failed() > 0) OperationalEvents.paymentFollowUpFailed(round.failed(), round.failure());
             } catch (RuntimeException ignored) { /* retried at the next round */ }
+            // K75: what was counted to limit the requests, and the notes of this follow-up, are erased after two days.
+            try { payments.sweep(1_000); } catch (RuntimeException ignored) { /* the next round erases it */ }
             try {
                 var told = refusedWithdrawalAlert.tell();
                 if (told.refused() > 0) OperationalEvents.refusedWithdrawals(told.refused(), told.sent());

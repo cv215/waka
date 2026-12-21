@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -36,11 +38,22 @@ public final class PaymentController {
     private static final JsonFactory JSON = new JsonFactory();
     private static final int MAX_NOTIFICATION = 65536;
     private final ObjectProvider<PaymentService> services;
+    private final AddressLimiter network = perNetwork(Clock.systemUTC());
     public PaymentController(ObjectProvider<PaymentService> services) { this.services = services; }
 
     /**
+     * K75 (audit of 21 December 2026): the Mobile Money requests of one network address, 120 in ten minutes and 3 000 in a
+     * day. Wide on purpose: Cameroon's operators put many phones behind one address; the account and the number have their
+     * own limits ({@link PaymentService}).
+     */
+    static AddressLimiter perNetwork(Clock clock) {
+        return new AddressLimiter(120, Duration.ofMinutes(10), 3_000, Duration.ofDays(1), clock);
+    }
+
+    /**
      * Body {purpose, targetId?, method, phone?, amountXaf?, replacesPaymentId?}; Idempotency-Key. {@code replacesPaymentId}
-     * (K73): the payment of this service still waiting that the payer gives up with « Payer autrement ».
+     * (K73): the payment of this service still waiting that the payer gives up with « Payer autrement ». 429
+     * TOO_MANY_PAYMENT_REQUESTS with Retry-After (K75), the same whichever limit was reached.
      */
     @PostMapping(path = "/api/v1/payments", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PaymentService.PaymentView> pay(HttpServletRequest request) throws IOException {
@@ -54,7 +67,7 @@ public final class PaymentController {
         try {
             String client = MeRequestReader.client(request);
             var view = invoke(() -> service().pay(token, client, key, (String) body.get("purpose"), target, (String) body.get("method"),
-                    (String) body.get("phone"), (Integer) body.get("amountXaf"), replaces));
+                    (String) body.get("phone"), (Integer) body.get("amountXaf"), replaces, () -> network.acquire(request)));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); }
     }
@@ -187,8 +200,10 @@ public final class PaymentController {
                 // WITHDRAWALS_SOON as a 5xx: a page opened before 16 December 2026 does not know the code, and then says « momentanément
                 // indisponible, réessaie plus tard » instead of an answer it could not check (founder's recording, 17 December 2026).
                 case SERVICE_UNAVAILABLE, WITHDRAWALS_SOON -> HttpStatus.SERVICE_UNAVAILABLE;
+                case TOO_MANY_PAYMENT_REQUESTS -> HttpStatus.TOO_MANY_REQUESTS;
             };
-            throw new ProfileHttpException(status, error.code() == PaymentException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());
+            throw new ProfileHttpException(status, error.code() == PaymentException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name(),
+                    error.retryAfterSeconds());
         }
     }
 }
