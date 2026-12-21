@@ -110,6 +110,9 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     return CityRideView.parse(driverRide(ride));
   }
 
+  /// Audit of 21 December 2026 (F3): the server takes the answer, the reply is lost on the way back.
+  bool loseAnswer = false;
+
   @override
   Future<CityRideView?> answerProposal(LoginSession s, String c, String id, bool accept) async {
     driverCalls.add('answer:$accept');
@@ -117,6 +120,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     if (!accept) return null;
     final ride = _rideIds[accepted.length];
     accepted.add(ride);
+    if (loseAnswer) throw const PhotoProblem(PhotoFailure.unavailable);
     return CityRideView.parse(driverRide(ride));
   }
 
@@ -324,6 +328,26 @@ void main() {
       'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
       'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0, 'etaSeconds': null}),
         throwsA(isA<PhotoProblem>()), reason: 'a driver never receives the client code');
+  });
+
+  // Functional audit of 21 December 2026 (F3): the ride existed, the client paid, and the driver's screen never found it.
+  testWidgets('acceptation dont la réponse se perd : « Actualiser » retrouve la course, comme une acceptation', (tester) async {
+    final server = await _open(tester);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('Tu gagnes 333 F'), findsOneWidget);
+    server.loseAnswer = true;
+    await tester.tap(find.text('Accepter'));
+    await settle(tester);
+    expect(server.accepted, hasLength(1), reason: 'the server took it');
+    expect(find.textContaining('En attente du paiement du client'), findsNothing, reason: 'the reply never came');
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.textContaining('En attente du paiement du client'), findsOneWidget, reason: 'found again, in navigation');
+    expect(find.text('Tu gagnes 333 F'), findsNothing, reason: 'the proposal is gone');
+    expect(server.driverCalls.where((c) => c == 'answer:true'), hasLength(1), reason: 'never accepted twice');
   });
 
   testWidgets('en ligne avec le GPS, accepter, arriver, faire monter avec le bon code, terminer', (tester) async {

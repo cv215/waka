@@ -707,10 +707,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
     await _refreshNearby();
   }
 
+  /// When his rides were last read and none was found (audit of 21 December 2026, F3).
+  DateTime _noRideReadAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> _refreshTold(Set<String> parts, {bool shares = false}) async {
     final (session, client) = _context();
-    if (_rides.isNotEmpty && parts.contains('rides')) {
+    // F3: an acceptance whose answer was lost left the list empty while the server had the ride. With none on the
+    // screen, the rides are still read when asked (« Actualiser », the server's word) and every 30 seconds otherwise.
+    final readRides = parts.contains('rides') && (_rides.isNotEmpty || shares
+        || DateTime.now().difference(_noRideReadAt) >= const Duration(seconds: 30));
+    if (readRides) {
+      final known = {for (final r in _rides) r.reservationId};
       final carried = await _gateway.driverRides(session, client);
+      if (carried.isEmpty) _noRideReadAt = DateTime.now();
       // Keep the ones that just ended (with their outcome) until the driver closes them.
       final ended = <CityRideView>[], unsure = <String>[];
       final again = shares || DateTime.now().difference(_sharesRead) > const Duration(seconds: 30);
@@ -725,6 +734,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
         }
       }
       if (mounted) setState(() => _rides = [...carried, ...ended]);
+      // A ride the screen did not know (its acceptance answer was lost): what the acceptance would have done.
+      final found = carried.where((r) => r.active && !known.contains(r.reservationId)).toList();
+      if (found.isNotEmpty && mounted) {
+        _followClient(found.first);
+        await _refreshTour();
+        if (_online) _navigateNow();
+      }
       if (unsure.isNotEmpty) await _readShares(unsure);
       // A ride ended (a client cancelled, did not pay…): its stops leave the yellow tour at once.
       if (ended.any((r) => !r.active) && _stops.any((s) => ended.any((r) => r.reservationId == s.reservationId))) await _refreshTour();
