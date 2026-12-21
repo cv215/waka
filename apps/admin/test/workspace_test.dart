@@ -49,7 +49,7 @@ void main() {
     expect(sectionsFor(examiner), [AdminSection.applications], reason: 'un seul travail : pas de « À traiter » en double');
 
     final (_, service, _) = await g.ready(['ASSISTANCE', 'TEAM']);
-    expect(sectionsFor(service), [AdminSection.assistance, AdminSection.team]);
+    expect(sectionsFor(service), [AdminSection.assistance, AdminSection.people, AdminSection.team]);
 
     final (_, both, _) = await g.ready(['ADMISSION', 'ASSISTANCE']);
     expect(sectionsFor(both).first, AdminSection.tasks, reason: 'deux travaux : la file commune d’abord');

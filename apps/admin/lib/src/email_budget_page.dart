@@ -50,7 +50,7 @@ String emailBudgetMessage(Object error, {bool raise = false, bool end = false}) 
   if (error is ApiProblem && !error.uncertain) {
     if (raise && (error.status == 429 || error.code == 'RATE_LIMITED')) {
       return 'Hausse refusée pour l’instant : 5 hausses par jour au plus par membre, et le fondateur doit pouvoir être prévenu. '
-          '${_retryIn(error.retryAfter)}';
+          '${retryIn(error.retryAfter)}';
     }
     final text = switch (error.code) {
       AdminApi.budgetChanged => 'Le budget a changé entre-temps : vérifie la hausse en cours avant de recommencer.',
@@ -69,7 +69,7 @@ String emailBudgetMessage(Object error, {bool raise = false, bool end = false}) 
 }
 
 /// The server's Retry-After in words; without it, « plus tard ».
-String _retryIn(Duration? wait) {
+String retryIn(Duration? wait) {
   if (wait == null) return 'Réessaie plus tard.';
   final seconds = wait.inSeconds;
   if (seconds <= 60) return 'Réessaie dans une minute.';

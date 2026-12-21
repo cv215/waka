@@ -11,6 +11,7 @@ import 'founder_notes_page.dart';
 import 'governance_pages.dart';
 import 'media_page.dart';
 import 'pages.dart';
+import 'people_page.dart';
 import 'promotions_page.dart';
 import 'maps_page.dart';
 import 'settings_page.dart';
@@ -36,6 +37,7 @@ const _infos = {
   AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
   AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
+  AdminSection.people: _Info('Personnes', 'Personnes', Icons.people_outline, Icons.people),
   AdminSection.supportMail: _Info('Boîte assistance', 'Boîte', Icons.mail_outline, Icons.mail),
   AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
@@ -57,7 +59,8 @@ IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks]),
-  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.supportMail, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
+  ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.people, AdminSection.supportMail, AdminSection.finance,
+    AdminSection.promotions, AdminSection.privacy]),
   ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
   ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.maps, AdminSection.notes,
     AdminSection.audit,
@@ -78,6 +81,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
     if (s.canExamine) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
+    // Founder, 21 December 2026: the sheets of people, for him and the assistance only.
+    if (s.canAssist || s.canManageGrants) AdminSection.people,
     if (s.canUseSupportMail) AdminSection.supportMail,
     if (s.canFinance) AdminSection.finance,
     if (s.canSeePromotions) AdminSection.promotions,
@@ -296,6 +301,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.tasks => TasksPage(board: _board, onOpen: _open, selected: _selected?.key),
     AdminSection.applications => QueuePage(session: s),
     AdminSection.assistance => AssistancePage(session: s),
+    AdminSection.people => PeoplePage(session: s),
     AdminSection.supportMail => SupportMailPage(session: s),
     AdminSection.finance => FinancePage(session: s),
     AdminSection.promotions => PromotionsPage(session: s),
@@ -324,8 +330,8 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     ]));
   }
 
-  /// Reading pages keep a comfortable line length on a wide screen.
-  Widget _framed(Widget page) => Align(alignment: Alignment.topCenter,
+  /// Reading pages keep a comfortable line length on a wide screen; « Personnes » puts the sheet beside its list.
+  Widget _framed(Widget page) => page is PeoplePage ? page : Align(alignment: Alignment.topCenter,
       child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 880), child: page));
 
   /// A task opens where it is handled: beside the list on a wide screen, as its own page on a phone.

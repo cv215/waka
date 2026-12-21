@@ -813,6 +813,13 @@ public class LocalAppAssembly {
     @Bean com.waka.identity.admin.AccountDevices accountDevices(PersistentSessionService sessions, PersistentAdminService admin) {
         return new com.waka.identity.admin.AccountDevices(sessions, admin);
     }
+    /** Founder, 21 December 2026 (« il nous faut garder les infos des utilisateurs dans l'admin »): the list and the sheets of people. */
+    @Bean com.waka.identity.admin.PeopleDirectory peopleDirectory(PersistentAdminService admin,
+            com.waka.identity.admin.AccountSuspensions accountSuspensions, EmailAccounts emailAccounts, PersistentProfileService profiles,
+            PersistentDriverApplicationService applications, PaymentService payments) {
+        return new com.waka.identity.admin.PeopleDirectory(admin, accountSuspensions, emailAccounts, profiles, applications, payments,
+                com.waka.identity.admin.PeopleDirectory.NAMES_READ);
+    }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
      * per Douala day and 2 GiB in all, unless waka.media.uploads-per-day or waka.media.total-bytes say otherwise.

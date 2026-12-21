@@ -445,20 +445,70 @@ public final class PaymentService {
      */
     public HeldView held(char[] token, String client) {
         return sessions.withAuthenticatedRead(token, client, session -> {
-            String me = session.accountId().toString();
-            LocalDateTime now = sql(session.serverTime());
-            var items = new java.util.ArrayList<HeldItem>();
-            jdbc.query(com.waka.mobility.ride.PersistentRideService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "ride", rs); }, now, gate, me);
-            jdbc.query(com.waka.mobility.voyage.PersistentVoyageService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "voyage", rs); }, now, now, gate, me);
+            var items = kept(session.accountId().toString(), sql(session.serverTime()));
             items.sort(java.util.Comparator.comparing(HeldItem::createdAt).reversed().thenComparing(item -> item.reservationId().toString()));
             return new HeldView(items.stream().mapToLong(HeldItem::amountXaf).sum(), items.stream().limit(50).toList());
         });
+    }
+    private List<HeldItem> kept(String me, LocalDateTime now) {
+        var items = new java.util.ArrayList<HeldItem>();
+        jdbc.query(com.waka.mobility.ride.PersistentRideService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "ride", rs); }, now, gate, me);
+        jdbc.query(com.waka.mobility.voyage.PersistentVoyageService.KEPT_FOR_CLIENT, (java.sql.ResultSet rs) -> { keep(items, "voyage", rs); }, now, now, gate, me);
+        return items;
     }
     private void keep(List<HeldItem> items, String kind, java.sql.ResultSet row) throws java.sql.SQLException {
         String hold = Ledger.hold(kind, row.getString(1));
         long paid = Math.min(row.getLong(3), Ledger.entered(jdbc, gate, hold, PromotionService.ACCOUNT));
         if (paid > 0 && Ledger.held(jdbc, gate, hold) > 0) items.add(new HeldItem(kind, UUID.fromString(row.getString(1)),
                 row.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC), paid, row.getString(4)));
+    }
+
+    /**
+     * Founder, 21 December 2026 (« Personnes » of the administration): what the ledger says of one person. {@code spentXaf}:
+     * paid for rides and seats, less what came back and what is still kept; {@code earnedXaf}: received as a driver or a
+     * sponsor, less what was taken back; {@code withdrawnXaf}: taken out of the earnings by withdrawals, fees included, less
+     * the ones that came back.
+     */
+    public record PersonMoney(long creditXaf, long earningsXaf, long heldXaf, long spentXaf, long earnedXaf, long withdrawnXaf) { }
+
+    /** Reads only, inside the caller's read transaction; nothing is decided from it. Who may read it: PeopleDirectory. */
+    public PersonMoney moneyOf(UUID accountId, Instant at) {
+        String me = accountId.toString(), credit = Ledger.account(me), earnings = Ledger.earnings(me);
+        long held = kept(me, sql(at)).stream().mapToLong(HeldItem::amountXaf).sum();
+        long paid = 0, back = 0, earned = 0, withdrawn = 0;
+        for (var line : Ledger.movements(jdbc, gate, credit)) {
+            if (credit.equals(line.debit())) paid += line.credit().startsWith("hold:") ? line.amountXaf() : 0;
+            else if (line.debit().startsWith("hold:") || line.journal().startsWith("refund:")) back += line.amountXaf();
+        }
+        for (var line : Ledger.movements(jdbc, gate, earnings)) {
+            boolean in = earnings.equals(line.credit());
+            if (in && line.journal().startsWith("reversal:")) withdrawn -= line.amountXaf();
+            else if (in) earned += line.amountXaf();
+            else if (line.journal().startsWith("withdrawal:")) withdrawn += line.amountXaf();
+            else if (!line.journal().startsWith("apply:")) earned -= line.amountXaf();
+            else if (line.credit().startsWith("hold:")) paid += line.amountXaf();
+        }
+        return new PersonMoney(Ledger.spendable(jdbc, gate, credit), Ledger.spendable(jdbc, gate, earnings), held,
+                Math.max(0, paid - back - held), earned, withdrawn);
+    }
+
+    /**
+     * The last two digits of the account's own verified number, the only one withdrawals go to; null when it cannot be told.
+     * The account keeps a fingerprint of that number only: it is read from the latest withdrawals or deposits, where it was
+     * written encrypted, and only when it still is the account's number.
+     */
+    public String payoutNumberEnd(UUID accountId) {
+        for (String kind : List.of("withdrawal", "payment")) {
+            for (Object[] row : jdbc.query("SELECT id,phone_cipher FROM " + kind + " WHERE gate_hash=? AND account_id=? AND phone_cipher IS NOT NULL "
+                    + "AND key_id=? ORDER BY created_at DESC LIMIT 5", (rs, n) -> new Object[] { rs.getString(1), rs.getBytes(2) },
+                    gate, accountId.toString(), crypto.keyId())) {
+                String number;
+                try { number = new String(crypto.decrypt((byte[]) row[1], phoneAad(kind, (String) row[0])), StandardCharsets.US_ASCII); }
+                catch (RuntimeException unreadable) { continue; }
+                if (sessions.isAccountPhone(accountId, number)) return number.substring(number.length() - 2);
+            }
+        }
+        return null;
     }
 
     /**

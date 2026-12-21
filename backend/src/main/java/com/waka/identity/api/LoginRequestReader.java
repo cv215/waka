@@ -53,6 +53,11 @@ final class LoginRequestReader {
         return body(request, expected, 2048, 520);
     }
 
+    /** « Personnes » (founder, 21 December 2026): what is searched may be a whole address, 254 characters. */
+    static Map<String, String> searchBody(HttpServletRequest request, Set<String> expected, Set<String> optional) throws IOException {
+        return body(request, expected, optional, 2048, 254);
+    }
+
     private static Map<String, String> body(HttpServletRequest request, Set<String> expected, int maxBody, int maxValue) throws IOException {
         return body(request, expected, Set.of(), maxBody, maxValue);
     }

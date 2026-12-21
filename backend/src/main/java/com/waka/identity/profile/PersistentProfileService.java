@@ -14,7 +14,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -151,6 +157,27 @@ public final class PersistentProfileService {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) throw unavailable();
         ProfileRow row = profile(account);
         return row == null ? null : decryptName(account, row);
+    }
+
+    /**
+     * Founder, 21 December 2026 (« Personnes » of the administration): the names of these accounts, read together without
+     * holding any row, inside the caller's transaction. Without a name, or one that cannot be read, an account is absent.
+     */
+    public Map<UUID, String> namesForReading(Collection<UUID> accounts) {
+        Map<UUID, String> names = new HashMap<>();
+        if (accounts.isEmpty()) return names;
+        List<Object> arguments = new ArrayList<>(List.of(gate));
+        accounts.forEach(account -> arguments.add(account.toString()));
+        jdbc.query("SELECT account_id,version,key_id,display_cipher,updated_at FROM identity_profile WHERE gate_hash=? AND account_id IN ("
+                + String.join(",", Collections.nCopies(accounts.size(), "?")) + ")", rs -> {
+            UUID account = UUID.fromString(rs.getString("account_id"));
+            try {
+                String name = decryptName(account, new ProfileRow(rs.getLong("version"), rs.getString("key_id"), rs.getBytes("display_cipher"),
+                        instant(rs.getObject("updated_at", LocalDateTime.class))));
+                if (name != null) names.put(account, name);
+            } catch (ProfileException unreadable) { /* one name altered never hides the others */ }
+        }, arguments.toArray());
+        return names;
     }
 
     /**
