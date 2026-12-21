@@ -63,6 +63,24 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
         if (!ADOPTED_LAST_METRES.contains(expectedLower)) { throw invalid(); }
     }
 
+    /** Fondateur, 21 decembre 2026 (« Les trois blocs ») : un changement depuis l'administration va de moins 30 % a plus 50 %. */
+    public static final int MIN_PERCENT = -30, MAX_PERCENT = 50;
+
+    /**
+     * Une nouvelle grille, sous un nouveau nom : les places et le VIP montes ou baisses de ces pourcentages. Celle-ci ne
+     * change pas, un devis ou une course deja faits gardent leur prix. Refusee hors des bornes, sans prix VIP ecrit, ou si le
+     * VIP deviendrait moins cher qu'une place. {@code first} : la grille de depart, dont les bases partagent chaque prix.
+     */
+    public FareSchedule adjusted(String newVersion, int seatPercent, int vipPercent, FareSchedule first) {
+        if (seatPercent < MIN_PERCENT || seatPercent > MAX_PERCENT || vipPercent < MIN_PERCENT || vipPercent > MAX_PERCENT
+                || version.equals(newVersion) || bands.getFirst().vipPriceXaf() == null) {
+            throw invalid();
+        }
+        return new FareSchedule(newVersion, currency, bands.stream().map(band -> band.adjusted(seatPercent, vipPercent, first.bands.stream()
+                .filter(known -> known.id().equals(band.id()) && known.vipPriceXaf() != null).findFirst().orElseThrow(FareSchedule::invalid))).toList(),
+                vipReferralUnits, seatPayerReferralXaf, seatDriverReferralXaf);
+    }
+
     /** Derniere distance admise par cette grille, borne incluse. */
     public int lastMetre() {
         return bands.getLast().upperMetres();

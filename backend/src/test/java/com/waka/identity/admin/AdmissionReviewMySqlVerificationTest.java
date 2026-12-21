@@ -145,7 +145,7 @@ class AdmissionReviewMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
+                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "vehicle_condition", "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area", "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim", "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial", "refund_request", "incident_message", "incident", "ride_message", "ride_reservation", "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision", "driver_document",
                         "vehicle_photo", "driver_application_command", "driver_application", "admin_staff_post", "admin_session", "admin_totp", "admin_grant",
                         "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -1227,6 +1227,7 @@ class AdmissionReviewMySqlVerificationTest {
         var centre = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.848"), new java.math.BigDecimal("11.502"));
         var there = new com.waka.geo.GeoPoint(new java.math.BigDecimal("3.87"), new java.math.BigDecimal("11.52"));
 
+        com.waka.controls.SubscriptionOn.since(jdbc, gate, clock.instant());
         assertEquals("provisional", access.access(driver.token, client).access());
         assertEquals(com.waka.drivers.SubscriptionException.Code.TRIAL_NOT_STARTED, assertThrows(com.waka.drivers.SubscriptionException.class,
                 () -> subscriptions.purchase(driver.token, client, UUID.randomUUID())).code(), "R12: no purchase before the first service");

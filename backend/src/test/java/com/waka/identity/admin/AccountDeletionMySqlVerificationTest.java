@@ -110,7 +110,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
                 for (String table : List.of("driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
                         "push_device", "notification_preference", "identity_nickname", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
-                        "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_period", "account_deletion",
+                        "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_policy", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
@@ -953,6 +953,7 @@ class AccountDeletionMySqlVerificationTest {
         }
     }
     private UUID period(UUID account) {
+        com.waka.controls.SubscriptionOn.since(jdbc, gate, clock.instant());
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO subscription_period (gate_hash,id,account_id,state,price_xaf,request_mac,created_at) VALUES (?,?,?,?,?,?,?)",
                 gate, id.toString(), account.toString(), "awaiting_payment", 3_000, UUID.randomUUID().toString().replace("-", "")

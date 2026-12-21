@@ -156,6 +156,7 @@ public final class EmailAccounts {
             PersistentSessionService.checkClient(client);
             String address = address(email);
             if (!PasswordHasher.acceptable(password, address)) throw failure(EmailException.Code.WEAK_PASSWORD);
+            sessions.asking().accept(com.waka.controls.AppService.SIGN_UPS);
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client);
             Instant checked = sessions.currentTime();
             if (recentCodes(emailMac, "SIGNUP", checked) >= policy.codesPerHour()) throw tooManyCodes(emailMac, "SIGNUP", checked);
@@ -195,6 +196,8 @@ public final class EmailAccounts {
             String address = address(email);
             if (!PasswordHasher.acceptable(password, address)) throw failure(EmailException.Code.WEAK_PASSWORD);
             requireSender();
+            // Whatever the address, so the answer says nothing about it. A code already sent still opens its account.
+            sessions.asking().accept(com.waka.controls.AppService.SIGN_UPS);
             String emailMac = crypto.emailHash(address), context = crypto.contextHash(client);
             // A cheap look first: no slow hash for an address that has already had its codes this hour.
             Instant checked = sessions.currentTime();
@@ -703,6 +706,7 @@ public final class EmailAccounts {
                         }
                         seal(MoneySeals.Kind.GOOGLE, accountId, googleMac);
                     } else {
+                        sessions.asking().accept(com.waka.controls.AppService.SIGN_UPS);
                         accountId = UUID.randomUUID();
                         jdbc.update("INSERT INTO identity_account (id,gate_hash,phone_lookup_mac,google_lookup_mac,email_lookup_mac,email_cipher,email_key_id,email_verified_at,status,created_at,phone_verified_at,google_linked_at) VALUES (?,?,NULL,?,?,?,?,?,'ACTIVE',?,NULL,?)",
                                 accountId.toString(), gate, googleMac, emailMac, cipher, cipher == null ? null : vault.keyId(),
@@ -845,7 +849,7 @@ public final class EmailAccounts {
         try {
             if (TransactionSynchronizationManager.isActualTransactionActive()) throw failure(EmailException.Code.SERVICE_UNAVAILABLE);
             return operation.get();
-        } catch (EmailException | AccountDeletionException known) { throw known; }
+        } catch (EmailException | AccountDeletionException | com.waka.controls.ServicePausedException known) { throw known; }
         catch (SessionException session) {
             throw failure(switch (session.code()) {
                 case INVALID_REQUEST -> EmailException.Code.INVALID_REQUEST;

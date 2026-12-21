@@ -32,6 +32,15 @@ public final class OperationalEvents {
         LOG.info("ACTIVITY_ROUND sent={} failed={} none={} stopped={}", sent, failed, none, stopped);
     }
 
+    /** Founder, 21 December 2026: his messages by notification. Counts only, never the text nor a person. */
+    public static void announcementRound(int people, int sent, int failed, boolean left) {
+        LOG.info("ANNOUNCEMENT_ROUND people={} sent={} failed={} left={}", people, sent, failed, left);
+    }
+
+    public static void announcementRoundFailed(String failureClass) {
+        LOG.info("ANNOUNCEMENT_ROUND_FAILED failure={}", failureClass);
+    }
+
     public static void activityRoundFailed(String failureClass) {
         LOG.info("ACTIVITY_ROUND_FAILED failure={}", failureClass);
     }

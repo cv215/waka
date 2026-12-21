@@ -109,7 +109,7 @@ class LedgerGuardMySqlVerificationTest {
     @AfterEach void cleanOnlyRandomNamespacesAndRespectForeignKeys() {
         try {
             if (jdbc != null && gate != null) {
-                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "ledger_entry", "withdrawal", "payment", "subscription_period", "driver_trial",
+                for (String table : List.of("money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "ledger_entry", "withdrawal", "payment", "subscription_policy", "subscription_period", "driver_trial",
                         "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
@@ -666,6 +666,7 @@ class LedgerGuardMySqlVerificationTest {
     private long covered(int seq) { return jdbc.queryForObject("SELECT line_count FROM ledger_checkpoint WHERE gate_hash=? AND seq=?", Long.class, gate, seq); }
 
     private UUID period(Login driver) {
+        com.waka.controls.SubscriptionOn.since(jdbc, gate, clock.instant());
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO subscription_period (gate_hash,id,account_id,state,price_xaf,request_mac,created_at) VALUES (?,?,?,?,?,?,?)",
                 gate, id.toString(), driver.account.toString(), "awaiting_payment", 3_000, UUID.randomUUID().toString().replace("-", "")

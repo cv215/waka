@@ -12,7 +12,7 @@ public final class PricingEngine {
         }
         Objects.requireNonNull(schedule, "fareSchedule");
         FareBand band = schedule.bandAt(schedule.roundedDistance(distanceMetres));
-        return calculate(schedule, distanceMetres, FareCalculation.Mode.SHARED, paidSeats, 1, band.unitPriceXaf(), 0,
+        return calculate(schedule, distanceMetres, FareCalculation.Mode.SHARED, paidSeats, 1, band.unitPriceXaf(), band.commissionBaseXaf(), 0,
                 paidSeats, schedule.seatPayerReferralXaf(), schedule.seatDriverReferralXaf(), payerReferrerEligible, driverReferrerEligible);
     }
 
@@ -30,19 +30,18 @@ public final class PricingEngine {
         FareBand band = schedule.bandAt(schedule.roundedDistance(distanceMetres));
         boolean written = band.vipPriceXaf() != null;
         return calculate(schedule, distanceMetres, FareCalculation.Mode.VIP,
-                written ? band.vipPriceXaf() : 25, written ? band.commissionBaseXaf() : 2, band.commissionBaseXaf(),
+                written ? band.vipPriceXaf() : 25, written ? band.vipRuleUnitXaf() : 2, band.vipRuleUnitXaf(), band.vipRuleUnitXaf(),
                 written ? band.vipPriceXaf() - band.vipBaseXaf() : 0,
                 schedule.vipReferralUnits(), FareSchedule.ORIGINAL_PAYER_REFERRAL_XAF,
                 FareSchedule.ORIGINAL_DRIVER_REFERRAL_XAF, payerReferrerEligible, driverReferrerEligible);
     }
 
     private FareCalculation calculate(FareSchedule schedule, BigDecimal rawMetres,
-            FareCalculation.Mode mode, int numerator, int denominator, int seatPriceXaf, int vipRiseXaf, int referrals,
+            FareCalculation.Mode mode, int numerator, int denominator, int seatPriceXaf, int base, int vipRiseXaf, int referrals,
             int payerReferralXaf, int driverReferralXaf, boolean payerEligible, boolean driverEligible) {
         Objects.requireNonNull(schedule, "fareSchedule");
         int metres = schedule.roundedDistance(rawMetres);
         FareBand band = schedule.bandAt(metres);
-        int base = band.commissionBaseXaf();
         // p est un int positif ; ces produits longs restent tres inferieurs a Long.MAX_VALUE.
         long price = halfUp((long) numerator * seatPriceXaf, denominator);
         // R03 sur la base, m x (b + 300) / 15, plus la moitie de la hausse de la place, m x (s - b) / 2 (fondateur,

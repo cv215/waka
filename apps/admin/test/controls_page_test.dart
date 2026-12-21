@@ -1,0 +1,439 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:waka_admin/src/admin_theme.dart';
+import 'package:waka_admin/src/agent_session.dart';
+import 'package:waka_admin/src/controls_forms.dart' show PriceTable;
+import 'package:waka_admin/src/controls_models.dart';
+import 'package:waka_admin/src/controls_page.dart';
+import 'package:waka_admin/src/controls_words.dart';
+import 'package:waka_admin/src/models.dart';
+import 'package:waka_admin/src/shell.dart' show sectionsFor;
+import 'package:waka_admin/src/tasks.dart';
+
+import 'governance_test.dart' as g;
+import 'settings_test.dart' show settle;
+import 'staff_notices_test.dart' show realTypeface;
+
+const _path = '/api/v1/admin/controls';
+final _today = DateTime.utc(2026, 12, 21, 12);
+const _messageId = '3f0e8a52-6c1d-4b7e-9a35-1d2c4e6f8a90';
+
+Map<String, Object?> _subscription({bool active = false, int price = 3000, int trial = 7, String? starts, String? until, int drivers = 12,
+        int paid = 0}) =>
+    {'active': active, 'priceXaf': price, 'trialDays': trial, 'startsAt': starts, 'trialUntil': until,
+      'changedAt': active ? '2026-12-21T09:00:00Z' : null, 'privateDrivers': drivers, 'paidPeriods': paid};
+
+Map<String, Object?> _message({String state = 'shown', bool shown = true, String push = 'done', String fr = 'Ouimoon roule aussi demain.'}) =>
+    {'id': _messageId, 'fr': fr, 'en': fr, 'audience': 'everyone', 'tone': 'info', 'state': state, 'shown': shown, 'push': push,
+      'pushPeople': 40, 'pushSent': 38, 'createdAt': '2026-12-21T09:00:00Z', 'endsAt': '2026-12-24T09:00:00Z'};
+
+/// The server's view, as the contract of 21 December 2026 writes it.
+Map<String, Object?> _controls({Set<String> paused = const {}, Map<String, Object?>? subscription, List<Object?> messages = const [],
+        List<Object?> changes = const [], int pushes = 3, bool configured = true, int minimum = 0, int latest = 0}) =>
+    {
+      'services': [for (final s in controlServices) {'service': s, 'paused': paused.contains(s),
+        'changedAt': paused.contains(s) ? '2026-12-21T10:00:00Z' : null}],
+      'subscription': subscription ?? _subscription(),
+      'android': [{'app': 'client', 'minimum': minimum, 'latest': latest, 'changedAt': null},
+        {'app': 'driver', 'minimum': 0, 'latest': 0, 'changedAt': null}],
+      'messages': messages, 'changes': changes, 'changesLeftToday': 40, 'pushesLeftToday': pushes, 'pushConfigured': configured,
+    };
+
+Map<String, Object?> _trip(String km, int seat, int vip, {int left = 20}) => {'kilometres': km, 'seatXaf': seat, 'seatDriverXaf': seat - 60,
+  'seatOuimoonXaf': 60, 'seatLeftXaf': left, 'vipXaf': vip, 'vipDriverXaf': vip - 150, 'vipOuimoonXaf': 150, 'vipLeftXaf': 90, 'vipInSeats': 2.7};
+
+Map<String, Object?> _prices({String version = 'launch-v7', String? previous, String? at, int seat = 380, int vip = 1050}) =>
+    {'version': version, 'previousVersion': previous, 'changedAt': at, 'trips': [_trip('1.5', 250, 700), _trip('4.5', seat, vip)],
+      'minPercent': -30, 'maxPercent': 50, 'changesLeftToday': 40};
+
+Iterable<http.Request> _sent(g.Server server) =>
+    server.requests.where((r) => r.url.path.startsWith(_path) && r.method != 'GET');
+
+Future<(g.Server, AgentSession)> _ready(WidgetTester tester, {Map<String, Object?>? controls, Map<String, Object?>? prices}) async {
+  final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
+  server.on('GET $_path', (_) => g.json(200, controls ?? _controls()));
+  server.on('GET $_path/prices', (_) => g.json(200, prices ?? _prices()));
+  return (server, s);
+}
+
+/// A small phone, high enough to hold the whole page: nothing may stick out of its width.
+Future<void> _open(WidgetTester tester, AgentSession s, {double width = 360}) async {
+  tester.view.physicalSize = Size(width, 4200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: Scaffold(body: ControlsPage(session: s, now: () => _today))));
+  await settle(tester);
+}
+
+Future<void> _tap(WidgetTester tester, Finder what) async {
+  await tester.ensureVisible(what);
+  await tester.tap(what);
+  await tester.pumpAndSettle();
+}
+
+Finder _button(String label) => find.widgetWithText(FilledButton, label);
+Finder _switch(String key) => find.byKey(ValueKey(key));
+
+void main() {
+  test('réservé au super administrateur', () async {
+    for (final (functions, seen) in [(['HABILITATIONS'], true), (['ADMISSION', 'AUDIT', 'FINANCE', 'ASSISTANCE'], false)]) {
+      final (_, s, _) = await g.ready(functions);
+      expect(sectionsFor(s).contains(AdminSection.controls), seen, reason: '$functions');
+    }
+  });
+
+  test('lecture stricte : rien d’inconnu, rien hors des limites, les parts font le prix', () {
+    expect(ControlsView.parse(_controls()).services, hasLength(6));
+    final on = SubscriptionControl.parse(_subscription(active: true, starts: '2026-12-21T09:00:00Z', until: '2026-12-28T09:00:00Z'));
+    expect((on.started(_today), on.started(DateTime.utc(2026, 12, 21, 8))), (true, false));
+    final view = _controls();
+    for (final (reason, bad) in <(String, Map<String, Object?>)>[
+      ('un champ inconnu', {...view, 'token': 'x'}),
+      ('un service en moins', {...view, 'services': (view['services']! as List).sublist(1)}),
+      ('un service deux fois', {...view, 'services': [(view['services']! as List).first, ...(view['services']! as List).sublist(1, 5),
+        (view['services']! as List).first]}),
+      ('un service en pause sans date', {...view, 'services': [{'service': 'rides', 'paused': true, 'changedAt': null},
+        ...(view['services']! as List).sublist(1)]}),
+      ('un abonnement allumé sans premier jour', {...view, 'subscription': _subscription(active: true)}),
+      ('un abonnement éteint avec un premier jour', {...view, 'subscription': _subscription(starts: '2026-12-21T09:00:00Z',
+        until: '2026-12-28T09:00:00Z')}),
+      ('un prix sous 500 F', {...view, 'subscription': _subscription(price: 499)}),
+      ('une version obligatoire jamais publiée', _controls(minimum: 4, latest: 3)),
+      ('quatre notifications restantes', _controls(pushes: 4)),
+      ('un message sans texte', _controls(messages: [_message(fr: '  ')])),
+    ]) {
+      expect(() => ControlsView.parse(bad), throwsA(isA<ResponseShapeError>()), reason: reason);
+    }
+    expect(PricesView.parse(_prices()).trips.last.label, '4,5 km');
+    expect(() => PricesView.parse({..._prices(), 'trips': [{..._trip('4.5', 380, 1050), 'seatDriverXaf': 100}]}),
+        throwsA(isA<ResponseShapeError>()));
+    expect(() => PricesView.parse({..._prices(), 'maxPercent': 100}), throwsA(isA<ResponseShapeError>()));
+  });
+
+  test('le journal se lit en français, dates de Douala', () {
+    String words(String control, String detail) => changeWords(ControlLine(control, detail, _today));
+    expect(words('service', 'withdrawals:paused'), 'Retraits : en pause');
+    expect(words('service', 'rides:open'), 'Courses en ville : ouvert à nouveau');
+    expect(words('subscription', 'on:4000F:10d:2026-12-31T23:00:00Z'), contains('10 jours d’essai'));
+    expect(words('subscription', 'off:3000F:7d'), startsWith('Abonnement éteint'));
+    expect(words('android', 'driver:1:3'), 'Ouimoon Chauffeur sur Android : version 3, au moins la 1');
+    expect(words('announcement', 'drivers:info:shown:push:2d'), 'Message envoyé : chauffeurs');
+    expect(words('announcement', 'withdrawn:$_messageId'), 'Message retiré');
+    expect(words('prices', 'seats:10:vip:-5:prix-1'), 'Prix : places +10 %, VIP -5 %');
+    expect(words('prices', 'restored:launch-v7'), 'Retour aux prix d’avant');
+    expect(doualaMidnight(DateTime(2027, 1, 1)), DateTime.utc(2026, 12, 31, 23));
+  });
+
+  testWidgets('un service se met en pause après confirmation, puis se rouvre ; « Retour » n’envoie rien', (tester) async {
+    final (server, s) = await _ready(tester);
+    server.on('PUT $_path/services/withdrawals', (_) => g.json(200, _controls(paused: {'withdrawals'})));
+    server.on('PUT $_path/services/withdrawals', (_) => g.json(200, _controls()));
+    await _open(tester, s);
+    expect(find.textContaining('En pause'), findsNothing);
+    await _tap(tester, _switch('service-withdrawals'));
+    expect(find.text('Mettre en pause : Retraits ?'), findsOneWidget);
+    expect(find.textContaining('l’argent reste sur les comptes'), findsOneWidget);
+    await _tap(tester, find.text('Retour'));
+    expect(_sent(server), isEmpty);
+    await _tap(tester, _switch('service-withdrawals'));
+    await _tap(tester, _button('Mettre en pause'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'paused': true});
+    expect(find.text('Retraits : en pause.'), findsOneWidget);
+    expect(find.text('En pause : Retraits'), findsOneWidget, reason: 'en haut de la page');
+    expect(tester.widget<SwitchListTile>(_switch('service-withdrawals')).value, isFalse);
+    await _tap(tester, _switch('service-withdrawals'));
+    await _tap(tester, _button('Rouvrir'));
+    await settle(tester);
+    expect(_sent(server).map((r) => jsonDecode(r.body)['paused']), [true, false]);
+    expect(_sent(server).map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(2));
+    expect(find.text('En pause : Retraits'), findsNothing);
+  });
+
+  testWidgets('réponse perdue : « Réessayer » renvoie la même demande avec la même clé', (tester) async {
+    final (server, s) = await _ready(tester);
+    server.on('PUT $_path/services/rides', (_) => throw http.ClientException('connexion coupée'));
+    server.on('PUT $_path/services/rides', (_) => g.json(200, _controls(paused: {'rides'})));
+    await _open(tester, s);
+    await _tap(tester, _switch('service-rides'));
+    await _tap(tester, _button('Mettre en pause'));
+    await settle(tester);
+    expect(find.textContaining('Pas de réponse fiable du serveur'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(_switch('service-rides')).value, isTrue, reason: 'rien n’est dit fait');
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Réessayer : Courses en ville, mettre en pause'));
+    await settle(tester);
+    expect(_sent(server).map((r) => r.headers['Idempotency-Key']).toSet(), hasLength(1));
+    expect(_sent(server), hasLength(2));
+    expect(find.text('Courses en ville : en pause.'), findsOneWidget);
+    expect(find.textContaining('Réessayer'), findsNothing);
+  });
+
+  testWidgets('l’abonnement s’allume avec le prix, l’essai et le jour choisis', (tester) async {
+    final (server, s) = await _ready(tester);
+    server.on('PUT $_path/subscription', (_) => g.json(200, _controls(subscription: _subscription(active: true, price: 2000, trial: 14,
+        starts: '2026-12-21T12:00:00Z', until: '2027-01-04T12:00:00Z'))));
+    await _open(tester, s);
+    expect(find.text('Éteint'), findsOneWidget);
+    expect(find.textContaining('12 chauffeurs particuliers validés. Les taxis ne paient jamais.'), findsOneWidget);
+    await _tap(tester, _button('Allumer l’abonnement'));
+    await _tap(tester, find.widgetWithText(ChoiceChip, francs(2000)));
+    await _tap(tester, find.widgetWithText(ChoiceChip, '14 jours'));
+    expect(find.textContaining('${francs(24000)} tous les 30 jours'), findsOneWidget, reason: '12 chauffeurs à 2 000 F');
+    await _tap(tester, _button('Continuer'));
+    expect(find.text('Allumer l’abonnement ?'), findsOneWidget);
+    expect(find.textContaining('commence tout de suite'), findsOneWidget);
+    expect(find.textContaining('14 jours d’essai gratuit'), findsOneWidget);
+    expect(find.textContaining('Une course en cours va jusqu’à sa fin'), findsOneWidget);
+    await _tap(tester, _button('Allumer'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'active': true, 'priceXaf': 2000, 'trialDays': 14, 'startsAt': null});
+    expect(find.text('Allumé : ${francs(2000)} pour 30 jours'), findsOneWidget);
+    expect(find.textContaining('Essai gratuit pour tous jusqu’au'), findsOneWidget);
+  });
+
+  testWidgets('hors des limites, « Continuer » reste éteint et rien ne part', (tester) async {
+    final (server, s) = await _ready(tester);
+    await _open(tester, s);
+    await _tap(tester, _button('Allumer l’abonnement'));
+    for (final (key, bad, good) in [('subscription-price', '400', '4500'), ('subscription-price', '25000', '4500'),
+        ('subscription-trial', '0', '10'), ('subscription-trial', '91', '10'), ('subscription-trial', '', '10')]) {
+      await tester.enterText(find.byKey(ValueKey(key)), bad);
+      await tester.pump();
+      expect(tester.widget<FilledButton>(_button('Continuer')).onPressed, isNull, reason: '$key $bad');
+      await tester.enterText(find.byKey(ValueKey(key)), good);
+      await tester.pump();
+      expect(tester.widget<FilledButton>(_button('Continuer')).onPressed, isNotNull, reason: '$key $good');
+    }
+    expect(_sent(server), isEmpty);
+  });
+
+  testWidgets('un jour choisi part à minuit, heure de Douala', (tester) async {
+    final (server, s) = await _ready(tester);
+    server.on('PUT $_path/subscription', (_) => g.json(200, _controls(subscription: _subscription(active: true,
+        starts: '2026-12-21T23:00:00Z', until: '2026-12-28T23:00:00Z'))));
+    await _open(tester, s);
+    await _tap(tester, _button('Allumer l’abonnement'));
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Un autre jour'));
+    await _tap(tester, find.text('OK'));
+    await _tap(tester, _button('Continuer'));
+    await _tap(tester, _button('Allumer'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body)['startsAt'], '2026-12-21T23:00:00.000Z', reason: 'le 22 décembre à 0 h à Douala');
+    expect(find.textContaining('Commence le'), findsOneWidget);
+    expect(_button('Changer'), findsOneWidget);
+  });
+
+  testWidgets('abonnement commencé : le jour ne se change plus, un nouveau prix ne touche pas une période payée, il s’éteint',
+      (tester) async {
+    final started = _subscription(active: true, starts: '2026-12-01T09:00:00Z', until: '2026-12-08T09:00:00Z', paid: 5);
+    final (server, s) = await _ready(tester, controls: _controls(subscription: started));
+    server.on('PUT $_path/subscription', (_) => g.json(200, _controls(subscription: {...started, 'priceXaf': 5000})));
+    server.on('PUT $_path/subscription', (_) => g.json(200, _controls(subscription: _subscription(price: 5000))));
+    await _open(tester, s);
+    expect(find.textContaining('un particulier ne reçoit plus de course'), findsOneWidget);
+    await _tap(tester, _button('Changer'));
+    expect(find.text('Premier jour'), findsNothing);
+    expect(tester.widget<FilledButton>(_button('Continuer')).onPressed, isNull, reason: 'rien n’a changé');
+    await _tap(tester, find.widgetWithText(ChoiceChip, francs(5000)));
+    await _tap(tester, _button('Continuer'));
+    expect(find.textContaining('Une période déjà payée ne change pas'), findsOneWidget);
+    await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: _button('Changer')));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).last.body), {'active': true, 'priceXaf': 5000, 'trialDays': 7, 'startsAt': null});
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Éteindre'));
+    expect(find.textContaining('Les jours déjà payés sont gardés (5 chauffeurs)'), findsOneWidget);
+    await _tap(tester, _button('Éteindre'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).last.body), {'active': false, 'priceXaf': 5000, 'trialDays': 7, 'startsAt': null});
+    expect(find.text('Abonnement éteint : personne ne paie.'), findsOneWidget);
+  });
+
+  testWidgets('les prix se voient avant d’être vendus, une perte est dite, et l’on revient aux prix d’avant', (tester) async {
+    final (server, s) = await _ready(tester);
+    final before = _prices()['trips'], after = [_trip('1.5', 230, 700, left: -4), _trip('4.5', 340, 1050)];
+    server.on('POST $_path/prices/preview', (r) => g.json(200, {...jsonDecode(r.body) as Map<String, Object?>, 'before': before, 'after': after}));
+    server.on('PUT $_path/prices', (_) => g.json(200, _prices(version: 'prix-20261221-1', previous: 'launch-v7', at: '2026-12-21T12:00:00Z',
+        seat: 340)));
+    server.on('PUT $_path/prices/previous', (_) => g.json(200, _prices()));
+    await _open(tester, s);
+    await _tap(tester, _button('Changer les prix'));
+    expect(tester.widget<FilledButton>(_button('Voir les nouveaux prix')).onPressed, isNull, reason: 'aucun pourcentage choisi');
+    for (var i = 0; i < 10; i++) {
+      await tester.tap(find.byKey(const ValueKey('seats-less')));
+      await tester.pump();
+    }
+    expect(find.text('-10 %'), findsOneWidget);
+    await _tap(tester, _button('Voir les nouveaux prix'));
+    await settle(tester);
+    expect(find.text('avant ${francs(380)}'.replaceFirst(' F', '\u00a0F')), findsOneWidget);
+    expect(find.textContaining('Ouimoon perd de l’argent sur 1,5 km'), findsOneWidget);
+    // Another percentage makes the preview old: it goes.
+    await _tap(tester, find.byKey(const ValueKey('vip-more')));
+    expect(_button('Mettre ces prix en vente'), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('vip-less')));
+    await _tap(tester, _button('Voir les nouveaux prix'));
+    await settle(tester);
+    await _tap(tester, _button('Mettre ces prix en vente'));
+    expect(find.textContaining('la place passe de ${francs(380)} à ${francs(340)}'), findsOneWidget);
+    await _tap(tester, _button('Mettre en vente'));
+    await settle(tester);
+    final sold = _sent(server).last;
+    expect((sold.method, sold.url.path), ('PUT', '$_path/prices'));
+    expect(jsonDecode(sold.body), {'from': 'launch-v7', 'seatPercent': -10, 'vipPercent': 0});
+    expect(find.text('Nouveaux prix en vente.'), findsOneWidget);
+  });
+
+  testWidgets('revenir aux prix d’avant ; des prix changés entre-temps se relisent', (tester) async {
+    final (server, s) = await _ready(tester, prices: _prices(version: 'prix-1', previous: 'launch-v7', at: '2026-12-21T12:00:00Z'));
+    server.on('PUT $_path/prices/previous', (_) => g.problem(409, 'PRICES_CHANGED'));
+    await _open(tester, s);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Revenir aux prix d’avant'));
+    await _tap(tester, _button('Revenir'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'from': 'prix-1'});
+    expect(find.textContaining('Les prix ont changé entre-temps'), findsOneWidget);
+    expect(find.textContaining('Réessayer'), findsNothing, reason: 'un refus clair ne se renvoie pas');
+    expect(server.requests.where((r) => r.method == 'GET' && r.url.path == '$_path/prices'), hasLength(2));
+  });
+
+  testWidgets('après plusieurs changements, les prix du 21 décembre reviennent d’un geste', (tester) async {
+    final (server, s) = await _ready(tester, prices: _prices(version: 'prix-2', previous: 'prix-1', at: '2026-12-21T12:00:00Z'));
+    for (final route in const ['PUT $_path/prices/first', 'GET $_path/prices']) {
+      server.on(route, (_) => g.json(200, _prices(previous: 'prix-2', at: '2026-12-22T12:00:00Z')));
+    }
+    await _open(tester, s);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Prix du 21 décembre'));
+    expect(find.textContaining('380 F la place'), findsOneWidget);
+    await _tap(tester, _button('Revenir'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'from': 'prix-2'});
+    expect(find.text('Les prix du 21 décembre sont de nouveau en vente.'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Prix du 21 décembre'), findsNothing);
+  });
+
+  testWidgets('une durée d’essai changée après coup dit seulement ce qui bouge', (tester) async {
+    // Started two months ago, seven days: the trial of all is over.
+    final (_, s) = await _ready(tester, controls: _controls(subscription: _subscription(active: true, starts: '2026-10-21T09:00:00Z',
+        until: '2026-10-28T09:00:00Z')));
+    await _open(tester, s);
+    await _tap(tester, _button('Changer'));
+    await _tap(tester, find.widgetWithText(ChoiceChip, '14 jours'));
+    await _tap(tester, _button('Continuer'));
+    expect(find.text('14 jours d’essai pour les prochains chauffeurs et ceux encore en essai.'), findsOneWidget);
+    expect(find.textContaining('prévenus par notification'), findsNothing);
+  });
+
+  testWidgets('un message à tous : texte, public, affichage et notification, puis retiré', (tester) async {
+    final (server, s) = await _ready(tester);
+    server.on('POST $_path/messages', (_) => g.json(200, _controls(messages: [_message(push: 'waiting')], pushes: 2)));
+    server.on('PUT $_path/messages/$_messageId', (_) => g.json(200, _controls(messages: [_message(state: 'withdrawn')])));
+    await _open(tester, s);
+    await _tap(tester, _button('Écrire un message'));
+    expect(tester.widget<FilledButton>(_button('Continuer')).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey('message-fr')), 'Ouimoon roule\naussi demain.');
+    await tester.pump();
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Chauffeurs'));
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Important'));
+    await _tap(tester, find.byKey(const ValueKey('message-push')));
+    expect(find.textContaining('même la nuit'), findsOneWidget);
+    await _tap(tester, _button('Continuer'));
+    expect(find.text('Pour : chauffeurs.'), findsOneWidget);
+    await _tap(tester, _button('Envoyer'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'fr': 'Ouimoon roule aussi demain.', 'en': null, 'audience': 'drivers',
+      'tone': 'important', 'shown': true, 'push': true, 'days': 3});
+    expect(find.textContaining('notifications en cours'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(TextButton, 'Retirer'));
+    await _tap(tester, _button('Retirer'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).last.body), {'withdrawn': true});
+    expect(find.textContaining('retiré'), findsWidgets);
+    expect(find.widgetWithText(TextButton, 'Retirer'), findsNothing);
+  });
+
+  testWidgets('trois notifications déjà parties : le message reste possible dans l’application seulement', (tester) async {
+    final (server, s) = await _ready(tester, controls: _controls(pushes: 0));
+    server.on('POST $_path/messages', (_) => g.json(200, _controls(pushes: 0)));
+    await _open(tester, s);
+    await _tap(tester, _button('Écrire un message'));
+    expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('message-push'))).onChanged, isNull);
+    await tester.enterText(find.byKey(const ValueKey('message-fr')), 'Bonne fête à tous.');
+    await tester.pump();
+    await _tap(tester, find.byKey(const ValueKey('message-shown')));
+    expect(tester.widget<FilledButton>(_button('Continuer')).onPressed, isNull, reason: 'ni affiché ni envoyé');
+    await _tap(tester, find.byKey(const ValueKey('message-shown')));
+    await _tap(tester, _button('Continuer'));
+    await _tap(tester, _button('Envoyer'));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body)['push'], isFalse);
+  });
+
+  testWidgets('les versions Android : jamais obligatoire au-dessus de la dernière publiée', (tester) async {
+    final (server, s) = await _ready(tester, controls: _controls(minimum: 1, latest: 2));
+    server.on('PUT $_path/android/client', (_) => g.json(200, _controls(minimum: 3, latest: 4)));
+    await _open(tester, s);
+    expect(find.text('Dernière version : 2. Obligatoire sous la 1.'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Régler').first);
+    await tester.enterText(find.byKey(const ValueKey('version-minimum')), '3');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(_button('Continuer')).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey('version-latest')), '4');
+    await tester.pump();
+    await _tap(tester, _button('Continuer'));
+    expect(find.textContaining('Vérifie que la version 4 est bien publiée'), findsOneWidget);
+    await _tap(tester, find.descendant(of: find.byType(AlertDialog), matching: _button('Changer')));
+    await settle(tester);
+    expect(jsonDecode(_sent(server).single.body), {'minimum': 3, 'latest': 4});
+    expect(find.text('Dernière version : 4. Obligatoire sous la 3.'), findsOneWidget);
+  });
+
+  testWidgets('lecture impossible : la raison et « Réessayer », sans parler d’un changement', (tester) async {
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
+    server.on('GET $_path', (_) => throw http.ClientException('coupé'));
+    server.on('GET $_path', (_) => g.json(200, _controls()));
+    server.on('GET $_path/prices', (_) => g.json(200, _prices()));
+    await _open(tester, s);
+    expect(find.text('Pas de réponse du serveur. Vérifie la connexion, puis réessaie.'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Réessayer'));
+    await settle(tester);
+    expect(find.text('Éteint'), findsOneWidget);
+  });
+
+  testWidgets('sur un petit téléphone, un montant n’est jamais séparé de son « F »', (tester) async {
+    await realTypeface(tester);
+    final (_, s) = await _ready(tester, prices: _prices(seat: 3400, vip: 9900));
+    for (final width in const [320.0, 360.0]) {
+      await _open(tester, s, width: width);
+      final amounts = find.descendant(of: find.byType(PriceTable), matching: find.byType(RichText));
+      var seen = 0;
+      for (final e in amounts.evaluate()) {
+        final shown = e.renderObject! as RenderParagraph, text = shown.text.toPlainText(), end = text.length;
+        if (!text.endsWith('F') || end < 3) continue;
+        double line(int at) => shown.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + 1)).first.top;
+        expect(line(end - 1), line(end - 3), reason: '$text à $width');
+        seen++;
+      }
+      expect(seen, greaterThan(5));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  for (final width in const [320.0, 360.0, 880.0]) {
+    testWidgets('chaque formulaire tient sur un écran de $width', (tester) async {
+      final (_, s) = await _ready(tester, controls: _controls(paused: {...controlServices}, messages: [_message()]),
+          prices: _prices(version: 'prix-1', previous: 'launch-v7', at: '2026-12-21T12:00:00Z', seat: 12340, vip: 45670));
+      await _open(tester, s, width: width);
+      for (final open in ['Allumer l’abonnement', 'Changer les prix', 'Écrire un message']) {
+        await _tap(tester, _button(open));
+        expect(tester.takeException(), isNull, reason: '$open à $width');
+        await _tap(tester, find.text('Annuler'));
+      }
+      await _tap(tester, find.widgetWithText(OutlinedButton, 'Régler').last);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

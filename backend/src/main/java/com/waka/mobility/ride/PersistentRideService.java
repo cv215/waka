@@ -327,7 +327,11 @@ public final class PersistentRideService {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             if (online) {
-                if (!rightsOf.read(actor, now, at -> rights(actor, at)).drives()) return new Out<Saved>(null, RideException.Code.DRIVER_NOT_ALLOWED);
+                // A trial over or a paper expired in the middle of a ride: his client goes on seeing the car until the end. No new
+                // ride comes to him meanwhile: every offer, answer and client taken on the way asks for his rights again.
+                if (!rightsOf.read(actor, now, at -> rights(actor, at)).drives() && !carries(actor)) {
+                    return new Out<Saved>(null, RideException.Code.DRIVER_NOT_ALLOWED);
+                }
             }
             // Before it is overwritten: was he online, and where (fresh within ten minutes) when he goes offline now.
             record Before(boolean online, boolean frozen, GeoPoint position, GeoPoint here) { }
@@ -473,6 +477,9 @@ public final class PersistentRideService {
 
     // ---- Client search (A09-A11) ----
 
+    private volatile java.util.function.Consumer<com.waka.controls.AppService> open = service -> { };
+    public void askingFirst(java.util.function.Consumer<com.waka.controls.AppService> open) { this.open = Objects.requireNonNull(open); }
+
     /** A09: a search on the client's own valid quote, two minutes within the quote validity. */
     public SearchView search(char[] token, String client, UUID key, UUID quoteId) {
         if (key == null || quoteId == null) throw invalid();
@@ -491,6 +498,9 @@ public final class PersistentRideService {
             var quote = quotes.forRideLocked(session.accountId(), quoteId);
             if (quote == null) return new Out<Kept>(null, RideException.Code.NOT_FOUND);
             if (!now.isBefore(quote.expiresAt())) return new Out<Kept>(null, RideException.Code.QUOTE_EXPIRED);
+            // Founder, 21 December 2026: nothing new while he keeps the rides, or the VIP, on hold; what runs goes on.
+            open.accept(com.waka.controls.AppService.RIDES);
+            if ("vip".equals(quote.mode())) open.accept(com.waka.controls.AppService.VIP);
             Instant expires = earliest(now.plus(SEARCH), quote.expiresAt());
             // One search at a time per client: a new one ends the others, so two drivers can never accept the same person.
             offeredOnceKept(actor, now);
@@ -1793,6 +1803,11 @@ public final class PersistentRideService {
                 + "FROM ride_reservation r WHERE r.gate_hash=? AND r.driver_account_id=? AND r.active_marker=1 "
                 + "AND (r.state<>'awaiting_payment' OR r.hold_expires_at>?)",
                 (rs, n) -> new Load(rs.getInt(1), rs.getInt(2), rs.getInt(3) > 0), gate, driver, sql(now));
+    }
+    /** A ride of his is under way, its client already on board or awaited. */
+    private boolean carries(String driver) {
+        return !jdbc.queryForList("SELECT 1 FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? AND active_marker=1 "
+                + "AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') LIMIT 1", Integer.class, gate, driver).isEmpty();
     }
     /** Whether he may drive, as read less than half a minute ago: for what is shown to him, never for a decision. */
     public boolean mayDriveForReading(UUID driver, Instant now) {

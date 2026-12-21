@@ -60,7 +60,7 @@ public final class SubscriptionController {
             HttpStatus status = switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
                 case NOT_PRIVATE_DRIVER -> HttpStatus.FORBIDDEN;
-                case TRIAL_NOT_STARTED -> HttpStatus.CONFLICT;
+                case TRIAL_NOT_STARTED, NOT_ON_SALE -> HttpStatus.CONFLICT;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
             };
             throw new ProfileHttpException(status, error.code() == SubscriptionException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());

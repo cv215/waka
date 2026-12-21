@@ -4,6 +4,7 @@ import 'account_id.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
+import 'controls_page.dart';
 import 'driver_pieces_page.dart';
 import 'email_budget_page.dart';
 import 'finance_page.dart' show FinancePage;
@@ -34,6 +35,7 @@ class _Info {
 const _infos = {
   AdminSection.today: _Info('Aujourd’hui', 'Aujourd’hui', Icons.wb_sunny_outlined, Icons.wb_sunny),
   AdminSection.tasks: _Info('À traiter', 'À traiter', Icons.inbox_outlined, Icons.inbox),
+  AdminSection.controls: _Info('Commandes', 'Commandes', Icons.power_settings_new_outlined, Icons.power_settings_new),
   AdminSection.applications: _Info('Candidatures', 'Candidatures', Icons.badge_outlined, Icons.badge),
   AdminSection.assistance: _Info('Assistance', 'Assistance', Icons.support_agent_outlined, Icons.support_agent),
   AdminSection.supportMail: _Info('Boîte assistance', 'Boîte', Icons.mail_outline, Icons.mail),
@@ -56,7 +58,7 @@ const _infos = {
 IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 
 const _groups = [
-  ('Pilotage', [AdminSection.today, AdminSection.tasks]),
+  ('Pilotage', [AdminSection.today, AdminSection.tasks, AdminSection.controls]),
   ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.supportMail, AdminSection.finance, AdminSection.promotions, AdminSection.privacy]),
   ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
   ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.maps, AdminSection.notes,
@@ -76,6 +78,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
   final held = {
     if (s.canManageGrants) AdminSection.today,
     if (s.canManageGrants || kindsOfWork >= 2 || (s.canManageEmailBudget && tools >= 1)) AdminSection.tasks,
+    // Founder, 21 December 2026 (« une main mise total sur l'app »): his alone.
+    if (s.canManageGrants) AdminSection.controls,
     if (s.canExamine) AdminSection.applications,
     if (s.canAssist) AdminSection.assistance,
     if (s.canUseSupportMail) AdminSection.supportMail,
@@ -308,6 +312,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.emailBudget => EmailBudgetPage(session: s),
     AdminSection.settings => SettingsPage(session: s),
     AdminSection.maps => MapsPage(session: s),
+    AdminSection.controls => ControlsPage(session: s),
     AdminSection.notes => FounderNotesPage(session: s),
     AdminSection.audit => AuditPage(session: s),
     AdminSection.upcoming => ComingSoonPage(session: s),

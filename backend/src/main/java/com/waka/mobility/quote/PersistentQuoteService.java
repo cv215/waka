@@ -45,7 +45,10 @@ public final class PersistentQuoteService {
     private final JdbcTemplate jdbc;
     private final ProfileCrypto crypto;
     private final JdbcFareScheduleRepository fares;
-    private final String fareVersion;
+    /** The grid of the next quotes: fixed, or the one the founder chose (21 December 2026). A quote kept keeps its own. */
+    private volatile java.util.function.Supplier<String> fareVersion;
+    /** Refuses a new price while the founder keeps the rides, or the VIP, on hold. */
+    private volatile java.util.function.Consumer<com.waka.controls.AppService> open = service -> { };
     private final RouteDistanceProvider routes;
     private final ServiceArea area;
     private final Clock clock;
@@ -88,6 +91,12 @@ public final class PersistentQuoteService {
     /** Who draws for each map's screen; null: a Google line is never drawn again, it is simply not shown elsewhere. */
     private volatile java.util.function.Function<com.waka.geo.MapProvider, com.waka.geo.RoutePathProvider> drawing;
 
+    /** Founder, 21 December 2026 (« Les trois blocs »): the prices he chose and the services he put on hold. */
+    public void follow(java.util.function.Supplier<String> fareVersion, java.util.function.Consumer<com.waka.controls.AppService> open) {
+        this.fareVersion = Objects.requireNonNull(fareVersion);
+        this.open = Objects.requireNonNull(open);
+    }
+
     /** Founder, 20 December 2026: who draws a quote's line again for a screen that does not show Google's map. */
     public void drawWith(java.util.function.Function<com.waka.geo.MapProvider, com.waka.geo.RoutePathProvider> drawing) {
         this.drawing = drawing;
@@ -128,7 +137,7 @@ public final class PersistentQuoteService {
         if (fareVersion == null || !fareVersion.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
             throw new IllegalArgumentException("QUOTE_FARE_VERSION_REQUIRED");
         }
-        this.fareVersion = fareVersion;
+        this.fareVersion = () -> fareVersion;
         if (!sessions.usesDataSource(jdbc.getDataSource()) || !sessions.usesClock(clock)) {
             throw new IllegalArgumentException("QUOTE_DEPENDENCIES_MISMATCH");
         }
@@ -157,10 +166,12 @@ public final class PersistentQuoteService {
             return lookup(opened.accountId(), key, payloadFields);
         });
         if (first != null) return unwrap(first);
+        open.accept(com.waka.controls.AppService.RIDES);
+        if (mode == Mode.VIP) open.accept(com.waka.controls.AppService.VIP);
         UUID account = session[0].accountId();
         Measured measured = road(origin, destination, account);
         RouteDistanceProvider.RoadRoute road = measured.road();
-        FareCalculation calculation = fare(mode, passengerCount, road.metres());
+        FareCalculation calculation = fare(fareVersion.get(), mode, passengerCount, road.metres());
         QuoteView[] kept = new QuoteView[1];
         sessions.writeOwn(session[0], () -> {
             try { kept[0] = keep(account.toString(), key, payloadFields, mode, passengerCount, origin, destination, road, calculation); }
@@ -213,7 +224,8 @@ public final class PersistentQuoteService {
             throw new QuoteException(QuoteException.Code.INVALID_REQUEST);
         }
         RouteDistanceProvider.RoadRoute road = road(origin, destination, null).road();
-        FareCalculation shared = fare(Mode.SHARED, passengerCount, road.metres()), vip = fare(Mode.VIP, passengerCount, road.metres());
+        String version = fareVersion.get();
+        FareCalculation shared = fare(version, Mode.SHARED, passengerCount, road.metres()), vip = fare(version, Mode.VIP, passengerCount, road.metres());
         return new Preview(shared.distanceMetres(), passengerCount, shared.priceXaf(), vip.priceXaf(), shared.currency(),
                 shared.fareVersion());
     }
@@ -286,9 +298,9 @@ public final class PersistentQuoteService {
         }
     }
 
-    private FareCalculation fare(Mode mode, int passengerCount, BigDecimal distance) {
+    private FareCalculation fare(String version, Mode mode, int passengerCount, BigDecimal distance) {
         try {
-            FareSchedule schedule = fares.findByVersion(fareVersion);
+            FareSchedule schedule = fares.findByVersion(version);
             return mode == Mode.VIP ? engine.vip(schedule, distance, false, false)
                     : engine.shared(schedule, distance, passengerCount, false, false);
         } catch (PricingException error) {
