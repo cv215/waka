@@ -93,7 +93,8 @@ String changeWords(ControlLine line) {
       return parts[0] == 'withdrawn' ? 'Message retiré' : 'Message envoyé : ${audienceWords(parts[0]).toLowerCase()}';
     case 'prices':
       final seats = parts.length >= 4 ? int.tryParse(parts[1]) : null, vip = parts.length >= 4 ? int.tryParse(parts[3]) : null;
-      return seats != null && vip != null ? 'Prix : places ${percentLabel(seats)}, VIP ${percentLabel(vip)}' : 'Retour aux prix d’avant';
+      return seats != null && vip != null ? 'Prix : places ${percentLabel(seats)}, VIP ${percentLabel(vip)}'
+          : parts.last == firstPricesVersion ? 'Retour aux prix du 21 décembre' : 'Retour aux prix d’avant';
   }
   return 'Changement enregistré';
 }

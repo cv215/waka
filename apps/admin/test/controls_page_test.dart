@@ -124,7 +124,8 @@ void main() {
     expect(words('announcement', 'drivers:info:shown:push:2d'), 'Message envoyé : chauffeurs');
     expect(words('announcement', 'withdrawn:$_messageId'), 'Message retiré');
     expect(words('prices', 'seats:10:vip:-5:prix-1'), 'Prix : places +10 %, VIP -5 %');
-    expect(words('prices', 'restored:launch-v7'), 'Retour aux prix d’avant');
+    expect(words('prices', 'restored:launch-v7'), 'Retour aux prix du 21 décembre');
+    expect(words('prices', 'restored:prix-1'), 'Retour aux prix d’avant');
     expect(doualaMidnight(DateTime(2027, 1, 1)), DateTime.utc(2026, 12, 31, 23));
   });
 

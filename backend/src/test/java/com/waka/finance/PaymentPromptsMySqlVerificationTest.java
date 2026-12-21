@@ -100,7 +100,7 @@ class PaymentPromptsMySqlVerificationTest {
         try {
             if (jdbc != null && gate != null) {
                 for (String table : List.of("payment_prompt", "payment_follow_up", "ledger_entry", "withdrawal", "payment",
-                        "subscription_period", "driver_trial", "identity_session", "identity_account", "identity_session_gate")) {
+                        "subscription_period", "subscription_policy", "driver_trial", "identity_session", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -490,6 +490,7 @@ class PaymentPromptsMySqlVerificationTest {
     }
     private UUID period(Login driver) {
         UUID id = UUID.randomUUID();
+        com.waka.controls.SubscriptionOn.since(jdbc, gate, clock.instant());
         jdbc.update("INSERT INTO subscription_period (gate_hash,id,account_id,state,price_xaf,request_mac,created_at) VALUES (?,?,?,?,?,?,?)",
                 gate, id.toString(), driver.account.toString(), "awaiting_payment", 3_000, mac(), LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
         return id;

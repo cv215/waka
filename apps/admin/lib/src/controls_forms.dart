@@ -22,7 +22,7 @@ class _FormButtons extends StatelessWidget {
   final VoidCallback? onSubmit;
   final VoidCallback onClose;
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: 16), child: Wrap(spacing: 8, runSpacing: 8, children: [
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: 16), child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
     FilledButton(onPressed: onSubmit, child: Text(action)),
     TextButton(onPressed: onClose, child: const Text('Annuler')),
   ]));
@@ -236,7 +236,7 @@ class _PricesFormState extends State<PricesForm> {
             'C’est un grand changement : les passagers le verront tout de suite.',
             style: text.titleSmall?.copyWith(color: AdminColors.amber))),
       ],
-      Padding(padding: const EdgeInsets.only(top: 16), child: Wrap(spacing: 8, runSpacing: 8, children: [
+      Padding(padding: const EdgeInsets.only(top: 16), child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         if (preview == null) FilledButton(onPressed: _reading || widget.busy || (_seats == 0 && _vip == 0) ? null : _look,
             child: Text(_reading ? 'Calcul…' : 'Voir les nouveaux prix'))
         else FilledButton(onPressed: widget.busy ? null : () => widget.onSell(preview), child: const Text('Mettre ces prix en vente')),
