@@ -72,6 +72,12 @@ class _PayDialogState extends State<PayDialog> {
   late String _key = _service == null ? randomLoginId() : _serviceKeys.putIfAbsent(_service!, randomLoginId);
   /// The server sent back a payment of this service that was already on its way.
   bool _existing = false;
+  /// Audit of 21 December 2026 (F2, K73): the payment still waiting that the payer gave up with « Payer autrement ».
+  String? _givenUp;
+  /// « Payer autrement » shows after 30 seconds of waiting, time for the operator's request to reach the phone; at once
+  /// for a payment found already waiting.
+  bool _canGiveUp = false;
+  Timer? _giveUpLater;
   String _method = 'cm.mtn';
   WalletView? _wallet;
   PaymentView? _payment;
@@ -109,6 +115,7 @@ class _PayDialogState extends State<PayDialog> {
   @override
   void dispose() {
     _poll?.cancel();
+    _giveUpLater?.cancel();
     _phone.dispose();
     super.dispose();
   }
@@ -142,10 +149,28 @@ class _PayDialogState extends State<PayDialog> {
     }
     final (session, client) = _context();
     final payment = await _gateway.pay(session, client, _key, widget.purpose, widget.targetId, _method, phone,
-        _topup ? widget.amountXaf : null);
+        _topup ? widget.amountXaf : null, replaces: _givenUp);
     _existing = payment.replay && !_topup;
     _show(payment);
   });
+
+  /// Nothing comes on the phone (a wrong digit, a slow network): the choice comes back, with a new key, and the next
+  /// request names this payment (K73). Confirmed later after all, its money goes to the credit.
+  void _payAnotherWay(PaymentView waiting) {
+    _poll?.cancel();
+    _giveUpLater?.cancel();
+    _giveUpLater = null;
+    setState(() {
+      _canGiveUp = false;
+      _givenUp = waiting.paymentId;
+      _payment = null;
+      _polls = 0;
+      _newKey();
+      _existing = false;
+      _openedFor = null;
+      _pageShut = false;
+    });
+  }
 
   /// [auto]: asked by the timer, not by the payer's touch.
   Future<void> _check({bool auto = false}) => _run(() async {
@@ -177,7 +202,13 @@ class _PayDialogState extends State<PayDialog> {
     final service = _service;
     if (payment.state == 'failed' && service != null && _serviceKeys[service] == _key) _serviceKeys.remove(service);
     if (!mounted) return;
-    setState(() => _payment = payment);
+    setState(() {
+      _payment = payment;
+      if (payment.pending && _existing) _canGiveUp = true;
+    });
+    if (payment.pending && !_topup && !_canGiveUp && _giveUpLater == null) {
+      _giveUpLater = Timer(const Duration(seconds: 30), () { if (mounted) setState(() => _canGiveUp = true); });
+    }
     final page = payment.checkoutUrl;
     if (payment.pending && page != null && _openedFor != payment.paymentId) {
       _openedFor = payment.paymentId;
@@ -201,6 +232,7 @@ class _PayDialogState extends State<PayDialog> {
     'pending' when p.checkoutUrl != null => tr('Termine le paiement de {chargedXaf} F sur la page de paiement, avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
     'pending' => tr('Confirme le paiement de {chargedXaf} F sur ton téléphone avec ton code secret Mobile Money. Ouimoon vérifie automatiquement…', {'chargedXaf': p.chargedXaf}),
     'succeeded' when p.applied || _topup => _topup ? tr('Recharge reçue : {chargedXaf} F ajoutés à ton crédit Ouimoon.', {'chargedXaf': p.chargedXaf}) : tr('Paiement confirmé.'),
+    'succeeded' when _givenUp != null => tr('Ce paiement n’a pas servi : le service était déjà payé, ou le délai était passé. Son argent est dans ton crédit Ouimoon.'),
     'succeeded' => tr('Paiement reçu après le délai : la réservation n’a pas pu être gardée. L’argent est dans ton crédit Ouimoon.'),
     'failed' => tr('Paiement refusé ou annulé. Aucun argent n’a été pris.'),
     _ => tr('Paiement en vérification par Ouimoon : le montant reçu ne correspond pas. L’assistance te recontactera.'),
@@ -234,10 +266,18 @@ class _PayDialogState extends State<PayDialog> {
             TextField(controller: _phone, keyboardType: TextInputType.phone, maxLength: 16,
                 decoration: InputDecoration(labelText: tr('Numéro qui paie (6XXXXXXXX)'))),
         ],
-        if (payment != null && _existing && payment.pending)
+        if (payment != null && _existing && payment.pending && payment.paymentId == _givenUp)
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr('Mobile Money a déjà été sollicité autant que possible pour ce paiement : personne d’autre ne recevra de demande pour l’instant. Attends la réponse, ou paie avec ton crédit Ouimoon.')))
+        else if (payment != null && _existing && payment.pending)
           Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(tr('Un paiement était déjà en cours pour ce service ({operator}) : c’est lui qui continue, rien de plus ne sera pris.',
               {'operator': operatorLabels[payment.method] ?? 'Mobile Money'}))),
         if (payment != null) Semantics(liveRegion: true, child: Text(_status(payment))),
+        if (payment != null && payment.pending && !_topup && _canGiveUp) ...[
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('Rien ne vient ? Tu peux payer autrement. Si les deux paiements sont confirmés, un seul paie : l’argent de l’autre ira dans ton crédit Ouimoon.'),
+              style: Theme.of(context).textTheme.bodySmall)),
+          Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+              onPressed: _busy ? null : () => _payAnotherWay(payment), child: Text(tr('Payer autrement')))),
+        ],
         BusyNotice(busy: _busy),
         if (_message == null && _pageShut && _payment?.pending == true && _payment!.checkoutUrl != null)
           Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('La page de paiement ne s’est pas ouverte. Touche « Ouvrir la page de paiement ».')))

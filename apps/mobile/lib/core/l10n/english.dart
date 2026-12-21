@@ -3119,6 +3119,13 @@ const english = <String, String>{
   'Ajouter mes places': 'Add my seats',
   'Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.': 'Notifications blocked: with your phone locked, a ride may come without ringing.',
   'Compris': 'Got it',
+  'Payer autrement': 'Pay another way',
+  'Rien ne vient ? Tu peux payer autrement. Si les deux paiements sont confirmés, un seul paie : l’argent de l’autre ira dans ton crédit Ouimoon.':
+      'Nothing coming? You can pay another way. If both payments are confirmed, only one pays: the money of the other goes to your Ouimoon credit.',
+  'Ce paiement n’a pas servi : le service était déjà payé, ou le délai était passé. Son argent est dans ton crédit Ouimoon.':
+      'This payment was not used: the service was already paid, or the time had run out. Its money is in your Ouimoon credit.',
+  'Mobile Money a déjà été sollicité autant que possible pour ce paiement : personne d’autre ne recevra de demande pour l’instant. Attends la réponse, ou paie avec ton crédit Ouimoon.':
+      'Mobile Money has already been asked as often as possible for this payment: nobody else will get a request for now. Wait for the answer, or pay with your Ouimoon credit.',
   'Notifications bloquées : si Ouimoon passe derrière une autre application, une course peut arriver sans sonner.':
       'Notifications blocked: if Ouimoon goes behind another app, a ride may come without ringing.',
   'Ouimoon est resté caché plus d’une minute : aucune course ne pouvait t’arriver pendant ce temps. Te revoilà visible.':

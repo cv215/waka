@@ -38,17 +38,23 @@ public final class PaymentController {
     private final ObjectProvider<PaymentService> services;
     public PaymentController(ObjectProvider<PaymentService> services) { this.services = services; }
 
-    /** Body {purpose, targetId?, method, phone?, amountXaf?}; Idempotency-Key. */
+    /**
+     * Body {purpose, targetId?, method, phone?, amountXaf?, replacesPaymentId?}; Idempotency-Key. {@code replacesPaymentId}
+     * (K73): the payment of this service still waiting that the payer gives up with « Payer autrement ».
+     */
     @PostMapping(path = "/api/v1/payments", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PaymentService.PaymentView> pay(HttpServletRequest request) throws IOException {
         UUID key = LoginRequestReader.key(request);
-        Map<String, Object> body = read(request, Set.of("purpose", "method"), Set.of("targetId", "phone", "amountXaf"));
+        Map<String, Object> body = read(request, Set.of("purpose", "method"), Set.of("targetId", "phone", "amountXaf", "replacesPaymentId"));
         UUID target = body.containsKey("targetId") ? LoginRequestReader.uuid((String) body.get("targetId")) : null;
+        Object given = body.get("replacesPaymentId");
+        if (given != null && !(given instanceof String)) throw LoginRequestReader.invalid();
+        UUID replaces = given == null ? null : LoginRequestReader.uuid((String) given);
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
             var view = invoke(() -> service().pay(token, client, key, (String) body.get("purpose"), target, (String) body.get("method"),
-                    (String) body.get("phone"), (Integer) body.get("amountXaf")));
+                    (String) body.get("phone"), (Integer) body.get("amountXaf"), replaces));
             return ResponseEntity.status(view.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(view);
         } finally { Arrays.fill(token, '\0'); }
     }

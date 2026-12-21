@@ -68,6 +68,13 @@ public final class PaymentService {
      * hold is far shorter; a late success then goes to the credit, R07).
      */
     static final java.time.Duration ONE_PAYMENT_WINDOW = java.time.Duration.ofMinutes(15);
+    /**
+     * Functional audit of 21 December 2026 (F2): the payer who gives up a payment still waiting (« Payer autrement »)
+     * names it, and a new one starts. At most this many Mobile Money payments of a service wait at the same time in the
+     * window, so that a payer cannot ring a row of numbers at once; a refused one frees its place, as before this change.
+     * The credit and the earnings ask nobody and stay open.
+     */
+    static final int WAITING_PER_SERVICE = 3;
     /** While the provider has not activated the withdrawals, a request goes to it at most this often to see whether it has. */
     static final java.time.Duration NOT_OPEN_ASKED_AGAIN = java.time.Duration.ofMinutes(10);
     /** withdrawal.refusal_code (V86). */
@@ -136,16 +143,27 @@ public final class PaymentService {
      * with {@code idempotentReplay} set.
      */
     public PaymentView pay(char[] token, String client, UUID key, String purpose, UUID target, String method, String phone, Integer amountXaf) {
+        return pay(token, client, key, purpose, target, method, phone, amountXaf, null);
+    }
+
+    /**
+     * As above; {@code replaces}: the payment of this service still waiting that the payer gives up (F2). A new payment
+     * then starts if it is the newest one waiting and the limit allows it; the one given up, confirmed after all, goes to
+     * the credit (R07). Any other value changes nothing: the newest payment waiting comes back.
+     */
+    public PaymentView pay(char[] token, String client, UUID key, String purpose, UUID target, String method, String phone, Integer amountXaf,
+            UUID replaces) {
         if (key == null || !PURPOSES.contains(purpose) || method == null || !(CHANNELS.contains(method) || POCKETS.contains(method))) throw invalid();
         boolean topup = "topup".equals(purpose), internal = POCKETS.contains(method);
-        if (topup == (target != null) || topup != (amountXaf != null) || (topup && internal)) throw invalid();
+        if (topup == (target != null) || topup != (amountXaf != null) || (topup && internal) || (topup && replaces != null)) throw invalid();
         if (topup && (amountXaf < TOPUP_MIN || amountXaf > TOPUP_MAX)) throw invalid();
         String normalized = null;
         if (!internal) normalized = phone(phone);
         else if (phone != null) throw invalid();
         String number = normalized;
+        boolean givenUpRead = false;
         for (int attempt = 0; ; attempt++) {
-            Object[] first = start(token, client, key, purpose, target, method, number, amountXaf, topup, internal);
+            Object[] first = start(token, client, key, purpose, target, method, number, amountXaf, topup, internal, replaces, givenUpRead);
             if (first[1] != null) throw new PaymentException((PaymentException.Code) first[1]);
             if (first[0] instanceof PaymentView done) {
                 if (done.applied() && !done.idempotentReplay()) servicePaid(purpose, target);
@@ -158,6 +176,14 @@ public final class PaymentService {
                 if (attempt == 0 && "failed".equals(row(waiting.id()).state)) continue;
                 return view(waiting.id(), true);
             }
+            if (first[0] instanceof GivenUp givenUp && !givenUpRead) {
+                // Read once more before asking anyone again: confirmed in the meantime, it is the payment; refused, the
+                // service is simply free; still waiting, the new payment starts.
+                givenUpRead = true;
+                refreshIfPossible(() -> refreshPayment(givenUp.id()));
+                if ("succeeded".equals(row(givenUp.id()).state)) return view(givenUp.id(), true);
+                continue;
+            }
             return collect((String) first[0], purpose, method, number);
         }
     }
@@ -167,10 +193,12 @@ public final class PaymentService {
 
     /** A payment of the same service already waiting for the provider. */
     private record Waiting(String id) { }
+    /** The newest payment waiting for this service, which the payer gives up (F2): read again before a new one. */
+    private record GivenUp(String id) { }
 
     /** Phase 1, in one transaction: the payment row, or the payment already made with this key or for this service. */
     private Object[] start(char[] token, String client, UUID key, String purpose, UUID target, String method, String number,
-            Integer amountXaf, boolean topup, boolean internal) {
+            Integer amountXaf, boolean topup, boolean internal, UUID replaces, boolean givenUpRead) {
         var watched = guard;
         List<Long> forged = new java.util.ArrayList<>();
         Object[] started = sessions.withAuthenticatedSession(token, client, session -> {
@@ -199,9 +227,15 @@ public final class PaymentService {
                 credited = price;
                 // B1: the payer's lock serializes their requests, so a second one sees the first's pending row.
                 var waiting = jdbc.query("SELECT id FROM payment WHERE gate_hash=? AND target_id=? AND account_id=? AND purpose=? "
-                        + "AND state='pending' AND created_at>? ORDER BY created_at DESC LIMIT 1", (rs, n) -> rs.getString(1),
+                        + "AND state='pending' AND created_at>? ORDER BY created_at DESC, id DESC", (rs, n) -> rs.getString(1),
                         gate, target.toString(), actor, purpose, sql(now.minus(ONE_PAYMENT_WINDOW)));
-                if (!waiting.isEmpty()) return new Object[] { new Waiting(waiting.getFirst()), null };
+                if (!waiting.isEmpty()) {
+                    // F2: only the newest one, named by the payer, and never a fourth Mobile Money payment waiting at once.
+                    boolean givesUp = replaces != null && waiting.getFirst().equals(replaces.toString())
+                            && (internal || waiting.size() < WAITING_PER_SERVICE);
+                    if (!givesUp) return new Object[] { new Waiting(waiting.getFirst()), null };
+                    if (!givenUpRead) return new Object[] { new GivenUp(waiting.getFirst()), null };
+                }
             }
             String id = UUID.randomUUID().toString();
             long charged = credited + fee;

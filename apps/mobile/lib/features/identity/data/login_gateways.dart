@@ -155,8 +155,9 @@ abstract interface class VoyageGateway implements IncidentGateway {
 
 /// Money (K33): pay a service or top up, the two pockets, withdrawals; a private driver's subscription (K32).
 abstract interface class PaymentGateway {
+  /// [replaces] (K73): the payment of this service still waiting that the payer gives up with « Payer autrement ».
   Future<PaymentView> pay(LoginSession session, String client, String key, String purpose, String? targetId, String method,
-      String? phone, int? amountXaf);
+      String? phone, int? amountXaf, {String? replaces});
   Future<PaymentView> payment(LoginSession session, String client, String paymentId);
   Future<WalletView> wallet(LoginSession session, String client);
   /// True while the payment provider has not activated the withdrawals of Ouimoon.

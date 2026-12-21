@@ -194,6 +194,131 @@ class OnePaymentPerServiceMySqlVerificationTest {
         assertEquals(3_000, Ledger.balance(jdbc, gate, Ledger.REVENUE), "the period is paid once");
     }
 
+    /**
+     * Functional audit of 21 December 2026 (F2): a Mobile Money payment left waiting (a wrong digit in the number, a
+     * confirmation that never comes) kept the service for 15 minutes while a ride is held 3. The payer who saw it waiting
+     * and chose « Payer autrement » names it: a new payment starts, by another operator, another number or the credit.
+     * Without that name, B1 as before. The payment left behind, if it is confirmed after all, goes to the credit (R07):
+     * the service is paid once.
+     */
+    @Test void aPayerWhoAbandonsAStuckPaymentPaysAnotherWayAndTheServiceIsPaidOnce() {
+        Login driver = login("+2376" + "6".repeat(8));
+        UUID period = period(driver);
+        var stuck = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "676666660", null);
+        assertEquals("pending", stuck.state());
+        var again = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.orange", "696666666", null);
+        assertEquals(stuck.paymentId(), again.paymentId(), "without naming the payment it gives up, the window gets it back (B1)");
+        assertTrue(again.idempotentReplay());
+
+        clock.advance(20);
+        var orange = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.orange", "696666666", null, stuck.paymentId());
+        assertNotEquals(stuck.paymentId(), orange.paymentId());
+        assertFalse(orange.idempotentReplay());
+        assertEquals("pending", orange.state());
+        assertEquals("cm.orange", orange.method());
+        assertEquals(2, provider.collected.size());
+        assertEquals("pending", state(stuck.paymentId()), "the first one is not refused here: only the provider knows its end");
+
+        // Another copy of the window, still naming the first payment, gets the newest one and asks nobody.
+        clock.advance(5);
+        var stale = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "676666661", null, stuck.paymentId());
+        assertEquals(orange.paymentId(), stale.paymentId());
+        assertTrue(stale.idempotentReplay());
+        assertEquals(2, provider.collected.size());
+        // A top-up has no service to give up.
+        var topup = assertThrows(PaymentException.class, () -> payments.pay(driver.token, client, UUID.randomUUID(), "topup", null,
+                "cm.mtn", "676666660", 1_000, stuck.paymentId()));
+        assertEquals(PaymentException.Code.INVALID_REQUEST, topup.code());
+
+        provider.settle(orange.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        assertTrue(payments.read(driver.token, client, orange.paymentId()).applied());
+        assertEquals("paid", jdbc.queryForObject("SELECT state FROM subscription_period WHERE gate_hash=? AND id=?", String.class, gate, period.toString()));
+        // The first one is confirmed after all: its money stays in the credit, the period is not paid twice.
+        provider.settle(stuck.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        var late = payments.read(driver.token, client, stuck.paymentId());
+        assertEquals("succeeded", late.state());
+        assertFalse(late.applied());
+        assertEquals(3_000, payments.wallet(driver.token, client).creditXaf());
+        assertEquals(3_000, Ledger.balance(jdbc, gate, Ledger.REVENUE), "the period is paid once");
+    }
+
+    /** F2: giving up asks Mobile Money for this service at most three times in the window; the credit asks nobody and stays open. */
+    @Test void givingUpAsksThreeNumbersAtMostButTheCreditStaysOpen() {
+        Login driver = login("+2376" + "5".repeat(8));
+        UUID period = period(driver);
+        Ledger.post(jdbc, gate, "topup:" + driver.account, clock.instant(),
+                List.of(new Ledger.Line("provider:fake", Ledger.account(driver.account.toString()), 5_000)));
+        var last = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "675555550", null);
+        for (int i = 1; i < PaymentService.WAITING_PER_SERVICE; i++) {
+            clock.advance(10);
+            var next = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "67555555" + i, null, last.paymentId());
+            assertNotEquals(last.paymentId(), next.paymentId());
+            last = next;
+        }
+        assertEquals(3, PaymentService.WAITING_PER_SERVICE);
+        assertEquals(3, provider.collected.size());
+        var fourth = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.orange", "695555555", null, last.paymentId());
+        assertEquals(last.paymentId(), fourth.paymentId(), "nobody else is asked to pay for this service before the window ends");
+        assertTrue(fourth.idempotentReplay());
+        assertEquals(3, provider.collected.size());
+
+        var credit = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "credit", null, null, last.paymentId());
+        assertEquals("succeeded", credit.state());
+        assertTrue(credit.applied());
+        assertEquals(2_000, payments.wallet(driver.token, client).creditXaf());
+        assertEquals("paid", jdbc.queryForObject("SELECT state FROM subscription_period WHERE gate_hash=? AND id=?", String.class, gate, period.toString()));
+        assertEquals(4, count(period));
+    }
+
+    /** F2, second review: the payment given up is read once more first; it may have been confirmed or refused meanwhile. */
+    @Test void thePaymentGivenUpIsReadFirstConfirmedItIsThePaymentRefusedTheServiceIsFree() {
+        Login driver = login("+2376" + "4".repeat(8));
+        UUID period = period(driver);
+        var stuck = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.mtn", "674444440", null);
+        // Confirmed at the provider while the payer was choosing another way: that payment comes back, nobody else is asked.
+        provider.settle(stuck.paymentId(), PaymentProvider.State.SUCCEEDED, 3_000L);
+        clock.advance(10);
+        var back = payments.pay(driver.token, client, UUID.randomUUID(), "subscription", period, "cm.orange", "694444444", null, stuck.paymentId());
+        assertEquals(stuck.paymentId(), back.paymentId());
+        assertEquals("succeeded", back.state());
+        assertTrue(back.applied());
+        assertEquals(1, provider.collected.size());
+        assertEquals(1, count(period));
+
+        Login other = login("+2376" + "3".repeat(8));
+        UUID second = period(other);
+        var refused = payments.pay(other.token, client, UUID.randomUUID(), "subscription", second, "cm.mtn", "673333330", null);
+        provider.settle(refused.paymentId(), PaymentProvider.State.FAILED, null);
+        clock.advance(10);
+        var next = payments.pay(other.token, client, UUID.randomUUID(), "subscription", second, "cm.orange", "693333333", null, refused.paymentId());
+        assertNotEquals(refused.paymentId(), next.paymentId());
+        assertFalse(next.idempotentReplay(), "refused meanwhile: a plain new payment");
+        assertEquals("failed", state(refused.paymentId()));
+        assertEquals(3, provider.collected.size());
+    }
+
+    /** F2, second review: a request naming somebody else's payment, or one of another service, unlocks nothing. */
+    @Test void namingAPaymentOfSomebodyElseOrOfAnotherServiceUnlocksNothing() {
+        Login first = login("+2376" + "2".repeat(8)), second = login("+2376" + "1".repeat(8));
+        UUID mine = period(first), theirs = period(second);
+        var waiting = payments.pay(first.token, client, UUID.randomUUID(), "subscription", mine, "cm.mtn", "672222220", null);
+        var foreign = payments.pay(second.token, client, UUID.randomUUID(), "subscription", theirs, "cm.mtn", "671111110", null);
+        clock.advance(10);
+        var answer = payments.pay(first.token, client, UUID.randomUUID(), "subscription", mine, "cm.orange", "692222222", null, foreign.paymentId());
+        assertEquals(waiting.paymentId(), answer.paymentId(), "the payer's own payment waiting, as without the name");
+        assertTrue(answer.idempotentReplay());
+        assertEquals(2, provider.collected.size());
+        assertEquals(1, count(mine));
+        assertEquals("pending", state(foreign.paymentId()));
+        // The payer's own payment, but of another service: the same.
+        UUID another = period(first);
+        var elsewhere = payments.pay(first.token, client, UUID.randomUUID(), "subscription", another, "cm.mtn", "672222221", null);
+        clock.advance(10);
+        var crossed = payments.pay(first.token, client, UUID.randomUUID(), "subscription", another, "cm.orange", "692222223", null, waiting.paymentId());
+        assertEquals(elsewhere.paymentId(), crossed.paymentId());
+        assertEquals(3, provider.collected.size());
+    }
+
     @Test void aPaymentLeftWithoutAnswerStopsBlockingAfterTheWindow() {
         Login driver = login("+2376" + "8".repeat(8));
         UUID period = period(driver);

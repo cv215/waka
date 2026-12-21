@@ -30,13 +30,22 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
     'idempotentReplay': false, 'checkoutUrl': state == 'pending' && !(method == 'credit' || method == 'earnings') ? nextPage : null,
   };
 
+  /// The payment each request gave up with « Payer autrement » (K73), null when none.
+  final replaced = <String?>[];
+  /// The server's limit of Mobile Money payments waiting for a service is reached (K73): it returns the one given up.
+  bool waitingLimit = false;
+
   @override
   Future<PaymentView> pay(LoginSession s, String c, String key, String purpose, String? target, String method, String? phone,
-      int? amount) async {
+      int? amount, {String? replaces}) async {
     calls.add('pay:$purpose:$method:${phone ?? '-'}:${amount ?? '-'}');
     keys.add(key);
+    replaced.add(replaces);
     // Same key, same payment, as on the server.
     if (payments.containsKey(key)) return PaymentView.parse({...payments[key]!, 'idempotentReplay': true});
+    if (waitingLimit && replaces != null && !(method == 'credit' || method == 'earnings')) {
+      return PaymentView.parse({...payments[replaces]!, 'idempotentReplay': true});
+    }
     final charged = amount ?? 12000;
     final internal = method == 'credit' || method == 'earnings';
     if (internal && (method == 'credit' ? credit : earnings) < charged) throw const PhotoProblem(PhotoFailure.insufficientCredit);
@@ -45,10 +54,14 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
     return PaymentView.parse(json);
   }
 
+  /// Payments whose state the next checks return as it is, instead of a confirmation.
+  final frozen = <String>{};
+
   @override
   Future<PaymentView> payment(LoginSession s, String c, String id) async {
     calls.add('check:$id');
     if (failedChecks > 0) { failedChecks--; throw PhotoProblem(checkFailure); }
+    if (frozen.contains(id)) return PaymentView.parse(payments[id]!);
     final json = {...payments[id]!, 'state': 'succeeded', 'checkoutUrl': null, 'applied': payments[id]!['purpose'] != 'topup', 'settledAt': iso(departure)};
     if (json['purpose'] == 'topup') credit += json['chargedXaf'] as int;
     payments[id] = json;
@@ -883,6 +896,115 @@ void main() {
     await payByMtn();
     expect(gateway.keys.last, isNot(gateway.keys.first));
     expect(gateway.payments, hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+  // Functional audit of 21 December 2026 (F2, K73): a wrong digit in the MTN number, nothing comes on the phone, and the
+  // seat is held three minutes only.
+  testWidgets('paiement resté en attente : « Payer autrement » par Orange, puis par le crédit quand Mobile Money est au plus', (tester) async {
+    final (login, gateway) = await open(tester, (login) => VoyagesPage(login: login, pollEvery: null));
+    gateway.reservations.add(reservationJson(gateway.voyageId));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '670000001');
+    await tester.tap(find.text('Payer 12000 F'));
+    await settle(tester);
+    expect(find.textContaining('Confirme le paiement de 12000 F'), findsOneWidget);
+    expect(find.text('Payer autrement'), findsNothing, reason: 'time first for the operator\'s request to reach the phone');
+    await tester.pump(const Duration(seconds: 31));
+    expect(find.textContaining('Rien ne vient ? Tu peux payer autrement'), findsOneWidget);
+    expect(find.textContaining('l’argent de l’autre ira dans ton crédit Ouimoon'), findsOneWidget);
+    final stuck = gateway.keys.single;
+    expect(gateway.replaced.single, isNull);
+
+    await tester.tap(find.text('Payer autrement'));
+    await settle(tester);
+    expect(find.text('Orange Money'), findsOneWidget, reason: 'the choice of the method is back');
+    await tester.tap(find.text('Orange Money'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '690000000');
+    await tester.tap(find.text('Payer 12000 F'));
+    await settle(tester);
+    expect(gateway.calls.last, 'pay:voyage:cm.orange:+237690000000:-');
+    expect(gateway.replaced.last, stuck, reason: 'the payment given up is named');
+    expect(gateway.keys.last, isNot(stuck), reason: 'a new key: the same key would bring the first payment back');
+    expect(gateway.payments, hasLength(2));
+    expect(find.textContaining('Un paiement était déjà en cours'), findsNothing);
+
+    // Mobile Money already asked as often as the server allows: it says so, and the credit stays possible.
+    gateway.waitingLimit = true;
+    final orange = gateway.keys.last;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.tap(find.text('Payer autrement'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '670000002');
+    await tester.tap(find.text('Payer 12000 F'));
+    await settle(tester);
+    expect(gateway.replaced.last, orange);
+    expect(gateway.payments, hasLength(2), reason: 'nobody else is asked to pay');
+    expect(find.textContaining('Mobile Money a déjà été sollicité'), findsOneWidget);
+    // Found already waiting: the way out shows at once.
+    await tester.tap(find.text('Payer autrement'));
+    await settle(tester);
+    gateway.credit = 20000;
+    await tester.tap(find.textContaining('Mon crédit Ouimoon'));
+    await tester.pump();
+    await tester.tap(find.text('Payer 12000 F'));
+    await settle(tester);
+    expect(gateway.calls.last, 'pay:voyage:credit:-:-');
+    expect(gateway.replaced.last, orange);
+    expect(find.text('Paiement confirmé.'), findsOneWidget);
+    expect(find.text('Payer autrement'), findsNothing, reason: 'paid: nothing to give up');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('recharge en attente : pas de « Payer autrement », elle ne bloque aucun service', (tester) async {
+    final (login, gateway) = await open(tester, (login) => WalletPage(login: login, pollEvery: null));
+    await tester.tap(find.text('Recharger'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '5000');
+    await tester.tap(find.text('Continuer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '670000000');
+    await tester.tap(find.text('Payer 5000 F'));
+    await settle(tester);
+    expect(find.textContaining('Confirme le paiement de 5000 F'), findsOneWidget);
+    expect(find.text('Payer autrement'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+  testWidgets('« Payer autrement » puis les deux confirmés : le second dit qu’il n’a pas servi, sans parler de délai', (tester) async {
+    final (login, gateway) = await open(tester, (login) => VoyagesPage(login: login, pollEvery: null));
+    gateway.reservations.add(reservationJson(gateway.voyageId));
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Payer'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '670000001');
+    await tester.tap(find.text('Payer 12000 F'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 31));
+    await tester.tap(find.text('Payer autrement'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '670000009');
+    await tester.tap(find.text('Payer 12000 F'));
+    await settle(tester);
+    // The first one paid the seat; the second one is confirmed after it, its money in the credit.
+    final second = gateway.keys.last;
+    gateway.payments[second] = {...gateway.payments[second]!, 'state': 'succeeded', 'applied': false, 'checkoutUrl': null,
+      'settledAt': iso(departure)};
+    gateway.frozen.add(second);
+    await tester.tap(find.text('Vérifier'));
+    await settle(tester);
+    expect(find.textContaining('Ce paiement n’a pas servi : le service était déjà payé'), findsOneWidget);
+    expect(find.textContaining('Paiement reçu après le délai'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

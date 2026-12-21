@@ -88,6 +88,23 @@ class PaymentControllerTest {
         verifyNoInteractions(payments);
     }
 
+    /** K73 (audit of 21 December 2026, F2): « Payer autrement » names the payment given up; the older apps send nothing new. */
+    @Test void aPaymentGivenUpIsNamedByTheWindowAndNothingElseIsRead() throws Exception {
+        UUID period = UUID.randomUUID(), stuck = UUID.randomUUID();
+        var view = new PaymentService.PaymentView(UUID.randomUUID(), "subscription", period, "cm.orange", 3_000, 3_000, 0, "pending", false,
+                Instant.now(), null, false, null);
+        when(payments.pay(any(), anyString(), any(), anyString(), any(), anyString(), any(), any(), any())).thenReturn(view);
+        String body = "{\"purpose\":\"subscription\",\"targetId\":\"" + period + "\",\"method\":\"cm.orange\",\"phone\":\"696666666\"";
+        send("/api/v1/payments", body + ",\"replacesPaymentId\":\"" + stuck + "\"}").andExpect(status().isCreated());
+        verify(payments).pay(any(), eq(client), eq(key), eq("subscription"), eq(period), eq("cm.orange"), eq("696666666"), isNull(), eq(stuck));
+        send("/api/v1/payments", body + "}").andExpect(status().isCreated());
+        verify(payments).pay(any(), eq(client), eq(key), eq("subscription"), eq(period), eq("cm.orange"), eq("696666666"), isNull(), isNull());
+        for (String wrong : new String[] { "\"abc\"", "42", "null", "[\"" + stuck + "\"]" }) {
+            send("/api/v1/payments", body + ",\"replacesPaymentId\":" + wrong + "}").andExpect(status().isBadRequest());
+        }
+        verifyNoMoreInteractions(payments);
+    }
+
     @Test void aPhoneNeverDecidesAFeeABalanceOrSomebodyElsesAccount() throws Exception {
         for (String sum : new String[] { "", "\"totalXaf\":2000,\"amountXaf\":2000,", "\"totalXaf\":2000,\"feeXaf\":0,", "\"totalXaf\":2000,\"feeXaf\":-5000,",
                 "\"totalXaf\":2000,\"accountId\":\"" + UUID.randomUUID() + "\",", "\"totalXaf\":2000,\"creditXaf\":900000,",

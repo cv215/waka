@@ -624,9 +624,9 @@ class LoginClient
 
   @override
   Future<PaymentView> pay(LoginSession session, String client, String key, String purpose, String? targetId, String method,
-      String? phone, int? amountXaf) async {
+      String? phone, int? amountXaf, {String? replaces}) async {
     if (!isLoginUuid(key) || !paymentPurposes.contains(purpose) || !paymentMethods.contains(method)
-        || (targetId != null && !isLoginUuid(targetId))) {
+        || (targetId != null && !isLoginUuid(targetId)) || (replaces != null && (!isLoginUuid(replaces) || targetId == null))) {
       throw const PhotoProblem(PhotoFailure.invalid);
     }
     return PaymentView.parse(await _photoSend(session, client, 'POST', '/api/v1/payments', 201, alsoExpected: 200, key: key,
@@ -635,6 +635,7 @@ class LoginClient
           'targetId': ?targetId,
           'phone': ?phone,
           'amountXaf': ?amountXaf,
+          'replacesPaymentId': ?replaces,
         }))));
   }
 
