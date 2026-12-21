@@ -199,7 +199,7 @@ class PeopleDirectoryMySqlVerificationTest {
                         "privacy_email_deletion", "account_deletion", "refund_request", "incident_message", "incident",
                         "voyage_request_match", "voyage_request", "ride_alert_round", "driver_alert_sent", "driver_alert_area",
                         "driver_alert_setting", "push_device", "notification_preference", "ledger_entry", "promotion_use", "promotion_claim",
-                        "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
+                        "promotion_code_failure", "promotion", "withdrawal", "payment", "subscription_period", "subscription_policy", "driver_trial", "referral_bonus", "ride_message", "ride_reservation",
                         "ride_proposal", "ride_search", "quote", "driver_presence", "referral_attempt", "referral_link", "referral_code",
                         "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "admission_declaration", "admission_waiver",
                         "admission_document_review", "admission_photo_review", "admission_decision", "driver_document", "vehicle_photo",
@@ -519,7 +519,7 @@ class PeopleDirectoryMySqlVerificationTest {
     @Test void theSheetOfAPrivateDriverFollowsTheSubscription() {
         Login samuel = driver(phone(11), "private", OWN);
         Instant now = clock.instant();
-        jdbc.update("INSERT INTO driver_trial (gate_hash,account_id,started_at,ends_at,source_type,source_id) VALUES (?,?,?,?,'ride',?)", gate,
+        jdbc.update("INSERT INTO driver_trial (gate_hash,account_id,started_at,ends_at,source_type,source_id) VALUES (?,?,?,?,'ride_reservation',?)", gate,
                 samuel.account.toString(), sql(now.minusSeconds(86_400 * 2)), sql(now.plusSeconds(86_400 * 5)), UUID.randomUUID().toString());
         jdbc.update("INSERT INTO subscription_period (id,gate_hash,account_id,state,price_xaf,starts_at,ends_at,request_mac,created_at) VALUES (?,?,?,'paid',3000,?,?,?,?)",
                 UUID.randomUUID().toString(), gate, samuel.account.toString(), sql(now), sql(now.plusSeconds(86_400 * 20 - 60)), "ab".repeat(32), sql(now));
