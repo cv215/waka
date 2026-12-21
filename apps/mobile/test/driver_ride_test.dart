@@ -238,7 +238,9 @@ final stayed = <String>[];
 var alertsAsked = 0;
 
 class _FakeStay implements StayOnline {
-  const _FakeStay();
+  const _FakeStay({this.reachableHidden = true});
+  @override
+  final bool reachableHidden;
   @override
   Future<void> start() async => stayed.add('start');
   @override
@@ -253,7 +255,8 @@ class _FakeStay implements StayOnline {
 const _tabsHeight = 76.0;
 
 Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoint(3.8601, 11.5202),
-    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false, Future<RidePoint?> Function()? readPosition, bool tabs = false}) async {
+    void Function(DriverFixture)? before, Duration? pollEvery, bool roads = false, Future<RidePoint?> Function()? readPosition, bool tabs = false,
+    StayOnline stay = const _FakeStay(), DateTime Function()? now}) async {
   opened.clear();
   alertsPlayed = 0;
   alertsAsked = 0;
@@ -276,7 +279,7 @@ Future<DriverFixture> _open(WidgetTester tester, {RidePoint? gps = const RidePoi
       openLink: (link) async { opened.add(link); return true; },
       newRideAlert: () { alertsPlayed++; return true; },
       voice: (sentence) { spoken.add(sentence); return true; },
-      stay: const _FakeStay(),
+      stay: stay, now: now ?? DateTime.now,
       rideAlerts: (_) async { alertsAsked++; return true; },
       pollEvery: pollEvery, presenceEvery: null);
   await tester.pumpWidget(MaterialApp(theme: tabs ? buildWakaTheme(WakaThemeChoice.dark) : null, home: tabs
@@ -693,6 +696,55 @@ void main() {
     expect(find.text('Déposer Awa'), findsOneWidget, reason: 'the first name of the client, once paid');
     expect(find.textContaining('Course acceptée'), findsOneWidget);
     expect(find.text('En attente d’un autre client sur ton chemin…'), findsOneWidget, reason: 'still receiving on the way');
+  });
+
+  // Functional audit of 21 December 2026 (F1): on the website a hidden page sends no position, and the server offers no
+  // ride after a minute; the driver must know it, before and after.
+  testWidgets('site : garder Ouimoon devant soi, et dire au retour qu’aucune course ne pouvait arriver', (tester) async {
+    var clock = DateTime.utc(2026, 12, 21, 9);
+    await _open(tester, stay: const _FakeStay(reachableHidden: false), now: () => clock);
+    expect(find.byKey(const Key('site-devant')), findsNothing, reason: 'nothing before he is online');
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(find.byKey(const Key('site-devant')), findsOneWidget);
+    expect(find.textContaining('garde Ouimoon devant toi, écran allumé'), findsOneWidget);
+    // Hidden 40 s: still offered rides, nothing to say.
+    void hideFor(Duration gap) {
+      for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden]) { tester.binding.handleAppLifecycleStateChanged(state); }
+      clock = clock.add(gap);
+      for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) { tester.binding.handleAppLifecycleStateChanged(state); }
+    }
+    hideFor(const Duration(seconds: 40));
+    await settle(tester);
+    expect(find.byKey(const Key('cache-trop-longtemps')), findsNothing);
+    // Hidden 3 minutes (WhatsApp in front): told once he is back, until he closes it.
+    hideFor(const Duration(minutes: 3));
+    await settle(tester);
+    expect(find.byKey(const Key('cache-trop-longtemps')), findsOneWidget);
+    expect(find.textContaining('aucune course ne pouvait t’arriver'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byKey(const Key('cache-trop-longtemps')), matching: find.text('Compris')));
+    await settle(tester);
+    expect(find.byKey(const Key('cache-trop-longtemps')), findsNothing);
+    // Offline: nothing is said, hidden or not.
+    await tester.tap(find.text('Passer hors ligne'));
+    await settle(tester);
+    expect(find.byKey(const Key('site-devant')), findsNothing);
+    hideFor(const Duration(minutes: 5));
+    await settle(tester);
+    expect(find.byKey(const Key('cache-trop-longtemps')), findsNothing);
+  });
+
+  testWidgets('application Android : joignable écran éteint, aucun avertissement du site', (tester) async {
+    var clock = DateTime.utc(2026, 12, 21, 9);
+    await _open(tester, now: () => clock);
+    await tester.tap(find.byKey(const Key('en-ligne')));
+    await settle(tester);
+    expect(find.byKey(const Key('site-devant')), findsNothing);
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden]) { tester.binding.handleAppLifecycleStateChanged(state); }
+    clock = clock.add(const Duration(minutes: 3));
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) { tester.binding.handleAppLifecycleStateChanged(state); }
+    await settle(tester);
+    expect(find.byKey(const Key('cache-trop-longtemps')), findsNothing);
   });
 
   // Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »).

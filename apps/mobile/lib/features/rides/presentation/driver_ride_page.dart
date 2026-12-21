@@ -132,6 +132,8 @@ String newRideSentence(DriverProposalView p, {required bool onTheWay}) {
 
 enum _Spot { here, there }
 
+DateTime _wallClock() => DateTime.now();
+
 /// « Mode chauffeur » (R13, R15): be online with a fresh position; with a direction, take several shared clients on the
 /// way; answer proposals within 30 seconds, then take each ride through its steps. The server alone decides who
 /// receives a proposal, the price, the driver's share and the order of the stops. « Démarrer » keeps the map on the
@@ -142,7 +144,7 @@ class DriverRidePage extends StatefulWidget {
   DriverRidePage({super.key, required this.login, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition,
       this.openLink = openExternally, this.pollEvery = const Duration(seconds: 4), this.presenceEvery = const Duration(seconds: 20),
       this.followEvery = const Duration(seconds: 5), this.newRideAlert = platform_alert.newRideAlert, this.voice = phoneVoice,
-      this.stay = const PhoneStayOnline(), this.rideAlerts = websiteRideAlerts, String? title})
+      this.stay = const PhoneStayOnline(), this.rideAlerts = websiteRideAlerts, this.now = _wallClock, String? title})
       : title = title ?? tr('Mode chauffeur');
   /// Empty when the page sits under the Client | Chauffeur switch.
   final String title;
@@ -158,6 +160,8 @@ class DriverRidePage extends StatefulWidget {
   final bool Function(String sentence) voice;
   /// Founder, 15 December 2026 (« que ça fonctionne téléphone éteint »): online and rung with the phone locked.
   final StayOnline stay;
+  /// The clock that measures how long the page stayed hidden (tests set it).
+  final DateTime Function() now;
   /// On the website, asks the browser for the notifications that ring for a ride, when he touches « En ligne ».
   /// False when this phone could ring for a ride and its notifications were refused.
   final Future<bool> Function(LoginFlow login) rideAlerts;
@@ -231,6 +235,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
   String? _message, _quietFailure;
   /// This phone could ring for a ride and its notifications are refused.
   bool _alertsBlocked = false;
+  /// Audit of 21 December 2026 (F1), website only: when the page was hidden while online, and whether it stayed hidden
+  /// longer than the server waits for a position, so that no ride could reach him meanwhile.
+  DateTime? _hiddenSince;
+  bool _hiddenTooLong = false;
   Timer? _nearbyTimer, _presence, _gps, _roadTimer;
   /// His rides and the rides offered to him, read when the server tells that they changed.
   LiveRefresh? _live;
@@ -247,8 +255,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
     _maps.addListener(_mapChanged);
     // Back in front (phone unlocked, notification touched, Waze left): the position and the rides at once, not at the
     // next tick, so that a ride still waiting can be accepted.
-    _lifecycle = AppLifecycleListener(onResume: () {
+    _lifecycle = AppLifecycleListener(onHide: () {
+      if (_online && !widget.stay.reachableHidden) _hiddenSince ??= widget.now();
+    }, onResume: () {
+      final since = _hiddenSince;
+      _hiddenSince = null;
       if (!_online) return;
+      if (since != null && widget.now().difference(since) > const Duration(seconds: 60)) setState(() => _hiddenTooLong = true);
       _run(() => _sendPresence(true), quiet: true);
       // [_live] reads the rides by itself then.
       if (_live == null) _run(_refreshNow, quiet: true);
@@ -596,8 +609,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
     if (carSeatsMissing(widget.login))
       _blocked(theme, tr('Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.'), tr('Ajouter mes places'),
           () async { await openCarSeats(context, widget.login); if (mounted) setState(() {}); }, key: const Key('places-manquantes')),
+    if (_online && _hiddenTooLong && !widget.stay.reachableHidden)
+      _blocked(theme, tr('Ouimoon est resté caché plus d’une minute : aucune course ne pouvait t’arriver pendant ce temps. Te revoilà visible.'),
+          tr('Compris'), () => setState(() => _hiddenTooLong = false), key: const Key('cache-trop-longtemps')),
     if (_alertsBlocked)
-      _blocked(theme, tr('Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.'), tr('Les autoriser'), () async {
+      _blocked(theme, widget.stay.reachableHidden
+          ? tr('Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.')
+          : tr('Notifications bloquées : si Ouimoon passe derrière une autre application, une course peut arriver sans sonner.'),
+          tr('Les autoriser'), () async {
         final on = await openNotificationHelp(context, () => widget.rideAlerts(widget.login));
         if (on && mounted) setState(() => _alertsBlocked = false);
       }, key: const Key('notifications-bloquees')),
@@ -1424,6 +1443,11 @@ class _DriverRidePageState extends State<DriverRidePage> {
             else if (_online && _positionAt != null)
               Text(tr('Position envoyée à {v1}', {'v1': TimeOfDay.fromDateTime(_positionAt!.toLocal()).format(context)}),
                   style: theme.textTheme.bodySmall),
+            // Audit of 21 December 2026 (F1): the website cannot send his position from behind another app.
+            if (_online && !widget.stay.reachableHidden)
+              Padding(key: const Key('site-devant'), padding: const EdgeInsets.only(top: 4), child: Text(
+                  tr('Sur le site, garde Ouimoon devant toi, écran allumé : caché plus d’une minute (écran éteint, WhatsApp…), aucune course ne t’arrive.'),
+                  style: theme.textTheme.bodySmall)),
           ])),
           if (_online || _carrying)
             IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : () => _run(() => _refreshNow(shares: true)), icon: const Icon(Icons.refresh)),

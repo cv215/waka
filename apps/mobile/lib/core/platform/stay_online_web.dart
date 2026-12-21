@@ -10,6 +10,9 @@ import 'stay_online_base.dart';
 class PhoneStayOnline implements StayOnline {
   const PhoneStayOnline();
 
+  @override
+  bool get reachableHidden => false;
+
   static web.WakeLockSentinel? _lit;
   static bool _wanted = false, _asking = false;
 

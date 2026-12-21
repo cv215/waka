@@ -3118,6 +3118,13 @@ const english = <String, String>{
   'Il manque le nombre de places de ta voiture : aucune demande ne peut t’arriver.': 'Your car’s number of seats is missing: no request can reach you.',
   'Ajouter mes places': 'Add my seats',
   'Notifications bloquées : téléphone verrouillé, une course peut passer sans sonner.': 'Notifications blocked: with your phone locked, a ride may come without ringing.',
+  'Compris': 'Got it',
+  'Notifications bloquées : si Ouimoon passe derrière une autre application, une course peut arriver sans sonner.':
+      'Notifications blocked: if Ouimoon goes behind another app, a ride may come without ringing.',
+  'Ouimoon est resté caché plus d’une minute : aucune course ne pouvait t’arriver pendant ce temps. Te revoilà visible.':
+      'Ouimoon stayed hidden for more than a minute: no ride could reach you meanwhile. You are visible again.',
+  'Sur le site, garde Ouimoon devant toi, écran allumé : caché plus d’une minute (écran éteint, WhatsApp…), aucune course ne t’arrive.':
+      'On the website, keep Ouimoon in front of you with the screen on: hidden for more than a minute (screen off, WhatsApp…), no ride reaches you.',
   'Les autoriser': 'Allow them',
   'Voir ce qui bloque': 'See what is blocking',
   'Voir comment les autoriser': 'See how to allow them',

@@ -14,6 +14,9 @@ import 'stay_online_base.dart';
 class PhoneStayOnline implements StayOnline {
   const PhoneStayOnline();
 
+  @override
+  bool get reachableHidden => defaultTargetPlatform == TargetPlatform.android;
+
   static const channel = MethodChannel('ouimoon/stay_online');
   static StreamSubscription<Position>? _kept;
   static bool _wanted = false, _starting = false;
