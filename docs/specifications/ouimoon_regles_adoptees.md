@@ -58,7 +58,15 @@ La commission d’une réservation de plusieurs places se calcule sur l’ensemb
 
 **Depuis le 16 décembre 2026 (launch-v4)**, deux choses changent. Le prix VIP suit Yango, 100 à 300 F au-dessus au plus, sans dépasser 3,8 places (R04). Les bonus en partagé passent de 10 F et 5 F à **5 F et 2 F par place** (« baisse les sommes pris par les parrains ouimoon doit le plus gagner », puis « 5 F et 2 F » par formulaire). La formule de la commission, la part du chauffeur et les bonus VIP de 20 F et 10 F (« Garder 20 F et 10 F ») restent ceux de launch-v3. Après SasPay et les appels Google, Ouimoon garde ainsi plus que les deux parrains réunis sur toutes les distances.
 
-Exemples de la grille en vente (launch-v4), avec les deux parrains éligibles :
+**Depuis le 21 décembre 2026 (launch-v6)**, chaque place partagée monte de 20 %, le VIP ne change pas (« augmenter légèrement les prix des places partagé sans touché aux vip », puis « 20% » et « Moitié-moitié (Recommandé) »). Chaque tranche garde la base b, son prix de place d'avant la hausse. La commission devient C = Arrondi(m × (2 × (b + 300) + 15 × (p − b)) / 30) : R03 sur la base, plus la moitié de la hausse, en un seul arrondi ; le chauffeur reçoit l'autre moitié. Le VIP se calcule sur b, donc ni son prix, ni sa commission, ni la part du chauffeur ne bougent. Sans base (grilles d'avant), b = p et la formule est celle d'origine.
+
+| launch-v6, deux parrains éligibles | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
+|---|---:|---:|---:|---:|---:|---:|
+| 4,5 km (p = 380 F, b = 320 F), partagé 1 place | 380 | 71 | 309 | 5 | 2 | 64 |
+| 4,5 km, partagé 3 places | 1 140 | 214 | 926 | 15 | 6 | 193 |
+| 4,5 km, VIP | **950** | **123** | **827** | **20** | **10** | **93** |
+
+Exemples de la grille launch-v4, avec les deux parrains éligibles :
 
 | Trajet et réservation | P client | C commission | D chauffeur | Bclient | Bchauffeur | W avant coûts |
 |---|---:|---:|---:|---:|---:|---:|
@@ -101,7 +109,9 @@ Le devis utilise la distance routière de référence du passager, arrondie au m
 
 À partir de **trois** places, la voiture entière coûte moins que les places du groupe dès 1 900 m de route (quatre places en dessous). L'application le dit (« Moins cher pour ton groupe ») et laisse le client choisir.
 
-Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1, launch-v2 et launch-v3 restent dans la base, inchangées.
+**Places de launch-v6, en vigueur pour les nouveaux devis.** 21 décembre 2026 (migration V96) : les tranches de launch-v5 (jusqu'à 60 km de route, d'une ville à l'autre aussi), chaque place à 1,2 fois son prix arrondi à 10 F près (320 F devient 380 F à 4,5 km), le prix VIP inchangé. Le tableau ci-dessous donne les places de launch-v4 ; pour launch-v6, multiplier par 1,2 puis arrondir à 10 F.
+
+Un devis ou une course garde la version de son devis : prix, commission et bonus compris. Les versions launch-v1 à launch-v5 restent dans la base, inchangées.
 
 C1 ci-dessous est la commission arrondie d’une place. Pour plusieurs places, recalculer C selon R03 ; multiplier C1 est incorrect lorsque son arrondi intervient.
 

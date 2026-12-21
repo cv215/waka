@@ -54,6 +54,18 @@ final class PricingOracle {
         return new FareSchedule("launch-v5", "XAF", bands, 2, 5, 2);
     }
 
+    /**
+     * launch-v6, typed from the founder's choice of 21 December 2026 (« 20% », « Moitié-moitié »): every shared seat of
+     * launch-v5 plus 20 %, rounded to 10 F; the VIP price unchanged; the launch-v5 seat price kept as the base of the
+     * commission and of the VIP.
+     */
+    static FareSchedule sharedSeatsPlusTwenty() {
+        var bands = rows("12_grille_places_plus_20.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]), Boolean.parseBoolean(row[3]),
+                Integer.parseInt(row[4]), Integer.valueOf(row[5]), Integer.valueOf(row[6]))).toList();
+        return new FareSchedule("launch-v6", "XAF", bands, 2, 5, 2);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),

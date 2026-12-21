@@ -178,6 +178,11 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 - pour revenir seulement aux anciens prix, garder le nouveau serveur et remettre la version de grille voulue dans `LocalAppAssembly` (`launch-v3` pour la grille du 15 décembre, `launch-v2` pour celle du 6), puis livrer cette version ;
 - pour remettre l'ancien serveur, vérifier d'abord qu'aucun devis VIP `launch-v3` ou `launch-v4` n'est encore valable (5 minutes) et qu'aucune course VIP de ces grilles n'est en cours.
 
+**Revenir en arrière après la hausse des places partagées (`launch-v6`, migration V96, 21 décembre 2026).** Un serveur d'avant V96 ne lit pas la base de chaque tranche (`base_unit_price_xaf`) : il calcule la commission sur le nouveau prix de place (à 4,5 km, une place : 45 F au lieu de 71 F ; VIP : 113 F au lieu de 123 F). Il refuse alors de terminer une course `launch-v6` acceptée par le nouveau serveur, et le chauffeur n'est pas payé tant que le nouveau serveur n'est pas revenu. Aucun argent n'est perdu. Donc :
+
+- pour revenir seulement aux anciens prix, garder le nouveau serveur et remettre `launch-v5` dans `LocalAppAssembly`, puis livrer cette version ;
+- pour remettre l'ancien serveur, vérifier d'abord qu'aucun devis `launch-v6` n'est encore valable (5 minutes) et qu'aucune course `launch-v6` n'est en cours.
+
 **Pièces après l'approbation (migration V85, K58).** Le serveur d'abord, puis le site et l'administration : les deux lisent des routes nouvelles. La migration crée une table vide et ne touche à aucune donnée ; un retour à la version précédente la laisse sans effet, et les pièces envoyées entre-temps restent enregistrées. Au retour de la nouvelle version, ce que l'ancienne a remplacé ou jugé ne compte plus dans la file. V85 s'installe après V84 (soldes protégés) : elle n'ajoute aucune ligne dans les tables scellées, et `preparer-base.sh` donne au service les droits ordinaires sur sa table.
 
 **Date de fin lue par l'agent (K59, sans migration).** Serveur et administration dans la même livraison : le nouveau serveur refuse d'accepter une identité ou un permis sans date (409 `END_DATE_REQUIRED`), donc un onglet d'administration ouvert avant doit être rechargé ; l'ancien serveur refuse le nouveau champ (400).

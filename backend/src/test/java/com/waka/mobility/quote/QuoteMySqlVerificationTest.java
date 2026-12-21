@@ -465,6 +465,32 @@ class QuoteMySqlVerificationTest {
         assertEquals(320, belowYango.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 1, origin, destination).totalXaf());
     }
 
+    /**
+     * Founder, 21 December 2026: « augmenter légèrement les prix des places partagé sans touché aux vip », then « 20% » and
+     * « Moitié-moitié » (V96): 4.5 km, 380 F a seat instead of 320 F, the VIP still 950 F; a price given before keeps its grid.
+     */
+    @Test void sharedSeatsRiseTwentyPercentAndTheVipStays() {
+        java.util.function.Function<String, PersistentQuoteService> selling = version ->
+                new PersistentQuoteService(sessions, jdbc, new ProfileCrypto(enc, mac, "test-key", new SecureRandom()),
+                        new JdbcFareScheduleRepository(jdbc), version, (from, to) -> distance.get(), com.waka.geo.ServedAreas.LAUNCH, clock);
+        Login login = login(contact);
+        distance.set(new BigDecimal("4500"));
+        GeoPoint akwa = point("4.0500", "9.7000"), bonapriso = point("4.0300", "9.6950");
+        UUID key = UUID.randomUUID();
+        var before = selling.apply("launch-v5").create(login.token, client, key, PersistentQuoteService.Mode.SHARED, 1, akwa, bonapriso);
+        assertEquals(320, before.totalXaf());
+        var again = selling.apply("launch-v6").create(login.token, client, key, PersistentQuoteService.Mode.SHARED, 1, akwa, bonapriso);
+        assertTrue(again.idempotentReplay());
+        assertEquals(List.of(320L, "launch-v5"), List.of(again.totalXaf(), again.fareVersion()), "the same order keeps its price");
+        var now = selling.apply("launch-v6");
+        var seats = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.SHARED, 3, akwa, bonapriso);
+        assertEquals(List.of(1140L, 380L, "launch-v6", "B06"), List.of(seats.totalXaf(), seats.placePriceXaf(), seats.fareVersion(), seats.bandCode()));
+        var car = now.create(login.token, client, UUID.randomUUID(), PersistentQuoteService.Mode.VIP, 4, akwa, bonapriso);
+        assertEquals(List.of(950L, "launch-v6"), List.of(car.totalXaf(), car.fareVersion()), "the VIP does not move");
+        var preview = now.preview(2, akwa, bonapriso);
+        assertEquals(List.of(760L, 950L), List.of(preview.sharedXaf(), preview.vipXaf()));
+    }
+
     /** Founder, 16 December 2026: the whole car close to Yango, 950 F for 4.5 km; a price given before stays as it was. */
     @Test void theVipCloseToYangoPricesNewQuotesAndLeavesTheOlderOnesAlone() {
         java.util.function.Function<String, PersistentQuoteService> selling = version ->

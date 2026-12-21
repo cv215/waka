@@ -10,7 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Vraie BD, en lecture seule ; les migrations sont executees SEPAREMENT par le coordinateur. */
+/** Vraie BD, en lecture seule (un seul essai d'ecriture, annule) ; les migrations sont executees SEPAREMENT par le coordinateur. */
 @EnabledIfEnvironmentVariable(named = "WAKA_VERIFY_MYSQL", matches = "true")
 class PricingMySqlVerificationTest {
     @Test
@@ -99,11 +99,54 @@ class PricingMySqlVerificationTest {
         datasource.setUsername(required("WAKA_DB_USER"));
         datasource.setPassword(required("WAKA_DB_PASSWORD"));
         var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
-        assertEquals(PricingOracle.cityBeyondThirtyKm(), repository.findByVersion("launch-v5"), "V93, 19 December 2026");
+        assertEquals(PricingOracle.sharedSeatsPlusTwenty(), repository.findByVersion("launch-v6"), "V96, 21 December 2026");
+        assertEquals(PricingOracle.cityBeyondThirtyKm(), repository.findByVersion("launch-v5"), "launch-v5 is unchanged");
         assertEquals(PricingOracle.vipCloseToYango(), repository.findByVersion("launch-v4"), "launch-v4 is unchanged");
         assertEquals(PricingOracle.belowYangoSchedule(), repository.findByVersion("launch-v3"), "launch-v3 is unchanged");
         assertEquals(PricingOracle.thirtyKmSchedule(), repository.findByVersion("launch-v2"), "launch-v2 is unchanged");
         assertEquals(PricingOracle.schedule(), repository.findByVersion("launch-v1"), "launch-v1 is unchanged");
+    }
+
+    /**
+     * V96: the database itself refuses a base that is not an even rise of a band with a written VIP, whatever writes it.
+     * Every try runs in one transaction rolled back at the end: nothing stays.
+     */
+    @Test
+    void theDatabaseRefusesABaseThatIsNotAnEvenRiseAndKeepsNothing() throws Exception {
+        String insert = "INSERT INTO fare_band (schedule_version, band_code, lower_metres, upper_metres, upper_inclusive, "
+                + "unit_price_xaf, vip_price_xaf, base_unit_price_xaf) VALUES ('launch-v6', ?, ?, 59900, 0, ?, ?, ?)";
+        try (var connection = java.sql.DriverManager.getConnection(required("WAKA_DB_URL"), required("WAKA_DB_USER"), required("WAKA_DB_PASSWORD"))) {
+            connection.setAutoCommit(false);
+            try {
+                Object[][] bad = { { 385, 950, 320 }, { 380, 950, 390 }, { 380, 950, 0 }, { 380, null, 320 } };
+                for (Object[] row : bad) {
+                    try (var statement = connection.prepareStatement(insert)) {
+                        statement.setString(1, "B98");
+                        statement.setInt(2, 59800);
+                        statement.setInt(3, (Integer) row[0]);
+                        statement.setObject(4, row[1]);
+                        statement.setInt(5, (Integer) row[2]);
+                        assertThrows(java.sql.SQLException.class, statement::executeUpdate, java.util.Arrays.toString(row));
+                    }
+                }
+                try (var statement = connection.prepareStatement(insert)) {
+                    statement.setString(1, "B99");
+                    statement.setInt(2, 59810);
+                    statement.setInt(3, 380);
+                    statement.setInt(4, 950);
+                    statement.setInt(5, 320);
+                    assertEquals(1, statement.executeUpdate(), "an even rise with a written VIP is accepted");
+                }
+            } finally {
+                connection.rollback();
+            }
+            try (var statement = connection.prepareStatement(
+                    "SELECT COUNT(*) FROM fare_band WHERE schedule_version='launch-v6' AND band_code IN ('B98', 'B99')");
+                    var rows = statement.executeQuery()) {
+                rows.next();
+                assertEquals(0, rows.getInt(1), "nothing stays");
+            }
+        }
     }
 
     private static String required(String key) {
