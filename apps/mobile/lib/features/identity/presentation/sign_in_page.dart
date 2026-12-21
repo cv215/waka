@@ -75,6 +75,7 @@ class _SignInPageState extends State<SignInPage> {
     LoginFailure.alreadyLinked => tr('Ce compte a déjà son propre moyen de connexion de ce type.'),
     LoginFailure.passwordRefused => tr('Ce mot de passe est refusé. Choisis-en un plus long et moins courant.'),
     LoginFailure.emailUnavailable => tr('L’envoi des e-mails n’est pas encore ouvert. Utilise Google pour l’instant.'),
+    LoginFailure.paused => tr('Les nouveaux comptes sont en pause pour le moment. Réessaie plus tard. Si tu as déjà un compte, connecte-toi.'),
     null => null,
   };
 

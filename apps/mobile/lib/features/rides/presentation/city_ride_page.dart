@@ -22,6 +22,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' as ml;
 
 import '../../../core/presentation/preference_store.dart';
+import '../../home/application/app_controls.dart';
 import '../../home/application/new_version.dart';
 import '../../home/presentation/permission_help.dart';
 import '../../identity/application/login_flow.dart';
@@ -77,6 +78,10 @@ String rideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
   PhotoFailure.unavailable => tr('Le service est momentanément indisponible. Réessaie plus tard.'),
   PhotoFailure.tooManyAttempts => tr('Beaucoup de demandes en peu de temps. Attends un peu, puis réessaie.'),
+  // Founder, 21 December 2026: he put the rides, or the VIP alone, on hold.
+  PhotoFailure.servicePaused => appControls.view.paused.contains(AppService.vip) && !appControls.view.paused.contains(AppService.rides)
+      ? tr('Le VIP est en pause pour le moment. Choisis une place partagée.')
+      : tr('Les courses en ville sont en pause pour le moment. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   // Usually an app older than the server (a page left open across an update): reloading fixes it.
   PhotoFailure.invalidResponse => tr('L’application n’est plus à jour : recharge la page (ou mets l’application à jour), puis réessaie.'),
@@ -227,6 +232,8 @@ class _CityRidePageState extends State<CityRidePage> {
   Timer? _typing;
   String _mode = 'shared';
   int _people = 1;
+  /// The VIP alone put on hold by the founder: said on its row, the shared seats stay for sale.
+  bool _vipPaused = false;
   /// Both prices of the same trip ('shared', 'vip'); the server measures the road once for the two.
   Map<String, RideQuoteView> _quotes = const {};
   /// The map the server drew the lines of [_quotes] and of [_ride] for (review of 20 December 2026): a line drawn for
@@ -541,7 +548,15 @@ class _CityRidePageState extends State<CityRidePage> {
     final found = <String, RideQuoteView>{};
     for (final mode in const ['shared', 'vip']) {
       final request = 'quote:$mode:$_people:${_origin!.toJson()}:${_destination!.toJson()}';
-      found[mode] = await _gateway.quoteRide(session, client, _key(request), mode, _people, _origin!, _destination!);
+      try {
+        found[mode] = await _gateway.quoteRide(session, client, _key(request), mode, _people, _origin!, _destination!);
+      } on PhotoProblem catch (problem) {
+        // The VIP alone is on hold: the shared seats keep their price and their button.
+        if (mode != 'vip' || problem.failure != PhotoFailure.servicePaused) rethrow;
+        if (mounted) setState(() { _vipPaused = true; _mode = 'shared'; });
+        continue;
+      }
+      if (mode == 'vip') _vipPaused = false;
       _keys.remove(request);
       if (mounted) setState(() { _quotes = Map.unmodifiable({..._quotes, ...found}); _quotesFor = drawnFor; });
     }
@@ -1471,7 +1486,7 @@ class _CityRidePageState extends State<CityRidePage> {
         )),
       ]),
       const SizedBox(height: 6),
-      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', tr('voiture entière'), vip: true,
+      _option('vip', 'VIP', vip == null ? null : '${vip.totalXaf} F', _vipPaused ? tr('en pause pour le moment') : tr('voiture entière'), vip: true,
           // Founder, 15 December 2026: a group is told when the whole car costs less than its shared places.
           hint: shared != null && vip != null && vip.totalXaf < shared.totalXaf ? tr('Moins cher pour ton groupe') : null),
       const SizedBox(height: 12),

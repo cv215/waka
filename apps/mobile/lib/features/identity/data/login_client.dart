@@ -27,6 +27,7 @@ import 'voyage_request_models.dart';
 // The interfaces stay reachable from here: every screen that imports the client sees them.
 export 'login_gateways.dart';
 import 'login_gateways.dart';
+import '../../home/application/app_controls.dart';
 import '../../rides/application/maps_setting.dart';
 
 class LoginClient
@@ -35,7 +36,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway {
+        DriverWayGateway, MapsGateway, ControlsGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -933,6 +934,8 @@ class LoginClient
         }
         final problem = jsonDecode(utf8.decode(received));
         final code = problem is Map && problem['code'] is String ? problem['code'] as String : null;
+        // Put on hold since the last look: the bar on top of the app says it at once.
+        if (code == 'SERVICE_PAUSED') unawaited(appControls.refresh(force: true));
         throw PhotoProblem(switch ((status, code)) {
           (409, final String blocker) when accountDeletionBlockers.contains(blocker) => PhotoFailure.notEditable,
           (409, final String blocker) when deletion && blocker != 'IDEMPOTENCY_KEY_REUSED' && isDeletionBlocker(blocker) =>
@@ -966,6 +969,8 @@ class LoginClient
           (429, 'TOO_MANY_REQUESTS') => PhotoFailure.tooManyAttempts,
           (429, _) => PhotoFailure.tooManyAttempts,
           (422, 'TOO_EARLY') => PhotoFailure.tooEarly,
+          (409, 'SERVICE_PAUSED') => PhotoFailure.servicePaused,
+          (409, 'NOT_ON_SALE') => PhotoFailure.notOnSale,
           (409, 'NOT_PAYABLE') => PhotoFailure.notPayable,
           (409, 'INSUFFICIENT_CREDIT') => PhotoFailure.insufficientCredit,
           (409, 'CREDIT_LIMIT') => PhotoFailure.creditLimit,
@@ -1279,6 +1284,11 @@ class LoginClient
   }
 
   static const _publicMaps = '/api/v1/public/maps';
+  static const _publicPaths = {_publicMaps, '/api/v1/public/app'};
+
+  /// Founder, 21 December 2026: what he set for everybody in the administration, without a key or an account.
+  @override
+  Future<Object?> publicControls() => _send('/api/v1/public/app', null, 200, null, const {}, 'GET');
 
   /// The header that tells the server which map this screen shows.
   static const mapScreenHeader = 'X-Ouimoon-Carte';
@@ -1318,6 +1328,10 @@ class LoginClient
         }
         final response = await request.close();
         if (response.statusCode != expected) {
+          final code = const {403, 409, 422}.contains(response.statusCode)
+              ? await _problemCode(response.headers.contentType?.mimeType, response) : null;
+          // Founder, 21 December 2026: on hold, whatever this route makes of its other 409s (« this address has an account »).
+          if (code == 'SERVICE_PAUSED') throw const LoginProblem(LoginFailure.paused);
           throw LoginProblem(failures[response.statusCode] ?? switch (response.statusCode) {
             400 || 413 || 415 => LoginFailure.invalid,
             401 || 403 => LoginFailure.denied,
@@ -1328,8 +1342,7 @@ class LoginClient
             _ => LoginFailure.invalidResponse,
           }, retryAfter: response.statusCode == 429 ? parseRetryAfter(response.headers.value('retry-after')) : null,
               // Founder, 19 December 2026: a 403 tells a suspended account (ACCOUNT_SUSPENDED) from any other refusal.
-              code: response.statusCode == 422 || response.statusCode == 403
-                  ? await _problemCode(response.headers.contentType?.mimeType, response) : null);
+              code: response.statusCode == 409 ? null : code);
         }
         final bytes = <int>[];
         await for (final chunk in response) {
@@ -1338,10 +1351,10 @@ class LoginClient
           }
           bytes.addAll(chunk);
         }
-        // The maps' choice is the same for everybody and may be kept 30 s; every other answer is personal.
+        // The maps' choice and the app's settings are the same for everybody and may be kept 30 s; every other answer is personal.
         if (response.headers.value(HttpHeaders.cacheControlHeader) !=
                 'no-store' &&
-            path != _publicMaps) {
+            !_publicPaths.contains(path)) {
           throw const LoginProblem(LoginFailure.invalidResponse);
         }
         if (expected == 204) {

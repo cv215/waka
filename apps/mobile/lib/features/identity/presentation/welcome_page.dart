@@ -9,6 +9,7 @@ import '../../../core/presentation/ouimoon_launch.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_logo.dart';
 import '../../drivers/presentation/authorization_withdrawn.dart' show supportAddress;
+import '../../help/presentation/legal_links.dart';
 import '../../home/presentation/home_shell.dart';
 import '../application/login_flow.dart';
 import '../data/login_client.dart';
@@ -116,6 +117,7 @@ class _WelcomePageState extends State<WelcomePage> {
     LoginFailure.invalidResponse => tr('Réponse illisible. Réessaie.'),
     LoginFailure.storage => tr('Stockage du téléphone indisponible. Réessaie.'),
     LoginFailure.alreadyLinked => tr('Ce compte a déjà ce moyen de connexion.'),
+    LoginFailure.paused => tr('Les nouveaux comptes sont en pause pour le moment. Réessaie plus tard. Si tu as déjà un compte, connecte-toi.'),
   };
 
   String? get _googleError => _flow.accountSuspended ? suspendedText : switch (_flow.failure) {
@@ -125,6 +127,7 @@ class _WelcomePageState extends State<WelcomePage> {
     LoginFailure.limited => tr('Trop d’essais. Réessaie dans 15 minutes.'),
     LoginFailure.uncertain => tr('Pas de réponse. Réessaie.'),
     LoginFailure.storage => tr('Stockage du téléphone indisponible. Réessaie.'),
+    LoginFailure.paused => tr('Les nouveaux comptes sont en pause pour le moment. Réessaie plus tard. Si tu as déjà un compte, connecte-toi.'),
     _ => tr('Connexion avec Google impossible pour le moment. Réessaie.'),
   };
 
@@ -389,6 +392,8 @@ class _WelcomePageState extends State<WelcomePage> {
       _problem(_failure()),
     ])),
     action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      // Read once already when the address turns out to have an account: its place goes to the way out, seen without scrolling.
+      if (f.failure != LoginFailure.conflict || _viaGoogle) ...[const AcceptedTerms(), const SizedBox(height: 4)],
       FilledButton(onPressed: f.busy ? null : _signUp, child: BusyLabel(tr('Créer mon compte'), busy: f.busy)),
       // The address already has an account: the way out is right here.
       if (f.failure == LoginFailure.conflict && !_viaGoogle) ...[
@@ -501,7 +506,11 @@ class _WelcomePageState extends State<WelcomePage> {
       onSubmitted: (_) => _saveName(),
       decoration: InputDecoration(hintText: tr('Prénom Nom'), counterText: '', errorText: _nameError),
     ),
-    action: FilledButton(onPressed: f.busy ? null : _saveName, child: BusyLabel(tr('C’est parti'), busy: f.busy)),
+    action: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      // Only who came through « J'ai déjà un compte » with a new Google account has not read it yet.
+      if (_path == _Path.signIn) ...[const AcceptedTerms(), const SizedBox(height: 4)],
+      FilledButton(onPressed: f.busy ? null : _saveName, child: BusyLabel(tr('C’est parti'), busy: f.busy)),
+    ]),
   );
 }
 

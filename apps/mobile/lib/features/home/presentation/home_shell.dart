@@ -31,6 +31,7 @@ export 'floating_tabs.dart';
 import 'account_tab.dart';
 import 'activity_tab.dart';
 import 'floating_tabs.dart';
+import 'control_bar.dart';
 import 'new_version_bar.dart';
 import '../../rides/application/maps_setting.dart';
 
@@ -287,6 +288,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [
+        const ControlBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         const NewVersionBar(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 8)),
         FloatingTabs(selected: _tab, onSelected: _select, drive: driverApp),
       ]),

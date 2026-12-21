@@ -1,0 +1,130 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/app_build.dart';
+import 'package:waka_mobile/core/app_variant.dart';
+import 'package:waka_mobile/core/presentation/language_choice.dart';
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
+import 'package:waka_mobile/features/help/presentation/help_page.dart';
+import 'package:waka_mobile/features/help/presentation/legal_links.dart';
+import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
+
+import 'login_flow_test.dart' show MemoryStore;
+import 'navigation_test.dart' show SignUpGateway;
+
+void main() {
+  late AppVariant before;
+  setUp(() => before = appVariant);
+  tearDown(() { appVariant = before; appLanguage.value = AppLanguage.fr; });
+
+  Future<List<Uri>> show(WidgetTester tester, {Size size = const Size(360, 740), bool opens = true, double scale = 1}) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final opened = <Uri>[];
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: HelpPage(open: (link) async { opened.add(link); return opens; })));
+    await tester.pumpAndSettle();
+    return opened;
+  }
+
+  test('les conditions sont une vraie page du site, reliée à la confidentialité, sans promesse d’un avocat', () {
+    final page = File('web/conditions.html').readAsStringSync();
+    for (final word in ['18 ans', 'espèces', '12 heures', '15 %', '30 %', 'assistance@ouimoon.com', 'confidentialite.html', 'supprimer-mon-compte.html']) {
+      expect(page, contains(word), reason: word);
+    }
+    expect(page.contains('—'), isFalse);
+    expect(File('web/confidentialite.html').readAsStringSync(), contains('conditions.html'));
+  });
+
+  test('les pages du site s’ouvrent en https sur l’adresse du serveur, ou sur ouimoon.com', () {
+    expect(legalPage(LegalPage.terms).toString(), 'https://ouimoon.com/conditions.html');
+    expect(legalPage(LegalPage.privacy, base: Uri.parse('https://demo.ouimoon.com')).toString(), 'https://demo.ouimoon.com/confidentialite.html');
+  });
+
+  testWidgets('créer un compte : l’âge, les conditions et la confidentialité avant le bouton, chacune s’ouvre', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final opened = <Uri>[];
+    openLegalLink = (link) async { opened.add(link); return true; };
+    addTearDown(resetLegalLink);
+    final flow = LoginFlow(SignUpGateway(), MemoryStore());
+    addTearDown(flow.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Créer un compte'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('18 ans ou plus'), findsOneWidget);
+    await tester.tapOnText(find.textRange.ofSubstring('conditions d’utilisation'));
+    await tester.tapOnText(find.textRange.ofSubstring('règles de confidentialité'));
+    await tester.pumpAndSettle();
+    expect(opened.map((l) => l.path), ['/conditions.html', '/confidentialite.html']);
+    expect(tester.takeException(), isNull);
+    // Read before the button that accepts it.
+    expect(tester.getTopLeft(find.textContaining('18 ans ou plus')).dy, lessThan(tester.getTopLeft(find.text('Créer mon compte')).dy));
+  });
+
+  for (final size in const [Size(360, 640), Size(360, 740), Size(390, 844)]) {
+    testWidgets('créer un compte sur ${size.width.toInt()} x ${size.height.toInt()} : le bouton reste à l’écran, sans défiler', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final flow = LoginFlow(SignUpGateway(), MemoryStore());
+      addTearDown(flow.dispose);
+      await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Créer un compte'));
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(find.text('Créer mon compte')).dy, lessThan(size.height));
+    });
+  }
+
+  testWidgets('Aide : les réponses s’ouvrent, l’assistance s’écrit avec la version de l’application', (tester) async {
+    appVariant = AppVariant.client;
+    final opened = await show(tester);
+    expect(find.text('Aide'), findsOneWidget);
+    expect(find.text('Mon paiement n’est pas passé'), findsOneWidget);
+    expect(find.textContaining('Payer autrement'), findsNothing);
+    await tester.tap(find.text('Mon paiement n’est pas passé'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payer autrement'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Écrire à l’assistance'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Écrire à l’assistance'));
+    await tester.pumpAndSettle();
+    expect((opened.single.scheme, opened.single.path), ('mailto', 'assistance@ouimoon.com'));
+    expect(Uri.decodeComponent(opened.single.query), contains('Ouimoon, version $appBuild'));
+    expect(Uri.decodeComponent(opened.single.query), isNot(contains('+')), reason: 'spaces stay spaces in every mail app');
+  });
+
+  testWidgets('le chauffeur a ses propres réponses', (tester) async {
+    appVariant = AppVariant.driver;
+    await show(tester);
+    expect(find.text('Je ne reçois pas de courses'), findsOneWidget);
+    expect(find.text('Mon paiement n’est pas passé'), findsNothing);
+  });
+
+  testWidgets('sans application d’e-mail, l’adresse est écrite et se copie', (tester) async {
+    await show(tester, opens: false);
+    await tester.scrollUntilVisible(find.text('Écrire à l’assistance'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Écrire à l’assistance'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('assistance@ouimoon.com'), findsWidgets);
+    expect(find.text('Copier l’adresse'), findsOneWidget);
+  });
+
+  testWidgets('petit écran, texte agrandi, anglais : rien ne déborde', (tester) async {
+    appLanguage.value = AppLanguage.en;
+    await show(tester, size: const Size(280, 653), scale: 1.6);
+    expect(find.text('Help'), findsOneWidget);
+    for (final tile in tester.widgetList<ExpansionTile>(find.byType(ExpansionTile)).toList()) {
+      expect(tile.title, isNotNull);
+    }
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -5,6 +5,7 @@ import 'core/l10n/framework_localizations.dart';
 import 'core/presentation/language_choice.dart';
 import 'core/presentation/theme_choice.dart';
 import 'core/presentation/waka_theme.dart';
+import 'features/home/presentation/update_required_page.dart';
 import 'features/identity/application/login_flow.dart';
 import 'features/identity/presentation/welcome_page.dart';
 
@@ -26,6 +27,8 @@ class WakaApp extends StatelessWidget {
         supportedLocales: [for (final l in AppLanguage.values) l.locale],
         localizationsDelegates: frameworkLocalizations,
         theme: buildWakaTheme(choice),
+        // Over every screen: the Android app older than the build the administration asks for.
+        builder: (context, child) => UpdateGate(child: child!),
         home: WelcomePage(flow: flow, animateLaunch: true),
       ),
     ),

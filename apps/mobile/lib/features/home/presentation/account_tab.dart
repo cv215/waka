@@ -13,6 +13,7 @@ import '../../../core/presentation/theme_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_guide_page.dart';
 import '../../drivers/presentation/driver_hub_page.dart';
+import '../../help/presentation/help_page.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
@@ -176,6 +177,7 @@ class _AccountTabState extends State<AccountTab> {
                   detail: ringtone.ringtoneLabel(choice))),
         _row(Icons.palette_outlined, tr('Apparence'), () => _appearance(context)),
         _row(Icons.translate, tr('Langue'), () => _language(context), detail: appLanguage.value.label),
+        _row(Icons.help_outline, tr('Aide'), () => _open(context, const HelpPage())),
         if (gateway is PrivacyGateway)
           _row(Icons.privacy_tip_outlined, tr('Mes données'), () => _open(context, MyDataPage(login: login))),
         // The authors of the 3D car models (their CC BY licence asks to name them).

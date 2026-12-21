@@ -89,6 +89,8 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notFound => tr('Ce voyage n’est plus disponible.'),
   PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
   PhotoFailure.unavailable => tr('Les voyages sont momentanément indisponibles. Réessaie plus tard.'),
+  PhotoFailure.servicePaused =>
+    tr('Les voyages sont en pause pour le moment. Les places déjà réservées restent valables. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   PhotoFailure.tooManyAttempts => tr('Trop de demandes pour l’instant. Réessaie plus tard.'),
   _ => tr('Demande refusée : vérifie les informations saisies.'),

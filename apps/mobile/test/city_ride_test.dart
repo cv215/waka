@@ -104,6 +104,7 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
     if (outside) throw const PhotoProblem(PhotoFailure.outsideServiceArea);
     if (farAway) throw const PhotoProblem(PhotoFailure.distanceOutOfRange);
     if (offline) throw const PhotoProblem(PhotoFailure.uncertain);
+    if (paused.contains(mode)) throw const PhotoProblem(PhotoFailure.servicePaused);
     // A new price, a new quote, like the server.
     quotes++;
     return RideQuoteView.parse({'quoteId': '${_quote.substring(0, 24)}${(555555555555 + quotes)}', 'mode': mode, 'passengerCount': people, 'distanceMetres': 3677,
@@ -120,6 +121,8 @@ class RideFixture extends PayFixture implements RideGateway, DriverWayGateway {
     return RideSearchView.parse(searchJson());
   }
   int quotes = 0;
+  /// Founder, 21 December 2026: the modes he put on hold from the administration.
+  final paused = <String>{};
   /// The grid of 15 December 2026 (launch-v3, 3.7 km): 280 F a place, 650 F the whole car.
   bool belowYango = false;
   final searchedQuotes = <String>{};
@@ -484,6 +487,27 @@ void main() {
     expect(find.text('carte DA client:3'), findsOneWidget, reason: 'drawn for Google, shown on Google');
     await switchTo(tester);
     expect(find.text('carte DA'), findsOneWidget, reason: 'a line drawn for Google never stays on our map');
+  });
+
+  testWidgets('VIP en pause (fondateur, 21 décembre 2026) : la place partagée garde son prix et son bouton, le VIP le dit', (tester) async {
+    final (_, server) = await _open(tester, before: (s) => s.paused.add('vip'));
+    await _pinDestination(tester);
+    expect(find.text('Commander · 370 F'), findsOneWidget);
+    expect(find.textContaining('en pause pour le moment'), findsOneWidget);
+    // Touched all the same: the shared seat stays the choice, nothing is ordered at a price that does not exist.
+    await tester.tap(find.text('VIP'));
+    await settle(tester);
+    expect(find.textContaining('Commander · 4625'), findsNothing);
+    expect(server.rideCalls.where((c) => c.startsWith('search:')), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('courses en pause : l’écran le dit, aucun prix, aucun bouton pour commander', (tester) async {
+    final (_, _) = await _open(tester, before: (s) => s.paused.addAll(['shared', 'vip']));
+    await _pinDestination(tester);
+    expect(find.text('Les courses en ville sont en pause pour le moment. Réessaie plus tard.'), findsOneWidget);
+    expect(find.textContaining('Commander · '), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('la destination revient sur l’accueil ; le départ se change dans la recherche', (tester) async {

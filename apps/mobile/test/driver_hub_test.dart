@@ -99,7 +99,7 @@ void main() {
     expect(find.text('Taxi'), findsOneWidget);
     expect(find.text('Particulier'), findsOneWidget);
     expect(find.text('Sans abonnement'), findsOneWidget);
-    expect(find.text('Essai, puis 3 000 F pour 30 jours'), findsOneWidget);
+    expect(find.text('Essai gratuit, puis abonnement de 30 jours'), findsOneWidget);
     await tester.tap(find.text('Taxi'));
     await settle(tester);
     expect(server.created, ['taxi']);

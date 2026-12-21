@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/presentation/waka_theme.dart';
 
 import '../../../core/presentation/waka_page.dart';
+import '../../home/application/app_controls.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/data/login_client.dart';
@@ -13,6 +14,7 @@ import '../../../core/presentation/language_choice.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart' show tellApplicationFailure;
 import 'driver_pieces_page.dart';
+import 'subscription_words.dart';
 
 Map<String, String> get _reasonTexts => {
   'NO_APPLICATION': tr('Aucun dossier chauffeur pour ce compte.'),
@@ -20,7 +22,7 @@ Map<String, String> get _reasonTexts => {
   'DOCUMENT_EXPIRED': tr('Une pièce essentielle a expiré : renouvelle-la pour recevoir de nouvelles réservations.'),
   'DOCUMENT_NOT_VALID': tr('Une pièce essentielle n’est plus valable : remplace-la.'),
   'REQUIREMENTS_NOT_QUALIFIED': tr('Une exigence de ton dossier est en cours de confirmation par Ouimoon.'),
-  'SUBSCRIPTION_REQUIRED': tr('Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.'),
+  'SUBSCRIPTION_REQUIRED': subscriptionRequiredText,
   'AUTHORIZATION_WITHDRAWN': tr('Ton autorisation de conduire avec Ouimoon a été retirée.'),
 };
 
@@ -62,7 +64,7 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     }
   }
 
-  /// K32: a private driver whose trial has started buys 30 days at 3 000 F, then pays it (R14).
+  /// K32: a private driver whose trial has started buys 30 days at the price asked for now, then pays it (R14).
   Future<void> _subscribe() async {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (_busy || !widget.login.confirmedNow || session == null || client == null) return;
@@ -72,7 +74,9 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
       period = await (widget.login.gateway as PaymentGateway).buySubscription(session, client, _purchaseKey ??= randomLoginId());
       _purchaseKey = null;
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = paymentMessage(problem.failure));
+      // Switched off, or a new price, since this screen was opened: the words of the screen follow.
+      if (problem.failure == PhotoFailure.notOnSale) await appControls.refresh(force: true);
+      if (mounted) setState(() => _message = paymentMessage(problem.failure, problem.retryAfter));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -104,13 +108,13 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
 
   (String, String) _summary(DriverAccessView view) => switch (view.access) {
     'active' => (tr('Accès actif'), switch (view.basis) {
-      'trial' => tr('Tu es dans ton essai de 7 jours.'),
+      'trial' => trialText,
       'paid_period' => tr('Ton abonnement est en cours.'),
       _ => tr('En taxi, aucun abonnement n’est demandé.'),
     }),
     'subscription_required' => (tr('Abonnement nécessaire'), tr('Les voyages entre villes restent possibles sans abonnement.')),
     'provisional' => (tr('Accès provisoire'),
-        tr('Tu peux recevoir ta première réservation. L’essai de 7 périodes de 24 h sans abonnement commencera seulement après ta première course payée et terminée.')),
+        '${tr('Tu peux recevoir ta première réservation.')} $beforeFirstRideText'),
     'new_reservations_blocked' => (tr('Nouvelles réservations bloquées'),
         tr('Les courses déjà acceptées restent suivies par l’assistance Ouimoon.')),
     _ => (tr('Pas encore d’accès chauffeur'), tr('L’accès s’ouvre après l’approbation de ton dossier.')),
@@ -132,7 +136,8 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
   Widget build(BuildContext context) {
     final view = _view;
     final theme = Theme.of(context), scheme = theme.colorScheme;
-    return WakaPage(
+    // The founder may switch the subscription on or change its price while this screen is open.
+    return ListenableBuilder(listenable: appControls, builder: (context, _) => WakaPage(
         busy: _busy,
       title: tr('Mon accès chauffeur'),
       actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))],
@@ -169,8 +174,11 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
             Text(tr('Étapes'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             _step(tr('Dossier approuvé'), done: true),
             _step(tr('Première course payée et terminée'), done: view.trial == 'running' || view.trial == 'ended'),
-            _step(tr('Essai de 7 périodes de 24 h'), done: view.trial == 'ended', now: view.trial == 'running'),
-            _step(tr('Abonnement de 30 jours (3 000 F)'), done: view.basis == 'paid_period'),
+            // Switched off, there is no trial to finish and nothing to buy.
+            if (subscriptionAsked) ...[
+              _step(tr('Essai gratuit'), done: view.trial == 'ended', now: view.trial == 'running'),
+              _step(subscriptionLabel, done: view.basis == 'paid_period'),
+            ],
           ],
           for (final reason in view.reasons)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_reasonTexts[reason] ?? reason)),
@@ -182,13 +190,14 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
               Padding(padding: const EdgeInsets.only(top: 12), child: FilledButton(onPressed: _busy ? null : _openPieces,
                   child: Text(tr('Ouvrir mes pièces')))),
           ],
-          if (view.category == 'private' && view.trial != null && view.trial != 'not_started' && widget.login.gateway is PaymentGateway)
+          if (view.category == 'private' && view.trial != null && view.trial != 'not_started' && subscriptionOnSale(DateTime.now()) &&
+              widget.login.gateway is PaymentGateway)
             Padding(padding: const EdgeInsets.only(top: 16), child: FilledButton(onPressed: _busy ? null : _subscribe,
-                child: Text(tr('Prendre 30 jours d’abonnement (3 000 F)')))),
+                child: Text(buySubscriptionLabel))),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_message!))),
       ]),
-    );
+    ));
   }
 }

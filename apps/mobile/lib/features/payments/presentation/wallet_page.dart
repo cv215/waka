@@ -109,7 +109,7 @@ class _WalletPageState extends State<WalletPage> {
           final still = unread && w?.state == 'pending';
           _message = [
             if (still) _withdrawalText(w!),
-            unread ? tr('Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.') : paymentMessage(problem.failure),
+            unread ? tr('Ton compte n’a pas pu être lu : vérifie ta connexion, puis touche Actualiser.') : paymentMessage(problem.failure, problem.retryAfter),
           ].join(' ');
           _refused = !still;
           _needsNumber = problem.failure == PhotoFailure.phoneNotAccount;

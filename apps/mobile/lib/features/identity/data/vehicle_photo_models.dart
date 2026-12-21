@@ -68,6 +68,10 @@ enum PhotoFailure {
   withdrawalsPaused,
   /// The same day (« oui affiche le »): the payment provider has not activated the withdrawals of Ouimoon yet.
   withdrawalsSoon,
+  /// Founder, 21 December 2026: he put this service on hold from the administration; nothing is wrong with the request.
+  servicePaused,
+  /// The subscription is switched off, or its first day has not come: nothing to buy.
+  notOnSale,
 }
 
 const vehiclePhotoViews = ['PH01', 'PH02', 'PH03', 'PH04', 'PH05', 'PH06'];

@@ -136,16 +136,12 @@ const english = <String, String>{
       'A key document is no longer valid: replace it.',
   'Une exigence de ton dossier est en cours de confirmation par Ouimoon.':
       'A requirement of your application is being confirmed by Ouimoon.',
-  'Ton essai est terminé : un abonnement de 3 000 F pour 30 jours est nécessaire pour de nouvelles courses en ville.':
-      'Your trial is over: a 3,000 F subscription for 30 days is needed for new rides in town.',
   'Abonnement 30 jours':
       '30-day subscription',
   'Abonnement payé : 30 jours, qui commencent après ton essai ou ta période en cours.':
       'Subscription paid: 30 days, starting after your trial or your current period.',
   'Accès actif':
       'Access active',
-  'Tu es dans ton essai de 7 jours.':
-      'You are in your 7-day trial.',
   'Ton abonnement est en cours.':
       'Your subscription is running.',
   'En taxi, aucun abonnement n’est demandé.':
@@ -156,8 +152,6 @@ const english = <String, String>{
       'Trips between cities remain possible without a subscription.',
   'Accès provisoire':
       'Temporary access',
-  'Tu peux recevoir ta première réservation. L’essai de 7 périodes de 24 h sans abonnement commencera seulement après ta première course payée et terminée.':
-      'You can receive your first booking. The trial of 7 periods of 24 h without a subscription starts only after your first paid and finished ride.',
   'Nouvelles réservations bloquées':
       'New bookings blocked',
   'Les courses déjà acceptées restent suivies par l’assistance Ouimoon.':
@@ -188,14 +182,8 @@ const english = <String, String>{
       'Application approved',
   'Première course payée et terminée':
       'First ride paid and finished',
-  'Essai de 7 périodes de 24 h':
-      'Trial of 7 periods of 24 h',
-  'Abonnement de 30 jours (3 000 F)':
-      '30-day subscription (3,000 F)',
   'À renouveler dans « Mes pièces » : {length} pièce(s).':
       'To renew in “My documents”: {length} document(s).',
-  'Prendre 30 jours d’abonnement (3 000 F)':
-      'Take 30 days of subscription (3,000 F)',
   'Date de fin de validité (Annuler s’il n’y en a pas)':
       'Expiry date (Cancel if there is none)',
   'Ce dossier n’est pas accessible.':
@@ -640,10 +628,6 @@ const english = <String, String>{
       'Your access as a private driver',
   'Après l’approbation, un accès provisoire te permet de faire ta première course.':
       'After approval, temporary access lets you do your first ride.',
-  'Ta première course terminée et payée lance ton essai gratuit : 7 jours.':
-      'Your first finished and paid ride starts your free trial: 7 days.',
-  'Ensuite, 3 000 F pour 30 jours, depuis « Mon accès chauffeur ». Rien n’est renouvelé sans toi.':
-      'Then 3,000 F for 30 days, from “My driver access”. Nothing renews without you.',
   'Le taxi n’a pas d’abonnement, et les voyages n’en demandent jamais.':
       'Taxis have no subscription, and trips never need one.',
   'Le réglage n’a pas pu être enregistré. Réessaie.':
@@ -693,8 +677,6 @@ const english = <String, String>{
       'Choose your type of driver. One profile at a time.',
   'Sans abonnement':
       'No subscription',
-  'Essai, puis 3 000 F pour 30 jours':
-      'Trial, then 3,000 F for 30 days',
   'Actif pendant le changement':
       'Active during the change',
   'Mode chauffeur':
@@ -2693,8 +2675,6 @@ const english = <String, String>{
       'Taxi: no subscription, neither for rides nor for trips.',
   'Ouvre ton dossier particulier':
       'Open your private driver file',
-  'Particulier : 7 jours d’essai gratuit après ta première course, puis 3 000 F pour 30 jours.':
-      'Private driver: a 7-day free trial after your first ride, then 3,000 F for 30 days.',
   'Marque, modèle, année, couleur et immatriculation.':
       'Make, model, year, colour and registration number.',
   'Capacité totale autorisée (chauffeur compris) et places passagers proposées : 5 au maximum.':
@@ -3165,6 +3145,90 @@ const english = <String, String>{
   'Aucun lieu trouvé. Vérifie l’écriture, ou touche l’endroit sur la carte.': 'No place found. Check the spelling, or tap the place on the map.',
   'Nouvelle version d’Ouimoon': 'New version of Ouimoon',
   'Mettre à jour': 'Update',
+  'Mets à jour Ouimoon': 'Update Ouimoon',
+  'Cette version ne marche plus. La mise à jour est gratuite et ton compte reste connecté.': 'This version no longer works. The update is free and you stay signed in.',
+  'Le Play Store ne s’ouvre pas. Ouvre-le toi-même et cherche « Ouimoon ».': 'The Play Store does not open. Open it yourself and search for “Ouimoon”.',
+  'J’ai une course en cours': 'I have a ride under way',
+  'courses en ville': 'city rides',
+  'voyages': 'trips',
+  'recharges': 'top-ups',
+  'retraits': 'withdrawals',
+  'Les courses en ville sont en pause pour le moment.': 'City rides are paused for now.',
+  'En pause pour le moment : {services}.': 'Paused for now: {services}.',
   'Un instant…': 'One moment…',
   'Pas de connexion. Réessaie dans un instant.': 'No connection. Try again in a moment.',
+  'En créant ton compte, tu confirmes avoir 18 ans ou plus et tu acceptes les {terms} et les {privacy}.': 'By creating your account, you confirm you are 18 or older and accept the {terms} and the {privacy}.',
+  'conditions d’utilisation': 'terms of use',
+  'règles de confidentialité': 'privacy rules',
+  'Conditions d’utilisation': 'Terms of use',
+  'Confidentialité': 'Privacy',
+  'La page ne s’ouvre pas. Elle est sur {address}.': 'The page does not open. It is at {address}.',
+  'Aide': 'Help',
+  'Aide Ouimoon': 'Ouimoon help',
+  'Comment payer ma course ?': 'How do I pay for my ride?',
+  'Avec MTN Mobile Money, Orange Money ou ton solde Ouimoon, une fois la course acceptée par un chauffeur. Jamais en espèces : ce qui est payé hors de l’application ne peut pas être remboursé.': 'With MTN Mobile Money, Orange Money or your Ouimoon balance, once a driver has accepted the ride. Never in cash: what is paid outside the app cannot be refunded.',
+  'Mon paiement n’est pas passé': 'My payment did not go through',
+  'Attends une minute : la confirmation peut être lente. Toujours rien ? Touche « Payer autrement » et choisis un autre moyen. Si l’argent est parti deux fois, le surplus revient dans « Mon argent ».': 'Wait a minute: the confirmation can be slow. Still nothing? Tap “Pay another way” and choose another method. If the money left twice, the extra comes back to “My money”.',
+  'Aucun chauffeur ne répond': 'No driver answers',
+  'La recherche dure 2 minutes et ne coûte rien. Relance-la, ou avance ton point de départ vers une rue plus passante. Tôt le matin et tard le soir, il y a moins de chauffeurs.': 'The search lasts 2 minutes and costs nothing. Start it again, or move your pickup point to a busier street. There are fewer drivers early in the morning and late at night.',
+  'Annuler et être remboursé': 'Cancel and get a refund',
+  'En ville, tu annules sans frais tant que tu n’es pas à bord : l’argent revient dans « Mon argent ». Pour un voyage, tout est rendu jusqu’à 12 h avant le départ ; ensuite 15 % est retenu, puis 30 % à moins de 3 h.': 'In town, you cancel for free until you are on board: the money comes back to “My money”. For a trip, everything is returned up to 12 h before departure; then 15% is kept, then 30% less than 3 h before.',
+  'Signaler un problème ou contester un paiement': 'Report a problem or dispute a payment',
+  'Ouvre « Activité », touche la course, puis « Signaler un problème » ou « Contester le paiement ». Ton argent attend alors la décision de l’assistance.': 'Open “Activity”, tap the ride, then “Report a problem” or “Dispute the payment”. Your money then waits for support’s decision.',
+  'J’ai oublié un objet dans la voiture': 'I left something in the car',
+  'Signale-le depuis la course dans « Activité », avec la description de l’objet. L’assistance t’aide à le retrouver.': 'Report it from the ride in “Activity”, with a description of the item. Support helps you find it.',
+  'Je ne reçois pas de courses': 'I receive no rides',
+  'Vérifie que tu es « En ligne », que la position est autorisée et que tes pièces sont valables. Rapproche-toi d’un quartier animé, et active les notifications dans Compte.': 'Check that you are “Online”, that location is allowed and that your documents are valid. Move closer to a busy area, and turn on notifications in Account.',
+  'Le client n’est pas là': 'The passenger is not there',
+  'Attends 5 minutes au point de départ, puis touche « Client absent ». La course est close et le client est remboursé.': 'Wait 5 minutes at the pickup point, then tap “Client absent”. The ride is closed and the passenger is refunded.',
+  'Quand suis-je payé ?': 'When am I paid?',
+  'En ville, ta part arrive dans « Mon argent » à la fin de la course. Pour un voyage, elle arrive dès que le passager est à bord, son code validé ; sinon 24 h après l’arrivée prévue, si tu as démarré le voyage. Un paiement contesté attend la décision de l’assistance.': 'In town, your share reaches “My money” at the end of the ride. For a trip between towns, it arrives as soon as the passenger is on board with a checked code; otherwise 24 h after the planned arrival, if you started the trip. A disputed payment waits for support’s decision.',
+  'Retirer mes gains': 'Withdraw my earnings',
+  'Dans « Mon argent », touche « Retirer vers mon numéro ». Les frais sont affichés avant que tu confirmes.': 'In “My money”, tap “Withdraw to my number”. The fee is shown before you confirm.',
+  'Mon dossier attend ou a été refusé': 'My file is waiting or was refused',
+  '« Mon profil chauffeur » montre où il en est et ce qu’il manque. Tu peux corriger une pièce et renvoyer le dossier.': '“My driver profile” shows where it stands and what is missing. You can correct a document and send the file again.',
+  'Un problème avec un client': 'A problem with a passenger',
+  'Pendant la course, touche « Signaler un problème ». Après, ouvre la course dans « Activité ».': 'During the ride, tap “Report a problem”. Afterwards, open the ride in “Activity”.',
+  'J’ai oublié mon mot de passe': 'I forgot my password',
+  'À la connexion, touche « Mot de passe oublié ? » : un code arrive par e-mail. Regarde aussi dans les courriers indésirables.': 'When signing in, tap “Forgot password?”: a code arrives by e-mail. Check the spam folder too.',
+  'Dans Compte, touche « Mes données », puis « Supprimer mon compte ».': 'In Account, tap “My data”, then “Delete my account”.',
+  'Explique ton problème ici, avec la date et le trajet s’il s’agit d’une course.\n\n\n{app}, version {build}': 'Explain your problem here, with the date and the route if it is about a ride.\n\n\n{app}, version {build}',
+  'Tu n’as pas trouvé ?': 'Did not find it?',
+  'Écris-nous : l’assistance lit chaque message.': 'Write to us: support reads every message.',
+  'Écrire à l’assistance': 'Write to support',
+  'En danger ?': 'In danger?',
+  'Appeler la police, la gendarmerie ou les pompiers': 'Call the police, the gendarmerie or the fire brigade',
+  'Les règles': 'The rules',
+  'Essai gratuit, puis abonnement de 30 jours': 'Free trial, then a 30-day subscription',
+  'Gratuit pour le moment': 'Free for now',
+  'Gratuit jusqu’au {day}, puis {price} pour 30 jours': 'Free until {day}, then {price} for 30 days',
+  'Essai de {days}, puis {price} pour 30 jours': 'Trial of {days}, then {price} for 30 days',
+  'Particulier : {terms}.': 'Private driver: {terms}.',
+  'Ta première course terminée et payée lance ton essai gratuit.': 'Your first finished and paid ride starts your free trial.',
+  'Ta première course terminée et payée lance ton essai gratuit : {days}.': 'Your first finished and paid ride starts your free trial: {days}.',
+  'Ensuite, un abonnement de 30 jours, depuis « Mon accès chauffeur ». Rien n’est renouvelé sans toi.': 'Then a 30-day subscription, from “My driver access”. Nothing renews without you.',
+  'Ensuite, {price} pour 30 jours, depuis « Mon accès chauffeur ». Rien n’est renouvelé sans toi.': 'Then {price} for 30 days, from “My driver access”. Nothing renews without you.',
+  'Aucun abonnement n’est demandé pour le moment.': 'No subscription is asked for now.',
+  'Aucun abonnement n’est demandé pour le moment. Si cela change, tu es prévenu et tu as d’abord un essai gratuit.': 'No subscription is asked for now. If that changes, you are told and you get a free trial first.',
+  'Tu conduis gratuitement au moins jusqu’au {day}.': 'You drive for free at least until {day}.',
+  'Tu es dans ton essai gratuit.': 'You are in your free trial.',
+  'Tu peux recevoir ta première réservation.': 'You can receive your first booking.',
+  'Ton essai gratuit commencera seulement après ta première course payée et terminée.': 'Your free trial starts only after your first paid and finished ride.',
+  'Ton essai gratuit de {days} commencera seulement après ta première course payée et terminée.': 'Your free trial of {days} starts only after your first paid and finished ride.',
+  'Ton essai est terminé : un abonnement de 30 jours est nécessaire pour de nouvelles courses en ville.': 'Your trial is over: a 30-day subscription is needed for new rides in town.',
+  'Ton essai est terminé : un abonnement de {price} pour 30 jours est nécessaire pour de nouvelles courses en ville.': 'Your trial is over: a subscription of {price} for 30 days is needed for new rides in town.',
+  'Essai gratuit': 'Free trial',
+  'Abonnement de 30 jours': '30-day subscription',
+  'Abonnement de 30 jours ({price})': '30-day subscription ({price})',
+  'Prendre 30 jours d’abonnement': 'Take 30 days of subscription',
+  'Prendre 30 jours d’abonnement ({price})': 'Take 30 days of subscription ({price})',
+  'Aucun abonnement n’est demandé pour le moment : il n’y a rien à payer.': 'No subscription is asked for now: there is nothing to pay.',
+  'C’est en pause pour le moment. Ton argent reste sur ton compte : réessaie plus tard.': 'This is on hold for now. Your money stays in your account: try again later.',
+  'Le VIP est en pause pour le moment. Choisis une place partagée.': 'VIP is on hold for now. Choose a shared seat.',
+  'Les courses en ville sont en pause pour le moment. Réessaie plus tard.': 'Rides in town are on hold for now. Try again later.',
+  'en pause pour le moment': 'on hold for now',
+  'Les voyages sont en pause pour le moment. Les places déjà réservées restent valables. Réessaie plus tard.': 'Trips between towns are on hold for now. Seats already booked stay valid. Try again later.',
+  'Les nouveaux comptes sont en pause pour le moment. Réessaie plus tard. Si tu as déjà un compte, connecte-toi.': 'New accounts are on hold for now. Try again later. If you already have an account, sign in.',
+  '1 jour': '1 day',
+  '{days} jours': '{days} days',
 };

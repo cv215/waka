@@ -82,6 +82,23 @@ void main() {
     await expectLater(ask((503, 'WITHDRAWALS_SOON', const {'Content-Type': 'text/html'})), _photo(PhotoFailure.unavailable));
   });
 
+  test('en pause (fondateur, 21 décembre 2026) : un refus « SERVICE_PAUSED » n’est jamais pris pour une adresse déjà prise', () async {
+    final (client, _) = await _serve({
+      '/api/v1/auth/email-accounts': (409, _problem(409, 'SERVICE_PAUSED'), _traced),
+      '/api/v1/quotes': (409, _problem(409, 'SERVICE_PAUSED'), _traced),
+      '/api/v1/subscription-purchases': (409, _problem(409, 'NOT_ON_SALE'), _traced),
+      '/api/v1/payments': (429, _problem(429, 'TOO_MANY_PAYMENT_REQUESTS'), {..._traced, 'Retry-After': '600'}),
+    });
+    await expectLater(client.emailRegister('amina.nkoulou@gmail.com', 'Mvog-Mbi-2026-soir', context), _login(LoginFailure.paused));
+    await expectLater(client.quoteRide(session, context, randomLoginId(), 'vip', 1, _yaounde, _soa), _photo(PhotoFailure.servicePaused));
+    await expectLater(client.buySubscription(session, context, randomLoginId()), _photo(PhotoFailure.notOnSale));
+    await expectLater(client.pay(session, context, randomLoginId(), 'topup', null, 'cm.mtn', '+237670000000', 2000),
+        _photo(PhotoFailure.tooManyAttempts, wait: const Duration(minutes: 10)));
+    // The other 409 of this route keeps its own words.
+    final (taken, _) = await _serve({'/api/v1/auth/email-accounts': (409, _problem(409, 'EMAIL_TAKEN'), _traced)});
+    await expectLater(taken.emailRegister('amina.nkoulou@gmail.com', 'Mvog-Mbi-2026-soir', context), _login(LoginFailure.conflict));
+  });
+
   test('argent gardé : lu à sa place ; un serveur qui n’a pas encore cette lecture n’affiche rien de faux', () async {
     const path = '/api/v1/wallet/held';
     final (client, seen) = await _serve({path: (200, {'totalXaf': 280, 'items': [{'kind': 'ride', 'reservationId': _searchId,

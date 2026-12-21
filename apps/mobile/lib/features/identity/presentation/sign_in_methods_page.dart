@@ -56,7 +56,7 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
     LoginFailure.denied => _viaGoogle ? tr('Google n’a pas confirmé la connexion. Réessaie.') : tr('Code incorrect ou expiré.'),
     LoginFailure.limited => tooManyRequestsText(_flow.retryAfter, tr('Trop d’essais. Réessaie dans 15 minutes.')),
     LoginFailure.emailUnavailable => tr('L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.'),
-    LoginFailure.unavailable => tr('Service momentanément indisponible. Réessaie plus tard.'),
+    LoginFailure.unavailable || LoginFailure.paused => tr('Service momentanément indisponible. Réessaie plus tard.'),
     LoginFailure.uncertain => tr('Pas de réponse. Réessaie.'),
     LoginFailure.invalidResponse => tr('Réponse illisible. Réessaie.'),
     LoginFailure.invalid || LoginFailure.passwordRefused => tr('Vérifie ce que tu as saisi.'),

@@ -20,6 +20,7 @@ import '../application/vehicle_photo_flow.dart';
 import 'driver_access_page.dart';
 import 'driver_application_page.dart';
 import 'driver_hub_page.dart' show canDriveCityRides;
+import 'subscription_words.dart';
 
 /// Whether the phone lets Ouimoon read its position (null: unknown). With [ask], the question is put to the person.
 typedef PositionPermission = Future<bool?> Function({bool ask});
@@ -561,7 +562,7 @@ List<GuideChapter> driverGuideFor(String category) {
         ])
       else
         GuideStep(GuideStepId.file, Icons.directions_car_outlined, tr('Ouvre ton dossier particulier'), [
-          tr('Particulier : 7 jours d’essai gratuit après ta première course, puis 3 000 F pour 30 jours.'),
+          privateDriverGuideLine,
           tr('Le dossier se fait en 4 étapes : véhicule, photos, pièces, envoi. Tu peux t’arrêter et reprendre plus tard.'),
         ]),
       GuideStep(GuideStepId.vehicle, Icons.directions_car_outlined, tr('Décris ton véhicule'), [
@@ -650,8 +651,7 @@ List<GuideChapter> driverGuideFor(String category) {
       if (!taxi)
         GuideStep(GuideStepId.privateAccess, Icons.event_available_outlined, tr('Ton accès de particulier'), [
           tr('Après l’approbation, un accès provisoire te permet de faire ta première course.'),
-          tr('Ta première course terminée et payée lance ton essai gratuit : 7 jours.'),
-          tr('Ensuite, 3 000 F pour 30 jours, depuis « Mon accès chauffeur ». Rien n’est renouvelé sans toi.'),
+          ...privateDriverGuide,
         ]),
     ]),
   ];

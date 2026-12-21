@@ -15,11 +15,15 @@ import '../../../core/presentation/language_choice.dart';
 
 const operatorLabels = {'cm.mtn': 'MTN Mobile Money', 'cm.orange': 'Orange Money'};
 
-String paymentMessage(PhotoFailure failure) => switch (failure) {
+/// [retryAfter]: how long the server asks to wait when too many Mobile Money requests were sent.
+String paymentMessage(PhotoFailure failure, [Duration? retryAfter]) => switch (failure) {
   PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
   PhotoFailure.notPayable => tr('Il n’y a plus rien à payer ici : le délai est passé ou c’est déjà payé.'),
   PhotoFailure.insufficientCredit => tr('Le solde de cette poche ne suffit pas.'),
   PhotoFailure.creditLimit => tr('Ton crédit Ouimoon ne peut pas dépasser 300 000 F, recharges en attente comprises.'),
+  PhotoFailure.servicePaused => tr('C’est en pause pour le moment. Ton argent reste sur ton compte : réessaie plus tard.'),
+  PhotoFailure.notOnSale => tr('Aucun abonnement n’est demandé pour le moment : il n’y a rien à payer.'),
+  PhotoFailure.tooManyAttempts => tooManyRequestsText(retryAfter, tr('Trop de demandes. Réessaie plus tard.')),
   PhotoFailure.withdrawalsPaused =>
     tr('Les retraits sont suspendus le temps d’une vérification. Ton argent reste sur ton compte : réessaie plus tard.'),
   PhotoFailure.withdrawalsSoon => tr('Les retraits sont en maintenance pour le moment. Ton argent reste sur ton compte.'),
@@ -132,7 +136,7 @@ class _PayDialogState extends State<PayDialog> {
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() { _message = paymentMessage(problem.failure); _asked++; });
+      if (mounted) setState(() { _message = paymentMessage(problem.failure, problem.retryAfter); _asked++; });
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted) setState(() => _busy = false);

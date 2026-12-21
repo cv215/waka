@@ -19,6 +19,8 @@ enum LoginFailure {
   passwordRefused,
   /// 503 on a route that sends a code by e-mail: the e-mail service is not open yet.
   emailUnavailable,
+  /// Founder, 21 December 2026: the new accounts are on hold; signing in still works.
+  paused,
 }
 
 class LoginProblem implements Exception {

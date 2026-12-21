@@ -341,6 +341,7 @@ void main() {
     await tester.tap(find.text('Créer un compte'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(_password).autofillHints, [AutofillHints.newPassword]);
+    await tester.ensureVisible(find.text('Déjà un compte ? Se connecter')); // a low window scrolls to it
     await tester.tap(find.text('Déjà un compte ? Se connecter'));
     await tester.pumpAndSettle();
     expect(find.text('Connecte-toi'), findsOneWidget);

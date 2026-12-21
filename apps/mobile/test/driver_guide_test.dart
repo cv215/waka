@@ -67,8 +67,10 @@ void main() {
     }
     expect(taxi, isNot(contains('Ton accès de particulier')));
     expect(private, contains('Ouvre ton dossier particulier'));
-    expect(private, contains('3 000 F pour 30 jours'));
-    expect(private, contains('essai gratuit : 7 jours'));
+    // Before the server has answered, no price is written (the subscription's own words: subscription_words_test).
+    expect(private, contains('Particulier : essai gratuit, puis abonnement de 30 jours.'));
+    expect(private, contains('lance ton essai gratuit'));
+    expect(private, isNot(contains('3 000')));
     expect(private, contains('Ton accès de particulier'));
   });
 

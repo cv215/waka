@@ -12,6 +12,7 @@ import 'driver_access_page.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart';
 import 'driver_guide_page.dart';
+import 'subscription_words.dart';
 import 'driver_pieces_page.dart';
 import 'vehicle_condition_page.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -200,7 +201,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
               : tr('Choisis ton type de chauffeur. Un seul profil à la fois.'), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 16),
           _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _start('taxi')),
-          _choice(Icons.directions_car_outlined, tr('Particulier'), tr('Essai, puis 3 000 F pour 30 jours'), () => _start('private')),
+          _choice(Icons.directions_car_outlined, tr('Particulier'), privateDriverText, () => _start('private')),
         ],
         if (approved) ...[
           _profileCard(theme, _name(access!.category!), changing ? tr('Actif pendant le changement') : tr('Approuvé'), selected: true),
@@ -266,7 +267,7 @@ class _DriverHubPageState extends State<DriverHubPage> {
             Text(tr('Tu t’es trompé de type ?'), style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             if (file.requestedCategory == 'taxi')
-              _choice(Icons.directions_car_outlined, tr('Particulier'), tr('Essai, puis 3 000 F pour 30 jours'),
+              _choice(Icons.directions_car_outlined, tr('Particulier'), privateDriverText,
                   () => _switch('private'), enabled: true)
             else
               _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _switch('taxi'), enabled: true),

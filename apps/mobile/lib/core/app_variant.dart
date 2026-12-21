@@ -42,5 +42,8 @@ AppVariant appVariant = kIsWeb
 /// The client side of the phone invites drivers to Ouimoon Chauffeur; ouimoon.com never does. Tests set it and put it back.
 bool inviteDrivers = !kIsWeb;
 
+/// The passengers' app on the Play Store.
+const clientAppStoreLink = 'https://play.google.com/store/apps/details?id=com.ouimoon.app';
+
 /// The driver app's Play Store page, opened from the client app.
 const driverAppStoreLink = 'https://play.google.com/store/apps/details?id=com.ouimoon.driver';
