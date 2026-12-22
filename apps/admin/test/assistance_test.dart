@@ -48,6 +48,39 @@ void main() {
     expect(find.textContaining('Clôturée : traitée (DONE_BY_PROCEDURE)'), findsOneWidget);
   });
 
+  testWidgets('données : l’adresse se demande, puis la réponse part de la boîte assistance', (tester) async {
+    tester.view.physicalSize = const Size(360, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['PRIVACY', 'SUPPORT_MAIL'])))!;
+    final request = g.id(), silent = g.id();
+    Map<String, Object?> item(String id) => {'requestId': id, 'kind': 'access', 'state': 'received', 'receivedAt': g.now(),
+      'details': null, 'outcome': null, 'outcomeReason': null};
+    server.on('GET /api/v1/admin/privacy-requests', (_) => g.json(200, [item(request), item(silent)]));
+    server.on('GET /api/v1/admin/privacy-requests/$request/contact', (_) => g.json(200, {'requestId': request, 'email': 'marie.ngo@gmail.com'}));
+    server.on('GET /api/v1/admin/privacy-requests/$silent/contact', (_) => g.json(200, {'requestId': silent, 'email': null}));
+    server.on('POST /api/v1/admin/support-mail/messages', (_) => g.json(201, {'threadId': g.id(), 'messageId': g.id(), 'state': 'sent'}));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PrivacyPage(session: s))));
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+    await settle();
+    expect(find.text('marie.ngo@gmail.com'), findsNothing, reason: 'une adresse ne s’affiche que si on la demande');
+    expect(server.requests.where((r) => r.url.path.endsWith('/contact')), isEmpty);
+    await tester.tap(find.byKey(Key('contact-$request')));
+    await settle();
+    expect(find.text('marie.ngo@gmail.com'), findsOneWidget);
+    await tester.tap(find.byKey(Key('contact-$silent')));
+    await settle();
+    expect(find.text('Aucune adresse n’est lisible pour ce compte.'), findsOneWidget);
+    await tester.tap(find.text('Écrire'));
+    await settle();
+    expect(tester.widget<TextField>(find.byKey(const Key('mail-to'))).controller!.text, 'marie.ngo@gmail.com');
+    expect(tester.widget<TextField>(find.byKey(const Key('mail-subject'))).controller!.text, 'Ta demande d’accès à tes données');
+    expect(tester.takeException(), isNull, reason: 'rien ne déborde sur un Android de 360 px');
+  });
+
   test('demande par e-mail : lecture stricte de la réponse', () {
     final due = '2027-01-04T09:00:00.000000Z';
     expect(EmailDeletionOutcome.parse({'state': 'CLOSED', 'blocker': null, 'leftXaf': null, 'dueAt': due}).dueAt,

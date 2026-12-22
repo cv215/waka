@@ -4,6 +4,7 @@ import 'package:waka_admin/src/account_id.dart' show displayAccountId;
 import 'package:waka_admin/main.dart' show WakaAdminApp;
 import 'package:waka_admin/src/admin_theme.dart';
 import 'package:waka_admin/src/agent_session.dart';
+import 'package:waka_admin/src/driver_withdrawals.dart' show withdrawalReasons;
 import 'package:waka_admin/src/pages.dart';
 import 'package:waka_admin/src/shell.dart' show phoneOrder, sectionsFor;
 import 'package:waka_admin/src/tasks.dart';
@@ -56,7 +57,7 @@ void main() {
     expect(sectionsFor(both), isNot(contains(AdminSection.grants)), reason: 'jamais les accès sans HABILITATIONS');
   });
 
-  test('E6 : chaque poste ouvre ses outils, et « Tes outils arrivent bientôt » seulement sans aucune fonction', () async {
+  test('E6 : chaque poste ouvre ses outils, et « Aucun accès pour le moment » seulement sans aucune fonction', () async {
     Future<List<AdminSection>> of(List<String> functions) async => sectionsFor((await g.ready(functions)).$2);
     expect(await of(['STATISTICS', 'PROMOTIONS', 'TEAM']), [AdminSection.promotions, AdminSection.statistics, AdminSection.team],
         reason: 'responsable marketing : Offres, Statistiques, Équipe');
@@ -80,7 +81,7 @@ void main() {
     await show(tester, s, const Size(360, 740));
     expect(find.text('Du 6 novembre au 5 décembre 2026'), findsOneWidget, reason: 'la première rubrique : Statistiques');
     expect(find.byType(NavigationDestination), findsNWidgets(3));
-    expect(find.text('Tes outils arrivent bientôt'), findsNothing);
+    expect(find.text('Aucun accès pour le moment'), findsNothing);
     await tester.tap(find.text('Médiathèque'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
     await tester.pumpAndSettle();
@@ -106,6 +107,56 @@ void main() {
     expect(tasks.map((t) => t.urgency), [Urgency.urgent, Urgency.urgent, Urgency.normal]);
     expect(tasks.map((t) => t.pill), ['Urgent', '3 j', '3 h']);
     expect(board.problems, isEmpty);
+    board.dispose();
+  });
+
+  testWidgets('fondateur, 22 décembre : ce que seule la cloche connaissait attend aussi sur l’accueil', (tester) async {
+    final file = application('taxi', const Duration(hours: 2)), alone = g.id();
+    Map<String, Object?> video(String? applicationId, Duration age) => {'videoId': g.id(), 'person': applicationId == null ? 'client' : 'driver',
+      'applicationId': applicationId, 'sentAt': ago(age), 'durationMs': 9000, 'byteSize': 900000, 'width': 720, 'height': 1280};
+    Map<String, Object?> removal(bool mayDecide) => {'withdrawalId': g.id(), 'applicationId': g.id(), 'driverAccountId': g.id(),
+      'category': 'taxi', 'reasonCode': withdrawalReasons.keys.first, 'details': 'Conduite dangereuse', 'requestedAt': ago(const Duration(hours: 5)),
+      'mine': !mayDecide, 'state': 'pending', 'decidedAt': null, 'decisionReason': null, 'mayDecide': mayDecide, 'upcomingVoyages': 1,
+      'upcomingPassengers': 3, 'replay': false};
+    Map<String, Object?> thread(String direction, Duration age) => {'id': g.id(), 'reference': 'ABCDEFGH', 'correspondent': 'paul.etoa@gmail.com',
+      'subject': 'Ma course', 'lastMessageAt': ago(age), 'lastDirection': direction, 'messageCount': 1, 'verified': true};
+    Map<String, Object?> offer(bool mayDecide) => {'id': g.id(), 'kind': 'first_rides', 'code': null, 'label': 'Bienvenue', 'discountKind': 'percent',
+      'discountValue': 20, 'maxDiscountXaf': 500, 'ridesPerClient': 2, 'maxUses': null, 'budgetXaf': 50000, 'spentXaf': 0, 'uses': 0,
+      'startsAt': ago(Duration.zero), 'endsAt': DateTime.now().toUtc().add(const Duration(days: 20)).toIso8601String(), 'state': 'pending',
+      'createdAt': ago(const Duration(hours: 1)), 'createdBy': 'Marketing', 'decidedBy': null, 'decidedAt': null, 'mayDecide': mayDecide};
+    final s = await session(tester, ['ADMISSION', 'SUPPORT_MAIL', 'PROMOTION_APPROVAL'], (server) {
+      server.on('GET /api/v1/admin/work-items', (_) => g.json(200, {'items': [file], 'next': null}));
+      server.on('GET /api/v1/admin/identity-videos', (_) => g.json(200, [video(file['applicationId'] as String, const Duration(hours: 2)),
+        video(alone, const Duration(days: 3)), video(null, const Duration(hours: 1))]));
+      server.on('GET /api/v1/admin/vehicle-conditions', (_) => g.json(200, [{'declarationId': g.id(), 'level': 2, 'declaredAt': ago(const Duration(hours: 4)),
+        'firstName': 'Paul', 'brand': 'Toyota', 'model': 'Corolla', 'color': 'Jaune', 'year': 2012, 'validatedLevel': null, 'applicationId': g.id(),
+        'photos': [{'view': 'PH01', 'fileId': g.id()}]}]));
+      server.on('GET /api/v1/admin/driver-withdrawals', (_) => g.json(200, [removal(true), removal(false)]));
+      server.on('GET /api/v1/admin/support-mail/threads', (_) => g.json(200, {'threads': [thread('in', const Duration(hours: 30)),
+        thread('out', const Duration(hours: 1)), thread('in', const Duration(hours: 2))], 'next': null, 'canManageAccess': false}));
+      server.on('GET /api/v1/admin/promotions', (_) => g.json(200, [offer(true), offer(false)]));
+    });
+    final board = TaskBoard(s);
+    await tester.runAsync(board.load);
+    expect(board.problems, isEmpty);
+    final titles = {for (final t in board.tasks!) t.title: t};
+    expect(titles.keys.toSet(), {'Candidature taxi', '2 vidéos d’identité à examiner', 'État d’une voiture à vérifier',
+      'Retrait d’un chauffeur à décider', '2 e-mails sans réponse', 'Offre à accorder · Bienvenue'},
+        reason: 'la vidéo d’un dossier à l’examen n’est pas comptée deux fois ; sa propre demande ne s’affiche pas comme à décider');
+    expect(board.tasks!.length, 6);
+    expect(titles['2 vidéos d’identité à examiner']!.urgency, Urgency.urgent, reason: 'trois jours d’attente');
+    expect(titles['2 e-mails sans réponse']!.urgency, Urgency.soon);
+    expect(titles['2 e-mails sans réponse']!.section, AdminSection.supportMail);
+    expect(titles['Retrait d’un chauffeur à décider']!.detail, startsWith('3 passagers en attente · '));
+    board.dispose();
+  });
+
+  testWidgets('sans ces fonctions, ces listes ne sont jamais demandées', (tester) async {
+    late g.Server asked;
+    final s = await session(tester, ['FINANCE'], (server) => asked = server);
+    final board = TaskBoard(s);
+    await tester.runAsync(board.load);
+    expect(asked.requests.where((r) => RegExp('identity-videos|vehicle-conditions|driver-withdrawals|support-mail|promotions').hasMatch(r.url.path)), isEmpty);
     board.dispose();
   });
 

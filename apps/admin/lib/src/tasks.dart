@@ -30,6 +30,9 @@ enum Urgency { urgent, soon, normal }
 /// The key of the line that opens « Pièces à examiner ».
 const driverPiecesTask = 'driver-pieces';
 
+/// How many wait, and whether the list goes on beyond what was read: « 3 », « 50 + ».
+String _many(int n, bool more) => '$n${more ? ' +' : ''}';
+
 /// One line of « À traiter »: something that waits for an agent, built only from what the server returned.
 class AdminTask {
   const AdminTask({required this.key, required this.section, required this.icon, required this.title, required this.detail,
@@ -105,7 +108,7 @@ class TaskBoard extends ChangeNotifier {
 
   /// The functions that bring work into « À traiter ». EMAIL_BUDGET (6 December 2026) brings the budget's alert.
   bool get hasWork => session.canExamine || session.canAssist || session.canFinance || session.canHandlePrivacy ||
-      session.canManageEmailBudget;
+      session.canManageEmailBudget || session.canUseSupportMail || session.canApprovePromotions;
   /// Only the founder's « Aujourd'hui » reads the totals.
   bool get readsSummary => session.canManageGrants;
 
@@ -132,6 +135,7 @@ class TaskBoard extends ChangeNotifier {
 
     final api = session.api, ref = session.clientRef;
     final disputes = <String, _Waiting>{};
+    final videos = <IdentityVideoItem>[];
     await Future.wait([
       if (session.canExamine) read('Candidatures', () async {
         for (final item in await api.workItems(client, ref, admin)) {
@@ -152,6 +156,48 @@ class TaskBoard extends ChangeNotifier {
             title: many ? '${pieces.length}${next == null ? '' : ' +'} pièces à examiner' : 'Pièce à examiner',
             detail: 'Chauffeurs approuvés · ${many ? 'la plus ancienne envoyée' : 'envoyée'} ${waited(oldest, now)}',
             pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
+      }),
+      // Founder, 22 December 2026: the home said « Tout est à jour » while the bell alone knew of the five kinds of work below.
+      if (session.canExamine) read('Vidéos d’identité', () async {
+        videos.addAll(await api.identityVideos(client, ref, admin));
+      }),
+      if (session.canExamine) read('États des voitures', () async {
+        final cars = await api.vehicleConditions(client, ref, admin);
+        if (cars.isEmpty) return;
+        final oldest = cars.map((c) => c.declaredAt).reduce((a, b) => a.isBefore(b) ? a : b), many = cars.length > 1;
+        found.add(AdminTask(key: 'vehicle-conditions', section: AdminSection.applications, icon: Icons.car_repair_outlined,
+            title: many ? '${_many(cars.length, cars.length == 50)} états de voiture à vérifier' : 'État d’une voiture à vérifier',
+            detail: many ? 'Le plus ancien déclaré ${waited(oldest, now)}' : [if (cars.single.car.isNotEmpty) cars.single.car,
+              'déclaré ${waited(oldest, now)}'].join(' · '),
+            pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
+      }),
+      if (session.canExamine) read('Retraits de chauffeurs', () async {
+        for (final w in await api.withdrawals(client, ref, admin)) {
+          if (!w.mayDecide) continue;
+          found.add(AdminTask(key: 'driver-withdrawal:${w.withdrawalId}', section: AdminSection.applications,
+              icon: Icons.person_off_outlined, title: 'Retrait d’un chauffeur à décider',
+              detail: [if (w.upcomingPassengers > 0) '${w.upcomingPassengers} passager${w.upcomingPassengers > 1 ? 's' : ''} en attente',
+                'demandé ${waited(w.requestedAt, now)}'].join(' · '),
+              pill: waitedShort(w.requestedAt, now), urgency: byAge(w.requestedAt, now), at: w.requestedAt));
+        }
+      }),
+      if (session.canUseSupportMail) read('Boîte assistance', () async {
+        final inbox = await api.supportThreads(client, ref, admin);
+        final waiting = [for (final t in inbox.threads) if (t.lastDirection == 'in') t];
+        if (waiting.isEmpty) return;
+        final oldest = waiting.map((t) => t.lastMessageAt).reduce((a, b) => a.isBefore(b) ? a : b), many = waiting.length > 1;
+        found.add(AdminTask(key: 'support-mail', section: AdminSection.supportMail, icon: Icons.mark_email_unread_outlined,
+            title: many ? '${_many(waiting.length, inbox.next != null)} e-mails sans réponse' : 'E-mail sans réponse',
+            detail: 'Boîte assistance · ${many ? 'le plus ancien reçu' : 'reçu'} ${waited(oldest, now)}',
+            pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
+      }),
+      if (session.canApprovePromotions) read('Offres', () async {
+        for (final p in await api.promotions(client, ref, admin)) {
+          if (!p.mayDecide || !p.endsAt.isAfter(now)) continue;
+          found.add(AdminTask(key: 'promotion:${p.id}', section: AdminSection.promotions, icon: Icons.local_offer_outlined,
+              title: 'Offre à accorder · ${p.label}', detail: 'Budget ${francs(p.budgetXaf)} · demandée ${waited(p.createdAt, now)}',
+              pill: waitedShort(p.createdAt, now), urgency: byAge(p.createdAt, now), at: p.createdAt));
+        }
       }),
       if (session.canAssist) read('Incidents', () async {
         for (final i in await api.incidents(client, ref, admin)) {
@@ -275,6 +321,16 @@ class TaskBoard extends ChangeNotifier {
             urgency: reached ? Urgency.urgent : Urgency.soon, at: now));
       }),
     ]);
+    // A video sent with a file under review is seen in that file: it is not a second task.
+    final files = {for (final t in found) if (t.applicationId != null) t.applicationId};
+    final alone = [for (final v in videos) if (v.applicationId == null || !files.contains(v.applicationId)) v];
+    if (alone.isNotEmpty) {
+      final oldest = alone.map((v) => v.sentAt).reduce((a, b) => a.isBefore(b) ? a : b), many = alone.length > 1;
+      found.add(AdminTask(key: 'identity-videos', section: AdminSection.applications, icon: Icons.video_camera_front_outlined,
+          title: many ? '${alone.length} vidéos d’identité à examiner' : 'Vidéo d’identité à examiner',
+          detail: '${many ? 'La plus ancienne envoyée' : 'Envoyée'} ${waited(oldest, now)}',
+          pill: waitedShort(oldest, now), urgency: byAge(oldest, now), at: oldest));
+    }
     final waiting = disputes.values.toList();
     // Founder, 6 December 2026 (« Alertes, puis toi »): a payment dispute is decided within 24 hours; after 12 hours, one line
     // for the team, whatever the number. At 24 hours the server e-mails the founder.

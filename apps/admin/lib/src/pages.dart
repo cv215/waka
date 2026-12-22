@@ -440,6 +440,10 @@ class _QueuePageState extends State<QueuePage> {
   }
 }
 
+const _fileStates = {'draft': 'brouillon', 'submitted': 'à examiner', 'correction_requested': 'correction demandée', 'refused': 'refusé',
+  'approved': 'approuvé', 'withdrawn': 'retiré'};
+const _pieceStates = {'received': 'à examiner', 'accepted': 'acceptée', 'to_correct': 'à corriger'};
+
 class ReviewPage extends StatefulWidget {
   const ReviewPage({super.key, required this.session, required this.applicationId, this.onDone});
   final AgentSession session;
@@ -700,7 +704,7 @@ class _ReviewPageState extends State<ReviewPage> {
       body: detail == null
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : ListView(padding: const EdgeInsets.all(24), children: [
-              Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${detail.version} · état ${detail.state}',
+              Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${detail.version} · ${_fileStates[detail.state] ?? 'état inconnu'}',
                   style: Theme.of(context).textTheme.titleLarge),
               if (detail.decisionCount > 0) Text('${detail.decisionCount} décision(s) précédente(s) sur ce dossier.'),
               if (detail.own) const Text('C’est ton propre dossier : toi seul peux décider du tien, et c’est écrit au journal.',
@@ -858,7 +862,7 @@ class _ReviewPageState extends State<ReviewPage> {
       if (requirement != null)
         Text([
           requirement.established ? 'Exigence établie' : 'Exigence à confirmer par Ouimoon',
-          'état : ${requirement.reviewState}',
+          if (requirement.reviewState != null) _pieceStates[requirement.reviewState]!,
           if (requirement.validUntil != null) 'valable jusqu’au ${requirement.validUntil!.toIso8601String().substring(0, 10)}',
           if (requirement.expired) 'EXPIRÉE',
         ].join(' · ')),

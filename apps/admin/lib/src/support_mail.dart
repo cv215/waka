@@ -550,16 +550,22 @@ class _ConversationViewState extends State<_ConversationView> {
   }
 }
 
+/// Opens « Écrire » already addressed: the answer to a request about personal data (22 December 2026). True once sent.
+Future<bool> writeFromSupport(BuildContext context, AgentSession session, {required String to, required String subject}) async =>
+    await showDialog<MailSent>(context: context, builder: (_) => _ComposeDialog(session: session, to: to, subject: subject)) != null;
+
 /// « Écrire »: a first e-mail to an address, from assistance@ouimoon.com.
 class _ComposeDialog extends StatefulWidget {
-  const _ComposeDialog({required this.session});
+  const _ComposeDialog({required this.session, this.to = '', this.subject = ''});
   final AgentSession session;
+  final String to, subject;
   @override
   State<_ComposeDialog> createState() => _ComposeDialogState();
 }
 
 class _ComposeDialogState extends State<_ComposeDialog> {
-  final _to = TextEditingController(), _subject = TextEditingController(), _text = TextEditingController();
+  late final _to = TextEditingController(text: widget.to), _subject = TextEditingController(text: widget.subject);
+  final _text = TextEditingController();
   String? _key, _keyed, _error;
   bool _busy = false;
   AgentSession get s => widget.session;

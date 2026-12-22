@@ -927,18 +927,18 @@ void main() {
       expect(find.textContaining('Une invitation attend déjà cette adresse'), findsOneWidget);
     });
 
-    testWidgets('sans aucune fonction de travail : « Tes outils arrivent bientôt », et rien d’autre', (tester) async {
+    testWidgets('sans aucune fonction de travail : « Aucun accès pour le moment », et rien d’autre', (tester) async {
       await tester.pumpWidget(MaterialApp(home: Workspace(session: AgentSession(Server().api()))));
       await tester.pumpAndSettle();
-      expect(find.text('Tes outils arrivent bientôt'), findsOneWidget);
+      expect(find.text('Aucun accès pour le moment'), findsOneWidget);
       expect(find.text('Candidatures'), findsNothing);
       expect(find.byType(NavigationBar), findsNothing, reason: 'une seule page : pas d’onglets');
     });
 
-    testWidgets('un membre du design arrive sur sa médiathèque, plus sur « Tes outils arrivent bientôt »', (tester) async {
+    testWidgets('un membre du design arrive sur sa médiathèque, plus sur « Aucun accès pour le moment »', (tester) async {
       await ready(tester, ['MEDIA'], {'members': [], 'invitations': [], 'assignable': []});
       expect(find.text('Médiathèque'), findsOneWidget);
-      expect(find.text('Tes outils arrivent bientôt'), findsNothing);
+      expect(find.text('Aucun accès pour le moment'), findsNothing);
       expect(find.text('Candidatures'), findsNothing);
     });
   });

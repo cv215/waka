@@ -259,7 +259,7 @@ class _ApprovedDriversListState extends State<ApprovedDriversList> {
       appBar: AppBar(title: const Text('Chauffeurs approuvés')),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
         Text('Les plus anciens en tête, 50 par page. Pour un chauffeur précis, colle l’identifiant de compte qu’il lit dans '
-            'son application (Compte > Mon identifiant).', style: text.bodySmall),
+            'son application (Compte > Mes données).', style: text.bodySmall),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: TextField(key: const Key('approved-search'), controller: _search, onSubmitted: (_) => _find(),

@@ -332,6 +332,18 @@ class AdminApi {
       PrivacyItem.parseList(await _json('GET', '/api/v1/admin/privacy-requests', 200,
           session: session, clientRef: clientRef, admin: admin, maxBytes: 262144));
 
+  /// Where to answer an open request (22 December 2026); null when the account has no address. The server writes the
+  /// reading to the journal.
+  Future<String?> privacyContact(ClientSession session, String clientRef, AdminSession admin, String requestId) async {
+    final m = exact(await _json('GET', '/api/v1/admin/privacy-requests/${uuid(requestId)}/contact', 200,
+        session: session, clientRef: clientRef, admin: admin), {'requestId', 'email'});
+    final email = m['email'];
+    if (m['requestId'] != requestId || (email != null && (email is! String || email.isEmpty || email.length > 254))) {
+      throw const ResponseShapeError();
+    }
+    return email as String?;
+  }
+
   Future<PrivacyItem> closePrivacyRequest(ClientSession session, String clientRef, AdminSession admin, String requestId,
       String outcome, String reasonCode) async {
     if (!{'completed', 'refused'}.contains(outcome) || !reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);

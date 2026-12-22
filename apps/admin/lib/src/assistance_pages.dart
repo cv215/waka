@@ -10,6 +10,7 @@ import 'email_budget_page.dart' show doualaMoment;
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
+import 'support_mail.dart' show supportMailbox, writeFromSupport;
 import 'unsettled_seats.dart';
 
 /// Founder, 6 December 2026: a payment dispute is decided within 24 hours. « À décider avant le … » at Douala's time, in
@@ -37,6 +38,8 @@ class PrivacyPage extends StatefulWidget {
 
 class _PrivacyPageState extends State<PrivacyPage> {
   List<PrivacyItem>? _items;
+  /// The addresses asked for on this screen, by request; empty when the account has none.
+  final Map<String, String> _addresses = {};
   String? _message;
   bool _busy = false;
   AgentSession get s => widget.session;
@@ -65,6 +68,17 @@ class _PrivacyPageState extends State<PrivacyPage> {
     }
   }
 
+  Future<void> _contact(PrivacyItem item) => _run(() async {
+    final email = await s.api.privacyContact(s.client!, s.clientRef, s.admin!, item.requestId);
+    if (mounted) setState(() => _addresses[item.requestId] = email ?? '');
+  });
+
+  Future<void> _answer(PrivacyItem item, String to) async {
+    final sent = await writeFromSupport(context, s, to: to,
+        subject: item.kind == 'access' ? 'Ta demande d’accès à tes données' : 'Ta demande de suppression de compte');
+    if (sent && mounted) setState(() => _message = 'E-mail envoyé depuis $supportMailbox. Tu peux maintenant clôturer la demande.');
+  }
+
   Future<void> _close(PrivacyItem item) async {
     final result = await showDialog<(String, String)>(context: context, builder: (_) => const _ClosureDialog());
     if (result == null) return;
@@ -82,21 +96,32 @@ class _PrivacyPageState extends State<PrivacyPage> {
       Text('Demandes sur les données', style: Theme.of(context).textTheme.headlineSmall),
       const Text('Chaque lecture d’une demande est inscrite au journal. Clôturer une demande de suppression en « traitée » '
           'ferme le compte, avec les mêmes règles que dans l’application : il est supprimé 30 jours plus tard, sauf si la '
-          'personne se reconnecte avant.'),
+          'personne se reconnecte avant. Pour une demande d’accès, réponds d’abord par e-mail, puis clôture : la '
+          'personne en est prévenue si son adresse est confirmée.'),
       const SizedBox(height: 12),
       EmailDeletionCard(session: s),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_message!)),
       const SizedBox(height: 12),
       if (items != null && items.isEmpty) const Text('Aucune demande.'),
       for (final item in items ?? const <PrivacyItem>[])
-        Card(child: ListTile(
+        Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [ListTile(
           title: Text('${item.kind == 'access' ? 'Accès aux données' : 'Suppression'} · reçue le ${shortDate(item.receivedAt)}'),
           subtitle: Text([
             if (item.details != null) '« ${item.details} »',
             item.open ? 'À traiter' : 'Clôturée : ${item.outcome == 'completed' ? 'traitée' : 'refusée'} (${item.outcomeReason})',
           ].join('\n')),
           trailing: item.open ? TextButton(onPressed: _busy ? null : () => _close(item), child: const Text('Clôturer')) : null,
-        )),
+        ), if (item.open) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: switch (_addresses[item.requestId]) {
+          null => OutlinedButton.icon(key: Key('contact-${item.requestId}'), onPressed: _busy ? null : () => _contact(item),
+              icon: const Icon(Icons.alternate_email), label: const Text('Voir l’adresse pour répondre')),
+          '' => const Text('Aucune adresse n’est lisible pour ce compte.'),
+          final email => Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            SelectableText(email),
+            if (s.canUseSupportMail) FilledButton.tonalIcon(onPressed: _busy ? null : () => _answer(item, email),
+                icon: const Icon(Icons.edit_outlined), label: const Text('Écrire'))
+            else const Text('Demande à un membre qui a la boîte assistance de lui écrire.'),
+          ]),
+        })])),
     ]);
   }
 }

@@ -608,9 +608,8 @@ class ComingSoonPage extends StatelessWidget {
   final AgentSession session;
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(24), children: [
-    Text('Tes outils arrivent bientôt', style: Theme.of(context).textTheme.headlineSmall),
+    Text('Aucun accès pour le moment', style: Theme.of(context).textTheme.headlineSmall),
     const SizedBox(height: 8),
-    const Text('Les outils de ton poste ne sont pas encore dans l’administration. Ils apparaîtront ici dès qu’ils seront prêts : '
-        'tu n’auras rien à refaire.'),
+    const Text('Aucune rubrique ne t’a été ouverte. Demande au fondateur ou à ton responsable de te donner un accès, puis reconnecte-toi.'),
   ]);
 }

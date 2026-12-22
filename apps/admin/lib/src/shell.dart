@@ -71,7 +71,7 @@ const _groups = [
 
 /// The sections this session may open, in the sidebar's order. The server checks every call again. E6 (founder,
 /// 5 December 2026): every function opens its own section, a chief's « Équipe » comes in addition to the tools of the post,
-/// and « Tes outils arrivent bientôt » is left only to a session holding no working function at all. Founder, 6 December
+/// and « Aucun accès pour le moment » is left only to a session holding no working function at all. Founder, 6 December
 /// 2026: the e-mail budget's alert goes to « À traiter » for whoever holds EMAIL_BUDGET along with other tools, so it is
 /// seen on arrival; with that page alone, the page itself shows the alert.
 List<AdminSection> sectionsFor(AgentSession s) {

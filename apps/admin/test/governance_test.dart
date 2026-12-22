@@ -41,6 +41,14 @@ class Server {
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/unsettled-voyage-seats') return json(200, []);
     // « À traiter » reads the pieces sent after an approval: none unless the test says otherwise.
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/driver-pieces') return json(200, {'items': [], 'next': null});
+    // 22 December 2026: the home also reads what only the bell knew: nothing waits unless a test says otherwise.
+    if (answers == null && request.method == 'GET' && {'/api/v1/admin/identity-videos', '/api/v1/admin/vehicle-conditions',
+        '/api/v1/admin/driver-withdrawals', '/api/v1/admin/promotions'}.contains(request.url.path)) {
+      return json(200, []);
+    }
+    if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/support-mail/threads') {
+      return json(200, {'threads': [], 'next': null, 'canManageAccess': false});
+    }
     // 16 December 2026: the controls of the money, quiet unless a test says otherwise.
     if (answers == null && request.method == 'GET' && request.url.path == '/api/v1/admin/finance/controls') {
       return json(200, {'withdrawalsPaused': false, 'historyCheckedAt': now(), 'historyLines': 12, 'alarms': [], 'forgedXaf': 0, 'forgedPockets': 0, 'lastAlarm': '0', 'comparable': true,
