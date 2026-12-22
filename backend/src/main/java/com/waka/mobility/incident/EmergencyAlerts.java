@@ -221,8 +221,21 @@ public final class EmergencyAlerts {
                 crypto.keyId(), cipher, sql(now), gate, alert);
     }
 
-    /** For the assistance alone; null when it cannot be read any more. */
-    GeoPoint read(String alert, String keyId, byte[] cipher) {
+    /** {@code position}: null when the phone gave none, or once erased ({@code positionErasedAt}). */
+    public record Detail(UUID alertId, Instant firstAt, Instant lastAt, int presses, String called, GeoPoint position, Instant positionAt, Instant positionErasedAt) {
+        @Override public String toString() { return "Detail[REDACTED]"; }
+    }
+    /** For the assistance alone, inside its own checked and audited transaction; null for an ordinary report. */
+    public Detail detail(UUID incidentId) {
+        var found = jdbc.query("SELECT first_at,last_at,presses,called,key_id,position_cipher,position_at,position_erased_at FROM emergency_alert WHERE gate_hash=? AND incident_id=?",
+                (rs, n) -> new Detail(incidentId, instant(rs.getObject(1, LocalDateTime.class)), instant(rs.getObject(2, LocalDateTime.class)), rs.getInt(3), rs.getString(4),
+                        read(incidentId.toString(), rs.getString(5), rs.getBytes(6)), instant(rs.getObject(7, LocalDateTime.class)), instant(rs.getObject(8, LocalDateTime.class))),
+                gate, incidentId.toString());
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /** Null when it cannot be read any more. */
+    private GeoPoint read(String alert, String keyId, byte[] cipher) {
         if (cipher == null || !crypto.keyId().equals(keyId)) return null;
         try {
             String[] parts = new String(crypto.decrypt(cipher, aad(alert, keyId)), StandardCharsets.US_ASCII).split(",", 2);

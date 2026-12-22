@@ -9,6 +9,8 @@ import 'agent_session.dart';
 import 'email_budget_page.dart' show doualaMoment;
 import 'finance_page.dart' show francs;
 import 'governance_pages.dart' show shortDate;
+import 'incident_context.dart' show EmergencyLine;
+import 'incident_context_page.dart';
 import 'models.dart';
 import 'unsettled_seats.dart';
 
@@ -292,6 +294,9 @@ class AssistancePage extends StatefulWidget {
 class _AssistancePageState extends State<AssistancePage> {
   List<LockedVoyage>? _voyages;
   List<AdminIncident>? _incidents;
+  /// K82: which of these reports are an « Urgence », by incident.
+  Map<String, EmergencyLine> _alerts = const {};
+  String? _alertsMessage;
   final Map<String, String> _keys = {};
   final _reason = TextEditingController(text: 'PASSENGER_IDENTIFIED');
   /// [_incidentMessage] is shown under the incidents, [_message] under the locked voyages: each next to its action.
@@ -314,7 +319,23 @@ class _AssistancePageState extends State<AssistancePage> {
   Future<void> _load() async {
     final voyages = await s.api.lockedVoyages(s.client!, s.clientRef, s.admin!);
     final incidents = await s.api.incidents(s.client!, s.clientRef, s.admin!);
-    if (mounted) setState(() { _voyages = voyages; _incidents = incidents; });
+    var alerts = const <EmergencyLine>[];
+    String? unread;
+    try {
+      alerts = await s.api.emergencyAlerts(s.client!, s.clientRef, s.admin!);
+    } on ApiProblem catch (problem) {
+      // The reports themselves are read: a server that does not know the alerts yet (404) has none.
+      if (problem.status == 401) rethrow;
+      if (problem.status != 404) unread = 'Les urgences n’ont pas pu être repérées dans cette liste : actualise.';
+    }
+    if (mounted) {
+      setState(() {
+        _voyages = voyages;
+        _incidents = incidents;
+        _alerts = {for (final alert in alerts) alert.incidentId: alert};
+        _alertsMessage = unread;
+      });
+    }
   }
 
   Future<void> _run(Future<void> Function() action, {bool incidents = false}) async {
@@ -415,13 +436,17 @@ class _AssistancePageState extends State<AssistancePage> {
         Expanded(child: Text('Incidents', style: theme.textTheme.headlineSmall)),
         IconButton(tooltip: 'Actualiser', onPressed: _busy ? null : () => _run(_load, incidents: true), icon: const Icon(Icons.refresh)),
       ]),
-      const Text('Les identités des parties ne sont jamais affichées. Une décision ne déplace aucun argent : un remboursement '
-          'passe par la finance.'),
+      const Text('La liste ne montre aucun nom : « Voir les comptes et le trajet » les affiche, et cette lecture est inscrite au journal. '
+          'Une décision ne déplace aucun argent : un remboursement passe par la finance.'),
+      if (_alertsMessage != null) Text(_alertsMessage!, style: TextStyle(color: theme.colorScheme.error)),
       if (_incidentMessage != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_incidentMessage!))),
       if (_incidents != null && _incidents!.isEmpty) const Text('Aucun incident.'),
       for (final i in _incidents ?? const <AdminIncident>[])
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_alerts[i.incidentId] case final alert? when i.state != 'decided')
+            Text('URGENCE · dernier appui ${doualaMoment(alert.lastAt)}, heure de Douala',
+                style: theme.textTheme.titleMedium?.copyWith(color: AdminColors.red, fontWeight: FontWeight.w700)),
           Text('${reservationKindLabels[i.reservationKind]} · ${incidentCategoryLabels[i.category]} · '
               '${i.decisionFinal ? 'Décidé (définitif)' : incidentStateLabels[i.state]} · version ${i.version}', style: theme.textTheme.titleSmall),
           if (i.decisionDueAt != null && i.state != 'decided') DecisionDue(due: i.decisionDueAt!, overdue: i.overdue(now)),
@@ -433,6 +458,13 @@ class _AssistancePageState extends State<AssistancePage> {
                 : '${who(m.$1)} : ${m.$4 ?? ''}'),
           Wrap(spacing: 8, children: [
             if (i.state != 'decided') TextButton(onPressed: _busy ? null : () => _decide(i), child: const Text('Décider')),
+            if (!i.decisionFinal)
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => IncidentContextPage(session: s, incidentId: i.incidentId))),
+                icon: const Icon(Icons.people_outline),
+                label: const Text('Voir les comptes et le trajet'),
+              ),
             if (i.reservationKind == 'ride')
               TextButton.icon(
                 onPressed: () => showDialog<void>(context: context,
@@ -606,8 +638,12 @@ class _DecisionDialogState extends State<_DecisionDialog> {
                   onSelected: (_) => setState(() => _reason.text = e.key)),
           ])),
         TextField(controller: _text, maxLength: 1000, maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)',
-                helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 3)),
+            // The other person never sees a report of danger or of cash asked (founder, 12 December 2026).
+            decoration: const {'safety', 'cash_request'}.contains(widget.incident.category)
+                ? const InputDecoration(labelText: 'Explication lue par la personne qui a signalé (facultative)',
+                    helperText: 'L’autre personne du trajet ne voit ni ce signalement, ni cette explication.', helperMaxLines: 3)
+                : const InputDecoration(labelText: 'Explication lue par les deux parties (facultative)',
+                    helperText: 'Le client et le chauffeur la lisent dans le suivi de cette course.', helperMaxLines: 3)),
         CheckboxListTile(
           key: const Key('decision-definitive'), contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
           value: _last || _definitive, onChanged: _last ? null : (value) => setState(() => _definitive = value ?? false),

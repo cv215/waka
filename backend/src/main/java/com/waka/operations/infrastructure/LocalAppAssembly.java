@@ -906,6 +906,11 @@ public class LocalAppAssembly {
         return new com.waka.identity.admin.PeopleDirectory(admin, accountSuspensions, emailAccounts, profiles, applications, payments,
                 com.waka.identity.admin.PeopleDirectory.NAMES_READ);
     }
+    /** K82 (21 December 2026): the trip and the two accounts of a report, for the assistance; each reading is in the journal. */
+    @Bean com.waka.identity.admin.IncidentContexts incidentContexts(PersistentAdminService admin, com.waka.identity.admin.AccountSuspensions accountSuspensions,
+            PersistentProfileService profiles, com.waka.mobility.incident.EmergencyAlerts emergencyAlerts) {
+        return new com.waka.identity.admin.IncidentContexts(admin, accountSuspensions, profiles, emergencyAlerts);
+    }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
      * per Douala day and 2 GiB in all, unless waka.media.uploads-per-day or waka.media.total-bytes say otherwise.

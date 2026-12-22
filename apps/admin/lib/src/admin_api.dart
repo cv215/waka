@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'controls_models.dart';
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
+import 'incident_context.dart';
 import 'models.dart';
 import 'money_controls.dart' show MoneyControls;
 import 'people.dart';
@@ -501,6 +502,18 @@ class AdminApi {
   Future<List<ReviewMessage>> rideMessages(ClientSession session, String clientRef, AdminSession admin, String incidentId) async =>
       ReviewMessage.parseList(await _json('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/ride-messages', 200,
           session: session, clientRef: clientRef, admin: admin, maxBytes: 524288));
+
+  /// K82 (audit of 21 December 2026): the « Urgence » alerts not closed for good; their reports are in [incidents] too.
+  Future<List<EmergencyLine>> emergencyAlerts(ClientSession session, String clientRef, AdminSession admin) async =>
+      EmergencyLine.parseList(await _json('GET', '/api/v1/admin/emergency-alerts', 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// K82: the trip and the two accounts of one report; every reading is written to the audit journal by the server.
+  Future<IncidentContext> incidentContext(ClientSession session, String clientRef, AdminSession admin, String incidentId) async {
+    final context = IncidentContext.parse(await _json('GET', '/api/v1/admin/incidents/${uuid(incidentId)}/context', 200,
+        session: session, clientRef: clientRef, admin: admin));
+    if (context.incidentId != incidentId) throw const ResponseShapeError();
+    return context;
+  }
 
   /// One photo of those messages, audited like the list; only a JPEG is accepted.
   Future<Uint8List> rideMessagePhoto(ClientSession session, String clientRef, AdminSession admin, String incidentId,

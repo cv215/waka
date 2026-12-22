@@ -1651,3 +1651,20 @@ Trois manques de l'audit du 21 décembre 2026.
 - **Base.** Migration V105 : `incident.emergency` et la table `emergency_alert`.
 
 Preuves : `EmergencyAlertMySqlVerificationTest`, `EmergencyAlertControllerTest`, `team_alert_test.dart`.
+
+- **Les alertes, côté équipe.** `GET /api/v1/admin/emergency-alerts`, droit ASSISTANCE : `[{"incidentId", "firstAt", "lastAt", "presses"}]`, le dernier appui d'abord, 100 au plus, sans les alertes closes par une décision définitive ni celles des trajets de l'agent lui-même. La file des signalements garde sa réponse d'avant.
+- **Le contexte d'un signalement.** `GET /api/v1/admin/incidents/{incidentId}/context`, droit ASSISTANCE, `no-store` :
+
+```json
+{"incidentId": "…", "reservationId": "…", "reservationKind": "ride", "reportedBy": "client",
+ "trip": {"state": "…", "underWay": true, "seats": 1, "from": "…", "to": "…", "plannedAt": null, "startedAt": "…", "endedAt": null},
+ "client": {"accountId": "…", "name": "…", "state": "active"}, "driver": {"accountId": "…", "name": "…", "state": "active"},
+ "others": [{"person": {"accountId": "…", "name": "…", "state": "active"}, "state": "…", "seats": 1}],
+ "alert": {"firstAt": "…", "lastAt": "…", "presses": 2, "called": "117", "latitude": 3.893412, "longitude": 11.5,
+           "positionAt": "…", "positionErased": false}}
+```
+
+  `state` d'une personne : `active`, `suspended` ou `restricted` (compte fermé, ou membre de l'équipe que l'assistance ne peut pas ouvrir), et alors `accountId` et `name` valent `null`. `others` : les autres passagers payés de la voiture au moment de l'alerte, 30 au plus, liste vide pour un signalement ordinaire. `alert` vaut `null` pour un signalement ordinaire. 404 si l'agent est partie à la réservation, si le signalement n'existe pas ou s'il est clos par une décision définitive. Chaque lecture est écrite au journal (`INCIDENT_CONTEXT_READ`, motif `EMERGENCY_POSITION` quand une position est lue), sans la position.
+- **Suspendre depuis là.** L'écran ouvre la fiche existante : mêmes droits, mêmes 60 fiches par jour, mêmes motifs, même journal qu'avant. Aucune route de suspension nouvelle.
+
+Preuves : `IncidentContextMySqlVerificationTest`, `AdminIncidentContextControllerTest`, `incident_context_test.dart`.

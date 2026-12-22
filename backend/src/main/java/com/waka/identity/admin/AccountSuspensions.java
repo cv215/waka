@@ -101,6 +101,17 @@ public final class AccountSuspensions {
         return false;
     }
 
+    /**
+     * For {@link IncidentContexts}: « active » or « suspended » when this agent may open the sheet of the account, null for a
+     * closed account or a member of the team. Nothing is written: the agent did not ask for this account, a report shows it.
+     */
+    String openable(PersistentAdminService.AdminContext context, UUID accountId) {
+        Target target = target(accountId.toString(), false);
+        if (target == null || "CLOSING".equals(target.status)
+                || !visible(target, context.accountId().toString(), context.allows(AdminFunction.HABILITATIONS))) return null;
+        return "DISABLED".equals(target.status) ? "suspended" : "active";
+    }
+
     /** The same sheet as {@link #sheet}, for {@link PeopleDirectory}, inside its read-only transaction; null once out of reach. */
     AccountSheet shown(UUID accountId, String actor, boolean founder, Instant now) {
         Target target = target(accountId.toString(), false);
