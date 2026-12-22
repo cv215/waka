@@ -324,7 +324,7 @@ public final class AccountDeletions {
                 new Ledger.Line(Ledger.account(account), Ledger.REVENUE, check.creditXaf()),
                 new Ledger.Line(Ledger.earnings(account), Ledger.REVENUE, check.earningsXaf())));
         jdbc.update("UPDATE identity_account SET status='DELETED',deleted_at=?,deletion_due_at=NULL,phone_lookup_mac=NULL,phone_verified_at=NULL,"
-                + "google_lookup_mac=NULL,google_linked_at=NULL,email_lookup_mac=NULL,email_cipher=NULL,email_key_id=NULL,email_verified_at=NULL,"
+                + "google_lookup_mac=NULL,google_linked_at=NULL,email_lookup_mac=NULL,email_cipher=NULL,email_key_id=NULL,email_verified_at=NULL,email_changed_at=NULL,"
                 + "password_hash=NULL,password_changed_at=NULL WHERE gate_hash=? AND id=?", sql(now), gate, account);
         // Founder, 6 December 2026: the identity videos still kept are erased by their next hourly sweep; the decision stays.
         jdbc.update("UPDATE identity_video SET erase_after=? WHERE gate_hash=? AND account_id=? AND content_erased_at IS NULL", sql(now), gate, account);

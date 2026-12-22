@@ -5,6 +5,7 @@ import '../application/login_flow.dart';
 import '../application/sign_in_methods_flow.dart';
 import '../data/login_models.dart';
 import '../data/phone_format_client.dart';
+import 'account_email_page.dart';
 import 'account_fields.dart';
 import 'google_button.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -112,6 +113,7 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
             Text(tr('Pour te connecter'), style: theme.textTheme.titleMedium),
             _line(Icons.alternate_email, tr('Adresse e-mail'),
                 !methods.email ? tr('Pas encore ajoutée') : methods.password ? tr('Avec mot de passe') : tr('Sans mot de passe')),
+            if (_flow.account?.email != null) _ownAddress(_flow.account!.email!, confirmed: _flow.account!.confirmed),
             if (methods.email && !methods.password)
               Text(tr('Pour te connecter aussi avec ton adresse, choisis un mot de passe : « Mot de passe oublié ? » sur l’écran de connexion t’envoie un code.')),
             _line(Icons.account_circle_outlined, tr('Compte Google'), methods.google ? tr('Associé') : tr('Non associé')),
@@ -129,7 +131,8 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
                   ? tr('Tes retraits partent vers ce numéro. Pour le changer, un code est envoyé à ton adresse e-mail.')
                   : tr('Ajoute le numéro qui recevra tes retraits. Un code est envoyé à ton adresse e-mail pour le confirmer.')),
               const SizedBox(height: 16),
-              ..._payout(methods),
+              // K81: after a change of address the server refuses it for two days; the reason and the date come first.
+              if (_flow.account?.payoutNumberFrom != null) Text(payoutWaitText(_flow.account!.payoutNumberFrom!)) else ..._payout(methods),
             ],
           ],
           // During the code step the refusal is shown under the code itself.
@@ -185,6 +188,16 @@ class _SignInMethodsPageState extends State<SignInMethodsPage> {
       ),
     ];
   }
+
+  Widget _ownAddress(String address, {required bool confirmed}) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(address),
+    subtitle: EmailState(confirmed: confirmed),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: _flow.busy ? null : () => Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => AccountEmailPage(login: widget.login)))
+        .then((_) { if (mounted) _flow.read(); }),
+  );
 
   Widget _line(IconData icon, String label, String state) => ListTile(
     contentPadding: EdgeInsets.zero,

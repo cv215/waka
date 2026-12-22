@@ -17,6 +17,7 @@ import '../data/login_models.dart';
 import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
 import 'account_fields.dart';
+import 'address_help.dart';
 import 'google_button.dart';
 import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/price_preview_page.dart';
@@ -162,6 +163,10 @@ class _WelcomePageState extends State<WelcomePage> {
     setState(() => _passwordError = password ? null : passwordRule);
     if (!address || !password) return;
     FocusScope.of(context).unfocus();
+    // No code checks the address at sign-up: one that looks mistyped is asked about once, never refused.
+    final chosen = await chooseAddress(context, _email.text);
+    if (chosen == null || !mounted) return;
+    useAddress(_email, chosen);
     await _flow.register(_email.text, _password.text);
     if (_flow.session != null) await _opened();
   }
@@ -383,10 +388,11 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget _signUpStep(LoginFlow f) => _Step(
     back: f.busy ? null : () => _choose(null),
     title: tr('Crée ton compte'),
-    subtitle: tr('Avec ton adresse e-mail ou ton compte Google.'),
+    intro: AddressInClear(controller: _email, label: tr('Ton adresse :'),
+        before: tr('Avec ton adresse e-mail ou ton compte Google.')),
     field: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       EmailField(controller: _email, autofocus: true, readOnly: f.busy, errorText: _emailError),
-      const SizedBox(height: 16),
+      AddressSuggestion(controller: _email, enabled: !f.busy),
       PasswordField(controller: _password, newPassword: true, readOnly: f.busy, helperText: tr('10 caractères minimum'),
           errorText: _passwordError, onSubmitted: (_) => _signUp()),
       _problem(_failure()),
@@ -516,9 +522,11 @@ class _WelcomePageState extends State<WelcomePage> {
 
 /// One screen of the sign-up: an optional logo or back arrow, a title, one field, one action at the bottom.
 class _Step extends StatelessWidget {
-  const _Step({required this.title, required this.field, required this.action, this.back, this.subtitle});
+  const _Step({required this.title, required this.field, required this.action, this.back, this.subtitle, this.intro});
   final String title;
   final String? subtitle;
+  /// In the place of [subtitle], when what it says changes with what is typed.
+  final Widget? intro;
   final Widget field, action;
   final VoidCallback? back;
 
@@ -542,6 +550,7 @@ class _Step extends StatelessWidget {
               const SizedBox(height: 8),
               Text(subtitle!, style: Theme.of(context).textTheme.bodyLarge),
             ],
+            if (intro != null) ...[const SizedBox(height: 8), intro!],
             const SizedBox(height: 24),
             field,
             const Spacer(),

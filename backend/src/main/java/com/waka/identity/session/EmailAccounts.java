@@ -74,6 +74,8 @@ public final class EmailAccounts {
     private final EmailBudget sending;
     /** The wrong tries of each code, counted here too: erasing them in the database does not allow more of them. */
     private final RateWindows tries;
+    /** The founder's own address (its keyed hash), which opens the administration; null when it is not set. */
+    private final String founderMac;
 
     /** @param sender null when no e-mail service is configured: every operation that sends a code answers 503 */
     public EmailAccounts(PersistentSessionService sessions, ProfileCrypto vault, PasswordHasher passwords, EmailSender sender,
@@ -85,6 +87,12 @@ public final class EmailAccounts {
     /** @param sending the service's e-mail budget, on the same clock as the sessions */
     public EmailAccounts(PersistentSessionService sessions, ProfileCrypto vault, PasswordHasher passwords, EmailSender sender,
             Policy policy, SecureRandom random, EmailBudget sending) {
+        this(sessions, vault, passwords, sender, policy, random, sending, null);
+    }
+
+    /** @param founderEmail the address that opens the administration (K81: no account takes it or leaves it), or null */
+    public EmailAccounts(PersistentSessionService sessions, ProfileCrypto vault, PasswordHasher passwords, EmailSender sender,
+            Policy policy, SecureRandom random, EmailBudget sending, String founderEmail) {
         this.sending = Objects.requireNonNull(sending);
         this.sessions = Objects.requireNonNull(sessions);
         this.vault = Objects.requireNonNull(vault);
@@ -98,6 +106,7 @@ public final class EmailAccounts {
         this.crypto = sessions.sessionCrypto();
         this.gate = sessions.identityGateHash();
         this.deletions = new AccountDeletions(sessions, this::tellClosing);
+        this.founderMac = founderEmail == null || founderEmail.isBlank() ? null : crypto.emailHash(EmailAddress.normalize(founderEmail));
     }
 
     public boolean sending() { return sender != null; }
@@ -409,6 +418,8 @@ public final class EmailAccounts {
                     // Other codes still waiting for this address stop working too.
                     jdbc.update("UPDATE identity_email_code SET used_at=?,code_mac=NULL,pending_password=NULL,pending_email_cipher=NULL,pending_email_key_id=NULL WHERE gate_hash=? AND email_mac=? AND purpose IN ('SIGNUP','RESET') AND used_at IS NULL",
                             sql(now), gate, row.emailMac);
+                    // K81: nor does a change of address asked for with the former password.
+                    forgetCodes(row.accountId, now);
                     sessions.endAllSessions(row.accountId, now);
                     AccountDeletions.reopen(jdbc, gate, row.accountId, now);
                     return Outcome.opened(row.accountId, sessions.insertSession(row.accountId, "EMAIL", tokenHash, context, now));
@@ -440,6 +451,9 @@ public final class EmailAccounts {
                     if (accounts.isEmpty() || accounts.getFirst()[0] == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
                     // An address put there by hand receives nothing.
                     if (!genuine(MoneySeals.Kind.EMAIL, session.accountId())) return new Object[] { EmailException.Code.SERVICE_UNAVAILABLE, null };
+                    // K81: an address changed a moment ago does not decide yet where the money goes.
+                    EmailException wait = payoutNumberWait(session.accountId(), now);
+                    if (wait != null) return new Object[] { wait, null };
                     String emailMac = (String) accounts.getFirst()[0];
                     // The limit comes first: an account cannot try number after number to learn which ones are taken.
                     if (recentCodes(emailMac, "PAYOUT", now) >= policy.codesPerHour()) return new Object[] { tooManyCodes(emailMac, "PAYOUT", now), null };
@@ -480,6 +494,8 @@ public final class EmailAccounts {
                 if (account.isEmpty() || !SessionCrypto.equal((String) account.getFirst()[0], row.emailMac) || !genuine(MoneySeals.Kind.EMAIL, row.accountId)) {
                     return new Object[] { EmailException.Code.INVALID_CODE, null };
                 }
+                EmailException wait = payoutNumberWait(row.accountId, now);
+                if (wait != null) return new Object[] { wait, null };
                 var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND phone_lookup_mac=? FOR UPDATE",
                         (rs, n) -> rs.getString(1), gate, row.pendingPhoneMac);
                 if (!owners.isEmpty() && !owners.getFirst().equals(row.accountId.toString())) {
@@ -492,7 +508,7 @@ public final class EmailAccounts {
                 seal(MoneySeals.Kind.EMAIL_PROVEN, row.accountId, row.emailMac);
                 return new Object[] { null, decrypt((byte[]) account.getFirst()[1], row.emailMac) };
             });
-            if (outcome[0] != null) throw failure((EmailException.Code) outcome[0]);
+            refuse(outcome[0]);
             // A warning to the address: if this was not the account's owner, they know at once.
             try { sender.send(new EmailSender.Message((String) outcome[1], Mails.SUBJECT_PAYOUT_DONE, Mails.payoutChanged())); }
             catch (Exception notSent) { /* the change is done; the warning is a courtesy */ }
@@ -507,6 +523,296 @@ public final class EmailAccounts {
     public void authenticate(char[] token, String client) {
         guarded(() -> sessions.withAuthenticatedSession(token, client, session -> Boolean.TRUE));
     }
+
+    // ---- The address of the account: seen, confirmed and changed by the person (K81, 22 December 2026) ----
+
+    /**
+     * How long the withdrawal number cannot be added or changed after a change of address. Somebody who took the account
+     * over cannot send its money to themselves at once: the former address, when it was confirmed, has been told, and the
+     * team has the time to suspend the account. The withdrawals to the number already there go on.
+     */
+    public static final Duration PAYOUT_NUMBER_DELAY = Duration.ofHours(48);
+
+    /** What the person gives before their address changes: the password when the account has one, else its Google account. */
+    public enum Proof { PASSWORD, GOOGLE }
+
+    /**
+     * The person's own address. {@code email} is null without one; {@code changeable} is false for the team; {@code proof}
+     * is null when the account has neither; {@code payoutNumberFrom} is null when the withdrawal number may change now.
+     */
+    public record OwnAddress(String email, boolean confirmed, boolean changeable, Proof proof, Instant payoutNumberFrom) {
+        @Override public String toString() { return "OwnAddress[REDACTED]"; }
+    }
+
+    public OwnAddress ownAddress(char[] token, String client) {
+        return guarded(() -> sessions.withAuthenticatedRead(token, client, session -> {
+            Instant now = sessions.currentTime();
+            AddressRow account = addressRow(session.accountId());
+            if (account == null || account.emailMac == null) return new OwnAddress(null, false, false, null, null);
+            // An address put there by hand is not shown as the person's own.
+            if (!genuine(MoneySeals.Kind.EMAIL, account.id)) throw failure(EmailException.Code.SERVICE_UNAVAILABLE);
+            Instant from = account.changedAt == null ? null : account.changedAt.plus(PAYOUT_NUMBER_DELAY);
+            return new OwnAddress(decrypt(account.cipher, account.emailMac), account.confirmed, !inTeam(account, now),
+                    account.passwordHash != null ? Proof.PASSWORD : account.googleMac != null ? Proof.GOOGLE : null,
+                    from != null && now.isBefore(from) ? from : null);
+        }));
+    }
+
+    /** Sends to the account's own address a code that confirms it. {@code network}: as {@link #startReset}. */
+    public UUID startAddressConfirmation(char[] token, String client, String network) {
+        return guarded(() -> {
+            requireSender();
+            String context = crypto.contextHash(client), code = newCode();
+            UUID id = UUID.randomUUID();
+            return sending(network, EmailBudget.Use.ORDINARY, () -> {
+                Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                    Instant now = sessions.currentTime();
+                    AddressRow account = addressRow(session.accountId());
+                    if (account == null || account.emailMac == null) return new Object[] { EmailException.Code.NO_EMAIL, null };
+                    if (!genuine(MoneySeals.Kind.EMAIL, account.id)) return new Object[] { EmailException.Code.SERVICE_UNAVAILABLE, null };
+                    if (account.confirmed) return new Object[] { EmailException.Code.EMAIL_ALREADY_CONFIRMED, null };
+                    if (recentCodes(account.emailMac, "CONFIRM", now) >= policy.codesPerHour()) return new Object[] { tooManyCodes(account.emailMac, "CONFIRM", now), null };
+                    jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,attempts,created_at,expires_at) VALUES (?,?,'CONFIRM',?,?,?,?,0,?,?)",
+                            id.toString(), gate, account.emailMac, account.id.toString(), context,
+                            crypto.emailCodeHash("CONFIRM", id.toString(), account.id.toString(), account.emailMac, null, code), sql(now), sql(now.plus(policy.codeLifetime())));
+                    return new Object[] { null, decrypt(account.cipher, account.emailMac) };
+                });
+                refuse(outcome[0]);
+                send((String) outcome[1], Mails.confirmationCode(code));
+                return id;
+            });
+        });
+    }
+
+    /** The code of {@link #startAddressConfirmation}: the address of the account is confirmed. */
+    public void confirmAddress(char[] token, String client, UUID codeId, char[] code) {
+        guarded(() -> {
+            String supplied = code(code), context = crypto.contextHash(client);
+            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                Instant now = sessions.currentTime();
+                CodeRow row = codeRow(codeId, "CONFIRM");
+                if (row != null && !session.accountId().equals(row.accountId)) return new Object[] { EmailException.Code.INVALID_CODE };
+                EmailException.Code refusal = check(row, context, supplied, now);
+                if (refusal != null) return new Object[] { refusal };
+                markUsed(row.id, now);
+                AddressRow account = addressRow(row.accountId);
+                // The very address the code was sent to, still the one of the account.
+                if (account == null || account.emailMac == null || !SessionCrypto.equal(account.emailMac, row.emailMac) || !genuine(MoneySeals.Kind.EMAIL, account.id)) {
+                    return new Object[] { EmailException.Code.INVALID_CODE };
+                }
+                jdbc.update("UPDATE identity_account SET email_verified_at=COALESCE(email_verified_at,?) WHERE gate_hash=? AND id=?",
+                        sql(now), gate, account.id.toString());
+                seal(MoneySeals.Kind.EMAIL_PROVEN, account.id, row.emailMac);
+                return new Object[] { null };
+            });
+            refuse(outcome[0]);
+            return Boolean.TRUE;
+        });
+    }
+
+    /**
+     * Sends to {@code newEmail} a code that gives it to the account, once the current password is right. A session left open
+     * is not enough. The answer is the same when the address already has an account: that address is told, and no code works.
+     */
+    public UUID startAddressChange(char[] token, String client, String newEmail, char[] password, String network) {
+        return guarded(() -> {
+            String address = address(newEmail);
+            if (password == null || password.length == 0) throw failure(EmailException.Code.INVALID_REQUEST);
+            requireSender();
+            String target = crypto.emailHash(address);
+            // Counted before the slow check, with the failed sign-ins of the same address (see signIn).
+            Object[] first = sessions.withAuthenticatedSession(token, client, session -> {
+                Instant now = sessions.currentTime();
+                AddressRow account = addressRow(session.accountId());
+                Object refusal = changeRefusal(account, target, now);
+                if (refusal != null) return new Object[] { refusal, null };
+                if (account.passwordHash == null) return new Object[] { EmailException.Code.PROOF_NEEDED, null };
+                EmailException locked = passwordTry(account.emailMac, now);
+                return locked != null ? new Object[] { locked, null } : new Object[] { null, account };
+            });
+            refuse(first[0]);
+            AddressRow seen = (AddressRow) first[1];
+            if (!passwords.matches(password, seen.passwordHash)) throw failure(EmailException.Code.WRONG_PROOF);
+            return sendChangeCode(token, client, address, target, network, (account, now) -> {
+                // The password changed since, or was put there by hand.
+                if (!account.id.equals(seen.id) || !seen.passwordHash.equals(account.passwordHash) || !genuine(MoneySeals.Kind.PASSWORD, account.id)) {
+                    return EmailException.Code.WRONG_PROOF;
+                }
+                jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, account.emailMac);
+                return null;
+            });
+        });
+    }
+
+    /**
+     * The same for an account without a password: a Google sign-in just checked by GoogleIdTokenVerifier, never used before,
+     * of the very Google account that opens this one. An account that has a password gives it: a session left open is enough
+     * to link a Google account, which therefore proves nothing there.
+     */
+    public UUID startAddressChange(char[] token, String client, String newEmail, String googleSubject, String idToken, Instant tokenExpiresAt, String network) {
+        return guarded(() -> {
+            String address = address(newEmail);
+            requireSender();
+            return sendChangeCode(token, client, address, crypto.emailHash(address), network, (account, now) -> {
+                if (account.passwordHash != null || account.googleMac == null) return EmailException.Code.PROOF_NEEDED;
+                try { sessions.useGoogle(googleSubject, idToken, tokenExpiresAt, now); }
+                catch (SessionException used) { return EmailException.Code.WRONG_PROOF; }
+                return SessionCrypto.equal(account.googleMac, crypto.googleHash(googleSubject)) && genuine(MoneySeals.Kind.GOOGLE, account.id)
+                        ? null : EmailException.Code.WRONG_PROOF;
+            });
+        });
+    }
+
+    private UUID sendChangeCode(char[] token, String client, String address, String target, String network,
+            java.util.function.BiFunction<AddressRow, Instant, EmailException.Code> proof) {
+        String context = crypto.contextHash(client), code = newCode();
+        UUID id = UUID.randomUUID();
+        return sending(network, EmailBudget.Use.ORDINARY, () -> {
+            byte[] cipher = vault.encrypt(address.getBytes(StandardCharsets.UTF_8), aad(target));
+            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                Instant now = sessions.currentTime();
+                AddressRow account = addressRow(session.accountId());
+                Object refusal = changeRefusal(account, target, now);
+                if (refusal == null) refusal = proof.apply(account, now);
+                if (refusal != null) return new Object[] { refusal, null };
+                boolean free = available(target, now);
+                // Made for this account, this new address and the one it replaces.
+                jdbc.update("INSERT INTO identity_email_code (id,gate_hash,purpose,email_mac,account_id,context_hash,code_mac,pending_email_cipher,pending_email_key_id,attempts,created_at,expires_at) VALUES (?,?,'CHANGE',?,?,?,?,?,?,0,?,?)",
+                        id.toString(), gate, target, account.id.toString(), context,
+                        free ? crypto.emailCodeHash("CHANGE", id.toString(), account.id.toString(), target, account.emailMac, code) : null,
+                        free ? cipher : null, free ? vault.keyId() : null, sql(now), sql(now.plus(policy.codeLifetime())));
+                return new Object[] { null, free };
+            });
+            refuse(outcome[0]);
+            send(address, Boolean.TRUE.equals(outcome[1]) ? Mails.changeCode(code) : Mails.addressNotAvailable());
+            return id;
+        });
+    }
+
+    /**
+     * The code of {@link #startAddressChange}: the account has its new address, confirmed. This session stays open, every
+     * other one ends, the codes asked for before stop working, and the former address is told when it was confirmed.
+     */
+    public void confirmAddressChange(char[] token, String client, UUID codeId, char[] code) {
+        guarded(() -> {
+            String supplied = code(code), context = crypto.contextHash(client);
+            Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
+                Instant now = sessions.currentTime();
+                CodeRow row = codeRow(codeId, "CHANGE");
+                AddressRow account = addressRow(session.accountId());
+                if (row == null || !session.accountId().equals(row.accountId) || account == null || account.emailMac == null) {
+                    return new Object[] { EmailException.Code.INVALID_CODE, null };
+                }
+                EmailException.Code refusal = check(row, context, supplied, now, account.emailMac);
+                if (refusal != null) return new Object[] { refusal, null };
+                markUsed(row.id, now);
+                // Rights given, or an address taken, since the code was sent.
+                if (!genuine(MoneySeals.Kind.EMAIL, account.id)) return new Object[] { EmailException.Code.SERVICE_UNAVAILABLE, null };
+                if (inTeam(account, now)) return new Object[] { EmailException.Code.TEAM_ACCOUNT, null };
+                if (!available(row.emailMac, now)) return new Object[] { EmailException.Code.EMAIL_ALREADY_USED, null };
+                String former = account.confirmed ? decrypt(account.cipher, account.emailMac) : null;
+                jdbc.update("UPDATE identity_account SET email_lookup_mac=?,email_cipher=?,email_key_id=?,email_verified_at=?,email_changed_at=? WHERE gate_hash=? AND id=?",
+                        row.emailMac, row.pendingCipher, row.pendingKeyId, sql(now), sql(now), gate, account.id.toString());
+                MoneySeals.sealChangedAddress(jdbc, gate, account.id.toString(), row.emailMac);
+                forgetCodes(account.id, now);
+                jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac IN (?,?)", gate, account.emailMac, row.emailMac);
+                sessions.endOtherSessions(account.id, session.sessionId(), now);
+                // Neither address is written in the journal.
+                jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,'ACCOUNT_EMAIL_CHANGED',?,'SELF','identity_account',?,?,'CHANGED',NULL)",
+                        sql(now), account.id.toString(), account.id.toString(), account.confirmed ? "WAS_CONFIRMED" : "WAS_NOT_CONFIRMED");
+                return new Object[] { null, former };
+            });
+            refuse(outcome[0]);
+            // Not counted in the budget, like the warning about the withdrawal number: it follows a code already sent. An
+            // address never confirmed may be a stranger's, reached by a typing mistake: it is told nothing.
+            if (outcome[1] != null) {
+                Mail mail = Mails.addressChanged();
+                try { sender.send(new EmailSender.Message((String) outcome[1], mail.subject, mail.text)); }
+                catch (Exception notSent) { /* the change is done; the warning is a courtesy */ }
+            }
+            return Boolean.TRUE;
+        });
+    }
+
+    /** What the change of address needs to know of the account; {@code confirmed}: by a code or by Google, not by hand. */
+    private record AddressRow(UUID id, String emailMac, byte[] cipher, boolean confirmed, String passwordHash, String googleMac, Instant changedAt) {
+        @Override public String toString() { return "AddressRow[REDACTED]"; }
+    }
+    private AddressRow addressRow(UUID accountId) {
+        var rows = jdbc.query("SELECT email_lookup_mac,email_cipher,email_verified_at IS NOT NULL,password_hash,google_lookup_mac,email_changed_at FROM identity_account WHERE gate_hash=? AND id=?"
+                        + PersistentSessionService.rowLock(),
+                (rs, n) -> new AddressRow(accountId, rs.getString(1), rs.getBytes(2), rs.getBoolean(3), rs.getString(4), rs.getString(5),
+                        rs.getObject(6, LocalDateTime.class) == null ? null : instant(rs.getObject(6, LocalDateTime.class))), gate, accountId.toString());
+        if (rows.isEmpty()) return null;
+        AddressRow row = rows.getFirst();
+        return !row.confirmed || genuine(MoneySeals.Kind.EMAIL_PROVEN, accountId) ? row
+                : new AddressRow(row.id, row.emailMac, row.cipher, false, row.passwordHash, row.googleMac, row.changedAt);
+    }
+
+    /** Null when this account may ask for this address now: an exception or a code otherwise. The limits come last. */
+    private Object changeRefusal(AddressRow account, String target, Instant now) {
+        if (account == null || account.emailMac == null) return EmailException.Code.NO_EMAIL;
+        if (!genuine(MoneySeals.Kind.EMAIL, account.id)) return EmailException.Code.SERVICE_UNAVAILABLE;
+        if (inTeam(account, now)) return EmailException.Code.TEAM_ACCOUNT;
+        if (SessionCrypto.equal(account.emailMac, target)) return EmailException.Code.EMAIL_UNCHANGED;
+        // So many per new address, and so many per account whatever the addresses.
+        if (recentCodes(target, "CHANGE", now) >= policy.codesPerHour()) return tooManyCodes(target, "CHANGE", now);
+        var asked = jdbc.query("SELECT created_at FROM identity_email_code WHERE gate_hash=? AND account_id=? AND purpose='CHANGE' AND created_at>? ORDER BY created_at DESC LIMIT ?",
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, account.id.toString(), sql(now.minus(Duration.ofHours(1))), policy.codesPerHour());
+        return asked.size() < policy.codesPerHour() ? null : new EmailException(EmailException.Code.RATE_LIMITED, secondsUntil(asked.getLast().plus(Duration.ofHours(1)), now));
+    }
+
+    /**
+     * The rights of the administration are tied to the confirmed address: whoever has some, or is awaited in the team, keeps
+     * it. An account under an address never confirmed is not told that somebody invited that address: it has no right to it.
+     */
+    private boolean inTeam(AddressRow account, Instant now) {
+        return found("SELECT 1 FROM admin_grant WHERE gate_hash=? AND account_id=? AND revoked_at IS NULL LIMIT 1", account.id.toString())
+                || found("SELECT 1 FROM admin_staff_post WHERE gate_hash=? AND account_id=? LIMIT 1", account.id.toString())
+                || account.confirmed && awaited(account.emailMac, now);
+    }
+    private boolean awaited(String emailMac, Instant now) {
+        return founderMac != null && SessionCrypto.equal(founderMac, emailMac)
+                || found("SELECT 1 FROM admin_invitation WHERE gate_hash=? AND email_mac=? AND state='pending' AND expires_at>? LIMIT 1", emailMac, sql(now));
+    }
+    /** Whether an account may take this address: nobody has it, and it opens nothing in the administration. */
+    private boolean available(String emailMac, Instant now) {
+        return jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND email_lookup_mac=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, emailMac).isEmpty()
+                && !awaited(emailMac, now);
+    }
+    private boolean found(String sql, Object... arguments) {
+        Object[] all = new Object[arguments.length + 1];
+        all[0] = gate;
+        System.arraycopy(arguments, 0, all, 1, arguments.length);
+        return !jdbc.queryForList(sql, Integer.class, all).isEmpty();
+    }
+
+    /** Counts one try of the password of this address, as a sign-in does; not null when there were too many. */
+    private EmailException passwordTry(String emailMac, Instant now) {
+        var failures = jdbc.query("SELECT failed_at FROM identity_password_failure WHERE gate_hash=? AND email_mac=? AND failed_at>? ORDER BY failed_at DESC LIMIT ?",
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, emailMac, sql(now.minus(policy.failureWindow())), policy.failuresPerWindow());
+        if (failures.size() >= policy.failuresPerWindow()) {
+            return new EmailException(EmailException.Code.RATE_LIMITED, secondsUntil(failures.getLast().plus(policy.failureWindow()), now));
+        }
+        jdbc.update("INSERT INTO identity_password_failure (gate_hash,email_mac,failed_at) VALUES (?,?,?)", gate, emailMac, sql(now));
+        return null;
+    }
+
+    /** The codes this account still waits for (a withdrawal number, a deletion, an address) stop working. */
+    private void forgetCodes(UUID accountId, Instant now) {
+        jdbc.update("UPDATE identity_email_code SET used_at=?,code_mac=NULL,pending_password=NULL,pending_email_cipher=NULL,pending_email_key_id=NULL WHERE gate_hash=? AND account_id=? AND used_at IS NULL",
+                sql(now), gate, accountId.toString());
+    }
+
+    /** Not null while the withdrawal number waits after a change of address. */
+    private EmailException payoutNumberWait(UUID accountId, Instant now) {
+        var changed = jdbc.query("SELECT email_changed_at FROM identity_account WHERE gate_hash=? AND id=? AND email_changed_at IS NOT NULL",
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, accountId.toString());
+        if (changed.isEmpty() || !now.isBefore(changed.getFirst().plus(PAYOUT_NUMBER_DELAY))) return null;
+        return new EmailException(EmailException.Code.PAYOUT_NUMBER_WAIT, secondsUntil(changed.getFirst().plus(PAYOUT_NUMBER_DELAY), now));
+    }
+
+    private static long secondsUntil(Instant then, Instant now) { return Math.max(1, (Duration.between(now, then).toMillis() + 999) / 1000); }
 
     // ---- Deleting the account (simulation of 5 December 2026, B2; see AccountDeletions) ----
 
@@ -725,6 +1031,7 @@ public final class EmailAccounts {
                             seal(MoneySeals.Kind.EMAIL_PROVEN, accountId, emailMac);
                             MoneySeals.sealNone(jdbc, gate, MoneySeals.Kind.PASSWORD, accountId.toString());
                             jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, emailMac);
+                            forgetCodes(accountId, now);
                             sessions.endAllSessions(accountId, now);
                         }
                         seal(MoneySeals.Kind.GOOGLE, accountId, googleMac);
@@ -821,12 +1128,18 @@ public final class EmailAccounts {
 
     /** Null when the code is right; a wrong code counts one try, which is committed with the refusal. */
     private EmailException.Code check(CodeRow row, String context, String supplied, Instant now) {
+        return check(row, context, supplied, now, row == null ? null : "SIGNUP".equals(row.purpose) ? row.pendingPassword : row.pendingPhoneMac);
+    }
+
+    /** {@code chosen}: what the code was made for, besides its row. */
+    private EmailException.Code check(CodeRow row, String context, String supplied, Instant now, String chosen) {
         if (row == null || !SessionCrypto.equal(row.context, context)) return EmailException.Code.INVALID_CODE;
         if (row.used || !now.isBefore(row.expires) || row.attempts >= policy.maxAttempts()) return EmailException.Code.INVALID_CODE;
         if (tries.waitSeconds(row.id.toString()) > 0) return EmailException.Code.INVALID_CODE;
-        // The code of a sign-up is good for the password chosen with it, that of a withdrawal number for this number only.
+        // The code of a sign-up is good for the password chosen with it, that of a withdrawal number for this number only,
+        // that of a change of address for the address it replaces.
         String expected = crypto.emailCodeHash(row.purpose, row.id.toString(), row.accountId == null ? null : row.accountId.toString(), row.emailMac,
-                "SIGNUP".equals(row.purpose) ? row.pendingPassword : row.pendingPhoneMac, supplied);
+                chosen, supplied);
         if (row.codeMac == null || !SessionCrypto.equal(row.codeMac, expected)) {
             tries.take(row.id.toString());
             jdbc.update("UPDATE identity_email_code SET attempts=attempts+1 WHERE gate_hash=? AND id=?", gate, row.id.toString());
@@ -936,6 +1249,30 @@ public final class EmailAccounts {
             return new Mail("Ton code Ouimoon : " + code, "Voici ton code pour que tes retraits aillent au numéro " + shown + " :\n\n" + code
                     + "\n\nIl est valable 15 minutes. Ne le donne à personne.\n\n"
                     + "Si ce n'est pas toi, ne fais rien et change ton mot de passe tout de suite.");
+        }
+        static Mail confirmationCode(String code) {
+            return new Mail("Ton code Ouimoon : " + code, "Voici ton code pour confirmer l'adresse e-mail de ton compte Ouimoon :\n\n" + code
+                    + "\n\nIl est valable 15 minutes. Ne le donne à personne.\n\n"
+                    + "Si tu n'as rien demandé, ignore cet e-mail : quelqu'un a peut-être tapé ton adresse par erreur.");
+        }
+        static Mail changeCode(String code) {
+            return new Mail("Ton code Ouimoon : " + code, "Voici ton code pour que ton compte Ouimoon utilise cette adresse e-mail :\n\n" + code
+                    + "\n\nIl est valable 15 minutes. Ne le donne à personne.\n\n"
+                    + "Si tu n'as rien demandé, ignore cet e-mail : rien ne change.");
+        }
+        /** The same words whether the address has an account or is awaited in the team. */
+        static Mail addressNotAvailable() {
+            return new Mail("Ta demande sur Ouimoon", "Quelqu'un, peut-être toi, a voulu utiliser cette adresse e-mail pour son compte Ouimoon.\n\n"
+                    + "Cette adresse ne peut pas passer sur un autre compte. Si elle a déjà son compte Ouimoon, connecte-toi avec elle. "
+                    + "Sinon, choisis une autre adresse.\n\nSi ce n'était pas toi, tu n'as rien à faire.");
+        }
+        /** To the former address, when it was confirmed: no link, no code, and not the new address. */
+        static Mail addressChanged() {
+            return new Mail("L'adresse de ton compte Ouimoon a changé", "Ton compte Ouimoon n'utilise plus cette adresse e-mail : une autre l'a remplacée. "
+                    + "Les autres appareils ont été déconnectés, et le numéro de retrait ne peut pas changer pendant 2 jours.\n\n"
+                    + "Si c'est toi, tu n'as rien à faire.\n\n"
+                    + "Si ce n'est pas toi, écris tout de suite à l'assistance, depuis cette adresse : assistance@ouimoon.com. "
+                    + "L'équipe peut bloquer le compte.");
         }
         static Mail deletionCode(String code) {
             return new Mail("Ton code Ouimoon : " + code, "Voici ton code pour confirmer la suppression de ton compte Ouimoon :\n\n" + code

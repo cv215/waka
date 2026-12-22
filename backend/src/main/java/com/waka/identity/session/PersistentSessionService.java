@@ -346,6 +346,17 @@ public final class PersistentSessionService {
                 sql(current), gate, accountId.toString());
     }
 
+    /** Inside the caller's transaction (K81): the person stays signed in here, and nowhere else. */
+    void endOtherSessions(UUID accountId, UUID kept, Instant current) {
+        jdbc.update("UPDATE admin_trusted_device SET ended_at=?,end_reason='PASSWORD_CHANGED' WHERE gate_hash=? AND account_id=? AND ended_at IS NULL",
+                sql(current), gate, accountId.toString());
+        jdbc.update("DELETE FROM staff_push_device WHERE gate_hash=? AND account_id=?", gate, accountId.toString());
+        jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=? AND s.id<>? AND r.token_cipher IS NOT NULL",
+                gate, accountId.toString(), kept.toString());
+        jdbc.update("UPDATE identity_session SET ended_at=?,end_reason='REVOKED' WHERE gate_hash=? AND account_id=? AND id<>? AND ended_at IS NULL",
+                sql(current), gate, accountId.toString(), kept.toString());
+    }
+
     private void validateGoogle(String googleSubject, String idToken, Instant tokenExpiresAt) {
         if (googleSubject == null || !googleSubject.matches("[0-9]{1,255}") || idToken == null || idToken.length() > 4096
                 || tokenExpiresAt == null) {

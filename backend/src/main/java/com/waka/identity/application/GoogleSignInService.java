@@ -54,6 +54,13 @@ public final class GoogleSignInService {
         sessions.linkGoogle(token, client, identity.subject(), idToken, identity.expiresAt());
     }
 
+    /** K81: the new address of an account without a password; the Google account that opens it is the proof. */
+    public UUID startAddressChange(char[] token, String client, String newEmail, String idToken, String network) {
+        if (emails == null) throw new Unavailable();
+        var identity = check(idToken);
+        return emails.startAddressChange(token, client, newEmail, identity.subject(), idToken, identity.expiresAt(), network);
+    }
+
     /** The code was requested with the ordinary sign-in challenge; it is checked again here, then used once. */
     public void linkPhone(char[] token, String client, UUID challenge, UUID verificationKey, String phoneNumber, char[] code) {
         // K41: the withdrawal number is now set with a code by e-mail (EmailAccounts), never by SMS.

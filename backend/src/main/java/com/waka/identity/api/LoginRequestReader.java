@@ -53,6 +53,11 @@ final class LoginRequestReader {
         return body(request, expected, 2048, 520);
     }
 
+    /** K81: a new address, and the proof that goes with it: the password or a Google ID token, whichever the account has. */
+    static Map<String, String> proofBody(HttpServletRequest request) throws IOException {
+        return body(request, Set.of("email"), Set.of("password", "idToken"), 8192, 4096);
+    }
+
     /** « Personnes » (founder, 21 December 2026): what is searched may be a whole address, 254 characters. */
     static Map<String, String> searchBody(HttpServletRequest request, Set<String> expected, Set<String> optional) throws IOException {
         return body(request, expected, optional, 2048, 254);

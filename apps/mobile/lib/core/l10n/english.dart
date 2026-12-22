@@ -3269,4 +3269,52 @@ const english = <String, String>{
   '{place} : arrivée {at}, reprise {leaves}': '{place}: arrives {at}, leaves {leaves}',
   'Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.':
       'Choose the places from the list and the departure time: Ouimoon works out the arrival at each stop and when the trip goes on, with a safety margin.',
+  'Utiliser {address} ?': 'Use {address}?',
+  'C’est bien ton adresse ?': 'Is this really your address?',
+  'Tu as écrit :': 'You typed:',
+  'Tu voulais peut-être dire :': 'You may have meant:',
+  'Garder mon adresse': 'Keep my address',
+  'Corriger': 'Correct it',
+  'Ton adresse :': 'Your address:',
+  'Confirmée': 'Confirmed',
+  'Non confirmée': 'Not confirmed',
+  'Adresse e-mail non confirmée': 'Email address not confirmed',
+  'Est-ce bien ton adresse ? Si elle est fausse, tu ne pourras pas retrouver ton mot de passe.':
+      'Is this really your address? If it is wrong, you will not be able to recover your password.',
+  'Confirmer par un code': 'Confirm with a code',
+  'Changer d’adresse': 'Change address',
+  'Ton adresse est confirmée.': 'Your address is confirmed.',
+  'Ton adresse est changée et confirmée. Utilise-la maintenant pour te connecter.':
+      'Your address is changed and confirmed. Use it to sign in from now on.',
+  'Google n’a pas confirmé que c’est toi. Choisis le compte Google qui ouvre ce compte Ouimoon.':
+      'Google did not confirm that it is you. Choose the Google account that opens this Ouimoon account.',
+  'Mot de passe incorrect.': 'Wrong password.',
+  'La façon de prouver que c’est toi a changé. Recommence.':
+      'The way to prove that it is you has changed. Start again.',
+  'C’est déjà l’adresse de ton compte.': 'This is already your account’s address.',
+  'Ton adresse est déjà confirmée.': 'Your address is already confirmed.',
+  'Cette adresse ne peut pas être utilisée. Choisis-en une autre.': 'This address cannot be used. Choose another one.',
+  'Ton compte n’a pas encore d’adresse e-mail.': 'Your account has no email address yet.',
+  'Ce compte fait partie de l’équipe Ouimoon, ou y est invité : ses droits suivent son adresse, qui ne se change pas ici.':
+      'This account is part of the Ouimoon team, or invited to it: its rights follow its address, which cannot be changed here.',
+  'C’est l’adresse où tu reçois tes codes : mot de passe oublié, numéro de retrait.':
+      'This is where you receive your codes: forgotten password, withdrawal number.',
+  'Vérifie qu’elle est bien écrite. Si elle est fausse, tu ne pourras ni retrouver ton mot de passe ni enregistrer un numéro de retrait.':
+      'Check that it is spelled correctly. If it is wrong, you will not be able to recover your password or save a withdrawal number.',
+  'Confirmer mon adresse par un code': 'Confirm my address with a code',
+  'Adresse actuelle : {address}': 'Current address: {address}',
+  'Nouvelle adresse e-mail': 'New email address',
+  'Ton mot de passe actuel': 'Your current password',
+  'Un code sera envoyé à la nouvelle adresse. Une fois changée, tes autres appareils seront déconnectés et, pour protéger ton argent, ton numéro de retrait ne pourra pas être ajouté ou changé pendant 48 heures.':
+      'A code will be sent to the new address. Once it is changed, your other devices will be signed out and, to protect your money, your withdrawal number cannot be added or changed for 48 hours.',
+  'Ton adresse actuelle sera prévenue du changement.': 'Your current address will be told about the change.',
+  'Pour prouver que c’est toi, choisis le compte Google qui ouvre ce compte Ouimoon.':
+      'To prove that it is you, choose the Google account that opens this Ouimoon account.',
+  'Google n’est pas disponible ici. Écris-nous à {address}.':
+      'Google is not available here. Write to us at {address}.',
+  'Si l’e-mail reçu dit que l’adresse n’est pas disponible, choisis-en une autre.':
+      'If the email you receive says that the address is not available, choose another one.',
+  'Corriger l’adresse ou demander un autre code': 'Correct the address or ask for another code',
+  'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Si tu en as déjà un, tes retraits vers lui continuent.':
+      'Your address has just changed. To protect your money, your withdrawal number can be added or changed from {when} (Cameroon time). If you already have one, your withdrawals to it go on.',
 };

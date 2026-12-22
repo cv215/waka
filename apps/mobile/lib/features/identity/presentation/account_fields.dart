@@ -23,10 +23,10 @@ class BusyLabel extends StatelessWidget {
 /// The e-mail address, with the keyboard and the autofill of an address.
 class EmailField extends StatelessWidget {
   const EmailField({super.key, required this.controller, this.readOnly = false, this.errorText, this.autofocus = false,
-      this.onSubmitted});
+      this.onSubmitted, this.label});
   final TextEditingController controller;
   final bool readOnly, autofocus;
-  final String? errorText;
+  final String? errorText, label;
   final ValueChanged<String>? onSubmitted;
   @override
   Widget build(BuildContext context) => TextField(
@@ -41,7 +41,7 @@ class EmailField extends StatelessWidget {
     autofillHints: const [AutofillHints.email],
     maxLength: 254,
     onSubmitted: onSubmitted,
-    decoration: InputDecoration(labelText: tr('Adresse e-mail'), hintText: 'prenom.nom@gmail.com', counterText: '',
+    decoration: InputDecoration(labelText: label ?? tr('Adresse e-mail'), hintText: 'prenom.nom@gmail.com', counterText: '',
         errorText: errorText),
   );
 }
