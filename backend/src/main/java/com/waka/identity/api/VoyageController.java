@@ -171,6 +171,39 @@ public final class VoyageController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /**
+     * K80, exactly {from?, to?, day?, cursor?}, all texts: the upcoming voyages that go from one place to another on a day
+     * (« 2026-12-23 », in Cameroon), twenty at a time with the calculated times; {@code next} asks for the following ones.
+     */
+    @PostMapping(path = "/api/v1/voyages/search", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentVoyageService.SearchPage> search(HttpServletRequest request) throws IOException {
+        Map<String, String> asked = PlaceController.read(request, Set.of(), Set.of("from", "to", "day", "cursor"));
+        java.time.LocalDate day = day(asked.get("day"));
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(invoke(() -> service().search(token, client, asked.get("from"), asked.get("to"), day, asked.get("cursor"))));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+    private static java.time.LocalDate day(String text) {
+        if (text == null) return null;
+        if (!text.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) throw LoginRequestReader.invalid();
+        try { return java.time.LocalDate.parse(text); } catch (DateTimeParseException wrong) { throw LoginRequestReader.invalid(); }
+    }
+
+    /** K80: the car, its plate, its driver's first name and the meeting place, for the passenger of a paid seat only. */
+    @GetMapping(path = "/api/v1/voyage-reservations/{reservationId}/car", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentVoyageService.CarView> car(@PathVariable String reservationId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(reservationId);
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().car(token, client, id)));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     /** Naturally idempotent: a second cancellation returns the reservation unchanged. */
     @PostMapping(path = "/api/v1/voyage-reservations/{reservationId}/cancellations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PersistentVoyageService.ReservationView> cancelReservation(@PathVariable String reservationId,
@@ -334,16 +367,17 @@ public final class VoyageController {
                 case INVALID_REQUEST, UNKNOWN_PLACE -> HttpStatus.BAD_REQUEST;
                 case DRIVER_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case TOO_MANY_SEATS, OWN_VOYAGE, DEPARTED -> HttpStatus.UNPROCESSABLE_CONTENT;
-                case NOT_ENOUGH_SEATS, ALREADY_BOARDED, NOT_PAID, NOT_ON_ROAD -> HttpStatus.CONFLICT;
+                case NOT_ENOUGH_SEATS, ALREADY_BOARDED, NOT_PAID, NOT_ON_ROAD, ABSENCE_NOT_PROVEN -> HttpStatus.CONFLICT;
                 case WRONG_CODE, TOO_EARLY -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case BOARDING_LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
                 case SERVICE_UNAVAILABLE, ROUTE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
                 case NO_ROAD -> HttpStatus.UNPROCESSABLE_CONTENT;
-                case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+                case RATE_LIMITED, UNPAID_WAITING, UNPAID_PAUSE -> HttpStatus.TOO_MANY_REQUESTS;
             };
-            throw new ProfileHttpException(status, error.code() == VoyageException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());
+            throw new ProfileHttpException(status, error.code() == VoyageException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name(),
+                    error.retryAfterSeconds());
         }
     }
 }

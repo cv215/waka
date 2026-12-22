@@ -128,7 +128,7 @@ class VoyageLiveMySqlVerificationTest {
         reviews = new AdmissionReviewService(sessions, admin, applications, jdbc, admissionCrypto);
         profiles = new PersistentProfileService(sessions, jdbc, manager, new ProfileCrypto(keys[9], keys[10], "test-key", random),
                 Duration.ofSeconds(600), clock);
-        voyages = new PersistentVoyageService(sessions, jdbc, applications, new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
+        voyages = new PersistentVoyageService(sessions, jdbc, applications, profiles, new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
         live = new VoyageLiveService(sessions, jdbc, new VoyageRoads(RoutePathProvider.STRAIGHT, clock),
                 new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
         // Founder, 22 December 2026: the times come from the places and the engine, an hour of road between two of them.
@@ -479,6 +479,7 @@ class VoyageLiveMySqlVerificationTest {
         refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, aboard));
         assertEquals(cancelled.refundXaf(), voyages.cancelReservation(stranger.token, client, before).refundXaf(), "cancelled before: the same answer");
         assertEquals("cancelled_by_client", voyages.cancelReservation(agent.token, client, unpaid).state(), "nothing was paid: it simply ends");
+        waits(voyage, YAOUNDE, start.plus(Duration.ofMinutes(10)));
         live.arrive(paul.token, client, voyage);
         refused(VoyageException.Code.DEPARTED, () -> voyages.cancelReservation(stranger.token, client, aboard));
         clock.advance(Duration.ofDays(1).toSeconds());
@@ -651,11 +652,12 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals(Map.of(), kept(paul), "the driver does not see what his passengers paid");
         clock.advance(Duration.ofHours(3).toSeconds());
         live.depart(paul.token, client, voyage);
+        waits(voyage, YAOUNDE, start.plus(Duration.ofMinutes(10)));
         voyages.markNoShow(paul.token, client, voyage, absent);
         assertEquals(Map.of(toEdea, "paid"), kept(agent), "an absence is shared out at once");
         long before = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
 
-        clock.advance(Duration.ofHours(27).toSeconds() - 1);
+        until(start.plus(Duration.ofHours(27)).minusSeconds(1));
         assertEquals(0, voyages.settleUnsettled(clock.instant()));
         clock.advance(1);
         assertEquals(1, voyages.settleUnsettled(clock.instant()), "Edéa, reached a day ago");
@@ -706,10 +708,11 @@ class VoyageLiveMySqlVerificationTest {
         // The assistance answers the same day: its answer moves no money, so the driver is still not paid by himself.
         incidents.decide(agent.token, client, adminToken, UUID.randomUUID(), report.incidentId(), 1, "no_action", "DRIVER_LEFT_EARLY", null);
         // Neither can the driver take his 30 % with « Absent »: not from a car that never left, not after a report.
+        waits(driven, YAOUNDE, start.plus(Duration.ofMinutes(10)));
         refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, driven, reported));
         refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, driven, missed));
         refused(VoyageException.Code.NOT_ON_ROAD, () -> voyages.markNoShow(paul.token, client, parked, neverLeft));
-        clock.advance(Duration.ofHours(5).toSeconds());
+        until(start.plus(Duration.ofHours(5)));
         live.depart(paul.token, client, late); // an hour after the arrival he announced: nobody travelled with him
         assertEquals(Map.of(reported, "disputed", missed, "disputed", neverLeft, "disputed", tooLate, "disputed"), kept(stranger),
                 "answered or not, and from a car that never left in time: a person decides");
@@ -766,7 +769,7 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals("no_show", stateOf(missed));
         assertEquals(16200, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
         assertEquals(paul0 + 6300, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
-        org.mockito.Mockito.verify(alerts).voyageRefunded(stranger.account, 4200);
+        org.mockito.Mockito.verify(alerts).voyageAbsent(stranger.account, 4200L);
         assertEquals(List.of(), assistance.unsettled(agent.token, client, agentSession));
     }
 
@@ -998,6 +1001,355 @@ class VoyageLiveMySqlVerificationTest {
         live.moved(paul.token, client, voyage, point("3.74", "10.9"));
         assertNull(live.follow(stranger.token, client, near).position(), "three hours after his stop");
         assertNotNull(live.follow(agent.token, client, far).position());
+    }
+
+    // ---- Audit of 21 December 2026 (K80) ----
+
+    /** The car stands at {@code at} from now until {@code when}, seen every five minutes. */
+    private void waits(UUID voyage, GeoPoint at, Instant when) {
+        live.moved(paul.token, client, voyage, at);
+        while (clock.instant().isBefore(when)) {
+            until(clock.instant().plusSeconds(300).isBefore(when) ? clock.instant().plusSeconds(300) : when);
+            live.moved(paul.token, client, voyage, at);
+        }
+    }
+    private static long retry(VoyageException.Code code, Runnable operation) {
+        var refusal = assertThrows(VoyageException.class, operation::run);
+        assertEquals(code, refusal.code());
+        return refusal.retryAfterSeconds();
+    }
+    private UUID book(Login who, UUID voyage) { return voyages.reserve(who.token, client, UUID.randomUUID(), voyage, 0, 1, 1).reservationId(); }
+    /** Amina's own trip, two days ahead: another voyage of another driver. */
+    private UUID aminasTrip() {
+        Instant leaves = clock.instant().plus(Duration.ofDays(2));
+        return voyages.publish(amina.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Bafoussam", leaves),
+                new PersistentVoyageService.Stop("Kribi", leaves.plus(Duration.ofHours(6)))), 4, Map.of("0-1", 5000)).voyageId();
+    }
+    private void mobileMoney(UUID reservation, Login who, String state, Instant at) {
+        jdbc.update("INSERT INTO payment (gate_hash,id,account_id,purpose,target_id,method,charged_xaf,credited_xaf,fee_xaf,expected_provider_cost_xaf,"
+                + "state,request_mac,created_at) VALUES (?,?,?,'voyage',?,'cm.mtn',5000,5000,0,175,?,SHA2(UUID(),256),?)", gate,
+                UUID.randomUUID().toString(), who.account.toString(), reservation.toString(), state,
+                java.time.LocalDateTime.ofInstant(at, ZoneOffset.UTC));
+    }
+
+    /** A passenger held every seat of every voyage without paying: one seat to pay at a time, whatever the voyage. */
+    @Test void oneSeatToPayAtATime() {
+        UUID voyage = trip(0, 0).voyageId(), other = aminasTrip();
+        UUID key = UUID.randomUUID();
+        UUID first = voyages.reserve(stranger.token, client, key, voyage, 0, 1, 1).reservationId();
+        clock.advance(60);
+        assertEquals(120, retry(VoyageException.Code.UNPAID_WAITING, () -> book(stranger, other)), "what is left of the three minutes to pay");
+        retry(VoyageException.Code.UNPAID_WAITING, () -> book(stranger, voyage));
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=?"), "nothing is kept of a refusal");
+        assertEquals(first, voyages.reserve(stranger.token, client, key, voyage, 0, 1, 1).reservationId(), "the same request sent again is not a second one");
+        assertNotNull(book(agent, other), "it is his alone");
+        // He made a mistake: he cancels and takes the right one at once.
+        voyages.cancelReservation(stranger.token, client, first);
+        UUID second = book(stranger, other);
+        state(second, "confirmed");
+        assertNotNull(book(stranger, voyage), "paid: he may take another one");
+        clock.advance(180);
+        assertNotNull(book(stranger, voyage), "the time to pay is over: the seat is free again, and so is he");
+    }
+
+    @Test void severalSeatsNeverPaidStopTheAccountUntilTheOldestIsADayOld() {
+        UUID other = aminasTrip();
+        Instant first = clock.instant();
+        for (int i = 0; i < 5; i++) {
+            UUID seat = book(stranger, other);
+            if (i % 2 == 0) voyages.cancelReservation(stranger.token, client, seat);
+            clock.advance(200);
+        }
+        long wait = retry(VoyageException.Code.UNPAID_PAUSE, () -> book(stranger, other));
+        assertEquals(Duration.between(clock.instant(), first.plus(Duration.ofHours(24))).toSeconds(), wait, "the hour he may start again");
+        assertEquals(5, count("SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=?"));
+        assertNotNull(book(agent, other), "nobody else waits");
+        clock.advance(wait - 1);
+        assertEquals(1, retry(VoyageException.Code.UNPAID_PAUSE, () -> book(stranger, other)));
+        clock.advance(1);
+        assertNotNull(book(stranger, other));
+    }
+
+    /** « Sans gêner quelqu'un […] dont le paiement Mobile Money tarde »; nor for what the driver cancelled. */
+    @Test void aPaymentOnItsWayOrADriverWhoCancelsIsNeverHeldAgainstThePassenger() {
+        UUID other = aminasTrip();
+        for (int i = 0; i < 4; i++) {
+            UUID seat = book(stranger, other);
+            mobileMoney(seat, stranger, i == 0 ? "succeeded" : i == 1 ? "review" : "pending", clock.instant());
+            clock.advance(200);
+        }
+        for (int i = 0; i < 4; i++) state(book(stranger, other), "cancelled_by_driver");
+        UUID cancelled = voyages.publish(paul.token, client, UUID.randomUUID(), List.of(
+                new PersistentVoyageService.Stop("Ebolowa", clock.instant().plus(Duration.ofDays(1))),
+                new PersistentVoyageService.Stop("Kribi", clock.instant().plus(Duration.ofHours(30)))), 4, Map.of("0-1", 2000)).voyageId();
+        book(stranger, cancelled);
+        voyages.cancel(paul.token, client, cancelled, "BREAKDOWN");
+        UUID late = book(stranger, other);
+        mobileMoney(late, stranger, "pending", clock.instant());
+        clock.advance(200);
+        assertNotNull(book(stranger, other), "nothing of this is a seat never paid");
+        // A payment that failed, or that nobody ever confirmed, no longer excuses anything.
+        jdbc.update("UPDATE payment SET state='failed',settled_at=created_at WHERE gate_hash=? AND state='succeeded'", gate);
+        clock.advance(Duration.ofMinutes(31).toSeconds());
+        retry(VoyageException.Code.UNPAID_PAUSE, () -> book(stranger, other));
+    }
+
+    @Test void twoSeatsAskedAtTheSameMomentAreStillOneAtATime() throws Exception {
+        UUID voyage = trip(0, 0).voyageId(), other = aminasTrip();
+        var answers = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var together = new java.util.concurrent.CountDownLatch(1);
+        List<Thread> phones = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            UUID wanted = i % 2 == 0 ? voyage : other;
+            phones.add(new Thread(() -> {
+                try {
+                    together.await();
+                    book(stranger, wanted);
+                    answers.add("taken");
+                } catch (VoyageException refused) { answers.add(refused.code().name()); }
+                catch (Exception failure) { answers.add(failure.toString()); }
+            }));
+        }
+        phones.forEach(Thread::start);
+        together.countDown();
+        for (Thread phone : phones) phone.join(20_000);
+        assertEquals(1, answers.stream().filter("taken"::equals).count(), answers.toString());
+        assertEquals(5, answers.stream().filter("UNPAID_WAITING"::equals).count(), answers.toString());
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_reservation WHERE gate_hash=?"));
+    }
+
+    /** A driver declared a paid passenger absent from his bed and took his 15 %. */
+    @Test void anAbsenceNeedsACarThatWaitedAtTheStop() {
+        UUID voyage = trip(0, 0).voyageId(), seat = paidSeat(stranger, voyage, 0, 2), other = paidSeat(agent, voyage, 0, 2);
+        var alerts = org.mockito.Mockito.mock(com.waka.notifications.DriverAlerts.class);
+        voyages.useAlerts(alerts);
+        long paul0 = Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString()));
+        until(start.minus(Duration.ofMinutes(20)));
+        live.depart(paul.token, client, voyage);
+        until(start.plus(Duration.ofMinutes(10)).minusSeconds(1));
+        refused(VoyageException.Code.TOO_EARLY, () -> voyages.markNoShow(paul.token, client, voyage, seat), "ten minutes for a late passenger");
+        clock.advance(1);
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, voyage, seat), "a phone that said nothing");
+        live.moved(paul.token, client, voyage, EDEA);
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, voyage, seat), "the car is elsewhere");
+        assertEquals("confirmed", stateOf(seat));
+        assertEquals(6000, held(seat), "not a franc has moved");
+        assertEquals(paul0, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        org.mockito.Mockito.verifyNoInteractions(alerts);
+
+        // He comes, twelve minutes late: ten minutes from then.
+        until(start.plus(Duration.ofMinutes(12)));
+        waits(voyage, YAOUNDE, start.plus(Duration.ofMinutes(21)));
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, voyage, seat), "nine minutes");
+        waits(voyage, YAOUNDE, start.plus(Duration.ofMinutes(22)));
+        for (Login someone : List.of(amina, stranger, agent)) {
+            refused(VoyageException.Code.NOT_FOUND, () -> voyages.markNoShow(someone.token, client, voyage, seat), "not his voyage");
+        }
+        var absent = voyages.markNoShow(paul.token, client, voyage, seat);
+        assertEquals("no_show", absent.state());
+        assertEquals(900, absent.driverXaf());
+        assertEquals(4200, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())), "70 %, as before");
+        assertEquals(paul0 + 900, Ledger.balance(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        assertEquals("no_show", voyages.markNoShow(paul.token, client, voyage, seat).state());
+        org.mockito.Mockito.verify(alerts).voyageAbsent(stranger.account, 4200L);
+        org.mockito.Mockito.verifyNoMoreInteractions(alerts);
+        // The proof stays once the car has left with the others.
+        until(start.plus(Duration.ofHours(1)));
+        live.moved(paul.token, client, voyage, EDEA);
+        assertEquals("no_show", voyages.markNoShow(paul.token, client, voyage, other).state());
+        // The wait at Yaoundé is still written.
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_stop WHERE gate_hash=? AND stop_index=0 AND waited_from IS NOT NULL"));
+    }
+
+    @Test void aCarThatLeavesTooSoonOrComesTooLateProvesNothing() {
+        UUID hurried = trip(0, 0).voyageId(), left = paidSeat(stranger, hurried, 0, 2);
+        UUID slow = trip(0, 0).voyageId(), behind = paidSeat(agent, slow, 0, 2);
+        until(start.minus(Duration.ofMinutes(10)));
+        live.depart(paul.token, client, hurried);
+        live.depart(paul.token, client, slow);
+        waits(hurried, YAOUNDE, start.plus(Duration.ofMinutes(8)));
+        clock.advance(60);
+        live.moved(paul.token, client, hurried, point("3.9", "11.0"));
+        until(start.plus(Duration.ofMinutes(40)));
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, hurried, left), "gone after nine minutes");
+        live.moved(paul.token, client, hurried, YAOUNDE);
+        clock.advance(900);
+        live.moved(paul.token, client, hurried, YAOUNDE);
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, hurried, left), "come back when nobody waits any more");
+        waits(slow, YAOUNDE, start.plus(Duration.ofMinutes(75)));
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, slow, behind), "first seen more than half an hour late");
+    }
+
+    /** At a stopover too, from the time the car was to leave it; a place outside every list can never be proven. */
+    @Test void aStopoverIsProvenLikeTheDeparture() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        UUID seat = paidSeat(stranger, voyage, 1, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(minutes(80));
+        waits(voyage, point("3.799", "10.126"), minutes(105));
+        refused(VoyageException.Code.TOO_EARLY, () -> voyages.markNoShow(paul.token, client, voyage, seat), "the car leaves Edéa at the 100th minute");
+        waits(voyage, point("3.799", "10.126"), minutes(110));
+        assertEquals("no_show", voyages.markNoShow(paul.token, client, voyage, seat).state());
+
+        start = clock.instant().plus(Duration.ofHours(3));
+        UUID unlisted = voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Relais du carrefour", start),
+                new PersistentVoyageService.Stop("Douala", start.plus(Duration.ofHours(4)))), 4, Map.of("0-1", 3000)).voyageId();
+        UUID there = paidSeat(stranger, unlisted, 0, 1);
+        until(start);
+        live.depart(paul.token, client, unlisted);
+        waits(unlisted, point("3.75", "11.1"), start.plus(Duration.ofMinutes(20)));
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, unlisted, there));
+    }
+
+    /** Refused for want of proof, the driver must not be paid 90 % by himself a day later: the assistance decides. */
+    @Test void anAbsenceWithoutProofWaitsForTheAssistance() {
+        var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc, voyages);
+        UUID voyage = trip(0, 0).voyageId(), claimed = paidSeat(stranger, voyage, 0, 2), silent = paidSeat(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(start.plus(Duration.ofMinutes(15)));
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, voyage, claimed));
+        until(start.plus(Duration.ofHours(28)));
+        assertEquals(Map.of(claimed, "disputed", silent, "leaving"), kept(stranger));
+        assertEquals(1, voyages.settleUnsettled(clock.instant()), "the other seat only");
+        assertEquals(6000, held(claimed));
+        char[] agentSession = reopen(agent);
+        var waiting = assistance.unsettled(agent.token, client, agentSession);
+        assertEquals(List.of(claimed), waiting.stream().map(PersistentVoyageService.UnsettledSeat::reservationId).toList());
+        assistance.settle(agent.token, client, agentSession, claimed, "client", "NOBODY_CAME");
+        assertEquals(6000, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
+    }
+
+    /** A claim touched too soon is no trap: the passenger who comes boards, and the driver is paid as always. */
+    @Test void aPassengerWhoComesAfterAllStillBoards() {
+        UUID voyage = trip(0, 0).voyageId(), seat = paidSeat(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(start.plus(Duration.ofMinutes(15)));
+        refused(VoyageException.Code.ABSENCE_NOT_PROVEN, () -> voyages.markNoShow(paul.token, client, voyage, seat));
+        String code = voyages.myReservations(stranger.token, client).getFirst().boardingCode();
+        var boarded = voyages.board(paul.token, client, voyage, code);
+        assertEquals(List.of("boarded", 5400), List.of(boarded.state(), boarded.driverXaf()));
+    }
+
+    @Test void whoIsDeclaredAbsentReadsUntilWhenHeMayContest() {
+        UUID voyage = trip(0, 0).voyageId(), seat = paidSeat(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        waits(voyage, YAOUNDE, start.plus(Duration.ofMinutes(10)));
+        assertNull(live.disputeDeadline(stranger.token, client, seat).disputeUntil());
+        voyages.markNoShow(paul.token, client, voyage, seat);
+        assertEquals(clock.instant().plus(Duration.ofHours(48)), live.disputeDeadline(stranger.token, client, seat).disputeUntil());
+        refused(VoyageException.Code.NOT_FOUND, () -> live.disputeDeadline(agent.token, client, seat));
+    }
+
+    private PersistentVoyageService.VoyageView leaving(Instant at, String from, String to) {
+        return voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop(from, at),
+                new PersistentVoyageService.Stop(to, at.plus(Duration.ofHours(5)))), 4, Map.of("0-1", 5000));
+    }
+    private static List<UUID> ids(PersistentVoyageService.SearchPage page) { return page.voyages().stream().map(f -> f.voyage().voyageId()).toList(); }
+
+    /** A voyage beyond the fifty earliest existed and nobody could find it. */
+    @Test void aVoyageBeyondTheFirstFiftyIsFound() {
+        Instant first = clock.instant().plus(Duration.ofHours(30)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        List<UUID> all = new ArrayList<>();
+        // Two at the same minute: neither is lost nor shown twice where a page ends.
+        for (int i = 0; i < 51; i++) all.add(leaving(first.plus(Duration.ofMinutes(i / 2)), "Yaoundé, gare de Mvan", "Douala, Akwa").voyageId());
+        UUID rare = leaving(first.plus(Duration.ofDays(3)), "Bafoussam", "Kribi, plage").voyageId();
+        assertEquals(50, voyages.upcoming(stranger.token, client).size());
+        assertFalse(voyages.upcoming(stranger.token, client).stream().anyMatch(v -> v.voyageId().equals(rare)), "the list of before, unchanged");
+        for (String[] words : new String[][] { { "bafoussam", "kribi" }, { null, "KRIBI" }, { "Bafou", null }, { "BAFOUSSAM", "plage" } }) {
+            var found = voyages.search(stranger.token, client, words[0], words[1], null, null);
+            assertEquals(List.of(rare), ids(found), String.join(" ", List.of(String.valueOf(words[0]), String.valueOf(words[1]))));
+            assertNull(found.next());
+        }
+        List<UUID> read = new ArrayList<>();
+        String next = null;
+        int pages = 0;
+        do {
+            var page = voyages.search(stranger.token, client, "yde", "douala", null, next);
+            assertTrue(page.voyages().size() <= 20);
+            for (var found : page.voyages()) assertEquals(List.of(0, 1), List.of(found.fromIndex(), found.toIndex()));
+            read.addAll(ids(page));
+            next = page.next();
+            pages++;
+        } while (next != null && pages < 10);
+        assertEquals(3, pages);
+        assertEquals(51, read.size());
+        assertEquals(Set.copyOf(all), Set.copyOf(read), "every one of them, once");
+        assertEquals(52, count("SELECT COUNT(*) FROM voyage WHERE gate_hash=?"));
+        var everything = voyages.search(stranger.token, client, null, null, null, null);
+        assertEquals(20, everything.voyages().size());
+        assertNotNull(everything.voyages().getFirst().voyage().times(), "with the calculated times");
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, "Garoua", null, null, null)));
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, "Douala", "Yaoundé", null, null)), "it does not go that way");
+    }
+
+    /** The day is that of the boarding, in Cameroon: a car that leaves in the evening passes the next stop after midnight. */
+    @Test void aSearchByDayReadsTheDayOfTheBoarding() {
+        LocalDate day = LocalDate.ofInstant(clock.instant(), ZoneId.of("Africa/Douala")).plusDays(3);
+        Instant evening = day.atTime(23, 30).atZone(ZoneId.of("Africa/Douala")).toInstant();
+        UUID night = voyages.publish(paul.token, client, UUID.randomUUID(), List.of(new PersistentVoyageService.Stop("Ngaoundéré", evening),
+                new PersistentVoyageService.Stop("Bertoua", evening.plus(Duration.ofHours(6))),
+                new PersistentVoyageService.Stop("Yaoundé", evening.plus(Duration.ofHours(10)))), 4, PRICES).voyageId();
+        assertEquals(List.of(night), ids(voyages.search(stranger.token, client, "ngaoundere", null, day, null)));
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, "ngaoundere", null, day.plusDays(1), null)));
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, "Bertoua", "Yaounde", day, null)));
+        var next = voyages.search(stranger.token, client, "Bertoua", "Yaounde", day.plusDays(1), null);
+        assertEquals(List.of(night), ids(next));
+        assertEquals(List.of(1, 2), List.of(next.voyages().getFirst().fromIndex(), next.voyages().getFirst().toIndex()));
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, null, null, day.minusDays(1), null)));
+        voyages.cancel(paul.token, client, night, "BREAKDOWN");
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, null, null, day, null)), "cancelled: no longer proposed");
+    }
+
+    @Test void aSearchRefusesWhatItCannotReadAndHasALimit() {
+        UUID listed = leaving(clock.instant().plus(Duration.ofDays(1)), "Yaoundé", "Douala").voyageId();
+        for (String[] words : new String[][] { { "a", null }, { "x".repeat(61), null }, { null, "\u0000\u0001\u0002" }, { "Yaoun\u202edé", null } }) {
+            refused(VoyageException.Code.INVALID_REQUEST, () -> voyages.search(stranger.token, client, words[0], words[1], null, null));
+        }
+        for (String cursor : new String[] { "", "2", "abc", "1_2", "99999999999999999999_" + listed, "1_" + listed + "' OR '1'='1" }) {
+            refused(VoyageException.Code.INVALID_REQUEST, () -> voyages.search(stranger.token, client, null, null, null, cursor), cursor);
+        }
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, "%%", "__", null, null)), "never a pattern for the database");
+        jdbc.update("UPDATE identity_account SET status='DISABLED' WHERE gate_hash=? AND id=?", gate, paul.account.toString());
+        assertEquals(List.of(), ids(voyages.search(stranger.token, client, null, null, null, null)), "a suspended driver's voyage");
+        jdbc.update("UPDATE identity_account SET status='ACTIVE' WHERE gate_hash=? AND id=?", gate, paul.account.toString());
+        clock.advance(61);
+        for (int i = 0; i < 60; i++) voyages.search(stranger.token, client, "Garoua", null, null, null);
+        assertTrue(retry(VoyageException.Code.RATE_LIMITED, () -> voyages.search(stranger.token, client, null, null, null, null)) > 0);
+        assertEquals(List.of(listed), ids(voyages.search(agent.token, client, null, null, null, null)), "his own limit");
+    }
+
+    /** « Le passager qui a payé doit voir la voiture, sa couleur, sa plaque et le prénom du chauffeur »: he, and nobody else. */
+    @Test void onlyThePassengerWhoPaidSeesTheCarAndTheMeetingPlace() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID waiting = seat(stranger, voyage, 0, 2, "awaiting_payment");
+        refused(VoyageException.Code.NOT_FOUND, () -> voyages.car(stranger.token, client, waiting), "not paid yet");
+        state(waiting, "confirmed");
+        var car = voyages.car(stranger.token, client, waiting);
+        assertEquals(new com.waka.mobility.ride.PersistentRideService.DriverCard("Paul", "Toyota Hiace", "Blanc", "CE 3187 TX", null, true), car.driver());
+        assertEquals("Yaoundé, gare de Mvan", car.meetingPlace());
+        assertEquals(start.truncatedTo(java.time.temporal.ChronoUnit.SECONDS), car.meetingAt());
+        assertEquals("CarView[REDACTED]", car.toString());
+        for (Login other : List.of(agent, amina, paul)) {
+            refused(VoyageException.Code.NOT_FOUND, () -> voyages.car(other.token, client, waiting), "somebody else, another driver, the driver himself");
+        }
+        refused(VoyageException.Code.NOT_FOUND, () -> voyages.car(stranger.token, client, UUID.randomUUID()));
+        UUID further = seat(stranger, voyage, 1, 2, "boarded");
+        assertEquals("Edéa", voyages.car(stranger.token, client, further).meetingPlace(), "his own stop");
+        for (String ended : List.of("cancelled_by_client", "cancelled_by_driver", "no_show")) {
+            state(further, ended);
+            refused(VoyageException.Code.NOT_FOUND, () -> voyages.car(stranger.token, client, further), ended);
+        }
+        until(start.plus(Duration.ofHours(28)).minusSeconds(1));
+        assertNotNull(voyages.car(stranger.token, client, waiting));
+        clock.advance(1);
+        refused(VoyageException.Code.NOT_FOUND, () -> voyages.car(stranger.token, client, waiting), "a day after his arrival");
+        UUID next = trip(0, 0).voyageId(), paid = paidSeat(stranger, next, 0, 2);
+        voyages.cancel(paul.token, client, next, "BREAKDOWN");
+        refused(VoyageException.Code.NOT_FOUND, () -> voyages.car(stranger.token, client, paid), "the voyage is cancelled");
     }
 
     private int count(String sql) {

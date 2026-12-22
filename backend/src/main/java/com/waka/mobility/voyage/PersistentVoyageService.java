@@ -82,7 +82,9 @@ public final class PersistentVoyageService {
     public static final int MAX_BOARDING_FAILURES = 10;
     /** R10 payment window, reused for voyages until a payment provider exists. */
     public static final Duration PAYMENT_WINDOW = Duration.ofMinutes(3);
-    private record Out<T>(T value, VoyageException.Code refusal) { }
+    private record Out<T>(T value, VoyageException.Code refusal, long retryAfterSeconds) {
+        private Out(T value, VoyageException.Code refusal) { this(value, refusal, 0); }
+    }
 
     private final PersistentSessionService sessions;
     private final JdbcTemplate jdbc;
@@ -100,6 +102,9 @@ public final class PersistentVoyageService {
     private final SecureRandom random = new SecureRandom();
     /** For {@link #settleUnsettled}, which nobody's session opens. */
     private final TransactionTemplate settlements;
+
+    /** Far above what fingers ask, so one account cannot keep the server busy. */
+    private final com.waka.identity.session.RateWindows searches;
 
     /** The driver's name for the trip cards; null when not assembled. */
     private final com.waka.identity.profile.PersistentProfileService profiles;
@@ -121,6 +126,8 @@ public final class PersistentVoyageService {
         }
         if (crypto.reusesSessionKey(sessions)) throw new IllegalArgumentException("VOYAGE_SESSION_KEY_REUSE");
         gate = sessions.identityGateHash();
+        searches = new com.waka.identity.session.RateWindows(clock::millis, new com.waka.identity.session.RateWindows.Window(60, Duration.ofMinutes(1)),
+                new com.waka.identity.session.RateWindows.Window(3_000, Duration.ofDays(1)));
         settlements = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
         settlements.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -268,6 +275,115 @@ public final class PersistentVoyageService {
                         .stream().map(id -> view(id, false, session.serverTime())).toList(), null)));
     }
 
+    /** A voyage that goes the way searched: from its stop {@code fromIndex} to its stop {@code toIndex}. */
+    public record Found(int fromIndex, int toIndex, VoyageView voyage) { }
+    /** One page of a search; {@code next} asks for the following one, null at the end. */
+    public record SearchPage(List<Found> voyages, String next) { }
+    /** A page, the voyages read from the database at once, and those one request may read before it asks for the next page. */
+    static final int PAGE = 20, READ = 200, SCANNED = 2_000;
+
+    /**
+     * Audit of 21 December 2026: {@link #upcoming} stops at the 50 first departures, so a published voyage could stay unknown to
+     * everybody. The same voyages, earliest first, filtered here by the places (a part of a stop's name, or the same town;
+     * null: any) and by the day of the boarding in Cameroon (null: any), page after page.
+     */
+    public SearchPage search(char[] token, String client, String fromText, String toText, java.time.LocalDate day, String cursor) {
+        String from = fromText == null ? null : place(fromText), to = toText == null ? null : place(toText);
+        VoyageSearch.Cursor after = cursor == null ? null : VoyageSearch.Cursor.read(cursor);
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            long wait = searches.acquire(session.accountId().toString());
+            if (wait > 0) return new Out<SearchPage>(null, VoyageException.Code.RATE_LIMITED, wait);
+            Instant now = session.serverTime();
+            Instant dayStart = day == null ? null : day.atStartOfDay(CAMEROON).toInstant(), dayEnd = day == null ? null : dayStart.plus(Duration.ofDays(1));
+            // No voyage is published so far ahead, and none that has left is listed.
+            if (day != null && (!dayEnd.isAfter(now) || dayStart.isAfter(now.plus(MAX_ADVANCE).plus(MAX_LENGTH)))) {
+                return new Out<>(new SearchPage(List.of(), null), null);
+            }
+            record Match(UUID voyage, int from, int to, VoyageSearch.Cursor at) { }
+            List<Match> matches = new ArrayList<>();
+            VoyageSearch.Cursor last = after;
+            int scanned = 0;
+            boolean more = true;
+            while (more && matches.size() <= PAGE && scanned < SCANNED) {
+                List<Listed> read = listed(now, dayStart, dayEnd, last);
+                for (Listed voyage : read) {
+                    last = new VoyageSearch.Cursor(voyage.departureAt(), voyage.id());
+                    scanned++;
+                    int[] section = VoyageSearch.section(voyage.stops().stream().map(Stop::place).toList(), from, to);
+                    if (section == null) continue;
+                    Instant boarding = voyage.stops().get(section[0]).plannedAt();
+                    if (day != null && (boarding.isBefore(dayStart) || !boarding.isBefore(dayEnd))) continue;
+                    matches.add(new Match(voyage.id(), section[0], section[1], last));
+                    if (matches.size() > PAGE) break;
+                }
+                more = read.size() == READ;
+            }
+            String next = matches.size() > PAGE ? matches.get(PAGE - 1).at().text() : more ? last.text() : null;
+            return new Out<>(new SearchPage(matches.stream().limit(PAGE).map(m -> new Found(m.from(), m.to(), view(m.voyage(), false, now))).toList(),
+                    next), null);
+        }));
+    }
+    private static final java.time.ZoneId CAMEROON = java.time.ZoneId.of("Africa/Douala");
+
+    private record Listed(UUID id, Instant departureAt, List<Stop> stops) { }
+    /** The next {@link #READ} upcoming voyages after {@code after}, with their stops; those that may board on the day asked. */
+    private List<Listed> listed(Instant now, Instant dayStart, Instant dayEnd, VoyageSearch.Cursor after) {
+        List<Object> values = new ArrayList<>(List.of(gate, sql(now)));
+        String where = "";
+        if (dayStart != null) {
+            where += " AND v.departure_at>=? AND v.departure_at<?";
+            values.addAll(List.of(sql(dayStart.minus(MAX_LENGTH)), sql(dayEnd)));
+        }
+        if (after != null) {
+            where += " AND (v.departure_at>? OR v.departure_at=? AND v.id>?)";
+            values.addAll(List.of(sql(after.departureAt()), sql(after.departureAt()), after.voyage().toString()));
+        }
+        values.add(READ);
+        Map<UUID, Listed> read = new LinkedHashMap<>();
+        jdbc.query("SELECT p.id,p.departure_at,s.place,s.planned_at FROM (SELECT v.gate_hash,v.id,v.departure_at FROM voyage v WHERE v.gate_hash=? "
+                + "AND v.state='published' AND v.departure_at>?" + where + " AND " + DRIVER_STILL_APPROVED + " ORDER BY v.departure_at,v.id LIMIT ?) p "
+                + "JOIN voyage_stop s ON s.gate_hash=p.gate_hash AND s.voyage_id=p.id ORDER BY p.departure_at,p.id,s.stop_index", rs -> {
+                    UUID id = UUID.fromString(rs.getString(1));
+                    Instant departure = instant(rs.getObject(2, LocalDateTime.class));
+                    read.computeIfAbsent(id, voyage -> new Listed(voyage, departure, new ArrayList<>())).stops()
+                            .add(new Stop(rs.getString(3), instant(rs.getObject(4, LocalDateTime.class))));
+                }, values.toArray());
+        return List.copyOf(read.values());
+    }
+
+    /** What the passenger of a paid seat needs to find his car: the car, its driver's first name, where and when. */
+    public record CarView(com.waka.mobility.ride.PersistentRideService.DriverCard driver, String meetingPlace, Instant meetingAt) {
+        @Override public String toString() { return "CarView[REDACTED]"; }
+    }
+    /**
+     * Audit of 21 December 2026: his own paid seat only, until a day after his planned arrival. Unpaid, cancelled, absent or
+     * somebody else's, it is answered as if it did not exist: the plate of a car is told to nobody else.
+     */
+    public CarView car(char[] token, String client, UUID reservationId) {
+        if (reservationId == null) throw invalid();
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            Instant now = session.serverTime();
+            record Seat(UUID driver, UUID application, boolean taxi, String place, Instant at) { }
+            var seats = jdbc.query("SELECT v.driver_account_id,v.application_id,v.category,f.place,f.planned_at FROM voyage_reservation r "
+                    + "JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
+                    + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
+                    + "JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
+                    + "WHERE r.gate_hash=? AND r.id=? AND r.client_account_id=? AND r.state IN ('confirmed','boarded') AND v.state='published' "
+                    + "AND t.planned_at>?", (rs, n) -> new Seat(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)),
+                            "taxi".equals(rs.getString(3)), rs.getString(4), instant(rs.getObject(5, LocalDateTime.class))),
+                    gate, reservationId.toString(), session.accountId().toString(), sql(now.minus(UNSETTLED)));
+            if (seats.isEmpty()) return new Out<CarView>(null, VoyageException.Code.NOT_FOUND);
+            Seat seat = seats.getFirst();
+            // The car of the voyage's own file, as on its card in the list.
+            var car = applications.vehicleOfLocked(seat.driver(), seat.application(), now);
+            String name = profiles == null ? null : profiles.displayNameLocked(seat.driver());
+            Integer condition = car == null ? null : com.waka.drivers.VehicleConditionService.validatedLevel(jdbc, gate, seat.driver(),
+                    applications.vehicleKeyOf(seat.driver(), car));
+            return new Out<>(new CarView(com.waka.mobility.ride.PersistentRideService.DriverCard.of(
+                    name == null || name.isBlank() ? null : name.trim().split("\\s+")[0], car, condition, seat.taxi()), seat.place(), seat.at()), null);
+        }));
+    }
+
     /** A section of an upcoming voyage between two towns of Ouimoon's list, with its real seat price and free seats. */
     public record OpenSection(UUID voyageId, UUID driver, String fromCity, String toCity, Instant departureAt, int seatPriceXaf,
             int freeSeats) {
@@ -407,6 +523,8 @@ public final class PersistentVoyageService {
             if (!now.isBefore((Instant) price.getFirst()[1])) return new Out<ReservationView>(null, VoyageException.Code.DEPARTED);
             // The driver may leave half an hour early: a seat in a car already gone could be neither taken nor cancelled.
             if (VoyageLiveService.closed(jdbc, gate, voyageId.toString(), fromIndex, now)) return new Out<ReservationView>(null, VoyageException.Code.DEPARTED);
+            Out<ReservationView> unpaid = unpaid(actor, now);
+            if (unpaid != null) return unpaid;
             int[] used = legUse(voyageId, now);
             int capacity = (Integer) voyage.getFirst()[1];
             for (int leg = fromIndex; leg < toIndex; leg++) {
@@ -432,6 +550,30 @@ public final class PersistentVoyageService {
             return new Out<>(reservationView(reservations("id", id.toString()).getFirst(), now, false), null);
         }));
     }
+
+    /**
+     * Audit of 21 December 2026: one account could hold every seat of a voyage without paying, again and again. One seat to pay
+     * at a time, whatever the voyage; and after {@link VoyageRules#UNPAID_LIMIT} bookings never paid in 24 hours, none until
+     * the oldest of them is a day old. Not counted: a booking the driver ended, a payment that arrived too late, and a Mobile
+     * Money payment still on its way. The session already holds the lock every writing request takes, so two requests of one
+     * account are never counted together. Null when nothing holds him back.
+     */
+    private Out<ReservationView> unpaid(String actor, Instant now) {
+        var held = jdbc.query("SELECT hold_expires_at FROM voyage_reservation WHERE gate_hash=? AND client_account_id=? "
+                + "AND state='awaiting_payment' AND hold_expires_at>? ORDER BY hold_expires_at LIMIT 1",
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now));
+        if (!held.isEmpty()) return new Out<>(null, VoyageException.Code.UNPAID_WAITING, seconds(now, held.getFirst()));
+        var never = jdbc.query("SELECT r.created_at FROM voyage_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND r.created_at>? "
+                + "AND (r.state='awaiting_payment' OR r.state='cancelled_by_client' AND r.refund_xaf IS NULL) AND NOT EXISTS (SELECT 1 FROM payment p "
+                + "WHERE p.gate_hash=r.gate_hash AND p.target_id=r.id AND p.purpose='voyage' AND (p.state IN ('succeeded','review') "
+                + "OR p.state='pending' AND p.created_at>?)) ORDER BY r.created_at DESC LIMIT ?",
+                (rs, n) -> instant(rs.getObject(1, LocalDateTime.class)), gate, actor, sql(now.minus(VoyageRules.UNPAID_PERIOD)),
+                sql(now.minus(VoyageRules.UNPAID_PAYMENT_TIME)), VoyageRules.UNPAID_LIMIT);
+        if (never.size() < VoyageRules.UNPAID_LIMIT) return null;
+        return new Out<>(null, VoyageException.Code.UNPAID_PAUSE, seconds(now, never.getLast().plus(VoyageRules.UNPAID_PERIOD)));
+    }
+    /** Whole seconds until {@code then}, never zero. */
+    private static long seconds(Instant now, Instant then) { return Math.max(1, (Duration.between(now, then).toMillis() + 999) / 1000); }
 
     /** The caller's own reservations, newest first. */
     public List<ReservationView> myReservations(char[] token, String client) {
@@ -537,9 +679,11 @@ public final class PersistentVoyageService {
     /**
      * Founder, 15 December 2026 (« Payer, sauf si signalé »): the driver is paid by himself only when he started the voyage
      * before that arrival (never « Démarrer » touched afterwards to be paid) and its passenger reported nothing. A report
-     * already answered still counts: its answer moves no money, so the assistance decides who receives it.
+     * already answered still counts: its answer moves no money, so the assistance decides who receives it. Audit of 21 December
+     * 2026: nor when he wanted to declare that passenger absent without proof: he said himself that nobody travelled there.
      */
-    private static final String BY_ITSELF = "(l.started_at IS NOT NULL AND l.started_at<t.planned_at AND NOT " + REPORTED + ")";
+    private static final String BY_ITSELF = "(l.started_at IS NOT NULL AND l.started_at<t.planned_at AND r.absence_claimed_at IS NULL AND NOT "
+            + REPORTED + ")";
 
     private static final String SEATS = " FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
             + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
@@ -661,18 +805,25 @@ public final class PersistentVoyageService {
         try { alerting.voyageRefunded(client, xaf); }
         catch (RuntimeException ignored) { /* the money is back; only the alert is lost */ }
     }
+    /** The passenger learns at once that he was declared absent, what comes back to him, and that he may contest it. */
+    void tellAbsent(UUID client, long xaf) { tell(a -> a.voyageAbsent(client, xaf)); }
 
     /**
-     * R12: the driver declares a paid passenger absent, after the planned time at their boarding stop. The
-     * reservation is settled like a late cancellation (30 %, split between driver and WAKA). Repeating it
+     * R12: the driver declares a paid passenger absent, {@link VoyageRules#ABSENCE_WAIT} after the planned time at their boarding
+     * stop. The reservation is settled like a late cancellation (30 %, split between driver and WAKA). Repeating it
      * returns the same result. Founder, 15 December 2026 (« L'assistance décide », « sauf si signalé »): never in a voyage he
      * did not start before the arrival there, nor when the passenger reported a problem: the absence would give him money
      * while the assistance is to decide. One answer for both (NOT_ON_ROAD): the passenger was promised that a report read by
      * the assistance alone stays unknown to the driver.
+     * Audit of 21 December 2026: nor without proof that his car waited there ({@link VoyagePresence}): refused, the seat keeps
+     * the trace of it and waits for the assistance ({@link #BY_ITSELF}). Once declared, the passenger is told at once and has 48
+     * hours to contest the payment.
      */
     public PassengerView markNoShow(char[] token, String client, UUID voyageId, UUID reservationId) {
         if (voyageId == null || reservationId == null) throw invalid();
-        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+        List<Runnable> news = new ArrayList<>();
+        PassengerView passenger = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            news.clear(); // a transaction tried again starts afresh
             var voyage = jdbc.query("SELECT state FROM voyage WHERE gate_hash=? AND id=? AND driver_account_id=? FOR UPDATE",
                     (rs, n) -> rs.getString(1), gate, voyageId.toString(), session.accountId().toString());
             if (voyage.isEmpty()) return new Out<PassengerView>(null, VoyageException.Code.NOT_FOUND);
@@ -682,14 +833,27 @@ public final class PersistentVoyageService {
             Instant now = session.serverTime();
             if ("no_show".equals(r.state)) return new Out<>(PassengerView.from(r), null);
             if (!"confirmed".equals(r.state)) return new Out<PassengerView>(null, VoyageException.Code.NOT_PAID);
-            if (now.isBefore(r.boardingAt)) return new Out<PassengerView>(null, VoyageException.Code.TOO_EARLY);
-            if (count(REPORTED, r.id) > 0 || count("EXISTS (SELECT 1 FROM voyage_live l JOIN voyage_stop t ON t.gate_hash=l.gate_hash AND t.voyage_id=l.voyage_id "
+            if (now.isBefore(r.boardingAt.plus(VoyageRules.ABSENCE_WAIT))) return new Out<PassengerView>(null, VoyageException.Code.TOO_EARLY);
+            if (count("EXISTS (SELECT 1 FROM voyage_live l JOIN voyage_stop t ON t.gate_hash=l.gate_hash AND t.voyage_id=l.voyage_id "
                     + "AND t.stop_index=r.to_index WHERE l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id AND l.started_at<t.planned_at)", r.id) == 0) {
                 return new Out<PassengerView>(null, VoyageException.Code.NOT_ON_ROAD);
             }
-            end(r.id, "no_show", now, VoyageRules.cancelledByClient(r.total, r.boardingAt, r.boardingAt));
+            var seen = jdbc.query("SELECT waited_from,waited_until FROM voyage_stop WHERE gate_hash=? AND voyage_id=? AND stop_index=?",
+                    (rs, n) -> rs.getObject(1) == null ? VoyagePresence.NEVER : new VoyagePresence(instant(rs.getObject(1, LocalDateTime.class)),
+                            instant(rs.getObject(2, LocalDateTime.class))), gate, r.voyage, r.from).getFirst();
+            if (!seen.proves(r.boardingAt)) {
+                jdbc.update("UPDATE voyage_reservation SET absence_claimed_at=COALESCE(absence_claimed_at,?) WHERE gate_hash=? AND id=?",
+                        sql(now), gate, r.id);
+                return new Out<PassengerView>(null, VoyageException.Code.ABSENCE_NOT_PROVEN);
+            }
+            if (count(REPORTED, r.id) > 0) return new Out<PassengerView>(null, VoyageException.Code.NOT_ON_ROAD);
+            var settlement = VoyageRules.cancelledByClient(r.total, r.boardingAt, r.boardingAt);
+            end(r.id, "no_show", now, settlement);
+            news.add(() -> tellAbsent(UUID.fromString(r.client), settlement.refundXaf()));
             return new Out<>(PassengerView.from(reservations("id", r.id).getFirst()), null);
         }));
+        news.forEach(Runnable::run);
+        return passenger;
     }
 
     private int count(String condition, String reservation) {
@@ -836,7 +1000,7 @@ public final class PersistentVoyageService {
     }
     private static VoyageException invalid() { return new VoyageException(VoyageException.Code.INVALID_REQUEST); }
     private static <T> T unwrap(Out<T> out) {
-        if (out.refusal != null) throw new VoyageException(out.refusal);
+        if (out.refusal != null) throw new VoyageException(out.refusal, out.retryAfterSeconds);
         return out.value;
     }
     private static java.math.BigDecimal degrees(double value) {

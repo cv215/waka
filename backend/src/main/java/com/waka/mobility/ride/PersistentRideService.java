@@ -126,6 +126,13 @@ public final class PersistentRideService {
      * {@code taxi} (founder, 11 December 2026): the driver works as a taxi, so the app draws the TAXI sign on his car.
      */
     public record DriverCard(String firstName, String vehicle, String color, String plate, Integer vehicleCondition, boolean taxi) {
+        /** From the car declared in an approved file, null when it is not known. */
+        public static DriverCard of(String firstName, com.waka.identity.admission.VehicleFields car, Integer condition, boolean taxi) {
+            String model = car == null ? null : String.join(" ", java.util.stream.Stream.of(car.brand(), car.model())
+                    .filter(v -> v != null && !v.isBlank()).toList());
+            return new DriverCard(firstName, model == null || model.isEmpty() ? null : model, car == null ? null : car.color(),
+                    car == null ? null : car.registration(), condition, taxi);
+        }
         @Override public String toString() { return "DriverCard[REDACTED]"; }
     }
     public record SearchView(UUID searchId, String state, Instant expiresAt, boolean proposalPending, RideView ride,
@@ -2024,14 +2031,10 @@ public final class PersistentRideService {
     }
     private DriverCard card(UUID driver) {
         var vehicle = applications.vehicleLocked(driver, micros(clock.instant()));
-        String first = firstName(driver);
-        String model = vehicle == null ? null : String.join(" ", java.util.stream.Stream.of(vehicle.brand(), vehicle.model())
-                .filter(v -> v != null && !v.isBlank()).toList());
         // Founder, 11 December 2026: shown to the client only, it changes nothing in prices, commissions or assignment.
         Integer condition = vehicle == null ? null
                 : com.waka.drivers.VehicleConditionService.validatedLevel(jdbc, gate, driver, applications.vehicleKeyOf(driver, vehicle));
-        return new DriverCard(first, model == null || model.isEmpty() ? null : model, vehicle == null ? null : vehicle.color(),
-                vehicle == null ? null : vehicle.registration(), condition, applications.taxiLocked(driver));
+        return DriverCard.of(firstName(driver), vehicle, condition, applications.taxiLocked(driver));
     }
     private String codeMac(String rideId, String code) { return crypto.requestMac(rideId, "ride-boarding-code-v1", code); }
     private byte[] meetingAad(String rideId, String keyId, String use) { return ProfileCrypto.aad("waka-ride-meeting-point-v1", gate, rideId, keyId, use); }

@@ -11,13 +11,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * the payment of a city ride is a setting of the super administrator, whole hours from {@value #MIN_HOURS} to
  * {@value #MAX_HOURS}, {@value #DEFAULT_HOURS} at first. Each ride freezes its own deadline when it ends
  * ({@code ride_reservation.dispute_until}); a later change never moves it. A voyage seat keeps 48 hours after boarding
- * (a shorter time could end before the coach arrives). Every payment dispute is decided within 24 hours of its creation.
+ * (a shorter time could end before the coach arrives), or after its passenger was declared absent. Every payment dispute is decided within 24 hours of its creation.
  */
 public final class DisputeWindow {
     public static final int MIN_HOURS = 1, MAX_HOURS = 4, DEFAULT_HOURS = 4;
     /** The setting's name in {@code platform_setting}. */
     public static final String SETTING = "payment_dispute_window_hours";
-    /** A voyage seat: 48 hours after boarding, unchanged. Also the rule of the rides finished before the setting. */
+    /** A voyage seat: 48 hours after boarding, or after the absence declared by the driver or the assistance. Also the rule of the rides finished before the setting. */
     public static final Duration VOYAGE = Duration.ofHours(48);
     /** Founder, 6 December 2026 (« Alertes, puis toi »): a payment dispute is decided within 24 hours of its creation. */
     public static final Duration DECISION = Duration.ofHours(24);

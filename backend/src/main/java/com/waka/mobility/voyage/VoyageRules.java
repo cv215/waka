@@ -19,6 +19,13 @@ public final class VoyageRules {
     public static final Duration FREE_CANCELLATION = Duration.ofHours(12), REDUCED_FEE = Duration.ofHours(3);
     /** Founder, 15 December 2026 (« Tout lui rendre après 1 h »): this long after his planned time, in a voyage the driver never started. */
     public static final Duration NEVER_LEFT = Duration.ofHours(1);
+    /** Audit of 21 December 2026: how long after the planned time a driver waits at the stop before declaring a passenger absent. */
+    public static final Duration ABSENCE_WAIT = Duration.ofMinutes(10);
+    /** The same audit: seats booked and never paid, in a day, after which an account waits before booking again. */
+    public static final int UNPAID_LIMIT = 5;
+    public static final Duration UNPAID_PERIOD = Duration.ofHours(24);
+    /** A Mobile Money payment still on its way for this long is not counted as « never paid ». */
+    public static final Duration UNPAID_PAYMENT_TIME = Duration.ofMinutes(30);
 
     /** Who receives what. {@code feePercent} is 0, 15 or 30 for a client cancellation, 0 otherwise. */
     public record Settlement(long priceXaf, long refundXaf, long driverXaf, long wakaXaf, int feePercent) {

@@ -1626,3 +1626,42 @@ Preuves : `VoyagePlacesTest`, `VoyageTimesTest`, `VoyageRoadsTest`, `VoyageSched
 - **Les heures en route.** La vue du voyage en route (`/live`, `/departures`, `/arrivals`, `/stops/...`) porte toujours `timings`, un par arrêt : `{arrivesAt, leavesAt, waitMinutes, arrivedAt, leftAt, expectedArrival, expectedLeave}`. Le retard vaut le dernier fait réel (le départ, puis une escale atteinte ou quittée) moins son heure prévue, jamais moins de zéro ; les heures attendues qui suivent sont les heures prévues plus ce retard. Un passager ne voit rien de ce qui se passe après son propre arrêt. Une voiture arrive à un arrêt de la liste dans un rayon de 3 km d'une ville ou de 1,5 km d'un village ; un lieu saisi garde la règle des 27 villes.
 
 Preuves : `VoyageControllerTest`, `VoyageLiveControllerTest`, `VoyageLiveMySqlVerificationTest`, `DriverAlertsTest`.
+
+### K80 - Voyages : places sans payer, absence prouvée, recherche complète et voiture du passager (22 décembre 2026)
+
+Audit du 21 décembre 2026, quatre faiblesses des voyages entre villes. Les heures calculées et les escales (K78), les prix, les commissions et les règles d'annulation ne changent pas.
+
+- **Une réservation à payer à la fois.** `POST /api/v1/voyages/{voyageId}/reservations` : tant qu'une place du compte attend son paiement (3 minutes), tout autre voyage ou place est refusé, 429 `UNPAID_WAITING`. Après 5 réservations jamais payées sur 24 heures glissantes, 429 `UNPAID_PAUSE` jusqu'à ce que la plus ancienne des cinq ait un jour. `Retry-After` porte dans les deux cas les secondes à attendre. Ne comptent pas : une réservation que le chauffeur a annulée, un paiement réussi ou arrivé trop tard (en vérification), un paiement Mobile Money encore en route depuis moins de 30 minutes. La même clé d'idempotence rend toujours la même réservation. Une application plus ancienne lit « trop de tentatives ».
+- **Absence prouvée.** `POST /api/v1/voyages/{voyageId}/no-shows` demande maintenant, dans cet ordre :
+  1. 10 minutes après l'heure prévue à l'arrêt du passager, sinon 422 `TOO_EARLY` ;
+  2. un voyage démarré avant l'arrivée prévue du passager, sinon 409 `NOT_ON_ROAD` ;
+  3. la preuve que la voiture a attendu à cet arrêt, sinon 409 `ABSENCE_NOT_PROVEN` ;
+  4. aucun signalement du passager sur cette place, sinon 409 `NOT_ON_ROAD` (la même réponse qu'en 2 : le signalement peut être réservé à l'assistance).
+- **La preuve.** Les positions du téléphone du chauffeur pendant le voyage démarré : vu dans la zone de l'arrêt (celle des escales, K78) jusqu'à 10 minutes au moins après l'heure prévue, ou après sa propre arrivée s'il est en retard de 30 minutes au plus, sans avoir été vu ailleurs entre-temps ni être resté muet plus de 30 minutes. Une preuve faite reste valable après le départ. Le serveur garde deux heures par arrêt (`waited_from`, `waited_until`), jamais une position. Un bouton « Je suis arrivé » ne suffit pas.
+- **Refus sans preuve.** Rien ne bouge. La demande laisse une trace (`absence_claimed_at`) : cette place n'est plus payée toute seule au chauffeur 24 heures après l'arrivée prévue, elle rejoint « Voyages à régler » de l'assistance (K29). Le passager peut encore embarquer avec son code.
+- **Absence acceptée.** Le règlement est celui d'avant : 30 % retenus, dont la moitié au chauffeur tout de suite, 70 % rendus au passager. Le passager est prévenu aussitôt (« Tu es déclaré absent à ton voyage », montant rendu, 48 heures pour contester ; ni lieu, ni nom). Même message quand l'assistance décide « absent ».
+- **Contester.** `POST /api/v1/incidents` accepte la catégorie `payment` pour une place `no_show`, 48 heures après la déclaration (`GET /api/v1/voyage-reservations/{id}/dispute-deadline` dit l'heure). Le reste est la contestation de paiement existante : réponse de l'assistance en 24 heures, remboursement au plus égal à ce que le passager a vraiment payé (ici les 30 % retenus), repris au chauffeur en faute et à Ouimoon, crédité après l'accord d'un second agent. Aucun nouveau mouvement d'argent. La catégorie `no_show_dispute` reste un signalement sans argent.
+- **Chercher un voyage.** `POST /api/v1/voyages/search`, compte connecté, corps `{"from"?, "to"?, "day"?, "cursor"?}`, tous des textes (rien dans l'adresse) :
+
+```json
+{"from": "Yaoundé", "to": "Douala", "day": "2026-12-23"}
+```
+
+  Réponse 200, jamais gardée en cache, 20 voyages au plus, le premier départ d'abord :
+
+```json
+{"voyages": [{"fromIndex": 0, "toIndex": 2, "voyage": {"voyageId": "…", "times": [], "…": "…"}}], "next": "1766473200000000_…"}
+```
+
+  `voyage` est celui de `GET /api/v1/voyages?heures=1`. Un lieu correspond quand le texte est une partie du nom de l'arrêt, sans accents ni majuscules, ou quand les deux nomment la même ville ; `fromIndex` et `toIndex` donnent le trajet trouvé. `day` : le jour de la montée, au Cameroun. `next` se renvoie dans `cursor` pour la suite ; une page peut être vide avec une suite (2 000 voyages lus au plus par demande) ; `null` : tout a été lu. 400 `INVALID_REQUEST` (champ en plus, lieu de moins de 2 ou de plus de 60 caractères, jour ou curseur invalide) ; 429 `RATE_LIMITED` au-delà de 60 recherches par minute ou 3 000 par jour. `GET /api/v1/voyages` garde ses 50 premiers départs pour les applications déjà installées.
+- **La voiture du passager.** `GET /api/v1/voyage-reservations/{reservationId}/car` :
+
+```json
+{"driver": {"firstName": "Paul", "vehicle": "Toyota Hiace", "color": "Blanc", "plate": "CE 482 AK", "vehicleCondition": null, "taxi": false},
+ "meetingPlace": "Yaoundé, gare routière", "meetingAt": "2026-12-23T07:00:00Z"}
+```
+
+  Pour le passager de cette place seulement, payée (`confirmed` ou `boarded`), jusqu'à 24 heures après son arrivée prévue. Non payée, annulée, absente, d'un autre compte ou inconnue : le même 404. `driver` est la fiche des courses en ville. `meetingPlace` est l'arrêt tel que le chauffeur l'a publié. La liste publique ne donne toujours ni couleur ni plaque.
+- **Base.** Migration V103 : `voyage_stop.waited_from` et `waited_until`, `voyage_reservation.absence_claimed_at`, vides pour l'existant.
+
+Preuves : `VoyageLiveMySqlVerificationTest`, `IncidentRefundMySqlVerificationTest`, `VoyageControllerTest`, `VoyagePresenceTest`, `VoyageSearchTest`, `DriverAlertsTest`, `voyage_search_test.dart`, `unsettled_seats_test.dart`.
