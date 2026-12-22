@@ -310,6 +310,9 @@ class DrivenRidesMySqlVerificationTest {
                 new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start), new PersistentVoyageService.Stop("Edéa", start.plus(Duration.ofHours(3))),
                 new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4, Map.of("0-1", 4000, "0-2", 6000, "1-2", 2000));
         UUID whole = voyages.reserve(marie.token, marie.client, UUID.randomUUID(), voyage.voyageId(), 0, 2, 1).reservationId();
+        // One seat to pay at a time (K80): the first is paid before the second is booked.
+        fund(marie, 10_000);
+        assertTrue(pay.pay(marie.token, marie.client, UUID.randomUUID(), "voyage", whole, "credit", null, null).applied());
         clock.advance(1);
         UUID part = voyages.reserve(marie.token, marie.client, UUID.randomUUID(), voyage.voyageId(), 1, 2, 1).reservationId();
         voyages.reserve(aminata.token, aminata.client, UUID.randomUUID(), voyage.voyageId(), 0, 1, 1);
