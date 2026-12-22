@@ -10,6 +10,15 @@ import org.springframework.web.server.ResponseStatusException;
 final class MeRequestReader {
     private MeRequestReader() { }
 
+    /** Whether the request asks for {@code only} (« heures=1 »): exactly that query, or none at all; no body either way. */
+    static boolean asked(HttpServletRequest request, String only) throws IOException {
+        String query = request.getQueryString();
+        if (query != null && !query.equals(only)) throw LoginRequestReader.invalid();
+        emptyGet(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
+            @Override public String getQueryString() { return null; }
+        });
+        return query != null;
+    }
     static void emptyGet(HttpServletRequest request) throws IOException {
         Enumeration<String> encodings = request.getHeaders("Content-Encoding");
         if (encodings != null && encodings.hasMoreElements()) {

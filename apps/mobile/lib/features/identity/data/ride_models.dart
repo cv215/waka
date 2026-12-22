@@ -194,7 +194,10 @@ class CityRideView {
   const CityRideView(this.reservationId, this.mode, this.seats, this.priceXaf, this.state, this.holdExpiresAt, this.arrivedAt,
       this.boardingCode, this.refundXaf, this.pickup, this.dropoff, {this.driverXaf = 0, this.viewerRole = 'client',
       this.driverPosition, this.driverPositionAt, this.route, this.driver, this.clientFirstName, this.discountXaf = 0,
-      this.meetingProposal, this.messagesFromOther = 0, this.etaSeconds});
+      this.meetingProposal, this.messagesFromOther = 0, this.etaSeconds, this.clientVerified = false});
+  /// For the driver, once paid (contract K84): the team accepted this client's identity video. False says nothing more:
+  /// nobody is shown as « not verified ».
+  final bool clientVerified;
   /// Founder, 15 December 2026 (« Comme Google Maps »): for the client only, the seconds left as the server estimates
   /// them: until the driver reaches the pickup (0 once he is there), then, on board, until the drop-off. Null when
   /// unknown (no fresh position of the driver) and always null for the driver.
@@ -234,13 +237,14 @@ class CityRideView {
       if (value is Map<String, dynamic> && !value.containsKey('etaSeconds')) value = {...value, 'etaSeconds': null};
       final m = _exact(value, {'reservationId', 'mode', 'seats', 'priceXaf', 'driverXaf', 'state', 'holdExpiresAt', 'arrivedAt',
         'viewerRole', 'boardingCode', 'refundXaf', 'pickup', 'dropoff', 'driverPosition', 'driverPositionAt', 'route', 'driver', 'clientFirstName', 'discountXaf',
-        'meetingProposal', 'messagesFromOther', 'etaSeconds'});
+        'meetingProposal', 'messagesFromOther', 'etaSeconds', if (value is Map && value.containsKey('clientIdentityVerified')) 'clientIdentityVerified'});
       final code = m['boardingCode'], refund = m['refundXaf'], role = m['viewerRole'];
       final seen = m['driverPosition'], seenAt = m['driverPositionAt'], eta = m['etaSeconds'];
       if (!{'shared', 'vip'}.contains(m['mode']) || !rideStates.contains(m['state']) || !{'client', 'driver'}.contains(role) ||
           (code != null && (role != 'client' || code is! String || !RegExp(r'^[0-9]{4,8}$').hasMatch(code))) ||
           ((seen == null) != (seenAt == null)) || (seen != null && role != 'client') || (m['driver'] != null && role != 'client') ||
           (eta != null && role != 'client') ||
+          (m.containsKey('clientIdentityVerified') && (role != 'driver' || m['clientIdentityVerified'] != true)) ||
           (m['clientFirstName'] != null && (role != 'driver' || m['clientFirstName'] is! String || (m['clientFirstName'] as String).length > 80))) {
         throw const FormatException();
       }
@@ -257,7 +261,8 @@ class CityRideView {
           route: _tripShape(m['route']), driver: m['driver'] == null ? null : DriverCardView.parse(m['driver']),
           clientFirstName: m['clientFirstName'] as String?, discountXaf: discount,
           meetingProposal: m['meetingProposal'] == null ? null : MeetingProposalView.parse(m['meetingProposal']),
-          messagesFromOther: _count(m['messagesFromOther']), etaSeconds: eta == null ? null : _amount(eta, max: 86400));
+          messagesFromOther: _count(m['messagesFromOther']), etaSeconds: eta == null ? null : _amount(eta, max: 86400),
+          clientVerified: m.containsKey('clientIdentityVerified'));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }
@@ -409,27 +414,6 @@ class NearbyClientView {
   }
 }
 
-/// The three route shapes of a proposal (display only): the driver's own route to his direction (null without one),
-/// the client's trip, and the driver's route with this client.
-class ProposalPathsView {
-  const ProposalPathsView(this.normal, this.client, this.combined);
-  final List<RidePoint>? normal;
-  final List<RidePoint>? client, combined;
-  static ProposalPathsView parse(Object? value) {
-    try {
-      final m = _exact(value, {'normal', 'client', 'combined'});
-      List<RidePoint>? path(Object? v) {
-        if (v == null) return null;
-        if (v is! String) throw const FormatException();
-        return List.unmodifiable(decodePolyline(v).map((p) => RidePoint(p.$1, p.$2)));
-      }
-      return ProposalPathsView(path(m['normal']), path(m['client']), path(m['combined']));
-    } on FormatException {
-      throw const PhotoProblem(PhotoFailure.invalidResponse);
-    }
-  }
-}
-
 /// One stop of the driver's tour: a client's pickup or drop-off, in the order the server chose.
 class RideStop {
   const RideStop(this.kind, this.reservationId, this.point);
@@ -510,6 +494,9 @@ class PastRideView {
   final bool disputeUntilSent;
   final RidePoint? dropoff;
 
+  /// Paid by the client, as the server counts it: a cancellation before the payment ends without any refund.
+  bool get paid => {'finished', 'client_absent'}.contains(state) || (state.startsWith('cancelled') && refundXaf != null);
+
   static const _fields = {'reservationId', 'mode', 'seats', 'priceXaf', 'refundXaf', 'state', 'createdAt', 'dropoff'};
   /// Each one optional (an older server), alone; any other field is still refused.
   static const _optional = {'endedAt', 'disputeUntil'};
@@ -531,6 +518,42 @@ class PastRideView {
             _amount(m['priceXaf'], min: 1), refund == null ? null : _amount(refund), m['state'] as String, created,
             m['dropoff'] == null ? null : RidePoint.parse(m['dropoff']), endedAt: ended, disputeUntil: until,
             disputeUntilSent: m.containsKey('disputeUntil'));
+      }));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
+/// A city ride the account drove (contract K84), for Activité in the driver app: his share, never the client's price.
+class DrivenRideView {
+  const DrivenRideView(this.reservationId, this.mode, this.seats, this.driverXaf, this.state, this.createdAt, this.endedAt,
+      this.clientFirstName, this.paid, this.shareHeld);
+  final String reservationId, mode, state;
+  /// What he earned: 0 when the ride did not finish.
+  final int seats, driverXaf;
+  final DateTime createdAt;
+  final DateTime? endedAt;
+  /// The first name or nickname the client chose, as during the ride; null when there is none any more.
+  final String? clientFirstName;
+  /// The client had paid: a problem may be reported.
+  final bool paid;
+  /// The share still waits for the client's « Es-tu bien arrivé ? » or for the assistance.
+  final bool shareHeld;
+
+  static List<DrivenRideView> parseList(Object? value) {
+    try {
+      if (value is! List || value.length > 30) throw const FormatException();
+      return List.unmodifiable(value.map((v) {
+        final m = _exact(v, {'reservationId', 'mode', 'seats', 'driverXaf', 'state', 'createdAt', 'endedAt', 'clientFirstName', 'paid', 'shareHeld'});
+        final name = m['clientFirstName'], share = _amount(m['driverXaf']);
+        if (!{'shared', 'vip'}.contains(m['mode']) || !{'finished', 'client_absent', 'cancelled_by_client', 'cancelled_by_driver'}.contains(m['state']) ||
+            (name != null && (name is! String || name.length > 80)) || m['paid'] is! bool || m['shareHeld'] is! bool ||
+            (m['state'] != 'finished' && (share != 0 || m['shareHeld'] == true))) {
+          throw const FormatException();
+        }
+        return DrivenRideView(_id(m['reservationId']), m['mode'] as String, _amount(m['seats'], min: 1, max: 5), share, m['state'] as String,
+            _instant(m['createdAt']), _instantOrNull(m['endedAt']), name as String?, m['paid'] as bool, m['shareHeld'] as bool);
       }));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);

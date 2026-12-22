@@ -26,7 +26,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: MyDataPage(login: login)));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pumpAndSettle();
-    expect(find.text('Aucune activité pour l’instant.'), findsOneWidget);
+    expect(find.text('Aucune demande pour l’instant.'), findsOneWidget);
     expect(find.text('Demander la suppression'), findsNothing, reason: 'la suppression se fait maintenant dans l’application');
 
     await tester.tap(find.text('Demander mes données'));

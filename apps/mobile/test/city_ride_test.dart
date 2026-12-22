@@ -428,7 +428,7 @@ void main() {
     expect(find.text('Pour vous'), findsOneWidget);
     await tester.tap(find.text('Où vas-tu ?'));
     await settle(tester);
-    expect(find.text('Planifie ta course'), findsOneWidget);
+    expect(find.text('Ton trajet'), findsOneWidget);
     expect(_field(tester, 'champ-depart'), 'Ma position', reason: 'the pickup is the phone position');
     expect(find.text('carte D-'), findsOneWidget, reason: 'the map under the search, which can be lowered');
     expect(find.byType(DraggableScrollableSheet), findsOneWidget);
@@ -550,7 +550,7 @@ void main() {
     await _type(tester, 'champ-arrivee', 'Bast');
     await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
     await settle(tester);
-    expect(find.text('Planifie ta course'), findsOneWidget, reason: 'back to the search; choosing Maison asked no price');
+    expect(find.text('Ton trajet'), findsOneWidget, reason: 'back to the search; choosing Maison asked no price');
     expect(find.textContaining('Commander'), findsNothing);
     expect(find.text('Ajouter Maison'), findsNothing);
     expect(find.bySemanticsLabel('Maison : Bastos'), findsOneWidget, reason: 'read aloud with its address');
@@ -891,7 +891,7 @@ void main() {
       _fullyVisible(tester, rideMessage(PhotoFailure.invalidResponse));
     });
 
-    testWidgets('$name : dans « Planifie ta course », le message est au-dessus des champs, visible clavier ouvert', (tester) async {
+    testWidgets('$name : dans « Ton trajet », le message est au-dessus des champs, visible clavier ouvert', (tester) async {
       final (_, server) = await _open(tester, size: size, inShell: true, gps: null);
       await tester.tap(find.text('Où vas-tu ?'));
       await settle(tester);
@@ -899,7 +899,7 @@ void main() {
       await _type(tester, 'champ-arrivee', 'Bast');
       await tester.tap(find.widgetWithText(ListTile, 'Bastos'));
       await settle(tester);
-      expect(find.text('Planifie ta course'), findsOneWidget);
+      expect(find.text('Ton trajet'), findsOneWidget);
       _fullyVisible(tester, rideMessage(PhotoFailure.distanceOutOfRange));
       // The keyboard may still be open over the lower part of the screen: the message stays above it.
       tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.45);

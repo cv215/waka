@@ -1750,6 +1750,25 @@ Audit du 21 décembre 2026, premier blocage ; le fondateur : « Oui, corrige les
 - **Personne.** À la fin des 2 minutes, si l'écran ne le montre pas déjà : `no_driver`, sans son, une seule fois.
 - **Dans l'application**, sous la recherche : « Tu peux verrouiller ton téléphone » seulement quand ce téléphone est autorisé et inscrit ; sinon « Me prévenir » ; et quand l'appareil ne peut rien recevoir, « Garde Ouimoon ouvert ».
 
+### K84 - Courses conduites, identité vérifiée du client, villes d'une réservation (22 décembre 2026)
+
+Fondateur, 22 décembre 2026 : « Qu'il n'y ait pas de fonctionnalité inutile sur l'application, que tout ce qui est sur l'application ait de vrais rôles. » Aucune migration.
+
+- **Les courses conduites.** `GET /api/v1/driver/past-rides`, compte connecté, sans paramètre (400 sinon), sans session 401. Les 30 dernières courses en ville que ce compte a conduites, terminées ou annulées, la plus récente en premier ; jamais celles en cours (`/driver/rides`), jamais une course expirée sans paiement, jamais celles d'un autre. Un compte qui n'a rien conduit reçoit `[]`.
+
+```json
+[{"reservationId": "…", "mode": "shared", "seats": 1, "driverXaf": 279, "state": "finished",
+  "createdAt": "2026-12-22T08:00:00Z", "endedAt": "2026-12-22T08:25:00Z", "clientFirstName": "Marie", "paid": true, "shareHeld": false}]
+```
+
+  `driverXaf` : sa part, moins ce qu'un remboursement accepté lui a repris ; 0 si la course n'est pas allée au bout. Jamais le prix du client, son remboursement, ses points de départ et d'arrivée ni son compte. `clientFirstName` : le prénom ou le surnom choisi, comme pendant la course ; `null` sans nom, ou si le compte est fermé. `paid` : le client avait payé, donc un problème se signale (`POST /api/v1/incidents`, règles inchangées : 404 pour la course d'un autre, 30 jours après la fin). `shareHeld` : la part attend la réponse du client (« Es-tu bien arrivé ? ») ou l'assistance.
+- **L'identité vérifiée du client.** `GET /api/v1/driver/rides?identite=1` ajoute `"clientIdentityVerified": true` aux courses payées et en cours dont le client a une vidéo d'identité acceptée. Le champ est absent dans tous les autres cas (pas de vidéo, en attente, refusée, course non payée) : l'application n'affiche jamais « non vérifiée ». Sans `identite=1`, la réponse est celle d'avant ; toute autre requête : 400. Rien de la vidéo ni de la carte n'est transmis.
+- **Les villes d'une réservation.** `GET /api/v1/me/voyage-reservations?villes=1` ajoute `fromPlace` et `toPlace` (les deux arrêts du tronçon réservé). Sans `villes=1`, la réponse est celle d'avant ; toute autre requête : 400.
+- **Ordre de mise en ligne.** Le serveur d'abord : une application qui demande `identite=1` ou `villes=1` à un serveur plus ancien reçoit 400.
+- **Écrans.** « Activité » du chauffeur : ses courses, sa part, « Signaler un problème » après la course. « Activité » du client : « À venir » avec les villes, vers « Mes réservations ». « Signaler » ne paraît que pour une course ou une place payée (`NOT_REPORTABLE` sinon).
+
+Preuves : `DrivenRidesMySqlVerificationTest`, `RideHistoryControllerTest`, `VoyageControllerTest`, `fonctions_utiles_test.dart`, `driver_ride_test.dart`.
+
 ### K85 - Répondre à une demande sur ses données ; accueil de l'administration complet (22 décembre 2026)
 
 Le fondateur : « que tout ce qui est sur l'application ait de vrais rôles ». L'application promettait « Ouimoon te répondra après examen », mais l'agent ne voyait ni la personne ni une adresse, et la clôture n'envoyait rien. Aucune migration.

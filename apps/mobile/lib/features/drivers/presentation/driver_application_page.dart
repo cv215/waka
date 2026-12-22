@@ -553,7 +553,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       Text(switch (current.state) {
         'submitted' => tr('Merci, ton dossier est bien envoyé. L’équipe Ouimoon va l’étudier et te recontactera.'),
         'approved' => tr('Tu peux passer en mode chauffeur. L’accès dépend aussi de la validité de tes pièces et, pour un particulier, de l’abonnement.'),
-        _ => '',
+        'refused' => tr('Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, « Devenir chauffeur ».'),
+        'replaced' => tr('Un dossier plus récent a pris sa place.'),
+        _ => tr('Ce dossier est fermé. Compte, « Devenir chauffeur », montre la suite.'),
       }),
       if (decisions.isNotEmpty) ...[
         const SizedBox(height: 16),

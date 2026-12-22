@@ -24,6 +24,10 @@ Map<String, String> get _stateLabels => {
   'received': tr('reçue'),
   'valid': tr('encore valable'),
   'expired': tr('plus valable'),
+  // Founder, 22 December 2026: these three were shown as the server writes them, in English.
+  'closed': tr('traitée'),
+  'replaced': tr('remplacée par une plus récente'),
+  'withdrawn': tr('autorisation retirée'),
 };
 
 /// « 1 nov. à 08:00 ».
@@ -114,16 +118,20 @@ class _MyDataPageState extends State<MyDataPage> {
           if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!)),
           const Divider(height: 32),
           Row(children: [
-            Expanded(child: Text(tr('Ce que Ouimoon a enregistré'), style: Theme.of(context).textTheme.titleLarge)),
+            Expanded(child: Text(tr('Tes demandes'), style: Theme.of(context).textTheme.titleLarge)),
             IconButton(tooltip: tr('Actualiser'), onPressed: _flow.busy ? null : _flow.refresh, icon: const Icon(Icons.refresh)),
           ]),
-          if (items == null) _flow.busy ? const WakaLoading() : Text(tr('L’activité n’a pas pu être lue : appuie sur l’icône Actualiser pour réessayer.')),
-          if (items != null && items.isEmpty) Text(tr('Aucune activité pour l’instant.')),
+          // Only these three: the rides, the payments and the rest come with « Demander mes données ».
+          Text(tr('Ton dossier chauffeur, tes demandes sur tes données et les prix demandés pour une course. Tes courses sont dans « Activité ».'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          if (items == null) _flow.busy ? const WakaLoading() : Text(tr('Tes demandes n’ont pas pu être lues : touche l’icône Actualiser pour réessayer.')),
+          if (items != null && items.isEmpty) Text(tr('Aucune demande pour l’instant.')),
           for (final item in items ?? const <ActivityItem>[])
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(_typeLabels[item.objectType] ?? item.objectType),
-              subtitle: Text('${_stateLabels[item.state] ?? item.state} · ${_when(item.at)}'),
+              // A state this version does not know is left out, never shown as the server writes it.
+              subtitle: Text([?_stateLabels[item.state], _when(item.at)].join(' · ')),
             ),
           if (_flow.hasMore)
             TextButton(onPressed: _flow.busy ? null : _flow.more, child: Text(tr('Voir plus'))),

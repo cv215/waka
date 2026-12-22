@@ -163,11 +163,13 @@ public final class VoyageController {
 
     @GetMapping(path = "/api/v1/me/voyage-reservations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentVoyageService.ReservationView>> myReservations(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
+        // Founder, 22 December 2026 (K84): {@code ?villes=1} asks for the places too; an app from before reads the list unchanged.
+        boolean places = MeRequestReader.asked(request, "villes=1");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().myReservations(token, client)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> places
+                    ? service().myReservationsWithPlaces(token, client) : service().myReservations(token, client)));
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -222,13 +224,9 @@ public final class VoyageController {
      * nothing and reads the voyages exactly as before. Any other query is refused, as before.
      */
     private static boolean timesAsked(HttpServletRequest request) throws IOException {
-        String query = request.getQueryString();
-        if (query != null && !query.equals("heures=1")) throw LoginRequestReader.invalid();
-        MeRequestReader.emptyGet(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
-            @Override public String getQueryString() { return null; }
-        });
-        return query != null;
+        return MeRequestReader.asked(request, "heures=1");
     }
+
 
     private static List<PersistentVoyageService.VoyageView> shown(List<PersistentVoyageService.VoyageView> voyages, boolean times) {
         return times ? voyages : voyages.stream().map(PersistentVoyageService.VoyageView::withoutTimes).toList();

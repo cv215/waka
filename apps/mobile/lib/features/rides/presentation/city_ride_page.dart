@@ -219,7 +219,7 @@ class _CityRidePageState extends State<CityRidePage> {
   RidePoint? _origin, _destination;
   /// Which point the field and a touch on the map set: the destination, unless the client changes the pickup.
   _Field _active = _Field.destination;
-  /// The search (« Planifie ta course ») is open over the map; at rest the home page shows instead of the map.
+  /// The search (« Ton trajet ») is open over the map; at rest the home page shows instead of the map.
   bool _editing = false;
   /// Choosing the point by moving the map under a fixed pin; [_centre] is the point under it.
   bool _pinning = false;
@@ -986,7 +986,7 @@ class _CityRidePageState extends State<CityRidePage> {
   static String get _hereLabel => tr('Ma position');
   static String get _onMap => tr('Point sur la carte');
 
-  /// Opens « Planifie ta course » on [field] (the pickup from the home's first row, else the destination).
+  /// Opens « Ton trajet » on [field] (the pickup from the home's first row, else the destination).
   void _startPlan(_Field field) => setState(() {
     _editing = true;
     _pinning = false;
@@ -1092,28 +1092,19 @@ class _CityRidePageState extends State<CityRidePage> {
           for (final action in widget.actions ?? const <Widget>[]) action,
         ]),
         const SizedBox(height: 6),
-        // The big search, as on Uber: a grey stadium, the question in bold, « Maintenant » on the right.
+        // The big search, as on Uber: a grey stadium, the question in bold. Nothing about the hour (founder, 22
+        // December 2026): a ride always leaves now.
         Semantics(button: true, label: tr('Où vas-tu ?'), excludeSemantics: true, child: Material(
           color: scheme.surfaceContainerHigh,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: _busy ? null : () => _startPlan(_Field.destination),
-            child: SizedBox(height: 60, child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 8, 0), child: Row(children: [
+            child: SizedBox(height: 60, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Row(children: [
               Icon(Icons.search, size: 26, color: scheme.onSurface),
               const SizedBox(width: 12),
               Expanded(child: Text(tr('Où vas-tu ?'), maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: scheme.onSurface))),
-              Container(
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(color: scheme.surface, borderRadius: BorderRadius.circular(20)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.schedule, size: 18, color: scheme.onSurface),
-                  const SizedBox(width: 6),
-                  Text(tr('Maintenant'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface)),
-                ]),
-              ),
             ]))),
           ),
         )),
@@ -1154,10 +1145,6 @@ class _CityRidePageState extends State<CityRidePage> {
           Expanded(child: _tile(tr('Partagé'), _car(vip: false), () { setState(() => _mode = 'shared'); _startPlan(_Field.destination); })),
           const SizedBox(width: 10),
           Expanded(child: _tile('VIP', _car(vip: true), () { setState(() => _mode = 'vip'); _startPlan(_Field.destination); })),
-          if (widget.onOpenVoyages case final open?) ...[
-            const SizedBox(width: 10),
-            Expanded(child: _tile(tr('Voyages'), Icon(Icons.route_outlined, size: 30, color: scheme.onSurface), open)),
-          ],
           if (widget.onOpenOffers case final open?) ...[
             const SizedBox(width: 10),
             Expanded(child: _tile(tr('Offres'), Icon(Icons.local_offer_outlined, size: 28, color: scheme.onSurface), open)),
@@ -1202,7 +1189,7 @@ class _CityRidePageState extends State<CityRidePage> {
     ));
   }
 
-  /// 1b. « Planifie ta course »: a sheet over the map that the client raises or lowers with a finger (Uber).
+  /// 1b. « Ton trajet »: a sheet over the map that the client raises or lowers with a finger (Uber).
   Widget _planSheet() {
     final theme = Theme.of(context), scheme = theme.colorScheme;
     final saving = _saving;
@@ -1234,7 +1221,7 @@ class _CityRidePageState extends State<CityRidePage> {
                 Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: tr('Retour'), onPressed: _closeSearch,
                     icon: const Icon(Icons.arrow_back))),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 52), child: Text(
-                    saving != null ? (saving == 'home' ? tr('Adresse de ta maison') : tr('Adresse de ton travail')) : tr('Planifie ta course'),
+                    saving != null ? (saving == 'home' ? tr('Adresse de ta maison') : tr('Adresse de ton travail')) : tr('Ton trajet'),
                     maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scheme.onSurface))),
               ])),
@@ -1244,8 +1231,6 @@ class _CityRidePageState extends State<CityRidePage> {
               else ...[
                 const SizedBox(height: 6),
                 Row(children: [
-                  _chip(Icons.schedule, tr('Maintenant')),
-                  const SizedBox(width: 8),
                   _chip(Icons.person_outline, _people == 1 ? tr('Pour moi') : '$_people personnes',
                       onTap: _busy ? null : _choosePeople),
                 ]),
@@ -1726,7 +1711,7 @@ class _CityRidePageState extends State<CityRidePage> {
         TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
       if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
-      if (_incidents.available && reportableRideStates.contains(ride.state))
+      if (_incidents.available && reportableRide(ride))
         TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
             label: Text(tr('Signaler un problème'))),
     ];

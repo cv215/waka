@@ -187,9 +187,4 @@ class SubscriptionPeriodView {
     return SubscriptionPeriodView(_id(v['periodId']), _in(v['state'], const {'awaiting_payment', 'paid', 'refunded'}),
         _amount(v['priceXaf']), _time(v['startsAt'], required: false), _time(v['endsAt'], required: false));
   }
-
-  static List<SubscriptionPeriodView> parseList(Object? value) {
-    if (value is! List || value.length > 50) _bad();
-    return List.unmodifiable(value.map(parse));
-  }
 }

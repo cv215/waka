@@ -19,7 +19,6 @@ String _publishRefusal(PhotoFailure failure) => switch (failure) {
 /// One stop of the form. The prices are kept by pair of stops, so adding or removing one leaves the others as written.
 class _StopDraft {
   final place = TextEditingController();
-  DateTime? time;
   // Founder, 22 December 2026: a place chosen in the list, a few words of the driver's own, and for a stopover how long
   // the car waits there. No time but the departure's: the server calculates the others.
   final detail = TextEditingController();
@@ -41,8 +40,8 @@ class _StopDraft {
 
 /// The driver's listing: stops (departure, stopovers, arrival), seats and a price for every pair of stops.
 class PublishVoyagePage extends StatefulWidget {
-  const PublishVoyagePage({super.key, required this.pickDateTime, required this.onPublish, this.loadMaxSeats, this.breaks = false,
-      this.onCompleteCar, this.searchPlaces, this.computeTimes, this.onPublishPlanned});
+  const PublishVoyagePage({super.key, required this.pickDateTime, required this.searchPlaces, required this.computeTimes,
+      required this.onPublish, this.loadMaxSeats, this.breaks = false, this.onCompleteCar});
   final PickDateTime pickDateTime;
   /// The driver may announce his breaks (founder, 15 December 2026); not with a server that does not know them.
   final bool breaks;
@@ -52,17 +51,15 @@ class PublishVoyagePage extends StatefulWidget {
   final Future<int> Function()? loadMaxSeats;
   /// Opens the page where he completes his car.
   final Future<void> Function()? onCompleteCar;
+  /// Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »): the driver chooses
+  /// places of the list, the departure time and how long each stopover lasts; the server calculates every other time and
+  /// the page shows them.
+  final Future<List<VoyagePlace>> Function(String query) searchPlaces;
+  final Future<List<PlannedStop>> Function(DateTime departure, List<StopChoice> stops, int shortBreaks, int mealBreaks) computeTimes;
   /// Null once the server accepted the listing, otherwise what to tell the driver; the form stays filled in. Founder,
   /// 16 December 2026: the words used to appear on the page hidden behind this one.
-  final Future<String?> Function(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) onPublish;
-  /// Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »): with these three, the
-  /// driver chooses places of the list, the departure time and how long each stopover lasts; the server calculates every
-  /// other time and the page shows them. Without them, the form of before.
-  final Future<List<VoyagePlace>> Function(String query)? searchPlaces;
-  final Future<List<PlannedStop>> Function(DateTime departure, List<StopChoice> stops, int shortBreaks, int mealBreaks)? computeTimes;
-  /// Like [onPublish]: null once published.
   final Future<String?> Function(DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks,
-      int mealBreaks)? onPublishPlanned;
+      int mealBreaks) onPublish;
   @override
   State<PublishVoyagePage> createState() => _PublishVoyagePageState();
 }
@@ -72,6 +69,8 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
   final Map<(_StopDraft, _StopDraft), TextEditingController> _prices = {};
   /// Every stop ever made: one taken off may come back, so all are released with the page.
   late final List<_StopDraft> _made = [..._stops];
+  /// The only time the driver chooses.
+  DateTime? _departure;
   int _seats = 1, _maxSeats = 5, _shortBreaks = 0, _mealBreaks = 0;
   bool _carMissing = false, _sending = false;
   String? _refusal;
@@ -81,8 +80,6 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
   Timer? _timesWait;
   /// Only the answer to the last calculation asked is shown.
   int _timesAsked = 0;
-
-  bool get _auto => widget.searchPlaces != null && widget.computeTimes != null && widget.onPublishPlanned != null;
 
   @override
   void initState() {
@@ -124,8 +121,8 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
 
   TextEditingController _price((int, int) pair) => _prices.putIfAbsent((_stops[pair.$1], _stops[pair.$2]), TextEditingController.new);
 
-  bool get _started => _stops.length > 2 ||
-      _stops.any((s) => s.place.text.trim().isNotEmpty || s.time != null || s.detail.text.trim().isNotEmpty) ||
+  bool get _started => _stops.length > 2 || _departure != null ||
+      _stops.any((s) => s.place.text.trim().isNotEmpty || s.detail.text.trim().isNotEmpty) ||
       _prices.values.any((p) => p.text.trim().isNotEmpty);
 
   bool _stopover(_StopDraft stop) => stop != _stops.first && stop != _stops.last;
@@ -144,25 +141,6 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
 
   String? get _problem {
     if (_carMissing) return tr('Complète d’abord ta voiture : il manque son nombre de places.');
-    return _auto ? _plannedProblem : _typedProblem;
-  }
-
-  String? get _typedProblem {
-    for (var i = 0; i < _stops.length; i++) {
-      final place = _stops[i].place.text.trim(), time = _stops[i].time;
-      if (place.length < 2 || place.length > 60) return tr('Donne un nom à chaque arrêt (2 à 60 caractères).');
-      if (time == null) return tr('Choisis la date et l’heure de chaque arrêt.');
-      if (i > 0 && !time.isAfter(_stops[i - 1].time!)) return tr('Chaque arrêt doit venir après le précédent.');
-    }
-    final departure = _stops.first.time!;
-    if (_departureProblem(departure) case final words?) return words;
-    if (_stops.last.time!.difference(departure) > _maxLength) {
-      return tr('Un voyage dure 48 h au plus entre le départ et l’arrivée.');
-    }
-    return _priceProblem;
-  }
-
-  String? get _plannedProblem {
     if (_stops.any((s) => s.chosen == null)) return tr('Choisis chaque lieu dans la liste.');
     for (var i = 1; i < _stops.length; i++) {
       if (_stops[i].chosen == _stops[i - 1].chosen) return tr('Deux arrêts qui se suivent ne peuvent pas être le même lieu.');
@@ -173,7 +151,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
         return tr('La précision de {place} est trop longue : raccourcis-la.', {'place': name});
       }
     }
-    final departure = _stops.first.time;
+    final departure = _departure;
     if (departure == null) return tr('Choisis la date et l’heure du départ.');
     if (_departureProblem(departure) case final words?) return words;
     if (_stops.any((s) => _stopover(s) && s.wait == null)) return tr('Choisis la durée de chaque escale.');
@@ -213,20 +191,19 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
   });
 
   void _timesChanged() {
-    if (!_auto) return;
     _timesWait?.cancel();
     _planned = null;
     _timesFailure = null;
     final asked = ++_timesAsked;
-    if (_choices() == null || _stops.first.time == null) return;
+    if (_choices() == null || _departure == null) return;
     _timesWait = Timer(const Duration(milliseconds: 400), () => _computeTimes(asked));
   }
 
   Future<void> _computeTimes(int asked) async {
-    final choices = _choices(), departure = _stops.first.time;
+    final choices = _choices(), departure = _departure;
     if (!mounted || asked != _timesAsked || choices == null || departure == null) return;
     try {
-      final planned = await widget.computeTimes!(departure, choices, _shortBreaks, _mealBreaks);
+      final planned = await widget.computeTimes(departure, choices, _shortBreaks, _mealBreaks);
       if (planned.length != choices.length) throw const PhotoProblem(PhotoFailure.invalidResponse);
       if (mounted && asked == _timesAsked) setState(() => _planned = planned);
     } on PhotoProblem catch (problem) {
@@ -261,7 +238,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
 
   Future<void> _search(_StopDraft stop, String text, int asked) async {
     try {
-      final found = await widget.searchPlaces!(text);
+      final found = await widget.searchPlaces(text);
       if (mounted && asked == stop.searches) setState(() { stop.found = found; stop.nothingFound = found.isEmpty; });
     } on PhotoProblem catch (problem) {
       if (mounted && asked == stop.searches) setState(() { stop.found = const []; stop.searchFailure = problem.failure; });
@@ -280,12 +257,11 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
     });
   }
 
-  Future<void> _pick(int i) async {
-    final before = i == 0 ? null : _stops[i - 1].time, stop = _stops[i];
-    final earliest = before ?? DateTime.now().add(_minNotice);
+  Future<void> _pickDeparture() async {
+    final earliest = DateTime.now().add(_minNotice);
     final picked = await widget.pickDateTime(context,
-        earliest: earliest, initial: stop.time ?? earliest.add(const Duration(hours: 1)));
-    if (picked != null && mounted) _retime(() => stop.time = picked);
+        earliest: earliest, initial: _departure ?? earliest.add(const Duration(hours: 1)));
+    if (picked != null && mounted) _retime(() => _departure = picked);
   }
 
   void _addStop() {
@@ -322,10 +298,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
     String? refusal;
     try {
       final prices = {for (final pair in _pairs) '${pair.$1}-${pair.$2}': int.parse(_price(pair).text.trim())};
-      refusal = _auto
-          ? await widget.onPublishPlanned!(_stops.first.time!, _choices(details: true)!, _seats, prices, _shortBreaks, _mealBreaks)
-          : await widget.onPublish([for (final stop in _stops) VoyageStop(stop.place.text.trim(), stop.time!)], _seats, prices,
-              _shortBreaks, _mealBreaks);
+      refusal = await widget.onPublish(_departure!, _choices(details: true)!, _seats, prices, _shortBreaks, _mealBreaks);
     } finally {
       if (mounted) setState(() { _sending = false; _refusal = refusal; });
     }
@@ -363,31 +336,18 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
 
   String _label(int i) => i == 0 ? tr('Lieu de départ') : i < _stops.length - 1 ? tr('Escale {i}', {'i': i}) : tr('Lieu d’arrivée');
 
-  Widget _departureRow(_StopDraft stop, int i) => Row(children: [
-    Expanded(child: Text(stop.time == null ? tr('Date et heure à choisir') : _when(stop.time!))),
-    TextButton(onPressed: () => _pick(i),
-        child: Text(i == 0 ? tr('Choisir – départ') : tr('Choisir – arrêt {n}', {'n': i + 1}))),
+  Widget _departureRow() => Row(children: [
+    Expanded(child: Text(_departure == null ? tr('Date et heure à choisir') : _when(_departure!))),
+    TextButton(onPressed: _pickDeparture, child: Text(tr('Choisir – départ'))),
   ]);
 
   Widget _removeButton(int i) => Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => _removeStop(i),
       icon: const Icon(Icons.delete_outline), label: Text(tr('Retirer cette escale'))));
 
-  Widget _stopCard(int i) {
-    final stop = _stops[i], stopover = i > 0 && i < _stops.length - 1;
-    return Card(key: ObjectKey(stop), child: Padding(padding: const EdgeInsets.all(12), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(controller: stop.place, onChanged: (_) => _change(), decoration: InputDecoration(labelText: _label(i))),
-        _departureRow(stop, i),
-        if (stopover) _removeButton(i),
-      ],
-    )));
-  }
-
   /// The calculated times of a stop: none for the departure, the arrival for the last one, and the arrival and the moment
   /// the road starts again for a stopover.
   Widget? _plannedLine(int i) {
-    final planned = _planned, departure = _stops.first.time;
+    final planned = _planned, departure = _departure;
     if (planned == null || departure == null || i == 0) return null;
     final stop = planned[i], at = _onTheDay(stop.arrivesAt, departure);
     return Text(i == _stops.length - 1
@@ -423,7 +383,7 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
         ],
         TextField(controller: stop.detail, maxLength: _maxDetail, onChanged: (_) => _change(), decoration: InputDecoration(
             labelText: tr('Précision (facultatif)'), hintText: tr('gare routière, carrefour, station…'), counterText: '')),
-        if (i == 0) _departureRow(stop, i),
+        if (i == 0) _departureRow(),
         if (stopover)
           DropdownButtonFormField<int>(
             initialValue: stop.wait,
@@ -439,10 +399,10 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), problem = _problem, auto = _auto;
+    final theme = Theme.of(context), problem = _problem;
     String name(int i) => _stops[i].place.text.trim().isEmpty ? tr('arrêt {v1}', {'v1': i + 1}) : _stops[i].place.text.trim();
-    final from = _stops.first.time, to = auto ? _planned?.last.arrivesAt : _stops.last.time;
-    final retry = auto && _refusal == null && _timesFailure != null && _retryable.contains(_timesFailure) &&
+    final from = _departure, to = _planned?.last.arrivesAt;
+    final retry = _refusal == null && _timesFailure != null && _retryable.contains(_timesFailure) &&
         problem == voyageMessage(_timesFailure!);
     return PopScope(
       canPop: !_started && !_sending,
@@ -451,11 +411,10 @@ class _PublishVoyagePageState extends State<PublishVoyagePage> {
         appBar: AppBar(title: Text(tr('Publier un voyage'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           if (_carMissing) _carCard(theme),
-          if (auto)
-            Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
-                tr('Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.'),
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
-          for (var i = 0; i < _stops.length; i++) auto ? _placeCard(i, theme) : _stopCard(i),
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
+              tr('Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.'),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
+          for (var i = 0; i < _stops.length; i++) _placeCard(i, theme),
           if (_stops.length < 6)
             TextButton.icon(onPressed: _addStop, icon: const Icon(Icons.add_location_alt_outlined), label: Text(tr('Ajouter une escale'))),
           if (from != null && to != null && to.isAfter(from))

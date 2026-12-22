@@ -69,8 +69,16 @@ public final class RideController {
 
     @GetMapping(path = "/api/v1/driver/rides", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentRideService.RideView>> driverRides(HttpServletRequest request) throws IOException {
+        // {@code ?identite=1} asks which clients have a verified identity (K84); an app from before reads the list unchanged.
+        boolean identity = MeRequestReader.asked(request, "identite=1");
+        return call(request, (token, client) -> service().driverRides(token, client, identity), HttpStatus.OK);
+    }
+
+    /** Founder, 22 December 2026 (K84): the rides the caller drove, for « Activité » in the driver app. */
+    @GetMapping(path = "/api/v1/driver/past-rides", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<PersistentRideService.DrivenRide>> drivenRides(HttpServletRequest request) throws IOException {
         MeRequestReader.emptyGet(request);
-        return call(request, (token, client) -> service().driverRides(token, client), HttpStatus.OK);
+        return call(request, (token, client) -> service().drivenRides(token, client), HttpStatus.OK);
     }
 
     private static GeoPoint point(Map<String, Object> body, String latitude, String longitude) {

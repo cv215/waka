@@ -166,7 +166,7 @@ void main() {
       await tester.tap(find.text('Passe en ligne'));
       await settle(tester);
       expect(find.text('Disponible une fois ton dossier approuvé.'), findsWidgets);
-      expect(find.text('Ouvrir le mode chauffeur'), findsNothing);
+      expect(find.text('Conduire'), findsNothing);
     });
 
     testWidgets('dossier envoyé : en cours d’examen, aucune action sur le dossier', (tester) async {

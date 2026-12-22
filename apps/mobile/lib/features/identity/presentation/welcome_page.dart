@@ -500,6 +500,9 @@ class _WelcomePageState extends State<WelcomePage> {
     title: tr('Ton nom complet'),
     subtitle: _path == _Path.signIn
         ? tr('Ce compte est nouveau : il ne manque que ton nom pour entrer.')
+        // The driver app has no driver of its own: there, it is his clients who read his first name.
+        : appVariant == AppVariant.driver
+        ? tr('Dernière étape : tes clients verront ton prénom.')
         : tr('Dernière étape : ton chauffeur verra ce nom.'),
     field: TextField(
       controller: _name,

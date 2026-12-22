@@ -14,4 +14,8 @@ void main() {
   test('exemple de Google : longitudes négatives', () {
     expect(decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@'), [(38.5, -120.2), (40.7, -120.95), (43.252, -126.453)]);
   });
+
+  test('un tracé illisible est refusé, jamais deviné', () {
+    expect(() => decodePolyline('a b'), throwsFormatException);
+  });
 }

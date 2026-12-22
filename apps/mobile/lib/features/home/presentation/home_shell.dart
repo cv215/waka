@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/app_variant.dart';
+import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -74,6 +75,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (appVariant.drives) showDrivingTab = _showDriving;
     _readAccess();
     _reportZone();
     _reportDevice();
@@ -125,6 +127,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (showDrivingTab == _showDriving) showDrivingTab = null;
     usefulActions.removeListener(_usefulAction);
     appLanguage.removeListener(_languageChanged);
     _notificationsOffer?.cancel();
@@ -190,12 +193,25 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// The trip of a ride that is too long, searched in Voyages; counted so that each opening searches again.
   VoyageRoute? _route;
   int _routeVisit = 0;
+  /// Opened from a trip to come in Activité: Voyages starts on « Mes réservations ».
+  bool _bookings = false;
   /// Voyages was opened from that ride: the phone's back button returns to it instead of leaving the app.
   bool _backToRide = false;
 
   void _openVoyages([VoyageRoute? route]) {
     _select(1);
-    if (route != null) setState(() { _route = route; _routeVisit++; _backToRide = true; });
+    if (route != null) setState(() { _route = route; _routeVisit++; _bookings = false; _backToRide = true; });
+  }
+
+  void _openBookings() {
+    _select(1);
+    setState(() { _route = null; _routeVisit++; _bookings = true; });
+  }
+
+  void _showDriving() {
+    _select(0);
+    // Where one app holds both sides, the first tab must show the driver's.
+    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = true);
   }
 
   void _select(int i) {
@@ -282,9 +298,9 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               ),
             ))),
         ]),
-        widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login, route: _route, routeVisit: _routeVisit,
+        widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login, route: _route, routeVisit: _routeVisit, bookings: _bookings,
             mapBuilder: widget.mapBuilder, readPosition: widget.readPosition) : const SizedBox.shrink()),
-        ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0)),
+        ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0), openBookings: _openBookings),
         AccountTab(visit: _accountVisit, login: login),
       ])),
       bottomNavigationBar: full ? null : Column(mainAxisSize: MainAxisSize.min, children: [

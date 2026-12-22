@@ -4,6 +4,7 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
+import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_models.dart';
 import 'urgency_sheet.dart';
@@ -20,6 +21,9 @@ const voyageReportCategories = ['no_show_dispute', 'safety', 'behaviour', 'cash_
 /// A city ride a party may report: paid (in progress), or ended in any way except unpaid.
 const reportableRideStates = {'confirmed', 'driver_arrived', 'boarded', 'finished', 'client_absent', 'cancelled_by_client',
   'cancelled_by_driver'};
+/// The same ride, unless it was cancelled before its payment: the server refuses that report.
+bool reportableRide(CityRideView ride) =>
+    reportableRideStates.contains(ride.state) && !(ride.state.startsWith('cancelled') && ride.refundXaf == null);
 const maxReportLength = 1000, minDisputeLength = 30;
 /// The person's own words in a dispute; the motive line goes in front, within the server's 1 000 characters.
 const maxDisputeLength = 900;

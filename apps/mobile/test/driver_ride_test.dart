@@ -39,6 +39,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   bool allowed = true;
   /// Proposals still to offer, in order; each acceptance creates the next ride.
   int offers = 1;
+  /// The team accepted the client's identity video (K84): only the list of his rides says it.
+  bool clientVerified = false;
   final accepted = <String>[];
   final states = <String, String>{};
 
@@ -54,7 +56,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   @override
   Future<List<CityRideView>> driverRides(LoginSession s, String c) async => [
     for (final id in accepted)
-      if (activeRideStates.contains(states[id] ?? rideState)) CityRideView.parse(driverRide(id)),
+      if (activeRideStates.contains(states[id] ?? rideState))
+        CityRideView.parse({...driverRide(id), if (clientVerified && (states[id] ?? rideState) != 'awaiting_payment') 'clientIdentityVerified': true}),
   ];
 
   @override
@@ -110,6 +113,9 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     return CityRideView.parse(driverRide(ride));
   }
 
+  /// Ten wrong codes: the server takes no code any more.
+  bool locked = false;
+
   /// Audit of 21 December 2026 (F3): the server takes the answer, the reply is lost on the way back.
   bool loseAnswer = false;
 
@@ -127,6 +133,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   @override
   Future<CityRideView> driverRideAction(LoginSession s, String c, String id, String action, String? code) async {
     driverCalls.add('action:$action:${code ?? '-'}');
+    if (action == 'board' && locked) throw const PhotoProblem(PhotoFailure.boardingLocked);
     if (action == 'board' && code != '048213') throw const PhotoProblem(PhotoFailure.wrongCode);
     states[id] = switch (action) { 'arrive' => 'driver_arrived', 'board' => 'boarded', 'finish' => 'finished', _ => 'cancelled_by_driver' };
     return CityRideView.parse(driverRide(id));
@@ -135,13 +142,6 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   @override
   Future<CityRideView> cityRide(LoginSession s, String c, String id) async => CityRideView.parse(driverRide(id));
 
-  bool withDirection = false;
-  @override
-  Future<ProposalPathsView> proposalPaths(LoginSession s, String c, String id) async {
-    driverCalls.add('paths:$id');
-    return ProposalPathsView.parse({'normal': withDirection ? '_p~iF~ps|U_ulLnnqC' : null, 'client': '_p~iF~ps|U_ulLnnqC',
-      'combined': '_p~iF~ps|U_ulLnnqC_mqNvxq`@'});
-  }
 }
 
 const _reportIds = ['81111111-2222-4333-8444-555555555555', '91111111-2222-4333-8444-555555555555'];
@@ -385,6 +385,71 @@ void main() {
       'action:finish:-']));
   });
 
+  // Founder, 22 December 2026 (« fais en sorte que tout marche »): after ten wrong codes nobody can unlock the ride, so the
+  // driver is not sent to the assistance: he reads the true way out and has its button under his thumb.
+  testWidgets('dix codes faux : le vrai texte et « Annuler la course », dans la fenêtre puis sur la course', (tester) async {
+    final server = await _open(tester, before: (s) { s.offers = 0; s.accepted.add(_rideIds.first); s.rideState = 'driver_arrived'; });
+    await openDrivingPanel(tester);
+    await tester.tap(find.text('Écrire le code du client'));
+    await settle(tester);
+    server.locked = true;
+    await typeBoardingCode(tester, '111111');
+    final truth = find.textContaining('Annule-la : le client est remboursé en entier');
+    expect(truth.hitTestable(), findsWidgets);
+    expect(find.textContaining('Contacte l’assistance'), findsNothing);
+    expect(find.byKey(const Key('chiffre-1')), findsNothing, reason: 'no code is taken any more');
+    await tester.tap(find.byKey(const Key('annuler-course-bloquee')));
+    await tester.pumpAndSettle();
+    expect(find.text('Annuler cette course\u00a0?'), findsOneWidget, reason: 'never at the first touch');
+    await tester.tap(find.text('Garder'));
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c == 'action:cancel:-'), isEmpty);
+
+    expect(truth, findsWidgets, reason: 'the ride still says it once the window is closed');
+    expect(find.text('Écrire le code du client'), findsNothing);
+    final cancel = find.widgetWithText(FilledButton, 'Annuler la course').first;
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Annuler la course')));
+    await settle(tester);
+    expect(server.driverCalls, contains('action:cancel:-'));
+  });
+
+  // Founder, 22 December 2026 (K84): the client's identity video serves a purpose, and nobody is shown as « not verified ».
+  testWidgets('« Identité vérifiée » à côté du prénom, une fois la course payée, et jamais le contraire', (tester) async {
+    final server = await _open(tester, before: (s) { s.offers = 0; s.accepted.add(_rideIds.first); s.rideState = 'awaiting_payment'; s.clientVerified = true; });
+    await openDrivingPanel(tester);
+    expect(find.text('Identité vérifiée'), findsNothing, reason: 'not paid yet: nothing about the client');
+    server.rideState = 'confirmed';
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('Aller chercher Awa'), findsWidgets);
+    expect(find.text('Identité vérifiée'), findsOneWidget);
+    await tester.tap(find.text('Je suis arrivé au départ'));
+    await settle(tester);
+    expect(find.text('Identité vérifiée'), findsOneWidget, reason: 'the answer to his own touch does not repeat it');
+  });
+
+  testWidgets('client sans vidéo acceptée : rien n’est dit', (tester) async {
+    await _open(tester, before: (s) { s.offers = 0; s.accepted.add(_rideIds.first); s.rideState = 'confirmed'; });
+    await openDrivingPanel(tester);
+    expect(find.text('Aller chercher Awa'), findsWidgets);
+    expect(find.textContaining(RegExp('vérifiée', caseSensitive: false)), findsNothing);
+  });
+
+  test('identité vérifiée : pour le chauffeur seulement, et seulement « oui »', () {
+    Map<String, Object?> seen(String role, Object? verified) => {'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1,
+      'priceXaf': role == 'client' ? 370 : 0, 'driverXaf': role == 'client' ? 0 : 333, 'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null,
+      'viewerRole': role, 'boardingCode': null, 'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0,
+      'clientIdentityVerified': verified};
+    expect(CityRideView.parse(seen('driver', true)).clientVerified, isTrue);
+    for (final (role, verified) in const [('client', true), ('driver', false), ('driver', null), ('driver', 'true')]) {
+      expect(() => CityRideView.parse(seen(role, verified)), throwsA(isA<PhotoProblem>()), reason: '$role $verified');
+    }
+  });
+
   // Founder, 15 December 2026 (« Oui, ajoute »): both end the ride for good, so never at the first touch.
   for (final (state, button, title, text, keep, act, action) in const [
     ('confirmed', 'Annuler cette course (client remboursé)', 'Annuler cette course\u00a0?', 'S’il a déjà payé, il est remboursé en entier.',
@@ -565,13 +630,6 @@ void main() {
     expect(find.text('En ligne'), findsOneWidget);
   });
 
-  test('un tracé reçu est décodé strictement', () {
-    final shapes = ProposalPathsView.parse({'normal': null, 'client': '_p~iF~ps|U_ulLnnqC', 'combined': '_p~iF~ps|U_ulLnnqC'});
-    expect(shapes.client!.first.latitude, 38.5);
-    expect(shapes.client!.last.longitude, -120.95);
-    expect(() => ProposalPathsView.parse({'normal': null, 'client': 'a b', 'combined': null}), throwsA(isA<PhotoProblem>()));
-  });
-
   testWidgets('client possible en orange, bleu jusqu’à lui une fois accepté ; Démarrer suit la voiture ; tout le trajet dans Google Maps', (tester) async {
     final server = await _open(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
@@ -587,7 +645,6 @@ void main() {
     expect(find.text('tracés normal+client possibles:1'), findsOneWidget,
         reason: 'his route in black, and the waiting client in orange with his figure');
     expect(find.text('Client qui attend ta réponse'), findsOneWidget);
-    expect(server.driverCalls.where((c) => c.startsWith('paths:')), isEmpty, reason: 'the blue trip comes with the proposal');
 
     // Swiped to the right: accepted.
     await tester.drag(find.text('Client à 4 min de route'), const Offset(600, 0));
