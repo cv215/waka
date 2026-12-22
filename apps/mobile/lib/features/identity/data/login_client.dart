@@ -4,6 +4,7 @@ import 'dart:typed_data' show BytesBuilder;
 import '../../../core/config/local_api_configuration.dart';
 import '../../../core/net/net.dart';
 import 'account_deletion_models.dart';
+import 'account_email_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
@@ -36,7 +37,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway {
+        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, AccountEmailGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -1312,6 +1313,39 @@ class LoginClient
     await _send('/api/v1/me/google-links', null, 204, {'idToken': idToken}, _bearer(session, client));
   }
 
+  static const _ownEmail = '/api/v1/me/email', _noEmailService = {503: LoginFailure.emailUnavailable};
+
+  @override
+  Future<AccountEmail> accountEmail(LoginSession session, String client) async =>
+      AccountEmail.parse(await _send(_ownEmail, null, 200, null, _bearer(session, client), 'GET'));
+
+  @override
+  Future<String> requestEmailConfirmation(LoginSession session, String client) async => parseStartedId(
+      await _send('$_ownEmail-confirmations', null, 202, const {}, _bearer(session, client), 'POST', _noEmailService), 'codeId');
+
+  @override
+  Future<void> confirmEmail(LoginSession session, String client, String codeId, String code) =>
+      _confirmEmailCode('$_ownEmail-confirmations', session, client, codeId, code);
+
+  @override
+  Future<String> requestEmailChange(LoginSession session, String client, String email, {String? password, String? idToken}) async {
+    if (!isEmailAddress(email) || (password == null) == (idToken == null) || (password != null && (password.isEmpty || password.length > 128)) ||
+        (idToken != null && !isGoogleIdToken(idToken))) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    return parseStartedId(await _send('$_ownEmail-changes', null, 202, {'email': email.trim(), 'password': ?password, 'idToken': ?idToken},
+        _bearer(session, client), 'POST', _noEmailService), 'codeId');
+  }
+
+  @override
+  Future<void> confirmEmailChange(LoginSession session, String client, String codeId, String code) =>
+      _confirmEmailCode('$_ownEmail-changes', session, client, codeId, code);
+
+  Future<void> _confirmEmailCode(String path, LoginSession session, String client, String codeId, String code) async {
+    if (!isLoginUuid(codeId) || !isEmailCode(code)) throw const LoginProblem(LoginFailure.invalid);
+    await _send('$path/$codeId/verifications', null, 204, {'code': code}, _bearer(session, client));
+  }
+
   static Map<String, String> _bearer(LoginSession session, String client) => {
     'Authorization': 'Bearer ${session.token}',
     'X-Waka-Client-Instance': client,
@@ -1397,7 +1431,7 @@ class LoginClient
             _ => LoginFailure.invalidResponse,
           }, retryAfter: response.statusCode == 429 ? parseRetryAfter(response.headers.value('retry-after')) : null,
               // Founder, 19 December 2026: a 403 tells a suspended account (ACCOUNT_SUSPENDED) from any other refusal.
-              code: response.statusCode == 409 ? null : code);
+              code: response.statusCode == 409 && !path.startsWith(_ownEmail) ? null : code);
         }
         final bytes = <int>[];
         await for (final chunk in response) {

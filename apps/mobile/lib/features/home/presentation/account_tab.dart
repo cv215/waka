@@ -14,10 +14,13 @@ import '../../../core/presentation/waka_theme.dart';
 import '../../drivers/presentation/driver_guide_page.dart';
 import '../../drivers/presentation/driver_hub_page.dart';
 import '../../help/presentation/help_page.dart';
+import '../../identity/data/account_email_models.dart';
 import '../../identity/data/driver_access_models.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
+import '../../identity/data/login_models.dart';
 import '../../identity/data/profile_models.dart';
+import '../../identity/presentation/account_email_page.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../identity/data/vehicle_photo_models.dart';
@@ -54,6 +57,8 @@ class _AccountTabState extends State<AccountTab> {
   /// Paid as a client and not received by anybody yet: beside the balance, never in it.
   int _heldXaf = 0;
   NicknameView? _nickname;
+  /// K81: the account's own address. Null (older server, no answer, no address): nothing is shown.
+  AccountEmail? _email;
 
   @override
   void initState() {
@@ -100,8 +105,17 @@ class _AccountTabState extends State<AccountTab> {
         // No balance shown.
       }
     }
-    // The three at once (one wait on a slow network); each row is decorated as soon as its own answer comes.
-    await Future.wait([access(), nickname(), balance()]);
+    Future<void> email() async {
+      if (gateway is! AccountEmailGateway) return;
+      try {
+        final email = await (gateway as AccountEmailGateway).accountEmail(session, client);
+        if (mounted) setState(() => _email = email);
+      } on LoginProblem {
+        // What was shown stays.
+      }
+    }
+    // All at once (one wait on a slow network); each row is decorated as soon as its own answer comes.
+    await Future.wait([access(), nickname(), balance(), email()]);
   }
 
   /// « Chauffeur taxi · actif » for an approved driver, null otherwise.
@@ -142,6 +156,8 @@ class _AccountTabState extends State<AccountTab> {
           IconButton(tooltip: tr('Changer mon nom'), onPressed: login.busy ? null : () => _rename(context), icon: const Icon(Icons.edit_outlined)),
         ]),
         const SizedBox(height: 16),
+        if (_email?.email != null && !_email!.confirmed)
+          UnconfirmedEmailNotice(account: _email!, onOpen: (start) => _open(context, AccountEmailPage(login: login, start: start))),
         // Founder, 12 December 2026: the driver sees this first name or nickname, never the full name.
         if (gateway is NicknameGateway && appVariant.rides)
           _row(Icons.badge_outlined, tr('Comment le chauffeur t’appelle'), () => _editNickname(context), detail: _nickname?.shown),
@@ -166,6 +182,17 @@ class _AccountTabState extends State<AccountTab> {
           _row(Icons.local_offer_outlined, tr('Offres et codes promo'), () => _open(context, OffersPage(login: login))),
         if (gateway is ReferralGateway)
           _row(Icons.card_giftcard_outlined, tr('Parrainage'), () => _open(context, ReferralPage(login: login))),
+        if (_email?.email != null && _email!.confirmed)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.alternate_email),
+            title: Text(tr('Adresse e-mail')),
+            subtitle: Text(_email!.email!),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(tr('Confirmée'), style: theme.textTheme.bodyMedium), const Icon(Icons.chevron_right),
+            ]),
+            onTap: () => _open(context, AccountEmailPage(login: login)),
+          ),
         if (gateway is GoogleSignInGateway)
           _row(Icons.key_outlined, tr('Moyens de connexion'), () => _open(context, SignInMethodsPage(login: login))),
         if (gateway is NotificationGateway)

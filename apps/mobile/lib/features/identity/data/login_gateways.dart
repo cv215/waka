@@ -4,6 +4,7 @@
 library;
 
 import 'account_deletion_models.dart';
+import 'account_email_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
@@ -407,4 +408,19 @@ abstract interface class VehicleConditionGateway {
   Future<VehicleConditionView> vehicleCondition(LoginSession session, String client);
   /// Declares [level] (1 Correct, 2 Bon, 3 Excellent); the answer is the state afterwards.
   Future<VehicleConditionView> declareVehicleCondition(LoginSession session, String client, int level);
+}
+
+/// K81: the address of the signed-in account, confirmed and changed by its owner. The refusals carry the server's own code
+/// ([LoginProblem.code]): WRONG_CODE, WRONG_PROOF, PROOF_NEEDED, EMAIL_UNCHANGED, EMAIL_ALREADY_CONFIRMED,
+/// EMAIL_ALREADY_USED, TEAM_ACCOUNT, NO_EMAIL.
+abstract interface class AccountEmailGateway {
+  Future<AccountEmail> accountEmail(LoginSession session, String client);
+  /// 202 {codeId}: a code leaves to the account's own address.
+  Future<String> requestEmailConfirmation(LoginSession session, String client);
+  Future<void> confirmEmail(LoginSession session, String client, String codeId, String code);
+  /// 202 {codeId}: with the proof the server asks, one of the two, a code leaves to the new address. The same answer when
+  /// that address already has an account: only its owner is told.
+  Future<String> requestEmailChange(LoginSession session, String client, String email, {String? password, String? idToken});
+  /// 204: the address is changed and confirmed, and every other session has ended.
+  Future<void> confirmEmailChange(LoginSession session, String client, String codeId, String code);
 }

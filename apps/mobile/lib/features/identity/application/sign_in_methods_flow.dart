@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/account_email_models.dart';
 import '../data/login_client.dart';
 import '../data/login_models.dart';
 import 'login_flow.dart';
@@ -11,6 +12,9 @@ class SignInMethodsFlow extends ChangeNotifier {
   SignInMethodsFlow(this.login);
   final LoginFlow login;
   SignInMethods? methods;
+
+  /// K81: the account's address, when the server tells it. Null otherwise: the page stays as it was.
+  AccountEmail? account;
 
   /// The number being set and its code. Kept in memory only: after a restart, a new code is asked.
   String? payoutPhone, payoutCodeId;
@@ -28,6 +32,13 @@ class SignInMethodsFlow extends ChangeNotifier {
 
   Future<void> read() => _run((session, client) async {
     methods = await _gateway!.signInMethods(session, client);
+    final gateway = login.gateway;
+    if (gateway is! AccountEmailGateway) return;
+    try {
+      account = await (gateway as AccountEmailGateway).accountEmail(session, client);
+    } on LoginProblem {
+      // An older server, or no answer: the page keeps its usual lines.
+    }
   });
 
   Future<void> linkGoogle(String idToken) => _run((session, client) async {
