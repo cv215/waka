@@ -467,7 +467,7 @@ class FounderControlsMySqlVerificationTest {
     @Test void theVoyagesOnHoldLeaveTheBookingsMade() {
         Login paul = driver(phone(10), "CE 101-AB", "taxi"), aminata = login(phone(20)), brice = login(phone(21));
         fund(aminata, 50_000);
-        Instant start = clock.instant().plus(Duration.ofDays(2));
+        Instant start = clock.instant().plus(Duration.ofHours(3));
         var stops = List.of(new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start),
                 new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4))));
         var voyage = voyages.publish(paul.token, paul.client, UUID.randomUUID(), stops, 3, Map.of("0-1", 6000));

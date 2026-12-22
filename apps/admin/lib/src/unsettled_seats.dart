@@ -84,7 +84,8 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
       Text('Voyages à régler', style: theme.textTheme.headlineSmall),
       const Text('Places payées, sans code d’embarquement ni absence déclarée, un jour après l’arrivée prévue\u00a0: le voyage n’a pas été '
           'démarré à temps, le passager a signalé un problème, ou le chauffeur a voulu le déclarer absent sans preuve de sa présence au '
-          'rendez-vous. L’argent attend ta décision.'),
+          'rendez-vous. S’y ajoutent, tout de suite, les passagers montés à bord qui signalent un problème ou dont le voyage est annulé en route. '
+          'L’argent attend ta décision.'),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 12),
@@ -96,6 +97,8 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
           Text(seat.startedAt == null ? 'Le chauffeur n’a jamais démarré ce voyage dans l’application.'
               : 'Démarré le ${doualaMoment(seat.startedAt!)}${seat.startedInTime ? '' : ', après l’arrivée prévue'}.'),
           if (seat.reported) const Text('Le passager a signalé un problème : lis son signalement dans « Incidents » avant de décider.'),
+          if (seat.boardedAt != null) Text('Passager monté le ${doualaMoment(seat.boardedAt!)} avec son code. Le chauffeur a déjà reçu 30 % de sa part : '
+              'si tu rembourses le passager, cette avance est reprise sur ses gains.'),
           if (seat.absenceClaimed) const Text('Le chauffeur a voulu déclarer ce passager absent, mais son téléphone n’a pas montré la voiture au '
               'rendez-vous : demande à chacun ce qui s’est passé avant de décider.'),
           Text('Voyage ${seat.voyageId.substring(0, 8)} · réservation ${seat.reservationId.substring(0, 8)}', style: theme.textTheme.bodySmall),
@@ -103,7 +106,7 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
             OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.client), child: const Text('Rembourser le passager')),
             OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.driver), child: const Text('Payer le chauffeur')),
             // Nobody misses a car that never left.
-            if (seat.startedAt != null) OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.absent), child: const Text('Passager absent')),
+            if (seat.startedAt != null && seat.boardedAt == null) OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.absent), child: const Text('Passager absent')),
           ])),
         ]))),
     ]);

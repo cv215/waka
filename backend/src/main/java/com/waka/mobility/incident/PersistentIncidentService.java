@@ -760,13 +760,14 @@ public final class PersistentIncidentService {
     /**
      * Problem reports from payment to 30 days after the end; payment disputes under their own rules. Null when allowed.
      * A finished city ride is disputed until its own deadline included (its end plus the window in force when it ended,
-     * founder, 6 December 2026), a boarded seat until 48 hours after boarding.
+     * founder, 6 December 2026), a boarded seat until 48 hours after its driver was paid.
      */
     private Out<IncidentView> admissible(Reservation r, String actor, String category, String body, Boolean acknowledged, Instant now) {
         if ("payment".equals(category)) {
             Instant start = "ride".equals(r.kind) ? ("finished".equals(r.state) ? r.endedAt : null)
                     // Audit of 21 December 2026: declared absent, he may contest the 30 % kept, for as long as a seat counted as travelled.
-                    : "boarded".equals(r.state) ? r.boardedAt : "no_show".equals(r.state) ? r.endedAt : null;
+                    // Founder, 22 December 2026: as long as his money waits, then 48 hours once it is paid.
+                    : "boarded".equals(r.state) ? r.endedAt == null ? now :  r.endedAt : "no_show".equals(r.state) ? r.endedAt : null;
             if (start == null) return new Out<>(null, IncidentException.Code.NOT_DISPUTABLE);
             // A ride finished before the setting has none stored: 48 hours after its end, as then (V56 also wrote them).
             Instant deadline = "ride".equals(r.kind) && r.disputeUntil != null ? r.disputeUntil : start.plus(DISPUTE_WINDOW);
@@ -839,7 +840,9 @@ public final class PersistentIncidentService {
         }
         long credited = Math.max(((Number) sums.get("amount")).longValue(), sum(refunded, line -> client.equals(line.credit())));
         long taken = Math.max(((Number) sums.get("taken")).longValue(), sum(refunded, line -> driver.equals(line.debit())));
-        var released = Ledger.lines(jdbc, gate, "release:" + hold);
+        var released = new ArrayList<>(Ledger.lines(jdbc, gate, "release:" + hold));
+        // What the driver of a seat received at boarding (founder, 22 December 2026) is part of his share.
+        released.addAll(Ledger.lines(jdbc, gate, Ledger.advance(hold)));
         long cancelled = Math.max(r.refundXaf == null ? 0 : r.refundXaf, sum(released, line -> client.equals(line.credit())));
         long earned = released.isEmpty() ? r.driverShareXaf() : Math.min(r.driverShareXaf(), sum(released, line -> driver.equals(line.credit())));
         long paid = Math.min(r.paidXaf(), Ledger.entered(jdbc, gate, hold, PromotionService.ACCOUNT));

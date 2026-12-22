@@ -513,7 +513,7 @@ public final class PaymentService {
         long paid = 0, back = 0, earned = 0, withdrawn = 0;
         for (var line : Ledger.movements(jdbc, gate, credit)) {
             if (credit.equals(line.debit())) paid += line.credit().startsWith("hold:") ? line.amountXaf() : 0;
-            else if (line.debit().startsWith("hold:") || line.journal().startsWith("refund:")) back += line.amountXaf();
+            else if (line.debit().startsWith("hold:") || line.journal().startsWith("refund:") || line.journal().startsWith("advance-back:")) back += line.amountXaf();
         }
         for (var line : Ledger.movements(jdbc, gate, earnings)) {
             boolean in = earnings.equals(line.credit());
@@ -925,6 +925,8 @@ public final class PaymentService {
         return switch (prefix) {
             case "payment" -> "deposit";
             case "apply" -> "service_payment";
+            // A seat's money: part of it at boarding, given back when its passenger is refunded (22 December 2026).
+            case "advance", "advance-back" -> in ? "settlement" : "other";
             case "release" -> in ? "settlement" : "service_payment";
             case "withdrawal" -> "withdrawal";
             case "reversal" -> "withdrawal_reversed";

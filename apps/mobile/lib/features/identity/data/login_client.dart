@@ -22,6 +22,7 @@ import 'referral_models.dart';
 import 'ride_models.dart';
 import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
+import 'voyage_arrival_models.dart';
 import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
@@ -39,7 +40,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, AccountEmailGateway,
+        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
         EmergencyAlertGateway, DriverRefusalGateway, DrivenRidesGateway, MonthlyOfferGateway {
   LoginClient(this.configuration);
 
@@ -790,6 +791,45 @@ class LoginClient
     }
   }
 
+  Future<Object?> _meeting(LoginSession session, String client, String method, List<String> ids, String path, [Map<String, String>? body]) {
+    if (!ids.every(isLoginUuid)) throw const PhotoProblem(PhotoFailure.invalid);
+    return _photoSend(session, client, method, path, 200, maxBytes: 131072, contentType: 'application/json',
+        bytes: method == 'GET' ? null : body == null ? const [] : utf8.encode(jsonEncode(body)));
+  }
+
+  @override
+  Future<ReservationView> confirmVoyageArrival(LoginSession session, String client, String reservationId) async => ReservationView.parse(
+      await _meeting(session, client, 'POST', [reservationId], '/api/v1/voyage-reservations/$reservationId/arrival'));
+
+  @override
+  Future<VoyageMoney> voyageMoney(LoginSession session, String client) async =>
+      VoyageMoney.parse(await _photoSend(session, client, 'GET', '/api/v1/driver/voyage-money', 200, maxBytes: 1024));
+
+  @override
+  Future<SeatMeeting> seatMeeting(LoginSession session, String client, String reservationId) async => SeatMeeting.parse(
+      await _meeting(session, client, 'GET', [reservationId], '/api/v1/voyage-reservations/$reservationId/meeting'));
+
+  @override
+  Future<SeatMeeting> askPickup(LoginSession session, String client, String reservationId, String place) async => SeatMeeting.parse(
+      await _meeting(session, client, 'POST', [reservationId], '/api/v1/voyage-reservations/$reservationId/pickup', {'place': place}));
+
+  @override
+  Future<SeatMeeting> withdrawPickup(LoginSession session, String client, String reservationId) async => SeatMeeting.parse(
+      await _meeting(session, client, 'POST', [reservationId], '/api/v1/voyage-reservations/$reservationId/pickup/withdrawal'));
+
+  @override
+  Future<DriverMeetings> driverMeetings(LoginSession session, String client, String voyageId) async =>
+      DriverMeetings.parse(await _meeting(session, client, 'GET', [voyageId], '/api/v1/driver/voyages/$voyageId/meetings'));
+
+  @override
+  Future<DriverMeetings> setMeeting(LoginSession session, String client, String voyageId, int index, String place) async =>
+      DriverMeetings.parse(await _meeting(session, client, 'PUT', [voyageId], '/api/v1/driver/voyages/$voyageId/meetings/$index', {'place': place}));
+
+  @override
+  Future<DriverMeetings> answerPickup(LoginSession session, String client, String voyageId, String reservationId, DateTime? at) async =>
+      DriverMeetings.parse(await _meeting(session, client, 'POST', [voyageId, reservationId], '/api/v1/driver/voyages/$voyageId/pickups/$reservationId',
+          {'answer': at == null ? 'refuse' : 'accept', if (at != null) 'pickupAt': at.toUtc().toIso8601String()}));
+
   /// A drawn road is a few kilobytes; five legs at most.
   /// A road drawn across the country: about 36 characters per kilometre.
   static const _roadMaxBytes = 262144;
@@ -873,7 +913,7 @@ class LoginClient
 
   @override
   Future<List<ReservationView>> myVoyageReservations(LoginSession session, String client) async =>
-      ReservationView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/voyage-reservations?villes=1', 200, maxBytes: 131072));
+      ReservationView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/voyage-reservations?villes=1&arrivee=1', 200, maxBytes: 131072));
 
   @override
   Future<ReservationView> cancelVoyageReservation(LoginSession session, String client, String reservationId) async {
@@ -885,7 +925,7 @@ class LoginClient
   @override
   Future<List<PassengerView>> voyagePassengers(LoginSession session, String client, String voyageId) async {
     if (!isLoginUuid(voyageId)) throw const PhotoProblem(PhotoFailure.invalid);
-    return PassengerView.parseList(await _photoSend(session, client, 'GET', '/api/v1/voyages/$voyageId/passengers', 200, maxBytes: 65536));
+    return PassengerView.parseList(await _photoSend(session, client, 'GET', '/api/v1/voyages/$voyageId/passengers?arrivee=1', 200, maxBytes: 65536));
   }
 
   @override

@@ -113,6 +113,10 @@ class _ActivityTabState extends State<ActivityTab> {
     // Founder, 22 December 2026: a trip to come or to pay is not « Avant ». The next one first.
     final now = DateTime.now();
     final ahead = [for (final t in _trips) if (t.ahead(now)) t]..sort((a, b) => a.boardingAt.compareTo(b.boardingAt));
+    // On board until the arrival is confirmed: his answer pays the driver, so it is never under « Avant ».
+    bool onBoard(ReservationView t) => t.arrival != null && t.arrival!.state != 'paid';
+    String arrivalLabel(ReservationView t) => tr(t.arrival!.confirmable ? 'Arrivée à confirmer' : 'En route');
+    final aboard = [for (final t in _trips) if (onBoard(t)) t];
     // Rides and trips together, newest first; a touch opens the detail (report a problem, contest the payment).
     final past = <(DateTime, Widget)>[
       for (final r in _rides)
@@ -142,8 +146,9 @@ class _ActivityTabState extends State<ActivityTab> {
           );
         }()),
       for (final t in _trips)
-        if (!t.ahead(now)) (t.boardingAt, () {
-          final outcome = t.state == 'confirmed' ? tr('Payé') : _outcome(t.state, t.refundXaf);
+        if (!t.ahead(now) && !onBoard(t)) (t.boardingAt, () {
+          final outcome = t.state == 'confirmed' ? tr('Payé')
+              : _outcome(t.state, t.refundXaf);
           return ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.route_outlined),
@@ -171,6 +176,16 @@ class _ActivityTabState extends State<ActivityTab> {
                 onTap: widget.openRide,
               ),
             ),
+          for (final t in aboard)
+            Card(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(OuimoonRadius.medium), side: BorderSide(color: theme.colorScheme.primary, width: 2)),
+              child: ListTile(
+                title: Text(tr('En cours'), style: theme.textTheme.bodySmall),
+                subtitle: Text('${voyageTitle(t)} · ${arrivalLabel(t)}', style: theme.textTheme.titleMedium),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.openBookings ?? () => _detail(ActivityItem.voyage(t, arrivalLabel(t))),
+              ),
+            ),
           if (ahead.isNotEmpty) ...[
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('À venir'), style: theme.textTheme.titleSmall)),
             for (final t in ahead)
@@ -188,7 +203,7 @@ class _ActivityTabState extends State<ActivityTab> {
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Avant'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
-          if (!_loading && current == null && ahead.isEmpty && past.isEmpty && _problem == null)
+          if (!_loading && current == null && aboard.isEmpty && ahead.isEmpty && past.isEmpty && _problem == null)
             Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(
                 appVariant.rides ? tr('Tes courses et tes voyages apparaîtront ici.') : tr('Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.'),
                 textAlign: TextAlign.center))),

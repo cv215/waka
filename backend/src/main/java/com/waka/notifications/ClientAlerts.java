@@ -53,6 +53,8 @@ public interface ClientAlerts {
     // Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à une
     // escale »). {@code place} is a name of Ouimoon's list of places, null for a place the driver typed (never shown).
 
+    /** The driver of his voyage declared the arrival (22 December 2026); without an answer, he is paid at {@code dueAt}. */
+    default void voyageArrived(UUID client, Instant dueAt) { }
     /** The car is at the stopover where this paid passenger boards; it should leave again about {@code leavesAt}. */
     default void voyageAtStop(UUID client, String place, Instant leavesAt) { }
     /** The car left a stopover {@code minutes} late: this passenger's arrival, at {@code place}, is expected about {@code expectedAt}. */

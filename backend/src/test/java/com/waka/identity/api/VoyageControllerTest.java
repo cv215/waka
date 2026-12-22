@@ -112,7 +112,7 @@ class VoyageControllerTest {
         Instant at = Instant.parse("2026-12-24T07:00:00Z");
         var plain = new PersistentVoyageService.ReservationView(UUID.randomUUID(), UUID.randomUUID(), 0, 1, 1, 6000, 6000, "confirmed", at, at, null, null, null, null, "482913", false);
         var named = new PersistentVoyageService.ReservationView(plain.reservationId(), plain.voyageId(), 0, 1, 1, 6000, 6000, "confirmed", at, at, null, null, null, null, "482913", false,
-                "Yaoundé", "Douala");
+                "Yaoundé", "Douala", null);
         when(service.myReservations(any(), eq(client))).thenReturn(List.of(plain));
         when(service.myReservationsWithPlaces(any(), eq(client))).thenReturn(List.of(named));
         mvc.perform(own(get("/api/v1/me/voyage-reservations"))).andExpect(status().isOk())

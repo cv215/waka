@@ -19,6 +19,14 @@ final class MeRequestReader {
         });
         return query != null;
     }
+    /** Which of {@code allowed} the request asks for, each once and in any order; anything else is refused. */
+    static java.util.Set<String> asked(HttpServletRequest request, java.util.Set<String> allowed) throws IOException {
+        String query = request.getQueryString();
+        var wanted = new java.util.HashSet<String>();
+        if (query != null) for (String one : query.split("&", -1)) if (!allowed.contains(one) || !wanted.add(one)) throw LoginRequestReader.invalid();
+        asked(request, query);
+        return wanted;
+    }
     static void emptyGet(HttpServletRequest request) throws IOException {
         Enumeration<String> encodings = request.getHeaders("Content-Encoding");
         if (encodings != null && encodings.hasMoreElements()) {

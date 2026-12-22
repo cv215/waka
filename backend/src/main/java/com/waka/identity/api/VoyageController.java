@@ -108,11 +108,13 @@ public final class VoyageController {
     public ResponseEntity<List<PersistentVoyageService.PassengerView>> passengers(@PathVariable String voyageId, HttpServletRequest request)
             throws IOException {
         UUID id = LoginRequestReader.uuid(voyageId);
-        MeRequestReader.emptyGet(request);
+        boolean arrival = MeRequestReader.asked(request, "arrivee=1");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().passengers(token, client, id)));
+            var passengers = invoke(() -> service().passengers(token, client, id));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(arrival ? passengers
+                    : passengers.stream().map(PersistentVoyageService.PassengerView::withoutArrival).toList());
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -127,7 +129,7 @@ public final class VoyageController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().board(token, client, id, code)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().board(token, client, id, code)).withoutArrival());
         } finally { Arrays.fill(token, '\0'); }
     }
     /** R12: body {reservationId}; the driver declares a paid passenger absent after the boarding time. */
@@ -140,7 +142,7 @@ public final class VoyageController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().markNoShow(token, client, id, reservation)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().markNoShow(token, client, id, reservation)).withoutArrival());
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -157,19 +159,49 @@ public final class VoyageController {
             String client = MeRequestReader.client(request);
             var reservation = invoke(() -> service().reserve(token, client, key, id, input[0], input[1], input[2]));
             return ResponseEntity.status(reservation.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED)
-                    .cacheControl(CacheControl.noStore()).body(reservation);
+                    .cacheControl(CacheControl.noStore()).body(reservation.withoutArrival());
         } finally { Arrays.fill(token, '\0'); }
     }
 
     @GetMapping(path = "/api/v1/me/voyage-reservations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentVoyageService.ReservationView>> myReservations(HttpServletRequest request) throws IOException {
-        // Founder, 22 December 2026 (K84): {@code ?villes=1} asks for the places too; an app from before reads the list unchanged.
-        boolean places = MeRequestReader.asked(request, "villes=1");
+        // Founder, 22 December 2026: {@code villes=1} asks for the places too (K84), {@code arrivee=1} for where the money is (K87);
+        // either, both or none. An app from before reads the list unchanged.
+        java.util.Set<String> wanted = MeRequestReader.asked(request, java.util.Set.of("villes=1", "arrivee=1"));
+        boolean arrival = wanted.contains("arrivee=1"), places = wanted.contains("villes=1");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> places
-                    ? service().myReservationsWithPlaces(token, client) : service().myReservations(token, client)));
+            var seats = invoke(() -> places ? service().myReservationsWithPlaces(token, client) : service().myReservations(token, client));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(arrival ? seats
+                    : seats.stream().map(PersistentVoyageService.ReservationView::withoutArrival).toList());
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
+    /**
+     * Founder, 22 December 2026 (« Le passager doit aussi confirmer l'arrivée »): no body; his own seat only. Naturally
+     * idempotent: the driver is paid the rest once. TOO_EARLY (422) before the arrival.
+     */
+    @PostMapping(path = "/api/v1/voyage-reservations/{reservationId}/arrival", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentVoyageService.ReservationView> confirmArrival(@PathVariable String reservationId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(reservationId);
+        LoginRequestReader.emptyBody(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().confirmArrival(token, client, id)));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
+    /** The driver's money that waits for the arrival of his passengers on board: {totalXaf, seats}. */
+    @GetMapping(path = "/api/v1/driver/voyage-money", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PersistentVoyageService.Waiting> waiting(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().waiting(token, client)));
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -215,7 +247,7 @@ public final class VoyageController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().cancelReservation(token, client, id)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().cancelReservation(token, client, id)).withoutArrival());
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -371,7 +403,7 @@ public final class VoyageController {
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
                 case SERVICE_UNAVAILABLE, ROUTE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-                case NO_ROAD -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case NO_ROAD, CONTACT_BLOCKED -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case RATE_LIMITED, UNPAID_WAITING, UNPAID_PAUSE -> HttpStatus.TOO_MANY_REQUESTS;
             };
             throw new ProfileHttpException(status, error.code() == VoyageException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name(),

@@ -607,7 +607,9 @@ class LockedVoyage {
 /// Never an identity.
 class UnsettledSeat {
   const UnsettledSeat(this.reservationId, this.voyageId, this.fromPlace, this.toPlace, this.arrivalAt, this.seats, this.totalXaf,
-      this.startedAt, this.reported);
+      this.startedAt, this.reported, {this.boardedAt});
+  /// When the passenger gave his code (22 December 2026): part of the money is already with the driver. Null when he never did.
+  final DateTime? boardedAt;
   final String reservationId, voyageId, fromPlace, toPlace;
   final DateTime arrivalAt;
   final int seats, totalXaf;
@@ -617,15 +619,16 @@ class UnsettledSeat {
   bool get startedInTime => startedAt?.isBefore(arrivalAt) ?? false;
   /// Audit of 21 December 2026: started in time and nothing reported, the server keeps the seat for one reason only: the
   /// driver wanted to declare its passenger absent without proof that his car was there.
-  bool get absenceClaimed => startedInTime && !reported;
+  bool get absenceClaimed => startedInTime && !reported && boardedAt == null;
   factory UnsettledSeat.parse(Object? value) {
-    final m = exact(value, {'reservationId', 'voyageId', 'fromPlace', 'toPlace', 'arrivalAt', 'seats', 'totalXaf', 'startedAt', 'reported'});
+    final m = exact(value, {'reservationId', 'voyageId', 'fromPlace', 'toPlace', 'arrivalAt', 'seats', 'totalXaf', 'startedAt', 'reported',
+      if (value is Map && value.containsKey('boardedAt')) 'boardedAt'});
     final from = m['fromPlace'], to = m['toPlace'], seats = m['seats'], total = m['totalXaf'], started = m['startedAt'], reported = m['reported'];
     if (from is! String || to is! String || seats is! int || seats < 1 || total is! int || total < 1 || reported is! bool) {
       throw const ResponseShapeError();
     }
     return UnsettledSeat(uuid(m['reservationId']), uuid(m['voyageId']), from, to, instant(m['arrivalAt']), seats, total,
-        started == null ? null : instant(started), reported);
+        started == null ? null : instant(started), reported, boardedAt: m['boardedAt'] == null ? null : instant(m['boardedAt']));
   }
   static List<UnsettledSeat> parseList(Object? value) {
     if (value is! List || value.length > 100) throw const ResponseShapeError();

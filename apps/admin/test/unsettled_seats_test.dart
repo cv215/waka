@@ -56,6 +56,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // Founder, 22 December 2026: a passenger on board who reports a problem; part of the money is with the driver already.
+  testWidgets('voyage à régler : passager monté à bord, l’avance se lit et « absent » n’est plus proposé', (tester) async {
+    await _open(tester, const Size(360, 2400), (server) => server.on(_list, (_) => g.json(200,
+        [{..._seat(started: '2026-12-14T10:00:00Z', reported: true), 'boardedAt': '2026-12-14T10:05:00Z'}])));
+    expect(find.textContaining('a déjà reçu 30 % de sa part'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Passager absent'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'Rembourser le passager'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (outcome, label, confirmLabel) in [('client', 'Rembourser le passager', 'Rembourser'),
     ('driver', 'Payer le chauffeur', 'Payer le chauffeur'), ('absent', 'Passager absent', 'Appliquer les 30 %')]) {
     testWidgets('voyage à régler : $label, après confirmation seulement', (tester) async {

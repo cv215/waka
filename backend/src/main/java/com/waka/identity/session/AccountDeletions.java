@@ -133,13 +133,14 @@ public final class AccountDeletions {
                         account, sql(now)) > 0) {
             blocker = Blocker.RIDE_IN_PROGRESS;
         } else if (count("SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                + "WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state='confirmed' OR r.state='awaiting_payment' AND v.departure_at>?)",
+                + "WHERE r.gate_hash=? AND r.client_account_id=? AND (r.state='confirmed' OR r.state='boarded' AND r.ended_at IS NULL "
+                + "OR r.state='awaiting_payment' AND v.departure_at>?)",
                 account, sql(now.minus(VOYAGE_SETTLING))) > 0
                 || count("SELECT COUNT(*) FROM voyage WHERE gate_hash=? AND driver_account_id=? AND state='published' AND departure_at>?",
                         account, sql(now.minus(VOYAGE_SETTLING))) > 0
                 // A driver settles their passengers (boarded or absent): their earnings and the refunds depend on it.
                 || count("SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                        + "WHERE r.gate_hash=? AND v.driver_account_id=? AND r.state='confirmed'", account) > 0) {
+                        + "WHERE r.gate_hash=? AND v.driver_account_id=? AND (r.state='confirmed' OR r.state='boarded' AND r.ended_at IS NULL)", account) > 0) {
             blocker = Blocker.VOYAGE_AHEAD;
         } else if (count("SELECT COUNT(*) FROM payment WHERE gate_hash=? AND account_id=? AND (state='review' OR (state='pending' AND created_at>?))",
                         account, sql(now.minus(PAYMENT_WAITING))) > 0

@@ -168,8 +168,15 @@ public final class VoyageLiveService {
         return owned(token, client, voyageId, (rows, now) -> {
             if (now.isBefore(rows.getFirst().leaves().minus(EARLY))) return VoyageException.Code.TOO_EARLY;
             if (now.isAfter(rows.getLast().leaves().plus(LATE))) return VoyageException.Code.DEPARTED;
+            Live before = live(voyageId);
             jdbc.update("INSERT INTO voyage_live (gate_hash,voyage_id,started_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ended_at=NULL",
                     gate, voyageId.toString(), sql(now));
+            // The arrival taken back: the money of those still on board waits again (a stopover really reached stays reached).
+            if (before != null && before.endedAt() != null) {
+                jdbc.update("UPDATE voyage_reservation r JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id "
+                        + "AND t.stop_index=r.to_index SET r.arrival_declared_at=NULL,r.arrival_due_at=NULL,r.arrival_asked_at=NULL WHERE r.gate_hash=? AND r.voyage_id=? "
+                        + "AND r.state='boarded' AND r.ended_at IS NULL AND t.arrived_at IS NULL", gate, voyageId.toString());
+            }
             return null;
         });
     }
@@ -177,12 +184,21 @@ public final class VoyageLiveService {
     /** Where the car is now, by the server's clock. */
     public LiveView moved(char[] token, String client, UUID voyageId, GeoPoint at) {
         if (at == null) throw invalid();
+        List<Consumer<ClientAlerts>> news = new ArrayList<>();
+        try {
+            return moved(token, client, voyageId, at, news);
+        } finally { tell(news); }
+    }
+    private LiveView moved(char[] token, String client, UUID voyageId, GeoPoint at, List<Consumer<ClientAlerts>> news) {
         return owned(token, client, voyageId, (rows, now) -> {
+            news.clear(); // a transaction tried again starts afresh
             Live live = live(voyageId);
             if (live == null || live.endedAt() != null) return VoyageException.Code.NOT_ON_ROAD;
             if (live.positionAt() != null && now.isBefore(live.positionAt().plus(PACE))) return null;
             if (over(live, rows, now)) {
                 end(voyageId, now);
+                // The driver forgot « Je suis arrivé », but his car was seen: his passengers are asked all the same.
+                if (live.reached() != null) declared(voyageId, rows, live, live.reached(), now, news);
                 return VoyageException.Code.NOT_ON_ROAD;
             }
             boolean still = live.still() != null && CircleServiceArea.metres(live.still(), at) <= STILL_METRES;
@@ -219,20 +235,78 @@ public final class VoyageLiveService {
         }
     }
 
-    /** The driver has arrived: the position is erased at once. Repeating it changes nothing. */
+    /**
+     * The driver has arrived: the position is erased at once, and every passenger still on board is asked whether he has
+     * arrived ({@link #declared}). Repeating it changes nothing.
+     */
     public LiveView arrive(char[] token, String client, UUID voyageId) {
-        return owned(token, client, voyageId, (rows, now) -> {
+        List<Consumer<ClientAlerts>> news = new ArrayList<>();
+        LiveView view = owned(token, client, voyageId, (rows, now) -> {
+            news.clear();
             Live live = live(voyageId);
             if (live == null) return VoyageException.Code.NOT_ON_ROAD;
             if (live.endedAt() == null) end(voyageId, now);
+            // Ended by itself, or a code typed after the arrival: those not asked yet are.
+            declared(voyageId, rows, live, rows.size() - 1, now, news);
             return null;
         });
+        tell(news);
+        return view;
+    }
+
+    /**
+     * Founder, 22 December 2026 (« Après 4 heures »): the driver says the car is at stop {@code index}. The passengers on board
+     * who get off there or before have {@link VoyageRules#SILENCE} to answer; then the driver is paid by himself. Those hours
+     * never start before the planned time, unless the car was seen at that stop after half of the planned journey at least: an
+     * arrival declared as the car leaves, or a false position, pays nobody sooner. The phone rings then too: asked before, it is
+     * {@link #ask} that does. A voyage started after the planned arrival is never paid by itself (« L'assistance décide »): no
+     * hours, only the question.
+     */
+    private void declared(UUID voyageId, List<Row> rows, Live live, int index, Instant now, List<Consumer<ClientAlerts>> news) {
+        record Seat(String id, String client, int to) { }
+        for (Seat seat : jdbc.query("SELECT id,client_account_id,to_index FROM voyage_reservation WHERE gate_hash=? AND voyage_id=? AND to_index<=? "
+                + "AND state='boarded' AND ended_at IS NULL AND arrival_declared_at IS NULL ORDER BY id",
+                (rs, n) -> new Seat(rs.getString(1), rs.getString(2), rs.getInt(3)), gate, voyageId.toString(), index)) {
+            Instant planned = rows.get(seat.to()).arrives();
+            if (!live.startedAt().isBefore(rows.get(seat.to()).leaves())) continue;
+            Duration journey = Duration.between(rows.getFirst().leaves(), planned), driven = Duration.between(live.startedAt(), now);
+            boolean seen = live.reached() != null && live.reached() >= seat.to() && driven.multipliedBy(2).compareTo(journey) >= 0;
+            boolean there = seen || !now.isBefore(planned);
+            Instant due = (there ? now : planned).plus(VoyageRules.SILENCE);
+            if (jdbc.update("UPDATE voyage_reservation SET arrival_declared_at=?,arrival_due_at=?,arrival_asked_at=? WHERE gate_hash=? AND id=? "
+                    + "AND state='boarded' AND ended_at IS NULL AND arrival_declared_at IS NULL", sql(now), sql(due), there ? sql(now) : null,
+                    gate, seat.id()) != 1 || !there) continue;
+            UUID who = UUID.fromString(seat.client());
+            news.add(phones -> phones.voyageArrived(who, due));
+        }
+    }
+
+    /**
+     * « Es-tu bien arrivé ? » on the phone of each passenger on board not asked yet, once: his arrival was declared too soon and
+     * its planned time has come, or his voyage is over and nobody said where the car was. Run every few minutes.
+     */
+    private int ask(Instant now) {
+        record Seat(String id, String client, Instant due) { }
+        int asked = 0;
+        for (Seat seat : jdbc.query("SELECT r.id,r.client_account_id,r.arrival_due_at FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash "
+                + "AND v.id=r.voyage_id JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
+                + "JOIN voyage_live l ON l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id WHERE r.gate_hash=? AND r.state='boarded' AND r.ended_at IS NULL "
+                + "AND r.arrival_asked_at IS NULL AND v.state='published' AND (r.arrival_declared_at IS NOT NULL OR l.ended_at IS NOT NULL) "
+                + "AND COALESCE(t.arrives_at,t.planned_at)<=? ORDER BY r.id LIMIT 500",
+                (rs, n) -> new Seat(rs.getString(1), rs.getString(2), instant(rs.getObject(3, LocalDateTime.class))), gate, sql(now))) {
+            if (jdbc.update("UPDATE voyage_reservation SET arrival_asked_at=? WHERE gate_hash=? AND id=? AND state='boarded' AND ended_at IS NULL "
+                    + "AND arrival_asked_at IS NULL", sql(now), gate, seat.id()) != 1) continue;
+            tell(List.of(phones -> phones.voyageArrived(UUID.fromString(seat.client()), seat.due())));
+            asked++;
+        }
+        return asked;
     }
 
     /**
      * Founder, 22 December 2026: the driver says he has reached a stopover (neither the departure nor the arrival). Only on
-     * the road; the first tap is kept. The paid passengers who board there are told when the car leaves again. It only
-     * informs: every money rule keeps the planned times (decision of 22 December 2026).
+     * the road; the first tap is kept. The paid passengers who board there are told when the car leaves again; those on board
+     * who get off there are asked whether they have arrived ({@link #declared}). Every other money rule keeps the planned
+     * times (decision of 22 December 2026).
      */
     public LiveView stopArrived(char[] token, String client, UUID voyageId, int index) { return stopover(token, client, voyageId, index, false); }
 
@@ -257,6 +331,7 @@ public final class VoyageLiveService {
             if (!leaving) {
                 if (jdbc.update("UPDATE voyage_stop SET arrived_at=? WHERE gate_hash=? AND voyage_id=? AND stop_index=? AND arrived_at IS NULL",
                         sql(now), gate, id, index) != 1) return null;
+                declared(voyageId, rows, live, index, now, news);
                 Instant leaves = timings(rows(voyageId), live.startedAt(), rows.size() - 1).get(index).expectedLeave();
                 String place = name(rows.get(index));
                 for (String passenger : jdbc.queryForList("SELECT DISTINCT client_account_id FROM voyage_reservation WHERE gate_hash=? "
@@ -268,6 +343,7 @@ public final class VoyageLiveService {
             }
             if (jdbc.update("UPDATE voyage_stop SET arrived_at=COALESCE(arrived_at,?),left_at=? WHERE gate_hash=? AND voyage_id=? "
                     + "AND stop_index=? AND left_at IS NULL", sql(now), sql(now), gate, id, index) != 1) return null;
+            declared(voyageId, rows, live, index, now, news);
             long late = Duration.between(rows.get(index).leaves(), now).toSeconds();
             if (late < TOLD_LATE.toSeconds() || jdbc.update("INSERT INTO voyage_late_notice (gate_hash,voyage_id,stop_index,sent_at) "
                     + "VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE stop_index=stop_index", gate, id, index, sql(now)) != 1) return null;
@@ -337,22 +413,26 @@ public final class VoyageLiveService {
     /**
      * Founder, 15 December 2026: a seat nobody settled counts as travelled a day after the arrival, and its passenger has 48
      * hours from then. The app knows only the planned boarding time: it asks here. Someone else's seat is not found. Audit of
-     * 21 December 2026: a passenger declared absent has the same 48 hours, from the moment he was.
+     * 21 December 2026: a passenger declared absent has the same 48 hours, from the moment he was. While the money of a seat
+     * on board waits (22 December 2026), it can always be contested: 48 hours from now.
      */
     public DisputeDeadline disputeDeadline(char[] token, String client, UUID reservationId) {
         if (reservationId == null) throw invalid();
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
-            var rows = jdbc.query("SELECT CASE state WHEN 'boarded' THEN boarded_at WHEN 'no_show' THEN ended_at END FROM voyage_reservation "
+            var rows = jdbc.query("SELECT CASE state WHEN 'boarded' THEN COALESCE(ended_at,?) WHEN 'no_show' THEN ended_at END FROM voyage_reservation "
                     + "WHERE gate_hash=? AND id=? AND client_account_id=?", (rs, n) -> {
                         Instant since = instant(rs.getObject(1, LocalDateTime.class));
                         return new DisputeDeadline(since == null ? null : since.plus(com.waka.mobility.incident.DisputeWindow.VOYAGE));
                     },
-                    gate, reservationId.toString(), session.accountId().toString());
+                    sql(session.serverTime()), gate, reservationId.toString(), session.accountId().toString());
             return rows.isEmpty() ? new Out<DisputeDeadline>(null, VoyageException.Code.NOT_FOUND) : new Out<>(rows.getFirst(), null);
         }));
     }
 
-    /** Erases the positions nobody needs any more; returns how many. Run every few minutes. */
+    /**
+     * Erases the positions nobody needs any more; returns how many. The passengers of a voyage that ends so, seen at their
+     * stop, are asked whether they have arrived. Run every few minutes.
+     */
     public int sweep() {
         Instant now = clock.instant();
         LocalDateTime old = sql(now.minus(FORGET));
@@ -366,9 +446,17 @@ public final class VoyageLiveService {
         for (String id : jdbc.queryForList("SELECT l.voyage_id FROM voyage_live l JOIN voyage v ON v.gate_hash=l.gate_hash AND v.id=l.voyage_id "
                 + "WHERE l.gate_hash=? AND l.ended_at IS NULL AND (v.state<>'published' OR NOT EXISTS (SELECT 1 FROM voyage_stop s "
                 + "WHERE s.gate_hash=l.gate_hash AND s.voyage_id=l.voyage_id AND s.planned_at>?))", String.class, gate, sql(now.minus(LATE)))) {
-            end(UUID.fromString(id), now);
+            UUID voyage = UUID.fromString(id);
+            Live live = live(voyage);
+            end(voyage, now);
             erased++;
+            if (live == null || live.reached() == null || !"published".equals(jdbc.queryForObject("SELECT state FROM voyage WHERE gate_hash=? AND id=?",
+                    String.class, gate, id))) continue;
+            List<Consumer<ClientAlerts>> news = new ArrayList<>();
+            declared(voyage, rows(voyage), live, live.reached(), now, news);
+            tell(news);
         }
+        ask(now);
         return erased;
     }
 

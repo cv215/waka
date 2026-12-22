@@ -643,6 +643,10 @@ public class LocalAppAssembly {
         live.usePlaces(places);
         return live;
     }
+    /** Founder, 22 December 2026: where the passengers of a voyage join the car, together or at home. */
+    @Bean com.waka.mobility.voyage.VoyageMeetingService voyageMeetings(PersistentSessionService sessions, JdbcTemplate jdbc) {
+        return new com.waka.mobility.voyage.VoyageMeetingService(sessions, jdbc, profileCrypto("voyage"));
+    }
     /** Founder, 22 December 2026 (« élargis juste la liste des villes »): the towns and villages a voyage may stop at. */
     @Bean com.waka.mobility.voyage.VoyagePlaces voyagePlaces() { return com.waka.mobility.voyage.VoyagePlaces.load(); }
     /**
@@ -659,7 +663,8 @@ public class LocalAppAssembly {
                 new com.waka.mobility.voyage.VoyageRoads(ours, clock, 60, 2_000), clock);
     }
     /** Every 10 minutes: the car positions of voyages that are over, or silent for two hours, are erased. */
-    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService voyagePositionSweep(com.waka.mobility.voyage.VoyageLiveService voyageLive) {
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService voyagePositionSweep(com.waka.mobility.voyage.VoyageLiveService voyageLive,
+            com.waka.mobility.voyage.VoyageMeetingService voyageMeetings, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "waka-voyage-position-sweep");
             thread.setDaemon(true);
@@ -668,6 +673,7 @@ public class LocalAppAssembly {
         executor.scheduleWithFixedDelay(() -> {
             try {
                 voyageLive.sweep();
+                voyageMeetings.sweep(clock.instant());
             } catch (RuntimeException failure) {
                 OperationalEvents.voyagePositionSweepFailed(failure.getClass().getSimpleName()); // the next round tries again
             }
@@ -1042,13 +1048,15 @@ public class LocalAppAssembly {
             PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
             PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
             AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos,
-            PersistentIncidentService incidents, EmailAccounts emailAccounts) {
+            PersistentIncidentService incidents, com.waka.mobility.voyage.VoyageMeetingService voyageMeetings,
+            EmailAccounts emailAccounts) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
         // Founder, 22 December 2026: the passengers of a voyage told of a stopover and of a delay.
         voyageLive.useAlerts(alerts);
+        voyageMeetings.useAlerts(alerts);
         // K82 (audit of 21 December 2026): the candidate learns the decision on his file, and what he must send again.
         reviews.useDecisionAlerts(alerts::fileDecided);
         pieces.useCorrectionAlerts(alerts::pieceToSendAgain);

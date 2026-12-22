@@ -519,7 +519,7 @@ class ReferralBonusMySqlVerificationTest {
         attach(herve, chantal);
         attach(quentin, brice);
         fund(quentin, 20_000);
-        Instant start = clock.instant().plus(Duration.ofDays(2));
+        Instant start = clock.instant().plus(Duration.ofHours(3));
         var voyage = voyages.publish(herve.token, herve.client, UUID.randomUUID(), List.of(
                 new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start), new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))),
                 3, Map.of("0-1", 6000));
@@ -528,6 +528,10 @@ class ReferralBonusMySqlVerificationTest {
         String code = voyages.myReservations(quentin.token, quentin.client).stream().filter(r -> r.reservationId().equals(seat.reservationId()))
                 .findFirst().orElseThrow().boardingCode();
         assertEquals("boarded", voyages.board(herve.token, herve.client, voyage.voyageId(), code).state());
+        // Founder, 22 December 2026: 30 % of his part at boarding, the rest once the passenger said that he has arrived.
+        assertEquals(1620, earnings(herve));
+        jdbc.update("UPDATE voyage_stop SET planned_at=TIMESTAMPADD(HOUR,-8,planned_at) WHERE gate_hash=? AND voyage_id=?", gate, voyage.voyageId().toString());
+        voyages.confirmArrival(quentin.token, quentin.client, seat.reservationId());
         assertEquals(5400, earnings(herve));
         assertEquals(600, revenue());
         assertEquals(0, earnings(brice), "no bonus on a voyage");

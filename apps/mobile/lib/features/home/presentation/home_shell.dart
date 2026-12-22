@@ -58,6 +58,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   /// The tab just opened fades in over a fifth of a second (not the map: a browser cannot fade it).
   late final AnimationController _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
   late final Animation<double> _opacity = Tween(begin: 0.4, end: 1.0).animate(CurvedAnimation(parent: _fade, curve: Curves.easeOut));
+  /// The same for Voyages: its bookings are read again.
+  int _voyagesVisit = 0;
   /// Bumped each time Activité is opened, so it reads the server again (what it showed stays meanwhile).
   int _activityVisit = 0;
   /// Bumped each time Compte is opened, so the driver state and the balance are read again.
@@ -220,6 +222,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       if (i != 0 && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) _fade.forward(from: 0);
     }
     setState(() {
+      if (i == 1 && _tab != 1) _voyagesVisit++;
       if (i == 2 && _tab != 2) _activityVisit++;
       if (i == 3 && _tab != 3) _accountVisit++;
       _tab = i;
@@ -298,7 +301,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               ),
             ))),
         ]),
-        widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login, route: _route, routeVisit: _routeVisit, bookings: _bookings,
+        widget.voyages ?? (login.gateway is VoyageGateway ? VoyagesPage(login: login, route: _route, routeVisit: _routeVisit, visit: _voyagesVisit, bookings: _bookings,
             mapBuilder: widget.mapBuilder, readPosition: widget.readPosition) : const SizedBox.shrink()),
         ActivityTab(visit: _activityVisit, login: login, openRide: () => _select(0), openBookings: _openBookings),
         AccountTab(visit: _accountVisit, login: login),

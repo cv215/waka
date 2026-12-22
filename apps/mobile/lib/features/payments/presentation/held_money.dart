@@ -36,7 +36,9 @@ Future<HeldMoneyView?> _readHeldMoney(LoginFlow login) async {
 }
 
 String _where(HeldMoneyItem item) => switch ((item.kind, item.state)) {
-  ('voyage', 'paid') => tr('Payé au chauffeur quand tu montes.'),
+  ('voyage', 'paid') => tr('Une part va au chauffeur quand tu montes, le reste quand tu es arrivé.'),
+  ('voyage', 'riding') => tr('Payé à ton chauffeur quand tu es arrivé.'),
+  ('voyage', 'asked') => tr('Attend ta réponse, dans Voyages : es-tu bien arrivé ?'),
   ('voyage', 'leaving') => tr('Va être payé à ton chauffeur, sauf si tu signales un problème.'),
   (_, 'riding') => tr('Payé à ton chauffeur à la fin de la course.'),
   (_, 'asked') => tr('Attend ta réponse : es-tu bien arrivé ?'),

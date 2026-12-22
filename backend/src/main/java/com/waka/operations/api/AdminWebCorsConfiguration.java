@@ -39,6 +39,8 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
             "/api/v1/me/notification-language",
             // 15 December 2026: the car on an intercity voyage, sent by the site of the drivers.
             "/api/v1/voyages/{voyageId}/position",
+            // 22 December 2026: where the driver waits for his passengers (K87).
+            "/api/v1/driver/voyages/{voyageId}/meetings/{index}",
             // 18 December 2026: the kind of device the app opens on (founder, « Oui, le type seulement »).
             "/api/v1/me/device",
             // 22 December 2026: where the person is, sent just after « Urgence » by the site of the drivers too (K82).

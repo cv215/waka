@@ -1,4 +1,5 @@
 import 'vehicle_photo_models.dart';
+import 'voyage_arrival_models.dart';
 import '../../../core/presentation/language_choice.dart';
 
 /// Seats a voyage may offer (founder, 11 December 2026): up to 30 when an examiner set them for a minibus or a coach;
@@ -209,7 +210,9 @@ class VoyageView {
 
 class ReservationView {
   const ReservationView(this.reservationId, this.voyageId, this.fromIndex, this.toIndex, this.seats, this.totalXaf, this.state,
-      this.boardingAt, this.refundXaf, this.feePercent, this.boardingCode, {this.fromPlace, this.toPlace});
+      this.boardingAt, this.refundXaf, this.feePercent, this.boardingCode, {this.fromPlace, this.toPlace, this.arrival});
+  /// Where the money of a seat on board is (22 December 2026); null before, and from an answer that does not say it.
+  final VoyageArrival? arrival;
   final String reservationId, voyageId, state;
   /// The two places of its section (contract K84), or null: an answer that does not carry them.
   final String? fromPlace, toPlace;
@@ -233,7 +236,8 @@ class ReservationView {
       final named = value is Map && value.containsKey('fromPlace');
       final m = _exact(value, {'reservationId', 'voyageId', 'fromIndex', 'toIndex', 'seats', 'seatPriceXaf', 'totalXaf', 'state',
         'holdExpiresAt', 'boardingAt', 'refundXaf', 'driverXaf', 'wakaXaf', 'feePercent', 'boardingCode', 'idempotentReplay',
-        if (named) ...const {'fromPlace', 'toPlace'}});
+        if (named) ...const {'fromPlace', 'toPlace'},
+        if (value is Map && value.containsKey('arrival')) 'arrival'});
       if (named && [m['fromPlace'], m['toPlace']].any((p) => p is! String || p.trim().isEmpty || p.length > 240)) throw const FormatException();
       final from = m['fromIndex'], to = m['toIndex'], seats = m['seats'], price = m['seatPriceXaf'], total = m['totalXaf'];
       if (from is! int || to is! int || from < 0 || to <= from || to > 5 || seats is! int || seats < 1 || seats > 5 ||
@@ -253,7 +257,7 @@ class ReservationView {
       _instant(m['holdExpiresAt']);
       return ReservationView(_id(m['reservationId']), _id(m['voyageId']), from, to, seats, total, m['state'] as String,
           _instant(m['boardingAt']), refund as int?, fee as int?, code as String?,
-          fromPlace: m['fromPlace'] as String?, toPlace: m['toPlace'] as String?);
+          fromPlace: m['fromPlace'] as String?, toPlace: m['toPlace'] as String?, arrival: VoyageArrival.parse(m['arrival']));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }
@@ -267,14 +271,17 @@ class ReservationView {
 
 /// What the driver sees of a passenger (K27): the section and seats, never who it is nor the code.
 class PassengerView {
-  const PassengerView(this.reservationId, this.fromIndex, this.toIndex, this.seats, this.state, this.driverXaf);
+  const PassengerView(this.reservationId, this.fromIndex, this.toIndex, this.seats, this.state, this.driverXaf, {this.arrival});
+  /// Where his money is once the passenger is on board; null from an answer that does not say it.
+  final VoyageArrival? arrival;
   final String reservationId, state;
   final int fromIndex, toIndex, seats;
   final int? driverXaf;
 
   static PassengerView parse(Object? value) {
     try {
-      final m = _exact(value, {'reservationId', 'fromIndex', 'toIndex', 'seats', 'state', 'boardingAt', 'driverXaf'});
+      final m = _exact(value, {'reservationId', 'fromIndex', 'toIndex', 'seats', 'state', 'boardingAt', 'driverXaf',
+        if (value is Map && value.containsKey('arrival')) 'arrival'});
       final from = m['fromIndex'], to = m['toIndex'], seats = m['seats'], driver = m['driverXaf'];
       if (from is! int || to is! int || from < 0 || to <= from || to > 5 || seats is! int || seats < 1 || seats > 5 ||
           !{'awaiting_payment', 'confirmed', 'boarded', 'no_show'}.contains(m['state']) || (driver != null && driver is! int) ||
@@ -282,7 +289,8 @@ class PassengerView {
         throw const FormatException();
       }
       _instant(m['boardingAt']);
-      return PassengerView(_id(m['reservationId']), from, to, seats, m['state'] as String, driver as int?);
+      return PassengerView(_id(m['reservationId']), from, to, seats, m['state'] as String, driver as int?,
+          arrival: VoyageArrival.parse(m['arrival']));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

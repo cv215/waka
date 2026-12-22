@@ -166,6 +166,45 @@ public final class DriverAlerts implements ClientAlerts {
         send(client, lateAlert(place, minutes, expectedAt));
     }
 
+    // Founder, 22 December 2026: the money of a voyage waits for the arrival, and where the passengers join the car. Never a
+    // place in these words: a home or a stranger's text never reaches a lock screen.
+    @Override public void voyageArrived(UUID client, java.time.Instant dueAt) { send(client, voyageArrivedAlert(dueAt)); }
+    static PushSender.Alert voyageArrivedAlert(java.time.Instant dueAt) {
+        // Four hours later is often another day. Without a time, nothing is promised.
+        return new PushSender.Alert("Es-tu bien arrivé ?", "Confirme ton arrivée dans Voyages, ou signale un problème." + (dueAt == null ? ""
+                : " Sans réponse, ton chauffeur est payé " + dueAt.atZone(DOUALA).format(DateTimeFormatter.ofPattern("EEEE", Locale.FRENCH)) + " à "
+                        + hour(dueAt) + "."), "voyage_arrival", 14_400);
+    }
+    /** The voyage was cancelled with this passenger on board: nobody is paid before a person has looked. */
+    public void voyageCancelledOnBoard(UUID client) {
+        send(client, new PushSender.Alert("Ton chauffeur a annulé le voyage", "Ton argent est gardé. Dans Voyages, confirme ton arrivée si tu es arrivé, "
+                + "ou signale un problème : l’assistance décide.", "voyage_cancelled", 86_400));
+    }
+    /** His passenger was refunded: what he received at boarding goes back. */
+    public void voyageAdvanceBack(UUID driver, long xaf) {
+        send(driver, new PushSender.Alert("Un passager a été remboursé", "Les " + money(xaf) + " reçus à sa montée sont repris sur tes gains.",
+                "voyage_settled", 86_400));
+    }
+    /** The passenger said that he has arrived: the driver has the rest. */
+    public void voyageSeatPaid(UUID driver, long restXaf) {
+        send(driver, new PushSender.Alert("Ton passager est bien arrivé", "Tes " + money(restXaf) + " sont dans tes gains.", "voyage_settled", 86_400));
+    }
+    public void voyageMeetingSet(UUID client) {
+        send(client, new PushSender.Alert("Ton point de rendez-vous est précisé", "Ouvre Voyages pour voir où ton chauffeur t’attend.", "voyage_meeting", 43_200));
+    }
+    public void voyagePickupAsked(UUID driver) {
+        send(driver, new PushSender.Alert("Un passager demande que tu passes le chercher", "Ouvre ton voyage pour accepter ou refuser.", "voyage_meeting", 43_200));
+    }
+    public void voyagePickupWithdrawn(UUID driver) {
+        send(driver, new PushSender.Alert("Un passager vient au rendez-vous", "Il ne demande plus que tu passes le chercher.", "voyage_meeting", 43_200));
+    }
+    /** {@code at}: when he passes, null when he refused. */
+    public void voyagePickupAnswered(UUID client, java.time.Instant at) {
+        send(client, at == null
+                ? new PushSender.Alert("Ton chauffeur ne peut pas passer te chercher", "Rejoins-le au point de rendez-vous, dans Voyages.", "voyage_meeting", 43_200)
+                : new PushSender.Alert("Ton chauffeur passe te chercher", "Sois prêt à " + hour(at) + ", avec ton code.", "voyage_meeting", 43_200));
+    }
+
     static PushSender.Alert stopoverAlert(String place, java.time.Instant leavesAt) {
         String where = place == null ? "ton point de montée" : place;
         return new PushSender.Alert("Ton chauffeur est à l’escale", "Ton chauffeur est arrivé à " + where + ", reprise de la route vers "

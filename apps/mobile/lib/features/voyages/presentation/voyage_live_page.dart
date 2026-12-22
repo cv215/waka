@@ -8,11 +8,13 @@ const _oldPosition = Duration(minutes: 3);
 /// the car by its driver's phone; aboard, his own phone works out the arrival, even when the driver's is off.
 class VoyageLivePage extends StatefulWidget {
   const VoyageLivePage({super.key, required this.login, required this.reservation, required this.mapBuilder, required this.readPosition,
-      this.every = const Duration(seconds: 20), this.now = DateTime.now, this.car});
+      this.every = const Duration(seconds: 20), this.now = DateTime.now, this.car, this.reported = false});
   final LoginFlow login;
   final ReservationView reservation;
   /// The car to look for at the stop (K80); null when it is not known.
   final VoyageCar? car;
+  /// He reported a problem on this seat: the money waits for the assistance.
+  final bool reported;
   final RideMapBuilder mapBuilder;
   final ReadPosition readPosition;
   final Duration every;
@@ -59,8 +61,8 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     final roadRead = _road == null ? _readRoad(own, session, client) : Future.value(_road);
     try {
       final live = await own.followVoyage(session, client, _reservation.reservationId);
-      // Boarded since the page was opened? Read with every third position.
-      if (!_aboard && _reads++ % 3 == 2) {
+      // Boarded since the page was opened, or arrived? Read with every third position.
+      if (_reads++ % 3 == 2 || _aboard && live.endedAt != null && _reservation.arrival?.state == 'riding') {
         final all = await (gateway as VoyageGateway).myVoyageReservations(session, client);
         _reservation = all.where((r) => r.reservationId == _reservation.reservationId).firstOrNull ?? _reservation;
       }
@@ -83,6 +85,22 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     }
     final here = await hereRead, road = await roadRead;
     if (mounted) setState(() { _here = here; _road = road; });
+  }
+
+  bool _answering = false;
+  String? _answer;
+  Future<void> _confirm() async {
+    final session = widget.login.session, client = widget.login.clientInstance;
+    if (session == null || client == null || !await confirmsArrival(context) || !mounted) return;
+    setState(() { _answering = true; _answer = null; });
+    try {
+      _reservation = await _arrivals(widget.login)!.confirmVoyageArrival(session, client, _reservation.reservationId);
+      _answer = tr('Merci ! Ton chauffeur est payé.');
+    } on PhotoProblem catch (problem) {
+      _answer = voyageProblemText(problem);
+    } finally {
+      if (mounted) setState(() => _answering = false);
+    }
   }
 
   Future<VoyageRoad?> _readRoad(VoyageLiveGateway own, LoginSession session, String client) async {
@@ -133,6 +151,12 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
             child: SingleChildScrollView(child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   ..._words(theme, live, plan, waiting),
+                  if (_reservation.arrival case final arrival? when arrival.state == 'asked' && arrival.confirmable && _arrivals(widget.login) != null)
+                    Padding(padding: const EdgeInsets.only(top: 12), child: ArrivalQuestion(arrival: arrival, busy: _answering, onConfirm: _confirm, reported: widget.reported,
+                        // The form is with his bookings, where he comes from.
+                        onReport: () => Navigator.of(context).pop()))
+                  else if (_answer != null)
+                    Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_answer!))),
                   if (!_aboard && widget.car != null) Padding(padding: const EdgeInsets.only(top: 12), child: VoyageCarCard(car: widget.car!)),
                 ]))))),
       ]),
@@ -333,7 +357,7 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     if (missing > 0) {
       final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: Text(tr('Des passagers n’ont pas donné leur code')),
-        content: Text(tr('{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.', {'seats': missing})),
+        content: Text(tr('{seats} place(s) payée(s) sans code. Demande-le avant de partir : sans lui, tu ne reçois rien. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.', {'seats': missing})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Partir quand même'))),
           FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Demander les codes'))),
@@ -387,7 +411,7 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
   Future<void> _arrive() async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(tr('Terminer le voyage ?')),
-      content: Text(tr('Tes passagers ne verront plus ta voiture et ta position sera effacée.')),
+      content: Text(tr('Tes passagers ne verront plus ta voiture et ta position sera effacée. Ils confirment leur arrivée et tu reçois le reste de ton argent ; sans réponse ni problème signalé, il arrive 4 h après.')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Continuer la route'))),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Je suis arrivé'))),
