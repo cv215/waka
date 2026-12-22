@@ -6,6 +6,7 @@ import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_live_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
 import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
 
@@ -40,7 +41,10 @@ Map<String, Object?> reservationJson(String voyage, {String state = 'awaiting_pa
   'boardingCode': {'awaiting_payment', 'confirmed'}.contains(state) ? '482913' : null, 'idempotentReplay': false,
 };
 
-class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAccessGateway {
+/// Three places of Ouimoon's list.
+const listedPlaces = [VoyagePlace('yde', 'Yaoundé', 'Centre'), VoyagePlace('eda', 'Edéa', 'Littoral'), VoyagePlace('dla', 'Douala', 'Littoral')];
+
+class VoyageFixture extends fixture.Gateway implements VoyageGateway, VoyageTimesGateway, DriverAccessGateway {
   VoyageFixture(LoginSession session) : super(session, 'private', 'holder');
   /// The account's driver access; 'none' for a client who is not a driver.
   String access = 'active';
@@ -52,7 +56,9 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   });
   final voyageId = randomLoginId();
   final reserved = <String>[];
-  final published = <(List<VoyageStop>, int, Map<String, int>)>[];
+  final published = <({DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks})>[];
+  /// The road from one stop to the next, as the server calculates it.
+  Duration road = const Duration(hours: 4);
   int publishAttempts = 0;
   /// The seats an examiner set for the driver's minibus (founder, 11 December 2026), or the file's.
   int voyageSeats = 4;
@@ -145,12 +151,30 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   Future<List<VoyageView>> myVoyages(LoginSession s, String c) async =>
       mineHasVoyage ? [VoyageView.parse(voyageJson(voyageId))] : const [];
   @override
-  Future<VoyageView> publishVoyage(LoginSession s, String c, String key, List<VoyageStop> stops, int seats, Map<String, int> prices) async {
+  Future<List<VoyagePlace>> voyagePlaces(LoginSession s, String c, String query) async =>
+      [for (final p in listedPlaces) if (p.name.toLowerCase().startsWith(query.toLowerCase())) p];
+  @override
+  Future<List<PlannedStop>> voyageTimes(LoginSession s, String c, DateTime departure, List<StopChoice> stops, int shortBreaks,
+      int mealBreaks) async {
+    final planned = [PlannedStop(stops.first.place.name, departure, departure, 0)];
+    for (final stop in stops.skip(1)) {
+      final arrives = planned.last.leavesAt.add(road);
+      planned.add(PlannedStop(stop.place.name, arrives, arrives.add(Duration(minutes: stop.waitMinutes)), stop.waitMinutes));
+    }
+    return planned;
+  }
+  @override
+  Future<VoyageView> publishPlannedVoyage(LoginSession s, String c, String key, DateTime departure, List<StopChoice> stops, int seats,
+      Map<String, int> prices, int shortBreaks, int mealBreaks) async {
     publishAttempts++;
     if (publishProblem case final problem?) throw problem;
-    published.add((stops, seats, prices));
+    published.add((departure: departure, stops: stops, seats: seats, prices: prices, shortBreaks: shortBreaks, mealBreaks: mealBreaks));
     return VoyageView.parse(voyageJson(randomLoginId()));
   }
+  @override
+  Future<VoyageLive> voyageStopArrived(LoginSession s, String c, String voyage, int index) => throw UnimplementedError();
+  @override
+  Future<VoyageLive> voyageStopLeft(LoginSession s, String c, String voyage, int index) => throw UnimplementedError();
   @override
   Future<int> driverVoyageSeats(LoginSession s, String c) async {
     if (seatsProblem case final problem?) throw problem;
@@ -206,18 +230,37 @@ DateTime tomorrowAt(int hour) {
   return DateTime(now.year, now.month, now.day + 1, hour);
 }
 
+/// A place typed, then touched in the list.
+Future<void> choosePlace(WidgetTester tester, String field, String place) async {
+  await tester.enterText(find.widgetWithText(TextField, field), place.substring(0, 3));
+  await tester.pump(const Duration(milliseconds: 300));
+  await settle(tester);
+  await tester.tap(find.widgetWithText(ListTile, place));
+  await tester.pumpAndSettle();
+}
+
+/// The times are asked 400 ms after the last change.
+Future<void> timesRead(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 450));
+  await settle(tester);
+}
+
+/// Yaoundé – Douala and the departure, on the open form.
+Future<void> writeRoad(WidgetTester tester) async {
+  await choosePlace(tester, 'Lieu de départ', 'Yaoundé');
+  await choosePlace(tester, 'Lieu d’arrivée', 'Douala');
+  await tester.tap(find.text('Choisir – départ'));
+  await tester.pumpAndSettle();
+  await timesRead(tester);
+}
+
 /// Opens « Publier un voyage » and fills in Yaoundé – Douala, all but what the test sets itself.
 Future<void> writeVoyage(WidgetTester tester, {String price = '6000'}) async {
   await tester.tap(find.text('Mes voyages'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Publier un voyage'));
   await settle(tester);
-  await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
-  await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
-  await tester.tap(find.text('Choisir – départ'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Choisir – arrêt 2'));
-  await tester.pumpAndSettle();
+  await writeRoad(tester);
   await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), price);
   await tester.pump();
 }
@@ -350,12 +393,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publier un voyage'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
-    await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
-    await tester.tap(find.text('Choisir – départ'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choisir – arrêt 2'));
-    await tester.pumpAndSettle();
+    await writeRoad(tester);
     final price = find.widgetWithText(TextField, 'Yaoundé – Douala (F)');
     await tester.enterText(price, '10001');
     await tester.pump();
@@ -364,10 +402,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
     await settle(tester);
-    final (stops, seats, prices) = gateway.published.single;
-    expect(stops.map((s) => s.place), ['Yaoundé', 'Douala']);
-    expect(seats, 1);
-    expect(prices, {'0-1': 6000});
+    final sent = gateway.published.single;
+    expect(sent.stops.map((s) => s.place.name), ['Yaoundé', 'Douala']);
+    expect(sent.departure, tomorrowAt(6));
+    expect(sent.seats, 1);
+    expect(sent.prices, {'0-1': 6000});
     expect(find.text('Voyage publié.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
@@ -381,15 +420,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publier un voyage'));
     await settle(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
-    await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
-    await tester.tap(find.text('Choisir – départ'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choisir – arrêt 2'));
-    await tester.pumpAndSettle();
+    await writeRoad(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), '6000');
     await tester.pump();
-    expect(find.text('Temps de trajet : 4 h'), findsOneWidget, reason: 'departure 6:00, arrival 10:00');
+    expect(find.text('Temps de trajet : 4 h'), findsOneWidget, reason: 'calculated by the server');
     await tester.tap(find.byType(DropdownButtonFormField<int>));
     await tester.pumpAndSettle();
     expect(find.text('16'), findsNothing, reason: 'never above the seats set');
@@ -397,7 +431,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
     await settle(tester);
-    expect(gateway.published.single.$2, 15);
+    expect(gateway.published.single.seats, 15);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
@@ -451,23 +485,23 @@ void main() {
     final now = DateTime.now();
     next = now.add(const Duration(minutes: 40));
     await writeVoyage(tester);
-    Future<void> choose(String button, DateTime at) async {
+    Future<void> leave(DateTime at) async {
       next = at;
-      await tester.tap(find.text(button));
+      await tester.tap(find.text('Choisir – départ'));
       await tester.pumpAndSettle();
+      await timesRead(tester);
     }
-    await choose('Choisir – arrêt 2', now.add(const Duration(hours: 5)));
     expect(find.textContaining('au moins 1 h après maintenant'), findsOneWidget);
-    await choose('Choisir – départ', now.add(const Duration(days: 61)));
-    await choose('Choisir – arrêt 2', now.add(const Duration(days: 61, hours: 4)));
+    await leave(now.add(const Duration(days: 61)));
     expect(find.textContaining('60 jours'), findsOneWidget);
-    await choose('Choisir – départ', now.add(const Duration(hours: 3)));
-    await choose('Choisir – arrêt 2', now.add(const Duration(hours: 52)));
+    gateway.road = const Duration(hours: 49);
+    await leave(now.add(const Duration(hours: 3)));
     expect(find.textContaining('48 h'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Publier'), warnIfMissed: false);
     await settle(tester);
     expect(gateway.publishAttempts, 0);
-    await choose('Choisir – arrêt 2', now.add(const Duration(hours: 8)));
+    gateway.road = const Duration(hours: 5);
+    await leave(now.add(const Duration(hours: 3)));
     await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
     await settle(tester);
     expect(gateway.published, hasLength(1));
@@ -484,8 +518,7 @@ void main() {
     await tester.tap(find.text('Ajouter une escale'));
     await tester.pumpAndSettle();
     expect(find.text('6000'), findsOneWidget, reason: 'adding a stopover keeps the price already written');
-    await tester.enterText(find.widgetWithText(TextField, 'Escale 1'), 'Edéa');
-    await tester.pump();
+    await choosePlace(tester, 'Escale 1', 'Edéa');
     await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Edéa (F)'), '4000');
     await tester.tap(find.text('Retirer cette escale'));
     await tester.pumpAndSettle();
@@ -498,12 +531,12 @@ void main() {
     expect(find.text('4000'), findsOneWidget);
     await tester.tap(find.text('Retirer cette escale'));
     await tester.pumpAndSettle();
+    await timesRead(tester);
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Publier'));
     await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
     await settle(tester);
-    final (stops, _, prices) = gateway.published.single;
-    expect(stops.map((s) => s.place), ['Yaoundé', 'Douala']);
-    expect(prices, {'0-1': 6000});
+    expect(gateway.published.single.stops.map((s) => s.place.name), ['Yaoundé', 'Douala']);
+    expect(gateway.published.single.prices, {'0-1': 6000});
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

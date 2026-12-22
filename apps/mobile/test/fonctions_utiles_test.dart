@@ -7,8 +7,6 @@ import 'package:waka_mobile/features/drivers/presentation/driver_application_pag
 import 'package:waka_mobile/features/drivers/presentation/driver_guide_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
 import 'package:waka_mobile/features/home/presentation/activity_detail_page.dart';
-import 'package:waka_mobile/features/home/presentation/activity_tab.dart';
-import 'package:waka_mobile/features/home/presentation/floating_tabs.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
@@ -312,7 +310,7 @@ void main() {
   group('Activité : les voyages à venir', () {
     Map<String, Object?> seat(String state, Duration leaves, {String? from, String? to, int? refund}) => {
       ...reservationJson(randomLoginId(), state: state, refund: refund, fee: refund == null ? null : 0),
-      'boardingAt': iso(DateTime.now().add(leaves)), if (from != null) 'fromPlace': from, if (to != null) 'toPlace': to};
+      'boardingAt': iso(DateTime.now().add(leaves)), 'fromPlace': ?from, 'toPlace': ?to};
 
     test('les villes sont facultatives, jamais à moitié ni vides', () {
       expect(ReservationView.parse(seat('confirmed', const Duration(days: 1))).fromPlace, isNull);

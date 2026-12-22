@@ -403,17 +403,14 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _load();
   });
 
-  /// Founder, 22 December 2026: the times calculated by the server, when this app's server knows them.
-  VoyageTimesGateway? get _times {
-    final gateway = widget.login.gateway;
-    return gateway is VoyageTimesGateway ? gateway as VoyageTimesGateway : null;
-  }
+  /// Founder, 22 December 2026: the times calculated by the server.
+  VoyageTimesGateway get _times => widget.login.gateway as VoyageTimesGateway;
 
   /// A refused session sends the account to be read again; the page says the rest.
   Future<T> _timesCall<T>(Future<T> Function(VoyageTimesGateway times, LoginSession session, String client) call) async {
     try {
       final (session, client) = _context();
-      return await call(_times!, session, client);
+      return await call(_times, session, client);
     } on PhotoProblem catch (problem) {
       if (problem.failure == PhotoFailure.denied) unawaited(widget.login.checkAccount());
       rethrow;
@@ -425,8 +422,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<List<PlannedStop>> _computeTimes(DateTime departure, List<StopChoice> stops, int shortBreaks, int mealBreaks) =>
       _timesCall((times, session, client) => times.voyageTimes(session, client, departure, stops, shortBreaks, mealBreaks));
 
-  /// Like [_publish], with places of the list: the server calculates and keeps every time.
-  Future<String?> _publishPlanned(DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks,
+  /// Null once published; otherwise the words the form shows (this page is hidden behind it). The server calculates and
+  /// keeps every time.
+  Future<String?> _publish(DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks,
       int mealBreaks) async {
     if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
     final request = 'publish-planned:${departure.toUtc().toIso8601String()}:'
@@ -450,25 +448,6 @@ class _VoyagesPageState extends State<VoyagesPage> {
       _message = tr('Voyage publié. La liste n’a pas pu être relue : touche Actualiser.');
     }
   }));
-
-  /// Null once published; otherwise the words the form shows (this page is hidden behind it).
-  Future<String?> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
-    if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
-    final request = 'publish:${stops.map((s) => '${s.place}@${s.plannedAt.toIso8601String()}').join('|')}:$seats:$prices:$shortBreaks+$mealBreaks';
-    try {
-      final (session, client) = _context();
-      final key = _key(request), gateway = widget.login.gateway;
-      gateway is VoyageLiveGateway
-          ? await (gateway as VoyageLiveGateway).publishVoyageWithBreaks(session, client, key, stops, seats, prices, shortBreaks, mealBreaks)
-          : await _gateway.publishVoyage(session, client, key, stops, seats, prices);
-    } on PhotoProblem catch (problem) {
-      if (problem.failure == PhotoFailure.denied) unawaited(widget.login.checkAccount());
-      return _publishRefusal(problem.failure);
-    }
-    _keys.remove(request);
-    _published();
-    return null;
-  }
 
   /// A list that could not be read says so and offers to try again, instead of an endless loading wheel.
   Widget _notLoaded() => Center(child: Padding(
@@ -727,9 +706,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
-                searchPlaces: _times == null ? null : _searchPlaces,
-                computeTimes: _times == null ? null : _computeTimes,
-                onPublishPlanned: _times == null ? null : _publishPlanned,
+                searchPlaces: _searchPlaces, computeTimes: _computeTimes,
                 onCompleteCar: () => openCarSeats(context, widget.login),
                 loadMaxSeats: () {
               final (session, client) = _context();

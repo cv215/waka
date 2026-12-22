@@ -66,8 +66,7 @@ Future<Server> open(WidgetTester tester, {Server? server}) async {
   await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
     onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PublishVoyagePage(
       pickDateTime: (_, {initial, earliest}) async => s.departures[(picks++).clamp(0, s.departures.length - 1)],
-      onPublish: (stops, seats, prices, shortBreaks, mealBreaks) async => 'l’ancien formulaire ne doit pas servir',
-      searchPlaces: s.search, computeTimes: s.compute, onPublishPlanned: s.publish,
+      searchPlaces: s.search, computeTimes: s.compute, onPublish: s.publish,
     ))),
     child: const Text('ouvrir'),
   ))));

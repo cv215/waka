@@ -98,34 +98,6 @@ const english = <String, String>{
       'This is taking a moment: Ouimoon is waiting for the server. Keep the app open, nothing will be done twice.',
   'Chargement':
       'Loading',
-  'Non vérifiée':
-      'Not checked',
-  'Réponse reçue':
-      'Answer received',
-  'Connexion impossible. Vérifie le serveur et le réseau.':
-      'Cannot connect. Check the server and the network.',
-  'Délai dépassé. Tu peux réessayer.':
-      'Timed out. You can try again.',
-  'Réponse inattendue. Vérification impossible.':
-      'Unexpected answer. Cannot check.',
-  'Connexion locale à configurer dans les outils de développement.':
-      'Local connection to set up in the developer tools.',
-  'Diagnostic':
-      'Diagnostics',
-  'Contrôle technique local':
-      'Local technical check',
-  'Ce diagnostic concerne uniquement la réponse technique du serveur. Il ne confirme pas la disponibilité des chauffeurs, des réservations ou des paiements.':
-      'This check only covers the server’s technical answer. It does not confirm that drivers, bookings or payments are available.',
-  'Vérification non effectuée':
-      'Not checked yet',
-  'Serveur : {v1}':
-      'Server: {v1}',
-  'Base de données : {v1}':
-      'Database: {v1}',
-  'Vérification en cours…':
-      'Checking…',
-  'Vérifier la connexion':
-      'Check the connection',
   'Aucun dossier chauffeur pour ce compte.':
       'No driver application for this account.',
   'Ton dossier n’est pas encore approuvé.':
@@ -2282,12 +2254,6 @@ const english = <String, String>{
       'Publish my request',
   'Ta demande reste visible jusqu’au jour du voyage. Tu peux l’annuler à tout moment.':
       'Your request stays visible until the day of the trip. You can cancel it at any time.',
-  'Donne un nom à chaque arrêt (2 à 60 caractères).':
-      'Give each stop a name (2 to 60 characters).',
-  'Choisis la date et l’heure de chaque arrêt.':
-      'Choose the date and time of each stop.',
-  'Chaque arrêt doit venir après le précédent.':
-      'Each stop must come after the previous one.',
   'Chaque prix va de 1 à 10 000 F la place.':
       'Each price goes from 1 to 10,000 F per seat.',
   'arrêt {v1}':
@@ -2569,14 +2535,11 @@ const english = <String, String>{
       'cancelled',
   'Choisir – départ':
       'Choose – departure',
-  'Choisir – arrêt {n}':
-      'Choose – stop {n}',
   'Envoi': 'Sending',
   'Position actuelle': 'Current location',
   'Clair': 'Light',
   'Sombre': 'Dark',
   'Cameroun': 'Cameroon',
-  'Indisponible': 'Unavailable',
   'Manquante': 'Missing',
   'Taxi': 'Taxi',
   'Particulier': 'Private driver',

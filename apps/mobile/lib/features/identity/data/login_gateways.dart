@@ -137,8 +137,6 @@ abstract interface class IncidentGateway {
 abstract interface class VoyageGateway implements IncidentGateway {
   Future<List<VoyageView>> upcomingVoyages(LoginSession session, String client);
   Future<List<VoyageView>> myVoyages(LoginSession session, String client);
-  Future<VoyageView> publishVoyage(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
-      Map<String, int> prices);
   /// The most seats the approved driver's next voyage may offer: the number an examiner set for his car (up to 30),
   /// otherwise the seats of his approved file.
   Future<int> driverVoyageSeats(LoginSession session, String client);
@@ -167,7 +165,6 @@ abstract interface class PaymentGateway {
       String phone);
   Future<WithdrawalView> withdrawal(LoginSession session, String client, String withdrawalId);
   Future<SubscriptionPeriodView> buySubscription(LoginSession session, String client, String key);
-  Future<List<SubscriptionPeriodView>> subscriptions(LoginSession session, String client);
   void dispose();
 }
 
@@ -206,8 +203,6 @@ abstract interface class DriverRideGateway {
       {RidePoint? destination});
   /// Every ride the driver carries now (several shared clients with a direction).
   Future<List<CityRideView>> driverRides(LoginSession session, String client);
-  /// The route shapes of one of his proposals (the server asks the maps provider once per proposal).
-  Future<ProposalPathsView> proposalPaths(LoginSession session, String client, String proposalId);
   Future<List<DriverProposalView>> driverProposals(LoginSession session, String client);
   /// The ride on acceptance; null on refusal.
   Future<CityRideView?> answerProposal(LoginSession session, String client, String proposalId, bool accept);
@@ -337,8 +332,6 @@ abstract interface class VoyageLiveGateway {
   Future<VoyageRoad> voyageRoad(LoginSession session, String client, String voyageId);
   /// The road between two towns of the list (their codes); null when it is not known now.
   Future<RoadLeg?> townRoad(LoginSession session, String client, String fromCity, String toCity);
-  Future<VoyageView> publishVoyageWithBreaks(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
-      Map<String, int> prices, int shortBreaks, int mealBreaks);
   /// The driver: he leaves, where he is, he has arrived, and his voyage read again.
   Future<VoyageLive> departVoyage(LoginSession session, String client, String voyageId);
   Future<VoyageLive> moveVoyage(LoginSession session, String client, String voyageId, RidePoint at);

@@ -142,13 +142,6 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   @override
   Future<CityRideView> cityRide(LoginSession s, String c, String id) async => CityRideView.parse(driverRide(id));
 
-  bool withDirection = false;
-  @override
-  Future<ProposalPathsView> proposalPaths(LoginSession s, String c, String id) async {
-    driverCalls.add('paths:$id');
-    return ProposalPathsView.parse({'normal': withDirection ? '_p~iF~ps|U_ulLnnqC' : null, 'client': '_p~iF~ps|U_ulLnnqC',
-      'combined': '_p~iF~ps|U_ulLnnqC_mqNvxq`@'});
-  }
 }
 
 const _reportIds = ['81111111-2222-4333-8444-555555555555', '91111111-2222-4333-8444-555555555555'];
@@ -637,13 +630,6 @@ void main() {
     expect(find.text('En ligne'), findsOneWidget);
   });
 
-  test('un tracé reçu est décodé strictement', () {
-    final shapes = ProposalPathsView.parse({'normal': null, 'client': '_p~iF~ps|U_ulLnnqC', 'combined': '_p~iF~ps|U_ulLnnqC'});
-    expect(shapes.client!.first.latitude, 38.5);
-    expect(shapes.client!.last.longitude, -120.95);
-    expect(() => ProposalPathsView.parse({'normal': null, 'client': 'a b', 'combined': null}), throwsA(isA<PhotoProblem>()));
-  });
-
   testWidgets('client possible en orange, bleu jusqu’à lui une fois accepté ; Démarrer suit la voiture ; tout le trajet dans Google Maps', (tester) async {
     final server = await _open(tester);
     await tester.enterText(find.widgetWithText(TextField, 'Où vas-tu ? (facultatif)'), 'Bast');
@@ -659,7 +645,6 @@ void main() {
     expect(find.text('tracés normal+client possibles:1'), findsOneWidget,
         reason: 'his route in black, and the waiting client in orange with his figure');
     expect(find.text('Client qui attend ta réponse'), findsOneWidget);
-    expect(server.driverCalls.where((c) => c.startsWith('paths:')), isEmpty, reason: 'the blue trip comes with the proposal');
 
     // Swiped to the right: accepted.
     await tester.drag(find.text('Client à 4 min de route'), const Offset(600, 0));

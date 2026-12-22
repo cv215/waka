@@ -41,7 +41,6 @@ class VoyageStop {
   const VoyageStop(this.place, this.plannedAt);
   final String place;
   final DateTime plannedAt;
-  Map<String, Object?> toJson() => {'place': place, 'plannedAt': voyageInstant(plannedAt)};
 }
 
 /// An optional short display text (a first name, a car model); anything else is refused.

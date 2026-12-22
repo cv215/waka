@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
-import 'package:waka_mobile/features/diagnostics/data/service_health_client.dart';
 
 void main() {
   test('Une cible locale exige environnement, port et absence de secret', () {
@@ -70,53 +69,4 @@ void main() {
       expect(ok('prod', url, true), isFalse, reason: url);
     }
   });
-
-  test('Une erreur ou un corps inattendu ne devient jamais UP', () {
-    expect(
-      interpretHealthResponse(200, 'application/json', '{"status":"UP"}'),
-      HealthState.up,
-    );
-    expect(
-      interpretHealthResponse(503, 'application/json', '{"status":"DOWN"}'),
-      HealthState.down,
-    );
-    for (final body in [
-      '',
-      '{',
-      '{}',
-      '[]',
-      '{"status":"DOWN"}',
-      '{"status":"UP","extra":true}',
-    ]) {
-      expect(
-        interpretHealthResponse(200, 'application/json', body),
-        HealthState.invalid,
-      );
-    }
-    expect(
-      interpretHealthResponse(500, 'application/json', '{"status":"UP"}'),
-      HealthState.invalid,
-    );
-    expect(
-      interpretHealthResponse(200, 'text/html', '{"status":"UP"}'),
-      HealthState.invalid,
-    );
-  });
-
-  test(
-    'Configuration absente : aucun acces reseau ni DB declaree DOWN',
-    () async {
-      final client = ServiceHealthClient(
-        LocalApiConfiguration.parse(
-          environment: '',
-          baseUrl: '',
-          releaseMode: false,
-        ),
-      );
-      final result = await client.check();
-      expect(result.process, HealthState.unconfigured);
-      expect(result.database, HealthState.notChecked);
-      client.dispose();
-    },
-  );
 }
