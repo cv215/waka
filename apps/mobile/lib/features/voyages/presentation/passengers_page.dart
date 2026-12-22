@@ -35,7 +35,7 @@ class _PassengersPageState extends State<PassengersPage> {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
     final list = await _gateway.voyagePassengers(session, client, widget.voyage.voyageId);
-    if (mounted) setState(() => _passengers = list);
+    if (mounted) setState(() { _passengers = list; _reads++; });
     final arrivals = _arrivals(widget.login);
     if (arrivals == null) return;
     try {
@@ -45,6 +45,8 @@ class _PassengersPageState extends State<PassengersPage> {
       // The passengers are there; the sum comes with the next reading.
     }
   }
+  /// How many times the passengers were read: their requests are read again with them.
+  int _reads = 0;
   /// What waits for the arrivals, all his voyages together.
   VoyageMoney? _waiting;
 
@@ -86,7 +88,14 @@ class _PassengersPageState extends State<PassengersPage> {
       return;
     }
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
-    final passenger = await _gateway.boardPassenger(session, client, widget.voyage.voyageId, code);
+    final PassengerView passenger;
+    try {
+      passenger = await _gateway.boardPassenger(session, client, widget.voyage.voyageId, code);
+    } on PhotoProblem catch (problem) {
+      if (problem.failure != PhotoFailure.tooEarly) rethrow;
+      if (mounted) setState(() => _message = tr('C’est trop tôt : un passager monte au plus tôt 3 h avant l’heure prévue à son arrêt.'));
+      return;
+    }
     _code.clear();
     _message = tr('Passager embarqué : {seats} place(s).', {'seats': passenger.seats});
     await _load();
@@ -154,7 +163,7 @@ class _PassengersPageState extends State<PassengersPage> {
           const SizedBox(height: 8),
         ],
         if (_arrivals(widget.login) != null) ...[
-          DriverMeetingsCard(login: widget.login, voyage: widget.voyage),
+          DriverMeetingsCard(login: widget.login, voyage: widget.voyage, reads: _reads),
           const SizedBox(height: 8),
         ],
         if (_waiting case final money? when money.totalXaf > 0) ...[

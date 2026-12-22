@@ -108,7 +108,7 @@ public final class VoyageController {
     public ResponseEntity<List<PersistentVoyageService.PassengerView>> passengers(@PathVariable String voyageId, HttpServletRequest request)
             throws IOException {
         UUID id = LoginRequestReader.uuid(voyageId);
-        boolean arrival = asked(request, "arrivee=1");
+        boolean arrival = MeRequestReader.asked(request, "arrivee=1");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
@@ -165,11 +165,14 @@ public final class VoyageController {
 
     @GetMapping(path = "/api/v1/me/voyage-reservations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentVoyageService.ReservationView>> myReservations(HttpServletRequest request) throws IOException {
-        boolean arrival = asked(request, "arrivee=1");
+        // Founder, 22 December 2026: {@code villes=1} asks for the places too (K84), {@code arrivee=1} for where the money is (K87);
+        // either, both or none. An app from before reads the list unchanged.
+        java.util.Set<String> wanted = MeRequestReader.asked(request, java.util.Set.of("villes=1", "arrivee=1"));
+        boolean arrival = wanted.contains("arrivee=1"), places = wanted.contains("villes=1");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            var seats = invoke(() -> service().myReservations(token, client));
+            var seats = invoke(() -> places ? service().myReservationsWithPlaces(token, client) : service().myReservations(token, client));
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(arrival ? seats
                     : seats.stream().map(PersistentVoyageService.ReservationView::withoutArrival).toList());
         } finally { Arrays.fill(token, '\0'); }
@@ -252,16 +255,10 @@ public final class VoyageController {
      * Founder, 22 December 2026: {@code ?heures=1} asks for the calculated times (K78); an app from before 22 December asks
      * nothing and reads the voyages exactly as before. Any other query is refused, as before.
      */
-    private static boolean timesAsked(HttpServletRequest request) throws IOException { return asked(request, "heures=1"); }
-    /** The same for {@code ?arrivee=1}, where the money of a seat on board is (22 December 2026). */
-    private static boolean asked(HttpServletRequest request, String only) throws IOException {
-        String query = request.getQueryString();
-        if (query != null && !query.equals(only)) throw LoginRequestReader.invalid();
-        MeRequestReader.emptyGet(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
-            @Override public String getQueryString() { return null; }
-        });
-        return query != null;
+    private static boolean timesAsked(HttpServletRequest request) throws IOException {
+        return MeRequestReader.asked(request, "heures=1");
     }
+
 
     private static List<PersistentVoyageService.VoyageView> shown(List<PersistentVoyageService.VoyageView> voyages, boolean times) {
         return times ? voyages : voyages.stream().map(PersistentVoyageService.VoyageView::withoutTimes).toList();

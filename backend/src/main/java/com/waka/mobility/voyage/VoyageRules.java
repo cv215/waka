@@ -44,6 +44,8 @@ public final class VoyageRules {
      */
     public static final int ADVANCE_PERCENT = 30;
     public static final Duration SILENCE = Duration.ofHours(4);
+    /** The soonest a passenger boards before the time of his stop: as soon as his driver may pick him up at home. */
+    public static final Duration BOARDS_WITHIN = Duration.ofHours(3);
     /** The advance on {@code driverXaf}, his part of a seat; the rest is what is left of it. */
     public static long advance(long driverXaf) {
         if (driverXaf < 0) throw new IllegalArgumentException("INVALID_PRICE");

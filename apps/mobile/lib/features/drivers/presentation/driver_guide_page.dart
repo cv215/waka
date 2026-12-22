@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -13,7 +14,6 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../payments/presentation/wallet_page.dart';
-import '../../rides/presentation/driver_ride_page.dart';
 import '../../voyages/presentation/voyages_page.dart';
 import '../application/driver_document_flow.dart';
 import '../application/vehicle_photo_flow.dart';
@@ -146,7 +146,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     setState(() => _position = allowed);
     if (allowed == false) {
       ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(duration: const Duration(seconds: 8),
-          content: Text(tr('Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.'))));
+          content: Text(tr('Position toujours refusée. Ouvre l’onglet Conduire : la marche à suivre pour ton téléphone y est écrite.'))));
     }
   }
 
@@ -283,8 +283,8 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
         return button(tr('Autoriser la position'), _askPosition);
       case GuideStepId.online:
         if (!approved) return later();
-        return _canDrive && gateway is DriverRideGateway
-            ? button(tr('Ouvrir le mode chauffeur'), () => _open(DriverRidePage(login: login))) : null;
+        return _canDrive && gateway is DriverRideGateway && showDrivingTab != null
+            ? button(tr('Conduire'), () => openDrivingTab(context)) : null;
       case GuideStepId.publishVoyage:
         if (!approved) return later();
         return gateway is VoyageGateway ? button(tr('Ouvrir mes voyages'), () => _open(VoyagesPage(login: login))) : null;
@@ -607,13 +607,13 @@ List<GuideChapter> driverGuideFor(String category) {
     ]),
     GuideChapter(tr('Ta course, étape par étape'), [
       GuideStep(GuideStepId.accept, Icons.notifications_active_outlined, tr('Accepte une course'), [
-        tr('Une alerte montre le mode (partagé ou VIP), les places, le prix, ta part, le temps jusqu’au client et le détour.'),
+        tr('Une alerte montre le mode (partagé ou VIP), les places, ta part, le temps jusqu’au client et le détour.'),
         tr('Tu as 30 secondes : « Accepter » ou glisse vers la droite ; « Refuser » ou glisse vers la gauche.'),
         tr('En rouge sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.'),
       ]),
       GuideStep(GuideStepId.pickup, Icons.navigation_outlined, tr('Va chercher le client'), [
         tr('Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».'),
-        tr('« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, rien d’autre.'),
+        tr('« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, et « Identité vérifiée » si l’équipe l’a vérifiée.'),
         tr('Sur place, touche « Je suis arrivé au départ ».'),
       ]),
       GuideStep(GuideStepId.board, Icons.pin_outlined, tr('Fais monter le client'), [
@@ -621,13 +621,13 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Après 5 minutes d’attente au point de départ, tu peux déclarer « Client absent ». Le client est remboursé.'),
       ]),
       GuideStep(GuideStepId.finish, Icons.flag_outlined, tr('Termine la course'), [
-        tr('À l’arrivée, touche « Terminer la course » : ta part arrive tout de suite dans « Mon argent ».'),
+        tr('À l’arrivée, touche « Terminer la course » : ta part arrive dans « Mon argent ». Terminée loin de l’arrivée prévue, elle attend que ton client dise qu’il est bien arrivé.'),
         tr('Un souci pendant la course : touche « Signaler un problème ».'),
       ]),
     ]),
     GuideChapter(tr('Voyages entre villes'), [
       GuideStep(GuideStepId.publishVoyage, Icons.route_outlined, tr('Publie un voyage'), [
-        tr('Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, avec la date et l’heure de chaque arrêt.'),
+        tr('Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, et l’heure du départ. Ouimoon calcule l’heure d’arrivée à chaque arrêt.'),
         tr('Un prix par place pour chaque trajet entre tes arrêts, de 1 à 10 000 F. Sans abonnement : Ouimoon garde 10 % du prix.'),
       ]),
       GuideStep(GuideStepId.boardVoyage, Icons.how_to_reg_outlined, tr('Embarque tes passagers'), [

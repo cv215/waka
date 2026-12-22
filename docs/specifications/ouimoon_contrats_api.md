@@ -1750,6 +1750,25 @@ Audit du 21 décembre 2026, premier blocage ; le fondateur : « Oui, corrige les
 - **Personne.** À la fin des 2 minutes, si l'écran ne le montre pas déjà : `no_driver`, sans son, une seule fois.
 - **Dans l'application**, sous la recherche : « Tu peux verrouiller ton téléphone » seulement quand ce téléphone est autorisé et inscrit ; sinon « Me prévenir » ; et quand l'appareil ne peut rien recevoir, « Garde Ouimoon ouvert ».
 
+### K84 - Courses conduites, identité vérifiée du client, villes d'une réservation (22 décembre 2026)
+
+Fondateur, 22 décembre 2026 : « Qu'il n'y ait pas de fonctionnalité inutile sur l'application, que tout ce qui est sur l'application ait de vrais rôles. » Aucune migration.
+
+- **Les courses conduites.** `GET /api/v1/driver/past-rides`, compte connecté, sans paramètre (400 sinon), sans session 401. Les 30 dernières courses en ville que ce compte a conduites, terminées ou annulées, la plus récente en premier ; jamais celles en cours (`/driver/rides`), jamais une course expirée sans paiement, jamais celles d'un autre. Un compte qui n'a rien conduit reçoit `[]`.
+
+```json
+[{"reservationId": "…", "mode": "shared", "seats": 1, "driverXaf": 279, "state": "finished",
+  "createdAt": "2026-12-22T08:00:00Z", "endedAt": "2026-12-22T08:25:00Z", "clientFirstName": "Marie", "paid": true, "shareHeld": false}]
+```
+
+  `driverXaf` : sa part, moins ce qu'un remboursement accepté lui a repris ; 0 si la course n'est pas allée au bout. Jamais le prix du client, son remboursement, ses points de départ et d'arrivée ni son compte. `clientFirstName` : le prénom ou le surnom choisi, comme pendant la course ; `null` sans nom, ou si le compte est fermé. `paid` : le client avait payé, donc un problème se signale (`POST /api/v1/incidents`, règles inchangées : 404 pour la course d'un autre, 30 jours après la fin). `shareHeld` : la part attend la réponse du client (« Es-tu bien arrivé ? ») ou l'assistance.
+- **L'identité vérifiée du client.** `GET /api/v1/driver/rides?identite=1` ajoute `"clientIdentityVerified": true` aux courses payées et en cours dont le client a une vidéo d'identité acceptée. Le champ est absent dans tous les autres cas (pas de vidéo, en attente, refusée, course non payée) : l'application n'affiche jamais « non vérifiée ». Sans `identite=1`, la réponse est celle d'avant ; toute autre requête : 400. Rien de la vidéo ni de la carte n'est transmis.
+- **Les villes d'une réservation.** `GET /api/v1/me/voyage-reservations?villes=1` ajoute `fromPlace` et `toPlace` (les deux arrêts du tronçon réservé). Sans `villes=1`, la réponse est celle d'avant ; toute autre requête : 400.
+- **Ordre de mise en ligne.** Le serveur d'abord : une application qui demande `identite=1` ou `villes=1` à un serveur plus ancien reçoit 400.
+- **Écrans.** « Activité » du chauffeur : ses courses, sa part, « Signaler un problème » après la course. « Activité » du client : « À venir » avec les villes, vers « Mes réservations ». « Signaler » ne paraît que pour une course ou une place payée (`NOT_REPORTABLE` sinon).
+
+Preuves : `DrivenRidesMySqlVerificationTest`, `RideHistoryControllerTest`, `VoyageControllerTest`, `fonctions_utiles_test.dart`, `driver_ride_test.dart`.
+
 ### K85 - Répondre à une demande sur ses données ; accueil de l'administration complet (22 décembre 2026)
 
 Le fondateur : « que tout ce qui est sur l'application ait de vrais rôles ». L'application promettait « Ouimoon te répondra après examen », mais l'agent ne voyait ni la personne ni une adresse, et la clôture n'envoyait rien. Aucune migration.
@@ -1777,11 +1796,13 @@ Fondateur : « le passager, lui, il est débité, mais le chauffeur, lui, n'est 
 
 - **À la montée** (code saisi) : 30 % de la part du chauffeur, arrondis, dans ses gains. Le reste attend dans la garde.
 - **À l'arrivée** : `POST /api/v1/voyage-reservations/{id}/arrival`, sans corps, par le passager de la place seulement (404 pour tout autre). Le reste et la commission sont réglés aussitôt, une seule fois.
-- **Sans réponse** : réglé 4 h après l'arrivée déclarée par le chauffeur (fin du voyage, ou arrêt atteint). **Signalement** : rien ne part, l'assistance décide (`boardedAt` dans les places à régler).
+- **Montée** : au plus tôt 3 h avant l'heure prévue à l'arrêt du passager, sinon 422 `TOO_EARLY` : un code obtenu des jours avant ne paie rien.
+- **Sans réponse** : réglé 4 h après l'arrivée déclarée par le chauffeur (fin du voyage, ou arrêt atteint). Ces 4 h ne commencent jamais avant l'heure prévue, sauf si la voiture a été vue à cet arrêt après au moins la moitié de la durée prévue. Le téléphone du passager sonne une seule fois, à ce moment-là. Un « Je suis arrivé » oublié, voiture vue à l'arrêt : la fin automatique du voyage pose la question et lance les 4 h. Voyage démarré après l'arrivée prévue : jamais payé tout seul, l'assistance décide.
+- **Annulation par le chauffeur, passagers à bord** : avant le départ, tout leur revient, avance comprise. En route, rien ne part tout seul : ils sont prévenus et l'assistance décide, même si l'arrivée venait d'être déclarée. **Signalement** : rien ne part, l'assistance décide (`boardedAt` dans les places à régler).
 - **Remboursement après la montée** : tout revient au passager ; l'avance est reprise sur les gains du chauffeur, qui peuvent passer sous zéro. Ouimoon couvre en attendant ses prochains gains.
-- **Lecture** : `?arrivee=1` sur `/api/v1/me/voyage-reservations` et `/api/v1/voyages/{id}/passengers` ajoute `arrival {state: riding|asked|paid, declaredAt, dueAt, confirmable (passager), advanceXaf (chauffeur)}`. Sans lui, la réponse ne change pas : les applications installées continuent de lire. `GET /api/v1/driver/voyage-money` : `{totalXaf, seats}`, l'argent bloqué du chauffeur.
+- **Lecture** : `?arrivee=1` (seul ou avec `villes=1`, K84, dans n'importe quel ordre) sur `/api/v1/me/voyage-reservations`, et seul sur `/api/v1/voyages/{id}/passengers` ajoute `arrival {state: riding|asked|paid, declaredAt, dueAt, confirmable (passager), advanceXaf (chauffeur)}`. Sans lui, la réponse ne change pas : les applications installées continuent de lire. `GET /api/v1/driver/voyage-money` : `{totalXaf, seats}`, l'argent bloqué du chauffeur.
 - **Rendez-vous de tous** : `GET /api/v1/driver/voyages/{id}/meetings` et `PUT .../meetings/{arrêt}` `{place}`, 3 à 160 caractères, 10 changements au plus.
 - **Prise à domicile** : `GET /api/v1/voyage-reservations/{id}/meeting`, `POST .../pickup` `{place}`, `POST .../pickup/withdrawal` ; réponse du chauffeur : `POST /api/v1/driver/voyages/{id}/pickups/{réservation}` `{answer: accept, pickupAt}` ou `{answer: refuse}`, au plus 3 h avant l'heure prévue, jamais après. Place payée seulement. Le code reste exigé à la montée. Un passager à qui une prise à domicile est promise ne peut pas être déclaré absent au point de rendez-vous.
-- **Vie privée** : les lieux sont chiffrés, lus par le chauffeur du voyage et le passager concerné seulement ; l'adresse est effacée après la montée, le retrait ou le refus. Un numéro, un lien ou un e-mail est refusé (422 `CONTACT_BLOCKED`).
+- **Vie privée** : les lieux sont chiffrés, lus par le chauffeur du voyage et le passager concerné seulement ; l'adresse est effacée après la montée, le retrait ou le refus ; le rendez-vous de tous, 3 jours après l'heure de l'arrêt. Un numéro, un lien ou un e-mail est refusé (422 `CONTACT_BLOCKED`).
 
 Preuves : `VoyageArrivalMySqlVerificationTest`, `VoyageArrivalControllerTest`, `VoyageRulesTest`, `voyage_arrival_test.dart`, `unsettled_seats_test.dart`.

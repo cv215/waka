@@ -84,6 +84,23 @@ class VoyageArrivalControllerTest {
         var arrival = new PersistentVoyageService.Arrival("asked", AT, AT.plusSeconds(14400), null, 1350);
         when(voyages.passengers(any(), eq(client), eq(voyage))).thenReturn(List.of(
                 new PersistentVoyageService.PassengerView(seat, 0, 1, 1, "boarded", AT, 4500, arrival)));
+        // K84 and K87 together: the four forms an app may ask, and nothing else.
+        var mine = new PersistentVoyageService.ReservationView(seat, voyage, 0, 1, 1, 5000, 5000, "boarded", AT, AT, null, null, null, null, null, false,
+                null, null, new PersistentVoyageService.Arrival("asked", AT, AT.plusSeconds(14400), true, null));
+        var named = new PersistentVoyageService.ReservationView(seat, voyage, 0, 1, 1, 5000, 5000, "boarded", AT, AT, null, null, null, null, null, false,
+                "Yaoundé", "Douala", mine.arrival());
+        when(voyages.myReservations(any(), eq(client))).thenReturn(List.of(mine));
+        when(voyages.myReservationsWithPlaces(any(), eq(client))).thenReturn(List.of(named));
+        String seats = "/api/v1/me/voyage-reservations";
+        for (String query : List.of("", "?villes=1", "?arrivee=1", "?villes=1&arrivee=1", "?arrivee=1&villes=1")) {
+            boolean places = query.contains("villes"), said = query.contains("arrivee");
+            mvc.perform(own(get(seats + query))).andExpect(status().isOk())
+                    .andExpect(places ? jsonPath("$[0].fromPlace").value("Yaoundé") : jsonPath("$[0].fromPlace").doesNotExist())
+                    .andExpect(said ? jsonPath("$[0].arrival.confirmable").value(true) : jsonPath("$[0].arrival").doesNotExist());
+        }
+        for (String query : List.of("?", "?villes=1&villes=1", "?villes=1&", "?arrivee=1&heures=1", "?arrivee=0")) {
+            mvc.perform(own(get(java.net.URI.create(seats + query)))).andExpect(status().isBadRequest());
+        }
         String path = "/api/v1/voyages/" + voyage + "/passengers";
         mvc.perform(own(get(path))).andExpect(status().isOk()).andExpect(jsonPath("$[0].arrival").doesNotExist()).andExpect(jsonPath("$[0].length()").value(7));
         mvc.perform(own(get(path + "?arrivee=1"))).andExpect(status().isOk()).andExpect(jsonPath("$[0].arrival.advanceXaf").value(1350))

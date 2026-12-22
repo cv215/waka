@@ -36,6 +36,7 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   Map<String, Object?> driver = {'meetings': <Object?>[], 'pickups': <Object?>[]};
   Map<String, Object?>? passengerArrival;
   PhotoProblem? problem;
+  bool unread = false;
 
   Map<String, Object?> pickup(String state, String? place, {String? at}) =>
       {'reservationId': seatId, 'state': state, 'place': place, 'askedAt': '2026-12-22T08:00:00Z', 'pickupAt': at};
@@ -50,7 +51,10 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   @override
   Future<VoyageMoney> voyageMoney(LoginSession s, String c) async => VoyageMoney.parse({'totalXaf': 7560, 'seats': 2});
   @override
-  Future<SeatMeeting> seatMeeting(LoginSession s, String c, String id) async => SeatMeeting.parse(meeting);
+  Future<SeatMeeting> seatMeeting(LoginSession s, String c, String id) async {
+    if (unread) throw const PhotoProblem(PhotoFailure.unavailable);
+    return SeatMeeting.parse(meeting);
+  }
   @override
   Future<SeatMeeting> askPickup(LoginSession s, String c, String id, String place) async {
     calls.add('demande:$place');
@@ -84,6 +88,7 @@ class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
   ];
   @override
   Future<PassengerView> boardPassenger(LoginSession s, String c, String voyage, String code) async {
+    if (problem case final p?) throw p;
     boardings.add(code);
     return PassengerView.parse({'reservationId': seatId, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'state': 'boarded',
       'boardingAt': iso(DateTime.utc(2026, 11, 15, 6)), 'driverXaf': 10800});
@@ -235,6 +240,36 @@ void main() {
     expect(find.text('Passager embarqué : 2 place(s). 3240 F pour ton carburant tout de suite, 7560 F à l’arrivée.'), findsOneWidget);
     expect(find.text('À bord · 3240 F reçus, 7560 F à l’arrivée'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rendez-vous non lu : c’est dit, « Réessayer » le lit, et le retour dans l’application aussi', (tester) async {
+    final gateway = await open(tester, (g) {
+      g.unread = true;
+      g.meeting = {'place': 'Mvan, devant la pharmacie', 'pickup': null, 'askable': true};
+      g.reservations.add(reservationJson(g.voyageId, state: 'confirmed'));
+    });
+    await bookings(tester);
+    expect(find.text('Le rendez-vous n’a pas pu être lu.'), findsOneWidget);
+    gateway.unread = false;
+    await tester.tap(find.text('Réessayer').last);
+    await settle(tester);
+    expect(find.text('Mvan, devant la pharmacie'), findsOneWidget);
+    gateway.meeting = {...gateway.meeting, 'place': 'Mvan, station Total'};
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.hidden,
+      AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    expect(find.text('Mvan, station Total'), findsOneWidget);
+  });
+
+  testWidgets('code donné trop tôt : le vrai motif, et aucun passager à bord', (tester) async {
+    final gateway = await passengers(tester, (g) => g.problem = const PhotoProblem(PhotoFailure.tooEarly, 'TOO_EARLY'));
+    await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
+    await settle(tester);
+    expect(find.text('C’est trop tôt : un passager monte au plus tôt 3 h avant l’heure prévue à son arrêt.'), findsOneWidget);
+    expect(gateway.boardings, isEmpty);
   });
 
   testWidgets('le chauffeur refuse une prise à domicile', (tester) async {

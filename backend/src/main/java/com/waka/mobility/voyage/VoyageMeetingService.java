@@ -31,7 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class VoyageMeetingService {
     public static final int MIN_TEXT = 3, MAX_TEXT = 160, MAX_CHANGES = 10, MAX_ASKS = 5;
     /** A pick-up is asked this long before the planned time at the latest; the car passes this long before it at the earliest. */
-    public static final Duration ASK_BEFORE = Duration.ofMinutes(30), PASS_WITHIN = Duration.ofHours(3);
+    public static final Duration ASK_BEFORE = Duration.ofMinutes(30), PASS_WITHIN = VoyageRules.BOARDS_WITHIN;
     /** How long after the planned time an address nobody erased is erased. */
     public static final Duration KEPT = Duration.ofDays(3);
 
@@ -217,6 +217,11 @@ public final class VoyageMeetingService {
                 + "WHERE p.gate_hash=? AND p.place_cipher IS NOT NULL AND (r.state<>'confirmed' OR s.planned_at<?)", String.class,
                 gate, sql(now.minus(KEPT)))) {
             erased += jdbc.update("UPDATE voyage_pickup SET place_cipher=NULL WHERE gate_hash=? AND reservation_id=?", gate, id);
+        }
+        // The driver's words for a stop serve nobody once the car has long gone.
+        for (var stop : jdbc.queryForList("SELECT m.voyage_id,m.stop_index FROM voyage_meeting m JOIN voyage_stop s ON s.gate_hash=m.gate_hash "
+                + "AND s.voyage_id=m.voyage_id AND s.stop_index=m.stop_index WHERE m.gate_hash=? AND s.planned_at<?", gate, sql(now.minus(KEPT)))) {
+            erased += jdbc.update("DELETE FROM voyage_meeting WHERE gate_hash=? AND voyage_id=? AND stop_index=?", gate, stop.get("voyage_id"), stop.get("stop_index"));
         }
         return erased;
     }

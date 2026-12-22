@@ -132,8 +132,6 @@ class PayFixture extends VoyageFixture implements PaymentGateway {
   }
   @override
   Future<SubscriptionPeriodView> buySubscription(LoginSession s, String c, String key) async => throw UnimplementedError();
-  @override
-  Future<List<SubscriptionPeriodView>> subscriptions(LoginSession s, String c) async => const [];
 }
 
 Future<(LoginFlow, PayFixture)> open(WidgetTester tester, Widget Function(LoginFlow) page, {int? earnings}) async {

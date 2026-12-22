@@ -105,6 +105,26 @@ class VoyageControllerTest {
         mvc.perform(own(post("/api/v1/voyage-reservations/" + voyage + "/cancellations")).content("{}")).andExpect(status().isBadRequest());
     }
 
+    /** K84: an app from before 22 December 2026 refuses a field more, so the towns come only when asked. */
+    @Test void theTownsOfABookedSeatAreSentOnlyWhenAsked() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        MockMvc mvc = mvc(service);
+        Instant at = Instant.parse("2026-12-24T07:00:00Z");
+        var plain = new PersistentVoyageService.ReservationView(UUID.randomUUID(), UUID.randomUUID(), 0, 1, 1, 6000, 6000, "confirmed", at, at, null, null, null, null, "482913", false);
+        var named = new PersistentVoyageService.ReservationView(plain.reservationId(), plain.voyageId(), 0, 1, 1, 6000, 6000, "confirmed", at, at, null, null, null, null, "482913", false,
+                "Yaoundé", "Douala", null);
+        when(service.myReservations(any(), eq(client))).thenReturn(List.of(plain));
+        when(service.myReservationsWithPlaces(any(), eq(client))).thenReturn(List.of(named));
+        mvc.perform(own(get("/api/v1/me/voyage-reservations"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].fromPlace").doesNotExist()).andExpect(jsonPath("$[0].toPlace").doesNotExist());
+        mvc.perform(own(get("/api/v1/me/voyage-reservations?villes=1"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].fromPlace").value("Yaoundé")).andExpect(jsonPath("$[0].toPlace").value("Douala"));
+        for (String query : new String[] { "?villes=0", "?heures=1", "?villes=1&account=2" }) {
+            mvc.perform(own(get("/api/v1/me/voyage-reservations" + query))).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/v1/me/voyage-reservations?villes=1")).andExpect(status().isUnauthorized());
+    }
+
     @Test void boardingTakesOnlySixDigitsAndRefusalsAreDistinct() throws Exception {
         var service = mock(PersistentVoyageService.class);
         MockMvc mvc = mvc(service);

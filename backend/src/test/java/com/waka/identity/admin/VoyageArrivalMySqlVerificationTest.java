@@ -172,7 +172,7 @@ class VoyageArrivalMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 // The declarations first: they reference the accounts.
-                for (String table : List.of("driver_piece_review", "incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_late_notice", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
+                for (String table : List.of("driver_piece_review", "money_seal", "ledger_alarm", "ledger_checkpoint", "ledger_late_seal", "incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_late_notice", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp",
                         "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
@@ -322,6 +322,21 @@ class VoyageArrivalMySqlVerificationTest {
         return alerts;
     }
 
+    /** From here the server seals what it writes, as when it starts on ouimoon.com. */
+    private com.waka.finance.LedgerGuard watch() {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        return com.waka.finance.LedgerGuard.open(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()), gate, key, clock);
+    }
+    /** What the server says every night of its own lines: nothing forged, withdrawals open, a new checkpoint. */
+    private void nightIsQuiet(com.waka.finance.LedgerGuard guard) {
+        clock.advance(601);
+        var night = guard.check(true);
+        assertEquals(0, night.suspicions());
+        assertNotNull(night.checkpoint());
+        assertFalse(guard.paused());
+    }
+
     /** « 30 % de sa part » at boarding, everything else once the passenger said that he has arrived. */
     @Test void aPartIsPaidAtBoardingAndTheRestWhenThePassengerConfirms() {
         var alerts = alerts();
@@ -446,7 +461,7 @@ class VoyageArrivalMySqlVerificationTest {
 
     /** « Reprise au chauffeur »: reported, the money waits for a person, who gives everything back, the advance too. */
     @Test void aReportStopsThePaymentAndARefundTakesTheAdvanceBack() {
-        alerts();
+        var alerts = alerts();
         var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc, voyages);
         var incidents = new com.waka.mobility.incident.PersistentIncidentService(sessions, admin, jdbc,
                 new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock);
@@ -473,6 +488,7 @@ class VoyageArrivalMySqlVerificationTest {
         assistance.settle(agent.token, client, agentSession, seat, "client", "BREAKDOWN");
         assertEquals("cancelled_by_driver", stateOf(seat));
         assertEquals(6000, credit(stranger), "the whole price");
+        org.mockito.Mockito.verify(alerts).voyageAdvanceBack(paul.account, 1620);
         assertEquals(-1620, earned(), "his next gains fill it");
         assertEquals(0, held(seat));
         refused(AdminException.Code.NOT_FOUND, () -> assistance.settle(agent.token, client, agentSession, seat, "client", "BREAKDOWN"));
@@ -487,6 +503,29 @@ class VoyageArrivalMySqlVerificationTest {
         until(start.plus(Duration.ofHours(4)));
         voyages.confirmArrival(agent.token, client, other);
         assertEquals(3780, earned());
+    }
+
+    /** The night check of the accounts knows the advance, the rest and the advance taken back. */
+    @Test void theNightCheckAcceptsTheAdvanceTheRestAndTheTakeBack() {
+        var guard = watch();
+        var assistance = new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc, voyages);
+        var incidents = new com.waka.mobility.incident.PersistentIncidentService(sessions, admin, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom()), clock);
+        UUID voyage = trip(0, 0).voyageId();
+        UUID happy = onBoard(amina, voyage, 0, 2), sorry = onBoard(stranger, voyage, 0, 2);
+        assertEquals(2 * 1620, Ledger.spendable(jdbc, gate, Ledger.earnings(paul.account.toString())), "the advance can be spent");
+        nightIsQuiet(guard);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(start.plus(Duration.ofHours(4)));
+        voyages.confirmArrival(amina.token, client, happy);
+        incidents.report(stranger.token, client, UUID.randomUUID(), sorry, "other", "Il nous a laissés sur la route, voiture en panne.");
+        assistance.settle(agent.token, client, reopen(agent), sorry, "client", "BREAKDOWN");
+        assertEquals(5400, Ledger.spendable(jdbc, gate, Ledger.earnings(paul.account.toString())));
+        assertEquals(6000, Ledger.spendable(jdbc, gate, Ledger.account(stranger.account.toString())));
+        nightIsQuiet(guard);
+        var told = guard.look().told();
+        assertTrue(told.stream().allMatch(line -> line.contains("sans_sceau=0")), told::toString);
     }
 
     /** He reported, then says all the same that he has arrived: his word pays the driver. */
@@ -528,16 +567,165 @@ class VoyageArrivalMySqlVerificationTest {
         assertEquals(0, held(seat));
     }
 
-    /** A voyage cancelled with somebody on board: neither paid nor refunded by itself. */
+    /** Seen at the arrival, « Je suis arrivé » forgotten: the end of the voyage by itself asks the passenger and starts the hours. */
+    @Test void aForgottenArrivalStillAsksThePassenger() {
+        alerts();
+        for (boolean phoneOff : new boolean[] { false, true }) {
+            told.clear();
+            UUID voyage = trip(0, 0).voyageId();
+            long before = earned();
+            UUID seat = onBoard(stranger, voyage, 0, 2);
+            until(start);
+            live.depart(paul.token, client, voyage);
+            until(start.plus(Duration.ofHours(4)));
+            live.moved(paul.token, client, voyage, DOUALA);
+            if (phoneOff) {
+                until(start.plus(Duration.ofHours(16)).plusSeconds(60));
+                live.sweep();
+            } else {
+                clock.advance(46 * 60);
+                refused(VoyageException.Code.NOT_ON_ROAD, () -> live.moved(paul.token, client, voyage, DOUALA));
+            }
+            Instant due = clock.instant().plus(Duration.ofHours(4));
+            assertEquals(List.of("arrivé " + stranger.account + " " + due), told, "phone off: " + phoneOff);
+            assertEquals(due, arrival(stranger, seat).dueAt());
+            live.arrive(paul.token, client, voyage);
+            live.sweep();
+            assertEquals(1, told.size(), "asked once");
+            until(due.plusSeconds(1));
+            assertEquals(1, voyages.settleUnsettled(clock.instant()));
+            assertEquals(before + 5400, earned());
+        }
+    }
+
+    /** The code typed after « Je suis arrivé »: his hours start then, and he is asked. */
+    @Test void aCodeTypedAfterTheArrivalStartsTheHours() {
+        alerts();
+        UUID voyage = trip(0, 0).voyageId(), seat = paidSeat(stranger, voyage, 0, 2);
+        long before = earned();
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(start.plus(Duration.ofHours(4)));
+        live.arrive(paul.token, client, voyage);
+        assertEquals(List.of(), told);
+        voyages.board(paul.token, client, voyage, code(stranger, seat));
+        Instant due = clock.instant().plus(Duration.ofHours(4));
+        assertEquals(due, arrival(stranger, seat).dueAt());
+        live.sweep();
+        live.sweep();
+        assertEquals(List.of("arrivé " + stranger.account + " " + due), told);
+        until(due.plusSeconds(1));
+        assertEquals(1, voyages.settleUnsettled(clock.instant()));
+        assertEquals(before + 5400, earned());
+    }
+
+    /** Started after the planned arrival: never paid by itself, never forgotten either. */
+    @Test void aVoyageStartedAfterItsArrivalGoesToTheAssistance() {
+        alerts();
+        UUID voyage = trip(0, 0).voyageId();
+        long before = earned();
+        UUID seat = onBoard(stranger, voyage, 0, 2);
+        until(start.plus(Duration.ofHours(5)));
+        live.depart(paul.token, client, voyage);
+        live.arrive(paul.token, client, voyage);
+        assertNull(arrival(stranger, seat).dueAt());
+        live.sweep();
+        assertEquals(List.of("arrivé " + stranger.account + " null"), told, "asked, without any promise");
+        until(start.plus(Duration.ofHours(30)));
+        assertEquals(0, voyages.settleUnsettled(clock.instant()));
+        assertEquals(before + 1620, earned());
+        assertEquals(List.of(seat), toSettle());
+    }
+    private List<UUID> toSettle() {
+        return new com.waka.mobility.voyage.VoyageAssistanceService(sessions, admin, jdbc, voyages).unsettled(agent.token, client, reopen(agent))
+                .stream().map(PersistentVoyageService.UnsettledSeat::reservationId).toList();
+    }
+
+    /** A false position at the arrival, a few minutes after the departure: no hour gained, and the question at the right time. */
+    @Test void aFalsePositionPaysNobodySooner() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID seat = onBoard(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        clock.advance(600);
+        live.moved(paul.token, client, voyage, DOUALA);
+        live.arrive(paul.token, client, voyage);
+        Instant due = arrival(stranger, seat).dueAt();
+        assertFalse(due.isBefore(start.plus(Duration.ofHours(8)).minusSeconds(1)), "the planned arrival, then four hours");
+        live.sweep();
+        assertEquals(List.of(), told, "he is still in the car");
+        until(start.plus(Duration.ofHours(4)).plusSeconds(1));
+        live.sweep();
+        live.sweep();
+        assertEquals(List.of("arrivé " + stranger.account + " " + due), told);
+    }
+
+    /** « Je suis arrivé », then the voyage cancelled: nobody is paid by himself behind the assistance. */
+    @Test void anArrivalThenACancellationPaysNobodyByItself() {
+        var alerts = alerts();
+        UUID voyage = trip(0, 0).voyageId();
+        long before = earned();
+        UUID seat = onBoard(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        live.arrive(paul.token, client, voyage);
+        voyages.cancel(paul.token, client, voyage, "BREAKDOWN");
+        org.mockito.Mockito.verify(alerts).voyageCancelledOnBoard(stranger.account);
+        until(start.plus(Duration.ofHours(40)));
+        live.sweep();
+        assertEquals(0, voyages.settleUnsettled(clock.instant()));
+        assertEquals(before + 1620, earned());
+        assertEquals(List.of(seat), toSettle());
+    }
+
+    /** Cancelled before the departure, somebody already on board: everything comes back, the driver's advance too. */
+    @Test void aVoyageThatNeverLeftGivesEverythingBack() {
+        var alerts = alerts();
+        UUID voyage = trip(0, 0).voyageId();
+        long before = earned();
+        UUID seat = onBoard(stranger, voyage, 0, 2);
+        voyages.cancel(paul.token, client, voyage, "BREAKDOWN");
+        voyages.cancel(paul.token, client, voyage, "BREAKDOWN");
+        assertEquals(List.of("cancelled_by_driver", 6000L, before, 0L), List.of(stateOf(seat), credit(stranger), earned(), held(seat)));
+        org.mockito.Mockito.verify(alerts).voyageCancelled(stranger.account, 6000);
+        org.mockito.Mockito.verify(alerts).voyageAdvanceBack(paul.account, 1620);
+        org.mockito.Mockito.verify(alerts, org.mockito.Mockito.never()).voyageCancelledOnBoard(org.mockito.ArgumentMatchers.any());
+        assertEquals(List.of(), toSettle());
+    }
+
+    /** A code obtained days ahead gives no money: three hours before the stop at the soonest. */
+    @Test void nobodyBoardsDaysAhead() {
+        Instant leaves = clock.instant().plus(Duration.ofHours(30));
+        UUID voyage = leaving(leaves, "Yaoundé", "Douala").voyageId();
+        UUID seat = paidSeat(stranger, voyage, 0, 1);
+        long before = earned();
+        String code = code(stranger, seat);
+        refused(VoyageException.Code.TOO_EARLY, () -> voyages.board(paul.token, client, voyage, code));
+        assertEquals(List.of("confirmed", before, 5000L), List.of(stateOf(seat), earned(), held(seat)));
+        until(leaves.minus(Duration.ofHours(3)).plusSeconds(1));
+        assertEquals("boarded", voyages.board(paul.token, client, voyage, code).state());
+        assertEquals(before + 1350, earned());
+    }
+
+    /** The driver's words for his stops are erased a few days after the voyage. */
+    @Test void theMeetingPlacesAreErasedAfterwards() {
+        var meetings = meetings(alerts());
+        UUID voyage = trip(0, 0).voyageId();
+        meetings.meet(paul.token, client, voyage, 0, "Devant la pharmacie de Mvan");
+        assertEquals(0, meetings.sweep(start.plus(Duration.ofDays(2))));
+        assertEquals(1, meetings.sweep(start.plus(Duration.ofDays(3)).plusSeconds(1)));
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage_meeting WHERE gate_hash=?"));
+    }
+
+    /** A voyage cancelled under way with somebody on board: neither paid nor refunded by itself. */
     @Test void aVoyageCancelledUnderWayWaitsForTheAssistance() {
         alerts();
         UUID voyage = trip(0, 0).voyageId();
         long before = earned();
         UUID seat = onBoard(stranger, voyage, 0, 2);
-        try { voyages.cancel(paul.token, client, voyage, "BREAKDOWN"); } catch (VoyageException refused) {
-            assertEquals(4380, held(seat));
-            return;
-        }
+        until(start);
+        live.depart(paul.token, client, voyage);
+        voyages.cancel(paul.token, client, voyage, "BREAKDOWN");
         assertEquals(before + 1620, earned());
         until(start.plus(Duration.ofHours(40)));
         assertEquals(0, voyages.settleUnsettled(clock.instant()));

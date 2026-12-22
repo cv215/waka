@@ -17,7 +17,7 @@ import 'package:waka_mobile/features/voyages/data/voyage_eta.dart';
 import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
 
 import 'driver_document_test.dart' as fixture;
-import 'voyages_page_test.dart' show VoyageFixture, iso, settle;
+import 'voyages_page_test.dart' show VoyageFixture, iso, settle, timesRead, writeRoad;
 
 /// Founder, 15 December 2026: « visualisation et estimation du temps de route […] tout au long du trajet le calcul du temps
 /// d'arrivé en temps réelle », with the driver's breaks, for the passengers who paid, by the two phones.
@@ -63,7 +63,7 @@ class RoadFixture extends VoyageFixture implements VoyageLiveGateway {
     for (final (from, seats, state) in seated) PassengerView.parse({'reservationId': randomLoginId(), 'fromIndex': from, 'toIndex': 2,
       'seats': seats, 'state': state, 'boardingAt': iso(start), 'driverXaf': state == 'boarded' ? 5400 : null}),
   ];
-  final breaks = <(int, int)>[], moves = <RidePoint>[], followedIds = <String>[], asked = <String>[], done = <String>[];
+  final moves = <RidePoint>[], followedIds = <String>[], asked = <String>[], done = <String>[];
   int roadReads = 0;
 
   @override
@@ -75,12 +75,6 @@ class RoadFixture extends VoyageFixture implements VoyageLiveGateway {
   Future<RoadLeg?> townRoad(LoginSession s, String c, String from, String to) async {
     asked.add('$from-$to');
     return const RoadLeg(0, 1, 240000, 12600, [yaounde, douala]);
-  }
-  @override
-  Future<VoyageView> publishVoyageWithBreaks(LoginSession s, String c, String key, List<VoyageStop> stops, int seats,
-      Map<String, int> prices, int shortBreaks, int mealBreaks) {
-    breaks.add((shortBreaks, mealBreaks));
-    return publishVoyage(s, c, key, stops, seats, prices);
   }
   /// The departures of the driver's own voyages.
   List<DateTime> mine = const [];
@@ -941,12 +935,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Publier un voyage'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Lieu de départ'), 'Yaoundé');
-      await tester.enterText(find.widgetWithText(TextField, 'Lieu d’arrivée'), 'Douala');
-      await tester.tap(find.text('Choisir – départ'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Choisir – arrêt 2'));
-      await tester.pumpAndSettle();
+      await writeRoad(tester);
       await tester.enterText(find.widgetWithText(TextField, 'Yaoundé – Douala (F)'), '6000');
       await tester.pump();
       for (var i = 0; i < 2; i++) {
@@ -957,9 +946,11 @@ void main() {
         await tester.tap(find.byTooltip('Pauses repas (30 min) : Plus'), warnIfMissed: false);
         await tester.pump();
       }
+      await timesRead(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Publier'));
       await settle(tester);
-      expect(gateway.breaks, [(2, maxMealBreaks)], reason: 'three meals at most');
+      final sent = gateway.published.single;
+      expect((sent.shortBreaks, sent.mealBreaks), (2, maxMealBreaks), reason: 'three meals at most');
       await close(tester, login);
     });
   });

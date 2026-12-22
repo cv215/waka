@@ -12,17 +12,20 @@ import '../../../core/presentation/waka_theme.dart';
 /// The six digits the client reads out, on big keys of our own: the phone's keyboard is small, covers half of the page and
 /// does not open by itself on an iPhone. The sixth digit sends them. [send] answers null once the client is in, else why
 /// not: it is read here and the digits are asked again. [who]: the client's first name, when known. [onHelp]: the way out
-/// after a refusal. Closes by itself once the code is no longer [waiting] (the client cancelled).
+/// after a refusal. Closes by itself once the code is no longer [waiting] (the client cancelled). [locked]: after ten
+/// wrong codes no code is taken any more, so the keys leave their place to the only way out, [onCancel].
 Future<void> askBoardingCode(BuildContext context, {required String? who, required ValueListenable<bool> waiting,
-        required Future<String?> Function(String code) send, VoidCallback? onHelp}) =>
+        required Future<String?> Function(String code) send, VoidCallback? onHelp, bool Function()? locked, VoidCallback? onCancel}) =>
     showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
-        builder: (_) => ShownWhile(waiting: waiting, child: _BoardingCode(who: who, send: send, onHelp: onHelp)));
+        builder: (_) => ShownWhile(waiting: waiting, child: _BoardingCode(who: who, send: send, onHelp: onHelp, locked: locked,
+            onCancel: onCancel)));
 
 class _BoardingCode extends StatefulWidget {
-  const _BoardingCode({required this.who, required this.send, required this.onHelp});
+  const _BoardingCode({required this.who, required this.send, required this.onHelp, required this.locked, required this.onCancel});
   final String? who;
   final Future<String?> Function(String code) send;
-  final VoidCallback? onHelp;
+  final VoidCallback? onHelp, onCancel;
+  final bool Function()? locked;
   @override
   State<_BoardingCode> createState() => _BoardingCodeState();
 }
@@ -32,9 +35,10 @@ class _BoardingCodeState extends State<_BoardingCode> {
   String _digits = '';
   String? _refusal;
   bool _sending = false;
+  bool get _locked => widget.onCancel != null && _refusal != null && (widget.locked?.call() ?? false);
 
   Future<void> _type(int digit) async {
-    if (_sending || _digits.length >= _length) return;
+    if (_sending || _locked || _digits.length >= _length) return;
     HapticFeedback.selectionClick();
     setState(() { _digits += '$digit'; _refusal = null; });
     if (_digits.length < _length) return;
@@ -134,6 +138,14 @@ class _BoardingCodeState extends State<_BoardingCode> {
     ]);
   }
 
+  /// No code is taken any more: the window goes, the ride is ended from the question that follows.
+  Widget _wayOut() => FilledButton.icon(
+    key: const Key('annuler-course-bloquee'),
+    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+    onPressed: () { closeWindowOf(context); widget.onCancel!(); },
+    icon: const Icon(Icons.close), label: Text(tr('Annuler la course')),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), media = MediaQuery.of(context);
@@ -144,6 +156,12 @@ class _BoardingCodeState extends State<_BoardingCode> {
       onKeyEvent: _pressed,
       child: SafeArea(top: false, child: Padding(key: const Key('code-client'), padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         child: LayoutBuilder(builder: (context, room) {
+          if (_locked) {
+            return Column(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: SingleChildScrollView(child: Column(children: _words(theme)))),
+              const SizedBox(height: 14), _wayOut(),
+            ]);
+          }
           // A phone lying down: the code on the left, the keys on the right.
           if (media.size.width > media.size.height && media.size.height < 500) {
             final height = ((room.maxHeight - 24) / 4).clamp(44.0, 60.0);

@@ -42,7 +42,6 @@ class VoyageStop {
   const VoyageStop(this.place, this.plannedAt);
   final String place;
   final DateTime plannedAt;
-  Map<String, Object?> toJson() => {'place': place, 'plannedAt': voyageInstant(plannedAt)};
 }
 
 /// An optional short display text (a first name, a car model); anything else is refused.
@@ -211,21 +210,35 @@ class VoyageView {
 
 class ReservationView {
   const ReservationView(this.reservationId, this.voyageId, this.fromIndex, this.toIndex, this.seats, this.totalXaf, this.state,
-      this.boardingAt, this.refundXaf, this.feePercent, this.boardingCode, {this.arrival});
+      this.boardingAt, this.refundXaf, this.feePercent, this.boardingCode, {this.fromPlace, this.toPlace, this.arrival});
   /// Where the money of a seat on board is (22 December 2026); null before, and from an answer that does not say it.
   final VoyageArrival? arrival;
   final String reservationId, voyageId, state;
+  /// The two places of its section (contract K84), or null: an answer that does not carry them.
+  final String? fromPlace, toPlace;
   final int fromIndex, toIndex, seats, totalXaf;
   final DateTime boardingAt;
   final int? refundXaf, feePercent;
   /// Six digits to give the driver at boarding; shown only while the reservation can still board.
   final String? boardingCode;
 
+  /// Paid by the client, as the server counts it: a cancellation before the payment ends without any refund. Only a paid
+  /// seat may be reported (founder, 22 December 2026: no button the server always refuses).
+  bool get paid => {'confirmed', 'boarded', 'no_show'}.contains(state) || (state.startsWith('cancelled') && refundXaf != null);
+
+  /// Still to come: waiting for its payment, or paid and not boarded. A paid seat whose departure is more than two hours old
+  /// (a late car is still awaited until then) belongs to the past, whatever the driver did about it.
+  bool ahead(DateTime now) => state == 'awaiting_payment' ||
+      (state == 'confirmed' && now.isBefore(boardingAt.add(const Duration(hours: 2))));
+
   static ReservationView parse(Object? value) {
     try {
+      final named = value is Map && value.containsKey('fromPlace');
       final m = _exact(value, {'reservationId', 'voyageId', 'fromIndex', 'toIndex', 'seats', 'seatPriceXaf', 'totalXaf', 'state',
         'holdExpiresAt', 'boardingAt', 'refundXaf', 'driverXaf', 'wakaXaf', 'feePercent', 'boardingCode', 'idempotentReplay',
+        if (named) ...const {'fromPlace', 'toPlace'},
         if (value is Map && value.containsKey('arrival')) 'arrival'});
+      if (named && [m['fromPlace'], m['toPlace']].any((p) => p is! String || p.trim().isEmpty || p.length > 240)) throw const FormatException();
       final from = m['fromIndex'], to = m['toIndex'], seats = m['seats'], price = m['seatPriceXaf'], total = m['totalXaf'];
       if (from is! int || to is! int || from < 0 || to <= from || to > 5 || seats is! int || seats < 1 || seats > 5 ||
           price is! int || price < 1 || price > maxSeatPriceXaf || total != price * seats ||
@@ -243,7 +256,8 @@ class ReservationView {
       if (code != null && (code is! String || !RegExp(r'^[0-9]{6}$').hasMatch(code))) throw const FormatException();
       _instant(m['holdExpiresAt']);
       return ReservationView(_id(m['reservationId']), _id(m['voyageId']), from, to, seats, total, m['state'] as String,
-          _instant(m['boardingAt']), refund as int?, fee as int?, code as String?, arrival: VoyageArrival.parse(m['arrival']));
+          _instant(m['boardingAt']), refund as int?, fee as int?, code as String?,
+          fromPlace: m['fromPlace'] as String?, toPlace: m['toPlace'] as String?, arrival: VoyageArrival.parse(m['arrival']));
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

@@ -69,17 +69,24 @@ public final class PersistentVoyageService {
     public record ReservationView(UUID reservationId, UUID voyageId, int fromIndex, int toIndex, int seats, int seatPriceXaf,
             int totalXaf, String state, Instant holdExpiresAt, Instant boardingAt, Integer refundXaf, Integer driverXaf,
             Integer wakaXaf, Integer feePercent, String boardingCode, boolean idempotentReplay,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String fromPlace,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String toPlace,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Arrival arrival) {
         public ReservationView(UUID reservationId, UUID voyageId, int fromIndex, int toIndex, int seats, int seatPriceXaf, int totalXaf,
                 String state, Instant holdExpiresAt, Instant boardingAt, Integer refundXaf, Integer driverXaf, Integer wakaXaf,
                 Integer feePercent, String boardingCode, boolean idempotentReplay) {
             this(reservationId, voyageId, fromIndex, toIndex, seats, seatPriceXaf, totalXaf, state, holdExpiresAt, boardingAt, refundXaf,
-                    driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay, null);
+                    driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay, null, null, null);
         }
         /** The same seat for an app from before the payment at arrival, which refuses a field more. */
         public ReservationView withoutArrival() {
             return arrival == null ? this : new ReservationView(reservationId, voyageId, fromIndex, toIndex, seats, seatPriceXaf, totalXaf,
-                    state, holdExpiresAt, boardingAt, refundXaf, driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay);
+                    state, holdExpiresAt, boardingAt, refundXaf, driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay, fromPlace, toPlace, null);
+        }
+        /** The same reservation with the two places of its section (K84), only for an app that asks for them. */
+        ReservationView between(String from, String to) {
+            return new ReservationView(reservationId, voyageId, fromIndex, toIndex, seats, seatPriceXaf, totalXaf, state, holdExpiresAt,
+                    boardingAt, refundXaf, driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay, from, to, arrival);
         }
         @Override public String toString() { return "ReservationView[REDACTED]"; }
     }
@@ -468,9 +475,17 @@ public final class PersistentVoyageService {
     public VoyageView cancel(char[] token, String client, UUID voyageId, String reasonCode) {
         if (voyageId == null || reasonCode == null || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) throw invalid();
         // Founder, 15 December 2026: each passenger is told, with everything he gets back (several bookings, one alert).
+        // Founder, 22 December 2026: those on board too. Before the departure they get everything back, what the driver received at
+        // boarding included; once on the road the assistance decides, and they are told so.
         Map<String, Long> passengers = new java.util.LinkedHashMap<>();
+        Set<String> riding = new java.util.LinkedHashSet<>();
+        long[] taken = { 0 };
+        String[] owner = { null };
         VoyageView cancelled = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
-            passengers.clear();
+            passengers.clear(); // a transaction tried again starts afresh
+            riding.clear();
+            taken[0] = 0;
+            owner[0] = session.accountId().toString();
             var rows = jdbc.query("SELECT state FROM voyage WHERE gate_hash=? AND id=? AND driver_account_id=? FOR UPDATE",
                     (rs, n) -> rs.getString(1), gate, voyageId.toString(), session.accountId().toString());
             if (rows.isEmpty()) return new Out<VoyageView>(null, VoyageException.Code.NOT_FOUND);
@@ -478,13 +493,21 @@ public final class PersistentVoyageService {
             if ("published".equals(rows.getFirst())) {
                 jdbc.update("UPDATE voyage SET state='cancelled',cancel_reason=?,cancelled_at=? WHERE gate_hash=? AND id=?",
                         reasonCode, sql(now), gate, voyageId.toString());
+                boolean left = !jdbc.queryForList("SELECT 1 FROM voyage_live WHERE gate_hash=? AND voyage_id=?", gate, voyageId.toString()).isEmpty();
                 // Nobody follows a cancelled voyage: where the car is goes at once.
                 jdbc.update("UPDATE voyage_live SET ended_at=COALESCE(ended_at,?),position_cipher=NULL,position_at=NULL,still_cipher=NULL,"
                         + "still_since=NULL WHERE gate_hash=? AND voyage_id=?", sql(now), gate, voyageId.toString());
                 // R11: every passenger is refunded in full; a reservation never paid simply ends.
                 for (var r : liveReservations(voyageId, now)) {
-                    if (!r.active(now)) continue;
-                    var settlement = "confirmed".equals(r.state) ? VoyageRules.cancelledByDriver(r.total) : null;
+                    if (r.waits() && left) {
+                        // An arrival declared just before pays nobody by itself any more.
+                        jdbc.update("UPDATE voyage_reservation SET arrival_declared_at=NULL,arrival_due_at=NULL WHERE gate_hash=? AND id=?", gate, r.id);
+                        riding.add(r.client);
+                        continue;
+                    }
+                    if (r.waits() && r.advance != null) taken[0] += r.advance;
+                    if (!r.active(now) && !r.waits()) continue;
+                    var settlement = r.waits() || "confirmed".equals(r.state) ? VoyageRules.cancelledByDriver(r.total) : null;
                     end(r.id, "cancelled_by_driver", now, settlement);
                     passengers.merge(r.client, settlement == null ? 0L : settlement.refundXaf(), Long::sum);
                 }
@@ -492,6 +515,8 @@ public final class PersistentVoyageService {
             return new Out<>(view(voyageId, false, now), null);
         }));
         passengers.forEach((passenger, refund) -> tell(a -> a.voyageCancelled(UUID.fromString(passenger), refund)));
+        riding.forEach(passenger -> tell(a -> a.voyageCancelledOnBoard(UUID.fromString(passenger))));
+        if (taken[0] > 0) tellTakenBack(UUID.fromString(owner[0]), taken[0]);
         return cancelled;
     }
 
@@ -614,6 +639,27 @@ public final class PersistentVoyageService {
     }
 
     /**
+     * Founder, 22 December 2026 (K84): the same list with the two places of each section, so that « Activité » names a
+     * voyage by its towns. The places are those of the voyage the person booked, which they read before booking.
+     */
+    public List<ReservationView> myReservationsWithPlaces(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            var places = new java.util.HashMap<String, String[]>();
+            jdbc.query("SELECT r.id,f.place,t.place FROM voyage_reservation r "
+                    + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
+                    + "JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
+                    + "WHERE r.gate_hash=? AND r.client_account_id=? ORDER BY r.created_at DESC,r.id LIMIT 100",
+                    rs -> { places.put(rs.getString(1), new String[] { rs.getString(2), rs.getString(3) }); },
+                    gate, session.accountId().toString());
+            return new Out<>(reservations("client_account_id", session.accountId().toString()).stream().map(r -> {
+                var view = reservationView(r, session.serverTime(), false);
+                var between = places.get(r.id);
+                return between == null ? view : view.between(between[0], between[1]);
+            }).toList(), null);
+        }));
+    }
+
+    /**
      * The client cancels before boarding. A paid reservation is settled with the R11 tiers (by the planned
      * time of the client's boarding stop); an unpaid one simply ends. Repeating it changes nothing.
      * Founder, 15 December 2026: once the car has left his stop, a paid seat is no longer cancelled (he could travel,
@@ -658,7 +704,8 @@ public final class PersistentVoyageService {
     /**
      * The driver enters the client's code at boarding. A paid reservation becomes boarded: the driver receives
      * {@link VoyageRules#ADVANCE_PERCENT} of his part, the rest waits for the arrival (founder, 22 December 2026); an unpaid one is refused; the same code again returns the same
-     * boarding. A wrong code counts; after ten, boarding on this voyage is locked.
+     * boarding. A wrong code counts; after ten, boarding on this voyage is locked. Never sooner than {@link VoyageRules#BOARDS_WITHIN}
+     * before the time of the passenger's stop: a code asked for days ahead would pay for a journey nobody has begun.
      */
     public PassengerView board(char[] token, String client, UUID voyageId, String code) {
         if (voyageId == null || code == null || !code.matches("[0-9]{6}")) throw invalid();
@@ -680,6 +727,7 @@ public final class PersistentVoyageService {
             Reservation r = match.get();
             if ("boarded".equals(r.state)) return new Out<>(PassengerView.from(r), null);
             if (!"confirmed".equals(r.state)) return new Out<PassengerView>(null, VoyageException.Code.NOT_PAID);
+            if (now.isBefore(r.boardingAt.minus(VoyageRules.BOARDS_WITHIN))) return new Out<PassengerView>(null, VoyageException.Code.TOO_EARLY);
             onBoard(r, session.accountId().toString(), now);
             return new Out<>(PassengerView.from(reservations("id", r.id).getFirst()), null);
         }));
@@ -694,6 +742,11 @@ public final class PersistentVoyageService {
         long advance = VoyageRules.advance(settlement.driverXaf());
         jdbc.update("UPDATE voyage_reservation SET state='boarded',boarded_at=?,ended_at=NULL,refund_xaf=0,driver_xaf=?,waka_xaf=?,fee_percent=0,"
                 + "advance_xaf=? WHERE gate_hash=? AND id=?", sql(now), settlement.driverXaf(), settlement.wakaXaf(), advance, gate, r.id);
+        // The code typed once the voyage is over: his four hours start at once ({@link VoyageLiveService} then asks him).
+        jdbc.update("UPDATE voyage_reservation r JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
+                + "JOIN voyage_live l ON l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id SET r.arrival_declared_at=?,"
+                + "r.arrival_due_at=TIMESTAMPADD(SECOND,?,GREATEST(?,COALESCE(t.arrives_at,t.planned_at))) WHERE r.gate_hash=? AND r.id=? "
+                + "AND l.ended_at IS NOT NULL AND l.started_at<t.planned_at", sql(now), VoyageRules.SILENCE.toSeconds(), sql(now), gate, r.id);
         String hold = com.waka.finance.Ledger.hold("voyage", r.id);
         if (com.waka.finance.Ledger.balance(jdbc, gate, hold) > 0) {
             com.waka.finance.Ledger.post(jdbc, gate, com.waka.finance.Ledger.advance(hold), now, List.of(new com.waka.finance.Ledger.Line(hold,
@@ -795,28 +848,28 @@ public final class PersistentVoyageService {
             + "LEFT JOIN voyage_live l ON l.gate_hash=r.gate_hash AND l.voyage_id=r.voyage_id "
             + "WHERE r.gate_hash=? AND (r.state='confirmed' OR " + ON_BOARD + ") ";
     private static final String UNSETTLED_SEATS = SEATS + "AND (v.state='published' OR " + ON_BOARD + ") ";
-    /** One value: {@link #UNSETTLED} before now. An arrival the driver declared has its own time, {@link #DUE}. */
-    private static final String OLD = "(t.planned_at<=? AND r.arrival_due_at IS NULL)";
+    /** One value: {@link #UNSETTLED} before now. */
+    private static final String OLD = "t.planned_at<=?";
     /**
      * Founder, 22 December 2026 (« Après 4 heures »): the driver declared the arrival, the passenger said nothing and reported
-     * nothing. One value: now.
+     * nothing. Never a voyage started after that arrival, nor a cancelled one ({@link #BY_ITSELF}). One value: now.
      */
-    private static final String DUE = "(" + ON_BOARD + " AND r.arrival_due_at<=? AND NOT " + REPORTED + ")";
-    /** Paid without anybody. Two values: {@link #UNSETTLED} before now, now. */
-    private static final String PAID_ALONE = "AND (" + OLD + " AND " + BY_ITSELF + " OR " + DUE + ")";
+    private static final String DUE = "(" + ON_BOARD + " AND r.arrival_due_at<=? AND " + BY_ITSELF + ")";
+    /** Paid without anybody; an arrival the driver declared has its own time, {@link #DUE}. Two values: {@link #UNSETTLED} before now, now. */
+    private static final String PAID_ALONE = "AND (" + OLD + " AND r.arrival_due_at IS NULL AND " + BY_ITSELF + " OR " + DUE + ")";
     /**
      * Settled by the assistance: a day after the arrival as before, and at once when a passenger on board reported a problem or
-     * his voyage was cancelled under way. One value: {@link #UNSETTLED} before now.
+     * his voyage was cancelled under way. Whatever is not paid by itself ends here: no seat is ever forgotten. One value: {@link #UNSETTLED} before now.
      */
     private static final String FOR_ASSISTANCE = "AND (" + OLD + " AND NOT " + BY_ITSELF + " OR " + ON_BOARD + " AND (" + REPORTED
-            + " OR v.state<>'published' AND r.arrival_due_at IS NULL))";
+            + " OR v.state<>'published'))";
     /**
      * The paid seats of a passenger whose money waits: id, reservation time, price, and what it waits for. Reported once the
      * car was to leave: the assistance. After the planned arrival: the driver, who will have it by himself ({@link #BY_ITSELF}),
      * or the assistance. Four values: now twice, the gate, the passenger.
      */
     public static final String KEPT_FOR_CLIENT = "SELECT r.id,r.created_at,r.total_xaf-COALESCE(r.advance_xaf,0),CASE WHEN (f.planned_at<=? OR r.state='boarded') AND "
-            + REPORTED + " THEN 'disputed' WHEN r.state='boarded' AND v.state<>'published' AND r.arrival_due_at IS NULL THEN 'disputed' "
+            + REPORTED + " THEN 'disputed' WHEN r.state='boarded' AND v.state<>'published' THEN 'disputed' "
             + "WHEN t.planned_at>? THEN CASE WHEN r.state<>'boarded' THEN 'paid' WHEN r.arrival_due_at IS NULL THEN 'riding' ELSE 'asked' END "
             + "WHEN r.state='boarded' THEN 'asked' WHEN " + BY_ITSELF + " THEN 'leaving' ELSE 'disputed' END" + SEATS + "AND r.client_account_id=?";
     /**
@@ -923,6 +976,8 @@ public final class PersistentVoyageService {
         try { alerting.voyageCounted(client); }
         catch (RuntimeException ignored) { /* the seat is settled; only the alert is lost */ }
     }
+    /** What the driver received at boarding went back to the passenger. */
+    void tellTakenBack(UUID driver, long xaf) { tell(a -> a.voyageAdvanceBack(driver, xaf)); }
     void tellRefunded(UUID client, int xaf) {
         var alerting = alerts;
         if (alerting == null) return;
@@ -1080,7 +1135,7 @@ public final class PersistentVoyageService {
         return new ReservationView(UUID.fromString(r.id), UUID.fromString(r.voyage), r.from, r.to, r.seats, r.seatPrice, r.total,
                 // Founder, 9 December 2026: the client sees only what he pays and gets back, never the driver's or
                 // Ouimoon's part of a settlement (driverXaf and wakaXaf stay null for him).
-                state, r.holdExpiresAt, r.boardingAt, r.refund, null, null, r.fee, code, replay, arrival(r, now));
+                state, r.holdExpiresAt, r.boardingAt, r.refund, null, null, r.fee, code, replay, null, null, arrival(r, now));
     }
     private Arrival arrival(Reservation r, Instant now) {
         if (!"boarded".equals(r.state)) return null;

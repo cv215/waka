@@ -1,10 +1,11 @@
-/// The Activité tab of [HomeShell]: the ride in progress, then past rides and trips.
+/// The Activité tab of [HomeShell]: the ride in progress, the trips to come, then past rides and trips.
 library;
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/app_variant.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../identity/application/login_flow.dart';
@@ -30,11 +31,22 @@ String _outcome(String state, int? refund) => switch (state) {
   _ => state,
 } + (refund != null && refund > 0 ? tr(' · remboursé {refund} F', {'refund': refund}) : '');
 
-/// Activité: the ride in progress at the top (a touch opens it on the map), then the past rides and trips.
+String _drivenOutcome(DrivenRideView r) => switch (r.state) {
+  'finished' => r.shareHeld ? tr('Terminée, part en attente') : tr('Terminée'),
+  'cancelled_by_client' => tr('Annulée par le client'),
+  'client_absent' => tr('Client absent'),
+  _ => tr('Annulée'),
+};
+
+/// Activité: the ride in progress at the top (a touch opens it on the map), the trips to come (a touch opens them in
+/// Voyages, with their code and their payment), then the past rides and trips. In the driver app, the rides he drove
+/// (founder, 22 December 2026: this list stayed empty for him, while the help sends him here to report a client).
 class ActivityTab extends StatefulWidget {
-  const ActivityTab({super.key, required this.login, required this.openRide, this.visit = 0});
+  const ActivityTab({super.key, required this.login, required this.openRide, this.openBookings, this.visit = 0});
   final LoginFlow login;
   final VoidCallback openRide;
+  /// Shows « Mes réservations » of the Voyages tab.
+  final VoidCallback? openBookings;
   /// A new value reads the server again, keeping what is shown until the answer arrives.
   final int visit;
   @override
@@ -44,6 +56,7 @@ class ActivityTab extends StatefulWidget {
 class _ActivityTabState extends State<ActivityTab> {
   CityRideView? _current;
   List<PastRideView> _rides = const [];
+  List<DrivenRideView> _driven = const [];
   List<ReservationView> _trips = const [];
   List<RecentPlace> _places = const [];
   bool _loading = true;
@@ -70,17 +83,19 @@ class _ActivityTabState extends State<ActivityTab> {
     setState(() { _loading = true; _problem = null; });
     try {
       if (session == null || client == null || !widget.login.confirmedNow) throw const PhotoProblem(PhotoFailure.invalid);
-      // The three lists at once: one wait on a slow network instead of three in a row.
-      final ridesGateway = gateway is RideGateway ? gateway as RideGateway : null;
+      // The lists at once: one wait on a slow network instead of several in a row. Each app reads its own side only.
+      final ridesGateway = appVariant.rides && gateway is RideGateway ? gateway as RideGateway : null;
       final currentRead = ridesGateway?.activeRide(session, client) ?? Future<CityRideView?>.value(),
           ridesRead = ridesGateway?.pastRides(session, client) ?? Future.value(const <PastRideView>[]),
-          tripsRead = gateway is VoyageGateway ? (gateway as VoyageGateway).myVoyageReservations(session, client)
+          drivenRead = appVariant.drives && gateway is DrivenRidesGateway ? (gateway as DrivenRidesGateway).drivenRides(session, client)
+              : Future.value(const <DrivenRideView>[]),
+          tripsRead = appVariant.rides && gateway is VoyageGateway ? (gateway as VoyageGateway).myVoyageReservations(session, client)
               : Future.value(const <ReservationView>[]);
-      await Future.wait<Object?>([currentRead, ridesRead, tripsRead]);
+      await Future.wait<Object?>([currentRead, ridesRead, drivenRead, tripsRead]);
       var current = await currentRead;
       if (current?.viewerRole != 'client') current = null;
-      final rides = await ridesRead, trips = await tripsRead;
-      if (mounted) setState(() { _current = current; _rides = rides; _trips = trips; _read = true; });
+      final rides = await ridesRead, driven = await drivenRead, trips = await tripsRead;
+      if (mounted) setState(() { _current = current; _rides = rides; _driven = driven; _trips = trips; _read = true; });
     } on PhotoProblem {
       if (mounted) setState(() => _problem = tr('L’activité n’a pas pu être lue. Tire vers le bas pour réessayer.'));
     } finally {
@@ -95,6 +110,9 @@ class _ActivityTabState extends State<ActivityTab> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final current = _current;
+    // Founder, 22 December 2026: a trip to come or to pay is not « Avant ». The next one first.
+    final now = DateTime.now();
+    final ahead = [for (final t in _trips) if (t.ahead(now)) t]..sort((a, b) => a.boardingAt.compareTo(b.boardingAt));
     // Rides and trips together, newest first; a touch opens the detail (report a problem, contest the payment).
     final past = <(DateTime, Widget)>[
       for (final r in _rides)
@@ -109,17 +127,30 @@ class _ActivityTabState extends State<ActivityTab> {
             onTap: () => _detail(ActivityItem.ride(r, title, outcome)),
           );
         }()),
+      for (final r in _driven)
+        (r.createdAt, () {
+          final who = r.clientFirstName;
+          final title = who == null ? tr('Course en ville') : tr('Course avec {who}', {'who': who}), outcome = _drivenOutcome(r);
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.local_taxi_outlined),
+            title: Text(title),
+            subtitle: Text(r.state == 'finished' ? tr('{day} · ta part {driverXaf} F · {outcome}', {'day': _day(r.createdAt), 'driverXaf': r.driverXaf, 'outcome': outcome})
+                : tr('{day} · aucun gain · {outcome}', {'day': _day(r.createdAt), 'outcome': outcome})),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _detail(ActivityItem.driven(r, title, outcome)),
+          );
+        }()),
       for (final t in _trips)
-        (t.boardingAt, () {
-          final outcome = switch (t.state) {
-            'awaiting_payment' => tr('À payer'),
-            'confirmed' => tr('Payé'),
-            _ => _outcome(t.state, t.refundXaf),
-          };
+        if (!t.ahead(now)) (t.boardingAt, () {
+          final outcome = t.state == 'confirmed' ? tr('Payé')
+              // On board, the voyage is not over: his answer pays the driver.
+              : t.arrival != null && t.arrival!.state != 'paid' ? tr(t.arrival!.confirmable ? 'Arrivée à confirmer' : 'En route')
+              : _outcome(t.state, t.refundXaf);
           return ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.route_outlined),
-            title: Text(tr('Voyage entre villes')),
+            title: Text(voyageTitle(t)),
             subtitle: Text(tr('{v1} · {totalXaf} F · {outcome}', {'v1': _day(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome})),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.voyage(t, outcome)),
@@ -143,12 +174,27 @@ class _ActivityTabState extends State<ActivityTab> {
                 onTap: widget.openRide,
               ),
             ),
+          if (ahead.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('À venir'), style: theme.textTheme.titleSmall)),
+            for (final t in ahead)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.route_outlined),
+                title: Text(voyageTitle(t)),
+                subtitle: Text(tr('{when} · {totalXaf} F · {outcome}', {'when': activityMoment(t.boardingAt), 'totalXaf': t.totalXaf,
+                    'outcome': t.state == 'confirmed' ? tr('Payé') : tr('À payer')})),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.openBookings ?? () => _detail(ActivityItem.voyage(t, t.state == 'confirmed' ? tr('Payé') : tr('À payer'))),
+              ),
+          ],
           if (past.isNotEmpty) ...[
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Avant'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
-          if (!_loading && current == null && past.isEmpty && _problem == null)
-            Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(tr('Tes courses et tes voyages apparaîtront ici.')))),
+          if (!_loading && current == null && ahead.isEmpty && past.isEmpty && _problem == null)
+            Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(
+                appVariant.rides ? tr('Tes courses et tes voyages apparaîtront ici.') : tr('Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.'),
+                textAlign: TextAlign.center))),
           // The first reading shows the shape of the list; a later one keeps the list and only a thin line moves.
           if (_loading && !_read) const LoadingRows(),
           if (_problem != null) Padding(padding: const EdgeInsets.only(top: 24), child: Text(_problem!)),

@@ -135,11 +135,13 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
-      this.route, this.routeVisit = 0, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
+      this.route, this.routeVisit = 0, this.bookings = false, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
   final LoginFlow login;
   /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
   final VoyageRoute? route;
   final int routeVisit;
+  /// This opening shows « Mes réservations » first (a trip to come touched in Activité).
+  final bool bookings;
   final PickDateTime pickDateTime;
   final Duration? pollEvery;
   /// The map and the position of this phone (tests replace both).
@@ -544,17 +546,14 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _load();
   });
 
-  /// Founder, 22 December 2026: the times calculated by the server, when this app's server knows them.
-  VoyageTimesGateway? get _times {
-    final gateway = widget.login.gateway;
-    return gateway is VoyageTimesGateway ? gateway as VoyageTimesGateway : null;
-  }
+  /// Founder, 22 December 2026: the times calculated by the server.
+  VoyageTimesGateway get _times => widget.login.gateway as VoyageTimesGateway;
 
   /// A refused session sends the account to be read again; the page says the rest.
   Future<T> _timesCall<T>(Future<T> Function(VoyageTimesGateway times, LoginSession session, String client) call) async {
     try {
       final (session, client) = _context();
-      return await call(_times!, session, client);
+      return await call(_times, session, client);
     } on PhotoProblem catch (problem) {
       if (problem.failure == PhotoFailure.denied) unawaited(widget.login.checkAccount());
       rethrow;
@@ -566,8 +565,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<List<PlannedStop>> _computeTimes(DateTime departure, List<StopChoice> stops, int shortBreaks, int mealBreaks) =>
       _timesCall((times, session, client) => times.voyageTimes(session, client, departure, stops, shortBreaks, mealBreaks));
 
-  /// Like [_publish], with places of the list: the server calculates and keeps every time.
-  Future<String?> _publishPlanned(DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks,
+  /// Null once published; otherwise the words the form shows (this page is hidden behind it). The server calculates and
+  /// keeps every time.
+  Future<String?> _publish(DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks,
       int mealBreaks) async {
     if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
     final request = 'publish-planned:${departure.toUtc().toIso8601String()}:'
@@ -591,25 +591,6 @@ class _VoyagesPageState extends State<VoyagesPage> {
       _message = tr('Voyage publié. La liste n’a pas pu être relue : touche Actualiser.');
     }
   }));
-
-  /// Null once published; otherwise the words the form shows (this page is hidden behind it).
-  Future<String?> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
-    if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
-    final request = 'publish:${stops.map((s) => '${s.place}@${s.plannedAt.toIso8601String()}').join('|')}:$seats:$prices:$shortBreaks+$mealBreaks';
-    try {
-      final (session, client) = _context();
-      final key = _key(request), gateway = widget.login.gateway;
-      gateway is VoyageLiveGateway
-          ? await (gateway as VoyageLiveGateway).publishVoyageWithBreaks(session, client, key, stops, seats, prices, shortBreaks, mealBreaks)
-          : await _gateway.publishVoyage(session, client, key, stops, seats, prices);
-    } on PhotoProblem catch (problem) {
-      if (problem.failure == PhotoFailure.denied) unawaited(widget.login.checkAccount());
-      return _publishRefusal(problem.failure);
-    }
-    _keys.remove(request);
-    _published();
-    return null;
-  }
 
   /// A list that could not be read says so and offers to try again, instead of an endless loading wheel.
   Widget _notLoaded() => Center(child: Padding(
@@ -636,6 +617,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       // Opened from a ride: back on « Trouver », the first tab.
       key: ValueKey((_driver, variant, widget.routeVisit)),
       length: tabs.length,
+      initialIndex: booking && widget.bookings ? 1 : 0,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('Voyages')),
@@ -805,7 +787,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
             // The meeting place is shown even when the car could not be read: he must know where to go.
             'confirmed' when _arrivals(widget.login) != null => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               ?_carOf(r),
-              SeatMeetingCard(key: ValueKey('${r.reservationId}-$_reads'), login: widget.login, reservationId: r.reservationId),
+              SeatMeetingCard(key: ValueKey(r.reservationId), login: widget.login, reservationId: r.reservationId, reads: _reads),
             ]),
             'confirmed' || 'boarded' => _carOf(r),
             'no_show' when _contestable(r) => Text(tr('Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.',
@@ -824,7 +806,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
               FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
             if (_contestable(r))
               FilledButton(onPressed: _busy ? null : () => _contest(r), child: Text(tr('Contester'))),
-            TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
+            if (r.paid) TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
             if ({'awaiting_payment', 'confirmed'}.contains(r.state))
               TextButton(onPressed: _busy ? null : () => _confirmCancel(r), child: Text(tr('Annuler'))),
           ],
@@ -934,9 +916,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
-                searchPlaces: _times == null ? null : _searchPlaces,
-                computeTimes: _times == null ? null : _computeTimes,
-                onPublishPlanned: _times == null ? null : _publishPlanned,
+                searchPlaces: _searchPlaces, computeTimes: _computeTimes,
                 onCompleteCar: () => openCarSeats(context, widget.login),
                 loadMaxSeats: () {
               final (session, client) = _context();

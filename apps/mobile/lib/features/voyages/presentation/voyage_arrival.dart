@@ -86,7 +86,9 @@ Future<bool> confirmsArrival(BuildContext context) => askBefore(context, title: 
 
 /// Under the car of a paid seat: the driver's own words for the meeting place, and « viens me chercher ».
 class SeatMeetingCard extends StatefulWidget {
-  const SeatMeetingCard({super.key, required this.login, required this.reservationId});
+  const SeatMeetingCard({super.key, required this.login, required this.reservationId, this.reads = 0});
+  /// A new value reads the meeting again, without closing what the person is writing.
+  final int reads;
   final LoginFlow login;
   final String reservationId;
   @override
@@ -96,13 +98,29 @@ class SeatMeetingCard extends StatefulWidget {
 class _SeatMeetingCardState extends State<SeatMeetingCard> {
   SeatMeeting? _meeting;
   String? _message;
-  bool _busy = false;
+  bool _busy = false, _unread = false;
+  late final AppLifecycleListener _back;
 
   @override
   void initState() {
     super.initState();
-    _call((gateway, session, client) => gateway.seatMeeting(session, client, widget.reservationId), quiet: true);
+    _back = AppLifecycleListener(onResume: _read);
+    _read();
   }
+
+  @override
+  void didUpdateWidget(SeatMeetingCard old) {
+    super.didUpdateWidget(old);
+    if (old.reads != widget.reads) _read();
+  }
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  Future<void> _read() => _call((gateway, session, client) => gateway.seatMeeting(session, client, widget.reservationId), quiet: true);
 
   Future<void> _call(Future<SeatMeeting> Function(VoyageArrivalGateway gateway, LoginSession session, String client) ask, {bool quiet = false}) async {
     final gateway = _arrivals(widget.login), session = widget.login.session, client = widget.login.clientInstance;
@@ -111,9 +129,10 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
     if (!quiet) setState(() => _message = null);
     try {
       _meeting = await ask(gateway, session, client);
+      _unread = false;
     } on PhotoProblem catch (problem) {
-      // Nothing read yet: the car and its stop are still there above.
       if (!quiet) _message = _meetingProblem(problem);
+      _unread = _meeting == null;
     } finally {
       _busy = false;
       if (mounted) setState(() {});
@@ -136,7 +155,13 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
   @override
   Widget build(BuildContext context) {
     final meeting = _meeting;
-    if (meeting == null) return const SizedBox.shrink();
+    if (meeting == null) {
+      // Said rather than silent: this is where he must go, or whom he must fetch.
+      return !_unread ? const SizedBox.shrink() : Row(children: [
+        Expanded(child: Text(tr('Le rendez-vous n’a pas pu être lu.'))),
+        TextButton(onPressed: _busy ? null : _read, child: Text(tr('Réessayer'))),
+      ]);
+    }
     final theme = Theme.of(context), soft = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final pickup = meeting.pickup, state = pickup?.state, strong = theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600);
     return Padding(padding: const EdgeInsets.only(top: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -166,7 +191,9 @@ class _SeatMeetingCardState extends State<SeatMeetingCard> {
 
 /// The driver's side: where he waits at each stop, and the passengers who ask him to come.
 class DriverMeetingsCard extends StatefulWidget {
-  const DriverMeetingsCard({super.key, required this.login, required this.voyage, this.pickTime = _pickHour});
+  const DriverMeetingsCard({super.key, required this.login, required this.voyage, this.pickTime = _pickHour, this.reads = 0});
+  /// A new value reads the requests again, without closing what the driver is writing.
+  final int reads;
   final LoginFlow login;
   final VoyageView voyage;
   final Future<TimeOfDay?> Function(BuildContext context, TimeOfDay initial) pickTime;
@@ -190,17 +217,30 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
   DriverMeetings? _meetings;
   List<PassengerView> _passengers = const [];
   String? _message;
-  bool _busy = false;
+  bool _busy = false, _unread = false;
   String get _id => widget.voyage.voyageId;
+  late final AppLifecycleListener _back;
 
   @override
   void initState() {
     super.initState();
-    _call((gateway, session, client) async {
-      if (widget.login.gateway case final VoyageGateway voyages) _passengers = await voyages.voyagePassengers(session, client, _id);
-      return gateway.driverMeetings(session, client, _id);
-    }, quiet: true);
+    _back = AppLifecycleListener(onResume: _read);
+    _read();
   }
+
+  @override
+  void didUpdateWidget(DriverMeetingsCard old) {
+    super.didUpdateWidget(old);
+    if (old.reads != widget.reads) _read();
+  }
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  Future<void> _read() => _call((gateway, session, client) => gateway.driverMeetings(session, client, _id), quiet: true);
 
   Future<void> _call(Future<DriverMeetings> Function(VoyageArrivalGateway gateway, LoginSession session, String client) ask, {bool quiet = false}) async {
     final gateway = _arrivals(widget.login), session = widget.login.session, client = widget.login.clientInstance;
@@ -208,9 +248,16 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
     _busy = true;
     if (!quiet) setState(() => _message = null);
     try {
-      _meetings = await ask(gateway, session, client);
+      final meetings = await ask(gateway, session, client);
+      // A request of a passenger not read yet: his own stop gives the time before which the driver comes.
+      if (meetings.pickups.any((p) => _passengers.every((one) => one.reservationId != p.reservationId))) {
+        if (widget.login.gateway case final VoyageGateway voyages) _passengers = await voyages.voyagePassengers(session, client, _id);
+      }
+      _meetings = meetings;
+      _unread = false;
     } on PhotoProblem catch (problem) {
       if (!quiet) _message = _meetingProblem(problem);
+      _unread = _meetings == null;
     } finally {
       _busy = false;
       if (mounted) setState(() {});
@@ -247,7 +294,13 @@ class _DriverMeetingsCardState extends State<DriverMeetingsCard> {
   @override
   Widget build(BuildContext context) {
     final meetings = _meetings;
-    if (meetings == null) return const SizedBox.shrink();
+    if (meetings == null) {
+      // Said rather than silent: this is where he must go, or whom he must fetch.
+      return !_unread ? const SizedBox.shrink() : Row(children: [
+        Expanded(child: Text(tr('Le rendez-vous n’a pas pu être lu.'))),
+        TextButton(onPressed: _busy ? null : _read, child: Text(tr('Réessayer'))),
+      ]);
+    }
     final theme = Theme.of(context), soft = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final stops = widget.voyage.stops, now = DateTime.now();
     return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

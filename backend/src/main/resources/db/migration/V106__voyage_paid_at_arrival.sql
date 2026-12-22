@@ -3,13 +3,14 @@
 -- « après 4 heures ».
 -- Une place « boarded » dont ended_at est vide : le passager est à bord, l'argent attend. advance_xaf : ce que le chauffeur a
 -- déjà reçu à la montée. arrival_declared_at : il a dit être arrivé ; arrival_due_at : à partir de quand le reste est payé tout
--- seul ; arrival_confirmed_at : le passager a confirmé. Les places d'avant ont toutes ended_at : elles sont déjà réglées, rien ne
+-- seul ; arrival_asked_at : le passager a été prévenu sur son téléphone, une fois ; arrival_confirmed_at : il a confirmé. Les places d'avant ont toutes ended_at : elles sont déjà réglées, rien ne
 -- change pour elles et aucune ligne n'est modifiée.
 -- Un passager monté puis remboursé garde la date de sa montée.
 ALTER TABLE voyage_reservation
     ADD COLUMN advance_xaf INT NULL,
     ADD COLUMN arrival_declared_at DATETIME(6) NULL,
     ADD COLUMN arrival_due_at DATETIME(6) NULL,
+    ADD COLUMN arrival_asked_at DATETIME(6) NULL,
     ADD COLUMN arrival_confirmed_at DATETIME(6) NULL,
     DROP CHECK ck_voyage_reservation_boarded,
     ADD CONSTRAINT ck_voyage_reservation_boarded CHECK ((state <> 'boarded' OR boarded_at IS NOT NULL)
@@ -19,6 +20,7 @@ ALTER TABLE voyage_reservation
     ADD CONSTRAINT ck_voyage_reservation_arrival CHECK ((arrival_declared_at IS NULL) = (arrival_due_at IS NULL)
         AND (arrival_due_at IS NULL OR arrival_due_at >= arrival_declared_at)
         AND (arrival_declared_at IS NULL OR boarded_at IS NOT NULL)
+        AND (arrival_asked_at IS NULL OR boarded_at IS NOT NULL)
         AND (arrival_confirmed_at IS NULL OR boarded_at IS NOT NULL));
 -- Le lieu exact où le chauffeur attend tous ses passagers à un arrêt, qu'il peut préciser ou changer après la publication, et
 -- la prise à domicile qu'un passager demande pour sa place payée. Chiffrés : un domicile n'est lu que par le chauffeur de ce

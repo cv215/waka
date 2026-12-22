@@ -103,7 +103,7 @@ public final class VoyageAssistanceService {
         if (reservationId == null || outcome == null || !OUTCOMES.containsKey(outcome) || reasonCode == null
                 || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         boolean toDriver = "driver".equals(outcome);
-        record Done(PersistentVoyageService.UnsettledSeat seat, String client, int refunded) { }
+        record Done(PersistentVoyageService.UnsettledSeat seat, String client, int refunded, String driver, int taken) { }
         Done done = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
             String agent = context.accountId().toString();
             var parties = voyages.lockParties(reservationId, agent);
@@ -117,11 +117,14 @@ public final class VoyageAssistanceService {
                     reservationId.toString(), reasonCode, OUTCOMES.get(outcome), context.adminSessionId().toString());
             Integer refunded = jdbc.queryForObject("SELECT refund_xaf FROM voyage_reservation WHERE gate_hash=? AND id=?", Integer.class,
                     gate, reservationId.toString());
-            return new Out<>(new Done(seat, parties.client(), refunded == null ? 0 : refunded), null);
+            Integer advance = "client".equals(outcome) ? jdbc.queryForObject("SELECT advance_xaf FROM voyage_reservation WHERE gate_hash=? AND id=?",
+                    Integer.class, gate, reservationId.toString()) : null;
+            return new Out<>(new Done(seat, parties.client(), refunded == null ? 0 : refunded, parties.driver(), advance == null ? 0 : advance), null);
         }, code -> new Out<Done>(null, code)));
         if (toDriver) voyages.tellCounted(UUID.fromString(done.client()));
         else if ("absent".equals(outcome)) voyages.tellAbsent(UUID.fromString(done.client()), done.refunded());
         else voyages.tellRefunded(UUID.fromString(done.client()), done.refunded());
+        if (done.taken() > 0) voyages.tellTakenBack(UUID.fromString(done.driver()), done.taken());
         return done.seat();
     }
 
