@@ -756,7 +756,9 @@ public final class PersistentIncidentService {
      */
     private Out<IncidentView> admissible(Reservation r, String actor, String category, String body, Boolean acknowledged, Instant now) {
         if ("payment".equals(category)) {
-            Instant start = "ride".equals(r.kind) ? ("finished".equals(r.state) ? r.endedAt : null) : ("boarded".equals(r.state) ? r.boardedAt : null);
+            Instant start = "ride".equals(r.kind) ? ("finished".equals(r.state) ? r.endedAt : null)
+                    // Audit of 21 December 2026: declared absent, he may contest the 30 % kept, for as long as a seat counted as travelled.
+                    : "boarded".equals(r.state) ? r.boardedAt : "no_show".equals(r.state) ? r.endedAt : null;
             if (start == null) return new Out<>(null, IncidentException.Code.NOT_DISPUTABLE);
             // A ride finished before the setting has none stored: 48 hours after its end, as then (V56 also wrote them).
             Instant deadline = "ride".equals(r.kind) && r.disputeUntil != null ? r.disputeUntil : start.plus(DISPUTE_WINDOW);

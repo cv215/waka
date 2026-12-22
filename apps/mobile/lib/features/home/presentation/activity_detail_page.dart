@@ -33,10 +33,11 @@ class ActivityItem {
         outcome: outcome, disputeUntil: until, reportFrom: r.state == 'expired' ? null : end);
   }
 
-  /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time.
+  /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time; and once its passenger was
+  /// declared absent (audit of 21 December 2026), for 48 hours too: the server says from when.
   factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
       title: tr('Voyage entre villes'), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
-      disputeUntil: t.state == 'boarded' ? t.boardingAt.add(disputeWindow) : null,
+      disputeUntil: {'boarded', 'no_show'}.contains(t.state) ? t.boardingAt.add(disputeWindow) : null,
       reportFrom: {'awaiting_payment', 'expired'}.contains(t.state) ? null : t.boardingAt);
 
   /// 'ride' or 'voyage'.

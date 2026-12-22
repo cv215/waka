@@ -50,14 +50,17 @@ const maxUpcomingVoyages = 50;
 /// there is none; [unknown] when the list is not complete.
 enum RouteDepartures { available, full, none, unknown }
 
-({RouteDepartures state, DateTime? at, int? priceXaf}) nextDeparture(List<VoyageView> voyages, VoyageRoute route) {
+({RouteDepartures state, DateTime? at, int? priceXaf}) nextDeparture(List<VoyageView> voyages, VoyageRoute route) => departuresOf([
+      for (final voyage in voyages)
+        if (voyageSection(voyage, route.from, route.to) case (final a, final b)) (voyage, a, b),
+    ], complete: voyages.length < maxUpcomingVoyages);
+
+/// The same, from the voyages of a route already found with their section (K80: by the server); [complete]: all of them.
+({RouteDepartures state, DateTime? at, int? priceXaf}) departuresOf(Iterable<(VoyageView, int, int)> found, {required bool complete}) {
   DateTime? at;
   int? price;
   var full = false;
-  for (final voyage in voyages) {
-    final section = voyageSection(voyage, route.from, route.to);
-    if (section == null) continue;
-    final (a, b) = section;
+  for (final (voyage, a, b) in found) {
     if ((voyage.availableSeats['$a-$b'] ?? 0) < 1) {
       full = true;
     } else if (at == null || voyage.stops[a].plannedAt.isBefore(at)) {
@@ -66,7 +69,7 @@ enum RouteDepartures { available, full, none, unknown }
     }
   }
   final state = at != null ? RouteDepartures.available
-      : voyages.length >= maxUpcomingVoyages ? RouteDepartures.unknown
+      : !complete ? RouteDepartures.unknown
       : full ? RouteDepartures.full : RouteDepartures.none;
   return (state: state, at: at, priceXaf: price);
 }

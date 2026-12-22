@@ -35,7 +35,13 @@ class _VoyageLinkState extends State<VoyageLink> {
     var next = (state: RouteDepartures.unknown, at: null as DateTime?, priceXaf: null as int?);
     if (session != null && client != null) {
       try {
-        next = nextDeparture(await (widget.login.gateway as VoyageGateway).upcomingVoyages(session, client), route);
+        final gateway = widget.login.gateway;
+        if (gateway is VoyageSearchGateway) {
+          final page = await (gateway as VoyageSearchGateway).searchVoyages(session, client, from: route.from, to: route.to);
+          next = departuresOf([for (final f in page.voyages) (f.voyage, f.fromIndex, f.toIndex)], complete: page.next == null);
+        } else {
+          next = nextDeparture(await (gateway as VoyageGateway).upcomingVoyages(session, client), route);
+        }
       } on PhotoProblem {
         // Not read: nothing is claimed, the button still opens Voyages.
       }

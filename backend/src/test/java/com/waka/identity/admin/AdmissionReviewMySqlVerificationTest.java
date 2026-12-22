@@ -417,15 +417,20 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals("awaiting_payment", first.state());
         assertEquals(8000, first.totalXaf(), "2 seats x 4 000 F from the driver's list");
         assertEquals(first.reservationId(), voyages.reserve(agent.token, client, firstKey, published.voyageId(), 0, 1, 2).reservationId());
+        // Audit of 21 December 2026: one seat to pay at a time, so the first one is paid before the second is booked.
+        assertEquals(com.waka.mobility.voyage.VoyageException.Code.UNPAID_WAITING,
+                code.apply(() -> voyages.reserve(agent.token, client, UUID.randomUUID(), published.voyageId(), 1, 2, 4)));
+        jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, first.reservationId().toString());
         var second = voyages.reserve(agent.token, client, UUID.randomUUID(), published.voyageId(), 1, 2, 4);
         assertEquals(java.util.Map.of("0-1", 2, "0-2", 0, "1-2", 0), voyages.upcoming(agent.token, client).getFirst().availableSeats());
+        jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, second.reservationId().toString());
         assertEquals(com.waka.mobility.voyage.VoyageException.Code.NOT_ENOUGH_SEATS,
                 code.apply(() -> voyages.reserve(agent.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1)), "leg 1 is full");
+        jdbc.update("UPDATE voyage_reservation SET state='awaiting_payment' WHERE gate_hash=? AND id=?", gate, second.reservationId().toString());
         assertEquals("cancelled_by_client", voyages.cancelReservation(agent.token, client, second.reservationId()).state());
         assertNull(voyages.myReservations(agent.token, client).stream().filter(r -> r.reservationId().equals(second.reservationId()))
                 .findFirst().orElseThrow().refundXaf(), "never paid: nothing to refund");
-        // Payment does not exist yet: a confirmed reservation is simulated to check the R11 settlement.
-        jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, first.reservationId().toString());
+        // Payment does not exist yet: the first reservation, confirmed above by hand, checks the R11 settlement.
         clock.advance(Duration.ofDays(2).minus(Duration.ofHours(5)).toSeconds());
         // Sessions last at most two hours here: both people log in again.
         Login rider = login(agentPhone);
@@ -450,6 +455,8 @@ class AdmissionReviewMySqlVerificationTest {
         for (int i = 0; i < 105; i++) {
             var noise = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1);
             voyages.cancelReservation(rider.token, client, noise.reservationId());
+            // Seats never paid stop an account after five (audit of 21 December 2026): these are ended by the driver.
+            jdbc.update("UPDATE voyage_reservation SET state='cancelled_by_driver' WHERE gate_hash=? AND id=?", gate, noise.reservationId().toString());
         }
         assertEquals(3, voyages.upcoming(rider.token, client).getFirst().availableSeats().get("0-2"),
                 "the paid seat is still counted after 105 newer cancelled reservations");
@@ -496,18 +503,24 @@ class AdmissionReviewMySqlVerificationTest {
                 () -> referrals.attach(rider.token, client, driverCode)).code());
 
         // R12: a paid passenger absent after the boarding time is settled like a late cancellation (30 %).
+        clock.advance(181); // the seat never paid above is over
         var absent = voyages.reserve(rider.token, client, UUID.randomUUID(), published.voyageId(), 0, 2, 1);
         jdbc.update("UPDATE voyage_reservation SET state='confirmed' WHERE gate_hash=? AND id=?", gate, absent.reservationId().toString());
         assertEquals(com.waka.mobility.voyage.VoyageException.Code.TOO_EARLY,
                 code.apply(() -> voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId())));
         // The boarding time is moved into the past in the test data instead of waiting for it.
         jdbc.update("UPDATE voyage_stop SET planned_at=? WHERE gate_hash=? AND voyage_id=? AND stop_index=0",
-                java.time.LocalDateTime.ofInstant(clock.instant().minusSeconds(60), java.time.ZoneOffset.UTC), gate, published.voyageId().toString());
+                java.time.LocalDateTime.ofInstant(clock.instant().minusSeconds(600), java.time.ZoneOffset.UTC), gate, published.voyageId().toString());
         // Founder, 15 December 2026: no absence in a voyage he never started, the assistance decides.
         assertEquals(com.waka.mobility.voyage.VoyageException.Code.NOT_ON_ROAD,
                 code.apply(() -> voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId())));
         jdbc.update("INSERT INTO voyage_live (gate_hash,voyage_id,started_at) VALUES (?,?,?)", gate, published.voyageId().toString(),
                 java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
+        // Audit of 21 December 2026: nor without a car the server saw waiting there for ten minutes.
+        assertEquals(com.waka.mobility.voyage.VoyageException.Code.ABSENCE_NOT_PROVEN,
+                code.apply(() -> voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId())));
+        jdbc.update("UPDATE voyage_stop SET waited_from=planned_at,waited_until=? WHERE gate_hash=? AND voyage_id=? AND stop_index=0",
+                java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC), gate, published.voyageId().toString());
         var noShow = voyages.markNoShow(driver.token, client, published.voyageId(), absent.reservationId());
         assertEquals("no_show", noShow.state());
         assertEquals(900, noShow.driverXaf(), "30 % of 6 000 F = 1 800 F, half to the driver");

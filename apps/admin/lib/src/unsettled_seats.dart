@@ -83,7 +83,8 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Voyages à régler', style: theme.textTheme.headlineSmall),
       const Text('Places payées, sans code d’embarquement ni absence déclarée, un jour après l’arrivée prévue\u00a0: le voyage n’a pas été '
-          'démarré à temps, ou le passager a signalé un problème. L’argent attend ta décision.'),
+          'démarré à temps, le passager a signalé un problème, ou le chauffeur a voulu le déclarer absent sans preuve de sa présence au '
+          'rendez-vous. L’argent attend ta décision.'),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 12),
@@ -95,6 +96,8 @@ class _UnsettledSeatsState extends State<UnsettledSeats> with AutomaticKeepAlive
           Text(seat.startedAt == null ? 'Le chauffeur n’a jamais démarré ce voyage dans l’application.'
               : 'Démarré le ${doualaMoment(seat.startedAt!)}${seat.startedInTime ? '' : ', après l’arrivée prévue'}.'),
           if (seat.reported) const Text('Le passager a signalé un problème : lis son signalement dans « Incidents » avant de décider.'),
+          if (seat.absenceClaimed) const Text('Le chauffeur a voulu déclarer ce passager absent, mais son téléphone n’a pas montré la voiture au '
+              'rendez-vous : demande à chacun ce qui s’est passé avant de décider.'),
           Text('Voyage ${seat.voyageId.substring(0, 8)} · réservation ${seat.reservationId.substring(0, 8)}', style: theme.textTheme.bodySmall),
           Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton(onPressed: _busy ? null : () => _decide(seat, _Outcome.client), child: const Text('Rembourser le passager')),

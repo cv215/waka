@@ -564,8 +564,8 @@ const english = <String, String>{
       'You are paid when each passenger boards.',
   'Au départ, touche « Démarrer le voyage ». Sinon, 1 h après l’heure prévue, un passager peut annuler et tout récupérer, et tu ne peux pas déclarer un absent.':
       'When you leave, tap “Start the trip”. Otherwise, 1 h after the planned time, a passenger can cancel and get everything back, and you cannot declare an absence.',
-  'Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.':
-      'An absent passenger can be reported after the scheduled time at their stop: 30% of the price is kept, half of it for you.',
+  'Un passager absent se déclare 10 min après l’heure prévue à son arrêt, si ta voiture l’y a attendu : voyage démarré, Ouimoon ouvert, position allumée. 30 % du prix sont retenus, dont la moitié pour toi. Il peut contester pendant 48 h.':
+      'Mark a passenger absent 10 min after the planned time at their stop, if your car waited there: trip started, Ouimoon open, location on. 30% of the price is kept, half of it for you. They have 48 h to dispute it.',
   'Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi.':
       'If a passenger cancels less than 12 h before departure, 15% is kept (30% under 3 h), half of it for you.',
   'Si tu annules ton voyage, chaque passager est remboursé en entier.':
@@ -2147,8 +2147,8 @@ const english = <String, String>{
       'This code does not match any passenger on this trip.',
   'Cette réservation n’est pas encore payée : le passager ne peut pas embarquer.':
       'This booking is not paid yet: the passenger cannot board.',
-  'Un passager ne peut être déclaré absent qu’après l’heure de départ prévue.':
-      'A passenger can only be reported absent after the scheduled departure time.',
+  'Un passager ne peut être déclaré absent que 10 min après l’heure prévue à son arrêt.':
+      'A passenger can only be marked absent 10 min after the planned time at their stop.',
   'Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance Ouimoon.':
       'Too many wrong codes: boarding for this trip is blocked. Contact Ouimoon support.',
   'Ce voyage n’est plus disponible.':
@@ -2340,8 +2340,8 @@ const english = <String, String>{
       'Passenger reported absent: 30% kept, {driverXaf} F for you, the rest is refunded to them.',
   'Déclarer ce passager absent ?':
       'Report this passenger absent?',
-  '30 % du prix sont retenus et le reste lui est remboursé. Ensuite, tu ne pourras plus le faire monter.':
-      '30% of the price is kept and the rest is refunded to them. After that, you can no longer let them board.',
+  'Attends-le au rendez-vous 10 min après l’heure prévue, voyage démarré et position allumée : Ouimoon le vérifie. 30 % du prix sont retenus et le reste lui est remboursé. Il peut contester pendant 48 h. Ensuite, tu ne pourras plus le faire monter.':
+      'Wait at the meeting place until 10 min after the planned time, with the trip started and your location on: Ouimoon checks it. 30% of the price is kept and the rest goes back to the passenger, who has 48 h to dispute it. After that, you can no longer board them.',
   'Déclarer absent':
       'Report absent',
   'Code du passager':
@@ -2977,7 +2977,8 @@ const english = <String, String>{
   'Au départ, touche « Démarrer le voyage » : tes passagers qui ont payé voient ta voiture et l’heure d’arrivée. Garde Ouimoon ouvert pendant la route.': 'When you leave, tap “Start the trip”: your passengers who have paid see your car and the arrival time. Keep Ouimoon open on the road.',
   'Démarrer le voyage': 'Start the trip',
   'Des passagers n’ont pas donné leur code': 'Some passengers have not given their code',
-  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Déclare-le absent après l’heure prévue.': '{seats} paid seat(s) without a code. Ask for it before you leave: you are paid at boarding. A passenger did not come? Mark them absent after the planned time.',
+  '{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.':
+      '{seats} paid seat(s) without a code. Ask for it before leaving: you are paid at boarding. A passenger did not come? Start the trip here, wait until 10 min after the planned time, then mark them absent.',
   'Partir quand même': 'Leave anyway',
   'Demander les codes': 'Ask for the codes',
   'Possible 30 minutes avant le départ ({hour}).': 'Possible 30 minutes before departure ({hour}).',
@@ -3353,4 +3354,25 @@ const english = <String, String>{
       'If you have already sent an application, its decision could not be read. Check your connection, then try again.',
   'Un agent a lu ton dossier et demande une correction. Ouvre-le pour voir quoi reprendre, puis renvoie-le.':
       'An agent has read your application and asks for a correction. Open it to see what to redo, then send it again.',
+  'Chauffeur : {name}': 'Driver: {name}',
+  '{day} à {time}': '{day} at {time}',
+  'Vérifie la plaque avant de monter. Sois là à l’heure : 10 min après, le chauffeur peut te déclarer absent.':
+      'Check the plate before getting in. Be there on time: 10 min later, the driver can mark you absent.',
+  'à {time}': 'at {time}',
+  'demain à {time}': 'tomorrow at {time}',
+  'Tu as déjà une réservation à payer : paie-la ou annule-la dans « Mes réservations », puis réserve celle-ci.':
+      'You already have a booking to pay for: pay it or cancel it in “My bookings”, then book this one.',
+  'Sinon, tu pourras réserver {when}.': 'Otherwise, you can book {when}.',
+  'Tu as réservé plusieurs fois sans payer. Tu pourras réserver de nouveau dans 24 h au plus.':
+      'You booked several times without paying. You can book again within 24 h at most.',
+  'Tu as réservé plusieurs fois sans payer. Tu pourras réserver de nouveau {when}.':
+      'You booked several times without paying. You can book again {when}.',
+  'Ton téléphone n’a pas montré ta voiture au rendez-vous. Démarre le voyage sur place, garde Ouimoon ouvert avec la position allumée et attends 10 min après l’heure prévue, puis réessaie. Si tu es déjà reparti, l’assistance décide pour cette place, 24 h après l’arrivée prévue.':
+      'Your phone did not show your car at the meeting place. Start the trip there, keep Ouimoon open with your location on and wait until 10 min after the planned time, then try again. If you have already left, support decides about this seat, 24 h after the planned arrival.',
+  'Recherche…': 'Searching…',
+  'Voir la suite': 'See more',
+  'Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.': 'Once paid, you see the car, its plate and the meeting place here.',
+  'La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.': 'The car and the meeting place could not be read: tap Refresh.',
+  'Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.':
+      'The driver or support marked you absent. Were you at the meeting place? You can dispute it {until}.',
 };

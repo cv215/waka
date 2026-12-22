@@ -194,8 +194,29 @@ public final class VoyageLiveService {
                     + "reached_index=?,reached_at=? WHERE gate_hash=? AND voyage_id=?", crypto.keyId(), cipher(voyageId, at), sql(now),
                     cipher(voyageId, still ? live.still() : at), sql(still ? live.stillSince() : now), paused, reached,
                     reachedAt == null ? null : sql(reachedAt), gate, voyageId.toString());
+            waited(voyageId, rows, at, now);
             return null;
         });
+    }
+
+    /** After this long, a stop's proof is made or never will be ({@link VoyagePresence}). */
+    private static final Duration PRESENCE_WATCHED = Duration.ofHours(2);
+    /**
+     * Audit of 21 December 2026: where the car waits for its passengers, stop by stop (never the last one: nobody boards
+     * there). Only from when to when is kept, never the position: it proves an absence once the positions are erased.
+     */
+    private void waited(UUID voyageId, List<Row> rows, GeoPoint at, Instant now) {
+        record Seen(int index, Instant planned, VoyagePresence presence) { }
+        for (Seen stop : jdbc.query("SELECT stop_index,planned_at,waited_from,waited_until FROM voyage_stop WHERE gate_hash=? AND voyage_id=? "
+                + "AND stop_index<? AND planned_at BETWEEN ? AND ?", (rs, n) -> new Seen(rs.getInt(1), instant(rs.getObject(2, LocalDateTime.class)),
+                        new VoyagePresence(instant(rs.getObject(3, LocalDateTime.class)), instant(rs.getObject(4, LocalDateTime.class)))),
+                gate, voyageId.toString(), rows.size() - 1, sql(now.minus(PRESENCE_WATCHED)), sql(now.plus(VoyagePresence.SOONEST)))) {
+            VoyagePresence after = stop.presence().seen(zone(rows, at).test(stop.index()), stop.planned(), now);
+            if (after.equals(stop.presence())) continue;
+            jdbc.update("UPDATE voyage_stop SET waited_from=?,waited_until=? WHERE gate_hash=? AND voyage_id=? AND stop_index=?",
+                    after.from() == null ? null : sql(after.from()), after.until() == null ? null : sql(after.until()), gate, voyageId.toString(),
+                    stop.index());
+        }
     }
 
     /** The driver has arrived: the position is erased at once. Repeating it changes nothing. */
@@ -315,14 +336,17 @@ public final class VoyageLiveService {
 
     /**
      * Founder, 15 December 2026: a seat nobody settled counts as travelled a day after the arrival, and its passenger has 48
-     * hours from then. The app knows only the planned boarding time: it asks here. Someone else's seat is not found.
+     * hours from then. The app knows only the planned boarding time: it asks here. Someone else's seat is not found. Audit of
+     * 21 December 2026: a passenger declared absent has the same 48 hours, from the moment he was.
      */
     public DisputeDeadline disputeDeadline(char[] token, String client, UUID reservationId) {
         if (reservationId == null) throw invalid();
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
-            var rows = jdbc.query("SELECT state,boarded_at FROM voyage_reservation WHERE gate_hash=? AND id=? AND client_account_id=?",
-                    (rs, n) -> new DisputeDeadline("boarded".equals(rs.getString(1))
-                            ? instant(rs.getObject(2, LocalDateTime.class)).plus(com.waka.mobility.incident.DisputeWindow.VOYAGE) : null),
+            var rows = jdbc.query("SELECT CASE state WHEN 'boarded' THEN boarded_at WHEN 'no_show' THEN ended_at END FROM voyage_reservation "
+                    + "WHERE gate_hash=? AND id=? AND client_account_id=?", (rs, n) -> {
+                        Instant since = instant(rs.getObject(1, LocalDateTime.class));
+                        return new DisputeDeadline(since == null ? null : since.plus(com.waka.mobility.incident.DisputeWindow.VOYAGE));
+                    },
                     gate, reservationId.toString(), session.accountId().toString());
             return rows.isEmpty() ? new Out<DisputeDeadline>(null, VoyageException.Code.NOT_FOUND) : new Out<>(rows.getFirst(), null);
         }));
@@ -363,14 +387,7 @@ public final class VoyageLiveService {
      * one by the town of the 27 it names.
      */
     static Integer reached(List<Row> rows, Integer before, GeoPoint at) {
-        String nearest = CameroonCities.nearest(at.latitude().doubleValue(), at.longitude().doubleValue());
-        String town = nearest == null || CameroonCities.city(nearest) == null ? null : nearest;
-        java.util.function.IntPredicate in = i -> {
-            Row row = rows.get(i);
-            boolean named = town != null && town.equals(CameroonCities.code(row.stop().place()));
-            if (row.point() != null) return CircleServiceArea.metres(row.point(), at) <= row.radius() || row.radius() >= TOWN_METRES && named;
-            return named;
-        };
+        java.util.function.IntPredicate in = zone(rows, at);
         // Still at the last stop: a return trip ends there too, but not yet.
         boolean waiting = before != null && in.test(before);
         for (int i = before == null ? 0 : before + 1; i < rows.size(); i++) {
@@ -378,6 +395,18 @@ public final class VoyageLiveService {
             if (waiting) return before;
         }
         return before;
+    }
+
+    /** Whether the point is in the zone of a stop, by its index: the rule of {@link #reached}. */
+    static java.util.function.IntPredicate zone(List<Row> rows, GeoPoint at) {
+        String nearest = CameroonCities.nearest(at.latitude().doubleValue(), at.longitude().doubleValue());
+        String town = nearest == null || CameroonCities.city(nearest) == null ? null : nearest;
+        return i -> {
+            Row row = rows.get(i);
+            boolean named = town != null && town.equals(CameroonCities.code(row.stop().place()));
+            if (row.point() != null) return CircleServiceArea.metres(row.point(), at) <= row.radius() || row.radius() >= TOWN_METRES && named;
+            return named;
+        };
     }
 
     /**

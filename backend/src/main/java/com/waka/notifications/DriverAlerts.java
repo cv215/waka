@@ -261,7 +261,7 @@ public final class DriverAlerts implements ClientAlerts {
                 + "contester le paiement, dans Activité.", "voyage_counted", 86_400));
     }
 
-    /** The assistance gave money back to the passenger of a seat nobody settled, all of it or what an absence leaves (founder, 15 December 2026, « L'assistance décide »). */
+    /** The assistance gave everything back to the passenger of a seat nobody settled (founder, 15 December 2026, « L'assistance décide »); an absence: {@link #voyageAbsent}. */
     public void voyageRefunded(UUID client, int xaf) {
         send(client, new PushSender.Alert("Ta place est réglée", xaf + " F sont revenus sur ton crédit Ouimoon.", "voyage_refunded", 86_400));
     }
@@ -318,6 +318,16 @@ public final class DriverAlerts implements ClientAlerts {
             case "request_correction" -> new PushSender.Alert("Ton dossier chauffeur est à corriger", "Ouvre Ouimoon pour voir quoi reprendre, puis renvoie-le.", FILE_KIND, 86_400);
             default -> throw new IllegalArgumentException("UNKNOWN_ADMISSION_ACTION");
         };
+    }
+
+    /**
+     * Audit of 21 December 2026: the driver, or the assistance, declared the passenger absent. He is told at once what comes
+     * back to him and that he may contest it, never which place nor why (nobody's text on a locked screen).
+     */
+    public void voyageAbsent(UUID client, long refundXaf) { send(client, absentAlert(refundXaf)); }
+    static PushSender.Alert absentAlert(long refundXaf) {
+        return new PushSender.Alert("Tu es déclaré absent à ton voyage", "Tu récupères " + money(refundXaf) + " dans ton crédit Ouimoon. "
+                + "Tu étais au rendez-vous ? Tu as 48 h pour contester, dans Voyages.", "voyage_absent", 86_400);
     }
 
     /** Going offline: his area to about 1 km is kept 12 hours, unless he turned alerts off. */

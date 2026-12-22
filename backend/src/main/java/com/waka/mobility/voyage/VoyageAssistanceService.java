@@ -81,7 +81,8 @@ public final class VoyageAssistanceService {
 
     /**
      * {@code outcome}: « driver » (90 % to him, the rest to Ouimoon; the passenger is told and may contest for 48 hours),
-     * « client » (everything back to his credit) or « absent » (30 % kept, as when the driver declares it). A seat settled
+     * « client » (everything back to his credit) or « absent » (30 % kept, as when the driver declares it: told and contested the
+     * same way). A seat settled
      * meanwhile, or the agent's own, is not found: nothing moves twice.
      */
     public PersistentVoyageService.UnsettledSeat settle(char[] token, String client, char[] adminToken, UUID reservationId, String outcome,
@@ -106,6 +107,7 @@ public final class VoyageAssistanceService {
             return new Out<>(new Done(seat, parties.client(), refunded == null ? 0 : refunded), null);
         }, code -> new Out<Done>(null, code)));
         if (toDriver) voyages.tellCounted(UUID.fromString(done.client()));
+        else if ("absent".equals(outcome)) voyages.tellAbsent(UUID.fromString(done.client()), done.refunded());
         else voyages.tellRefunded(UUID.fromString(done.client()), done.refunded());
         return done.seat();
     }

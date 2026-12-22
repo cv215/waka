@@ -6,8 +6,18 @@ public final class VoyageException extends RuntimeException {
         NOT_ENOUGH_SEATS, ALREADY_BOARDED, WRONG_CODE, NOT_PAID, BOARDING_LOCKED, TOO_EARLY, NOT_ON_ROAD,
         IDEMPOTENCY_KEY_REUSED, SERVICE_UNAVAILABLE,
         // Founder, 22 December 2026: the times calculated from the places chosen.
-        UNKNOWN_PLACE, ROUTE_UNAVAILABLE, NO_ROAD, RATE_LIMITED }
+        UNKNOWN_PLACE, ROUTE_UNAVAILABLE, NO_ROAD, RATE_LIMITED,
+        // Audit of 21 December 2026 (K80): seats held without paying, and an absence the server cannot prove.
+        UNPAID_WAITING, UNPAID_PAUSE, ABSENCE_NOT_PROVEN }
     private final Code code;
-    public VoyageException(Code code) { super(code.name(), null, false, false); this.code = code; }
+    private final long retryAfterSeconds;
+    public VoyageException(Code code) { this(code, 0); }
+    /** {@code retryAfterSeconds}: when the same request may be tried again, 0 when nothing says it. */
+    public VoyageException(Code code, long retryAfterSeconds) {
+        super(code.name(), null, false, false);
+        this.code = code;
+        this.retryAfterSeconds = Math.max(0, retryAfterSeconds);
+    }
     public Code code() { return code; }
+    public long retryAfterSeconds() { return retryAfterSeconds; }
 }

@@ -1634,6 +1634,57 @@ class IncidentRefundMySqlVerificationTest {
                 clientView.messages().stream().filter(m -> "finance".equals(m.authorRole())).map(PersistentIncidentService.Message::text).toList());
     }
 
+    /**
+     * Audit of 21 December 2026: a passenger declared absent although he was there had no way back to his 30 %. He contests
+     * it like any payment; what the driver received is taken back from him, Ouimoon gives back its own part.
+     */
+    @Test void aPassengerDeclaredAbsentContestsAndIsGivenBackEverything() {
+        Login herve = driver(phone(10), "CE 657-AB");
+        Login quentin = login(phone(20));
+        fund(quentin, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        Instant start = clock.instant().plus(Duration.ofDays(2));
+        UUID voyage = voyages.publish(herve.token, herve.client, UUID.randomUUID(), List.of(
+                new PersistentVoyageService.Stop("Yaoundé, gare de Mvan", start), new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))),
+                3, Map.of("0-1", 6000)).voyageId();
+        var seat = voyages.reserve(quentin.token, quentin.client, UUID.randomUUID(), voyage, 0, 1, 1);
+        assertTrue(pay.pay(quentin.token, quentin.client, UUID.randomUUID(), "voyage", seat.reservationId(), "credit", null, null).applied());
+        long creditBefore = credit(quentin), revenueBefore = revenue();
+        assertEquals(IncidentException.Code.NOT_DISPUTABLE, refusal(() -> report(quentin, "voyage", seat.reservationId(), "payment", DISPUTE, true)),
+                "nothing was taken from him yet");
+        // The hour of the departure is moved into the past, and the car was seen waiting there.
+        jdbc.update("UPDATE voyage_stop SET planned_at=?,waited_from=?,waited_until=? WHERE gate_hash=? AND voyage_id=? AND stop_index=0",
+                sql(clock.instant().minusSeconds(660)), sql(clock.instant().minusSeconds(660)), sql(clock.instant()), gate, voyage.toString());
+        jdbc.update("INSERT INTO voyage_live (gate_hash,voyage_id,started_at) VALUES (?,?,?)", gate, voyage.toString(), sql(clock.instant().minusSeconds(660)));
+        assertEquals("no_show", voyages.markNoShow(herve.token, herve.client, voyage, seat.reservationId()).state());
+        assertEquals(900, earnings(herve), "at once: his money does not wait for the 48 hours");
+        assertEquals(creditBefore + 4200, credit(quentin));
+        assertEquals(revenueBefore + 900, revenue());
+
+        IncidentView dispute = report(quentin, "voyage", seat.reservationId(), "payment", DISPUTE, true);
+        assertEquals(6000L, queued(dispute.incidentId()).paidXaf());
+        assertEquals(IncidentException.Code.REFUND_TOO_HIGH, refusal(() -> decide(dispute, 1, 1801L, "driver")), "what he lost, never more");
+        decide(dispute, 1, 1800L, "driver");
+        assertEquals(creditBefore + 4200, credit(quentin), "nothing moves before the finance agent");
+        RefundItem refund = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        RefundOutcome given = incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), refund.refundId(), 1);
+        assertEquals(900, given.driverTakenXaf());
+        assertEquals(0, earnings(herve));
+        assertEquals(creditBefore + 6000, credit(quentin), "all he had paid");
+        assertEquals(revenueBefore, revenue());
+
+        // Forty-eight hours, as for a seat counted as travelled.
+        jdbc.update("UPDATE incident SET created_at=? WHERE gate_hash=?", sql(clock.instant().minus(Duration.ofDays(31))), gate);
+        UUID older = seat(voyage, quentin.account, "no_show");
+        jdbc.update("UPDATE voyage_reservation SET ended_at=?,refund_xaf=3500,driver_xaf=750,waka_xaf=750,fee_percent=30 WHERE gate_hash=? AND id=?",
+                sql(clock.instant().minus(Duration.ofHours(48)).minusSeconds(1)), gate, older.toString());
+        assertEquals(IncidentException.Code.DISPUTE_WINDOW_CLOSED, refusal(() -> report(quentin, "voyage", older, "payment", DISPUTE, true)));
+        jdbc.update("UPDATE voyage_reservation SET state='cancelled_by_client',ended_at=? WHERE gate_hash=? AND id=?", sql(clock.instant()), gate, older.toString());
+        assertEquals(IncidentException.Code.NOT_DISPUTABLE, refusal(() -> report(quentin, "voyage", older, "payment", DISPUTE, true)),
+                "his own cancellation is not contested here");
+    }
+
     @Test void twoAgentsCreditingAtOnceAndTheSameKeySentTwiceAtOncePayOnce() throws Exception {
         Login jean = driver(phone(10), "CE 666-AB");
         Login aminata = login(phone(20));

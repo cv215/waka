@@ -96,6 +96,14 @@ class DriverAlertsTest {
         assertThrows(IllegalArgumentException.class, () -> DriverAlerts.fileAlert("grant"));
     }
 
+    /** Audit of 21 December 2026: declared absent, the passenger learns what comes back and that he may contest it. */
+    @Test void anAbsentPassengerIsToldWhatComesBackAndThatHeMayContest() {
+        var absent = DriverAlerts.absentAlert(4200);
+        assertEquals("Tu récupères 4" + (char) 0x202F + "200 F dans ton crédit Ouimoon. Tu étais au rendez-vous ? Tu as 48 h pour contester, dans Voyages.",
+                absent.body());
+        assertEquals("ouimoon_activite", PushSender.channelOf(absent.kind()), "silent, as every voyage");
+    }
+
     /** Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». */
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
         for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found" }) {

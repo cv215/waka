@@ -40,10 +40,20 @@ void main() {
     expect(seat.startedInTime, isFalse);
     expect(UnsettledSeat.parse(_seat(started: '2026-12-14T10:00:00Z')).startedInTime, isTrue);
     expect(UnsettledSeat.parse(_seat()).startedInTime, isFalse);
+    // Audit of 21 December 2026: why the server keeps a seat, when it is neither of the two reasons of before.
+    expect(UnsettledSeat.parse(_seat(started: '2026-12-14T10:00:00Z')).absenceClaimed, isTrue);
+    expect(UnsettledSeat.parse(_seat(started: '2026-12-14T10:00:00Z', reported: true)).absenceClaimed, isFalse);
+    expect(seat.absenceClaimed || UnsettledSeat.parse(_seat()).absenceClaimed, isFalse);
     for (final bad in [{..._seat(), 'clientAccountId': g.id()}, {..._seat(), 'totalXaf': 0}, {..._seat(), 'seats': '1'},
       {..._seat(), 'reported': null}, {..._seat(), 'arrivalAt': null}, {..._seat()}..remove('startedAt')]) {
       expect(() => UnsettledSeat.parse(bad), throwsA(isA<ResponseShapeError>()), reason: '$bad');
     }
+  });
+
+  testWidgets('voyage à régler : une absence refusée sans preuve se lit avant de décider', (tester) async {
+    await _open(tester, const Size(360, 2400), (server) => server.on(_list, (_) => g.json(200, [_seat(started: '2026-12-14T10:00:00Z')])));
+    expect(find.textContaining('n’a pas montré la voiture au rendez-vous'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final (outcome, label, confirmLabel) in [('client', 'Rembourser le passager', 'Rembourser'),

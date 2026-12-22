@@ -202,6 +202,80 @@ class VoyageControllerTest {
                 .andExpect(jsonPath("$.times").doesNotExist()).andExpect(jsonPath("$.driverFirstName").value("Paul"));
     }
 
+    // ---- Audit of 21 December 2026 (K80) ----
+
+    /** The refusal says when to try again: the app shows the hour. */
+    @Test void aSeatRefusedToSomebodyWhoDoesNotPaySaysWhenToTryAgain() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        UUID voyage = UUID.randomUUID();
+        when(service.reserve(any(), eq(client), eq(key), eq(voyage), eq(0), eq(1), eq(1)))
+                .thenThrow(new VoyageException(VoyageException.Code.UNPAID_WAITING, 120))
+                .thenThrow(new VoyageException(VoyageException.Code.UNPAID_PAUSE, 80_000));
+        MockMvc mvc = mvc(service);
+        var body = "{\"fromIndex\":0,\"toIndex\":1,\"seats\":1}";
+        for (String[] expected : new String[][] { { "UNPAID_WAITING", "120" }, { "UNPAID_PAUSE", "80000" } }) {
+            mvc.perform(own(post("/api/v1/voyages/" + voyage + "/reservations")).header("Idempotency-Key", key.toString())
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value(expected[0])).andExpect(header().string("Retry-After", expected[1]))
+                    .andExpect(header().string("Cache-Control", "no-store"));
+        }
+    }
+
+    @Test void anAbsenceWithoutProofIsRefusedWithItsOwnReason() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        UUID voyage = UUID.randomUUID(), seat = UUID.randomUUID();
+        when(service.markNoShow(any(), eq(client), eq(voyage), eq(seat))).thenThrow(new VoyageException(VoyageException.Code.ABSENCE_NOT_PROVEN));
+        mvc(service).perform(own(post("/api/v1/voyages/" + voyage + "/no-shows")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reservationId\":\"" + seat + "\"}")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ABSENCE_NOT_PROVEN"));
+    }
+
+    @Test void aSearchIsReadStrictlyAndAnswersWithItsNextPage() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        MockMvc mvc = mvc(service);
+        for (String body : new String[] { "", "[]", "{\"from\":1}", "{\"from\":null}", "{\"ville\":\"Douala\"}", "{\"from\":\"Edéa\",\"from\":\"Douala\"}",
+                "{\"day\":\"23/12/2026\"}", "{\"day\":\"2026-02-30\"}", "{\"day\":\"2026-12-23T00:00:00Z\"}", "{} {}", "{\"from\":\"" + "x".repeat(1100) + "\"}" }) {
+            int status = mvc.perform(search(body)).andReturn().getResponse().getStatus();
+            org.junit.jupiter.api.Assertions.assertTrue(status == 400 || status == 413, body.substring(0, Math.min(40, body.length())) + " " + status);
+        }
+        mvc.perform(own(post("/api/v1/voyages/search?from=Douala")).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/voyages/search").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+        UUID id = UUID.randomUUID();
+        when(service.search(any(), eq(client), eq("Yaoundé"), eq("Douala"), eq(java.time.LocalDate.parse("2026-12-23")), eq("suite")))
+                .thenReturn(new PersistentVoyageService.SearchPage(List.of(new PersistentVoyageService.Found(0, 1, timed(id))), "encore"))
+                .thenThrow(new VoyageException(VoyageException.Code.RATE_LIMITED, 30));
+        String asked = "{\"from\":\"Yaoundé\",\"to\":\"Douala\",\"day\":\"2026-12-23\",\"cursor\":\"suite\"}";
+        mvc.perform(search(asked)).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.next").value("encore")).andExpect(jsonPath("$.voyages[0].toIndex").value(1))
+                .andExpect(jsonPath("$.voyages[0].voyage.voyageId").value(id.toString()))
+                .andExpect(jsonPath("$.voyages[0].voyage.times[1].waitMinutes").value(30))
+                .andExpect(jsonPath("$.voyages[0].voyage.plate").doesNotExist());
+        mvc.perform(search(asked)).andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "30"));
+        when(service.search(any(), eq(client), eq(null), eq(null), eq(null), eq(null))).thenReturn(new PersistentVoyageService.SearchPage(List.of(), null));
+        mvc.perform(search("{}")).andExpect(status().isOk()).andExpect(jsonPath("$.voyages").isEmpty());
+    }
+
+    @Test void theCarOfAPaidSeatIsReadByItsPassengerOnly() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        MockMvc mvc = mvc(service);
+        UUID seat = UUID.randomUUID();
+        String path = "/api/v1/voyage-reservations/" + seat + "/car";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(own(get(path + "?x=1"))).andExpect(status().isBadRequest());
+        mvc.perform(own(get("/api/v1/voyage-reservations/42/car"))).andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+        when(service.car(any(), eq(client), eq(seat))).thenReturn(new PersistentVoyageService.CarView(
+                new com.waka.mobility.ride.PersistentRideService.DriverCard("Paul", "Toyota Hiace", "Blanc", "CE 3187 TX", 2, true),
+                "Yaoundé, gare de Mvan", Instant.parse("2026-12-23T07:00:00Z"))).thenThrow(new VoyageException(VoyageException.Code.NOT_FOUND));
+        mvc.perform(own(get(path))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.driver.plate").value("CE 3187 TX")).andExpect(jsonPath("$.meetingPlace").value("Yaoundé, gare de Mvan"));
+        mvc.perform(own(get(path))).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    private MockHttpServletRequestBuilder search(String body) {
+        return own(post("/api/v1/voyages/search")).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
     private MockHttpServletRequestBuilder publish(String body) {
         return own(post("/api/v1/voyages")).header("Idempotency-Key", key.toString()).contentType(MediaType.APPLICATION_JSON).content(body);
     }
