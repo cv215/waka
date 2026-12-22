@@ -1,0 +1,282 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/login_client.dart';
+import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/data/login_store.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_arrival_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_models.dart';
+import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
+
+import 'driver_document_test.dart' as fixture;
+import 'voyages_page_test.dart' show VoyageFixture, iso, reservationJson, voyageJson;
+
+/// Founder, 22 December 2026: 30 % at boarding, the rest when the passenger confirms his arrival; one meeting place for
+/// everybody, or the driver who comes to the door.
+Map<String, Object?> arrivalJson(String state, {bool? confirmable, int? advance}) => {
+  'state': state, 'declaredAt': state == 'riding' ? null : '2026-12-22T14:00:00Z', 'dueAt': state == 'riding' ? null : '2026-12-22T18:00:00Z',
+  if (confirmable != null) 'confirmable': confirmable, if (advance != null) 'advanceXaf': advance,
+};
+const seatId = '22222222-2222-4222-8222-222222222222';
+
+class ArrivalFixture extends VoyageFixture implements VoyageArrivalGateway {
+  ArrivalFixture(super.session);
+  final calls = <String>[];
+  /// Leaves tomorrow: a meeting place is set for a voyage still to come.
+  @override
+  Future<List<VoyageView>> myVoyages(LoginSession s, String c) async {
+    final start = DateTime.now().add(const Duration(days: 1));
+    return mineHasVoyage ? [VoyageView.parse({...voyageJson(voyageId), 'stops': [
+      {'place': 'Yaoundé', 'plannedAt': iso(start)}, {'place': 'Edéa', 'plannedAt': iso(start.add(const Duration(hours: 3)))},
+      {'place': 'Douala', 'plannedAt': iso(start.add(const Duration(hours: 4)))},
+    ]})] : const [];
+  }
+  Map<String, Object?> meeting = {'place': null, 'pickup': null, 'askable': true};
+  Map<String, Object?> driver = {'meetings': <Object?>[], 'pickups': <Object?>[]};
+  Map<String, Object?>? passengerArrival;
+  PhotoProblem? problem;
+
+  Map<String, Object?> pickup(String state, String? place, {String? at}) =>
+      {'reservationId': seatId, 'state': state, 'place': place, 'askedAt': '2026-12-22T08:00:00Z', 'pickupAt': at};
+
+  @override
+  Future<ReservationView> confirmVoyageArrival(LoginSession s, String c, String id) async {
+    calls.add('arrivée');
+    if (problem case final p?) throw p;
+    reservations.single['arrival'] = arrivalJson('paid', confirmable: false);
+    return ReservationView.parse(reservations.single);
+  }
+  @override
+  Future<VoyageMoney> voyageMoney(LoginSession s, String c) async => VoyageMoney.parse({'totalXaf': 7560, 'seats': 2});
+  @override
+  Future<SeatMeeting> seatMeeting(LoginSession s, String c, String id) async => SeatMeeting.parse(meeting);
+  @override
+  Future<SeatMeeting> askPickup(LoginSession s, String c, String id, String place) async {
+    calls.add('demande:$place');
+    if (problem case final p?) throw p;
+    return SeatMeeting.parse(meeting = {...meeting, 'pickup': pickup('asked', place), 'askable': false});
+  }
+  @override
+  Future<SeatMeeting> withdrawPickup(LoginSession s, String c, String id) async {
+    calls.add('retrait');
+    return SeatMeeting.parse(meeting = {...meeting, 'pickup': pickup('withdrawn', null), 'askable': true});
+  }
+  @override
+  Future<DriverMeetings> driverMeetings(LoginSession s, String c, String id) async => DriverMeetings.parse(driver);
+  @override
+  Future<DriverMeetings> setMeeting(LoginSession s, String c, String id, int index, String place) async {
+    calls.add('rendez-vous:$index:$place');
+    if (problem case final p?) throw p;
+    return DriverMeetings.parse(driver = {...driver, 'meetings': [{'stopIndex': index, 'place': place}]});
+  }
+  @override
+  Future<DriverMeetings> answerPickup(LoginSession s, String c, String id, String reservation, DateTime? at) async {
+    calls.add(at == null ? 'refus' : 'accord:${iso(at)}');
+    return DriverMeetings.parse(driver = {...driver, 'pickups': at == null ? <Object?>[] : [pickup('accepted', 'Mokolo, portail bleu', at: iso(at))]});
+  }
+  @override
+  Future<List<PassengerView>> voyagePassengers(LoginSession s, String c, String voyage) async => [
+    PassengerView.parse({'reservationId': seatId, 'fromIndex': 0, 'toIndex': 2, 'seats': 2,
+      'state': boardings.isEmpty && passengerArrival == null ? 'confirmed' : 'boarded', 'boardingAt': iso(DateTime.utc(2026, 11, 15, 6)),
+      'driverXaf': boardings.isEmpty && passengerArrival == null ? null : 10800,
+      if (boardings.isNotEmpty || passengerArrival != null) 'arrival': passengerArrival ?? arrivalJson('riding', advance: 3240)}),
+  ];
+  @override
+  Future<PassengerView> boardPassenger(LoginSession s, String c, String voyage, String code) async {
+    boardings.add(code);
+    return PassengerView.parse({'reservationId': seatId, 'fromIndex': 0, 'toIndex': 2, 'seats': 2, 'state': 'boarded',
+      'boardingAt': iso(DateTime.utc(2026, 11, 15, 6)), 'driverXaf': 10800});
+  }
+}
+
+Future<void> settle(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await tester.pumpAndSettle();
+}
+
+Future<ArrivalFixture> open(WidgetTester tester, void Function(ArrivalFixture) ready, {Size size = const Size(360, 2600)}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final (login, gateway) = (await tester.runAsync(() async {
+    final session = fixture.grant();
+    final store = fixture.MemoryStore();
+    await store.write(LoginSnapshot(randomLoginId(), session: session));
+    final gateway = ArrivalFixture(session);
+    ready(gateway);
+    final login = LoginFlow(gateway, store);
+    await login.initialize();
+    return (login, gateway);
+  }))!;
+  addTearDown(login.dispose);
+  await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null)));
+  await settle(tester);
+  return gateway;
+}
+
+Future<void> bookings(WidgetTester tester) async {
+  await tester.tap(find.text('Mes réservations'));
+  await settle(tester);
+}
+
+void main() {
+  test('lecture stricte : une forme inconnue est refusée', () {
+    expect(VoyageArrival.parse(null), isNull);
+    expect(VoyageArrival.parse(arrivalJson('asked', confirmable: true))!.confirmable, isTrue);
+    for (final bad in [{...arrivalJson('asked'), 'state': 'other'}, {...arrivalJson('asked'), 'phone': '6'}, {...arrivalJson('paid'), 'advanceXaf': -1},
+      {...arrivalJson('asked'), 'dueAt': 'demain'}]) {
+      expect(() => VoyageArrival.parse(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
+    }
+    expect(() => VoyageMoney.parse({'totalXaf': -1, 'seats': 0}), throwsA(isA<PhotoProblem>()));
+    // An accepted pick-up always says when.
+    expect(() => VoyagePickup.parse({'reservationId': seatId, 'state': 'accepted', 'place': 'x', 'askedAt': null, 'pickupAt': null}),
+        throwsA(isA<PhotoProblem>()));
+  });
+
+  test('heure de passage : le même jour, ou la veille quand on part après minuit', () {
+    final morning = DateTime(2026, 12, 24, 6), night = DateTime(2026, 12, 24, 0, 30);
+    expect(pickupMoment(const TimeOfDay(hour: 5, minute: 20), morning), DateTime(2026, 12, 24, 5, 20));
+    expect(pickupMoment(const TimeOfDay(hour: 23, minute: 50), night), DateTime(2026, 12, 23, 23, 50));
+  });
+
+  testWidgets('le passager confirme son arrivée, jamais au premier toucher', (tester) async {
+    final gateway = await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'),
+      'arrival': arrivalJson('asked', confirmable: true)}));
+    await bookings(tester);
+    expect(find.text('Es-tu bien arrivé ?'), findsOneWidget);
+    await tester.tap(find.text('Je suis bien arrivé'));
+    await tester.pumpAndSettle();
+    expect(gateway.calls, isEmpty);
+    await tester.tap(find.text('Pas encore'));
+    await tester.pumpAndSettle();
+    expect(gateway.calls, isEmpty);
+    await tester.tap(find.text('Je suis bien arrivé'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oui, je suis arrivé'));
+    await settle(tester);
+    expect(gateway.calls, ['arrivée']);
+    expect(find.text('Merci ! Ton chauffeur est payé.'), findsOneWidget);
+    expect(find.text('Es-tu bien arrivé ?'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('en route, rien n’est demandé au passager', (tester) async {
+    await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'), 'arrival': arrivalJson('riding', confirmable: false)}));
+    await bookings(tester);
+    expect(find.text('Es-tu bien arrivé ?'), findsNothing);
+    expect(find.text('Je suis bien arrivé'), findsNothing);
+  });
+
+  testWidgets('place payée : le rendez-vous exact, et la demande de prise à domicile', (tester) async {
+    final gateway = await open(tester, (g) => g
+      ..meeting = {'place': 'Agence Mvan, devant la station', 'pickup': null, 'askable': true}
+      ..reservations.add(reservationJson(g.voyageId, state: 'confirmed')));
+    await bookings(tester);
+    expect(find.text('Agence Mvan, devant la station'), findsOneWidget);
+    await tester.tap(find.text('Demander qu’il passe me chercher'));
+    await tester.pumpAndSettle();
+    gateway.problem = const PhotoProblem(PhotoFailure.invalid, 'CONTACT_BLOCKED');
+    await tester.enterText(find.byType(TextField).last, 'Mokolo, 677 00 00 00');
+    await tester.pump();
+    await tester.tap(find.text('Envoyer'));
+    await settle(tester);
+    expect(find.textContaining('N’écris ni numéro'), findsOneWidget);
+    gateway.problem = null;
+    await tester.tap(find.text('Demander qu’il passe me chercher'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Mokolo, portail bleu');
+    await tester.pump();
+    await tester.tap(find.text('Envoyer'));
+    await settle(tester);
+    expect(find.textContaining('En attente de sa réponse'), findsOneWidget);
+    await tester.tap(find.text('Je vais au rendez-vous'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('J’y vais'));
+    await settle(tester);
+    expect(gateway.calls, ['demande:Mokolo, 677 00 00 00', 'demande:Mokolo, portail bleu', 'retrait']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('prise à domicile acceptée : l’heure, le lieu et le code à donner', (tester) async {
+    await open(tester, (g) => g
+      ..meeting = {'place': null, 'pickup': g.pickup('accepted', 'Mokolo, portail bleu', at: '2026-12-24T04:30:00Z'), 'askable': false}
+      ..reservations.add(reservationJson(g.voyageId, state: 'confirmed')));
+    await bookings(tester);
+    expect(find.textContaining('Ton chauffeur passe te chercher à'), findsOneWidget);
+    expect(find.text('Donne-lui ton code quand tu montes.'), findsOneWidget);
+  });
+
+  Future<ArrivalFixture> passengers(WidgetTester tester, void Function(ArrivalFixture) ready) async {
+    final gateway = await open(tester, (g) => ready(g..mineHasVoyage = true));
+    await tester.ensureVisible(find.text('Mes voyages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mes voyages'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Passagers'));
+    await settle(tester);
+    return gateway;
+  }
+
+  testWidgets('le chauffeur fixe le rendez-vous, voit l’argent bloqué, et reçoit l’avance à la montée', (tester) async {
+    final gateway = await passengers(tester, (_) {});
+    expect(find.text('7560 F bloqués pour toi'), findsOneWidget);
+    await tester.tap(find.text('Préciser').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Agence Mvan');
+    await tester.pump();
+    await tester.tap(find.text('Envoyer'));
+    await settle(tester);
+    expect(gateway.calls, ['rendez-vous:0:Agence Mvan']);
+    expect(find.text('Agence Mvan'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
+    await settle(tester);
+    expect(find.text('Passager embarqué : 2 place(s). 3240 F pour ton carburant tout de suite, 7560 F à l’arrivée.'), findsOneWidget);
+    expect(find.text('À bord · 3240 F reçus, 7560 F à l’arrivée'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('le chauffeur refuse une prise à domicile', (tester) async {
+    final gateway = await passengers(tester, (g) => g.driver = {'meetings': <Object?>[], 'pickups': [g.pickup('asked', 'Mokolo, portail bleu')]});
+    expect(find.text('Mokolo, portail bleu'), findsOneWidget);
+    await tester.tap(find.text('Je ne peux pas'));
+    await settle(tester);
+    expect(gateway.calls, ['refus']);
+    expect(find.text('Mokolo, portail bleu'), findsNothing);
+  });
+
+  testWidgets('le chauffeur accepte avec une heure avant le départ, jamais après', (tester) async {
+    final leaves = DateTime.now().add(const Duration(days: 1)), start = DateTime(leaves.year, leaves.month, leaves.day, 10);
+    final json = voyageJson(randomLoginId());
+    json['stops'] = [
+      {'place': 'Yaoundé', 'plannedAt': iso(start)}, {'place': 'Edéa', 'plannedAt': iso(start.add(const Duration(hours: 3)))},
+      {'place': 'Douala', 'plannedAt': iso(start.add(const Duration(hours: 4)))},
+    ];
+    final (login, gateway) = (await tester.runAsync(() async {
+      final session = fixture.grant();
+      final store = fixture.MemoryStore();
+      await store.write(LoginSnapshot(randomLoginId(), session: session));
+      final gateway = ArrivalFixture(session);
+      gateway.driver = {'meetings': <Object?>[], 'pickups': [gateway.pickup('asked', 'Mokolo, portail bleu')]};
+      final login = LoginFlow(gateway, store);
+      await login.initialize();
+      return (login, gateway);
+    }))!;
+    addTearDown(login.dispose);
+    var hour = const TimeOfDay(hour: 11, minute: 0);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DriverMeetingsCard(login: login,
+        voyage: VoyageView.parse(json), pickTime: (_, _) async => hour)))));
+    await settle(tester);
+    await tester.tap(find.text('J’accepte'));
+    await settle(tester);
+    expect(gateway.calls, isEmpty);
+    expect(find.textContaining('Choisis une heure à venir'), findsOneWidget);
+    hour = const TimeOfDay(hour: 9, minute: 15);
+    await tester.tap(find.text('J’accepte'));
+    await settle(tester);
+    expect(gateway.calls, ['accord:${iso(start.subtract(const Duration(minutes: 45)))}']);
+    expect(find.textContaining('Tu passes chercher un passager à'), findsOneWidget);
+    expect(find.text('Demande-lui son code quand il monte.'), findsOneWidget);
+  });
+}

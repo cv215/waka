@@ -802,13 +802,12 @@ class _VoyagesPageState extends State<VoyagesPage> {
             'awaiting_payment' when _finder != null => Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
             'boarded' when _asked(r) => ArrivalQuestion(arrival: r.arrival!, busy: _busy, onConfirm: () => _confirmArrival(r),
                 onReport: () => _report(r.reservationId)),
-            'confirmed' || 'boarded' when _cars[r.reservationId] != null => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              VoyageCarCard(car: _cars[r.reservationId]!),
-              if (r.state == 'confirmed' && _arrivals(widget.login) != null)
-                SeatMeetingCard(key: ValueKey('${r.reservationId}-$_reads'), login: widget.login, reservationId: r.reservationId),
+            // The meeting place is shown even when the car could not be read: he must know where to go.
+            'confirmed' when _arrivals(widget.login) != null => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              ?_carOf(r),
+              SeatMeetingCard(key: ValueKey('${r.reservationId}-$_reads'), login: widget.login, reservationId: r.reservationId),
             ]),
-            'confirmed' || 'boarded' when _carsLost.contains(r.reservationId) =>
-              Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.'), style: _soft),
+            'confirmed' || 'boarded' => _carOf(r),
             'no_show' when _contestable(r) => Text(tr('Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.',
                 {'until': disputeUntilText(_contestUntil[r.reservationId]!, DateTime.now())}), style: _soft),
             _ => null,
@@ -832,6 +831,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
         ),
     ]);
   }
+
+  Widget? _carOf(ReservationView r) => _cars[r.reservationId] != null ? VoyageCarCard(car: _cars[r.reservationId]!)
+      : _carsLost.contains(r.reservationId)
+          ? Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.'), style: _soft) : null;
 
   bool _asked(ReservationView r) => r.arrival?.state == 'asked' && r.arrival!.confirmable && _arrivals(widget.login) != null;
 

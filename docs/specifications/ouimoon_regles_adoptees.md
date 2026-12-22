@@ -432,7 +432,7 @@ Le reste est décidé par l'équipe, en retenant le choix le plus prudent.
 - **Frais** : le client ne paie **aucun frais**, ni au paiement ni au dépôt. Ouimoon supporte les frais d'encaissement du prestataire (3,5 % chez SasPay au 3 décembre 2026, 3 % chez Fapshi à l'origine), et le crédit du client reçoit exactement ce qu'il a payé.
 - **Garde** : l'argent d'une prestation payée attend dans sa garde jusqu'au règlement :
   - **course** : à la fin, la part du chauffeur (dans ses gains) et la commission (R03) ;
-  - **voyage** : à l'embarquement, 90 % au chauffeur et 10 % à Ouimoon (R11) ;
+  - **voyage** : 90 % au chauffeur et 10 % à Ouimoon (R11). Depuis le 22 décembre 2026 (K87), 30 % de la part du chauffeur à l'embarquement, le reste quand le passager confirme son arrivée, ou 4 h après s'il ne dit rien et n'a rien signalé ;
   - **annulation ou absence** : le règlement de R08, R11 et R12. Le remboursement arrive **immédiatement dans le crédit** du client.
 - **Confirmation (R07)** : un paiement n'est confirmé que par le statut relu chez le prestataire.
   - Ni l'écran du téléphone ni le contenu d'une notification ne suffisent. Une notification authentifiée sert seulement à déclencher cette relecture.

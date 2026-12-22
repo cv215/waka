@@ -555,7 +555,7 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Code du passager'), '482913');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Embarquer'));
     await settle(tester);
-    expect(find.text('Passager embarqué : 2 place(s). Tu recevras 10800 F.'), findsOneWidget);
+    expect(find.text('Passager embarqué : 2 place(s).'), findsOneWidget);
     expect(find.text('Embarqué · 10800 F pour toi'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();

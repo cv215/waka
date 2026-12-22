@@ -117,7 +117,7 @@ void main() {
     testWidgets('une place de voyage après l’arrivée prévue : $state', (tester) async {
       await _open(tester, (login) => WalletPage(login: login), before: (s) => s.items = [_item(kind: 'voyage', xaf: 6000, state: state)]);
       expect(find.text(text), findsOneWidget);
-      expect(find.text('Payé au chauffeur quand tu montes.'), findsNothing, reason: 'the car has gone');
+      expect(find.text('Une part va au chauffeur quand tu montes, le reste quand tu es arrivé.'), findsNothing, reason: 'the car has gone');
     });
   }
 
@@ -128,7 +128,7 @@ void main() {
     expect(find.text('6000 F'), findsOneWidget);
     expect(find.text('280 F'), findsOneWidget);
     expect(find.text('Voyage réservé le $moment'), findsOneWidget);
-    expect(find.text('Payé au chauffeur quand tu montes.'), findsOneWidget);
+    expect(find.text('Une part va au chauffeur quand tu montes, le reste quand tu es arrivé.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

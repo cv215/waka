@@ -73,4 +73,13 @@ class VoyageRulesTest {
         assertFalse(VoyageRules.validPrices(7, Map.of()), "at most six stops");
         assertThrows(IllegalArgumentException.class, () -> VoyageRules.boarding(0));
     }
+
+    /** Founder, 22 December 2026: 30 % of the driver's part at boarding, never more than the part itself. */
+    @Test void aPartOfTheDriversShareIsPaidAtBoarding() {
+        assertEquals(1350, VoyageRules.advance(4500));
+        for (int part = 0; part <= 300_000; part += 7) {
+            int advance = VoyageRules.advance(part);
+            assertTrue(advance >= 0 && advance <= part && Math.abs(advance * 10L - part * 3L) < 10, "part " + part);
+        }
+    }
 }

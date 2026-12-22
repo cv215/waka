@@ -666,7 +666,7 @@ Ces routes sont réalisées côté serveur et ne sont pas assemblées par défau
 | Route | Rôle |
 |---|---|
 | `GET /api/v1/voyages/{id}/passengers` | Pour le chauffeur de ce voyage seulement : réservations actives et embarquées, avec tronçon, places et état. **Ni l'identité du client ni son code ne sont montrés.** Un autre compte reçoit 404. |
-| `POST /api/v1/voyages/{id}/boardings` | Corps `{boardingCode}` (6 chiffres), saisi par le chauffeur. Une réservation payée passe à `boarded`, et le règlement R11 est enregistré : chauffeur 90 %, Ouimoon 10 %. Le même code renvoyé retrouve le même embarquement. |
+| `POST /api/v1/voyages/{id}/boardings` | Corps `{boardingCode}` (6 chiffres), saisi par le chauffeur. Une réservation payée passe à `boarded`. Depuis K87, 30 % de la part du chauffeur (90 % du prix) lui est versée, le reste à l'arrivée. Le même code renvoyé retrouve le même embarquement. |
 
 Règles :
 - **Code d'embarquement** : à la réservation, le serveur tire un code de 6 chiffres, unique dans le voyage. Il est conservé sous forme d'empreinte à clé (pour la recherche) et chiffré (pour l'affichage). Seul son client le voit (`boardingCode`), et seulement tant que la réservation peut encore embarquer.
@@ -1770,3 +1770,18 @@ L'application promettait « L'assistance te répond sous 24 h, dans Activité »
 - **Le chauffeur d'un voyage bloqué.** `GET /api/v1/admin/locked-voyages/{voyageId}/driver`, droit ASSISTANCE, `no-store` : `{"voyageId", "accountId"}`, pour ouvrir sa fiche et le joindre avant de débloquer. Seulement tant que l'embarquement est bloqué ; sinon, comme pour le voyage de l'agent lui-même, 404. Chaque lecture est au journal (`LOCKED_VOYAGE_DRIVER_READ`).
 
 Preuves : `IncidentRefundMySqlVerificationTest`, `DriverAlertsTest`, `AssistanceMySqlVerificationTest`, `AdminAssistanceControllerTest`.
+
+### K87 - Voyages : 30 % à la montée, le reste à l'arrivée confirmée (22 décembre 2026)
+
+Fondateur : « le passager, lui, il est débité, mais le chauffeur, lui, n'est pas encore crédité », « Le passager doit aussi confirmer l'arrivée. Tout comme le chauffeur. » Migration V106, sans écriture d'argent : les places déjà réglées ne changent pas.
+
+- **À la montée** (code saisi) : 30 % de la part du chauffeur, arrondis, dans ses gains. Le reste attend dans la garde.
+- **À l'arrivée** : `POST /api/v1/voyage-reservations/{id}/arrival`, sans corps, par le passager de la place seulement (404 pour tout autre). Le reste et la commission sont réglés aussitôt, une seule fois.
+- **Sans réponse** : réglé 4 h après l'arrivée déclarée par le chauffeur (fin du voyage, ou arrêt atteint). **Signalement** : rien ne part, l'assistance décide (`boardedAt` dans les places à régler).
+- **Remboursement après la montée** : tout revient au passager ; l'avance est reprise sur les gains du chauffeur, qui peuvent passer sous zéro. Ouimoon couvre en attendant ses prochains gains.
+- **Lecture** : `?arrivee=1` sur `/api/v1/me/voyage-reservations` et `/api/v1/voyages/{id}/passengers` ajoute `arrival {state: riding|asked|paid, declaredAt, dueAt, confirmable (passager), advanceXaf (chauffeur)}`. Sans lui, la réponse ne change pas : les applications installées continuent de lire. `GET /api/v1/driver/voyage-money` : `{totalXaf, seats}`, l'argent bloqué du chauffeur.
+- **Rendez-vous de tous** : `GET /api/v1/driver/voyages/{id}/meetings` et `PUT .../meetings/{arrêt}` `{place}`, 3 à 160 caractères, 10 changements au plus.
+- **Prise à domicile** : `GET /api/v1/voyage-reservations/{id}/meeting`, `POST .../pickup` `{place}`, `POST .../pickup/withdrawal` ; réponse du chauffeur : `POST /api/v1/driver/voyages/{id}/pickups/{réservation}` `{answer: accept, pickupAt}` ou `{answer: refuse}`, au plus 3 h avant l'heure prévue, jamais après. Place payée seulement. Le code reste exigé à la montée. Un passager à qui une prise à domicile est promise ne peut pas être déclaré absent au point de rendez-vous.
+- **Vie privée** : les lieux sont chiffrés, lus par le chauffeur du voyage et le passager concerné seulement ; l'adresse est effacée après la montée, le retrait ou le refus. Un numéro, un lien ou un e-mail est refusé (422 `CONTACT_BLOCKED`).
+
+Preuves : `VoyageArrivalMySqlVerificationTest`, `VoyageArrivalControllerTest`, `VoyageRulesTest`, `voyage_arrival_test.dart`, `unsettled_seats_test.dart`.
