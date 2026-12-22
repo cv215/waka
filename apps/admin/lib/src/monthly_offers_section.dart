@@ -84,7 +84,7 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Remise du mois, sur mesure', style: text.titleLarge),
       const SizedBox(height: 4),
-      Text('Pour chaque passager qui l’a demandée, selon ses courses du mois passé : 20 % au plus de ce qu’il a rapporté, 500 000 F au plus '
+      Text('Pour chaque passager qui l’a demandée, selon ses courses du mois passé : 20 % au plus de ce qu’il a rapporté, 500\u00a0000\u00a0F au plus '
           'pour tous. Rien ne part sans l’accord du fondateur.', style: mute),
       if (_message != null) Padding(padding: const EdgeInsets.only(top: 12), child: Semantics(liveRegion: true, child: Text(_message!))),
       const SizedBox(height: 12),
