@@ -145,6 +145,8 @@ class VoyageLiveMySqlVerificationTest {
                 return new Road(100_000, legSeconds, "_p~iF~ps|U");
             }
         }, clock, 60, 2_000), clock));
+        live.usePlaces(places);
+        live.useAlerts(phones);
         BufferedImage image = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
         var out = new ByteArrayOutputStream();
         ImageIO.write(image, "jpeg", out);
@@ -170,7 +172,7 @@ class VoyageLiveMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 // The declarations first: they reference the accounts.
-                for (String table : List.of("driver_piece_review", "incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
+                for (String table : List.of("driver_piece_review", "incident_message", "incident", "ledger_entry", "payment", "driver_trial", "voyage_late_notice", "voyage_live", "voyage_reservation", "voyage_price", "voyage_stop", "voyage", "voyage_vehicle_seats", "identity_profile_command", "identity_profile",
                         "admission_declaration", "admission_waiver", "admission_document_review", "admission_photo_review", "admission_decision",
                         "driver_document", "vehicle_photo", "driver_application_command", "driver_application", "admin_session", "admin_totp",
                         "admin_grant", "identity_session", "identity_video", "connection_city", "connection_city_day", "identity_account",
@@ -271,6 +273,143 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals(first.times(), again.times());
         refused(VoyageException.Code.IDEMPOTENCY_KEY_REUSED, () -> planned(key, departure, 45));
         assertEquals(1, count("SELECT COUNT(*) FROM voyage WHERE gate_hash=?"));
+    }
+
+    // ---- Founder, 22 December 2026: « un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à une escale » ----
+
+    private final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final com.waka.notifications.ClientAlerts phones = new com.waka.notifications.ClientAlerts() {
+        @Override public void driverNear(UUID who, int minutes) { }
+        @Override public void driverArrived(UUID who) { }
+        @Override public void voyageAtStop(UUID who, String place, Instant leavesAt) { told.add("escale " + who + " " + place + " " + leavesAt); }
+        @Override public void voyageLate(UUID who, String place, int minutes, Instant expectedAt) {
+            told.add("retard " + who + " " + place + " " + minutes + " " + expectedAt);
+        }
+    };
+    private void until(Instant when) { clock.advance(Duration.between(clock.instant(), when).getSeconds()); }
+    private Instant minutes(long after) { return start.plus(Duration.ofMinutes(after)); }
+
+    @Test void onlyItsDriverMarksAStopoverAndOnlyOnTheRoad() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        paidSeat(stranger, voyage, 1, 2);
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> live.stopArrived(paul.token, client, voyage, 1), "before the departure");
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> live.stopLeft(paul.token, client, voyage, 1), "before the departure");
+        until(start);
+        live.depart(paul.token, client, voyage);
+        for (Login other : List.of(amina, stranger, agent)) {
+            refused(VoyageException.Code.NOT_FOUND, () -> live.stopArrived(other.token, client, voyage, 1), "another driver, a passenger");
+            refused(VoyageException.Code.NOT_FOUND, () -> live.stopLeft(other.token, client, voyage, 1), "another driver, a passenger");
+        }
+        for (int index : new int[] { 0, 2, 3, -1 }) {
+            refused(VoyageException.Code.INVALID_REQUEST, () -> live.stopArrived(paul.token, client, voyage, index), "the departure, the arrival, no stop");
+            refused(VoyageException.Code.INVALID_REQUEST, () -> live.stopLeft(paul.token, client, voyage, index), "the departure, the arrival, no stop");
+        }
+        live.arrive(paul.token, client, voyage);
+        refused(VoyageException.Code.NOT_ON_ROAD, () -> live.stopArrived(paul.token, client, voyage, 1), "the voyage is over");
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage_stop WHERE gate_hash=? AND (arrived_at IS NOT NULL OR left_at IS NOT NULL)"));
+        assertTrue(told.isEmpty());
+    }
+
+    @Test void aSecondTapChangesNothing() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        paidSeat(stranger, voyage, 1, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(minutes(90));
+        live.stopArrived(paul.token, client, voyage, 1);
+        clock.advance(300);
+        assertEquals(minutes(90), live.stopArrived(paul.token, client, voyage, 1).timings().get(1).arrivedAt());
+        until(minutes(125));
+        live.stopLeft(paul.token, client, voyage, 1);
+        clock.advance(300);
+        var timing = live.stopLeft(paul.token, client, voyage, 1).timings().get(1);
+        assertEquals(List.of(minutes(90), minutes(125)), List.of(timing.arrivedAt(), timing.leftAt()));
+        assertEquals(1, told.stream().filter(line -> line.startsWith("escale")).count());
+    }
+
+    @Test void aDelayMovesTheTimesThatFollow() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        UUID seat = paidSeat(stranger, voyage, 0, 2);
+        until(minutes(5));
+        assertEquals(minutes(175), live.depart(paul.token, client, voyage).timings().get(2).expectedArrival(), "left 5 minutes late");
+        until(minutes(90));
+        var timings = live.stopArrived(paul.token, client, voyage, 1).timings();
+        assertEquals(List.of(minutes(90), minutes(120), minutes(190)),
+                List.of(timings.get(1).expectedArrival(), timings.get(1).expectedLeave(), timings.get(2).expectedArrival()), "20 minutes late at Edéa");
+        assertEquals(timings, live.follow(stranger.token, client, seat).timings(), "the passenger reads the same times");
+        until(minutes(110));
+        timings = live.stopLeft(paul.token, client, voyage, 1).timings();
+        assertEquals(minutes(180), timings.get(2).expectedArrival(), "left 10 minutes late");
+        assertEquals(new VoyageLiveService.StopTiming(minutes(170), minutes(170), 0, null, null, minutes(180), minutes(180)), timings.get(2));
+        assertEquals(minutes(170), voyages.mine(paul.token, client).getFirst().stops().get(2).plannedAt(), "the planned times themselves never change");
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage_late_notice WHERE gate_hash=?"), "under 15 minutes nobody is told");
+        assertTrue(told.isEmpty());
+    }
+
+    @Test void anEarlyCarNeverMovesTheTimesEarlier() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        until(minutes(-20));
+        live.depart(paul.token, client, voyage);
+        until(minutes(60));
+        var timings = live.stopArrived(paul.token, client, voyage, 1).timings();
+        assertEquals(List.of(minutes(60), minutes(100), minutes(170)),
+                List.of(timings.get(1).expectedArrival(), timings.get(1).expectedLeave(), timings.get(2).expectedArrival()));
+        until(minutes(90));
+        assertEquals(minutes(170), live.stopLeft(paul.token, client, voyage, 1).timings().get(2).expectedArrival());
+    }
+
+    @Test void theStopoverTellsWhoBoardsThereAndTheDelayWhoStillTravels() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        paidSeat(stranger, voyage, 1, 2);
+        seat(agent, voyage, 0, 2, "boarded");
+        seat(amina, voyage, 1, 2, "awaiting_payment");
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(minutes(95));
+        live.stopArrived(paul.token, client, voyage, 1);
+        assertEquals(List.of("escale " + stranger.account + " Edéa " + minutes(125)), told,
+                "the paid passenger who boards there alone, with the place of the list and the time the car leaves again");
+        told.clear();
+        until(minutes(125));
+        live.stopLeft(paul.token, client, voyage, 1);
+        assertEquals(Set.of("retard " + stranger.account + " Douala 25 " + minutes(195), "retard " + agent.account + " Douala 25 " + minutes(195)),
+                Set.copyOf(told));
+        assertEquals(2, told.size());
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage_late_notice WHERE gate_hash=?"));
+        clock.advance(60);
+        live.stopLeft(paul.token, client, voyage, 1);
+        assertEquals(2, told.size(), "once per stopover");
+    }
+
+    @Test void aVoyageOfBeforeIsFollowedAsBefore() {
+        UUID voyage = trip(0, 0).voyageId();
+        UUID seat = paidSeat(stranger, voyage, 1, 2);
+        assertEquals(List.of(new VoyageLiveService.StopTiming(start, start, 0, null, null, start, start),
+                new VoyageLiveService.StopTiming(minutes(180), minutes(180), 0, null, null, minutes(180), minutes(180)),
+                new VoyageLiveService.StopTiming(minutes(240), minutes(240), 0, null, null, minutes(240), minutes(240))),
+                live.follow(stranger.token, client, seat).timings(), "its typed times, without any stopover");
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(minutes(200));
+        var timings = live.stopArrived(paul.token, client, voyage, 1).timings();
+        assertEquals(List.of(minutes(200), minutes(260)), List.of(timings.get(1).expectedLeave(), timings.get(2).expectedArrival()));
+        assertEquals(List.of("escale " + stranger.account + " null " + minutes(200)), told, "a place the driver typed never reaches a lock screen");
+    }
+
+    @Test void aVillageIsNoticedByItsOwnPoint() {
+        start = inThreeHours();
+        UUID voyage = voyages.publishPlanned(paul.token, client, UUID.randomUUID(), start, List.of(at("yde", null, 0), at("nkb", null, 15),
+                at("dla", null, 0)), 4, PRICES, 0, 0).voyageId();
+        until(start);
+        live.depart(paul.token, client, voyage);
+        live.moved(paul.token, client, voyage, YAOUNDE);
+        assertEquals(0, live.mine(paul.token, client, voyage).reachedIndex());
+        clock.advance(600);
+        live.moved(paul.token, client, voyage, point("3.87", "11.468"));
+        assertEquals(0, live.mine(paul.token, client, voyage).reachedIndex(), "2 km from Nkolbisson: not there yet");
+        clock.advance(600);
+        live.moved(paul.token, client, voyage, point("3.875", "11.455"));
+        assertEquals(1, live.mine(paul.token, client, voyage).reachedIndex(), "within 1.5 km of the village");
     }
 
     private UUID seat(Login who, UUID voyage, int from, int to, String state) {

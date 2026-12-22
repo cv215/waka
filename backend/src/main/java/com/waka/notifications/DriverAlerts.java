@@ -147,6 +147,32 @@ public final class DriverAlerts implements ClientAlerts {
                 "driver_near", 180));
     }
 
+    /**
+     * Founder, 22 December 2026: the car is at the stopover where the passenger boards. Only a name of Ouimoon's list reaches
+     * the lock screen, never a place the driver typed.
+     */
+    @Override public void voyageAtStop(UUID client, String place, java.time.Instant leavesAt) { send(client, stopoverAlert(place, leavesAt)); }
+
+    /** Founder, 22 December 2026: the car left a stopover late; the passenger's own arrival, about when. */
+    @Override public void voyageLate(UUID client, String place, int minutes, java.time.Instant expectedAt) {
+        send(client, lateAlert(place, minutes, expectedAt));
+    }
+
+    static PushSender.Alert stopoverAlert(String place, java.time.Instant leavesAt) {
+        String where = place == null ? "ton point de montée" : place;
+        return new PushSender.Alert("Ton chauffeur est à l’escale", "Ton chauffeur est arrivé à " + where + ", reprise de la route vers "
+                + hour(leavesAt) + ".", "voyage_at_stop", 7_200);
+    }
+
+    static PushSender.Alert lateAlert(String place, int minutes, java.time.Instant expectedAt) {
+        String arrival = place == null ? "arrivée vers " : "arrivée à " + place + " vers ";
+        return new PushSender.Alert("Ton voyage a du retard", "Retard d’environ " + minutes + " min : " + arrival + hour(expectedAt) + ".",
+                "voyage_late", 21_600);
+    }
+
+    /** « 9 h 05 », in Cameroon. */
+    static String hour(java.time.Instant at) { return at.atZone(DOUALA).format(DateTimeFormatter.ofPattern("H' h 'mm", Locale.FRENCH)); }
+
     /** The client's driver is there. Nothing about the driver, the place or the price in the alert. */
     @Override public void driverArrived(UUID client) {
         send(client, new PushSender.Alert("Ton chauffeur est là", "Il t’attend au point de rendez-vous.", "driver_arrived", 600));

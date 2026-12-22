@@ -119,10 +119,14 @@ class VoyageRoadsTest {
         assertEquals(4, VoyageLiveService.reached(trip, 3, centre("YAOUNDE")));
     }
 
-    private static List<PersistentVoyageService.Stop> stops(String... places) {
+    /** Typed places, as before 22 December 2026: no point of their own. */
+    private static List<VoyageLiveService.Row> stops(String... places) {
         Instant at = Instant.parse("2026-12-16T05:00:00Z");
-        List<PersistentVoyageService.Stop> stops = new ArrayList<>();
-        for (String place : places) stops.add(new PersistentVoyageService.Stop(place, at = at.plusSeconds(3600)));
+        List<VoyageLiveService.Row> stops = new ArrayList<>();
+        for (String place : places) {
+            at = at.plusSeconds(3600);
+            stops.add(new VoyageLiveService.Row(new PersistentVoyageService.Stop(place, at), null, null, 0, at, 0, null, null));
+        }
         return stops;
     }
     private static GeoPoint centre(String code) {

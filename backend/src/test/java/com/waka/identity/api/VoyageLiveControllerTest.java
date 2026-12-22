@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -55,6 +56,41 @@ class VoyageLiveControllerTest {
         verifyNoInteractions(service);
     }
 
+    /** Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à une escale »). */
+    @Test void theDriverSaysWhenHeReachesAndLeavesAStopover() throws Exception {
+        var service = mock(VoyageLiveService.class);
+        var view = new VoyageLiveService.LiveView(id, 0, 2, List.of(new com.waka.mobility.voyage.PersistentVoyageService.Stop("Yaoundé",
+                Instant.parse("2026-12-23T06:00:00Z")), new com.waka.mobility.voyage.PersistentVoyageService.Stop("Edéa", Instant.parse("2026-12-23T07:40:00Z")),
+                new com.waka.mobility.voyage.PersistentVoyageService.Stop("Douala", Instant.parse("2026-12-23T08:50:00Z"))),
+                Instant.parse("2026-12-23T06:00:00Z"), null, 0, null, null, null, 0, Instant.parse("2026-12-23T07:30:00Z"),
+                List.of(new VoyageLiveService.StopTiming(Instant.parse("2026-12-23T06:00:00Z"), Instant.parse("2026-12-23T06:00:00Z"), 0, null,
+                                Instant.parse("2026-12-23T06:00:00Z"), Instant.parse("2026-12-23T06:00:00Z"), Instant.parse("2026-12-23T06:00:00Z")),
+                        new VoyageLiveService.StopTiming(Instant.parse("2026-12-23T07:10:00Z"), Instant.parse("2026-12-23T07:40:00Z"), 30,
+                                Instant.parse("2026-12-23T07:30:00Z"), null, Instant.parse("2026-12-23T07:30:00Z"), Instant.parse("2026-12-23T08:00:00Z")),
+                        new VoyageLiveService.StopTiming(Instant.parse("2026-12-23T08:50:00Z"), Instant.parse("2026-12-23T08:50:00Z"), 0, null, null,
+                                Instant.parse("2026-12-23T09:10:00Z"), Instant.parse("2026-12-23T09:10:00Z"))));
+        when(service.stopArrived(any(), eq(client), eq(id), eq(1))).thenReturn(view).thenThrow(new VoyageException(VoyageException.Code.NOT_ON_ROAD));
+        when(service.stopLeft(any(), eq(client), eq(id), eq(1))).thenThrow(new VoyageException(VoyageException.Code.NOT_FOUND));
+        when(service.stopLeft(any(), eq(client), eq(id), eq(2))).thenThrow(new VoyageException(VoyageException.Code.INVALID_REQUEST));
+        MockMvc mvc = mvc(service);
+        String stops = "/api/v1/voyages/" + id + "/stops/";
+        mvc.perform(own(post(stops + "1/arrival"))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.timings[1].arrivedAt").value("2026-12-23T07:30:00Z"))
+                .andExpect(jsonPath("$.timings[1].expectedLeave").value("2026-12-23T08:00:00Z"))
+                .andExpect(jsonPath("$.timings[2].expectedArrival").value("2026-12-23T09:10:00Z"));
+        mvc.perform(own(post(stops + "1/arrival"))).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("NOT_ON_ROAD"));
+        mvc.perform(own(post(stops + "1/departure"))).andExpect(status().isNotFound());
+        mvc.perform(own(post(stops + "2/departure"))).andExpect(status().isBadRequest());
+        for (var malformed : List.of(post(stops + "x/arrival"), post(stops + "-1/arrival"), post(stops + "123/arrival"),
+                post(stops + "1/arrival?x=1"), post(stops + "1/arrival").contentType(MediaType.APPLICATION_JSON).content("{\"at\":\"now\"}"),
+                post("/api/v1/voyages/nope/stops/1/departure"))) {
+            mvc.perform(own(malformed)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(post(stops + "1/arrival")).andExpect(status().isUnauthorized());
+        verify(service, times(2)).stopArrived(any(), any(), any(), anyInt());
+        verify(service, times(2)).stopLeft(any(), any(), any(), anyInt());
+    }
+
     @Test void thePassengerReadsHisOwnDisputeDeadline() throws Exception {
         var service = mock(VoyageLiveService.class);
         when(service.disputeDeadline(any(), eq(client), eq(id))).thenReturn(new VoyageLiveService.DisputeDeadline(Instant.parse("2026-12-18T08:00:00Z")))
@@ -72,7 +108,7 @@ class VoyageLiveControllerTest {
         var service = mock(VoyageLiveService.class);
         Instant at = Instant.parse("2026-12-15T08:00:00Z");
         when(service.follow(any(), eq(client), eq(id))).thenReturn(new VoyageLiveService.LiveView(id, 0, 1, List.of(), at, null, 0,
-                new GeoPoint(new BigDecimal("5.45"), new BigDecimal("10.2")), at, null, 600, at))
+                new GeoPoint(new BigDecimal("5.45"), new BigDecimal("10.2")), at, null, 600, at, List.of()))
                 .thenThrow(new VoyageException(VoyageException.Code.NOT_FOUND));
         MockMvc mvc = mvc(service);
         mvc.perform(own(get("/api/v1/voyage-reservations/" + id + "/live"))).andExpect(status().isOk())

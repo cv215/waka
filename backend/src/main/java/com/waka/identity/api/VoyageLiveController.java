@@ -79,6 +79,29 @@ public final class VoyageLiveController {
         return call(request, (token, client) -> service().arrive(token, client, id));
     }
 
+    /**
+     * Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à une
+     * escale »): the driver has reached the stopover {@code index}. The first tap is kept.
+     */
+    @PostMapping(path = "/api/v1/voyages/{voyageId}/stops/{index}/arrival", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<VoyageLiveService.LiveView> stopArrived(@PathVariable String voyageId, @PathVariable String index,
+            HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(voyageId);
+        int stop = stopIndex(index);
+        LoginRequestReader.emptyBody(request);
+        return call(request, (token, client) -> service().stopArrived(token, client, id, stop));
+    }
+
+    /** The driver leaves the stopover {@code index}. The first tap is kept. */
+    @PostMapping(path = "/api/v1/voyages/{voyageId}/stops/{index}/departure", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<VoyageLiveService.LiveView> stopLeft(@PathVariable String voyageId, @PathVariable String index,
+            HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(voyageId);
+        int stop = stopIndex(index);
+        LoginRequestReader.emptyBody(request);
+        return call(request, (token, client) -> service().stopLeft(token, client, id, stop));
+    }
+
     /** The driver's own voyage. */
     @GetMapping(path = "/api/v1/driver/voyages/{voyageId}/live", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<VoyageLiveService.LiveView> mine(@PathVariable String voyageId, HttpServletRequest request) throws IOException {
@@ -102,6 +125,12 @@ public final class VoyageLiveController {
         UUID id = LoginRequestReader.uuid(reservationId);
         MeRequestReader.emptyGet(request);
         return call(request, (token, client) -> service().disputeDeadline(token, client, id));
+    }
+
+    /** One or two digits; the service says which stops are stopovers. */
+    private static int stopIndex(String text) {
+        if (text == null || !text.matches("[0-9]{1,2}")) throw LoginRequestReader.invalid();
+        return Integer.parseInt(text);
     }
 
     private static GeoPoint point(HttpServletRequest request) throws IOException {

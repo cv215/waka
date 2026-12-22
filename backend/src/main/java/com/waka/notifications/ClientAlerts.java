@@ -1,5 +1,6 @@
 package com.waka.notifications;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -40,4 +41,12 @@ public interface ClientAlerts {
     default void arrivalPaid(UUID driver, long driverXaf) { }
     /** Nobody boarded two hours after the payment: cancelled, the client refunded. */
     default void rideNeverStarted(UUID client, UUID driver, long refundXaf) { }
+
+    // Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à une
+    // escale »). {@code place} is a name of Ouimoon's list of places, null for a place the driver typed (never shown).
+
+    /** The car is at the stopover where this paid passenger boards; it should leave again about {@code leavesAt}. */
+    default void voyageAtStop(UUID client, String place, Instant leavesAt) { }
+    /** The car left a stopover {@code minutes} late: this passenger's arrival, at {@code place}, is expected about {@code expectedAt}. */
+    default void voyageLate(UUID client, String place, int minutes, Instant expectedAt) { }
 }

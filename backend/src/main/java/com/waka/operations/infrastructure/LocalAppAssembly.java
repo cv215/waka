@@ -634,12 +634,14 @@ public class LocalAppAssembly {
     }
     /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */
     @Bean com.waka.mobility.voyage.VoyageLiveService voyageLive(PersistentSessionService sessions, JdbcTemplate jdbc, Clock clock,
-            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice) {
+            com.waka.identity.admin.MapsCalls mapsCalls, com.waka.geo.MapsChoice mapsChoice, com.waka.mobility.voyage.VoyagePlaces places) {
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
         // The road of a voyage is shown: drawn for the map of the screen that asks.
         RoutePathProvider roads = router == null ? null : router.drawingForTheScreen();
-        return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
+        var live = new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
                 new com.waka.mobility.voyage.VoyageRoads(roads != null ? roads : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
+        live.usePlaces(places);
+        return live;
     }
     /** Founder, 22 December 2026 (« élargis juste la liste des villes »): the towns and villages a voyage may stop at. */
     @Bean com.waka.mobility.voyage.VoyagePlaces voyagePlaces() { return com.waka.mobility.voyage.VoyagePlaces.load(); }
@@ -987,11 +989,13 @@ public class LocalAppAssembly {
      */
     @Bean DriverAlerts driverAlerts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
             PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
-            PersistentVoyageService voyages, PaymentService payments) {
+            PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
+        // Founder, 22 December 2026: the passengers of a voyage told of a stopover and of a delay.
+        voyageLive.useAlerts(alerts);
         // Founder, 15 December 2026: the driver learns that his client paid, for a ride as for a booking on his voyage.
         payments.useServicePaid((purpose, id) -> {
             if ("ride".equals(purpose)) rides.paid(id);

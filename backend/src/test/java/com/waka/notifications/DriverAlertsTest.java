@@ -56,6 +56,19 @@ class DriverAlertsTest {
         assertEquals("Alert[ride_proposal]", new PushSender.Alert("Titre", "Texte", "ride_proposal", 30).toString(), "no text in logs");
     }
 
+    /** Founder, 22 December 2026: the stopover and the delay of a voyage, in the words of the design, silent. */
+    @Test void aStopoverAndADelayAreToldWithTheNameOfTheListOnly() {
+        var atStop = DriverAlerts.stopoverAlert("Edéa", java.time.Instant.parse("2026-12-23T08:05:00Z"));
+        assertEquals("Ton chauffeur est arrivé à Edéa, reprise de la route vers 9 h 05.", atStop.body(), "Cameroon time");
+        assertEquals("ouimoon_activite", PushSender.channelOf(atStop.kind()));
+        assertEquals("Ton chauffeur est arrivé à ton point de montée, reprise de la route vers 9 h 05.",
+                DriverAlerts.stopoverAlert(null, java.time.Instant.parse("2026-12-23T08:05:00Z")).body(), "a typed place is never shown");
+        var late = DriverAlerts.lateAlert("Douala", 25, java.time.Instant.parse("2026-12-23T10:15:00Z"));
+        assertEquals("Retard d’environ 25 min : arrivée à Douala vers 11 h 15.", late.body());
+        assertEquals("ouimoon_activite", PushSender.channelOf(late.kind()));
+        assertEquals("Retard d’environ 25 min : arrivée vers 11 h 15.", DriverAlerts.lateAlert(null, 25, java.time.Instant.parse("2026-12-23T10:15:00Z")).body());
+    }
+
     /** Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». */
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
         for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived" }) {
