@@ -39,6 +39,14 @@ void main() {
     }
   });
 
+  testWidgets('personne, puis une seule personne d’accord : la phrase reste juste', (tester) async {
+    for (final (agreed, words) in [(0, 'Aucun passager n’a encore activé'), (1, '1 passager a activé')]) {
+      await open(tester, ['HABILITATIONS', 'PROMOTIONS', 'PROMOTION_APPROVAL'], (server) => server.on(path, (_) => g.json(200, {...months([]), 'agreed': agreed})));
+      expect(find.text('$words « Mes offres sur mesure ». Prochain calcul : le 1er février à 6 h, heure du Cameroun.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('le fondateur accorde le budget du mois après confirmation, puis peut l’arrêter', (tester) async {
     final server = await open(tester, ['HABILITATIONS', 'PROMOTIONS', 'PROMOTION_APPROVAL'], (server) {
       server.on(path, (_) => g.json(200, months([campaign()])));
