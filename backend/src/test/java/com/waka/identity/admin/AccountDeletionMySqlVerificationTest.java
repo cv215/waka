@@ -569,6 +569,38 @@ class AccountDeletionMySqlVerificationTest {
                 gate, amina.account.toString()));
     }
 
+    /** Founder, 22 December 2026 (« que tout ce qui est sur l'application ait de vrais rôles »): « Ouimoon te répondra » is true. */
+    @Test void aRequestOfDataCanBeAnsweredTheAddressIsReadOnlyWhileItIsOpenAndThePersonIsToldOnce() {
+        Login founder = register(FOUNDER);
+        var admin = new PersistentAdminService(sessions, jdbc, manager, new AdminCrypto(keys[9], keys[10], "cle-admin", random), POLICY, clock);
+        char[] adminToken = openAll(admin, founder);
+        Login paul = register(PAUL), amina = register(AMINA);
+        jdbc.update("UPDATE identity_account SET email_verified_at=created_at WHERE gate_hash=? AND id=?", gate, paul.account.toString());
+        var requests = new PersistentPrivacyService(sessions, jdbc, privacyCrypto, clock);
+        var handling = new PrivacyAdminService(sessions, admin, jdbc, privacyCrypto, emails);
+        UUID access = requests.request(paul.token, client, UUID.randomUUID(), PersistentPrivacyService.Kind.ACCESS, "Toutes mes courses").requestId();
+        UUID unproven = requests.request(amina.token, client, UUID.randomUUID(), PersistentPrivacyService.Kind.ACCESS, null).requestId();
+        UUID own = requests.request(founder.token, client, UUID.randomUUID(), PersistentPrivacyService.Kind.ACCESS, null).requestId();
+
+        assertEquals(PAUL, handling.contact(founder.token, client, adminToken, access).email());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PRIVACY_CONTACT_READ' AND object_ref=?",
+                Integer.class, access.toString()), "each reading of an address is in the journal");
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> handling.contact(founder.token, client, adminToken, own));
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> handling.contact(founder.token, client, adminToken, UUID.randomUUID()));
+
+        int before = mailbox.sent.size();
+        handling.close(founder.token, client, adminToken, access, "completed", "DEMANDE_TRAITEE");
+        assertEquals(before + 1, mailbox.sent.size(), "the person is told");
+        assertEquals(PAUL, mailbox.last().to());
+        assertTrue(mailbox.last().text().contains("traitée") && !mailbox.last().text().contains("DEMANDE_TRAITEE"), "plain words, never the team's code");
+        handling.close(founder.token, client, adminToken, access, "completed", "DEMANDE_TRAITEE");
+        assertEquals(before + 1, mailbox.sent.size(), "asked again, told once");
+        assertAdmin(AdminException.Code.NOT_FOUND, () -> handling.contact(founder.token, client, adminToken, access));
+
+        handling.close(founder.token, client, adminToken, unproven, "refused", "DEMANDE_ABUSIVE");
+        assertEquals(before + 1, mailbox.sent.size(), "an address never confirmed may be someone else's: nothing about a request goes to it");
+    }
+
     /** K46, founder's decision of 5 December 2026 (« Code envoyé au compte »): the code proves the address, then the app's rules. */
     @Test void aDeletionAskedByEmailIsProvedByTheCodeSentToTheAccountThenClosedWithTheRulesOfTheApp() {
         Login founder = register(FOUNDER);

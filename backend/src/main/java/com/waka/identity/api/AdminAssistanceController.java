@@ -41,6 +41,18 @@ public final class AdminAssistanceController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
+    /** 200 {requestId, email}: where to answer an open request; 404 once it is closed. Each reading is in the journal. */
+    @GetMapping(path = "/api/v1/admin/privacy-requests/{requestId}/contact", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PrivacyAdminService.Contact> privacyContact(@PathVariable String requestId, HttpServletRequest request) throws IOException {
+        UUID id = LoginRequestReader.uuid(requestId);
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(AdminAccessController.invoke(() -> service(privacy).contact(token, client, adminToken, id)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
     /** Body {outcome: completed|refused, reasonCode}. */
     @PostMapping(path = "/api/v1/admin/privacy-requests/{requestId}/closures", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

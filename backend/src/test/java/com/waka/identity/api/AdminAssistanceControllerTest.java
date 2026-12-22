@@ -26,12 +26,15 @@ class AdminAssistanceControllerTest {
     private final UUID seat = UUID.randomUUID();
     private final UnsettledSeat waiting = new UnsettledSeat(seat, UUID.randomUUID(), "Douala", "Yaoundé", Instant.EPOCH, 1, 6000, null, true);
     private VoyageAssistanceService voyages;
+    private PrivacyAdminService privacy;
     private MockMvc mvc;
 
     @BeforeEach void setup() {
         voyages = mock(VoyageAssistanceService.class);
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("voyages", voyages);
+        privacy = mock(PrivacyAdminService.class);
+        beans.registerSingleton("privacy", privacy);
         mvc = MockMvcBuilders.standaloneSetup(new AdminAssistanceController(beans.getBeanProvider(PrivacyAdminService.class),
                 beans.getBeanProvider(VoyageAssistanceService.class))).setControllerAdvice(new ApiExceptionHandler()).build();
     }
@@ -67,6 +70,21 @@ class AdminAssistanceControllerTest {
             mvc.perform(proofs(post(decide)).contentType(MediaType.APPLICATION_JSON)
                     .content("{\"outcome\":\"client\",\"reasonCode\":\"NEVER_LEFT\"}")).andExpect(status().is(refusal.getValue()));
         }
+    }
+
+    /** Founder, 22 December 2026: the address of the person who asked, to answer them. */
+    @Test void theAddressOfARequestNeedsBothProofsAndIsNeverKeptByABrowser() throws Exception {
+        UUID request = UUID.randomUUID();
+        String path = "/api/v1/admin/privacy-requests/" + request + "/contact";
+        when(privacy.contact(any(), eq(client), any(), eq(request))).thenReturn(new PrivacyAdminService.Contact(request, "paul.etoa@gmail.com"));
+        mvc.perform(proofs(get(path))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.requestId").value(request.toString())).andExpect(jsonPath("$.email").value("paul.etoa@gmail.com"));
+        mvc.perform(get(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        mvc.perform(proofs(get(path + "?compte=autre"))).andExpect(status().isBadRequest());
+        mvc.perform(proofs(get("/api/v1/admin/privacy-requests/pas-un-id/contact"))).andExpect(status().isBadRequest());
+        verify(privacy, times(1)).contact(any(), any(), any(), any());
+        when(privacy.contact(any(), any(), any(), any())).thenThrow(new AdminException(AdminException.Code.NOT_FOUND));
+        mvc.perform(proofs(get(path))).andExpect(status().isNotFound());
     }
 
     private MockHttpServletRequestBuilder proofs(MockHttpServletRequestBuilder request) {

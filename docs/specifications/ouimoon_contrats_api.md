@@ -1636,3 +1636,13 @@ Audit du 21 décembre 2026, premier blocage ; le fondateur : « Oui, corrige les
 - **« Chauffeur trouvé ».** À l'acceptation, une notification qui sonne (`driver_found`, 3 minutes de vie, le temps de payer) : « Paie dans les 3 minutes pour garder ta course. » Une seule fois, même si le téléphone du chauffeur renvoie sa réponse.
 - **Personne.** À la fin des 2 minutes, si l'écran ne le montre pas déjà : `no_driver`, sans son, une seule fois.
 - **Dans l'application**, sous la recherche : « Tu peux verrouiller ton téléphone » seulement quand ce téléphone est autorisé et inscrit ; sinon « Me prévenir » ; et quand l'appareil ne peut rien recevoir, « Garde Ouimoon ouvert ».
+
+### K85 - Répondre à une demande sur ses données ; accueil de l'administration complet (22 décembre 2026)
+
+Le fondateur : « que tout ce qui est sur l'application ait de vrais rôles ». L'application promettait « Ouimoon te répondra après examen », mais l'agent ne voyait ni la personne ni une adresse, et la clôture n'envoyait rien. Aucune migration.
+
+- `GET /api/v1/admin/privacy-requests/{requestId}/contact` (`PRIVACY`, sans paramètre) : exactement `{requestId, email}`, `email` nul quand le compte n'en a plus de lisible. Seulement pour une demande encore ouverte, une à la fois, jamais la sienne : 404 sinon. Chaque lecture est au journal (`PRIVACY_CONTACT_READ`), réponse `no-store`. La liste des demandes ne change pas et ne porte toujours aucune adresse.
+- **La réponse** part de la boîte assistance (« Écrire », pour qui a `SUPPORT_MAIL`), à l'adresse déjà remplie.
+- **À la clôture** d'une demande d'accès, ou au refus d'une suppression, la personne reçoit un e-mail, une seule fois, en mots simples et sans le code de motif de l'équipe ; seulement à une adresse confirmée. Un compte fermé à sa demande garde son propre e-mail.
+- **« À traiter »** montre aussi ce que seule la cloche connaissait : vidéos d'identité (sauf celle d'un dossier déjà dans la liste), états de voiture, retraits de chauffeur à décider par la personne connectée, e-mails sans réponse, offres à accorder. Une liste illisible est dite, jamais « tout est à jour ».
+- **« Rappels par e-mail »** n'est plus dans l'application : aucun ne part tant que `WAKA_REMINDER_EMAILS` n'est pas `on`. Les routes restent pour les applications déjà installées.

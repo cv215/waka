@@ -36,6 +36,12 @@ public final class PrivacyAdminService {
             String outcome, String outcomeReason) {
         @Override public String toString() { return "PrivacyRequestItem[REDACTED]"; }
     }
+    /** The address to answer an open request; null when the account has none. */
+    public record Contact(UUID requestId, String email) {
+        @Override public String toString() { return "PrivacyContact[REDACTED]"; }
+    }
+    /** What {@link #close} did; {@code tell} is the account to inform, null when nothing changed. */
+    private record Closed(RequestItem item, UUID tell) { }
     /** K46: the request by e-mail started; a code or a note went to the address typed. */
     public record EmailDeletionStarted(UUID requestId, Instant expiresAt) { }
     /**
@@ -112,36 +118,71 @@ public final class PrivacyAdminService {
         }, code -> new Out<List<RequestItem>>(null, code)));
     }
 
-    /** Closes an open request with {@code completed} or {@code refused} and a reason code; repeating it changes nothing. */
+    /**
+     * Founder, 22 December 2026: « Ouimoon te répondra après examen » was never possible, the agent knew neither the person
+     * nor an address. The address is given for an open request only, one at a time, and each reading is in the journal.
+     */
+    public Contact contact(char[] token, String client, char[] adminToken, UUID requestId) {
+        if (requestId == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PRIVACY, (session, context) -> {
+            var rows = jdbc.queryForList("SELECT account_id FROM privacy_request WHERE gate_hash=? AND id=? AND state='received' AND account_id<>?",
+                    String.class, gate, requestId.toString(), context.accountId().toString());
+            if (rows.isEmpty() || emails == null) return new Out<Contact>(null, AdminException.Code.NOT_FOUND);
+            UUID account = UUID.fromString(rows.getFirst());
+            String address = emails.addressesForReading(List.of(account)).get(account);
+            audit(session.serverTime(), "PRIVACY_CONTACT_READ", context, requestId, "HANDLING", "GRANTED");
+            return new Out<>(new Contact(requestId, address), null);
+        }, code -> new Out<Contact>(null, code)));
+    }
+
+    /**
+     * Closes an open request with {@code completed} or {@code refused} and a reason code; repeating it changes nothing.
+     * The person is told once, at an address they have confirmed; an account closed on its own request has its own e-mail.
+     */
     public RequestItem close(char[] token, String client, char[] adminToken, UUID requestId, String outcome, String reasonCode) {
         if (requestId == null || !("completed".equals(outcome) || "refused".equals(outcome))
                 || reasonCode == null || !reasonCode.matches("[A-Z][A-Z0-9_]{2,47}")) {
             throw new AdminException(AdminException.Code.INVALID_REQUEST);
         }
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PRIVACY, (session, context) -> {
+        Closed closed = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PRIVACY, (session, context) -> {
+            UUID tell = null;
             String agent = context.accountId().toString();
             var rows = jdbc.query("SELECT account_id,state,kind FROM privacy_request WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new String[] { rs.getString(1), rs.getString(2), rs.getString(3) }, gate, requestId.toString());
-            if (rows.isEmpty() || rows.getFirst()[0].equals(agent)) return new Out<RequestItem>(null, AdminException.Code.NOT_FOUND);
+            if (rows.isEmpty() || rows.getFirst()[0].equals(agent)) return new Out<Closed>(null, AdminException.Code.NOT_FOUND);
             if ("received".equals(rows.getFirst()[1])) {
                 Instant now = session.serverTime();
                 if (deletions != null && "deletion".equals(rows.getFirst()[2]) && "completed".equals(outcome)) {
                     var blocker = deletions.closeOnRequest(UUID.fromString(rows.getFirst()[0]), now);
                     if (blocker != null) {
                         audit(now, "PRIVACY_REQUEST_CLOSE_REFUSED", context, requestId, blocker.name(), "REFUSED");
-                        return new Out<RequestItem>(null, AdminException.Code.ACCOUNT_BUSY);
+                        return new Out<Closed>(null, AdminException.Code.ACCOUNT_BUSY);
                     }
                 }
                 jdbc.update("UPDATE privacy_request SET state='closed',open_marker=NULL,outcome=?,outcome_reason=?,closed_by=?,updated_at=? WHERE gate_hash=? AND id=?",
                         outcome, reasonCode, agent, LocalDateTime.ofInstant(now, ZoneOffset.UTC), gate, requestId.toString());
                 audit(now, "PRIVACY_REQUEST_CLOSED", context, requestId, reasonCode, outcome.toUpperCase());
+                if ("access".equals(rows.getFirst()[2]) || "refused".equals(outcome)) tell = UUID.fromString(rows.getFirst()[0]);
             }
             var item = jdbc.query("SELECT id,kind,state,received_at,outcome,outcome_reason FROM privacy_request WHERE gate_hash=? AND id=?",
                     (rs, n) -> new RequestItem(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getString(3),
                             rs.getObject(4, LocalDateTime.class).toInstant(ZoneOffset.UTC), null, rs.getString(5), rs.getString(6)),
                     gate, requestId.toString()).getFirst();
-            return new Out<>(item, null);
-        }, code -> new Out<RequestItem>(null, code)));
+            return new Out<>(new Closed(item, tell), null);
+        }, code -> new Out<Closed>(null, code)));
+        // After the transaction: a slow e-mail service holds no lock.
+        if (closed.tell() != null && emails != null) {
+            emails.sendReminder(closed.tell(), "Ta demande sur tes données", answer(closed.item()), java.util.Map.of());
+        }
+        return closed.item();
+    }
+
+    private static String answer(RequestItem item) {
+        String asked = "access".equals(item.kind()) ? "Ta demande d'accès à tes données" : "Ta demande de suppression de compte";
+        String said = "completed".equals(item.outcome()) ? asked + " a été traitée par l'équipe d'Ouimoon. Si tu n'as pas reçu ses éléments par e-mail, "
+                + "écris à assistance@ouimoon.com." : asked + " n'a pas pu être acceptée. Pour savoir pourquoi, ou pour la compléter, "
+                + "écris à assistance@ouimoon.com.";
+        return "Bonjour,\n\n" + said + "\n\nTu retrouves ta demande dans l'application : Compte, puis Mes données.\n\nL'équipe Ouimoon\n";
     }
 
     /**
