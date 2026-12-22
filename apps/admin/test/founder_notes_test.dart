@@ -59,6 +59,19 @@ void main() {
     expect(request.headers['X-Waka-Admin-Session'], g.adminToken);
   });
 
+  testWidgets('fondateur, 22 décembre (« une checklist dans mon côté admin ») : fait et à faire se distinguent, en mots aussi', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => ListView(children: markdownBlocks(context,
+        '- [ ] Trouver **12 testeurs**\n- [x] Compte Play Console\n- [autre] une ligne ordinaire'))))));
+    expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+    expect(find.byIcon(Icons.check_box), findsOneWidget);
+    expect(find.text('Trouver 12 testeurs', findRichText: true), findsOneWidget);
+    expect(find.text('•'), findsOneWidget, reason: 'une ligne ordinaire garde son point');
+    expect(find.bySemanticsLabel(RegExp('À faire')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Fait')), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('carnet absent : un message simple', (tester) async {
     final (server, s, _) = (await tester.runAsync(() => g.ready(['HABILITATIONS'])))!;
     server.on('GET /api/v1/admin/founder-notes', (_) => g.json(200, {'present': false, 'text': '', 'updatedAt': null}));

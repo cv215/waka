@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'governance_pages.dart' show shortDate;
 import 'models.dart';
@@ -105,6 +106,20 @@ List<Widget> markdownBlocks(BuildContext context, String text) {
     if (bullet != null || number != null) {
       flush();
       final depth = ((line.length - trimmed.length) ~/ 2).clamp(0, 3);
+      // Founder, 22 December 2026: « Une checklist […] dans mon côté admin ». « - [ ] » is still to do, « - [x] » is done.
+      final box = bullet == null ? null : RegExp(r'^\[([ x])\] (.*)$').firstMatch(bullet.group(1)!);
+      if (box != null) {
+        final done = box.group(1) == 'x';
+        out.add(Padding(padding: EdgeInsets.only(left: 4 + depth * 20.0, bottom: 8), child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.only(right: 8), child: Icon(done ? Icons.check_box : Icons.check_box_outline_blank, size: 20,
+                semanticLabel: done ? 'Fait' : 'À faire', color: done ? AdminColors.green : theme.colorScheme.onSurfaceVariant)),
+            Expanded(child: Text.rich(inline(box.group(2)!, theme.textTheme.bodyMedium))),
+          ],
+        )));
+        continue;
+      }
       out.add(Padding(padding: EdgeInsets.only(left: 4 + depth * 20.0, bottom: 4), child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
