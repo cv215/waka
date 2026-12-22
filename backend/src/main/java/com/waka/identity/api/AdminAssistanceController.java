@@ -110,6 +110,19 @@ public final class AdminAssistanceController {
         } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
     }
 
+    /** K86: who drives a blocked voyage; each reading is in the journal. */
+    @GetMapping(path = "/api/v1/admin/locked-voyages/{voyageId}/driver", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<VoyageAssistanceService.LockedDriver> lockedDriver(@PathVariable String voyageId, HttpServletRequest request)
+            throws IOException {
+        UUID id = LoginRequestReader.uuid(voyageId);
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request), adminToken = AdminAccessController.adminToken(request);
+        try {
+            String client = MeRequestReader.client(request);
+            return ok(AdminAccessController.invoke(() -> service(voyages).lockedDriver(token, client, adminToken, id)));
+        } finally { Arrays.fill(token, '\0'); Arrays.fill(adminToken, '\0'); }
+    }
+
     /** Body {reasonCode}. */
     @PostMapping(path = "/api/v1/admin/voyages/{voyageId}/boarding-unlocks", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

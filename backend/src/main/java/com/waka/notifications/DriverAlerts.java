@@ -336,6 +336,13 @@ public final class DriverAlerts implements ClientAlerts {
         };
     }
 
+    static PushSender.Alert addressChangedAlert() {
+        return new PushSender.Alert("L’adresse e-mail de ton compte a changé",
+                "C’est toi ? Tout va bien. Sinon, écris vite à assistance@ouimoon.com.", "account_address", 86_400);
+    }
+    /** The address of this account has just changed (K81): its phones are told, whoever did it. */
+    public void addressChanged(UUID account) { send(account, addressChangedAlert()); }
+
     private static final String FILE_KIND = "driver_file";
     /** Fixed words, and never the reason: anybody can read a locked phone. The reason is read in the app. */
     static PushSender.Alert fileAlert(String action) {

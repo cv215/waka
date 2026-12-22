@@ -776,11 +776,12 @@ public final class PersistentVoyageService {
             int totalXaf, Instant startedAt, boolean reported, Instant boardedAt) { }
 
     private static final String REPORTED = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.voyage_reservation_id=r.id "
-            + "AND i.reporter_role='client')";
+            + "AND i.reporter_role='client' AND NOT " + com.waka.mobility.incident.PersistentIncidentService.ANSWERED_EMERGENCY + ")";
     /**
      * Founder, 15 December 2026 (« Payer, sauf si signalé »): the driver is paid by himself only when he started the voyage
      * before that arrival (never « Démarrer » touched afterwards to be paid) and its passenger reported nothing. A report
-     * already answered still counts: its answer moves no money, so the assistance decides who receives it. Audit of 21 December
+     * already answered still counts: its answer moves no money, so the assistance decides who receives it (an answered
+     * « Urgence » does not: it complains of nothing). Audit of 21 December
      * 2026: nor when he wanted to declare that passenger absent without proof: he said himself that nobody travelled there.
      */
     private static final String BY_ITSELF = "(v.state='published' AND l.started_at IS NOT NULL AND l.started_at<t.planned_at "

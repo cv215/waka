@@ -312,6 +312,14 @@ public final class PersistentIncidentService {
     }
 
     /**
+     * An alert the assistance has answered once, {@code i} being the incident: it no longer holds the money of the trip, even
+     * open again. One touch of « Urgence », by mistake or on purpose, must not keep the driver's share for ever; a real
+     * complaint is an ordinary report, which stays possible beside it and holds the money as before.
+     */
+    public static final String ANSWERED_EMERGENCY = "(i.emergency=1 AND EXISTS (SELECT 1 FROM incident_message m "
+            + "WHERE m.gate_hash=i.gate_hash AND m.incident_id=i.id AND m.kind='decision'))";
+
+    /**
      * The same person asks for help again. Still open: the version moves, so an agent about to decide reads it again. Already
      * answered, even for good: a new danger is not closed by an old answer, the alert is open again and rings again. False,
      * and nothing written, once {@link #MAX_DECISIONS} answers were given.
