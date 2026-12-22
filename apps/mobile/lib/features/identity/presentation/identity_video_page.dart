@@ -207,7 +207,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
       if (canFilm) ...[
         const SizedBox(height: 20),
         Text(widget.forDriver
-            ? tr('Pour conduire avec Ouimoon, l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.')
+            ? tr('Obligatoire pour ton dossier chauffeur : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.')
             : tr('Facultatif pour voyager : une identité vérifiée rassure les chauffeurs et l’équipe en cas de problème.'),
             style: theme.textTheme.bodyLarge),
         const SizedBox(height: 16),

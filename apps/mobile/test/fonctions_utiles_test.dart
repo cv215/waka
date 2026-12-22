@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
+import 'package:waka_mobile/core/presentation/waka_page.dart';
+import 'package:waka_mobile/features/drivers/presentation/driver_access_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_guide_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
@@ -24,6 +26,7 @@ import 'city_ride_test.dart' show RideFixture, fakeRideMap;
 import 'driver_document_test.dart' as fixture;
 import 'driver_hub_test.dart' show HubFixture;
 import 'driver_ride_test.dart' show DriverFixture;
+import 'identity_video_test.dart' show VideoFixture, status;
 import 'my_data_test.dart' show PrivacyFixture;
 import 'voyages_page_test.dart' show settle;
 
@@ -201,6 +204,58 @@ void main() {
       expect(find.textContaining(word), findsOneWidget, reason: word);
     }
     for (final raw in states.values.expand((s) => s)) { expect(find.textContaining(raw), findsNothing, reason: raw); }
+  });
+
+  group('textes vrais', () {
+    testWidgets('le guide : rien de plus que ce que l’application fait', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const MaterialApp(home: DriverGuidePage(category: 'taxi')));
+      await tester.pumpAndSettle();
+      Future<void> step(String title, List<String> said, List<String> unsaid) async {
+        await tester.ensureVisible(find.text(title));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(title));
+        await tester.pumpAndSettle();
+        for (final words in said) { expect(find.textContaining(words), findsOneWidget, reason: words); }
+        for (final words in unsaid) { expect(find.textContaining(words), findsNothing, reason: words); }
+      }
+      await step('Accepte une course', ['les places, ta part'], ['le prix, ta part']);
+      await step('Termine la course', ['elle attend que ton client dise qu’il est bien arrivé'], ['ta part arrive tout de suite']);
+      await step('Publie un voyage', ['Ouimoon calcule l’heure d’arrivée à chaque arrêt'], ['la date et l’heure de chaque arrêt']);
+    });
+
+    testWidgets('dossier refusé : une phrase, et la suite', (tester) async {
+      await signedIn(tester, (s) => HubFixture(s)..fileCategory = 'taxi'..fileState = 'refused', (login) => DriverApplicationPage(flow: login));
+      expect(find.text('Dossier refusé'), findsOneWidget);
+      expect(find.text('Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, « Devenir chauffeur ».'), findsOneWidget);
+    });
+
+    testWidgets('« Mon accès chauffeur » sans connexion confirmée : le motif et « Réessayer », jamais une attente sans fin', (tester) async {
+      final server = await signedIn(tester, HubFixture.new, (login) => DriverAccessPage(login: login), before: (s) {
+        s.accountFailure = LoginFailure.unavailable; s.access = 'active'; s.accessCategory = 'taxi'; });
+      expect(find.byType(WakaLoading), findsNothing);
+      expect(find.text('Ta connexion n’a pas pu être confirmée. Vérifie ton réseau, puis réessaie.'), findsOneWidget);
+      await tester.tap(find.text('Réessayer'));
+      await settle(tester);
+      expect(find.text('Réessayer'), findsOneWidget, reason: 'still no network');
+      server.accountFailure = null;
+      await tester.tap(find.text('Réessayer'));
+      await settle(tester);
+      expect(find.text('Accès actif'), findsOneWidget);
+    });
+
+    for (final (app, said, unsaid) in const [(AppVariant.client, 'Facultatif pour voyager', 'Obligatoire'),
+        (AppVariant.driver, 'Obligatoire pour ton dossier chauffeur', 'Facultatif')]) {
+      testWidgets('« Vérifier mon identité », app ${app.name} : $said', (tester) async {
+        variant(app);
+        await signedIn(tester, (s) => VideoFixture(s, status('none')), size: const Size(390, 2400), (login) => AccountTab(login: login));
+        await tester.tap(find.text('Vérifier mon identité'));
+        await settle(tester);
+        expect(find.textContaining(said), findsOneWidget);
+        expect(find.textContaining(unsaid), findsNothing);
+      });
+    }
   });
 
   testWidgets('changement de type refusé : le motif s’affiche au lieu de rien', (tester) async {

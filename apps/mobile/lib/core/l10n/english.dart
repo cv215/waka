@@ -1041,8 +1041,6 @@ const english = <String, String>{
       'This version of the app cannot send the video. Update it.',
   'Ta vidéo':
       'Your video',
-  'Pour conduire avec Ouimoon, l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
-      'To drive with Ouimoon, the team checks that you are the person on your national ID card.',
   'Facultatif pour voyager : une identité vérifiée rassure les chauffeurs et l’équipe en cas de problème.':
       'Optional for travelling: a verified identity reassures drivers and the team if there is a problem.',
   'Mets-toi dans un endroit bien éclairé, sans lumière derrière toi.':
@@ -2687,8 +2685,6 @@ const english = <String, String>{
       'Offline, “Tell me about rides near me” warns you when a customer is looking near the place where you stopped.',
   'Ta course, étape par étape':
       'Your ride, step by step',
-  'Une alerte montre le mode (partagé ou VIP), les places, le prix, ta part, le temps jusqu’au client et le détour.':
-      'An alert shows the mode (shared or VIP), the seats, the price, your share, the time to the customer and the detour.',
   'Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».':
       'The customer has 3 minutes to pay. Leave when “Ride paid: go to the pick-up point” appears.',
   '« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, rien d’autre.':
@@ -2697,10 +2693,6 @@ const english = <String, String>{
       'Once there, tap “I have arrived at the pick-up”.',
   'Scanne le QR code affiché sur son téléphone, ou saisis son code à 6 chiffres : sans le bon code, la course ne commence pas.':
       'Scan the QR code shown on their phone, or type their 6-digit code: without the right code, the ride does not start.',
-  'À l’arrivée, touche « Terminer la course » : ta part arrive tout de suite dans « Mon argent ».':
-      'At the destination, tap “Finish the ride”: your share arrives at once in “My money”.',
-  'Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, avec la date et l’heure de chaque arrêt.':
-      'In Trips, tap “Publish a trip”: departure, stopovers if any, arrival, with the date and time of each stop.',
   'Un prix par place pour chaque trajet entre tes arrêts, de 1 à 10 000 F. Sans abonnement : Ouimoon garde 10 % du prix.':
       'One price per seat for each leg between your stops, from 1 to 10,000 F. No subscription: Ouimoon keeps 10% of the price.',
   'Scanne le QR code de chaque passager, ou saisis son code à 6 chiffres : tu es payé à son embarquement.':
@@ -3162,7 +3154,6 @@ const english = <String, String>{
   'Le client n’est pas là': 'The passenger is not there',
   'Attends 5 minutes au point de départ, puis touche « Client absent ». La course est close et le client est remboursé.': 'Wait 5 minutes at the pickup point, then tap “Client absent”. The ride is closed and the passenger is refunded.',
   'Quand suis-je payé ?': 'When am I paid?',
-  'En ville, ta part arrive dans « Mon argent » à la fin de la course. Pour un voyage, elle arrive dès que le passager est à bord, son code validé ; sinon 24 h après l’arrivée prévue, si tu as démarré le voyage. Un paiement contesté attend la décision de l’assistance.': 'In town, your share reaches “My money” at the end of the ride. For a trip between towns, it arrives as soon as the passenger is on board with a checked code; otherwise 24 h after the planned arrival, if you started the trip. A disputed payment waits for support’s decision.',
   'Retirer mes gains': 'Withdraw my earnings',
   'Dans « Mon argent », touche « Retirer vers mon numéro ». Les frais sont affichés avant que tu confirmes.': 'In “My money”, tap “Withdraw to my number”. The fee is shown before you confirm.',
   'Mon dossier attend ou a été refusé': 'My file is waiting or was refused',
@@ -3266,4 +3257,21 @@ const english = <String, String>{
   'traitée': 'handled',
   'remplacée par une plus récente': 'replaced by a newer one',
   'autorisation retirée': 'authorization withdrawn',
+  'Une alerte montre le mode (partagé ou VIP), les places, ta part, le temps jusqu’au client et le détour.':
+      'An alert shows the mode (shared or VIP), the seats, your share, the time to the customer and the detour.',
+  'À l’arrivée, touche « Terminer la course » : ta part arrive dans « Mon argent ». Terminée loin de l’arrivée prévue, elle attend que ton client dise qu’il est bien arrivé.':
+      'At the destination, tap “Finish the ride”: your share reaches “My money”. If you finish far from the planned arrival, it waits until your client says they arrived safely.',
+  'Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, et l’heure du départ. Ouimoon calcule l’heure d’arrivée à chaque arrêt.':
+      'In Trips, tap “Publish a trip”: departure, stopovers if any, arrival, and the departure time. Ouimoon works out the arrival time at each stop.',
+  'En ville, ta part arrive dans « Mon argent » à la fin de la course ; terminée loin de l’arrivée prévue, elle attend que ton client dise qu’il est bien arrivé. Pour un voyage, elle arrive dès que le passager est à bord, son code validé ; sinon 24 h après l’arrivée prévue, si tu as démarré le voyage. Un paiement contesté attend la décision de l’assistance.':
+      'In town, your share reaches “My money” at the end of the ride; if you finish far from the planned arrival, it waits until your client says they arrived safely. For a trip between towns, it arrives as soon as the passenger is on board with a checked code; otherwise 24 h after the planned arrival, if you started the trip. A disputed payment waits for support’s decision.',
+  'Ton dossier n’a pas été accepté. Tu peux en commencer un nouveau dans Compte, « Devenir chauffeur ».':
+      'Your file was not accepted. You can start a new one in Account, “Become a driver”.',
+  'Un dossier plus récent a pris sa place.': 'A newer file has taken its place.',
+  'Ce dossier est fermé. Compte, « Devenir chauffeur », montre la suite.':
+      'This file is closed. Account, “Become a driver”, shows what comes next.',
+  'Ta connexion n’a pas pu être confirmée. Vérifie ton réseau, puis réessaie.':
+      'Your sign-in could not be confirmed. Check your network, then try again.',
+  'Obligatoire pour ton dossier chauffeur : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
+      'Required for your driver file: the team checks that you are the person on your national ID card.',
 };

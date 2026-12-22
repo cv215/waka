@@ -106,6 +106,15 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     if (mounted) await _load();
   }
 
+  /// The sign-in was not confirmed yet (a cut in the network at the opening): nothing can be read before it is.
+  Future<void> _confirm() async {
+    setState(() => _busy = true);
+    await widget.login.checkAccount();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _load();
+  }
+
   (String, String) _summary(DriverAccessView view) => switch (view.access) {
     'active' => (tr('Accès actif'), switch (view.basis) {
       'trial' => trialText,
@@ -140,9 +149,14 @@ class _DriverAccessPageState extends State<DriverAccessPage> {
     return ListenableBuilder(listenable: appControls, builder: (context, _) => WakaPage(
         busy: _busy,
       title: tr('Mon accès chauffeur'),
-      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))],
+      actions: [IconButton(tooltip: tr('Actualiser'), onPressed: _busy ? null : widget.login.confirmedNow ? _load : _confirm, icon: const Icon(Icons.refresh))],
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (view == null && _failure == null) const WakaLoading(),
+        if (view == null && _failure == null)
+          if (_busy) const WakaLoading() else ...[
+            Text(tr('Ta connexion n’a pas pu être confirmée. Vérifie ton réseau, puis réessaie.')),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: _confirm, child: Text(tr('Réessayer'))),
+          ],
         if (_failure != null)
           Text(switch (_failure) {
             PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),

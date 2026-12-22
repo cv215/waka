@@ -607,7 +607,7 @@ List<GuideChapter> driverGuideFor(String category) {
     ]),
     GuideChapter(tr('Ta course, étape par étape'), [
       GuideStep(GuideStepId.accept, Icons.notifications_active_outlined, tr('Accepte une course'), [
-        tr('Une alerte montre le mode (partagé ou VIP), les places, le prix, ta part, le temps jusqu’au client et le détour.'),
+        tr('Une alerte montre le mode (partagé ou VIP), les places, ta part, le temps jusqu’au client et le détour.'),
         tr('Tu as 30 secondes : « Accepter » ou glisse vers la droite ; « Refuser » ou glisse vers la gauche.'),
         tr('En rouge sur la carte : un client proche, hors de ton chemin. Tu peux le prendre si tu le veux.'),
       ]),
@@ -621,13 +621,13 @@ List<GuideChapter> driverGuideFor(String category) {
         tr('Après 5 minutes d’attente au point de départ, tu peux déclarer « Client absent ». Le client est remboursé.'),
       ]),
       GuideStep(GuideStepId.finish, Icons.flag_outlined, tr('Termine la course'), [
-        tr('À l’arrivée, touche « Terminer la course » : ta part arrive tout de suite dans « Mon argent ».'),
+        tr('À l’arrivée, touche « Terminer la course » : ta part arrive dans « Mon argent ». Terminée loin de l’arrivée prévue, elle attend que ton client dise qu’il est bien arrivé.'),
         tr('Un souci pendant la course : touche « Signaler un problème ».'),
       ]),
     ]),
     GuideChapter(tr('Voyages entre villes'), [
       GuideStep(GuideStepId.publishVoyage, Icons.route_outlined, tr('Publie un voyage'), [
-        tr('Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, avec la date et l’heure de chaque arrêt.'),
+        tr('Dans Voyages, touche « Publier un voyage » : départ, escales s’il y en a, arrivée, et l’heure du départ. Ouimoon calcule l’heure d’arrivée à chaque arrêt.'),
         tr('Un prix par place pour chaque trajet entre tes arrêts, de 1 à 10 000 F. Sans abonnement : Ouimoon garde 10 % du prix.'),
       ]),
       GuideStep(GuideStepId.boardVoyage, Icons.how_to_reg_outlined, tr('Embarque tes passagers'), [

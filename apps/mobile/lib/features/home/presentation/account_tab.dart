@@ -161,7 +161,9 @@ class _AccountTabState extends State<AccountTab> {
         if (appVariant.drives)
           _row(Icons.menu_book_outlined, tr('Guide du chauffeur'), () => _open(context, DriverGuidePage(login: login))),
         if (gateway is IdentityVideoGateway)
-          _row(Icons.verified_user_outlined, tr('Vérifier mon identité'), () => _open(context, IdentityVideoPage(login: login))),
+          _row(Icons.verified_user_outlined, tr('Vérifier mon identité'), () => _open(context,
+              // In the driver app the video belongs to the file: it is asked for, never « facultatif ».
+              IdentityVideoPage(login: login, forDriver: appVariant == AppVariant.driver))),
         if (gateway is OfferGateway && appVariant.rides)
           _row(Icons.local_offer_outlined, tr('Offres et codes promo'), () => _open(context, OffersPage(login: login))),
         if (gateway is ReferralGateway)
