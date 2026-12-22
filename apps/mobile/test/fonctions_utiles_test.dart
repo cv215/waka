@@ -7,6 +7,8 @@ import 'package:waka_mobile/features/drivers/presentation/driver_application_pag
 import 'package:waka_mobile/features/drivers/presentation/driver_guide_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
 import 'package:waka_mobile/features/home/presentation/activity_detail_page.dart';
+import 'package:waka_mobile/features/home/presentation/activity_tab.dart';
+import 'package:waka_mobile/features/home/presentation/floating_tabs.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
@@ -16,6 +18,7 @@ import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/privacy_models.dart' hide ActivityItem;
 import 'package:waka_mobile/features/identity/data/profile_models.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
 import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
 import 'package:waka_mobile/features/privacy/presentation/my_data_page.dart';
@@ -287,6 +290,55 @@ void main() {
       expect(find.textContaining('en attente de paiement'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Annuler'), findsOneWidget);
       expect(find.text('Signaler'), findsNothing);
+    });
+  });
+
+  group('Activité : les voyages à venir', () {
+    Map<String, Object?> seat(String state, Duration leaves, {String? from, String? to, int? refund}) => {
+      ...reservationJson(randomLoginId(), state: state, refund: refund, fee: refund == null ? null : 0),
+      'boardingAt': iso(DateTime.now().add(leaves)), if (from != null) 'fromPlace': from, if (to != null) 'toPlace': to};
+
+    test('les villes sont facultatives, jamais à moitié ni vides', () {
+      expect(ReservationView.parse(seat('confirmed', const Duration(days: 1))).fromPlace, isNull);
+      expect(ReservationView.parse(seat('confirmed', const Duration(days: 1), from: 'Yaoundé', to: 'Douala')).toPlace, 'Douala');
+      for (final (from, to) in const [('Yaoundé', null), (null, 'Douala'), ('', 'Douala'), ('Yaoundé', ' ')]) {
+        expect(() => ReservationView.parse(seat('confirmed', const Duration(days: 1), from: from, to: to)), throwsA(isA<PhotoProblem>()));
+      }
+    });
+
+    testWidgets('à payer ou payé : « À venir » avec ses villes, et un toucher mène à « Mes réservations »', (tester) async {
+      variant(AppVariant.client);
+      await signedIn(tester, VoyageFixture.new, (login) => HomeShell(login: login, course: const Text('carte')), size: const Size(390, 844),
+          before: (s) => s.reservations.addAll([
+            seat('confirmed', const Duration(days: 3), from: 'Yaoundé', to: 'Douala'),
+            seat('awaiting_payment', const Duration(days: 1), from: 'Bafoussam', to: 'Yaoundé'),
+            seat('boarded', const Duration(days: -4), from: 'Kribi', to: 'Douala'),
+            seat('confirmed', const Duration(hours: -3), from: 'Edéa', to: 'Kribi'),
+          ]));
+      await tester.tap(tab('Activité'));
+      await settle(tester);
+      double y(String words) => tester.getTopLeft(find.text(words)).dy;
+      expect(y('À venir') < y('Bafoussam – Yaoundé'), isTrue);
+      expect(y('Bafoussam – Yaoundé') < y('Yaoundé – Douala'), isTrue, reason: 'the next one first');
+      expect(y('Yaoundé – Douala') < y('Avant'), isTrue);
+      expect(y('Avant') < y('Edéa – Kribi'), isTrue, reason: 'its departure is over');
+      expect(y('Edéa – Kribi') < y('Kribi – Douala'), isTrue);
+      expect(find.textContaining('À payer'), findsOneWidget);
+      expect(find.text('Voyage entre villes'), findsNothing);
+
+      await tester.tap(find.text('Yaoundé – Douala'));
+      await settle(tester);
+      expect(tester.widget<FloatingTabs>(find.byType(FloatingTabs)).selected, 1);
+      expect(find.widgetWithText(TextButton, 'Annuler'), findsWidgets, reason: 'the bookings, not the search');
+    });
+
+    testWidgets('rien à venir : pas de titre vide', (tester) async {
+      variant(AppVariant.client);
+      await signedIn(tester, VoyageFixture.new, (login) => ActivityTab(login: login, openRide: () {}),
+          before: (s) => s.reservations.add(seat('cancelled_by_driver', const Duration(days: 2), refund: 12000)));
+      expect(find.text('À venir'), findsNothing);
+      expect(find.text('Avant'), findsOneWidget);
+      expect(find.text('Voyage entre villes'), findsOneWidget, reason: 'a server that did not name the places');
     });
   });
 

@@ -68,7 +68,20 @@ public final class PersistentVoyageService {
      */
     public record ReservationView(UUID reservationId, UUID voyageId, int fromIndex, int toIndex, int seats, int seatPriceXaf,
             int totalXaf, String state, Instant holdExpiresAt, Instant boardingAt, Integer refundXaf, Integer driverXaf,
-            Integer wakaXaf, Integer feePercent, String boardingCode, boolean idempotentReplay) {
+            Integer wakaXaf, Integer feePercent, String boardingCode, boolean idempotentReplay,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String fromPlace,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String toPlace) {
+        public ReservationView(UUID reservationId, UUID voyageId, int fromIndex, int toIndex, int seats, int seatPriceXaf,
+                int totalXaf, String state, Instant holdExpiresAt, Instant boardingAt, Integer refundXaf, Integer driverXaf,
+                Integer wakaXaf, Integer feePercent, String boardingCode, boolean idempotentReplay) {
+            this(reservationId, voyageId, fromIndex, toIndex, seats, seatPriceXaf, totalXaf, state, holdExpiresAt, boardingAt, refundXaf,
+                    driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay, null, null);
+        }
+        /** The same reservation with the two places of its section (K84), only for an app that asks for them. */
+        ReservationView between(String from, String to) {
+            return new ReservationView(reservationId, voyageId, fromIndex, toIndex, seats, seatPriceXaf, totalXaf, state, holdExpiresAt,
+                    boardingAt, refundXaf, driverXaf, wakaXaf, feePercent, boardingCode, idempotentReplay, from, to);
+        }
         @Override public String toString() { return "ReservationView[REDACTED]"; }
     }
     /** What the driver sees of a passenger: the section and seats, never who it is nor the code. */
@@ -438,6 +451,27 @@ public final class PersistentVoyageService {
         return unwrap(sessions.withAuthenticatedRead(token, client, session -> new Out<>(
                 reservations("client_account_id", session.accountId().toString()).stream()
                         .map(r -> reservationView(r, session.serverTime(), false)).toList(), null)));
+    }
+
+    /**
+     * Founder, 22 December 2026 (K84): the same list with the two places of each section, so that « Activité » names a
+     * voyage by its towns. The places are those of the voyage the person booked, which they read before booking.
+     */
+    public List<ReservationView> myReservationsWithPlaces(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedRead(token, client, session -> {
+            var places = new java.util.HashMap<String, String[]>();
+            jdbc.query("SELECT r.id,f.place,t.place FROM voyage_reservation r "
+                    + "JOIN voyage_stop f ON f.gate_hash=r.gate_hash AND f.voyage_id=r.voyage_id AND f.stop_index=r.from_index "
+                    + "JOIN voyage_stop t ON t.gate_hash=r.gate_hash AND t.voyage_id=r.voyage_id AND t.stop_index=r.to_index "
+                    + "WHERE r.gate_hash=? AND r.client_account_id=? ORDER BY r.created_at DESC,r.id LIMIT 100",
+                    rs -> { places.put(rs.getString(1), new String[] { rs.getString(2), rs.getString(3) }); },
+                    gate, session.accountId().toString());
+            return new Out<>(reservations("client_account_id", session.accountId().toString()).stream().map(r -> {
+                var view = reservationView(r, session.serverTime(), false);
+                var between = places.get(r.id);
+                return between == null ? view : view.between(between[0], between[1]);
+            }).toList(), null);
+        }));
     }
 
     /**

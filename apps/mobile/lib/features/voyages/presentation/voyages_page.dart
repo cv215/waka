@@ -122,11 +122,13 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
-      this.route, this.routeVisit = 0, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
+      this.route, this.routeVisit = 0, this.bookings = false, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
   final LoginFlow login;
   /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
   final VoyageRoute? route;
   final int routeVisit;
+  /// This opening shows « Mes réservations » first (a trip to come touched in Activité).
+  final bool bookings;
   final PickDateTime pickDateTime;
   final Duration? pollEvery;
   /// The map and the position of this phone (tests replace both).
@@ -493,6 +495,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       // Opened from a ride: back on « Trouver », the first tab.
       key: ValueKey((_driver, variant, widget.routeVisit)),
       length: tabs.length,
+      initialIndex: booking && widget.bookings ? 1 : 0,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr('Voyages')),

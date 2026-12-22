@@ -163,11 +163,13 @@ public final class VoyageController {
 
     @GetMapping(path = "/api/v1/me/voyage-reservations", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentVoyageService.ReservationView>> myReservations(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
+        // Founder, 22 December 2026 (K84): {@code ?villes=1} asks for the places too; an app from before reads the list unchanged.
+        boolean places = asked(request, "villes=1");
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().myReservations(token, client)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> places
+                    ? service().myReservationsWithPlaces(token, client) : service().myReservations(token, client)));
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -188,9 +190,12 @@ public final class VoyageController {
      * Founder, 22 December 2026: {@code ?heures=1} asks for the calculated times (K78); an app from before 22 December asks
      * nothing and reads the voyages exactly as before. Any other query is refused, as before.
      */
-    private static boolean timesAsked(HttpServletRequest request) throws IOException {
+    private static boolean timesAsked(HttpServletRequest request) throws IOException { return asked(request, "heures=1"); }
+
+    /** Whether the request asks for {@code only}: exactly that query, or none at all. */
+    private static boolean asked(HttpServletRequest request, String only) throws IOException {
         String query = request.getQueryString();
-        if (query != null && !query.equals("heures=1")) throw LoginRequestReader.invalid();
+        if (query != null && !query.equals(only)) throw LoginRequestReader.invalid();
         MeRequestReader.emptyGet(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
             @Override public String getQueryString() { return null; }
         });

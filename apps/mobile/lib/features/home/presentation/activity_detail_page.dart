@@ -17,6 +17,10 @@ String activityMoment(DateTime at) {
       'time': '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}'});
 }
 
+/// « Yaoundé – Douala », or « Voyage entre villes » when the server did not name the places.
+String voyageTitle(ReservationView t) =>
+    t.fromPlace == null || t.toPlace == null ? tr('Voyage entre villes') : '${t.fromPlace} – ${t.toPlace}';
+
 /// One past ride or trip of Activité, as its detail shows it.
 class ActivityItem {
   const ActivityItem({required this.kind, required this.reservationId, required this.title, required this.at,
@@ -35,7 +39,7 @@ class ActivityItem {
 
   /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time.
   factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
-      title: tr('Voyage entre villes'), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
+      title: voyageTitle(t), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
       disputeUntil: t.state == 'boarded' ? t.boardingAt.add(disputeWindow) : null,
       reportFrom: t.paid ? t.boardingAt : null);
 

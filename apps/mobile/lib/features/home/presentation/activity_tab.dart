@@ -1,4 +1,4 @@
-/// The Activité tab of [HomeShell]: the ride in progress, then past rides and trips.
+/// The Activité tab of [HomeShell]: the ride in progress, the trips to come, then past rides and trips.
 library;
 
 import 'dart:async';
@@ -30,11 +30,14 @@ String _outcome(String state, int? refund) => switch (state) {
   _ => state,
 } + (refund != null && refund > 0 ? tr(' · remboursé {refund} F', {'refund': refund}) : '');
 
-/// Activité: the ride in progress at the top (a touch opens it on the map), then the past rides and trips.
+/// Activité: the ride in progress at the top (a touch opens it on the map), the trips to come (a touch opens them in
+/// Voyages, with their code and their payment), then the past rides and trips.
 class ActivityTab extends StatefulWidget {
-  const ActivityTab({super.key, required this.login, required this.openRide, this.visit = 0});
+  const ActivityTab({super.key, required this.login, required this.openRide, this.openBookings, this.visit = 0});
   final LoginFlow login;
   final VoidCallback openRide;
+  /// Shows « Mes réservations » of the Voyages tab.
+  final VoidCallback? openBookings;
   /// A new value reads the server again, keeping what is shown until the answer arrives.
   final int visit;
   @override
@@ -95,6 +98,9 @@ class _ActivityTabState extends State<ActivityTab> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final current = _current;
+    // Founder, 22 December 2026: a trip to come or to pay is not « Avant ». The next one first.
+    final now = DateTime.now();
+    final ahead = [for (final t in _trips) if (t.ahead(now)) t]..sort((a, b) => a.boardingAt.compareTo(b.boardingAt));
     // Rides and trips together, newest first; a touch opens the detail (report a problem, contest the payment).
     final past = <(DateTime, Widget)>[
       for (final r in _rides)
@@ -110,16 +116,12 @@ class _ActivityTabState extends State<ActivityTab> {
           );
         }()),
       for (final t in _trips)
-        (t.boardingAt, () {
-          final outcome = switch (t.state) {
-            'awaiting_payment' => tr('À payer'),
-            'confirmed' => tr('Payé'),
-            _ => _outcome(t.state, t.refundXaf),
-          };
+        if (!t.ahead(now)) (t.boardingAt, () {
+          final outcome = t.state == 'confirmed' ? tr('Payé') : _outcome(t.state, t.refundXaf);
           return ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.route_outlined),
-            title: Text(tr('Voyage entre villes')),
+            title: Text(voyageTitle(t)),
             subtitle: Text(tr('{v1} · {totalXaf} F · {outcome}', {'v1': _day(t.boardingAt), 'totalXaf': t.totalXaf, 'outcome': outcome})),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _detail(ActivityItem.voyage(t, outcome)),
@@ -143,11 +145,24 @@ class _ActivityTabState extends State<ActivityTab> {
                 onTap: widget.openRide,
               ),
             ),
+          if (ahead.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('À venir'), style: theme.textTheme.titleSmall)),
+            for (final t in ahead)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.route_outlined),
+                title: Text(voyageTitle(t)),
+                subtitle: Text(tr('{when} · {totalXaf} F · {outcome}', {'when': activityMoment(t.boardingAt), 'totalXaf': t.totalXaf,
+                    'outcome': t.state == 'confirmed' ? tr('Payé') : tr('À payer')})),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: widget.openBookings ?? () => _detail(ActivityItem.voyage(t, t.state == 'confirmed' ? tr('Payé') : tr('À payer'))),
+              ),
+          ],
           if (past.isNotEmpty) ...[
             Padding(padding: const EdgeInsets.only(top: 16, bottom: 4), child: Text(tr('Avant'), style: theme.textTheme.titleSmall)),
             for (final (_, tile) in past) tile,
           ],
-          if (!_loading && current == null && past.isEmpty && _problem == null)
+          if (!_loading && current == null && ahead.isEmpty && past.isEmpty && _problem == null)
             Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text(tr('Tes courses et tes voyages apparaîtront ici.')))),
           // The first reading shows the shape of the list; a later one keeps the list and only a thin line moves.
           if (_loading && !_read) const LoadingRows(),

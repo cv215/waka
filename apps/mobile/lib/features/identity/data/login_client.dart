@@ -850,7 +850,7 @@ class LoginClient
 
   @override
   Future<List<ReservationView>> myVoyageReservations(LoginSession session, String client) async =>
-      ReservationView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/voyage-reservations', 200, maxBytes: 131072));
+      ReservationView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/voyage-reservations?villes=1', 200, maxBytes: 131072));
 
   @override
   Future<ReservationView> cancelVoyageReservation(LoginSession session, String client, String reservationId) async {

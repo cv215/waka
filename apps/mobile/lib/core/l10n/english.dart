@@ -3274,4 +3274,6 @@ const english = <String, String>{
       'Your sign-in could not be confirmed. Check your network, then try again.',
   'Obligatoire pour ton dossier chauffeur : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.':
       'Required for your driver file: the team checks that you are the person on your national ID card.',
+  'À venir': 'Coming up',
+  '{when} · {totalXaf} F · {outcome}': '{when} · {totalXaf} F · {outcome}',
 };
