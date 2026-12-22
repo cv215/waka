@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/l10n/framework_localizations.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
 import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
@@ -223,5 +224,30 @@ void main() {
     expect((seats, shortBreaks, mealBreaks), (1, 0, 0));
     expect(sent, {'0-1': 3000, '0-2': 3000, '1-2': 3000});
     expect(find.text('ouvrir'), findsOneWidget, reason: 'published: the form closes');
+  });
+
+  // Android trial, 22 December 2026: on a phone set to 12 hours, « 14 » typed was refused and « 6 » could become 18.
+  testWidgets('téléphone réglé sur 12 heures : l’heure du départ se tape sur 24 heures', (tester) async {
+    for (final (typed, hour) in [('14', 14), ('6', 6)]) {
+      DateTime? picked;
+      await tester.pumpWidget(MaterialApp(locale: const Locale('fr'), supportedLocales: const [Locale('fr'), Locale('en')],
+        localizationsDelegates: frameworkLocalizations,
+        builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false), child: child!),
+        home: Builder(builder: (context) => TextButton(
+            onPressed: () async => picked = await pickWithDialogs(context, initial: tomorrowAt(15), earliest: DateTime.now()),
+            child: const Text('ouvrir')))));
+      await tester.tap(find.text('ouvrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, typed);
+      await tester.enterText(find.byType(TextField).last, '10');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(picked, tomorrowAt(hour, 10), reason: typed);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }

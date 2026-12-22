@@ -49,7 +49,9 @@ Future<DateTime?> pickWithDialogs(BuildContext context, {DateTime? initial, Date
   final start = initial == null || initial.isBefore(first) ? first : initial.isAfter(last) ? last : initial;
   final day = await showDatePicker(context: context, firstDate: first, lastDate: last, initialDate: start);
   if (day == null || !context.mounted) return null;
-  final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(start));
+  // Always on 24 hours, as every hour the app writes: on a phone set to 12 hours, « 14 » was refused.
+  final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(start),
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!));
   if (time == null) return null;
   return DateTime(day.year, day.month, day.day, time.hour, time.minute);
 }
