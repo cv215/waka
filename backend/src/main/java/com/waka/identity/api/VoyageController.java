@@ -96,7 +96,10 @@ public final class VoyageController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().cancel(token, client, id, reason)));
+            // Never the times (final review, 22 December 2026): an app of before reads this answer strictly, the new one
+            // reads its list again.
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(invoke(() -> service().cancel(token, client, id, reason)).withoutTimes());
         } finally { Arrays.fill(token, '\0'); }
     }
 

@@ -328,11 +328,17 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
 
   /// Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à
   /// une escale »): the next stopover he has not left, on a voyage whose stopovers have a length; none on one of before.
+  /// A stopover the car has gone past (it reached a stop further on, or he spoke at a later one) is over: nothing more is
+  /// asked about it (final review, 22 December 2026).
   int? _nextStopover(VoyageLive live) {
     final timings = live.timings, last = widget.voyage.stops.length - 1;
     if (widget.login.gateway is! VoyageTimesGateway || timings.length != last + 1) return null;
+    var past = live.reachedIndex ?? 0;
+    for (var i = last - 1; i > past; i--) {
+      if (timings[i].arrivedAt != null) past = i;
+    }
     for (var i = 1; i < last; i++) {
-      if (timings[i].waitMinutes > 0 && timings[i].leftAt == null) return i;
+      if (timings[i].waitMinutes > 0 && timings[i].leftAt == null && i >= past) return i;
     }
     return null;
   }

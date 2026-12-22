@@ -192,6 +192,16 @@ class VoyageControllerTest {
         mvc.perform(publish(BODY)).andExpect(status().isCreated()).andExpect(jsonPath("$.times").doesNotExist());
     }
 
+    /** Final review, 22 December 2026: an app of before reads a cancellation strictly; the new one reads its list again. */
+    @Test void aCancellationNeverCarriesTheTimes() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        UUID id = UUID.randomUUID();
+        when(service.cancel(any(), eq(client), eq(id), eq("DRIVER_CANCELLED"))).thenReturn(timed(id));
+        mvc(service).perform(own(post("/api/v1/voyages/" + id + "/cancellations")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reasonCode\":\"DRIVER_CANCELLED\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.times").doesNotExist()).andExpect(jsonPath("$.driverFirstName").value("Paul"));
+    }
+
     private MockHttpServletRequestBuilder publish(String body) {
         return own(post("/api/v1/voyages")).header("Idempotency-Key", key.toString()).contentType(MediaType.APPLICATION_JSON).content(body);
     }

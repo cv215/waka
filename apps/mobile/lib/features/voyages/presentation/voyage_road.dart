@@ -25,9 +25,12 @@ String? breaksText(VoyageRoad road) {
 /// The road time of a section (founder, 15 December 2026), under the driver's own times: the drawn road, the distance,
 /// the driving, the breaks he announced, and when one would get there. A touch opens the map.
 class RoadCard extends StatelessWidget {
-  const RoadCard({super.key, required this.plan, required this.from, required this.to, required this.mapBuilder});
+  const RoadCard({super.key, required this.plan, required this.from, required this.to, required this.mapBuilder, this.arrival});
   final VoyagePlan plan;
   final int from, to;
+  /// When the server calculated the times (founder, 22 December 2026): the arrival they give, stopovers and margin
+  /// included, so the page never shows two.
+  final DateTime? arrival;
   final RideMapBuilder mapBuilder;
 
   @override
@@ -46,7 +49,7 @@ class RoadCard extends StatelessWidget {
               : tr('+ environ {time} de pauses prévues par le chauffeur', {'time': roadTimeText(time.breaks)}), style: soft)
         else
           Text(tr('Le chauffeur n’a pas annoncé de pause.'), style: soft),
-        Text(tr('Arrivée estimée vers {hour}', {'hour': _hour(plan.stops[from].plannedAt.add(time.total))}), style: theme.textTheme.bodyLarge),
+        Text(tr('Arrivée estimée vers {hour}', {'hour': _hour(arrival ?? plan.stops[from].plannedAt.add(time.total))}), style: theme.textTheme.bodyLarge),
       ],
       open: () => RoadMapPage(title: '${plan.stops[from].place} – ${plan.stops[to].place}', points: plan.path(from, to), mapBuilder: mapBuilder),
     );

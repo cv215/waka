@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/config/local_api_configuration.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_live_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
@@ -235,6 +236,14 @@ void main() {
         await expectLater(client.voyageTimes(session(), randomLoginId(), DateTime.utc(2026, 12, 23, 6), stops, 0, 0),
             throwsA(isA<PhotoProblem>().having((p) => p.failure, 'failure', failure)), reason: code);
       }
+    });
+
+    // Final review, 22 December 2026: a ride in town whose road cannot be read keeps « momentanément indisponible » and
+    // its « Réessayer »; only the voyages say why.
+    test('une course en ville sans route reste « indisponible »', () async {
+      answer = (r, _) => reply(r, 503, {'status': 503, 'code': 'ROUTE_UNAVAILABLE'}, type: 'application/problem+json');
+      await expectLater(client.quoteRide(session(), randomLoginId(), randomLoginId(), 'shared', 1, const RidePoint(3.87, 11.52),
+          const RidePoint(3.86, 11.5)), throwsA(isA<PhotoProblem>().having((p) => p.failure, 'failure', PhotoFailure.unavailable)));
     });
   });
 }

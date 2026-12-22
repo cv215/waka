@@ -122,8 +122,9 @@ class StopoverFixture extends RoadFixture implements VoyageTimesGateway {
   final said = <String>[];
   @override
   Future<VoyageLive> moveVoyage(LoginSession s, String c, String voyage, RidePoint at) async {
+    final reached = driven.reachedIndex ?? 0; // read before the road fixture answers with its own
     await super.moveVoyage(s, c, voyage, at);
-    return driven = live(id: voyage, departed: start, at: at, reached: driven.reachedIndex ?? 0, timings: plan);
+    return driven = live(id: voyage, departed: start, at: at, reached: reached, timings: plan);
   }
   @override
   Future<VoyageLive> voyageStopArrived(LoginSession s, String c, String voyage, int index) async {
@@ -379,6 +380,15 @@ void main() {
       expect(find.byKey(const ValueKey('map')), findsOneWidget);
       expect(mapPaths.single.points.length, 5);
       await close(tester, login);
+    });
+
+    // Final review, 22 December 2026: with the times the server calculated, the road card gives the same arrival as the
+    // line above it (stopovers and margin included), never a second one.
+    testWidgets('heures calculées : la fiche du trajet dit la même arrivée que la page', (tester) async {
+      final arrival = start.add(const Duration(hours: 4, minutes: 25));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: RoadCard(plan: VoyagePlan(stops, road(short: 1, meal: 1)), from: 0, to: 2,
+          arrival: arrival, mapBuilder: plainMap))));
+      expect(find.text('Arrivée estimée vers ${arrival.toLocal().toString().substring(11, 16)}'), findsOneWidget);
     });
 
     testWidgets('deux villes cherchées : leur route, demandée une seule fois', (tester) async {
@@ -667,6 +677,22 @@ void main() {
       await tester.tap(find.text('Partir quand même'));
       await settle(tester);
       expect(g.said, ['left 1']);
+      beacon.stop();
+      await close(tester, login);
+    });
+
+    // Final review, 22 December 2026: Edéa crossed without a word; at Douala he ends his voyage, nothing is asked about Edéa.
+    testWidgets('une escale déjà dépassée sans un mot : plus de bouton pour elle, « Je suis arrivé » à la fin', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester, stopovers: true);
+      final g = gateway as StopoverFixture;
+      g.plan = timings();
+      g.driven = live(id: g.voyageId, departed: start, reached: 2, timings: g.plan);
+      final beacon = VoyageBeacon();
+      await card(tester, login, g, beacon, here: douala);
+      expect(find.text('Arrivé à Edéa'), findsNothing);
+      expect(find.text('Je repars d’Edéa'), findsNothing);
+      expect(find.text('Je suis arrivé'), findsOneWidget);
       beacon.stop();
       await close(tester, login);
     });

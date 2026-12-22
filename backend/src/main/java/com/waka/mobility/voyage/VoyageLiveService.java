@@ -228,6 +228,10 @@ public final class VoyageLiveService {
             if (index <= 0 || index >= rows.size() - 1) return VoyageException.Code.INVALID_REQUEST;
             Live live = live(voyageId);
             if (live == null || live.endedAt() != null) return VoyageException.Code.NOT_ON_ROAD;
+            // A stopover the car has gone past (it entered a stop further on, or the driver spoke at a later stopover) is
+            // over: said now, it would only tell the passengers something untrue (final review, 22 December 2026).
+            if (live.reached() != null && live.reached() > index) return null;
+            for (int later = index + 1; later < rows.size() - 1; later++) if (rows.get(later).arrivedAt() != null) return null;
             String id = voyageId.toString();
             if (!leaving) {
                 if (jdbc.update("UPDATE voyage_stop SET arrived_at=? WHERE gate_hash=? AND voyage_id=? AND stop_index=? AND arrived_at IS NULL",
@@ -354,15 +358,18 @@ public final class VoyageLiveService {
 
     /**
      * The farthest stop the car has entered; it never goes back. A stop chosen in the list is entered within
-     * {@link #TOWN_METRES} of a town or {@link #VILLAGE_METRES} of a village; a typed one by the town of the 27 it names.
+     * {@link #TOWN_METRES} of a town or {@link #VILLAGE_METRES} of a village, and a town of the list that is one of the 27
+     * anywhere in its radius, as a typed one (final review, 22 December 2026: a coach station far from the centre); a typed
+     * one by the town of the 27 it names.
      */
     static Integer reached(List<Row> rows, Integer before, GeoPoint at) {
         String nearest = CameroonCities.nearest(at.latitude().doubleValue(), at.longitude().doubleValue());
         String town = nearest == null || CameroonCities.city(nearest) == null ? null : nearest;
         java.util.function.IntPredicate in = i -> {
             Row row = rows.get(i);
-            if (row.point() != null) return CircleServiceArea.metres(row.point(), at) <= row.radius();
-            return town != null && town.equals(CameroonCities.code(row.stop().place()));
+            boolean named = town != null && town.equals(CameroonCities.code(row.stop().place()));
+            if (row.point() != null) return CircleServiceArea.metres(row.point(), at) <= row.radius() || row.radius() >= TOWN_METRES && named;
+            return named;
         };
         // Still at the last stop: a return trip ends there too, but not yet.
         boolean waiting = before != null && in.test(before);

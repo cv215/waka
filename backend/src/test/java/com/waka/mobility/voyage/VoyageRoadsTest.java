@@ -119,6 +119,24 @@ class VoyageRoadsTest {
         assertEquals(4, VoyageLiveService.reached(trip, 3, centre("YAOUNDE")));
     }
 
+    /** Final review, 22 December 2026: a town of the 27 chosen in the list is entered anywhere in its radius, as before. */
+    @Test void aTownOfTheListIsEnteredAnywhereInTheTownItNames() {
+        var trip = List.of(listed("Yaoundé, gare de Mvan", "3.868987", "11.521334", VoyageLiveService.TOWN_METRES),
+                listed("Pouma", "3.85", "10.52", VoyageLiveService.VILLAGE_METRES),
+                listed("Douala", "4.042939", "9.706202", VoyageLiveService.TOWN_METRES));
+        assertEquals(0, VoyageLiveService.reached(trip, null, new GeoPoint(new java.math.BigDecimal("3.84"), new java.math.BigDecimal("11.49"))),
+                "Mvan, 4 km from the centre of Yaoundé");
+        assertEquals(0, VoyageLiveService.reached(trip, 0, new GeoPoint(new java.math.BigDecimal("3.85"), new java.math.BigDecimal("10.58"))),
+                "6 km from Pouma: a village is only its own circle");
+        assertEquals(2, VoyageLiveService.reached(trip, 0, new GeoPoint(new java.math.BigDecimal("4.075"), new java.math.BigDecimal("9.665"))),
+                "Bonabéri, 6 km from the centre of Douala");
+    }
+    private static VoyageLiveService.Row listed(String place, String latitude, String longitude, double radius) {
+        Instant at = Instant.parse("2026-12-16T05:00:00Z");
+        return new VoyageLiveService.Row(new PersistentVoyageService.Stop(place, at), "id", new GeoPoint(new java.math.BigDecimal(latitude),
+                new java.math.BigDecimal(longitude)), radius, at, 0, null, null);
+    }
+
     /** Typed places, as before 22 December 2026: no point of their own. */
     private static List<VoyageLiveService.Row> stops(String... places) {
         Instant at = Instant.parse("2026-12-16T05:00:00Z");

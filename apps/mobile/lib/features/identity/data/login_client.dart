@@ -912,13 +912,15 @@ class LoginClient
   /// indisponible » by itself (17 December 2026). Any other 503, or one without our own body, stays a server that is down.
   /// A 503 of our own server that says why: the withdrawals not open yet, or a road our engine cannot read now (22 December
   /// 2026). Any other 5xx, a gateway's included, is simply unavailable.
-  static PhotoFailure _unavailable(int status, String? type, List<int> body) {
+  /// Only a voyage says that its road cannot be read: a ride in town keeps « momentanément indisponible » and its
+  /// « Réessayer » (final review, 22 December 2026).
+  static PhotoFailure _unavailable(int status, String? type, List<int> body, String path) {
     if (status != 503 || type != 'application/problem+json') return PhotoFailure.unavailable;
     try {
       final problem = jsonDecode(utf8.decode(body));
       return switch (problem is Map ? problem['code'] : null) {
         'WITHDRAWALS_SOON' => PhotoFailure.withdrawalsSoon,
-        'ROUTE_UNAVAILABLE' => PhotoFailure.routeUnavailable,
+        'ROUTE_UNAVAILABLE' when path.startsWith('/api/v1/voyage') => PhotoFailure.routeUnavailable,
         _ => PhotoFailure.unavailable,
       };
     } on FormatException {
@@ -963,7 +965,7 @@ class LoginClient
         final received = collected.takeBytes();
         // A gateway in front of a server that is down or restarting answers 5xx without our headers: unavailable, not an
         // out-of-date app.
-        if (response.statusCode >= 500) throw PhotoProblem(_unavailable(response.statusCode, response.headers.contentType?.mimeType, received));
+        if (response.statusCode >= 500) throw PhotoProblem(_unavailable(response.statusCode, response.headers.contentType?.mimeType, received, path));
         if (response.headers.value(HttpHeaders.cacheControlHeader) != 'no-store') {
           throw const PhotoProblem(PhotoFailure.invalidResponse);
         }

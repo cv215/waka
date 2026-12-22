@@ -56,7 +56,8 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
                 Text(tr('{place} : arrivée {at}, reprise {leaves}', {'place': v.stops[i].place, 'at': clockTime(times[i].arrivesAt),
                   'leaves': clockTime(v.stops[i].plannedAt)}), style: theme.textTheme.bodyMedium),
         ]))),
-        if (_plan case final plan?) RoadCard(plan: plan, from: _from, to: _to, mapBuilder: widget.mapBuilder),
+        if (_plan case final plan?)
+          RoadCard(plan: plan, from: _from, to: _to, mapBuilder: widget.mapBuilder, arrival: v.times == null ? null : v.arrivesAt(_to)),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
           initialValue: _from, isExpanded: true, decoration: InputDecoration(labelText: tr('Je monte à')),

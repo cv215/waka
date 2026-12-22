@@ -381,6 +381,23 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals(2, told.size(), "once per stopover");
     }
 
+    /** Final review, 22 December 2026: Edéa crossed without a word, the driver at Douala ends his voyage; nobody is told late. */
+    @Test void aStopoverTheCarAlreadyPassedChangesNothingAndTellsNobody() {
+        UUID voyage = planned(UUID.randomUUID(), inThreeHours(), 30).voyageId();
+        paidSeat(stranger, voyage, 1, 2);
+        seat(agent, voyage, 0, 2, "boarded");
+        until(start);
+        live.depart(paul.token, client, voyage);
+        until(minutes(170));
+        live.moved(paul.token, client, voyage, DOUALA);
+        assertEquals(2, live.mine(paul.token, client, voyage).reachedIndex());
+        assertNull(live.stopArrived(paul.token, client, voyage, 1).timings().get(1).arrivedAt(), "too late to say it reached Edéa");
+        clock.advance(60);
+        assertNull(live.stopLeft(paul.token, client, voyage, 1).timings().get(1).leftAt(), "too late to say it left Edéa");
+        assertTrue(told.isEmpty(), "nobody is told of a stopover already behind");
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage_late_notice WHERE gate_hash=?"));
+    }
+
     @Test void aVoyageOfBeforeIsFollowedAsBefore() {
         UUID voyage = trip(0, 0).voyageId();
         UUID seat = paidSeat(stranger, voyage, 1, 2);
