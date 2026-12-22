@@ -633,7 +633,7 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.boardVoyage, Icons.how_to_reg_outlined, tr('Embarque tes passagers'), [
         tr('Scanne le QR code de chaque passager, ou saisis son code à 6 chiffres : tu es payé à son embarquement.'),
         tr('Au départ, touche « Démarrer le voyage ». Sinon, 1 h après l’heure prévue, un passager peut annuler et tout récupérer, et tu ne peux pas déclarer un absent.'),
-        tr('Un passager absent se déclare après l’heure prévue à son arrêt : 30 % du prix sont retenus, dont la moitié pour toi.'),
+        tr('Un passager absent se déclare 10 min après l’heure prévue à son arrêt, si ta voiture l’y a attendu : voyage démarré, Ouimoon ouvert, position allumée. 30 % du prix sont retenus, dont la moitié pour toi. Il peut contester pendant 48 h.'),
         tr('Si un passager annule moins de 12 h avant le départ, 15 % sont retenus (30 % à moins de 3 h), dont la moitié pour toi. Si tu annules, chacun est remboursé en entier.'),
       ]),
     ]),

@@ -22,6 +22,7 @@ import 'vehicle_photo_models.dart';
 import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
+import 'voyage_search_models.dart';
 
 abstract interface class LoginGateway {
   Future<LoginAccount> me(LoginSession session, String client);
@@ -355,6 +356,14 @@ abstract interface class VoyageTimesGateway {
   /// The driver has reached, then leaves, the stopover [index] (neither the departure nor the arrival).
   Future<VoyageLive> voyageStopArrived(LoginSession session, String client, String voyageId, int index);
   Future<VoyageLive> voyageStopLeft(LoginSession session, String client, String voyageId, int index);
+}
+
+/// Audit of 21 December 2026 (K80): every published voyage can be found, and the passenger who paid knows his car.
+abstract interface class VoyageSearchGateway {
+  /// The voyages from [from] to [to] (a part of a stop's name, or its town; empty: any) boarded on [day] (null: any).
+  Future<VoyageSearchPage> searchVoyages(LoginSession session, String client, {String from = '', String to = '', DateTime? day, String? cursor});
+  /// Null when the seat is not (or no longer) a paid one of this account.
+  Future<VoyageCar?> voyageCar(LoginSession session, String client, String reservationId);
 }
 
 /// K44: an address and the two prices of a trip without an account. Limited per address and for the whole service by

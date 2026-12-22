@@ -48,7 +48,7 @@ class _PassengersPageState extends State<PassengersPage> {
       if (mounted) {
         setState(() => _message = problem.code == 'NOT_ON_ROAD'
             ? tr('Cette absence ne peut pas être déclarée ici : l’assistance Ouimoon règle cette place. Si la voiture n’est pas encore partie, touche d’abord « Démarrer le voyage ».')
-            : voyageMessage(problem.failure));
+            : voyageProblemText(problem));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -85,7 +85,7 @@ class _PassengersPageState extends State<PassengersPage> {
   Future<void> _confirmNoShow(PassengerView p) async {
     final who = tr('{v1} · {seats} place(s)', {'v1': _section(p), 'seats': p.seats});
     final ok = await askBefore(context, title: tr('Déclarer ce passager absent ?'),
-        text: '$who\n\n${tr('30 % du prix sont retenus et le reste lui est remboursé. Ensuite, tu ne pourras plus le faire monter.')}',
+        text: '$who\n\n${tr('Attends-le au rendez-vous 10 min après l’heure prévue, voyage démarré et position allumée : Ouimoon le vérifie. 30 % du prix sont retenus et le reste lui est remboursé. Il peut contester pendant 48 h. Ensuite, tu ne pourras plus le faire monter.')}',
         keep: tr('Retour'), act: tr('Déclarer absent'));
     if (ok && mounted) await _noShow(p);
   }

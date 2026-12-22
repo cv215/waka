@@ -8,9 +8,11 @@ const _oldPosition = Duration(minutes: 3);
 /// the car by its driver's phone; aboard, his own phone works out the arrival, even when the driver's is off.
 class VoyageLivePage extends StatefulWidget {
   const VoyageLivePage({super.key, required this.login, required this.reservation, required this.mapBuilder, required this.readPosition,
-      this.every = const Duration(seconds: 20), this.now = DateTime.now});
+      this.every = const Duration(seconds: 20), this.now = DateTime.now, this.car});
   final LoginFlow login;
   final ReservationView reservation;
+  /// The car to look for at the stop (K80); null when it is not known.
+  final VoyageCar? car;
   final RideMapBuilder mapBuilder;
   final ReadPosition readPosition;
   final Duration every;
@@ -122,7 +124,10 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
         // With large letters or a small phone, the words scroll and the map stays.
         ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
             child: SingleChildScrollView(child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _words(theme, live, plan, waiting)))))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  ..._words(theme, live, plan, waiting),
+                  if (!_aboard && widget.car != null) Padding(padding: const EdgeInsets.only(top: 12), child: VoyageCarCard(car: widget.car!)),
+                ]))))),
       ]),
     );
   }
@@ -321,7 +326,7 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     if (missing > 0) {
       final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: Text(tr('Des passagers n’ont pas donné leur code')),
-        content: Text(tr('{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Déclare-le absent après l’heure prévue.', {'seats': missing})),
+        content: Text(tr('{seats} place(s) payée(s) sans code. Demande-le avant de partir : tu es payé à l’embarquement. Un passager n’est pas venu ? Démarre le voyage ici, attends 10 min après l’heure prévue, puis déclare-le absent.', {'seats': missing})),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Partir quand même'))),
           FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Demander les codes'))),

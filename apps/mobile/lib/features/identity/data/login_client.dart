@@ -23,6 +23,7 @@ import 'vehicle_photo_models.dart';
 import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
+import 'voyage_search_models.dart';
 
 // The interfaces stay reachable from here: every screen that imports the client sees them.
 export 'login_gateways.dart';
@@ -36,7 +37,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway {
+        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -766,6 +767,33 @@ class LoginClient
   @override
   Future<VoyageLive> voyageStopLeft(LoginSession session, String client, String voyageId, int index) =>
       _stopover(session, client, voyageId, index, 'departure');
+
+  // ---- Audit of 21 December 2026: the search by the server, and the car of a paid seat (K80) ----
+
+  @override
+  Future<VoyageSearchPage> searchVoyages(LoginSession session, String client, {String from = '', String to = '', DateTime? day,
+      String? cursor}) async {
+    // One letter searches nothing yet; the server reads sixty characters at most.
+    String? words(String text) {
+      final typed = String.fromCharCodes(text.trim().runes.take(60)).trim();
+      return typed.runes.length < 2 ? null : typed;
+    }
+    String two(int n) => n.toString().padLeft(2, '0');
+    return VoyageSearchPage.parse(await _photoSend(session, client, 'POST', '/api/v1/voyages/search', 200, contentType: 'application/json',
+        maxBytes: 262144, bytes: utf8.encode(jsonEncode({'from': ?words(from), 'to': ?words(to),
+          if (day != null) 'day': '${day.year}-${two(day.month)}-${two(day.day)}', 'cursor': ?cursor}))));
+  }
+
+  @override
+  Future<VoyageCar?> voyageCar(LoginSession session, String client, String reservationId) async {
+    if (!isLoginUuid(reservationId)) throw const PhotoProblem(PhotoFailure.invalid);
+    try {
+      return VoyageCar.parse(await _photoSend(session, client, 'GET', '/api/v1/voyage-reservations/$reservationId/car', 200, maxBytes: 4096));
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.notFound) return null;
+      rethrow;
+    }
+  }
 
   /// A drawn road is a few kilobytes; five legs at most.
   /// A road drawn across the country: about 36 characters per kilometre.

@@ -19,15 +19,18 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_live_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
+import '../../identity/data/voyage_search_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../home/data/connection_zone.dart' show connectionCity, townCode, townLabel;
+import '../../home/presentation/activity_detail_page.dart' show ActivityDetailPage, ActivityItem;
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
 import '../../notifications/presentation/notifications_page.dart' show rememberVoyageRoute;
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/boarding_qr.dart';
 import '../../../core/net/single_flight.dart';
-import '../../rides/presentation/city_ride_page.dart' show ReadPosition, RideMapBuilder, RidePath, devicePosition, chosenRideMap;
+import '../../rides/presentation/car_pictures.dart' show CarPicture;
+import '../../rides/presentation/city_ride_page.dart' show CarSilhouette, ReadPosition, RideMapBuilder, RidePath, carPaint, chosenRideMap, devicePosition;
 import '../data/voyage_beacon.dart';
 import '../data/voyage_eta.dart';
 import '../data/voyage_route.dart';
@@ -40,6 +43,7 @@ part 'passengers_page.dart';
 part 'voyage_link.dart';
 part 'voyage_live_page.dart';
 part 'voyage_road.dart';
+part 'voyage_car.dart';
 
 /// Asks for a day, then an hour: from [earliest], opened on [initial].
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context, {DateTime? initial, DateTime? earliest});
@@ -103,7 +107,7 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.tooManySeats => tr('Ton véhicule approuvé ne propose pas autant de places.'),
   PhotoFailure.wrongCode => tr('Ce code ne correspond à aucun passager de ce voyage.'),
   PhotoFailure.notPaid => tr('Cette réservation n’est pas encore payée : le passager ne peut pas embarquer.'),
-  PhotoFailure.tooEarly => tr('Un passager ne peut être déclaré absent qu’après l’heure de départ prévue.'),
+  PhotoFailure.tooEarly => tr('Un passager ne peut être déclaré absent que 10 min après l’heure prévue à son arrêt.'),
   PhotoFailure.boardingLocked => tr('Trop de codes erronés : l’embarquement de ce voyage est bloqué. Contacte l’assistance Ouimoon.'),
   PhotoFailure.notFound => tr('Ce voyage n’est plus disponible.'),
   PhotoFailure.keyReused => tr('Cette demande ne correspond plus au serveur. Recommence.'),
@@ -191,6 +195,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   @override
   void dispose() {
     _routeTimer?.cancel();
+    _searchTimer?.cancel();
     _qrFlight.cancel();
     _qrWaiting.dispose();
     _fromText.dispose();
@@ -199,6 +204,110 @@ class _VoyagesPageState extends State<VoyagesPage> {
   }
 
   Timer? _routeTimer;
+
+  // ---- The search by the server (audit of 21 December 2026, K80) ----
+
+  /// Null with a server of before: its fifty first departures, filtered here.
+  VoyageSearchGateway? get _finder {
+    final gateway = widget.login.gateway;
+    return gateway is VoyageSearchGateway ? gateway as VoyageSearchGateway : null;
+  }
+  /// The voyages found so far, null before the first answer, and what asks for the following ones.
+  List<FoundVoyage>? _found;
+  String? _next, _searchProblem;
+  Timer? _searchTimer;
+  bool _searching = false;
+  /// The answer to words changed since then is dropped.
+  int _searches = 0;
+
+  Future<void> _search({bool more = false}) async {
+    final finder = _finder, session = widget.login.session, client = widget.login.clientInstance;
+    _searchTimer?.cancel();
+    if (finder == null || !mounted || session == null || client == null) return;
+    final number = ++_searches;
+    bool current() => mounted && number == _searches;
+    setState(() { _searching = true; _searchProblem = null; });
+    try {
+      final found = [if (more) ...?_found];
+      var cursor = more ? _next : null;
+      // The server reads so many voyages each time: a page may hold none although others follow.
+      for (var reads = 0; reads < 5; reads++) {
+        final page = await finder.searchVoyages(session, client, from: _fromText.text, to: _toText.text, day: _day, cursor: cursor);
+        if (!current()) return;
+        found.addAll(page.voyages);
+        cursor = page.next;
+        if (page.voyages.isNotEmpty || cursor == null) break;
+      }
+      setState(() { _found = found; _next = cursor; });
+    } on PhotoProblem catch (problem) {
+      if (current()) setState(() => _searchProblem = voyageProblemText(problem));
+      if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
+    } finally {
+      if (current()) setState(() => _searching = false);
+    }
+  }
+
+  void _chooseDay(DateTime? day) {
+    setState(() => _day = day);
+    if (_finder != null) unawaited(_search());
+  }
+
+  Future<void> _otherDay() async {
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day), last = DateTime(now.year, now.month, now.day + 62);
+    final chosen = _day;
+    final day = await showDatePicker(context: context, firstDate: today, lastDate: last,
+        initialDate: chosen == null || chosen.isBefore(today) ? today : chosen);
+    if (day != null && mounted) _chooseDay(DateTime(day.year, day.month, day.day));
+  }
+
+  // ---- The car of a paid seat, and until when an absence is contested ----
+
+  final Map<String, VoyageCar> _cars = {};
+  /// The seats whose car could not be read this time: it is said, with what to do.
+  Set<String> _carsLost = const {};
+  Map<String, DateTime> _contestUntil = const {};
+
+  bool _awaitsCar(ReservationView r) => {'confirmed', 'boarded'}.contains(r.state) &&
+      DateTime.now().isBefore(r.boardingAt.add(const Duration(days: 3)));
+
+  /// Completes the bookings; whatever is missing never hides them.
+  Future<void> _readSeats(LoginSession session, String client, List<ReservationView> reservations) async {
+    final gateway = widget.login.gateway, finder = _finder;
+    final lost = <String>{}, until = <String, DateTime>{};
+    await Future.wait([
+      if (finder != null)
+        for (final r in reservations.where(_awaitsCar)) () async {
+          try {
+            final car = await finder.voyageCar(session, client, r.reservationId);
+            car == null ? _cars.remove(r.reservationId) : _cars[r.reservationId] = car;
+          } on PhotoProblem {
+            if (!_cars.containsKey(r.reservationId)) lost.add(r.reservationId);
+          }
+        }(),
+      if (gateway is VoyageDisputeGateway)
+        for (final r in reservations.where((r) => r.state == 'no_show' && DateTime.now().isBefore(r.boardingAt.add(reportWindow)))) () async {
+          try {
+            final end = await (gateway as VoyageDisputeGateway).voyageDisputeDeadline(session, client, r.reservationId);
+            if (end != null) until[r.reservationId] = end;
+          } on PhotoProblem {
+            // The rule of before shows the button: the page asks the server again.
+            until[r.reservationId] = r.boardingAt.add(disputeWindow);
+          }
+        }(),
+    ]);
+    if (mounted) setState(() { _carsLost = lost; _contestUntil = until; });
+  }
+
+  /// Once contested, the answer is followed under « Mes signalements », or from Activité.
+  bool _contestable(ReservationView r) => r.state == 'no_show' && (_contestUntil[r.reservationId]?.isAfter(DateTime.now()) ?? false) &&
+      !(_incidents ?? const <IncidentView>[]).any((i) => i.reservationId == r.reservationId && i.category == 'payment');
+
+  /// His trip's own page: the deadline, « Contester le paiement », and the answer of the assistance.
+  Future<void> _contest(ReservationView r) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => ActivityDetailPage(login: widget.login, item: ActivityItem.voyage(r, _stateLabel(r.state)))));
+    if (mounted) await _refresh();
+  }
 
   /// The road between the two searched towns (their codes), asked once for each pair; null when it is not known.
   final Map<String, RoadLeg?> _townRoads = {};
@@ -217,7 +326,12 @@ class _VoyagesPageState extends State<VoyagesPage> {
   /// Founder, 13 December 2026: a route between two known towns, once the typing stops, is remembered (only the two
   /// town codes) so that a trip with free seats on it can be told; it is also a useful moment for the notifications.
   void _searchChanged() {
-    setState(() {});
+    setState(() => _searching = _finder != null);
+    if (_finder != null) {
+      _searches++;
+      _searchTimer?.cancel();
+      _searchTimer = Timer(const Duration(milliseconds: 400), _search);
+    }
     _rememberSearch();
   }
 
@@ -245,6 +359,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     super.didUpdateWidget(old);
     if (old.routeVisit == widget.routeVisit) return;
     _searchRoute();
+    if (_busy) unawaited(_search()); // the reading under way began with the words of before
     _refresh();
   }
 
@@ -270,7 +385,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
     try {
       await action();
     } on PhotoProblem catch (problem) {
-      if (mounted) setState(() => _message = voyageMessage(problem.failure));
+      if (mounted) setState(() => _message = voyageProblemText(problem));
       if (problem.failure == PhotoFailure.denied) await widget.login.checkAccount();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -300,9 +415,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
     }
     // All the reads at once: on a slow network one wait instead of five in a row. Only the driver's own trips wait
     // for the answer that says whether this account publishes.
-    final upcomingRead = _gateway.upcomingVoyages(session, client), reservationsRead = _gateway.myVoyageReservations(session, client),
+    final upcomingRead = _finder == null ? _gateway.upcomingVoyages(session, client) : Future.value(const <VoyageView>[]),
+        searchRead = _search(), reservationsRead = _gateway.myVoyageReservations(session, client),
         driverRead = publisher(), incidentsRead = _gateway.myIncidents(session, client), requestsRead = asked();
-    await Future.wait<Object?>([upcomingRead, reservationsRead, driverRead, incidentsRead, requestsRead]);
+    await Future.wait<Object?>([upcomingRead, searchRead, reservationsRead, driverRead, incidentsRead, requestsRead]);
     final upcoming = await upcomingRead, reservations = await reservationsRead, driver = await driverRead,
         incidents = await incidentsRead, requests = await requestsRead;
     final mine = driver ? await _gateway.myVoyages(session, client) : const <VoyageView>[];
@@ -311,6 +427,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         _upcoming = upcoming; _reservations = reservations; _mine = mine; _incidents = incidents; _driver = driver;
         _requests = requests;
       });
+      await _readSeats(session, client, reservations);
     }
   }
 
@@ -348,7 +465,16 @@ class _VoyagesPageState extends State<VoyagesPage> {
   Future<void> _reserve(VoyageView voyage, int from, int to, int seats) => _run(() async {
     final (session, client) = _context();
     final request = 'reserve:${voyage.voyageId}:$from:$to:$seats';
-    final reservation = await _gateway.reserveVoyage(session, client, _key(request), voyage.voyageId, from, to, seats);
+    final ReservationView reservation;
+    try {
+      reservation = await _gateway.reserveVoyage(session, client, _key(request), voyage.voyageId, from, to, seats);
+    } on PhotoProblem catch (problem) {
+      if (problem.code != 'UNPAID_WAITING') rethrow;
+      // Read again, so that the booking to pay is there with its « Payer ».
+      _message = voyageProblemText(problem);
+      await _load();
+      return;
+    }
     _keys.remove(request);
     _message = tr('Réservation enregistrée : {totalXaf} F. Tes places sont gardées 3 minutes : paie maintenant.', {'totalXaf': reservation.totalXaf});
     await _load();
@@ -518,13 +644,18 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   /// Step 6 of the redesign: where from, where to, which day, then simple cards; one opens the trip.
   Widget _find() {
-    final voyages = _upcoming;
-    if (voyages == null) return _busy ? const WakaLoading() : _notLoaded();
+    final finder = _finder != null;
+    final voyages = finder ? _found?.map((f) => f.voyage).toList() : _upcoming;
+    if (voyages == null) return _busy || _searching ? const WakaLoading() : _notLoaded();
     (int, int)? section(VoyageView v) => voyageSection(v, _fromText.text, _toText.text);
     DateTime dayOf(DateTime t) { final l = t.toLocal(); return DateTime(l.year, l.month, l.day); }
     final days = {for (final v in voyages) dayOf(v.stops.first.plannedAt)}.toList()..sort();
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day), tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final chosen = _day, other = chosen != null && chosen != today && chosen != tomorrow;
+    final nothingAsked = _day == null && (!finder || _fromText.text.trim().isEmpty && _toText.text.trim().isEmpty);
     final shown = [
-      for (final v in voyages)
+      if (finder) for (final f in _found!) (f.voyage, (f.fromIndex, f.toIndex))
+      else for (final v in voyages)
         if (section(v) != null && (_day == null || dayOf(v.stops.first.plannedAt) == _day)) (v, section(v)!),
     ];
     final theme = Theme.of(context);
@@ -539,17 +670,32 @@ class _VoyagesPageState extends State<VoyagesPage> {
       const SizedBox(height: 8),
       TextField(controller: _toText, onChanged: (_) => _searchChanged(), decoration: field(tr('Arrivée'), Icons.place_outlined)),
       const SizedBox(height: 10),
-      if (days.length > 1)
+      if (finder)
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          ChoiceChip(label: Text(tr('Tous')), selected: chosen == null, onSelected: (_) => _chooseDay(null)),
+          for (final d in [today, tomorrow])
+            ChoiceChip(label: Text(_dayLabel(d)), selected: chosen == d, onSelected: (_) => _chooseDay(d)),
+          ChoiceChip(avatar: other ? null : const Icon(Icons.calendar_today_outlined, size: 18), label: Text(other ? _dayLabel(chosen) : tr('Autre jour')),
+              selected: other, onSelected: (_) => _otherDay()),
+        ])
+      else if (days.length > 1)
         Wrap(spacing: 8, children: [
           ChoiceChip(label: Text(tr('Tous')), selected: _day == null, onSelected: (_) => setState(() => _day = null)),
           for (final d in days)
             ChoiceChip(label: Text(_dayLabel(d)), selected: _day == d, onSelected: (_) => setState(() => _day = d)),
         ]),
       const SizedBox(height: 8),
+      if (finder) SizedBox(height: 3, child: _searching ? const LinearProgressIndicator() : null),
+      if (_searchProblem case final problem?)
+        Padding(padding: const EdgeInsets.only(top: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Semantics(liveRegion: true, child: Text(problem)),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _searching ? null : _search, child: Text(tr('Réessayer'))),
+        ])),
       if (_townRoads['${townCode(_fromText.text)}-${townCode(_toText.text)}'] case final leg?)
         TownRoadCard(from: townLabel(townCode(_fromText.text)!), to: townLabel(townCode(_toText.text)!), leg: leg, mapBuilder: widget.mapBuilder),
-      if (shown.isEmpty)
-        Padding(padding: const EdgeInsets.only(top: 32), child: Center(child: Text(voyages.isEmpty
+      if (shown.isEmpty && _searchProblem == null && _next == null)
+        Padding(padding: const EdgeInsets.only(top: 32), child: Center(child: Text(voyages.isEmpty && nothingAsked
             ? tr('Aucun voyage à venir pour l’instant.') : tr('Aucun voyage pour cette recherche.')))),
       if (widget.login.gateway is VoyageRequestGateway) ...[
         if (shown.isEmpty) const SizedBox(height: 20),
@@ -574,6 +720,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
             ].join(' · '), style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ])),
         )),
+      if (finder && _next != null)
+        Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(onPressed: _searching ? null : () => _search(more: true),
+            icon: const Icon(Icons.expand_more), label: Text(_searching ? tr('Recherche…') : tr('Voir la suite')))),
     ]);
   }
 
@@ -626,6 +775,15 @@ class _VoyagesPageState extends State<VoyagesPage> {
                   : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': r.refundXaf, 'feePercent': r.feePercent})) +
               (r.boardingCode == null ? ''
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
+          details: switch (r.state) {
+            'awaiting_payment' when _finder != null => Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
+            'confirmed' || 'boarded' when _cars[r.reservationId] != null => VoyageCarCard(car: _cars[r.reservationId]!),
+            'confirmed' || 'boarded' when _carsLost.contains(r.reservationId) =>
+              Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.'), style: _soft),
+            'no_show' when _contestable(r) => Text(tr('Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.',
+                {'until': disputeUntilText(_contestUntil[r.reservationId]!, DateTime.now())}), style: _soft),
+            _ => null,
+          },
           // A paid seat opens its trip on the road (founder, 15 December 2026).
           main: !_followed(r) ? null : FilledButton.icon(onPressed: () => _follow(r), icon: const Icon(Icons.route_outlined),
               label: Text(tr('Suivre le voyage'))),
@@ -636,6 +794,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
                   onPressed: () => _showQr(r)),
             if (r.state == 'awaiting_payment' && widget.login.gateway is PaymentGateway)
               FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
+            if (_contestable(r))
+              FilledButton(onPressed: _busy ? null : () => _contest(r), child: Text(tr('Contester'))),
             TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
             if ({'awaiting_payment', 'confirmed'}.contains(r.state))
               TextButton(onPressed: _busy ? null : () => _confirmCancel(r), child: Text(tr('Annuler'))),
@@ -644,12 +804,17 @@ class _VoyagesPageState extends State<VoyagesPage> {
     ]);
   }
 
+  TextStyle? get _soft {
+    final theme = Theme.of(context);
+    return theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+  }
+
   /// A paid seat, until a day after its departure.
   bool _followed(ReservationView r) => widget.login.gateway is VoyageLiveGateway && {'confirmed', 'boarded'}.contains(r.state) &&
       DateTime.now().isBefore(r.boardingAt.add(const Duration(days: 1)));
 
   void _follow(ReservationView r) => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => VoyageLivePage(
-      login: widget.login, reservation: r, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition)));
+      login: widget.login, reservation: r, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition, car: _cars[r.reservationId])));
 
   /// The quick form shared with city rides (contract E1); the payment is contested from Activité only.
   Future<void> _report(String reservationId) async {
@@ -786,9 +951,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
 /// A reservation or a published voyage: its words over the whole width, its buttons under them. Beside them, on a phone,
 /// the buttons left the words a column of a few letters.
 class _TripCard extends StatelessWidget {
-  const _TripCard({required this.title, required this.subtitle, required this.actions, this.main});
+  const _TripCard({required this.title, required this.subtitle, required this.actions, this.main, this.details});
   final Widget title, subtitle;
-  final Widget? main;
+  final Widget? main, details;
   final List<Widget> actions;
 
   @override
@@ -796,6 +961,7 @@ class _TripCard extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       ListTile(title: title, subtitle: subtitle),
+      if (details case final details?) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: details),
       if (main case final main?) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 4), child: main),
       if (actions.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: actions)),

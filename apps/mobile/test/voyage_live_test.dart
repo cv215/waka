@@ -10,6 +10,7 @@ import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_live_models.dart';
 import 'package:waka_mobile/features/identity/data/voyage_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_search_models.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/voyages/data/voyage_beacon.dart';
 import 'package:waka_mobile/features/voyages/data/voyage_eta.dart';
@@ -465,6 +466,19 @@ void main() {
       expect(find.textContaining('Départ prévu'), findsOneWidget);
       expect(find.text('Environ 3\u00A0h\u00A030 de route · 240\u00A0km, + 40\u00A0min de pauses'), findsOneWidget);
       expect((reads, mapCar), (0, null));
+      await close(tester, login);
+    });
+
+    testWidgets('au rendez-vous, la page du voyage montre la voiture à chercher ; à bord, plus besoin', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      final car = VoyageCar(const DriverCardView('Paul', 'Toyota Hiace', 'Blanc', 'CE 482 AK'), 'Yaoundé Mvan', start);
+      for (final (state, shown) in [('confirmed', findsOneWidget), ('boarded', findsNothing)]) {
+        await tester.pumpWidget(MaterialApp(home: VoyageLivePage(key: ValueKey(state), login: login, reservation: reservation(gateway.voyageId, state: state),
+            mapBuilder: plainMap, readPosition: () async => null, now: () => start, car: car)));
+        await settle(tester);
+        expect(find.text('CE 482 AK', skipOffstage: false), shown, reason: state);
+      }
       await close(tester, login);
     });
 
