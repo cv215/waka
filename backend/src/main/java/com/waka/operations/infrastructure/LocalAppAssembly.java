@@ -254,7 +254,7 @@ public class LocalAppAssembly {
      */
     @Bean EmailAccounts emailAccounts(PersistentSessionService sessions, com.waka.identity.session.EmailBudget emailBudget) {
         return new EmailAccounts(sessions, profileCrypto("email"), new PasswordHasher(PasswordHasher.PRODUCTION_ITERATIONS, random),
-                emailSender(), EmailAccounts.Policy.standard(), random, emailBudget);
+                emailSender(), EmailAccounts.Policy.standard(), random, emailBudget, System.getenv("WAKA_FOUNDER_EMAIL"));
     }
     /** The service's e-mail budget (200 an hour, 1 000 a day), on the server's clock; K48 raises it for a time. */
     @Bean com.waka.identity.session.EmailBudget emailBudget(Clock clock) {

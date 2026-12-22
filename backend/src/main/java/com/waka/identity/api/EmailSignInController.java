@@ -238,6 +238,10 @@ public class EmailSignInController {
         if (error.code() == EmailException.Code.RATE_LIMITED) {
             return new ProfileHttpException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", error.retryAfterSeconds());
         }
+        // K81: the withdrawal number waits after a change of address; an older app says when to try again.
+        if (error.code() == EmailException.Code.PAYOUT_NUMBER_WAIT) {
+            return new ProfileHttpException(HttpStatus.TOO_MANY_REQUESTS, "PAYOUT_NUMBER_WAIT", error.retryAfterSeconds());
+        }
         // Founder, 19 December 2026: the app says the account is suspended, in French and in English.
         if (error.code() == EmailException.Code.ACCOUNT_SUSPENDED) return new ProfileHttpException(HttpStatus.FORBIDDEN, "ACCOUNT_SUSPENDED", 0);
         return new ResponseStatusException(switch (error.code()) {
@@ -248,6 +252,9 @@ public class EmailSignInController {
             case EMAIL_ALREADY_USED, PHONE_ALREADY_USED, NO_EMAIL -> HttpStatus.CONFLICT;
             case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case ACCOUNT_SUSPENDED -> HttpStatus.FORBIDDEN;
+            case WRONG_PROOF, EMAIL_UNCHANGED -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case PROOF_NEEDED, EMAIL_ALREADY_CONFIRMED, TEAM_ACCOUNT -> HttpStatus.CONFLICT;
+            case PAYOUT_NUMBER_WAIT -> HttpStatus.TOO_MANY_REQUESTS;
         });
     }
 }

@@ -53,6 +53,8 @@ public final class MoneySeals {
         PASSWORD("identity_account", "id", "password_hash IS NOT NULL", "password_hash"), PASSWORD_TURN(null, null, null),
         GOOGLE("identity_account", "id", "google_lookup_mac IS NOT NULL", "google_lookup_mac"),
         EMAIL("identity_account", "id", "email_lookup_mac IS NOT NULL", "email_lookup_mac"),
+        /** The changes of address made by the person (K81): a former address put back by hand opens nothing. */
+        EMAIL_TURN(null, null, null),
         /** The same address, once the person has proven it: it opens the administration to the founder and to somebody invited. */
         EMAIL_PROVEN("identity_account", "id", "email_lookup_mac IS NOT NULL AND email_verified_at IS NOT NULL", "email_lookup_mac"),
         /** The rights of the administration. */
@@ -115,6 +117,13 @@ public final class MoneySeals {
         private Kind turns() {
             return switch (this) { case PHONE -> PHONE_TURN; case PASSWORD -> PASSWORD_TURN; case POST -> POST_TURN; default -> null; };
         }
+        /**
+         * The address of an account keeps the seal it always had until the person changes it (K81): only then does its seal
+         * carry the number of the change, so the accounts of before stay as they are.
+         */
+        private Kind changes() {
+            return switch (this) { case EMAIL, EMAIL_PROVEN -> EMAIL_TURN; default -> null; };
+        }
         private String select(String condition) {
             return "SELECT " + key + (figures.isEmpty() ? "" : "," + String.join(",", figures)) + " FROM " + table + " WHERE gate_hash=? AND " + condition;
         }
@@ -164,6 +173,7 @@ public final class MoneySeals {
 
     /** Where only the last one counts, each new one takes the next number. */
     private static List<Row> inTurn(JdbcTemplate jdbc, String gate, LedgerGuard guard, Kind kind, List<Row> rows) {
+        if (kind.changes() != null) return changed(jdbc, gate, guard, kind, rows);
         if (kind.turns() == null) return rows;
         var numbered = new ArrayList<Row>();
         for (Row row : rows) {
@@ -172,6 +182,29 @@ public final class MoneySeals {
             numbered.add(row.with(turn + 1));
         }
         return numbered;
+    }
+
+    /** The rows as their seal is made: with the number of the last change of address, once there was one. */
+    private static List<Row> changed(JdbcTemplate jdbc, String gate, LedgerGuard guard, Kind kind, List<Row> rows) {
+        if (rows.isEmpty()) return rows;
+        var changes = seals(jdbc, gate, kind.changes(), rows.stream().map(Row::id).toList(), !reading());
+        return rows.stream().map(row -> asSealed(guard, kind, row, changes)).toList();
+    }
+    private static Row asSealed(LedgerGuard guard, Kind kind, Row row, Map<String, List<byte[]>> changes) {
+        int change = count(guard, kind.changes(), row.id, changes.getOrDefault(row.id, List.of()));
+        return change == 0 ? row : row.with(change);
+    }
+
+    /**
+     * The person has just changed the address of their account, and proven the new one (K81): the seals of the former
+     * address are worth nothing from now on, whoever puts it back.
+     */
+    public static void sealChangedAddress(JdbcTemplate jdbc, String gate, String account, String emailMac) {
+        LedgerGuard guard = LedgerGuard.of(gate);
+        if (guard == null) return;
+        mark(jdbc, gate, guard, Kind.EMAIL_TURN, account, count(jdbc, gate, guard, Kind.EMAIL_TURN, account));
+        sealValues(jdbc, gate, Kind.EMAIL, account, emailMac);
+        sealValues(jdbc, gate, Kind.EMAIL_PROVEN, account, emailMac);
     }
 
     /** Whether the row is as the server wrote it: read now, under a shared lock unless nothing can be written. */
@@ -188,6 +221,7 @@ public final class MoneySeals {
         for (int from = 0; from < all.size(); from += PAGE) {
             var page = all.subList(from, Math.min(all.size(), from + PAGE));
             var rows = rows(jdbc, gate, kind, page);
+            if (kind.changes() != null) rows = changed(jdbc, gate, guard, kind, rows);
             if (kind.turns() != null) rows = rows.stream().map(row -> row.with(count(jdbc, gate, guard, kind.turns(), row.id))).toList();
             var seals = seals(jdbc, gate, kind, page, false);
             rows.stream().filter(row -> sealed(guard, kind, row, seals)).map(Row::id).forEach(found::add);
@@ -349,7 +383,7 @@ public final class MoneySeals {
     /** Of these accounts, those that have any seal, even one put by hand: at worst the person asks for a new code. */
     private static Set<String> met(JdbcTemplate jdbc, String gate, List<String> accounts) {
         return accounts.isEmpty() ? Set.of() : new HashSet<>(jdbc.queryForList("SELECT DISTINCT item_id FROM money_seal WHERE gate_hash=? AND kind IN "
-                + "('PHONE','PHONE_TURN','PASSWORD','PASSWORD_TURN','GOOGLE','EMAIL','EMAIL_PROVEN') AND item_id IN (" + marks(accounts.size()) + ")",
+                + "('PHONE','PHONE_TURN','PASSWORD','PASSWORD_TURN','GOOGLE','EMAIL','EMAIL_TURN','EMAIL_PROVEN') AND item_id IN (" + marks(accounts.size()) + ")",
                 String.class, arguments(gate, accounts)));
     }
 
@@ -370,7 +404,8 @@ public final class MoneySeals {
                         (rs, n) -> row(rs, kind), gate, after);
                 var ids = page.stream().map(Row::id).toList();
                 var known = ids.isEmpty() ? Map.<String, List<byte[]>>of() : seals(jdbc, gate, kind, ids, false);
-                var turns = ids.isEmpty() || kind.turns() == null ? Map.<String, List<byte[]>>of() : seals(jdbc, gate, kind.turns(), ids, false);
+                Kind counted = kind.changes() != null ? kind.changes() : kind.turns();
+                var turns = ids.isEmpty() || counted == null ? Map.<String, List<byte[]>>of() : seals(jdbc, gate, counted, ids, false);
                 var stays = OPENING.contains(kind) ? met(jdbc, gate, ids) : new HashSet<String>();
                 if (!first && kind.again() != null && !ids.isEmpty()) {
                     stays.addAll(ids);
@@ -379,7 +414,8 @@ public final class MoneySeals {
                 }
                 for (Row row : page) {
                     all++;
-                    Row asSealed = kind.turns() == null ? row : row.with(count(guard, kind.turns(), row.id, turns.getOrDefault(row.id, List.of())));
+                    Row asSealed = kind.changes() != null ? asSealed(guard, kind, row, turns)
+                            : kind.turns() == null ? row : row.with(count(guard, kind.turns(), row.id, turns.getOrDefault(row.id, List.of())));
                     if (sealed(guard, kind, asSealed, known)) continue;
                     without++;
                     if (stays.contains(row.id)) left++; else each.accept(guard.seal().row(kind.name(), row.id, row.figures));
