@@ -233,7 +233,7 @@ class StaffNoticesMySqlVerificationTest {
         Staff marketing = member(founder, DENIS, StaffPost.MARKETING, CHEF);
         String month = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
-                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',100,100,2,NULL,1000,0,?,?,"
+                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',100,100,2,0,1000,0,?,?,"
                 + "'pending',?,?,?)", gate, month, at(), at().plusDays(30), new UUID(0, 0).toString(), at(), at());
         notices.run(now());
         assertEquals(Map.of("MONTHLY_OFFER_WAITING", 1), withoutTeam(told(founder)));

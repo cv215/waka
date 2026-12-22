@@ -211,7 +211,7 @@ class ActivityNotificationsMySqlVerificationTest {
         String month = UUID.randomUUID().toString();
         var from = LocalDateTime.of(2026, 12, 31, 23, 0);
         jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
-                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',150,150,3,NULL,1000,0,?,?,"
+                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',150,150,3,0,1000,0,?,?,"
                 + "'pending',?,?,?)", gate, month, from, from.plusMonths(1), new UUID(0, 0).toString(), from, from);
         for (String person : List.of(PAUL, AMINA)) {
             jdbc.update("INSERT INTO monthly_offer (gate_hash,id,promotion_id,account_id,discount_xaf,rides,created_at) VALUES (?,?,?,?,100,2,?)",
