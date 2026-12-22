@@ -726,7 +726,16 @@ public final class EmailAccounts {
      * other one ends, the codes asked for before stop working, and the former address is told when it was confirmed.
      */
     public void confirmAddressChange(char[] token, String client, UUID codeId, char[] code) {
-        guarded(() -> {
+        UUID changed = changeAddress(token, client, codeId, code);
+        // An address never confirmed is told nothing: without this, whoever knows the password would take the account in silence.
+        try { addressAlerts.accept(changed); } catch (RuntimeException notTold) { /* the change is done; the alert is a courtesy */ }
+    }
+    private volatile java.util.function.Consumer<UUID> addressAlerts = account -> { };
+    /** Who tells the phones of an account that its address changed. */
+    public void useAddressAlerts(java.util.function.Consumer<UUID> alerts) { addressAlerts = Objects.requireNonNull(alerts); }
+
+    private UUID changeAddress(char[] token, String client, UUID codeId, char[] code) {
+        return guarded(() -> {
             String supplied = code(code), context = crypto.contextHash(client);
             Object[] outcome = sessions.withAuthenticatedSession(token, client, session -> {
                 Instant now = sessions.currentTime();
@@ -752,7 +761,7 @@ public final class EmailAccounts {
                 // Neither address is written in the journal.
                 jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,'ACCOUNT_EMAIL_CHANGED',?,'SELF','identity_account',?,?,'CHANGED',NULL)",
                         sql(now), account.id.toString(), account.id.toString(), account.confirmed ? "WAS_CONFIRMED" : "WAS_NOT_CONFIRMED");
-                return new Object[] { null, former };
+                return new Object[] { null, former, account.id };
             });
             refuse(outcome[0]);
             // Not counted in the budget, like the warning about the withdrawal number: it follows a code already sent. An
@@ -762,7 +771,7 @@ public final class EmailAccounts {
                 try { sender.send(new EmailSender.Message((String) outcome[1], mail.subject, mail.text)); }
                 catch (Exception notSent) { /* the change is done; the warning is a courtesy */ }
             }
-            return Boolean.TRUE;
+            return (UUID) outcome[2];
         });
     }
 

@@ -411,6 +411,42 @@ class AccountEmailMySqlVerificationTest {
         }
     }
 
+    /**
+     * Second reading of 22 December 2026: an address never confirmed is told nothing (a stranger may read it), so whoever has
+     * the password could take the account without its owner knowing. The phones of the account are told, once it is done.
+     */
+    @Test void thePhonesOfTheAccountLearnThatItsAddressChanged() {
+        var told = new java.util.ArrayList<UUID>();
+        emails.useAddressAlerts(told::add);
+        Person paul = register(TYPO, client);
+        UUID id = emails.startAddressChange(paul.token, client, PAUL, PASSWORD, null);
+        char[] code = mailbox.code();
+        assertCode(EmailException.Code.INVALID_CODE, run(() -> emails.confirmAddressChange(paul.token, client, id, wrong(code))));
+        assertTrue(told.isEmpty(), "nothing changed yet");
+        emails.confirmAddressChange(paul.token, client, id, code);
+        assertEquals(List.of(paul.account), told);
+        // A phone that cannot be told never undoes the change.
+        emails.useAddressAlerts(account -> { throw new IllegalStateException("NO_PUSH"); });
+        clock.advance(3_600);
+        UUID next = emails.startAddressChange(paul.token, client, GRACE, PASSWORD, null);
+        emails.confirmAddressChange(paul.token, client, next, mailbox.code());
+        assertEquals(GRACE, emails.ownAddress(paul.token, client).email());
+    }
+
+    /**
+     * Second reading of 22 December 2026: brought back, the version of before must still open these accounts. It knows no
+     * number of change: here they are taken away, as that version reads the seals.
+     */
+    @Test void theVersionOfBeforeStillOpensAnAccountWhoseAddressChanged() {
+        Person paul = register(TYPO, client);
+        UUID id = emails.startAddressChange(paul.token, client, PAUL, PASSWORD, null);
+        emails.confirmAddressChange(paul.token, client, id, mailbox.code());
+        assertTrue(jdbc.update("DELETE FROM money_seal WHERE gate_hash=? AND kind='EMAIL_TURN' AND item_id=?", gate, paul.account.toString()) > 0);
+        assertTrue(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.EMAIL, paul.account.toString()));
+        assertTrue(MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.EMAIL_PROVEN, paul.account.toString()));
+        assertEquals(paul.account, signIn(PAUL, client).account);
+    }
+
     /** Somebody holds the database: the former address, which they read there, put back on the account. */
     @Test void aFormerAddressPutBackByHandOpensNothing() {
         Person paul = signUp(TYPO, client);

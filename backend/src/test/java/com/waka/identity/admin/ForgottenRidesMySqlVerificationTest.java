@@ -502,6 +502,25 @@ class ForgottenRidesMySqlVerificationTest {
                 "Le chauffeur ne m'a pas conduite jusqu'à l'arrivée prévue.", true).category());
     }
 
+    /** Second reading of 22 December 2026: « Urgence » touched again after each answer kept the ride, and its money, open for ever. */
+    @Test void anEmergencyHoldsTheRideUntilItsFirstAnswerOnly() {
+        Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));
+        phones(paul, aminata);
+        fund(aminata, 10_000);
+        UUID carried = boarded(aminata, paul);
+        var emergency = new com.waka.mobility.incident.EmergencyAlerts(sessions, incidents, jdbc,
+                new ProfileCrypto(keys[17], keys[18], "cle-1", new java.security.SecureRandom()), clock);
+        UUID alert = emergency.alert(paul.token, paul.client, UUID.randomUUID(), "ride", carried, null, null).alertId();
+        Instant at = boardedAt(carried).plusSeconds(TRIP_SECONDS).plus(Duration.ofHours(2));
+        assertEquals(0, rides.closeForgotten(at).finished(), "nobody answered yet");
+        assertEquals("boarded", state(carried));
+        incidents.decide(agent.token, agent.client, adminToken, UUID.randomUUID(), alert, version(alert), "no_action", "DRIVER_REACHED", null);
+        emergency.alert(paul.token, paul.client, UUID.randomUUID(), "ride", carried, null, null);
+        assertEquals(1, rides.closeForgotten(at.plusSeconds(60)).finished(), "answered once: it rings again, and holds nothing");
+        assertEquals(279, earnings(paul));
+        assertNoMoneyInHolds();
+    }
+
     /** The whole car, and a ride partly paid by Ouimoon: the same split as a ride its driver ends. */
     @Test void theWholeCarAndTheLaunchOfferAreSplitAsUsual() {
         Login paul = driver(phone(10), "CE 801-AB"), aminata = login(phone(20));

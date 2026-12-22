@@ -1593,7 +1593,8 @@ public final class PersistentRideService {
             + "WHERE p.gate_hash=r.gate_hash AND p.target_id=r.id AND p.purpose='ride' AND p.applied=1 AND p.settled_at<=?)";
     /** A report of one of the two that the assistance has not answered yet: nothing moves by itself meanwhile. */
     private static final String NOT_REPORTED = " AND NOT EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash "
-            + "AND i.ride_reservation_id=r.id AND i.state<>'decided')";
+            + "AND i.ride_reservation_id=r.id AND i.state<>'decided' AND NOT "
+            + com.waka.mobility.incident.PersistentIncidentService.ANSWERED_EMERGENCY + ")";
     private static final String DISPUTED = "EXISTS (SELECT 1 FROM incident i WHERE i.gate_hash=r.gate_hash AND i.ride_reservation_id=r.id AND i.category='payment' "
             + "AND i.reporter_role='client' AND i.state<>'decided')";
     private static final String REFUND_ASKED = "EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='pending')";

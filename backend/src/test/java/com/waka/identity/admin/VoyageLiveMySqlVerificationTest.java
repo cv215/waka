@@ -1221,6 +1221,32 @@ class VoyageLiveMySqlVerificationTest {
         assertEquals(6000, Ledger.balance(jdbc, gate, Ledger.account(stranger.account.toString())));
     }
 
+    /**
+     * Second reading of 22 December 2026: one touch of « Urgence », even by mistake, took the driver's own payment away for
+     * good. It holds it until the assistance answers, and touching it again after that answer rings again and holds nothing.
+     */
+    @Test void anAnsweredEmergencyNeverHoldsTheDriversMoney() {
+        var crypto = new ProfileCrypto(keys[9], keys[10], "test-key", new SecureRandom());
+        var incidents = new com.waka.mobility.incident.PersistentIncidentService(sessions, admin, jdbc, crypto, clock);
+        var emergency = new com.waka.mobility.incident.EmergencyAlerts(sessions, incidents, jdbc, crypto, clock);
+        UUID voyage = trip(0, 0).voyageId(), silent = paidSeat(stranger, voyage, 0, 2), answered = paidSeat(stranger, voyage, 0, 2);
+        until(start);
+        live.depart(paul.token, client, voyage);
+        UUID waiting = emergency.alert(stranger.token, client, UUID.randomUUID(), "voyage", silent, null, null).alertId();
+        UUID known = emergency.alert(stranger.token, client, UUID.randomUUID(), "voyage", answered, "117", null).alertId();
+        incidents.decide(agent.token, client, reopen(agent), UUID.randomUUID(), known, 1, "no_action", "CLIENT_JOINT", null);
+        emergency.alert(stranger.token, client, UUID.randomUUID(), "voyage", answered, null, null);
+        assertEquals("open", jdbc.queryForObject("SELECT state FROM incident WHERE gate_hash=? AND id=?", String.class, gate, known.toString()), "it rings again");
+
+        until(start.plus(Duration.ofHours(28)));
+        assertEquals(1, voyages.settleUnsettled(clock.instant()), "the one the assistance answered");
+        assertEquals("boarded", stateOf(answered));
+        assertEquals(6000, held(silent), "nobody answered yet: a person looks first");
+        incidents.decide(agent.token, client, reopen(agent), UUID.randomUUID(), waiting, 1, "no_action", "CLIENT_JOINT", null);
+        assertEquals(1, voyages.settleUnsettled(clock.instant()));
+        assertEquals(0, held(silent));
+    }
+
     /** A claim touched too soon is no trap: the passenger who comes boards, and the driver is paid as always. */
     @Test void aPassengerWhoComesAfterAllStillBoards() {
         UUID voyage = trip(0, 0).voyageId(), seat = paidSeat(stranger, voyage, 0, 2);

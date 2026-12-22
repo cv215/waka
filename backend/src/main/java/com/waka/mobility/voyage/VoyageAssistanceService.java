@@ -52,7 +52,20 @@ public final class VoyageAssistanceService {
                 code -> new Out<List<LockedVoyage>>(null, code)));
     }
 
-    public LockedDriver lockedDriver(char[] token, String client, char[] adminToken, UUID voyageId) { return null; }
+    /** Only while the voyage is blocked, never the agent's own; each reading is in the journal. */
+    public LockedDriver lockedDriver(char[] token, String client, char[] adminToken, UUID voyageId) {
+        if (voyageId == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
+        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
+            var drivers = jdbc.queryForList("SELECT driver_account_id FROM voyage WHERE gate_hash=? AND id=? AND state='published' "
+                    + "AND boarding_failures>=? AND driver_account_id<>?", String.class, gate, voyageId.toString(),
+                    PersistentVoyageService.MAX_BOARDING_FAILURES, context.accountId().toString());
+            if (drivers.isEmpty()) return new Out<LockedDriver>(null, AdminException.Code.NOT_FOUND);
+            jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
+                    LocalDateTime.ofInstant(session.serverTime(), ZoneOffset.UTC), "LOCKED_VOYAGE_DRIVER_READ", context.accountId().toString(),
+                    "ASSISTANCE", "voyage", voyageId.toString(), "HANDLING", "GRANTED", context.adminSessionId().toString());
+            return new Out<>(new LockedDriver(voyageId, UUID.fromString(drivers.getFirst())), null);
+        }, code -> new Out<LockedDriver>(null, code)));
+    }
 
     /** Resets the wrong-code counter; repeating it on an unlocked voyage changes nothing. */
     public LockedVoyage unlock(char[] token, String client, char[] adminToken, UUID voyageId, String reasonCode) {

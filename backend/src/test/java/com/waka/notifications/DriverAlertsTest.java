@@ -57,6 +57,14 @@ class DriverAlertsTest {
         assertEquals("Alert[ride_proposal]", new PushSender.Alert("Titre", "Texte", "ride_proposal", 30).toString(), "no text in logs");
     }
 
+    /** The owner of an account learns that its address changed, and what to do when it was not them. */
+    @Test void aChangedAddressIsToldWithoutAnyAddressOfTheAccount() {
+        var alert = DriverAlerts.addressChangedAlert();
+        assertEquals("L’adresse e-mail de ton compte a changé", alert.title());
+        assertEquals("C’est toi ? Tout va bien. Sinon, écris vite à assistance@ouimoon.com.", alert.body());
+        assertEquals("ouimoon_activite", PushSender.channelOf(alert.kind()));
+    }
+
     /** K86 (22 December 2026): the answer of the assistance, in words anybody may read on a locked phone. */
     @Test void theAnswerToAReportNeverSaysWhatItIsAbout() {
         for (var alert : List.of(DriverAlerts.answeredAlert(), DriverAlerts.decidedAlert(), DriverAlerts.refundRefusedAlert())) {

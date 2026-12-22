@@ -205,6 +205,11 @@ public final class MoneySeals {
         mark(jdbc, gate, guard, Kind.EMAIL_TURN, account, count(jdbc, gate, guard, Kind.EMAIL_TURN, account));
         sealValues(jdbc, gate, Kind.EMAIL, account, emailMac);
         sealValues(jdbc, gate, Kind.EMAIL_PROVEN, account, emailMac);
+        // The version of before knows no number of change: without these two, brought back, it would refuse the account. Here
+        // they count for nothing: an address that changed needs the seal with its number.
+        List<Row> withoutNumber = List.of(new Row(account, new Object[] { emailMac }));
+        insert(jdbc, gate, guard, Kind.EMAIL, withoutNumber);
+        insert(jdbc, gate, guard, Kind.EMAIL_PROVEN, withoutNumber);
     }
 
     /** Whether the row is as the server wrote it: read now, under a shared lock unless nothing can be written. */
