@@ -1476,6 +1476,10 @@ const english = <String, String>{
       'What is looked at:',
   'tes courses terminées, leur prix, partagées ou VIP, et celles qui ont été remboursées ou signalées.':
       'your finished rides, their price, shared or VIP, and those refunded or reported.',
+  'Ton bilan te montre aussi :':
+      'Your summary also shows you:',
+  'tes voyages et ce que tu as payé.':
+      'your long trips and what you paid.',
   'Jamais :':
       'Never:',
   'tes adresses, tes trajets, tes messages.':
@@ -1520,8 +1524,8 @@ const english = <String, String>{
       'No offers for now',
   'Si on t’a donné un code promo, ajoute-le ci-dessous.':
       'If someone gave you a promo code, add it below.',
-  'La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence.':
-      'The discount applies by itself when you pay for your ride. Your driver receives their normal price: Ouimoon pays the difference.',
+  'La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence. Une course coûte toujours au moins 100 F.':
+      'The discount applies by itself when you pay for your ride. Your driver receives their normal price: Ouimoon pays the difference. A ride always costs at least 100 F.',
   'Ajouter un code promo':
       'Add a promo code',
   'Code promo':

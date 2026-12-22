@@ -359,6 +359,7 @@ class MonthlyOffersMySqlVerificationTest {
         assertEquals("pending", overview(founder).months().getFirst().state());
         monthly.sweep(END);
         assertEquals("ended", overview(founder).months().getFirst().state());
+        assertNull(overview(founder).months().getFirst().decidedAt(), "nobody answered");
         assertAdmin(AdminException.Code.ALREADY_DECIDED, () -> monthly.decide(founder.token, founder.client, adminToken, id, "accept"));
         monthly.sweep(END.plus(Duration.ofHours(2)));
         assertEquals(0, count("SELECT COUNT(*) FROM monthly_offer WHERE gate_hash=?"));
@@ -374,7 +375,7 @@ class MonthlyOffersMySqlVerificationTest {
         // October: one seat at 71 F, less 14 F of SasPay, less the 100 F already given: nothing earned, nothing offered.
         assertEquals(new MonthlyOffers.Prepared(true, 0, 0), monthly.prepare(NOVEMBER));
         assertEquals("none", overview(founder()).months().getFirst().state());
-        assertEquals(1, overview(founder()).months().getFirst().people());
+        assertEquals(0, overview(founder()).months().getFirst().people(), "only those who earned something are counted");
         assertEquals("2026-10", overview(founder()).months().getFirst().basedOn());
     }
 
@@ -392,6 +393,51 @@ class MonthlyOffersMySqlVerificationTest {
         monthly.agree(aminata.token, aminata.client, true);
         assertEquals(new MonthlyOffers.Prepared(true, 1, 100), monthly.prepare(OCTOBER));
         assertEquals(798, overview(founder()).months().getFirst().earnedXaf());
+    }
+
+    /** Refunded or reported between the calculation and the founder's answer: never more than a fifth of what is left. */
+    @Test void aRideRefundedBeforeTheAnswerTakesBackAnOfferThatWouldBeTooHigh() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20)), brice = login(phone(30));
+        fund(brice, 50_000);
+        for (int i = 0; i < 20; i++) move(finished(brice, paul, Mode.SHARED, 1), SEPTEMBER);
+        monthly.agree(brice.token, brice.client, true);
+        fund(aminata, 50_000);
+        List<UUID> done = new ArrayList<>();
+        for (int i = 0; i < 20; i++) done.add(finished(aminata, paul, Mode.SHARED, 1));
+        for (UUID ride : done) move(ride, SEPTEMBER);
+        monthly.agree(aminata.token, aminata.client, true);
+        assertEquals(new MonthlyOffers.Prepared(true, 2, 400), monthly.prepare(OCTOBER));
+        Login founder = founder();
+        // 17 rides left, 969 F: 193 F at most, less than the 200 F offered. Brice loses one ride of twenty: 216 F at most, he keeps his.
+        for (int i = 0; i < 3; i++) report(done.get(i), aminata, paul, i == 0 ? "open" : "decided", i == 0 ? null : "approved");
+        String one = jdbc.queryForObject("SELECT id FROM ride_reservation WHERE gate_hash=? AND client_account_id=? ORDER BY id LIMIT 1", String.class, gate, brice.account.toString());
+        report(UUID.fromString(one), brice, paul, "decided", "approved");
+        assertEquals("active", decide(founder, overview(founder).months().getFirst().id(), "accept").state());
+        assertNull(monthly.mine(aminata.token, aminata.client).offer());
+        assertEquals(0, discount(finished(aminata, paul, Mode.SHARED, 1)));
+        assertEquals(new MonthlyOffers.Offer(100, 2, 2, END), monthly.mine(brice.token, brice.client).offer());
+    }
+
+    /** The version before V107 reads an unknown kind as an offer for newcomers, unless its uses are over: they always are. */
+    @Test void theVersionBeforeThisOneWouldGiveTheOfferToNobody() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20));
+        offered(aminata, paul);
+        assertEquals(1, count("SELECT COUNT(*) FROM promotion WHERE gate_hash=? AND kind='monthly' AND max_uses=0"));
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.update("UPDATE promotion SET max_uses=NULL WHERE gate_hash=? AND kind='monthly'", gate));
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.update("UPDATE promotion SET kind='first_rides' WHERE gate_hash=? AND kind='monthly'", gate));
+        assertEquals(100, discount(finished(aminata, paul, Mode.SHARED, 1)));
+    }
+
+    /** A line of the accounts written by hand for a ride: its own commission, which is sealed, stays the most it earned. */
+    @Test void aCommissionWrittenByHandInTheAccountsGivesNothingMore() {
+        Login paul = driver(phone(10), "CE 101-AB"), aminata = login(phone(20));
+        fund(aminata, 50_000);
+        for (int i = 0; i < 20; i++) move(finished(aminata, paul, Mode.SHARED, 1), SEPTEMBER);
+        assertTrue(jdbc.update("INSERT INTO ledger_entry (gate_hash,journal,line_no,debit_account,credit_account,amount_xaf,created_at) SELECT gate_hash,journal,99,debit_account,"
+                + "credit_account,90000,created_at FROM ledger_entry WHERE gate_hash=? AND credit_account=? AND journal LIKE 'release:hold:ride:%'", gate, Ledger.REVENUE) >= 20);
+        monthly.agree(aminata.token, aminata.client, true);
+        assertEquals(new MonthlyOffers.Prepared(true, 1, 200), monthly.prepare(OCTOBER));
+        assertEquals(1140, overview(founder()).months().getFirst().earnedXaf());
     }
 
     @Test void aFigureWrittenByHandGivesNothing() {

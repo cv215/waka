@@ -4,9 +4,14 @@
 
 -- The offer of a month is one of Ouimoon's offers (K43): same budget, same seals, same reservation by ride. What each person
 -- has is in monthly_offer.
+-- max_uses 0: the version before this one would read an unknown kind as an offer for every newcomer. With no use left, it gives
+-- it to nobody; this version counts the rides of each person instead.
 ALTER TABLE promotion
     DROP CHECK ck_promotion_kind,
-    ADD CONSTRAINT ck_promotion_kind CHECK (kind IN ('code', 'first_rides', 'monthly'));
+    ADD CONSTRAINT ck_promotion_kind CHECK (kind IN ('code', 'first_rides', 'monthly')),
+    DROP CHECK ck_promotion_uses,
+    ADD CONSTRAINT ck_promotion_uses CHECK ((kind = 'monthly' AND max_uses IS NOT NULL AND max_uses = 0)
+        OR (kind <> 'monthly' AND (max_uses IS NULL OR max_uses BETWEEN 1 AND 1000000)));
 
 -- « Mes offres sur mesure »: off for everybody at first. notice: the wording the person agreed to.
 CREATE TABLE personal_offer_consent (

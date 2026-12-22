@@ -77,6 +77,7 @@ void main() {
     expect(find.text('Recevoir des offres sur mesure\u00a0?'), findsOneWidget);
     expect(find.textContaining('tes courses terminées, leur prix'), findsOneWidget);
     expect(find.textContaining('remboursées ou signalées'), findsOneWidget);
+    expect(find.textContaining('tes voyages et ce que tu as payé'), findsOneWidget);
     expect(find.textContaining('tes adresses, tes trajets, tes messages'), findsOneWidget);
     await tester.tap(find.text('Pas maintenant'));
     await settle(tester);

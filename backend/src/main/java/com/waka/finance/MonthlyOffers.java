@@ -132,7 +132,8 @@ public class MonthlyOffers {
     /** One month of the caller, from the rides and the seats the account keeps. */
     private Month summary(String account, LocalDate month) {
         LocalDateTime from = sql(start(month)), to = sql(start(month.plusMonths(1)));
-        long[] city = jdbc.queryForObject("SELECT COUNT(*),COALESCE(SUM(r.mode='vip'),0),COALESCE(SUM(r.price_xaf-r.discount_xaf),0),COALESCE(SUM(r.discount_xaf),0),"
+        long[] city = jdbc.queryForObject("SELECT COUNT(*),COALESCE(SUM(r.mode='vip'),0),COALESCE(SUM(r.price_xaf-r.discount_xaf),0),"
+                + "COALESCE(SUM(IF(EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='approved'),0,r.discount_xaf)),0),"
                 + "COALESCE(SUM((SELECT COALESCE(SUM(f.amount_xaf),0) FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id "
                 + "AND f.state='approved')),0) FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id=? AND r.state='finished' AND r.ended_at>=? AND r.ended_at<?",
                 (rs, n) -> new long[] { rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5) }, gate, account, from, to);
@@ -199,9 +200,9 @@ public class MonthlyOffers {
         int percent = percent(people);
         Map<String, Share> shares = new java.util.LinkedHashMap<>();
         long offered = 0, earned = 0, largest = 0;
-        int rides = 0, most = 0;
+        int rides = 0, most = 0, useful = 0;
         for (Earned one : people) {
-            earned += Math.max(0, one.earnedXaf);
+            if (one.earnedXaf > 0) { earned += one.earnedXaf; useful++; }
             Share share = share(one.earnedXaf, one.pricesXaf, one.rides, percent);
             if (share == null) continue;
             shares.put(one.account, share);
@@ -211,19 +212,19 @@ public class MonthlyOffers {
             largest = Math.max(largest, share.worthXaf());
         }
         long dearest = shares.values().stream().mapToLong(Share::discountXaf).max().orElse(0), total = offered, all = earned, best = largest;
-        int allRides = rides, mostRides = most;
+        int allRides = rides, mostRides = most, earners = useful;
         try {
             transaction.executeWithoutResult(tx -> {
                 String offer = shares.isEmpty() ? null : UUID.randomUUID().toString();
                 if (offer != null) {
                     jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
-                            + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',?,?,?,NULL,?,0,?,?,"
+                            + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',?,?,?,0,?,0,?,?,"
                             + "'pending',?,?,?)", gate, offer, dearest, dearest, mostRides, Math.max(MIN_BUDGET_XAF, total), sql(now), sql(ends), SERVER, sql(now), sql(now));
                     MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER_ASKED, offer);
                 }
                 // The key of the month: a second server stops here and writes nothing.
                 jdbc.update("INSERT INTO monthly_offer_run (gate_hash,month_start,promotion_id,people,offers,rides,earned_xaf,offered_xaf,largest_xaf,share_percent,computed_at) "
-                        + "VALUES (?,?,?,?,?,?,?,?,?,?,?)", gate, java.sql.Date.valueOf(month), offer, people.size(), shares.size(), allRides, all, total, best, percent, sql(now));
+                        + "VALUES (?,?,?,?,?,?,?,?,?,?,?)", gate, java.sql.Date.valueOf(month), offer, earners, shares.size(), allRides, all, total, best, percent, sql(now));
                 shares.forEach((account, share) -> {
                     // Somebody who said no since they were read above gets nothing.
                     String id = UUID.randomUUID().toString();
@@ -254,9 +255,10 @@ public class MonthlyOffers {
         for (int i = 0; i < accounts.size(); i++) arguments[i + 2] = accounts.get(i);
         arguments[accounts.size() + 2] = sql(from);
         arguments[accounts.size() + 3] = sql(to);
-        // The commission is the one the ledger received; a ride whose money has not moved yet, or never did, has none.
+        // The commission is the one the ledger received, never more than the ride's own, which its seal covers; a ride whose money has
+        // not moved yet, or never did, has none.
         var rides = jdbc.query("SELECT r.id,r.client_account_id,r.price_xaf,r.discount_xaf,r.client_referrer_bonus_xaf+r.driver_referrer_bonus_xaf,"
-                + "(SELECT COALESCE(SUM(l.amount_xaf),0) FROM ledger_entry l WHERE l.gate_hash=r.gate_hash AND l.journal=CONCAT('release:hold:ride:',r.id) AND l.credit_account=?) "
+                + "LEAST(r.commission_xaf,(SELECT COALESCE(SUM(l.amount_xaf),0) FROM ledger_entry l WHERE l.gate_hash=r.gate_hash AND l.journal=CONCAT('release:hold:ride:',r.id) AND l.credit_account=?)) "
                 + "FROM ride_reservation r WHERE r.gate_hash=? AND r.client_account_id IN (" + String.join(",", java.util.Collections.nCopies(accounts.size(), "?")) + ") "
                 + "AND r.state='finished' AND r.ended_at>=? AND r.ended_at<? "
                 + "AND NOT EXISTS (SELECT 1 FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state<>'rejected') "
@@ -338,13 +340,35 @@ public class MonthlyOffers {
                 }
                 if (waits) jdbc.update("UPDATE promotion SET state=?,decided_by=?,decided_at=?,updated_at=? WHERE gate_hash=? AND id=?", next, actor, sql(now), sql(now), gate, offer);
                 else jdbc.update("UPDATE promotion SET state=?,updated_at=? WHERE gate_hash=? AND id=?", next, sql(now), gate, offer);
-                if ("accept".equals(decision)) MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER, offer);
+                if ("accept".equals(decision)) {
+                    MoneySeals.seal(jdbc, gate, MoneySeals.Kind.OFFER, offer);
+                    takeBack(offer, now);
+                }
                 String event = switch (decision) { case "accept" -> "ACCEPTED"; case "refuse" -> "REFUSED"; default -> "STOPPED"; };
                 jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                         sql(now), "MONTHLY_OFFER_" + event, actor, "HABILITATIONS", "promotion", offer, "MONTHLY_OFFER", event, context.adminSessionId().toString());
             }
             return new Out<>(campaigns(offer, now, context).getFirst(), null);
         }, code -> new Out<Campaign>(null, code)));
+    }
+
+    /**
+     * A ride refunded or reported between the calculation and the founder's answer: whoever was offered more than their share of
+     * what is left gets nothing. Nobody has seen their offer yet.
+     */
+    private void takeBack(String offer, Instant now) {
+        LocalDate month = jdbc.queryForObject("SELECT month_start FROM monthly_offer_run WHERE gate_hash=? AND promotion_id=?", java.sql.Date.class, gate, offer).toLocalDate();
+        Map<String, Long> worth = new java.util.TreeMap<>();
+        jdbc.query("SELECT account_id,discount_xaf*rides FROM monthly_offer WHERE gate_hash=? AND promotion_id=? AND withdrawn_at IS NULL",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> worth.put(rs.getString(1), rs.getLong(2)), gate, offer);
+        List<String> accounts = List.copyOf(worth.keySet());
+        for (int first = 0; first < accounts.size(); first += PAGE) {
+            var page = accounts.subList(first, Math.min(accounts.size(), first + PAGE));
+            for (Earned one : earned(page, start(month.minusMonths(1)), start(month))) {
+                if (worth.get(one.account) * 100 <= Math.max(0, one.earnedXaf) * SHARE_PERCENT) continue;
+                jdbc.update("UPDATE monthly_offer SET withdrawn_at=? WHERE gate_hash=? AND promotion_id=? AND account_id=?", sql(now), gate, offer, one.account);
+            }
+        }
     }
 
     private List<Campaign> campaigns(String offer, Instant now, PersistentAdminService.AdminContext context) {

@@ -128,7 +128,7 @@ class _OffersPageState extends State<OffersPage> {
             const SizedBox(height: 12),
           ],
         if (offers != null && (offers.isNotEmpty || monthly)) ...[
-          Text(tr('La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence.'), style: muted),
+          Text(tr('La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence. Une course coûte toujours au moins 100 F.'), style: muted),
           const Divider(height: 32),
         ],
         Text(tr('Ajouter un code promo'), style: theme.textTheme.titleMedium),

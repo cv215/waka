@@ -415,7 +415,8 @@ public final class PromotionService {
 
     private static boolean usable(JdbcTemplate jdbc, String gate, Candidate c, String account, Instant now, boolean typing) {
         if (!"active".equals(c.state) || now.isBefore(c.startsAt) || !now.isBefore(c.endsAt) || c.spentXaf >= c.budgetXaf) return false;
-        if (c.maxUses != null && uses(jdbc, gate, c.id, null) >= c.maxUses) return false;
+        // The month's offer has max_uses 0 for the versions that do not know it (V107): each person's own rides are its limit.
+        if (!MONTHLY.equals(c.kind) && c.maxUses != null && uses(jdbc, gate, c.id, null) >= c.maxUses) return false;
         if (uses(jdbc, gate, c.id, account) >= c.ridesPerClient) return false;
         if (MONTHLY.equals(c.kind)) return true;
         if ("code".equals(c.kind)) {

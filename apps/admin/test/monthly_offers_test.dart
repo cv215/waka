@@ -26,12 +26,14 @@ void main() {
     final good = MonthlyCampaign.parse(campaign());
     expect((good.offeredXaf, good.mayDecide, good.offers), (450, true, 3));
     expect(MonthlyCampaign.parse(campaign(state: 'none')).id, isNull);
+    // The server ends a month nobody answered: no decision, no date, and the page must still open.
+    expect(MonthlyCampaign.parse({...campaign(state: 'ended'), 'decidedAt': null}).decidedAt, isNull);
     for (final bad in <Map<String, Object?>>[
       {...campaign(), 'offeredXaf': 501}, {...campaign(), 'earnedXaf': 9000000, 'offeredXaf': 500050}, {...campaign(), 'sharePercent': 21},
       {...campaign(), 'offers': 5}, {...campaign(), 'rides': 31}, {...campaign(), 'rides': 2}, {...campaign(), 'largestXaf': 451}, {...campaign(), 'spentXaf': 50},
       campaign(state: 'active', spent: 451, uses: 5), campaign(state: 'active', spent: 450, uses: 6), campaign(state: 'active', mayDecide: true),
       campaign(state: 'paused'), {...campaign(), 'accountId': offerId}, {...campaign(), 'id': null}, {...campaign(state: 'none'), 'id': offerId},
-      {...campaign(state: 'refused'), 'decidedAt': null}, {...campaign(), 'month': '2027-13'}, {...campaign(), 'earnedXaf': -1}, {...campaign()}..remove('uses'),
+      {...campaign(state: 'refused'), 'decidedAt': null}, {...campaign(state: 'ended', spent: 50, uses: 1), 'decidedAt': null}, {...campaign(state: 'active'), 'decidedAt': null}, {...campaign(), 'month': '2027-13'}, {...campaign(), 'earnedXaf': -1}, {...campaign()}..remove('uses'),
     ]) {
       expect(() => MonthlyCampaign.parse(bad), throwsA(isA<ResponseShapeError>()), reason: '$bad');
     }
@@ -82,9 +84,14 @@ void main() {
 
   testWidgets('l’équipe voit les totaux sans aucun bouton ; un mois sans remise le dit', (tester) async {
     await open(tester, ['PROMOTIONS', 'PROMOTION_APPROVAL', 'FINANCE'], (server) => server.on(path, (_) => g.json(200, months([
-      campaign(mayDecide: false), {...campaign(state: 'active'), 'month': '2026-12', 'basedOn': '2026-11'}, {...campaign(state: 'none'), 'month': '2026-11', 'basedOn': '2026-10'}]))));
+      campaign(mayDecide: false), {...campaign(state: 'ended'), 'month': '2026-12', 'basedOn': '2026-11', 'decidedAt': null},
+      {...campaign(state: 'none'), 'month': '2026-11', 'basedOn': '2026-10'},
+      {...campaign(state: 'none'), 'month': '2026-10', 'basedOn': '2026-09', 'people': 0, 'earnedXaf': 0}]))));
+    expect(find.text('Sans réponse'), findsOneWidget);
+    expect(find.text('Personne n’a eu de remise ce mois-là.'), findsOneWidget);
+    expect(find.text('Aucune course de septembre ne donnait droit à une remise.'), findsOneWidget);
     expect(find.text('En attente d’accord'), findsOneWidget);
-    expect(find.text('Aucune remise'), findsOneWidget);
+    expect(find.text('Aucune remise'), findsNWidgets(2));
     expect(find.text('Les courses d’octobre ne permettaient aucune remise sans perte.'), findsOneWidget);
     for (final absent in ['Accorder la remise', 'Refuser la remise', 'Arrêter la remise']) {
       expect(find.text(absent), findsNothing, reason: absent);

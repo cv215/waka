@@ -1189,8 +1189,9 @@ class PromotionView {
   }
 }
 
-/// K88: one month of « Remise du mois, sur mesure », totals only. [people] had rides and had agreed; [offers] of them get
-/// something. [offeredXaf] is the most the month may cost, never above a fifth of [earnedXaf] nor 500 000 F.
+/// K88: one month of « Remise du mois, sur mesure », totals only. [people] had agreed and earned Ouimoon something; [offers] of them get
+/// something. [offeredXaf] is the most the month may cost, never above a fifth of [earnedXaf] nor 500 000 F. A month nobody
+/// answered ends without [decidedAt].
 class MonthlyCampaign {
   const MonthlyCampaign(this.month, this.basedOn, this.id, this.state, this.people, this.offers, this.rides, this.earnedXaf, this.sharePercent,
       this.offeredXaf, this.largestXaf, this.spentXaf, this.uses, this.endsAt, this.computedAt, this.decidedAt, this.mayDecide);
@@ -1215,7 +1216,7 @@ class MonthlyCampaign {
     final none = state == 'none', waits = state == 'pending';
     if (none != (c.id == null) || none != (c.offers == 0) || none != (c.offeredXaf == 0) || c.offers > c.people || c.rides < c.offers || c.rides > c.offers * 10 ||
         c.sharePercent > 20 || c.offeredXaf > 500000 || c.offeredXaf * 5 > c.earnedXaf || c.largestXaf > c.offeredXaf || c.spentXaf > c.offeredXaf ||
-        c.uses > c.rides || (c.decidedAt == null) != (none || waits) || (waits && c.spentXaf != 0) || (mayDecide && !waits)) {
+        c.uses > c.rides || (none || waits ? c.decidedAt != null : c.decidedAt == null && (state != 'ended' || c.uses != 0 || c.spentXaf != 0)) || (waits && c.spentXaf != 0) || (mayDecide && !waits)) {
       throw const ResponseShapeError();
     }
     return c;
