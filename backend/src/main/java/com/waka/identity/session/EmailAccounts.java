@@ -634,20 +634,15 @@ public final class EmailAccounts {
             AddressRow seen = (AddressRow) first[1];
             if (!passwords.matches(password, seen.passwordHash)) throw failure(EmailException.Code.WRONG_PROOF);
             return sendChangeCode(token, client, address, target, network, (account, now) -> {
-                // The password changed since, or was put there by hand.
-                if (!account.id.equals(seen.id) || !seen.passwordHash.equals(account.passwordHash) || !genuine(MoneySeals.Kind.PASSWORD, account.id)) {
-                    return EmailException.Code.WRONG_PROOF;
-                }
-                jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, account.emailMac);
-                return null;
+                return provenBy(seen, account);
             });
         });
     }
 
     /**
      * The same for an account without a password: a Google sign-in just checked by GoogleIdTokenVerifier, never used before,
-     * of the very Google account that opens this one. An account that has a password gives it: a session left open is enough
-     * to link a Google account, which therefore proves nothing there.
+     * of the very Google account that opens this one. An account that has a password gives it: before 22 December 2026 a
+     * session left open was enough to link a Google account, which therefore proves nothing there.
      */
     public UUID startAddressChange(char[] token, String client, String newEmail, String googleSubject, String idToken, Instant tokenExpiresAt, String network) {
         return guarded(() -> {
@@ -661,6 +656,43 @@ public final class EmailAccounts {
                         ? null : EmailException.Code.WRONG_PROOF;
             });
         });
+    }
+
+    /**
+     * Links to the signed-in account a Google account just checked by GoogleIdTokenVerifier. An account that has a password
+     * gives it, with the same tries as {@link #startAddressChange}: otherwise whoever holds an open session links their own
+     * Google account and still opens this one after a new password. {@code password} is null when none was given
+     * (PROOF_NEEDED if the account has one). A SessionException says what the Google account or this one already has.
+     */
+    public void linkGoogle(char[] token, String client, char[] password, String googleSubject, String idToken, Instant tokenExpiresAt) {
+        AddressRow seen = password == null ? null : guarded(() -> {
+            if (password.length == 0) throw failure(EmailException.Code.INVALID_REQUEST);
+            // Counted before the slow check, with the failed sign-ins of the same address (see signIn).
+            Object[] first = sessions.withAuthenticatedSession(token, client, session -> {
+                AddressRow account = addressRow(session.accountId());
+                if (account == null || account.passwordHash == null) return new Object[] { null, null };
+                return new Object[] { passwordTry(account.emailMac, sessions.currentTime()), account };
+            });
+            refuse(first[0]);
+            AddressRow account = (AddressRow) first[1];
+            if (account != null && !passwords.matches(password, account.passwordHash)) throw failure(EmailException.Code.WRONG_PROOF);
+            return account;
+        });
+        refuse(sessions.linkGoogle(token, client, googleSubject, idToken, tokenExpiresAt, id -> {
+            AddressRow account = addressRow(id);
+            if (account == null || account.passwordHash == null) return null;
+            return seen == null ? EmailException.Code.PROOF_NEEDED : provenBy(seen, account);
+        }));
+    }
+
+    /** Null when the password found right on {@code seen} is still the one of the account; its tries are then forgotten. */
+    private EmailException.Code provenBy(AddressRow seen, AddressRow account) {
+        // The password changed since, or was put there by hand.
+        if (!account.id.equals(seen.id) || !seen.passwordHash.equals(account.passwordHash) || !genuine(MoneySeals.Kind.PASSWORD, account.id)) {
+            return EmailException.Code.WRONG_PROOF;
+        }
+        jdbc.update("DELETE FROM identity_password_failure WHERE gate_hash=? AND email_mac=?", gate, account.emailMac);
+        return null;
     }
 
     private UUID sendChangeCode(char[] token, String client, String address, String target, String network,

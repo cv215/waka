@@ -3375,4 +3375,7 @@ const english = <String, String>{
   'La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.': 'The car and the meeting place could not be read: tap Refresh.',
   'Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.':
       'The driver or support marked you absent. Were you at the meeting place? You can dispute it {until}.',
+  'Pour prouver que c’est toi, saisis d’abord le mot de passe de ce compte.':
+      'To prove that it is you, first enter the password of this account.',
+  'Choisis maintenant le compte Google à associer.': 'Now choose the Google account to link.',
 };
