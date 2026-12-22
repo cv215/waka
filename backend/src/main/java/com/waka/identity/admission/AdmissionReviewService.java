@@ -53,6 +53,12 @@ public final class AdmissionReviewService {
             com.waka.identity.files.IdentityVideoService.ForFile identityVideo, String approvalLevel, boolean own) {
         @Override public String toString() { return "AdmissionDetail[REDACTED]"; }
     }
+    /** K82: the candidate's latest file, refused, as he reads it; {@code details} is the examiner's explanation, for the screen only. */
+    public record Refusal(UUID applicationId, String requestedCategory, String reasonCode, String details, Instant decidedAt) {
+        @Override public String toString() { return "Refusal[REDACTED]"; }
+    }
+    /** How long a driver who kept his approved profile still reads that his change of situation was refused. */
+    static final java.time.Duration CHANGE_REFUSAL_SHOWN = java.time.Duration.ofDays(30);
     private record Out<T>(T value, AdmissionException.Code refusal) { }
     private final PersistentSessionService sessions;
     private final PersistentAdminService admin;
@@ -60,6 +66,7 @@ public final class AdmissionReviewService {
     private final JdbcTemplate jdbc;
     private final AdmissionCrypto crypto;
     private final String gate;
+    private volatile java.util.function.BiConsumer<UUID, String> decided = (candidate, action) -> { };
 
     public AdmissionReviewService(PersistentSessionService sessions, PersistentAdminService admin,
             PersistentDriverApplicationService applications, JdbcTemplate jdbc, AdmissionCrypto crypto) {
@@ -71,6 +78,9 @@ public final class AdmissionReviewService {
         if (!sessions.usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("REVIEW_DEPENDENCIES_MISMATCH");
         this.gate = sessions.identityGateHash();
     }
+
+    /** K82: who tells the candidate (his account, the action), once the decision is kept; never for the same decision sent again. */
+    public void useDecisionAlerts(java.util.function.BiConsumer<UUID, String> alerts) { decided = Objects.requireNonNull(alerts); }
 
     /** A37 limited to admission: submitted files waiting for a decision, never the agent's own (except the founder's); the first page. */
     public List<WorkItem> workItems(char[] token, String client, char[] adminToken) {
@@ -156,7 +166,8 @@ public final class AdmissionReviewService {
             if (review == null || review.documentId == null || !seen.add(review.documentId.toString())
                     || invalidResult(review.result, review.reasonCode)) throw invalid();
         }
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
+        var candidate = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        Decision made = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             String agent = context.accountId().toString();
             String request = crypto.mac("admission-decision-request-v1", agent, applicationId.toString(), key.toString());
             // Without waivers the payload stays the v2 one, so earlier decisions are still found on replay.
@@ -179,6 +190,7 @@ public final class AdmissionReviewService {
             var level = ExaminerLevel.of(jdbc, gate, context);
             boolean own = examined.candidate().equals(context.accountId()), incomplete = false;
             if (own && level != ExaminerLevel.FOUNDER) return new Out<Decision>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
+            candidate.set(examined.candidate());
             List<Waiver> applied = new ArrayList<>(waivers);
             String recorded = reasonCode;
             Map<String, UUID> current = currentPhotos(applicationId);
@@ -276,6 +288,11 @@ public final class AdmissionReviewService {
             return new Out<>(new Decision(id, applicationId, expectedVersion, action, shownReason(recorded), text,
                     sortedReviews(photoReviews), documentReviewsOf(id), waiversOf(id, recorded), now, false), null);
         }, AdmissionReviewService::refusedByAdmin));
+        if (!made.idempotentReplay() && candidate.get() != null) {
+            try { decided.accept(candidate.get(), action); }
+            catch (RuntimeException untold) { /* the decision is kept, and the candidate reads it in the app */ }
+        }
+        return made;
     }
 
     /**
@@ -333,6 +350,29 @@ public final class AdmissionReviewService {
                     (rs, n) -> rs.getString(1), gate, applicationId.toString(), session.accountId().toString());
             if (owned.isEmpty()) return new Out<List<Decision>>(null, AdmissionException.Code.NOT_FOUND);
             return new Out<>(decisions(applicationId), null);
+        }));
+    }
+
+    /**
+     * K82 (audit of 21 December 2026): a refused file is closed, so that « my file » answered « none » and the app asked for
+     * the type of driver again. The latest refusal of the caller's own, or null: none, or another file opened since. A driver
+     * who kept his approved profile reads it for {@link #CHANGE_REFUSAL_SHOWN}.
+     */
+    public Refusal candidateRefusal(char[] token, String client) {
+        return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
+            String account = session.accountId().toString();
+            record Closed(UUID application, String category, UUID decision, boolean serving) { }
+            var closed = jdbc.query("SELECT a.id,a.requested_category,d.id,EXISTS (SELECT 1 FROM driver_application s WHERE s.gate_hash=a.gate_hash "
+                    + "AND s.account_id=a.account_id AND s.state='approved') FROM driver_application a JOIN admission_decision d ON d.gate_hash=a.gate_hash "
+                    + "AND d.application_id=a.id AND d.action='refuse' WHERE a.gate_hash=? AND a.account_id=? AND a.state='refused' AND NOT EXISTS (SELECT 1 "
+                    + "FROM driver_application n WHERE n.gate_hash=a.gate_hash AND n.account_id=a.account_id AND n.id<>a.id AND n.created_at>=d.decided_at) "
+                    + "ORDER BY d.decided_at DESC,d.id DESC LIMIT 1", (rs, n) -> new Closed(UUID.fromString(rs.getString(1)), rs.getString(2),
+                            UUID.fromString(rs.getString(3)), rs.getBoolean(4)), gate, account);
+            if (closed.isEmpty()) return new Out<Refusal>(null, null);
+            Closed last = closed.getFirst();
+            Decision decision = decision(last.decision);
+            if (last.serving && decision.decidedAt.plus(CHANGE_REFUSAL_SHOWN).isBefore(session.serverTime())) return new Out<Refusal>(null, null);
+            return new Out<>(new Refusal(last.application, last.category, decision.reasonCode, decision.details, decision.decidedAt), null);
         }));
     }
 

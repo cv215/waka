@@ -1014,13 +1014,18 @@ public class LocalAppAssembly {
      */
     @Bean DriverAlerts driverAlerts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
             PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
-            PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive) {
+            PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
+            AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
         // Founder, 22 December 2026: the passengers of a voyage told of a stopover and of a delay.
         voyageLive.useAlerts(alerts);
+        // K82 (audit of 21 December 2026): the candidate learns the decision on his file, and what he must send again.
+        reviews.useDecisionAlerts(alerts::fileDecided);
+        pieces.useCorrectionAlerts(alerts::pieceToSendAgain);
+        videos.useRefusalAlerts(alerts::videoToMakeAgain);
         // Founder, 15 December 2026: the driver learns that his client paid, for a ride as for a booking on his voyage.
         payments.useServicePaid((purpose, id) -> {
             if ("ride".equals(purpose)) rides.paid(id);

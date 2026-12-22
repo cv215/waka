@@ -71,6 +71,7 @@ public final class IdentityVideoService {
     private final PrivateFileStore store;
     private final PersistentAdminService admin;
     private final String gate;
+    private volatile java.util.function.Consumer<UUID> refusals = person -> { };
 
     public IdentityVideoService(PersistentSessionService sessions, JdbcTemplate jdbc, PrivateFileStore store, PersistentAdminService admin) {
         this.sessions = Objects.requireNonNull(sessions);
@@ -81,6 +82,9 @@ public final class IdentityVideoService {
         if (store.reusesSessionKey(sessions)) throw new IllegalArgumentException("FILES_SESSION_KEY_REUSE");
         this.gate = sessions.identityGateHash();
     }
+
+    /** K82: who tells the person that the video is to make again, once the refusal is kept. */
+    public void useRefusalAlerts(java.util.function.Consumer<UUID> alerts) { refusals = Objects.requireNonNull(alerts); }
 
     /** The caller's own verification. */
     public Status status(char[] token, String client) {
@@ -234,6 +238,7 @@ public final class IdentityVideoService {
         if ("accept".equals(action) ? reasonCode != null : reasonCode == null || !REASONS.containsKey(reasonCode)) {
             throw new FileException(FileException.Code.INVALID_REQUEST);
         }
+        var person = new java.util.concurrent.atomic.AtomicReference<UUID>();
         Outcome<Decision> outcome = admin().withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             String agent = context.accountId().toString();
             Instant now = session.serverTime();
@@ -258,9 +263,14 @@ public final class IdentityVideoService {
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                     sql(now), "IDENTITY_VIDEO_DECISION", agent, "ADMISSION", "identity_video", videoId.toString(),
                     reasonCode == null ? "ACCEPTED" : reasonCode, state.toUpperCase(java.util.Locale.ROOT), context.adminSessionId().toString());
+            person.set(row.account);
             return new Outcome<>(decision(videoId, false), null);
         }, code -> new Outcome<Decision>(null, adminRefusal(code)));
         if (outcome.refusal != null) throw new FileException(outcome.refusal);
+        if ("refuse".equals(action) && !outcome.value.idempotentReplay() && person.get() != null) {
+            try { refusals.accept(person.get()); }
+            catch (RuntimeException untold) { /* the video page says it too */ }
+        }
         return outcome.value;
     }
 

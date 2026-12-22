@@ -208,7 +208,12 @@ class IdentityVideoMySqlVerificationTest {
         assertEquals("client", videos.queue(odile.token, client, odileAdmin).getFirst().person(), "no driver file: a client's video");
         assertFile(FileException.Code.INVALID_REQUEST, () -> videos.decide(odile.token, client, odileAdmin, first.videoId(), UUID.randomUUID(), "refuse", null));
         assertFile(FileException.Code.INVALID_REQUEST, () -> videos.decide(odile.token, client, odileAdmin, first.videoId(), UUID.randomUUID(), "refuse", "<b>"));
-        videos.decide(odile.token, client, odileAdmin, first.videoId(), UUID.randomUUID(), "refuse", "CARD_UNREADABLE");
+        List<UUID> told = new java.util.ArrayList<>();
+        videos.useRefusalAlerts(who -> { told.add(who); throw new IllegalStateException("PHONE_SERVICE_DOWN"); });
+        UUID refusal = UUID.randomUUID();
+        videos.decide(odile.token, client, odileAdmin, first.videoId(), refusal, "refuse", "CARD_UNREADABLE");
+        assertTrue(videos.decide(odile.token, client, odileAdmin, first.videoId(), refusal, "refuse", "CARD_UNREADABLE").idempotentReplay());
+        assertEquals(List.of(paul.account), told, "K82: he is told once that the video is to make again");
         var refused = videos.status(paul.token, client);
         assertEquals("refused", refused.state());
         assertEquals("CARD_UNREADABLE", refused.reasonCode());

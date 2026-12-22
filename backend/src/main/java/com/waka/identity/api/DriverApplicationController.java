@@ -126,9 +126,38 @@ public final class DriverApplicationController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /**
+     * The ten fields every installed app knows. It refuses a whole answer for one field more: since the waivers came with
+     * the decisions (29 October 2026), no candidate could read any of them (K82).
+     */
+    public record CandidateDecision(UUID decisionId, UUID applicationId, long examinedVersion, String action, String reasonCode, String details,
+            List<AdmissionReviewService.PhotoReview> photoReviews, List<AdmissionReviewService.DocumentReview> documentReviews,
+            java.time.Instant decidedAt, boolean idempotentReplay) {
+        static CandidateDecision of(AdmissionReviewService.Decision d) {
+            return new CandidateDecision(d.decisionId(), d.applicationId(), d.examinedVersion(), d.action(), d.reasonCode(), d.details(),
+                    d.photoReviews(), d.documentReviews(), d.decidedAt(), d.idempotentReplay());
+        }
+        @Override public String toString() { return "CandidateDecision[REDACTED]"; }
+    }
+    /** {@code refusal}: null when there is nothing to tell. */
+    public record RefusalAnswer(AdmissionReviewService.Refusal refusal) { }
+
+    /** K82: the caller's latest file when it was refused; a closed file is no longer « my file ». */
+    @GetMapping(path = "/api/v1/me/driver-application/refusal", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<RefusalAnswer> refusal(HttpServletRequest request) throws IOException {
+        MeRequestReader.emptyGet(request);
+        char[] token = MeRequestReader.bearer(request);
+        try {
+            String client = MeRequestReader.client(request);
+            var reviews = this.reviews.getIfAvailable();
+            if (reviews == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            return ok(new RefusalAnswer(invoke(() -> reviews.candidateRefusal(token, client))));
+        } finally { Arrays.fill(token, '\0'); }
+    }
+
     /** The decisions and reasons about the caller's own file; the agent is never named. */
     @GetMapping(path = "/api/v1/driver-applications/{applicationId}/decisions", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<List<AdmissionReviewService.Decision>> decisions(@PathVariable String applicationId,
+    public ResponseEntity<List<CandidateDecision>> decisions(@PathVariable String applicationId,
             HttpServletRequest request) throws IOException {
         UUID id = LoginRequestReader.uuid(applicationId);
         MeRequestReader.emptyGet(request);
@@ -137,7 +166,7 @@ public final class DriverApplicationController {
             String client = MeRequestReader.client(request);
             var reviews = this.reviews.getIfAvailable();
             if (reviews == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-            return ok(invoke(() -> reviews.candidateDecisions(token, client, id)));
+            return ok(invoke(() -> reviews.candidateDecisions(token, client, id)).stream().map(CandidateDecision::of).toList());
         } finally { Arrays.fill(token, '\0'); }
     }
 

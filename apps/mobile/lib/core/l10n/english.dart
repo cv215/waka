@@ -3284,4 +3284,21 @@ const english = <String, String>{
   'Réessayer de prévenir l’équipe': 'Try to tell the team again',
   'En danger, appelle d’abord un de ces numéros : Ouimoon n’envoie pas de secours. Quand tu appelles, l’équipe est prévenue en même temps. Personne d’autre n’est prévenu.':
       'In danger, call one of these numbers first: Ouimoon does not send help. When you call, the team is told at the same time. Nobody else is told.',
+  'Tu peux déposer un nouveau dossier avec un autre véhicule.':
+      'You can send a new application with another vehicle.',
+  'Dépose un nouveau dossier avec tes propres pièces, originales et lisibles. Si tu penses que c’est une erreur, écris à l’assistance.':
+      'Send a new application with your own documents, original and readable. If you think this is a mistake, write to support.',
+  'Tu pourras déposer un nouveau dossier quand tu rempliras ces conditions, par exemple avec le bon permis.':
+      'You will be able to send a new application once you meet these conditions, for example with the right licence.',
+  'Continue avec ton autre dossier. Si tu ne le retrouves pas, écris à l’assistance.':
+      'Carry on with your other application. If you cannot find it, write to support.',
+  'Corrige ce qui est indiqué, puis dépose un nouveau dossier : un agent l’examinera.':
+      'Correct what is listed, then send a new application: an agent will review it.',
+  'Changement refusé': 'Change refused',
+  'Et maintenant ?': 'What next?',
+  'Ton profil actuel ne change pas.': 'Your current profile does not change.',
+  'Si tu as déjà envoyé un dossier, sa décision n’a pas pu être lue. Vérifie ta connexion puis réessaie.':
+      'If you have already sent an application, its decision could not be read. Check your connection, then try again.',
+  'Un agent a lu ton dossier et demande une correction. Ouvre-le pour voir quoi reprendre, puis renvoie-le.':
+      'An agent has read your application and asks for a correction. Open it to see what to redo, then send it again.',
 };

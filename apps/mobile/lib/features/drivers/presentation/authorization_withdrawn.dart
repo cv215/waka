@@ -67,38 +67,51 @@ class AuthorizationWithdrawn extends StatelessWidget {
               label: Text(tr('Déposer un nouveau dossier'))),
         ],
         const SizedBox(height: 14),
-        Text(tr('Une question sur cette décision ? Écris à l’assistance Ouimoon :'), style: body),
-        const SizedBox(height: 4),
-        Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          SelectableText(supportAddress, style: body?.copyWith(fontWeight: FontWeight.w700)),
-          TextButton.icon(
-            onPressed: () async {
-              final opened = await openLink(Uri(scheme: 'mailto', path: supportAddress,
-                  query: 'subject=${Uri.encodeComponent(tr('Autorisation retirée'))}'));
-              // A browser never says whether a mail app answered: the other way is written each time.
-              if ((!opened || kIsWeb) && context.mounted) {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(duration: const Duration(seconds: 8), content: Text(opened
-                    ? tr('Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.', {'address': supportAddress})
-                    : tr('Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.', {'address': supportAddress})),
-                    persist: false, action: SnackBarAction(label: tr('Copier l’adresse'),
-                        onPressed: () => Clipboard.setData(const ClipboardData(text: supportAddress)))));
-              }
-            },
-            icon: const Icon(Icons.mail_outline, size: 18),
-            label: Text(tr('Écrire')),
-          ),
-          TextButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(const ClipboardData(text: supportAddress));
-              if (context.mounted) {
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Adresse copiée.'))));
-              }
-            },
-            icon: const Icon(Icons.copy_rounded, size: 18),
-            label: Text(tr('Copier')),
-          ),
-        ]),
+        AssistanceContact(subject: tr('Autorisation retirée'), style: body, openLink: openLink),
       ]),
     );
   }
+}
+
+/// « Une question sur cette décision ? »: the assistance's address, to write to or to copy.
+class AssistanceContact extends StatelessWidget {
+  const AssistanceContact({super.key, required this.subject, this.style, this.openLink = openExternally});
+  final String subject;
+  final TextStyle? style;
+  final Future<bool> Function(Uri link) openLink;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(tr('Une question sur cette décision ? Écris à l’assistance Ouimoon :'), style: style),
+    const SizedBox(height: 4),
+    Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      SelectableText(supportAddress, style: style?.copyWith(fontWeight: FontWeight.w700)),
+      TextButton.icon(
+        onPressed: () async {
+          final opened = await openLink(Uri(scheme: 'mailto', path: supportAddress,
+              query: 'subject=${Uri.encodeComponent(subject)}'));
+          // A browser never says whether a mail app answered: the other way is written each time.
+          if ((!opened || kIsWeb) && context.mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(duration: const Duration(seconds: 8), content: Text(opened
+                ? tr('Si ton application d’e-mail ne s’ouvre pas, écris-nous à {address}.', {'address': supportAddress})
+                : tr('Aucune application d’e-mail ne s’est ouverte. Écris-nous à {address}.', {'address': supportAddress})),
+                persist: false, action: SnackBarAction(label: tr('Copier l’adresse'),
+                    onPressed: () => Clipboard.setData(const ClipboardData(text: supportAddress)))));
+          }
+        },
+        icon: const Icon(Icons.mail_outline, size: 18),
+        label: Text(tr('Écrire')),
+      ),
+      TextButton.icon(
+        onPressed: () async {
+          await Clipboard.setData(const ClipboardData(text: supportAddress));
+          if (context.mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr('Adresse copiée.'))));
+          }
+        },
+        icon: const Icon(Icons.copy_rounded, size: 18),
+        label: Text(tr('Copier')),
+      ),
+    ]),
+  ]);
 }

@@ -37,7 +37,7 @@ class LoginClient
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway,
-        EmergencyAlertGateway {
+        EmergencyAlertGateway, DriverRefusalGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -568,6 +568,10 @@ class LoginClient
   Future<List<DecisionView>> decisions(LoginSession session, String client, String applicationId) async =>
       DecisionView.parseList(await _photoSend(session, client, 'GET',
           '/api/v1/driver-applications/$applicationId/decisions', 200, maxBytes: 65536));
+
+  @override
+  Future<DriverRefusal?> driverRefusal(LoginSession session, String client) async =>
+      DriverRefusal.parse(await _photoSend(session, client, 'GET', '/api/v1/me/driver-application/refusal', 200));
 
   @override
   Future<DocumentUpload> uploadDocument(LoginSession session, String client, String applicationId, String code,

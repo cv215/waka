@@ -5,8 +5,8 @@ import '../../identity/data/driver_document_models.dart';
 
 /// The reason of an examiner's decision, as the candidate reads it, instead of the code sent by the administration
 /// (« motif : DOCUMENT_UNREADABLE »). The codes are those proposed in apps/admin/lib/src/review_reasons.dart; a test
-/// fails when the administration gains one without its text here. A code typed by the examiner (« Autre code… ») is
-/// shown as it is.
+/// fails when the administration gains one without its text here. A code typed by the examiner (« Autre code… ») means
+/// nothing to the candidate: he reads « Autre motif », and the examiner's explanation below it (K82).
 String decisionReasonLabel(String code) => switch (code) {
   'PHOTO_UNUSABLE' => tr('Photo floue ou trop sombre'),
   'PHOTO_FRAMING' => tr('Photo mal cadrée'),
@@ -33,7 +33,19 @@ String decisionReasonLabel(String code) => switch (code) {
   'DUPLICATE_APPLICATION' => tr('Un autre dossier existe déjà'),
   'APPLICATION_COMPLETE' => tr('Dossier complet et conforme'),
   'APPROVED_WITH_WAIVER' => tr('Approuvé, une pièce reste à envoyer'),
-  _ => code,
+  _ => tr('Autre motif'),
+};
+
+/// What a candidate can do after a refusal, by reason, in plain words. A new file is always possible.
+String refusalNextStep(String code) => switch (code) {
+  'VEHICLE_NOT_ELIGIBLE' || 'PHOTO_VEHICLE_MISMATCH' || 'VEHICLE_MISMATCH' =>
+    tr('Tu peux déposer un nouveau dossier avec un autre véhicule.'),
+  'DOCUMENT_FALSIFIED' || 'IDENTITY_MISMATCH' || 'NAME_MISMATCH' =>
+    tr('Dépose un nouveau dossier avec tes propres pièces, originales et lisibles. Si tu penses que c’est une erreur, écris à l’assistance.'),
+  'DRIVER_NOT_ELIGIBLE' || 'LICENCE_CATEGORY_WRONG' =>
+    tr('Tu pourras déposer un nouveau dossier quand tu rempliras ces conditions, par exemple avec le bon permis.'),
+  'DUPLICATE_APPLICATION' => tr('Continue avec ton autre dossier. Si tu ne le retrouves pas, écris à l’assistance.'),
+  _ => tr('Corrige ce qui est indiqué, puis dépose un nouveau dossier : un agent l’examinera.'),
 };
 
 /// What to say first about a correction asked: the examiner's explanation, or else the reason.

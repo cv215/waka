@@ -136,10 +136,13 @@ class DecisionView {
     try {
       if (value is! List || value.length > 100) throw const FormatException();
       return List.unmodifiable(value.map((item) {
+        // « waivers » (the pieces left for later) is not shown here, and its presence never hides the decision again.
         final m = exactObject(item, {
           'decisionId', 'applicationId', 'examinedVersion', 'action', 'reasonCode', 'details', 'photoReviews',
           'documentReviews', 'decidedAt', 'idempotentReplay',
+          if (item is Map && item.containsKey('waivers')) 'waivers',
         });
+        if (m.containsKey('waivers') && m['waivers'] is! List) throw const FormatException();
         if (!isLoginUuid(m['decisionId']) || !isLoginUuid(m['applicationId']) || m['examinedVersion'] is! int ||
             !{'request_correction', 'refuse', 'approve'}.contains(m['action']) ||
             m['reasonCode'] is! String || !_code.hasMatch(m['reasonCode'] as String) ||
@@ -177,5 +180,34 @@ class DecisionView {
       throw const FormatException();
     }
     return ReviewItem(label, toCorrect, r['reasonCode'] as String?);
+  }
+}
+
+/// K82 (audit of 21 December 2026): the candidate's latest file, refused, while he has not opened another. Without it a
+/// refused file read as « no file », and the app asked for the type of driver again.
+class DriverRefusal {
+  const DriverRefusal(this.applicationId, this.category, this.reasonCode, this.details, this.decidedAt);
+  final String applicationId, category, reasonCode;
+  /// The examiner's explanation, shown on this screen only: never in a notification.
+  final String? details;
+  final DateTime decidedAt;
+
+  /// `{"refusal": null}` when there is nothing to tell.
+  static DriverRefusal? parse(Object? value) {
+    try {
+      final refusal = exactObject(value, {'refusal'})['refusal'];
+      if (refusal == null) return null;
+      final m = exactObject(refusal, {'applicationId', 'requestedCategory', 'reasonCode', 'details', 'decidedAt'});
+      if (!isLoginUuid(m['applicationId']) || !{'taxi', 'private'}.contains(m['requestedCategory']) ||
+          m['reasonCode'] is! String || !_code.hasMatch(m['reasonCode'] as String) || (m['details'] != null && m['details'] is! String)) {
+        throw const FormatException();
+      }
+      return DriverRefusal(m['applicationId'] as String, m['requestedCategory'] as String, m['reasonCode'] as String,
+          m['details'] as String?, utcDate(m['decidedAt']));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    } on LoginProblem {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
   }
 }

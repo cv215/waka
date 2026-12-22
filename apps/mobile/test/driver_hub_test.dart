@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/language_choice.dart';
+import 'package:waka_mobile/features/drivers/presentation/application_refused.dart';
+import 'package:waka_mobile/features/drivers/presentation/decision_reasons.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/driver_access_models.dart';
 import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
+import 'package:waka_mobile/features/identity/data/driver_document_models.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
 
 import 'driver_document_test.dart' as fixture;
 import 'driver_ride_test.dart' show DriverFixture;
@@ -72,7 +77,27 @@ class HubFixture extends fixture.Gateway implements DriverAccessGateway {
   });
 }
 
-Future<(LoginFlow, HubFixture, List<String>)> _open(WidgetTester tester, void Function(HubFixture) setUp) async {
+/// The server of K82: it also tells the decision on a refused file.
+class RefusalFixture extends HubFixture implements DriverRefusalGateway {
+  RefusalFixture(super.session);
+  Map<String, Object?>? refusal;
+  PhotoFailure? failure;
+
+  @override
+  Future<DriverRefusal?> driverRefusal(LoginSession s, String client) async {
+    if (failure != null) throw PhotoProblem(failure!);
+    // As the server does: another file opened since leads the page.
+    return DriverRefusal.parse({'refusal': fileCategory != null && fileState != 'approved' ? null : refusal});
+  }
+}
+
+Map<String, Object?> _refused(String reason, {String category = 'private', String? details}) => {
+  'applicationId': randomLoginId(), 'requestedCategory': category, 'reasonCode': reason, 'details': details,
+  'decidedAt': '2026-12-21T09:30:00Z',
+};
+
+Future<(LoginFlow, HubFixture, List<String>)> _open(WidgetTester tester, void Function(HubFixture) setUp,
+    {HubFixture Function(LoginSession) make = HubFixture.new}) async {
   tester.view.physicalSize = const Size(900, 2000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -81,7 +106,7 @@ Future<(LoginFlow, HubFixture, List<String>)> _open(WidgetTester tester, void Fu
     final session = fixture.grant();
     final store = fixture.MemoryStore();
     await store.write(LoginSnapshot(randomLoginId(), session: session));
-    final gateway = HubFixture(session);
+    final gateway = make(session);
     setUp(gateway);
     final login = LoginFlow(gateway, store);
     await login.initialize();
@@ -118,6 +143,118 @@ void main() {
     expect(server.created, ['private']);
     expect(opened, ['private']);
     expect(find.text('Autorisation retirée'), findsNothing, reason: 'the new file now leads the page');
+  });
+
+  void refusedWith(HubFixture s, Map<String, Object?> refusal) => (s as RefusalFixture).refusal = refusal;
+
+  testWidgets('dossier refusé : la décision, le motif en mots et quoi faire, avant tout nouveau choix', (tester) async {
+    final (_, server, opened) = await _open(tester, make: RefusalFixture.new, (s) =>
+        refusedWith(s, _refused('VEHICLE_NOT_ELIGIBLE', details: 'Le véhicule a plus de quinze ans.')));
+    expect(find.text('Dossier refusé'), findsOneWidget);
+    expect(find.text('Motif : Véhicule non éligible'), findsOneWidget);
+    expect(find.text('Le véhicule a plus de quinze ans.'), findsOneWidget);
+    expect(find.text('Tu peux déposer un nouveau dossier avec un autre véhicule.'), findsOneWidget);
+    expect(find.text('assistance@ouimoon.com'), findsOneWidget);
+    expect(find.text('Choisis ton type de chauffeur. Un seul profil à la fois.'), findsNothing, reason: 'the reported fault');
+    expect(find.text('Ou choisis un autre type de chauffeur pour ton nouveau dossier.'), findsOneWidget);
+    await tester.tap(find.text('Déposer un nouveau dossier'));
+    await settle(tester);
+    expect(server.created, ['private']);
+    expect(opened, ['private']);
+    expect(find.text('Dossier refusé'), findsNothing, reason: 'the new file now leads the page');
+  });
+
+  testWidgets('motif saisi à la main par l’agent : « Autre motif », jamais le code', (tester) async {
+    await _open(tester, make: RefusalFixture.new, (s) => refusedWith(s, _refused('TROP_DE_KILOMETRES')));
+    expect(find.text('Motif : Autre motif'), findsOneWidget);
+    expect(find.textContaining('KILOMETRES'), findsNothing);
+    expect(find.text('Corrige ce qui est indiqué, puis dépose un nouveau dossier : un agent l’examinera.'), findsOneWidget);
+  });
+
+  testWidgets('changement de situation refusé : le chauffeur approuvé le lit et garde son profil', (tester) async {
+    await _open(tester, make: RefusalFixture.new, (s) {
+      s.fileCategory = 'taxi';
+      s.fileState = 'approved';
+      s.access = 'active';
+      s.accessCategory = 'taxi';
+      refusedWith(s, _refused('DRIVER_NOT_ELIGIBLE'));
+    });
+    expect(find.text('Changement refusé'), findsOneWidget);
+    expect(find.text('Ton profil actuel ne change pas.'), findsOneWidget);
+    expect(find.text('Dossier refusé'), findsNothing);
+    expect(find.text('Déposer un nouveau dossier'), findsNothing, reason: '« Changer de situation » below asks for it');
+    expect(find.text('Chauffeur taxi'), findsOneWidget);
+  });
+
+  testWidgets('une autorisation retirée après un refus : seule la décision la plus récente se lit', (tester) async {
+    await _open(tester, make: RefusalFixture.new, (s) {
+      s.withdrawal = {'reasonCode': 'PLAINTES_REPETEES', 'category': 'taxi', 'withdrawnAt': '2026-12-22T09:30:00Z'};
+      refusedWith(s, _refused('VEHICLE_NOT_ELIGIBLE'));
+    });
+    expect(find.text('Autorisation retirée'), findsOneWidget);
+    expect(find.text('Dossier refusé'), findsNothing);
+  });
+
+  testWidgets('décision illisible faute de réseau : la page le dit et propose de réessayer ; ancien serveur : rien ne change', (tester) async {
+    final (_, server, _) = await _open(tester, make: RefusalFixture.new, (s) => (s as RefusalFixture).failure = PhotoFailure.unavailable);
+    expect(find.textContaining('sa décision n’a pas pu être lue'), findsOneWidget);
+    (server as RefusalFixture)
+      ..failure = null
+      ..refusal = _refused('DOCUMENT_FALSIFIED');
+    await tester.tap(find.text('Réessayer'));
+    await settle(tester);
+    expect(find.textContaining('sa décision n’a pas pu être lue'), findsNothing);
+    expect(find.text('Motif : Pièce non conforme'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _open(tester, make: RefusalFixture.new, (s) => (s as RefusalFixture).failure = PhotoFailure.notFound);
+    expect(find.textContaining('sa décision n’a pas pu être lue'), findsNothing);
+    expect(find.text('Choisis ton type de chauffeur. Un seul profil à la fois.'), findsOneWidget);
+  });
+
+  testWidgets('correction demandée : l’état, le bouton, puis le motif en tête du dossier, avec la réponse réelle du serveur', (tester) async {
+    final (login, server, opened) = await _open(tester, (s) {
+      s.fileCategory = 'taxi';
+      s.fileState = 'correction_requested';
+    });
+    server.decisionsJson.add({
+      'decisionId': randomLoginId(), 'applicationId': server.applicationId, 'examinedVersion': 2, 'action': 'request_correction',
+      'reasonCode': 'MISSING_ITEMS', 'details': null, 'photoReviews': <Object?>[], 'documentReviews': <Object?>[],
+      'waivers': <Object?>[], 'decidedAt': fixture.now(), 'idempotentReplay': false,
+    });
+    expect(find.text('Correction demandée'), findsOneWidget);
+    expect(find.textContaining('Ouvre-le pour voir quoi reprendre, puis renvoie-le.'), findsOneWidget);
+    await tester.tap(find.text('Corriger mon dossier'));
+    await settle(tester);
+    expect(opened, ['taxi']);
+    await tester.pumpWidget(MaterialApp(home: DriverApplicationPage(flow: login)));
+    await settle(tester);
+    expect(find.text('Un agent demande une correction : Éléments manquants'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('petits et grands téléphones, en français et en anglais : le refus ne déborde jamais', (tester) async {
+    addTearDown(() => appLanguage.value = AppLanguage.fr);
+    for (final language in AppLanguage.values) {
+      appLanguage.value = language;
+      for (final size in const [Size(280, 653), Size(360, 640), Size(844, 390)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(20),
+            child: ApplicationRefused(DriverRefusal.parse({'refusal': _refused('DOCUMENT_FALSIFIED', details: 'Nous ne pouvons pas accepter ton dossier.')})!,
+                onNewFile: () {})))));
+        expect(tester.takeException(), isNull, reason: '$language $size');
+      }
+      if (language == AppLanguage.en) expect(find.text('Reason: ${decisionReasonLabel('DOCUMENT_FALSIFIED')}'), findsOneWidget);
+    }
+  });
+
+  test('lecture stricte du refus : rien d’autre que la décision', () {
+    expect(DriverRefusal.parse({'refusal': null}), isNull);
+    for (final bad in <Object?>[null, [], {}, {'refusal': 'non'}, {'refusal': {..._refused('AUTRE'), 'agentAccountId': randomLoginId()}},
+        {'refusal': _refused('autre')}, {'refusal': _refused('AUTRE', category: 'moto')}, {'refusal': {..._refused('AUTRE'), 'decidedAt': 'hier'}}]) {
+      expect(() => DriverRefusal.parse(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
+    }
   });
 
   testWidgets('dossier taxi à compléter : la carte Particulier reste visible et change le type du même dossier', (tester) async {

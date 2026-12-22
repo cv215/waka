@@ -262,6 +262,13 @@ void main() {
           throwsA(isA<PhotoProblem>()));
       expect(() => DecisionView.parseList([decision('approve', [])..['agentAccountId'] = randomLoginId()]),
           throwsA(isA<PhotoProblem>()), reason: 'l’agent n’est jamais nommé au candidat');
+      // Audit of 21 December 2026: the server has sent « waivers » since 29 October, and one field more made the app refuse
+      // the whole answer: no candidate could read any decision.
+      final approved = DecisionView.parseList([decision('approve', [])
+        ..['waivers'] = [{'code': 'INSURANCE', 'reasonCode': 'TO_PROVIDE_AFTER_START'}]]);
+      expect(approved.single.action, 'approve');
+      expect(DecisionView.parseList([decision('refuse', [])..['waivers'] = <Object?>[]]).single.action, 'refuse');
+      expect(() => DecisionView.parseList([decision('approve', [])..['waivers'] = 'INSURANCE']), throwsA(isA<PhotoProblem>()));
     });
   });
 

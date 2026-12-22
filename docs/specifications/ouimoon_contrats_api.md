@@ -1668,3 +1668,16 @@ Preuves : `EmergencyAlertMySqlVerificationTest`, `EmergencyAlertControllerTest`,
 - **Suspendre depuis là.** L'écran ouvre la fiche existante : mêmes droits, mêmes 60 fiches par jour, mêmes motifs, même journal qu'avant. Aucune route de suspension nouvelle.
 
 Preuves : `IncidentContextMySqlVerificationTest`, `AdminIncidentContextControllerTest`, `incident_context_test.dart`.
+
+- **La décision dite au candidat.** À l'acceptation, au refus et à une demande de correction, une notification silencieuse (`driver_file`, 24 heures) part au candidat après l'enregistrement, une seule fois même si la demande de l'agent est rejouée ; un téléphone injoignable n'annule jamais la décision. Le texte est fixe, sans motif ni explication : un écran verrouillé se lit par n'importe qui. De même pour une pièce à renvoyer après l'approbation et pour une vidéo d'identité refusée.
+- **Le dossier refusé.** `GET /api/v1/me/driver-application/refusal`, compte connecté, corps vide :
+
+```json
+{"refusal": {"applicationId": "…", "requestedCategory": "private", "reasonCode": "VEHICLE_NOT_ELIGIBLE", "details": null, "decidedAt": "…"}}
+```
+
+  `refusal` vaut `null` sans refus, ou dès qu'un autre dossier a été ouvert depuis. Un chauffeur qui garde un profil approuvé (changement de situation refusé) le lit pendant 30 jours ; un candidat sans autre dossier, sans limite. `GET /api/v1/me/driver-application` répond toujours 404 après un refus.
+- **Les décisions lues par le candidat.** `GET /api/v1/driver-applications/{id}/decisions` ne porte plus `waivers` (ajouté le 29 octobre 2026) : les applications installées refusent un champ en plus et ne lisaient donc plus aucune décision. L'agent le reçoit toujours. L'application lit désormais les deux formes.
+- **Écran.** « Devenir chauffeur » montre le refus avant tout nouveau choix : le motif en mots, l'explication de l'agent, quoi faire ensuite, l'adresse de l'assistance. Un code hors de la liste fixe se lit « Autre motif ». Si la décision n'a pas pu être lue, la page le dit et propose de réessayer.
+
+Preuves : `AdmissionReviewMySqlVerificationTest`, `DriverPiecesMySqlVerificationTest`, `IdentityVideoMySqlVerificationTest`, `DriverApplicationControllerTest`, `DriverAlertsTest`, `driver_hub_test.dart`, `driver_document_test.dart`.

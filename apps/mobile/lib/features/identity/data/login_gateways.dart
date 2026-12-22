@@ -143,6 +143,11 @@ abstract interface class EmergencyAlertGateway {
   Future<EmergencyReceipt> locateEmergency(LoginSession session, String client, String alertId, RidePoint at);
 }
 
+/// The decision on the candidate's last file when it was refused (K82), null when there is nothing to tell.
+abstract interface class DriverRefusalGateway {
+  Future<DriverRefusal?> driverRefusal(LoginSession session, String client);
+}
+
 /// Intercity voyages (K25): listings, seat reservations and cancellations. No payment here yet.
 abstract interface class VoyageGateway implements IncidentGateway {
   Future<List<VoyageView>> upcomingVoyages(LoginSession session, String client);

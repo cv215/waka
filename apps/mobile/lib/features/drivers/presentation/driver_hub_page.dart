@@ -4,11 +4,13 @@ import '../../../core/presentation/waka_theme.dart';
 
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/driver_access_models.dart';
+import '../../identity/data/driver_document_models.dart';
 import '../../identity/data/driver_pieces_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../rides/presentation/driver_ride_page.dart';
 import 'driver_access_page.dart';
+import 'application_refused.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart';
 import 'driver_guide_page.dart';
@@ -32,6 +34,10 @@ class DriverHubPage extends StatefulWidget {
 class _DriverHubPageState extends State<DriverHubPage> {
   LoginFlow get _login => widget.login;
   DriverAccessView? _access;
+  /// The latest file, refused (K82, audit of 21 December 2026): the page tells the decision before any new choice.
+  DriverRefusal? _refusal;
+  /// False until the decision was looked for: the type of driver is never asked for before the refusal is known.
+  bool _refusalRead = false, _refusalFailed = false;
   /// The pieces of the approved file (founder, 16 December 2026); null until read, or without the feature.
   DriverPieces? _pieces;
   /// « Me prévenir des courses près de moi » (founder, 4 and 5 December 2026): null until read, or without the feature.
@@ -59,6 +65,17 @@ class _DriverHubPageState extends State<DriverHubPage> {
       } on PhotoProblem {
         // Without the access, the page still shows the file; the driver mode stays hidden.
       }
+    }
+    if (gateway is DriverRefusalGateway && session != null && client != null) {
+      DriverRefusal? refusal;
+      var failed = false;
+      try {
+        refusal = await (gateway as DriverRefusalGateway).driverRefusal(session, client);
+      } on PhotoProblem catch (problem) {
+        // A server of before K82 has no such route: the page stays as it was.
+        failed = problem.failure != PhotoFailure.notFound;
+      }
+      if (mounted) setState(() { _refusal = failed ? _refusal : refusal; _refusalFailed = failed; _refusalRead = true; });
     }
     final approved = _access?.applicationId;
     if (gateway is DriverPiecesGateway && session != null && client != null && approved != null && _hasProfile(_access)) {
@@ -170,6 +187,11 @@ class _DriverHubPageState extends State<DriverHubPage> {
     // The profile in service: the approved file, or the one still serving while a change is examined.
     final approved = _hasProfile(access);
     final changing = approved && file != null && file.requestedCategory != access!.category && file.state != 'approved';
+    // The latest decision only: a refusal older than a withdrawal was already told, and followed by another file.
+    final withdrawal = access?.withdrawal;
+    final refusal = _refusal != null && _login.pendingApplication == null && (approved ? !changing : file == null) &&
+        (withdrawal == null || !_refusal!.decidedAt.isBefore(withdrawal.withdrawnAt)) ? _refusal : null;
+    final looking = _login.gateway is DriverRefusalGateway && !_refusalRead;
     return Scaffold(
       appBar: AppBar(title: Text(approved ? tr('Mon profil chauffeur') : tr('Devenir chauffeur'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
@@ -187,17 +209,29 @@ class _DriverHubPageState extends State<DriverHubPage> {
           if (_login.confirmedNow) FilledButton(onPressed: _load, child: Text(tr('Réessayer'))),
         ],
         // Founder, 13 December 2026: a driver whose authorization was withdrawn reads why, before any new choice.
-        if (access?.withdrawal != null && file == null && _login.pendingApplication == null) ...[
-          AuthorizationWithdrawn(access!.withdrawal!, onNewFile: _login.canStartApplication && !_login.busy
-              ? () => _start(access.withdrawal!.category) : null),
+        if (withdrawal != null && file == null && _login.pendingApplication == null && refusal == null) ...[
+          AuthorizationWithdrawn(withdrawal, onNewFile: _login.canStartApplication && !_login.busy
+              ? () => _start(withdrawal.category) : null),
           const SizedBox(height: 20),
         ],
-        if (_login.noApplication && _login.pendingApplication == null) ...[
-          if (access?.withdrawal == null) ...[
+        if (refusal != null) ...[
+          ApplicationRefused(refusal, change: approved, onNewFile: !approved && _login.canStartApplication && !_login.busy
+              ? () => _start(refusal.category) : null),
+          const SizedBox(height: 20),
+        ],
+        if (_refusalFailed && _refusal == null && _login.noApplication && _login.pendingApplication == null) ...[
+          Text(tr('Si tu as déjà envoyé un dossier, sa décision n’a pas pu être lue. Vérifie ta connexion puis réessaie.'), style: theme.textTheme.bodyLarge),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _login.busy ? null : _load, child: Text(tr('Réessayer'))),
+          const SizedBox(height: 20),
+        ],
+        if (looking && _login.noApplication && _login.pendingApplication == null) const LinearProgressIndicator(),
+        if (!looking && _login.noApplication && _login.pendingApplication == null) ...[
+          if (withdrawal == null && refusal == null) ...[
             OuimoonPhoto('chauffeur.webp', height: 190, alignment: Alignment(0, -0.2), caption: tr('Conduis avec Ouimoon')),
             const SizedBox(height: 16),
           ],
-          Text(access?.withdrawal != null ? tr('Ou choisis un autre type de chauffeur pour ton nouveau dossier.')
+          Text(withdrawal != null || refusal != null ? tr('Ou choisis un autre type de chauffeur pour ton nouveau dossier.')
               : tr('Choisis ton type de chauffeur. Un seul profil à la fois.'), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 16),
           _choice(Icons.local_taxi_outlined, tr('Taxi'), tr('Sans abonnement'), () => _start('taxi')),
@@ -260,8 +294,15 @@ class _DriverHubPageState extends State<DriverHubPage> {
         ] else if (file != null && !approved) ...[
           _profileCard(theme, _name(file.requestedCategory), _state(file.state), selected: true, onTap: _openFile),
           const SizedBox(height: 8),
-          Text(file.editable ? tr('Complète ton dossier : une étape à la fois.') : tr('Un agent examine ton dossier.'),
+          // K82: a correction asked reads as such, with what to do next; the reason leads the file itself.
+          Text(file.state == 'correction_requested'
+              ? tr('Un agent a lu ton dossier et demande une correction. Ouvre-le pour voir quoi reprendre, puis renvoie-le.')
+              : file.editable ? tr('Complète ton dossier : une étape à la fois.') : tr('Un agent examine ton dossier.'),
               style: theme.textTheme.bodyMedium),
+          if (file.state == 'correction_requested') ...[
+            const SizedBox(height: 12),
+            FilledButton(onPressed: _login.busy ? null : _openFile, child: Text(tr('Corriger mon dossier'))),
+          ],
           if (_login.canSwitchTo(file.requestedCategory == 'taxi' ? 'private' : 'taxi')) ...[
             const SizedBox(height: 20),
             Text(tr('Tu t’es trompé de type ?'), style: theme.textTheme.titleSmall),
