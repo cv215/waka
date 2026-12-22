@@ -1239,8 +1239,6 @@ const english = <String, String>{
       'The server refuses this session. Erasing it from the protected storage is still to be finished.',
   'La session n’a pas pu être enregistrée de façon protégée.':
       'The session could not be saved in a protected way.',
-  'Ton compte est actif et ton accès client de base a été vérifié. Les réservations ne sont pas encore ouvertes.':
-      'Your account is active and your basic client access has been checked. Bookings are not open yet.',
   'La connexion a été confirmée. Vérifie ton compte pour retrouver son état et ton accès client.':
       'The sign-in has been confirmed. Check your account to see its status and your client access.',
   'La session est enregistrée, mais ton compte n’est pas encore confirmé. Vérifie-le avant toute utilisation.':
@@ -1983,8 +1981,6 @@ const english = <String, String>{
       'The client has not paid yet: wait for the payment confirmation.',
   'Ce code ne correspond pas : demande au client le code affiché sur son téléphone.':
       'This code does not match: ask the client for the code shown on their phone.',
-  'Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.':
-      'Too many wrong codes: boarding for this ride is blocked. Contact Ouimoon support.',
   'Le client peut être déclaré absent seulement après 5 minutes d’attente.':
       'The client can only be reported absent after 5 minutes of waiting.',
   'Course acceptée : le client a 3 minutes pour payer.':
@@ -2427,8 +2423,6 @@ const english = <String, String>{
       'To also sign in with your address, choose a password: “Forgot password?” on the sign-in screen sends you a code.',
   'Tu pourras ensuite ouvrir ce compte avec Google, sans mot de passe.':
       'You can then open this account with Google, without a password.',
-  'Le profil n’est pas chargé. Relis-le avant de le modifier.':
-      'The profile is not loaded. Reload it before changing it.',
   'Ton chauffeur voit ce nom. Il ne change ni ton adresse ni tes droits.':
       'Your driver sees this name. It changes neither your address nor your rights.',
   'Une demande enregistrée attend une reprise. Son résultat doit être connu avant toute nouvelle modification.':
@@ -3267,4 +3261,12 @@ const english = <String, String>{
       'Choose the places from the list and the departure time: Ouimoon works out the arrival at each stop and when the trip goes on, with a safety margin.',
   'Trop de codes faux : cette course ne peut plus commencer. Annule-la : le client est remboursé en entier et peut en commander une autre.':
       'Too many wrong codes: this ride can no longer start. Cancel it: the client gets a full refund and can order another one.',
+  'Ton profil n’a pas pu être lu. Vérifie ta connexion, puis réessaie.':
+      'Your profile could not be read. Check your connection, then try again.',
+  'Ton compte est actif.': 'Your account is active.',
+  'Tes clients voient ton prénom. Il ne change ni ton adresse ni tes droits.':
+      'Your clients see your first name. It changes neither your address nor your rights.',
+  'Dernière étape : tes clients verront ton prénom.': 'Last step: your clients will see your first name.',
+  'Le profil n’est pas chargé. Relis-le avant de le modifier.':
+      'The profile is not loaded. Read it again before you change it.',
 };
