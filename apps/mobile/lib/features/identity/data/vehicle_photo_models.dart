@@ -72,6 +72,10 @@ enum PhotoFailure {
   servicePaused,
   /// The subscription is switched off, or its first day has not come: nothing to buy.
   notOnSale,
+  /// Founder, 22 December 2026: the road between two places cannot be read now (our engine silent): try again later.
+  routeUnavailable,
+  /// A place that is not, or no longer, in Ouimoon's list.
+  unknownPlace,
 }
 
 const vehiclePhotoViews = ['PH01', 'PH02', 'PH03', 'PH04', 'PH05', 'PH06'];

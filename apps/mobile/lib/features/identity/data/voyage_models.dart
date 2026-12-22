@@ -41,7 +41,7 @@ class VoyageStop {
   const VoyageStop(this.place, this.plannedAt);
   final String place;
   final DateTime plannedAt;
-  Map<String, Object?> toJson() => {'place': place, 'plannedAt': '${plannedAt.toUtc().toIso8601String().substring(0, 19)}Z'};
+  Map<String, Object?> toJson() => {'place': place, 'plannedAt': voyageInstant(plannedAt)};
 }
 
 /// An optional short display text (a first name, a car model); anything else is refused.
@@ -51,9 +51,100 @@ String? _shortText(Object? v) {
   return v.trim().isEmpty ? null : v.trim();
 }
 
+/// Founder, 22 December 2026 (« juste indiquer la durée de l'escale »): the lengths a stopover may have, in minutes.
+const stopoverMinutes = [15, 30, 45, 60, 90, 120];
+final _placeId = RegExp(r'^[A-Za-z0-9_-]{1,40}$');
+
+/// An instant as every server of Ouimoon reads it: UTC, to the second.
+String voyageInstant(DateTime at) => '${at.toUtc().toIso8601String().substring(0, 19)}Z';
+
+String _placeText(Object? value) {
+  if (value is! String || value.trim().isEmpty || value.length > 80) throw const FormatException();
+  return value;
+}
+
+/// Founder, 22 December 2026 (« élargis juste la liste des villes »): a town or a village of Ouimoon's list.
+class VoyagePlace {
+  const VoyagePlace(this.id, this.name, this.region, [this.near]);
+  final String id, name, region;
+  /// For a village, the nearest town; for a town that shares its name with another of its region, the nearest other town.
+  final String? near;
+
+  @override
+  bool operator ==(Object other) => other is VoyagePlace && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
+
+  static VoyagePlace _parse(Object? value) {
+    final m = _exact(value, {'id', 'name', 'region', if (value is Map && value.containsKey('near')) 'near'});
+    final id = m['id'], region = m['region'];
+    if (id is! String || !_placeId.hasMatch(id) || region is! String || region.length > 80) throw const FormatException();
+    return VoyagePlace(id, _placeText(m['name']), region, m.containsKey('near') ? _placeText(m['near']) : null);
+  }
+
+  /// Exactly {places: [...]}, ten at most.
+  static List<VoyagePlace> parseList(Object? value) {
+    try {
+      final m = _exact(value, {'places'}), places = m['places'];
+      if (places is! List || places.length > 10) throw const FormatException();
+      return List.unmodifiable(places.map(_parse));
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
+/// A stop as the driver chose it: a place of the list, a few words of his own (« gare routière »), and how long the car
+/// waits there (0 at the departure and at the arrival). Never a time: the server calculates them.
+class StopChoice {
+  const StopChoice(this.place, this.detail, this.waitMinutes);
+  final VoyagePlace place;
+  final String detail;
+  final int waitMinutes;
+  Map<String, Object?> toJson() => {'placeId': place.id, if (detail.trim().isNotEmpty) 'detail': detail.trim(), 'waitMinutes': waitMinutes};
+}
+
+/// A stop as the server calculated it: when the car reaches it and when it leaves again.
+class PlannedStop {
+  const PlannedStop(this.place, this.arrivesAt, this.leavesAt, this.waitMinutes);
+  final String place;
+  final DateTime arrivesAt, leavesAt;
+  final int waitMinutes;
+
+  /// Exactly {stops: [{place, arrivesAt, leavesAt, waitMinutes}]}, 2 to 6, in order.
+  static List<PlannedStop> parseList(Object? value) {
+    try {
+      final stops = _exact(value, {'stops'})['stops'];
+      if (stops is! List || stops.length < 2 || stops.length > 6) throw const FormatException();
+      final parsed = <PlannedStop>[];
+      for (final s in stops) {
+        final m = _exact(s, {'place', 'arrivesAt', 'leavesAt', 'waitMinutes'}), wait = m['waitMinutes'];
+        final stop = PlannedStop(_placeText(m['place']), _instant(m['arrivesAt']), _instant(m['leavesAt']), wait is int ? wait : -1);
+        if (!_wait(stop.waitMinutes) || stop.leavesAt.isBefore(stop.arrivesAt) ||
+            parsed.isNotEmpty && !stop.arrivesAt.isAfter(parsed.last.leavesAt)) {
+          throw const FormatException();
+        }
+        parsed.add(stop);
+      }
+      return List.unmodifiable(parsed);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
+bool _wait(int minutes) => minutes == 0 || stopoverMinutes.contains(minutes);
+
+/// When the car reaches a stop of a published voyage, and how long it waits there; it leaves at the stop's planned time.
+class VoyageStopTime {
+  const VoyageStopTime(this.arrivesAt, this.waitMinutes);
+  final DateTime arrivesAt;
+  final int waitMinutes;
+}
+
 class VoyageView {
   const VoyageView(this.voyageId, this.category, this.seats, this.state, this.stops, this.prices, this.availableSeats,
-      {this.driverFirstName, this.vehicle});
+      {this.driverFirstName, this.vehicle, this.times});
   final String voyageId, category, state;
   /// Who drives and with what (make and model), or null.
   final String? driverFirstName, vehicle;
@@ -61,11 +152,13 @@ class VoyageView {
   final List<VoyageStop> stops;
   /// "from-to" stop indexes -> seat price in XAF, and seats still free on that section.
   final Map<String, int> prices, availableSeats;
+  /// Founder, 22 December 2026: one per stop when the server calculated the times; null for an older server.
+  final List<VoyageStopTime>? times;
 
   static VoyageView parse(Object? value) {
     try {
       final m = _exact(value, {'voyageId', 'category', 'seats', 'state', 'stops', 'prices', 'availableSeats', 'createdAt',
-        'idempotentReplay', 'driverFirstName', 'vehicle'});
+        'idempotentReplay', 'driverFirstName', 'vehicle', if (value is Map && value.containsKey('times')) 'times'});
       final stops = m['stops'];
       if (!{'taxi', 'private'}.contains(m['category']) || m['seats'] is! int || (m['seats'] as int) < 1 ||
           (m['seats'] as int) > maxVoyageSeats || !{'published', 'cancelled'}.contains(m['state']) || stops is! List ||
@@ -86,9 +179,22 @@ class VoyageView {
       if (prices.length != stops.length * (stops.length - 1) ~/ 2 || available.keys.toSet().difference(prices.keys.toSet()).isNotEmpty) {
         throw const FormatException();
       }
+      List<VoyageStopTime>? times;
+      if (m.containsKey('times')) {
+        final raw = m['times'];
+        if (raw is! List || raw.length != parsed.length) throw const FormatException();
+        times = List.unmodifiable([
+          for (final (i, t) in raw.indexed)
+            (() {
+              final time = _exact(t, {'arrivesAt', 'waitMinutes'}), wait = time['waitMinutes'], arrives = _instant(time['arrivesAt']);
+              if (wait is! int || !_wait(wait) || arrives.isAfter(parsed[i].plannedAt)) throw const FormatException();
+              return VoyageStopTime(arrives, wait);
+            })(),
+        ]);
+      }
       return VoyageView(_id(m['voyageId']), m['category'] as String, m['seats'] as int, m['state'] as String,
           List.unmodifiable(parsed), prices, available,
-          driverFirstName: _shortText(m['driverFirstName']), vehicle: _shortText(m['vehicle']));
+          driverFirstName: _shortText(m['driverFirstName']), vehicle: _shortText(m['vehicle']), times: times);
     } on FormatException {
       throw const PhotoProblem(PhotoFailure.invalidResponse);
     }

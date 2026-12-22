@@ -178,7 +178,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.withdrawalsPaused || PhotoFailure.withdrawalsSoon || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.servicePaused || PhotoFailure.notOnSale ||
+    PhotoFailure.servicePaused || PhotoFailure.notOnSale || PhotoFailure.routeUnavailable || PhotoFailure.unknownPlace ||
     PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar || PhotoFailure.tooFarFromReport =>
       tr('Cette action n’est pas possible maintenant.'),
     null => null,
@@ -691,7 +691,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     PhotoFailure.tooManySeats || PhotoFailure.wrongCode || PhotoFailure.notPaid || PhotoFailure.boardingLocked ||
     PhotoFailure.mutualReferral || PhotoFailure.referralWindowClosed || PhotoFailure.tooManyAttempts || PhotoFailure.tooEarly ||
     PhotoFailure.notPayable || PhotoFailure.insufficientCredit || PhotoFailure.creditLimit || PhotoFailure.withdrawalsPaused || PhotoFailure.withdrawalsSoon || PhotoFailure.phoneNotAccount ||
-    PhotoFailure.servicePaused || PhotoFailure.notOnSale ||
+    PhotoFailure.servicePaused || PhotoFailure.notOnSale || PhotoFailure.routeUnavailable || PhotoFailure.unknownPlace ||
     PhotoFailure.outsideServiceArea || PhotoFailure.noRoute || PhotoFailure.distanceOutOfRange || PhotoFailure.tooFar || PhotoFailure.tooFarFromReport =>
       tr('Cette action n’est pas possible maintenant.'),
     PhotoFailure.tooLarge => tr('L’image dépasse 10 Mo. Choisis une image plus légère.'),

@@ -36,7 +36,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway, ControlsGateway {
+        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -698,11 +698,11 @@ class LoginClient
 
   @override
   Future<List<VoyageView>> upcomingVoyages(LoginSession session, String client) async =>
-      VoyageView.parseList(await _photoSend(session, client, 'GET', '/api/v1/voyages', 200, maxBytes: 262144));
+      VoyageView.parseList(await _photoSend(session, client, 'GET', '/api/v1/voyages?heures=1', 200, maxBytes: 262144));
 
   @override
   Future<List<VoyageView>> myVoyages(LoginSession session, String client) async =>
-      VoyageView.parseList(await _photoSend(session, client, 'GET', '/api/v1/driver/voyages', 200, maxBytes: 262144));
+      VoyageView.parseList(await _photoSend(session, client, 'GET', '/api/v1/driver/voyages?heures=1', 200, maxBytes: 262144));
 
   @override
   Future<VoyageView> publishVoyage(LoginSession session, String client, String key, List<VoyageStop> stops, int seats,
@@ -718,6 +718,54 @@ class LoginClient
           // Nothing announced: the body every server knows.
           if (shortBreaks + mealBreaks > 0) ...{'shortBreaks': shortBreaks, 'mealBreaks': mealBreaks}}))));
   }
+
+  // ---- Founder, 22 December 2026: places of the list, times calculated by the server, stopovers on the road (K78) ----
+
+  @override
+  Future<List<VoyagePlace>> voyagePlaces(LoginSession session, String client, String query) async {
+    final text = query.trim();
+    if (text.length < 2 || text.length > 100) return const [];
+    return VoyagePlace.parseList(await _photoSend(session, client, 'POST', '/api/v1/voyage-places/search', 200,
+        contentType: 'application/json', maxBytes: 16384, timeout: const Duration(seconds: 8),
+        bytes: utf8.encode(jsonEncode({'query': text}))));
+  }
+
+  Map<String, Object?> _planned(DateTime departure, List<StopChoice> stops, int shortBreaks, int mealBreaks) => {
+    'departureAt': voyageInstant(departure),
+    'stops': [for (final s in stops) s.toJson()],
+    if (shortBreaks + mealBreaks > 0) ...{'shortBreaks': shortBreaks, 'mealBreaks': mealBreaks},
+  };
+
+  @override
+  Future<List<PlannedStop>> voyageTimes(LoginSession session, String client, DateTime departure, List<StopChoice> stops, int shortBreaks,
+      int mealBreaks) async =>
+      PlannedStop.parseList(await _photoSend(session, client, 'POST', '/api/v1/voyage-times', 200, contentType: 'application/json',
+          maxBytes: 16384, timeout: const Duration(seconds: 20),
+          bytes: utf8.encode(jsonEncode(_planned(departure, stops, shortBreaks, mealBreaks)))));
+
+  @override
+  Future<VoyageView> publishPlannedVoyage(LoginSession session, String client, String key, DateTime departure, List<StopChoice> stops,
+      int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
+    if (!isLoginUuid(key)) throw const PhotoProblem(PhotoFailure.invalid);
+    final body = _planned(departure, stops, shortBreaks, mealBreaks);
+    return VoyageView.parse(await _photoSend(session, client, 'POST', '/api/v1/voyages', 201, alsoExpected: 200, key: key,
+        contentType: 'application/json', maxBytes: 16384,
+        bytes: utf8.encode(jsonEncode({'departureAt': body['departureAt'], 'stops': body['stops'], 'seats': seats, 'prices': prices,
+          if (body.containsKey('shortBreaks')) ...{'shortBreaks': shortBreaks, 'mealBreaks': mealBreaks}}))));
+  }
+
+  Future<VoyageLive> _stopover(LoginSession session, String client, String voyageId, int index, String what) async {
+    if (index < 1 || index > 4) throw const PhotoProblem(PhotoFailure.invalid);
+    return _live(session, client, 'POST', voyageId, '/api/v1/voyages/$voyageId/stops/$index/$what', body: const []);
+  }
+
+  @override
+  Future<VoyageLive> voyageStopArrived(LoginSession session, String client, String voyageId, int index) =>
+      _stopover(session, client, voyageId, index, 'arrival');
+
+  @override
+  Future<VoyageLive> voyageStopLeft(LoginSession session, String client, String voyageId, int index) =>
+      _stopover(session, client, voyageId, index, 'departure');
 
   /// A drawn road is a few kilobytes; five legs at most.
   /// A road drawn across the country: about 36 characters per kilometre.
@@ -862,13 +910,19 @@ class LoginClient
 
   /// « Retraits en maintenance » comes as a 503 with its own code: a page opened before it existed then says « momentanément
   /// indisponible » by itself (17 December 2026). Any other 503, or one without our own body, stays a server that is down.
-  static bool _withdrawalsClosed(int status, String? type, List<int> body) {
-    if (status != 503 || type != 'application/problem+json') return false;
+  /// A 503 of our own server that says why: the withdrawals not open yet, or a road our engine cannot read now (22 December
+  /// 2026). Any other 5xx, a gateway's included, is simply unavailable.
+  static PhotoFailure _unavailable(int status, String? type, List<int> body) {
+    if (status != 503 || type != 'application/problem+json') return PhotoFailure.unavailable;
     try {
       final problem = jsonDecode(utf8.decode(body));
-      return problem is Map && problem['code'] == 'WITHDRAWALS_SOON';
+      return switch (problem is Map ? problem['code'] : null) {
+        'WITHDRAWALS_SOON' => PhotoFailure.withdrawalsSoon,
+        'ROUTE_UNAVAILABLE' => PhotoFailure.routeUnavailable,
+        _ => PhotoFailure.unavailable,
+      };
     } on FormatException {
-      return false;
+      return PhotoFailure.unavailable;
     }
   }
 
@@ -909,10 +963,7 @@ class LoginClient
         final received = collected.takeBytes();
         // A gateway in front of a server that is down or restarting answers 5xx without our headers: unavailable, not an
         // out-of-date app.
-        if (response.statusCode >= 500) {
-          throw PhotoProblem(_withdrawalsClosed(response.statusCode, response.headers.contentType?.mimeType, received)
-              ? PhotoFailure.withdrawalsSoon : PhotoFailure.unavailable);
-        }
+        if (response.statusCode >= 500) throw PhotoProblem(_unavailable(response.statusCode, response.headers.contentType?.mimeType, received));
         if (response.headers.value(HttpHeaders.cacheControlHeader) != 'no-store') {
           throw const PhotoProblem(PhotoFailure.invalidResponse);
         }
@@ -991,6 +1042,8 @@ class LoginClient
           (409, 'CAR_BUSY' || 'NOT_BOARDED' || 'NOT_ARRIVED' || 'ALREADY_BOARDED') => PhotoFailure.notEditable,
           (413, _) => PhotoFailure.tooLarge,
           (415, _) => PhotoFailure.unsupported,
+          (400, 'UNKNOWN_PLACE') => PhotoFailure.unknownPlace,
+          (422, 'NO_ROAD') => PhotoFailure.noRoute,
           (>= 500, _) => PhotoFailure.unavailable,
           _ => PhotoFailure.invalidResponse,
         }, code, status == 429 ? parseRetryAfter(response.headers.value('retry-after')) : null);

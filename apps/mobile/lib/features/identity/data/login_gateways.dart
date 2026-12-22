@@ -343,6 +343,20 @@ abstract interface class VoyageLiveGateway {
   Future<VoyageLive> followVoyage(LoginSession session, String client, String reservationId);
 }
 
+/// Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »): the places of Ouimoon's list,
+/// the times the server calculates from them, the publication with them, and the stopovers said on the road (K78).
+abstract interface class VoyageTimesGateway {
+  /// Ten places at most; nothing is asked under two characters.
+  Future<List<VoyagePlace>> voyagePlaces(LoginSession session, String client, String query);
+  Future<List<PlannedStop>> voyageTimes(LoginSession session, String client, DateTime departure, List<StopChoice> stops, int shortBreaks,
+      int mealBreaks);
+  Future<VoyageView> publishPlannedVoyage(LoginSession session, String client, String key, DateTime departure, List<StopChoice> stops,
+      int seats, Map<String, int> prices, int shortBreaks, int mealBreaks);
+  /// The driver has reached, then leaves, the stopover [index] (neither the departure nor the arrival).
+  Future<VoyageLive> voyageStopArrived(LoginSession session, String client, String voyageId, int index);
+  Future<VoyageLive> voyageStopLeft(LoginSession session, String client, String voyageId, int index);
+}
+
 /// K44: an address and the two prices of a trip without an account. Limited per address and for the whole service by
 /// the server (429 then: the person is invited to create an account).
 abstract interface class PreviewGateway {

@@ -3231,4 +3231,9 @@ const english = <String, String>{
   'Les nouveaux comptes sont en pause pour le moment. Réessaie plus tard. Si tu as déjà un compte, connecte-toi.': 'New accounts are on hold for now. Try again later. If you already have an account, sign in.',
   '1 jour': '1 day',
   '{days} jours': '{days} days',
+  // Founder, 22 December 2026: times calculated from the places of the list.
+  'Le temps de route ne peut pas être calculé pour l’instant. Réessaie dans un moment.':
+      'The driving time cannot be calculated right now. Try again in a moment.',
+  'Un lieu n’est plus dans la liste. Choisis-le à nouveau.': 'A place is no longer in the list. Choose it again.',
+  'Aucune route ne relie deux de ces lieux. Choisis un autre lieu.': 'No road joins two of these places. Choose another place.',
 };

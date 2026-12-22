@@ -62,10 +62,34 @@ class VoyageRoad {
 const maxShortBreaks = 6, maxMealBreaks = 3;
 const shortBreakMinutes = 10, mealBreakMinutes = 30;
 
+/// Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à une
+/// escale »): the times of a stop, planned ([arrivesAt], [leavesAt], the stopover between them), said by the driver
+/// ([arrivedAt], [leftAt]: the departure for the first stop) and expected now. A voyage published before has its typed
+/// time twice and no stopover.
+class StopTiming {
+  const StopTiming({required this.arrivesAt, required this.leavesAt, required this.waitMinutes, required this.expectedArrival,
+      required this.expectedLeave, this.arrivedAt, this.leftAt});
+  final DateTime arrivesAt, leavesAt, expectedArrival, expectedLeave;
+  final DateTime? arrivedAt, leftAt;
+  final int waitMinutes;
+
+  static StopTiming _parse(Object? value) {
+    final m = _object(value), wait = m['waitMinutes'];
+    DateTime? optional(String field) => m[field] == null ? null : _time(m[field]);
+    if (wait is! int || wait != 0 && !stopoverMinutes.contains(wait)) throw const FormatException();
+    final timing = StopTiming(arrivesAt: _time(m['arrivesAt']), leavesAt: _time(m['leavesAt']), waitMinutes: wait,
+        expectedArrival: _time(m['expectedArrival']), expectedLeave: _time(m['expectedLeave']), arrivedAt: optional('arrivedAt'),
+        leftAt: optional('leftAt'));
+    if (timing.leavesAt.isBefore(timing.arrivesAt)) throw const FormatException();
+    return timing;
+  }
+}
+
 /// A voyage on the road, as its driver or a passenger who paid sees it.
 class VoyageLive {
   const VoyageLive({required this.voyageId, required this.fromIndex, required this.toIndex, required this.stops, required this.serverTime,
-      this.departedAt, this.endedAt, this.reachedIndex, this.position, this.positionAt, this.stillSince, this.pausedSeconds = 0});
+      this.departedAt, this.endedAt, this.reachedIndex, this.position, this.positionAt, this.stillSince, this.pausedSeconds = 0,
+      this.timings = const []});
   final String voyageId;
   final int fromIndex, toIndex, pausedSeconds;
   final List<VoyageStop> stops;
@@ -75,6 +99,8 @@ class VoyageLive {
   final int? reachedIndex;
   /// Null when the car may not be seen now, or has not been heard of lately.
   final RidePoint? position;
+  /// One per stop; empty from a server of before 22 December 2026.
+  final List<StopTiming> timings;
   bool get onRoad => departedAt != null && endedAt == null;
 
   static VoyageLive parse(Object? value) => _checked(() {
@@ -86,12 +112,14 @@ class VoyageLive {
     ];
     final from = _count(m['fromIndex'], 0, parsed.length - 2), to = _count(m['toIndex'], from + 1, parsed.length - 1);
     DateTime? time(String field) => m[field] == null ? null : _time(m[field]);
-    final position = m['position'];
+    final position = m['position'], timings = m['timings'];
     if ((position == null) != (m['positionAt'] == null)) throw const FormatException();
+    if (timings != null && (timings is! List || timings.length != parsed.length)) throw const FormatException();
     return VoyageLive(voyageId: id, fromIndex: from, toIndex: to, stops: List.unmodifiable(parsed), serverTime: _time(m['serverTime']),
         departedAt: time('departedAt'), endedAt: time('endedAt'), positionAt: time('positionAt'), stillSince: time('stillSince'),
         reachedIndex: m['reachedIndex'] == null ? null : _count(m['reachedIndex'], 0, parsed.length - 1),
-        position: position == null ? null : RidePoint.parse(position), pausedSeconds: _count(m['pausedSeconds'], 0, 1000000000));
+        position: position == null ? null : RidePoint.parse(position), pausedSeconds: _count(m['pausedSeconds'], 0, 1000000000),
+        timings: timings == null ? const [] : List.unmodifiable([for (final t in timings as List) StopTiming._parse(t)]));
   });
 
   @override

@@ -93,6 +93,10 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
     tr('Les voyages sont en pause pour le moment. Les places déjà réservées restent valables. Réessaie plus tard.'),
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie : la même demande sera renvoyée, sans doublon.'),
   PhotoFailure.tooManyAttempts => tr('Trop de demandes pour l’instant. Réessaie plus tard.'),
+  // Founder, 22 December 2026: the times are calculated from the places of the list.
+  PhotoFailure.routeUnavailable => tr('Le temps de route ne peut pas être calculé pour l’instant. Réessaie dans un moment.'),
+  PhotoFailure.unknownPlace => tr('Un lieu n’est plus dans la liste. Choisis-le à nouveau.'),
+  PhotoFailure.noRoute => tr('Aucune route ne relie deux de ces lieux. Choisis un autre lieu.'),
   _ => tr('Demande refusée : vérifie les informations saisies.'),
 };
 
