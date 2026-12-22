@@ -278,6 +278,45 @@ public final class PersistentIncidentService {
         return UUID.fromString(id);
     }
 
+    /**
+     * K82 (21 December 2026): an emergency alert ({@link EmergencyAlerts}), written inside its transaction, the account of
+     * the person who asks for help locked. A danger report with a fixed sentence: neither the ten reports a day nor the
+     * window of the reports refuse it ({@link EmergencyAlerts} has its own), and the other party never learns of it.
+     */
+    String alertLocked(String kind, String reservation, String actor, String role, String client, String driver, String body, String request,
+            String payload, Instant now) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO incident (gate_hash,id,reservation_kind,voyage_reservation_id,ride_reservation_id,reporter_account_id,reporter_role,"
+                + "client_account_id,driver_account_id,category,emergency,state,open_marker,version,request_mac,payload_mac,created_at,updated_at) "
+                + "VALUES (?,?,?,?,?,?,?,?,?,'safety',1,'open',1,1,?,?,?,?)", gate, id, kind, "voyage".equals(kind) ? reservation : null,
+                "ride".equals(kind) ? reservation : null, actor, role, client, driver, request, payload, sql(now), sql(now));
+        addMessage(id, actor, role, "report", null, null, body, request, payload, null, now);
+        return id;
+    }
+
+    /**
+     * The same person asks for help again. Still open: the version moves, so an agent about to decide reads it again. Already
+     * answered, even for good: a new danger is not closed by an old answer, the alert is open again and rings again. False,
+     * and nothing written, once {@link #MAX_DECISIONS} answers were given.
+     */
+    boolean alertAgainLocked(UUID incidentId, String actor, String body, Instant now) {
+        Row incident = lockedRow(incidentId);
+        if ("open".equals(incident.state)) {
+            jdbc.update("UPDATE incident SET version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, incident.id);
+            return true;
+        }
+        Integer decisions = jdbc.queryForObject("SELECT COUNT(*) FROM incident_message WHERE gate_hash=? AND incident_id=? AND kind='decision'",
+                Integer.class, gate, incident.id);
+        if (decisions != null && decisions >= MAX_DECISIONS) return false;
+        String again = crypto.requestMac(actor, "emergency-again-v1", incident.id + "|" + decisions);
+        addMessage(incident.id, actor, actor.equals(incident.client) ? "client" : "driver", "contest", null, null, body, again, again, null, now);
+        jdbc.update("UPDATE incident SET state='open',decision_final=0,version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, incident.id);
+        // The team was told of the first one: its line ends here, so that the next round rings again even within the same minute.
+        jdbc.update("UPDATE staff_notice SET open_marker=NULL,ended_at=GREATEST(created_at,?) WHERE gate_hash=? AND kind='DANGER' AND subject_ref=? "
+                + "AND open_marker=1", sql(now), gate, incident.id);
+        return true;
+    }
+
     /** The caller's incidents as client or driver, newest first. */
     public List<IncidentView> mine(char[] token, String client) {
         return unwrap(sessions.withAuthenticatedSession(token, client, session -> {
@@ -333,12 +372,15 @@ public final class PersistentIncidentService {
 
     // ---- ASSISTANCE (A39) ----
 
-    /** Open and contested incidents first, oldest first; never those where the agent is a party. */
+    /**
+     * Open and contested incidents first, oldest first; never those where the agent is a party. K82: an emergency alert
+     * nobody answered yet comes before everything else, so that the hundred lines given can never leave it out.
+     */
     public List<IncidentView> queue(char[] token, String client, char[] adminToken) {
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
             String agent = context.accountId().toString();
             return new Out<>(jdbc.query("SELECT id FROM incident WHERE gate_hash=? AND client_account_id<>? AND driver_account_id<>? "
-                    + "ORDER BY state='decided',updated_at,id LIMIT 100", (rs, n) -> rs.getString(1), gate, agent, agent)
+                    + "ORDER BY emergency=1 AND state='open' DESC,state='decided',updated_at,id LIMIT 100", (rs, n) -> rs.getString(1), gate, agent, agent)
                     .stream().map(id -> adminView(row(id), false)).toList(), null);
         }, code -> new Out<List<IncidentView>>(null, refused(code))));
     }
@@ -689,7 +731,7 @@ public final class PersistentIncidentService {
     /** Whole seconds until one more report fits in the rolling period (the oldest counted one leaves it), or 0. */
     private long wait(String actor, boolean payments, Duration period, int limit, Instant now) {
         // A « no » to the server's own question (16 December 2026) is not one of them.
-        List<Instant> times = jdbc.query("SELECT created_at FROM incident WHERE gate_hash=? AND reporter_account_id=? AND created_at>? "
+        List<Instant> times = jdbc.query("SELECT created_at FROM incident WHERE gate_hash=? AND reporter_account_id=? AND created_at>? AND emergency=0 "
                 + "AND NOT EXISTS (SELECT 1 FROM ride_reservation r WHERE r.gate_hash=incident.gate_hash AND r.id=incident.ride_reservation_id "
                 + "AND r.arrival_answer='no' AND incident.category='payment' AND incident.reporter_role='client')"
                 + (payments ? " AND category='payment'" : "") + " ORDER BY created_at",

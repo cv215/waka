@@ -133,6 +133,16 @@ abstract interface class IncidentGateway {
   Future<IncidentView> incidentMessage(LoginSession session, String client, String key, String incidentId, String kind, String text);
 }
 
+/// « Urgence » (K82, audit of 21 December 2026): the team is told at the moment of the call; the other party never knows.
+abstract interface class EmergencyAlertGateway {
+  /// [reservationKind] 'voyage' or 'ride'. [called]: the number being dialled, null for the team alone. [at]: where this
+  /// phone is, if a page knows it already. The same [key] again never makes a second touch.
+  Future<EmergencyReceipt> alertEmergency(LoginSession session, String client, String key, String reservationKind, String reservationId,
+      {String? called, RidePoint? at});
+  /// The position found a moment after the touch.
+  Future<EmergencyReceipt> locateEmergency(LoginSession session, String client, String alertId, RidePoint at);
+}
+
 /// Intercity voyages (K25): listings, seat reservations and cancellations. No payment here yet.
 abstract interface class VoyageGateway implements IncidentGateway {
   Future<List<VoyageView>> upcomingVoyages(LoginSession session, String client);

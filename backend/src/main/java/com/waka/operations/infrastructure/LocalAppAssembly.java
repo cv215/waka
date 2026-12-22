@@ -702,6 +702,26 @@ public class LocalAppAssembly {
         incidents.useHeldRides(rides::settleHeldLocked);
         return incidents;
     }
+    /** K82 (21 December 2026): the « Urgence » button also tells the team; the positions received are erased after 30 days. */
+    @Bean com.waka.mobility.incident.EmergencyAlerts emergencyAlerts(PersistentSessionService sessions, PersistentIncidentService incidents,
+            JdbcTemplate jdbc, Clock clock) {
+        return new com.waka.mobility.incident.EmergencyAlerts(sessions, incidents, jdbc, profileCrypto("incident"), clock);
+    }
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService emergencyPositionSweep(com.waka.mobility.incident.EmergencyAlerts emergencyAlerts, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-emergency-position-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                emergencyAlerts.erasePositions(clock.instant());
+            } catch (RuntimeException failure) {
+                OperationalEvents.emergencyPositionSweepFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 7, 60, TimeUnit.MINUTES);
+        return executor;
+    }
     /** K49 (founder, 6 December 2026): the payment-dispute window of a city ride, 1 to 4 hours, HABILITATIONS only. */
     @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
         return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team);

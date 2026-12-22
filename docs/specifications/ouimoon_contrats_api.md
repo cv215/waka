@@ -1626,3 +1626,28 @@ Preuves : `VoyagePlacesTest`, `VoyageTimesTest`, `VoyageRoadsTest`, `VoyageSched
 - **Les heures en route.** La vue du voyage en route (`/live`, `/departures`, `/arrivals`, `/stops/...`) porte toujours `timings`, un par arrêt : `{arrivesAt, leavesAt, waitMinutes, arrivedAt, leftAt, expectedArrival, expectedLeave}`. Le retard vaut le dernier fait réel (le départ, puis une escale atteinte ou quittée) moins son heure prévue, jamais moins de zéro ; les heures attendues qui suivent sont les heures prévues plus ce retard. Un passager ne voit rien de ce qui se passe après son propre arrêt. Une voiture arrive à un arrêt de la liste dans un rayon de 3 km d'une ville ou de 1,5 km d'un village ; un lieu saisi garde la règle des 27 villes.
 
 Preuves : `VoyageControllerTest`, `VoyageLiveControllerTest`, `VoyageLiveMySqlVerificationTest`, `DriverAlertsTest`.
+
+### K82 - Urgence : l'équipe prévenue, le bon compte à l'écran, la décision dite au candidat (22 décembre 2026)
+
+Trois manques de l'audit du 21 décembre 2026.
+
+- **Prévenir l'équipe.** `POST /api/v1/emergency-alerts`, compte connecté, `Idempotency-Key`, corps de 512 octets au plus :
+
+```json
+{"reservationKind": "ride", "reservationId": "…", "called": "117", "latitude": 3.893412, "longitude": 11.5}
+```
+
+  `called` : `117`, `113` ou `118`, le numéro composé au même moment ; absent ou `null` pour « Prévenir l'équipe Ouimoon ». La position est facultative, les deux degrés ensemble, 6 décimales au plus. Tout autre champ : 400. Réponse 201 au premier appui, 200 aux suivants :
+
+```json
+{"alertId": "…", "firstAt": "…", "lastAt": "…", "presses": 1, "positionKept": false, "idempotentReplay": false}
+```
+
+- **La position arrivée après.** `PUT /api/v1/emergency-alerts/{alertId}/position`, corps `{"latitude", "longitude"}`, par l'auteur de l'alerte, dans l'heure qui suit son dernier appui. Elle remplace la précédente et ne prévient personne de plus.
+- **Règles.** Le client et le chauffeur de la réservation seulement, sinon 404. Un trajet payé (sinon 422 `NOT_REPORTABLE`), jusqu'à 24 heures après sa fin (ensuite 422 `REPORT_WINDOW_CLOSED`) ; un voyage encore sur la route n'est pas fini. Une alerte par personne et par réservation, une seule par voyage pour le chauffeur : un appui de plus est compté, il ne crée rien. Un appui après une décision, même définitive, rouvre l'alerte et sonne à nouveau ; au bout de 20 décisions, 409 `DECISION_FINAL`. Limites par compte : 30 appuis et 60 positions par 10 minutes, 5 trajets différents par 24 heures, puis 429 `TOO_MANY_REPORTS` avec `Retry-After`. Même clé et autre demande : 409 `IDEMPOTENCY_KEY_REUSED`.
+- **Qui le sait.** L'alerte est un signalement de catégorie `safety` : l'équipe est prévenue par la notification `DANGER`, urgente jour et nuit, au passage suivant (30 secondes au plus). L'autre partie ne la voit pas et ne reçoit rien. Un signalement ordinaire reste possible à côté, et l'alerte ne compte pas dans ses 10 par jour. Comme tout signalement ouvert, elle fait attendre l'assistance avant le paiement automatique d'une place de voyage.
+- **La position gardée.** Chiffrée, jamais dans un journal, effacée après 30 jours ou à la fermeture du compte.
+- **Écran.** L'appel part d'abord et n'attend rien. « L'équipe Ouimoon est prévenue » n'est écrit qu'après la réponse 200 ou 201 ; sans réponse, l'application réessaie seule pendant une minute environ avec la même clé. Pendant un appel, le téléphone ne pose aucune question sur la position. Le texte renvoie toujours aux numéros d'urgence.
+- **Base.** Migration V105 : `incident.emergency` et la table `emergency_alert`.
+
+Preuves : `EmergencyAlertMySqlVerificationTest`, `EmergencyAlertControllerTest`, `team_alert_test.dart`.

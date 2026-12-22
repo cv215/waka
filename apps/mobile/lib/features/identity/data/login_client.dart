@@ -36,7 +36,8 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway {
+        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway,
+        EmergencyAlertGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -906,6 +907,27 @@ class LoginClient
     return IncidentView.parse(await _photoSend(session, client, 'POST', '/api/v1/incidents/$incidentId/messages', 201, alsoExpected: 200,
         key: key, contentType: 'application/json', maxBytes: incidentViewMaxBytes,
         bytes: utf8.encode(jsonEncode({'kind': kind, 'text': text}))));
+  }
+
+  /// Short: a phone in a hole of the network tries again, it does not wait a minute for an answer that is lost.
+  static const emergencyTimeout = Duration(seconds: 12);
+
+  @override
+  Future<EmergencyReceipt> alertEmergency(LoginSession session, String client, String key, String reservationKind, String reservationId,
+      {String? called, RidePoint? at}) async {
+    if (!isLoginUuid(key) || !isLoginUuid(reservationId) || !incidentReservationKinds.contains(reservationKind)) {
+      throw const PhotoProblem(PhotoFailure.invalid);
+    }
+    return EmergencyReceipt.parse(await _photoSend(session, client, 'POST', '/api/v1/emergency-alerts', 201, alsoExpected: 200, key: key,
+        contentType: 'application/json', timeout: emergencyTimeout,
+        bytes: utf8.encode(jsonEncode({'reservationKind': reservationKind, 'reservationId': reservationId, 'called': ?called, ...?at?.toJson()}))));
+  }
+
+  @override
+  Future<EmergencyReceipt> locateEmergency(LoginSession session, String client, String alertId, RidePoint at) async {
+    if (!isLoginUuid(alertId)) throw const PhotoProblem(PhotoFailure.invalid);
+    return EmergencyReceipt.parse(await _photoSend(session, client, 'PUT', '/api/v1/emergency-alerts/$alertId/position', 200,
+        contentType: 'application/json', timeout: emergencyTimeout, bytes: utf8.encode(jsonEncode(at.toJson()))));
   }
 
   /// « Retraits en maintenance » comes as a 503 with its own code: a page opened before it existed then says « momentanément

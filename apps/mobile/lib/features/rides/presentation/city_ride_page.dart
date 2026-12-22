@@ -32,6 +32,7 @@ import '../../identity/data/payment_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_condition_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../incidents/application/team_alert.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
@@ -790,7 +791,8 @@ class _CityRidePageState extends State<CityRidePage> {
           // the panel, over the map: always in sight, never over the ride's information.
           Align(alignment: Alignment.bottomCenter, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (ride != null && urgencyRideStates.contains(ride.state))
-            const Padding(padding: EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 10), child: UrgencyButton()),
+            Padding(padding: const EdgeInsets.fromLTRB(ouimoonEdge, 0, ouimoonEdge, 10),
+                child: UrgencyButton(trip: EmergencyTrip(login: widget.login, kind: 'ride', reservationId: ride.reservationId))),
           MapShield(child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.66, maxWidth: 640),
             // A solid panel: prices, the driver and the code must stay readable over any map. The shadow under the

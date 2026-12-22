@@ -3265,4 +3265,23 @@ const english = <String, String>{
   '{place} : arrivée {at}, reprise {leaves}': '{place}: arrives {at}, leaves {leaves}',
   'Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.':
       'Choose the places from the list and the departure time: Ouimoon works out the arrival at each stop and when the trip goes on, with a safety margin.',
+  // K82 (audit of 21 December 2026): « Urgence » tells the team.
+  'L’équipe Ouimoon n’est pas encore prévenue : pas de réponse. On réessaie tout seul. N’attends pas : appelle un des numéros ci-dessus.':
+      'The Ouimoon team has not been told yet: no answer. We keep trying by ourselves. Do not wait: call one of the numbers above.',
+  'L’équipe Ouimoon n’est pas prévenue : tu n’es plus connecté. Appelle un des numéros ci-dessus.':
+      'The Ouimoon team has not been told: you are signed out. Call one of the numbers above.',
+  'Beaucoup d’appuis en peu de temps : attends un peu avant de prévenir encore l’équipe. En danger, appelle un des numéros ci-dessus.':
+      'Many touches in a short time: wait a little before telling the team again. In danger, call one of the numbers above.',
+  'L’équipe Ouimoon n’est pas prévenue : pas de réponse. Appelle un des numéros ci-dessus, puis réessaie.':
+      'The Ouimoon team has not been told: no answer. Call one of the numbers above, then try again.',
+  'L’équipe Ouimoon n’a pas été prévenue : ce trajet n’est plus en cours. En danger, appelle un des numéros ci-dessus.':
+      'The Ouimoon team was not told: this trip is no longer under way. In danger, call one of the numbers above.',
+  'On prévient l’équipe Ouimoon…': 'Telling the Ouimoon team…',
+  'L’équipe Ouimoon est prévenue ({hour}).': 'The Ouimoon team has been told ({hour}).',
+  'Elle a reçu ta position.': 'It has your location.',
+  'Elle n’a pas ta position : ton téléphone ne l’a pas donnée.': 'It does not have your location: your phone did not give it.',
+  'Prévenir l’équipe Ouimoon': 'Tell the Ouimoon team',
+  'Réessayer de prévenir l’équipe': 'Try to tell the team again',
+  'En danger, appelle d’abord un de ces numéros : Ouimoon n’envoie pas de secours. Quand tu appelles, l’équipe est prévenue en même temps. Personne d’autre n’est prévenu.':
+      'In danger, call one of these numbers first: Ouimoon does not send help. When you call, the team is told at the same time. Nobody else is told.',
 };

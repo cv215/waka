@@ -184,6 +184,9 @@ public final class AccountDeletions {
         jdbc.update("DELETE FROM connection_city WHERE gate_hash=? AND account_id=?", gate, account);
         // Founder, 18 December 2026 (« Oui, le type seulement »): the kinds of device the person opened Ouimoon on.
         jdbc.update("DELETE FROM account_device WHERE gate_hash=? AND account_id=?", gate, account);
+        // K82 (21 December 2026): where the person was when asking for help; the alert itself stays with the assistance.
+        jdbc.update("UPDATE emergency_alert a JOIN incident i ON i.gate_hash=a.gate_hash AND i.id=a.incident_id SET a.position_cipher=NULL,a.key_id=NULL,"
+                + "a.position_at=NULL,a.position_erased_at=? WHERE a.gate_hash=? AND i.reporter_account_id=? AND a.position_cipher IS NOT NULL", sql(at), gate, account);
         // Founder, 13 December 2026: the intercity routes the person looked for go with the closing too; and since
         // 14 December 2026 (« Oui, corrige-les ») everything the activity notifications kept of the person: the ones
         // received and opened, and today's mark that counts a turn-off once (the counts by kind keep no person).
