@@ -1041,8 +1041,6 @@ const english = <String, String>{
       'This version of the app cannot send the video. Update it.',
   'Ta vidéo':
       'Your video',
-  'Facultatif pour voyager : une identité vérifiée rassure les chauffeurs et l’équipe en cas de problème.':
-      'Optional for travelling: a verified identity reassures drivers and the team if there is a problem.',
   'Mets-toi dans un endroit bien éclairé, sans lumière derrière toi.':
       'Stand in a well-lit place, with no light behind you.',
   'Garde ton visage dans le cadre du haut, sans lunettes de soleil ni casquette.':
@@ -2687,8 +2685,6 @@ const english = <String, String>{
       'Your ride, step by step',
   'Le client a 3 minutes pour payer. Pars quand s’affiche « Course payée : rends-toi au point de départ ».':
       'The customer has 3 minutes to pay. Leave when “Ride paid: go to the pick-up point” appears.',
-  '« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, rien d’autre.':
-      '“Start the trip” guides you on the Ouimoon map. You see the customer’s first name, nothing else.',
   'Sur place, touche « Je suis arrivé au départ ».':
       'Once there, tap “I have arrived at the pick-up”.',
   'Scanne le QR code affiché sur son téléphone, ou saisis son code à 6 chiffres : sans le bon code, la course ne commence pas.':
@@ -3276,4 +3272,21 @@ const english = <String, String>{
       'Required for your driver file: the team checks that you are the person on your national ID card.',
   'À venir': 'Coming up',
   '{when} · {totalXaf} F · {outcome}': '{when} · {totalXaf} F · {outcome}',
+  '« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, et « Identité vérifiée » si l’équipe l’a vérifiée.':
+      '“Start the trip” guides you on the Ouimoon map. You see the customer’s first name, and “Identity verified” if the team has checked it.',
+  'Facultatif pour voyager. Une fois ta vidéo acceptée, ton chauffeur voit « Identité vérifiée » à côté de ton prénom, rien de plus.':
+      'Optional for travelling. Once your video is accepted, your driver sees “Identity verified” next to your first name, nothing more.',
+  'L’équipe a vérifié ta vidéo. Tes chauffeurs voient « Identité vérifiée » à côté de ton prénom.':
+      'The team has checked your video. Your drivers see “Identity verified” next to your first name.',
+  'Ta part attend la réponse de ton client, ou celle de l’assistance. Elle arrive ensuite dans « Mon argent ».':
+      'Your share is waiting for your client’s answer, or support’s. It then reaches “My money”.',
+  'Ta part': 'Your share',
+  'Terminée, part en attente': 'Finished, share on hold',
+  'Annulée par le client': 'Cancelled by the client',
+  'Client absent': 'Client did not show up',
+  'Course avec {who}': 'Ride with {who}',
+  '{day} · ta part {driverXaf} F · {outcome}': '{day} · your share {driverXaf} F · {outcome}',
+  '{day} · aucun gain · {outcome}': '{day} · nothing earned · {outcome}',
+  'Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.':
+      'The rides you have driven will appear here. Your trips are in the Trips tab.',
 };

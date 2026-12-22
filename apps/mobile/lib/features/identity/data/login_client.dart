@@ -36,7 +36,7 @@ class LoginClient
         PreviewGateway, NotificationGateway, DriverAlertGateway, VoyageRequestGateway, AccountDeletionGateway, IdentityVideoGateway,
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
-        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway {
+        DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, DrivenRidesGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -235,10 +235,14 @@ class LoginClient
 
   @override
   Future<List<CityRideView>> driverRides(LoginSession session, String client) async {
-    final body = await _photoSend(session, client, 'GET', '/api/v1/driver/rides', 200, maxBytes: 65536);
+    final body = await _photoSend(session, client, 'GET', '/api/v1/driver/rides?identite=1', 200, maxBytes: 65536);
     if (body is! List || body.length > 10) throw const PhotoProblem(PhotoFailure.invalidResponse);
     return List.unmodifiable(body.map(CityRideView.parse));
   }
+
+  @override
+  Future<List<DrivenRideView>> drivenRides(LoginSession session, String client) async =>
+      DrivenRideView.parseList(await _photoSend(session, client, 'GET', '/api/v1/driver/past-rides', 200, maxBytes: 65536));
 
   @override
   Future<List<DriverProposalView>> driverProposals(LoginSession session, String client) async =>

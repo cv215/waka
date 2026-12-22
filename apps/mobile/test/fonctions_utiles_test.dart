@@ -75,6 +75,22 @@ class _NoSwitch extends HubFixture {
   }
 }
 
+/// A driver's own history (K84), as the server sends it.
+class _Drove extends DriverFixture implements DrivenRidesGateway {
+  _Drove(super.session);
+  List<Map<String, Object?>> driven = [];
+  int clientReads = 0;
+  @override
+  Future<List<DrivenRideView>> drivenRides(LoginSession s, String c) async => DrivenRideView.parseList(driven);
+  @override
+  Future<List<PastRideView>> pastRides(LoginSession s, String c) { clientReads++; return super.pastRides(s, c); }
+}
+
+Map<String, Object?> drove(String state, {int share = 0, String? who = 'Marie', bool paid = true, bool held = false, Duration ago = const Duration(hours: 5)}) => {
+  'reservationId': randomLoginId(), 'mode': 'shared', 'seats': 1, 'driverXaf': share, 'state': state,
+  'createdAt': iso(DateTime.now().subtract(ago)), 'endedAt': iso(DateTime.now().subtract(ago - const Duration(minutes: 20))),
+  'clientFirstName': who, 'paid': paid, 'shareHeld': held};
+
 /// The page opened by a phone already signed in, on a phone-sized screen.
 Future<T> signedIn<T extends fixture.Gateway>(WidgetTester tester, T Function(LoginSession) create, Widget Function(LoginFlow) page,
     {Size size = const Size(390, 844), void Function(T)? before, bool ready = true}) async {
@@ -339,6 +355,80 @@ void main() {
       expect(find.text('À venir'), findsNothing);
       expect(find.text('Avant'), findsOneWidget);
       expect(find.text('Voyage entre villes'), findsOneWidget, reason: 'a server that did not name the places');
+    });
+  });
+
+  group('Activité du chauffeur : les courses qu’il a conduites', () {
+    test('lecture stricte : aucun montant du client, aucun gain sans course terminée', () {
+      expect(DrivenRideView.parseList([drove('finished', share: 279)]).single.driverXaf, 279);
+      for (final bad in [{...drove('finished', share: 279), 'priceXaf': 320}, drove('cancelled_by_client', share: 279), drove('client_absent', held: true),
+          drove('expired'), drove('boarded'), drove('finished', share: -1), {...drove('finished'), 'paid': null}]) {
+        expect(() => DrivenRideView.parseList([bad]), throwsA(isA<PhotoProblem>()), reason: '$bad');
+      }
+      expect(() => DrivenRideView.parseList([for (var i = 0; i < 31; i++) drove('finished')]), throwsA(isA<PhotoProblem>()));
+    });
+
+    testWidgets('sa part et le prénom du client, puis « Signaler un problème » après la course', (tester) async {
+      variant(AppVariant.driver);
+      final server = await signedIn(tester, _Drove.new, (login) => HomeShell(login: login, driver: const Text('conduite'), hub: const Text('dossier'),
+          voyages: const Text('voyages')), before: (s) {
+        s.driven = [
+          drove('finished', share: 279, ago: const Duration(hours: 2)),
+          drove('finished', share: 512, who: 'Awa', held: true, ago: const Duration(hours: 4)),
+          drove('client_absent', who: null, ago: const Duration(hours: 6)),
+          drove('cancelled_by_driver', who: 'Mina', paid: false, ago: const Duration(hours: 8)),
+        ];
+        // The rides he took himself as a client belong to the other application.
+        s.past = [{'reservationId': randomLoginId(), 'mode': 'shared', 'seats': 1, 'priceXaf': 370, 'refundXaf': null, 'state': 'finished',
+          'createdAt': iso(departure), 'dropoff': null}];
+      });
+      await tester.tap(tab('Activité'));
+      await settle(tester);
+      expect(server.clientReads, 0);
+      expect(find.textContaining('370'), findsNothing);
+      expect(find.textContaining('ta part 279 F · Terminée'), findsOneWidget);
+      expect(find.textContaining('ta part 512 F · Terminée, part en attente'), findsOneWidget);
+      expect(find.textContaining('aucun gain · Client absent'), findsOneWidget);
+      expect(find.text('Course en ville'), findsOneWidget, reason: 'no name any more');
+
+      await tester.tap(find.text('Course avec Marie'));
+      await settle(tester);
+      expect(find.text('Ta part'), findsOneWidget);
+      expect(find.text('279 F'), findsOneWidget);
+      expect(find.text('Prix'), findsNothing);
+      expect(find.text('Contester le paiement'), findsNothing);
+      await tester.tap(find.text('Signaler un problème'));
+      await settle(tester);
+      await tester.tap(find.text('Comportement'));
+      await tester.enterText(find.widgetWithText(TextField, 'Ce qui s’est passé'), 'Le client a sali le siège.');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Envoyer'));
+      await settle(tester);
+      expect(server.reports.single, (server.driven.first['reservationId'], 'behaviour', 'Le client a sali le siège.', 'ride', false));
+      await tester.pageBack();
+      await settle(tester);
+
+      await tester.tap(find.text('Course avec Awa'));
+      await settle(tester);
+      expect(find.textContaining('Ta part attend la réponse de ton client'), findsOneWidget);
+      await tester.pageBack();
+      await settle(tester);
+      await tester.tap(find.text('Course avec Mina'));
+      await settle(tester);
+      expect(find.text('Signaler un problème'), findsNothing, reason: 'never paid: the server refuses it');
+    });
+
+    testWidgets('rien conduit encore : la phrase du chauffeur', (tester) async {
+      variant(AppVariant.driver);
+      await signedIn(tester, _Drove.new, (login) => ActivityTab(login: login, openRide: () {}));
+      expect(find.text('Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.'), findsOneWidget);
+    });
+
+    testWidgets('app des clients : rien de ce qu’il a conduit', (tester) async {
+      variant(AppVariant.client);
+      await signedIn(tester, _Drove.new, (login) => ActivityTab(login: login, openRide: () {}), before: (s) => s.driven = [drove('finished', share: 279)]);
+      expect(find.textContaining('279'), findsNothing);
+      expect(find.text('Tes courses et tes voyages apparaîtront ici.'), findsOneWidget);
     });
   });
 

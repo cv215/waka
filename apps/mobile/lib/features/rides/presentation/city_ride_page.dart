@@ -1674,7 +1674,7 @@ class _CityRidePageState extends State<CityRidePage> {
         TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler la course'))),
       if (!ride.active) FilledButton(onPressed: _restart, child: Text(tr('Nouvelle course'))),
       // During the ride and on its end screen; not before it is paid, nor when it expired unpaid.
-      if (_incidents.available && reportableRideStates.contains(ride.state))
+      if (_incidents.available && reportableRide(ride))
         TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
             label: Text(tr('Signaler un problème'))),
     ];

@@ -24,7 +24,7 @@ String voyageTitle(ReservationView t) =>
 /// One past ride or trip of Activité, as its detail shows it.
 class ActivityItem {
   const ActivityItem({required this.kind, required this.reservationId, required this.title, required this.at,
-      required this.priceXaf, required this.outcome, this.disputeUntil, this.reportFrom});
+      required this.priceXaf, required this.outcome, this.disputeUntil, this.reportFrom, this.driven = false, this.note});
 
   /// A city ride of the client. Its payment is contested until the deadline the server froze at its end (founder,
   /// 6 December 2026: 1 to 4 hours). A server that does not send that deadline yet keeps the old rule, 48 hours after the
@@ -37,6 +37,11 @@ class ActivityItem {
         outcome: outcome, disputeUntil: until, reportFrom: r.paid ? end : null);
   }
 
+  /// A city ride of the driver (contract K84): his share, never the client's price, and no payment to contest.
+  factory ActivityItem.driven(DrivenRideView r, String title, String outcome) => ActivityItem(kind: 'ride', reservationId: r.reservationId,
+      title: title, at: r.createdAt, priceXaf: r.driverXaf, outcome: outcome, reportFrom: r.paid ? r.endedAt ?? r.createdAt : null, driven: true,
+      note: r.shareHeld ? tr('Ta part attend la réponse de ton client, ou celle de l’assistance. Elle arrive ensuite dans « Mon argent ».') : null);
+
   /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time.
   factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
       title: voyageTitle(t), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
@@ -46,7 +51,11 @@ class ActivityItem {
   /// 'ride' or 'voyage'.
   final String kind, reservationId, title, outcome;
   final DateTime at;
+  /// What the client pays, or the driver's share when [driven].
   final int priceXaf;
+  final bool driven;
+  /// One more sentence under the amounts, or null.
+  final String? note;
   /// The last moment to contest the payment; null when it cannot be contested (not finished, not boarded).
   final DateTime? disputeUntil;
   /// When the 30 days of a report start; null when nothing was paid.
@@ -221,8 +230,9 @@ class _ActivityDetailPageState extends State<ActivityDetailPage> {
         const SizedBox(height: 4),
         Text(activityMoment(item.at), style: muted),
         const SizedBox(height: 12),
-        _row(tr('Prix'), '${item.priceXaf} F'),
+        _row(item.driven ? tr('Ta part') : tr('Prix'), '${item.priceXaf} F'),
         _row(tr('État'), item.outcome),
+        if (item.note case final note?) Padding(padding: const EdgeInsets.only(top: 6), child: Text(note, style: muted)),
         const SizedBox(height: 16),
         if (_asked && canDispute) ...[
           FilledButton.icon(onPressed: _busy ? null : _answerArrival, icon: const Icon(Icons.where_to_vote_outlined),

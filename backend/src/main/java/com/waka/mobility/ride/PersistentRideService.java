@@ -98,11 +98,28 @@ public final class PersistentRideService {
      * {@code driver}: for the client only, once the ride is paid and until the drop-off, who to look for; otherwise null.
      * {@code clientFirstName}: for the driver only, at the same moments, the first name or nickname the client chose (else the
      * first word of his name), nothing else; or null.
+     * {@code clientIdentityVerified} (K84): true when the team accepted this client's identity video, for the driver who asks
+     * for it, at the moments of the first name; otherwise absent, so that nobody is ever shown as « not verified ».
      */
     public record RideView(UUID reservationId, String mode, int seats, long priceXaf, long driverXaf, String state,
             Instant holdExpiresAt, Instant arrivedAt, String viewerRole, String boardingCode, Long refundXaf,
             GeoPoint pickup, GeoPoint dropoff, GeoPoint driverPosition, Instant driverPositionAt, String route, DriverCard driver,
-            String clientFirstName, long discountXaf, MeetingProposal meetingProposal, int messagesFromOther, Integer etaSeconds) {
+            String clientFirstName, long discountXaf, MeetingProposal meetingProposal, int messagesFromOther, Integer etaSeconds,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean clientIdentityVerified) {
+        /** Without the client's identity: what every reading gives unless the driver's app asks for it. */
+        public RideView(UUID reservationId, String mode, int seats, long priceXaf, long driverXaf, String state, Instant holdExpiresAt,
+                Instant arrivedAt, String viewerRole, String boardingCode, Long refundXaf, GeoPoint pickup, GeoPoint dropoff,
+                GeoPoint driverPosition, Instant driverPositionAt, String route, DriverCard driver, String clientFirstName, long discountXaf,
+                MeetingProposal meetingProposal, int messagesFromOther, Integer etaSeconds) {
+            this(reservationId, mode, seats, priceXaf, driverXaf, state, holdExpiresAt, arrivedAt, viewerRole, boardingCode, refundXaf, pickup,
+                    dropoff, driverPosition, driverPositionAt, route, driver, clientFirstName, discountXaf, meetingProposal, messagesFromOther,
+                    etaSeconds, null);
+        }
+        private RideView verified() {
+            return new RideView(reservationId, mode, seats, priceXaf, driverXaf, state, holdExpiresAt, arrivedAt, viewerRole, boardingCode, refundXaf,
+                    pickup, dropoff, driverPosition, driverPositionAt, route, driver, clientFirstName, discountXaf, meetingProposal,
+                    messagesFromOther, etaSeconds, true);
+        }
         @Override public String toString() { return "RideView[REDACTED]"; }
     }
     /**
@@ -1169,14 +1186,66 @@ public final class PersistentRideService {
         return stored != null ? instant(stored) : instant(endedAt).plus(com.waka.mobility.incident.DisputeWindow.VOYAGE);
     }
 
+    /**
+     * A city ride this account drove, for his history (founder, 22 December 2026, K84): what he earned with it, never the
+     * client's price nor what the client got back. {@code clientFirstName}: the first name or nickname the client chose, as
+     * during the ride, or null (none, or an account closed since). {@code paid}: the client had paid, so a problem may be
+     * reported. {@code shareHeld}: its money still waits for « Es-tu bien arrivé ? » or for the assistance.
+     */
+    public record DrivenRide(UUID reservationId, String mode, int seats, long driverXaf, String state, Instant createdAt,
+            Instant endedAt, String clientFirstName, boolean paid, boolean shareHeld) {
+        @Override public String toString() { return "DrivenRide[REDACTED]"; }
+    }
+    static final int DRIVEN_RIDES = 30;
+
+    /**
+     * The 30 latest city rides the caller drove, finished or cancelled, newest first; those in progress are in {@code
+     * driverRides}, and one its client let expire without paying never happened. A share taken back by an approved refund
+     * is no longer his: it is left out of the amount.
+     */
+    public List<DrivenRide> drivenRides(char[] token, String client) {
+        return readRides(token, client, session -> {
+            var rows = jdbc.query("SELECT r.id,r.mode,r.seats,r.state,r.created_at,r.ended_at,r.client_account_id,"
+                    + "a.status IN ('ACTIVE','DISABLED'),r.state IN ('finished','client_absent') OR r.refund_xaf IS NOT NULL,"
+                    + "COALESCE(r.arrival_held,0)=1,CASE WHEN r.state='finished' THEN GREATEST(0,r.driver_xaf-COALESCE((SELECT SUM(f.driver_taken_xaf) "
+                    + "FROM refund_request f WHERE f.gate_hash=r.gate_hash AND f.ride_reservation_id=r.id AND f.state='approved'),0)) ELSE 0 END "
+                    + "FROM ride_reservation r JOIN identity_account a ON a.gate_hash=r.gate_hash AND a.id=r.client_account_id "
+                    + "WHERE r.gate_hash=? AND r.driver_account_id=? AND r.state IN ('finished','client_absent','cancelled_by_client','cancelled_by_driver') "
+                    + "ORDER BY r.created_at DESC,r.id LIMIT " + DRIVEN_RIDES,
+                    (rs, n) -> {
+                        LocalDateTime ended = rs.getObject(6, LocalDateTime.class);
+                        return new Object[] { UUID.fromString(rs.getString(1)), rs.getString(2), rs.getInt(3), rs.getString(4),
+                                instant(rs.getObject(5, LocalDateTime.class)), ended == null ? null : instant(ended),
+                                rs.getBoolean(8) ? UUID.fromString(rs.getString(7)) : null, rs.getBoolean(9), rs.getBoolean(10), rs.getLong(11) };
+                    }, gate, session.accountId().toString());
+            // Each client's name is read once, however many rides they took with this driver.
+            Map<UUID, String> called = new java.util.HashMap<>();
+            List<DrivenRide> driven = new ArrayList<>();
+            for (Object[] r : rows) {
+                UUID who = (UUID) r[6];
+                if (who != null && profiles != null && !called.containsKey(who)) called.put(who, nameShown(who));
+                driven.add(new DrivenRide((UUID) r[0], (String) r[1], (Integer) r[2], (Long) r[9], (String) r[3], (Instant) r[4],
+                        (Instant) r[5], who == null ? null : called.get(who), (Boolean) r[7], (Boolean) r[8]));
+            }
+            return new Out<>(List.copyOf(driven), null);
+        });
+    }
+
     /** R15: every ride the driver carries now (several shared clients with a direction), oldest first. */
-    public List<RideView> driverRides(char[] token, String client) {
+    public List<RideView> driverRides(char[] token, String client) { return driverRides(token, client, false); }
+
+    /** The same, saying which paying clients had their identity video accepted (K84), only for an app that asks. */
+    public List<RideView> driverRides(char[] token, String client, boolean identity) {
         return readRides(token, client, session -> {
             String actor = session.accountId().toString();
             var ids = jdbc.queryForList("SELECT id FROM ride_reservation WHERE gate_hash=? AND driver_account_id=? "
                     + "AND active_marker=1 AND state IN ('awaiting_payment','confirmed','driver_arrived','boarded') ORDER BY created_at LIMIT 10",
                     String.class, gate, actor);
-            return new Out<>(ids.stream().map(id -> ride(id, actor)).toList(), null);
+            var verified = !identity ? Set.<String>of() : Set.copyOf(jdbc.queryForList("SELECT DISTINCT r.id FROM ride_reservation r "
+                    + "JOIN identity_video v ON v.gate_hash=r.gate_hash AND v.account_id=r.client_account_id AND v.state='accepted' "
+                    + "WHERE r.gate_hash=? AND r.driver_account_id=? AND r.active_marker=1 AND r.state IN ('confirmed','driver_arrived','boarded')",
+                    String.class, gate, actor));
+            return new Out<>(ids.stream().map(id -> verified.contains(id) ? ride(id, actor).verified() : ride(id, actor)).toList(), null);
         });
     }
 

@@ -229,7 +229,10 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// The rides as the server last answered them, whatever asked for it: the window of a code no longer waited for closes.
   List<CityRideView> _lastRides = const [];
   List<CityRideView> get _rides => _lastRides;
+  /// The rides whose client has a verified identity (K84): an action's own answer does not repeat it.
+  final _verified = <String>{};
   set _rides(List<CityRideView> rides) {
+    _verified.addAll([for (final r in rides) if (r.clientVerified) r.reservationId]);
     _lastRides = rides;
     // Each ride under way keeps its map until it ends (founder, 20 December 2026).
     mapsSetting.underWay({for (final ride in rides) if (ride.active) ride.reservationId});
@@ -1135,6 +1138,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (count > 1) Text(tr('Course {v1} sur {count}', {'v1': index + 1, 'count': count}), style: theme.textTheme.bodySmall),
         Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        // Founder, 22 December 2026 (K84): what the client's identity video is for. Nothing is ever said without it.
+        if (ride.clientFirstName != null && _verified.contains(ride.reservationId))
+          Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [
+            Icon(Icons.verified_outlined, size: 18, color: theme.colorScheme.primary),
+            const SizedBox(width: 6),
+            Flexible(child: Text(tr('Identité vérifiée'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600))),
+          ])),
         // Founder, 9 December 2026: the driver sees only what he earns, never the client's price.
         // Founder, 15 December 2026 (« Oui, corrige »): nothing promised on a ride cancelled, unpaid or without its client.
         Text(ride.active || ride.state == 'finished' ? tr('{mode} · tu gagnes {driverXaf} F', {'mode': mode, 'driverXaf': ride.driverXaf})
@@ -1172,7 +1182,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (_cancellable.contains(ride.state) && !_locked(ride))
           TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
         // During the ride and once it ended, as for the client; not before it is paid.
-        if (_incidents.available && reportableRideStates.contains(ride.state))
+        if (_incidents.available && reportableRide(ride))
           TextButton.icon(onPressed: () => _report(ride), icon: const Icon(Icons.flag_outlined),
               label: Text(tr('Signaler un problème'))),
         if (!ride.active) FilledButton(onPressed: () => _close(ride), child: Text(tr('Fermer'))),

@@ -39,6 +39,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   bool allowed = true;
   /// Proposals still to offer, in order; each acceptance creates the next ride.
   int offers = 1;
+  /// The team accepted the client's identity video (K84): only the list of his rides says it.
+  bool clientVerified = false;
   final accepted = <String>[];
   final states = <String, String>{};
 
@@ -54,7 +56,8 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   @override
   Future<List<CityRideView>> driverRides(LoginSession s, String c) async => [
     for (final id in accepted)
-      if (activeRideStates.contains(states[id] ?? rideState)) CityRideView.parse(driverRide(id)),
+      if (activeRideStates.contains(states[id] ?? rideState))
+        CityRideView.parse({...driverRide(id), if (clientVerified && (states[id] ?? rideState) != 'awaiting_payment') 'clientIdentityVerified': true}),
   ];
 
   @override
@@ -418,6 +421,40 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Annuler la course')));
     await settle(tester);
     expect(server.driverCalls, contains('action:cancel:-'));
+  });
+
+  // Founder, 22 December 2026 (K84): the client's identity video serves a purpose, and nobody is shown as « not verified ».
+  testWidgets('« Identité vérifiée » à côté du prénom, une fois la course payée, et jamais le contraire', (tester) async {
+    final server = await _open(tester, before: (s) { s.offers = 0; s.accepted.add(_rideIds.first); s.rideState = 'awaiting_payment'; s.clientVerified = true; });
+    await openDrivingPanel(tester);
+    expect(find.text('Identité vérifiée'), findsNothing, reason: 'not paid yet: nothing about the client');
+    server.rideState = 'confirmed';
+    await tester.tap(find.byTooltip('Actualiser'));
+    await settle(tester);
+    expect(find.text('Aller chercher Awa'), findsWidgets);
+    expect(find.text('Identité vérifiée'), findsOneWidget);
+    await tester.tap(find.text('Je suis arrivé au départ'));
+    await settle(tester);
+    expect(find.text('Identité vérifiée'), findsOneWidget, reason: 'the answer to his own touch does not repeat it');
+  });
+
+  testWidgets('client sans vidéo acceptée : rien n’est dit', (tester) async {
+    await _open(tester, before: (s) { s.offers = 0; s.accepted.add(_rideIds.first); s.rideState = 'confirmed'; });
+    await openDrivingPanel(tester);
+    expect(find.text('Aller chercher Awa'), findsWidgets);
+    expect(find.textContaining(RegExp('vérifiée', caseSensitive: false)), findsNothing);
+  });
+
+  test('identité vérifiée : pour le chauffeur seulement, et seulement « oui »', () {
+    Map<String, Object?> seen(String role, Object? verified) => {'reservationId': _rideIds.first, 'mode': 'shared', 'seats': 1,
+      'priceXaf': role == 'client' ? 370 : 0, 'driverXaf': role == 'client' ? 0 : 333, 'state': 'confirmed', 'holdExpiresAt': null, 'arrivedAt': null,
+      'viewerRole': role, 'boardingCode': null, 'refundXaf': null, 'pickup': {'latitude': 3.8, 'longitude': 11.5}, 'dropoff': {'latitude': 3.9, 'longitude': 11.5},
+      'driverPosition': null, 'driverPositionAt': null, 'route': null, 'driver': null, 'clientFirstName': null, 'discountXaf': 0,
+      'clientIdentityVerified': verified};
+    expect(CityRideView.parse(seen('driver', true)).clientVerified, isTrue);
+    for (final (role, verified) in const [('client', true), ('driver', false), ('driver', null), ('driver', 'true')]) {
+      expect(() => CityRideView.parse(seen(role, verified)), throwsA(isA<PhotoProblem>()), reason: '$role $verified');
+    }
   });
 
   // Founder, 15 December 2026 (« Oui, ajoute »): both end the ride for good, so never at the first touch.

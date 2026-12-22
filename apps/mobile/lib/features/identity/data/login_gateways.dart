@@ -194,6 +194,11 @@ abstract interface class RideGateway {
   void dispose();
 }
 
+/// The rides the account drove (contract K84), newest first.
+abstract interface class DrivenRidesGateway {
+  Future<List<DrivenRideView>> drivenRides(LoginSession session, String client);
+}
+
 /// Driver side of city rides (K31): presence with position, proposals, and the ride's steps.
 abstract interface class DriverRideGateway {
   /// R15: with a [destination], only shared clients on the way are proposed.
