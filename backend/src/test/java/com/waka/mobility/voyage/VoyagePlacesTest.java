@@ -85,11 +85,22 @@ class VoyagePlacesTest {
         assertEquals(VoyagePlaces.SHOWN, of(many).search("mbanga").size());
     }
 
+    /** Android trial, 22 December 2026: Douala read « près de Deido » because a village of the Littoral has its name. */
+    @Test void aVillageOfTheSameNameLeavesTheTownAlone() {
+        var list = of(row("t", "Douala", "", "Littoral", 4.043, 9.706, 100, "ville"),
+                row("g", "Douala", "", "Littoral", 3.750, 9.949, 48, "village"),
+                row("d", "Deido", "", "Littoral", 4.064, 9.715, 91, "ville"),
+                row("e", "Edéa", "", "Littoral", 3.8, 10.13, 100, "ville"));
+        assertNull(list.byId("t").orElseThrow().near(), "the town needs no help");
+        assertNotNull(list.byId("g").orElseThrow().near(), "the village says where it is");
+    }
+
     @Test void realListLoads() {
         VoyagePlaces real = VoyagePlaces.load();
         assertTrue(real.size() >= 20_000);
         assertTrue(real.search("yaounde").getFirst().town());
         assertEquals("Douala", real.search("douala").getFirst().name());
+        assertNull(real.search("douala").getFirst().near(), "the town of Douala, without « près de »");
         assertEquals("Littoral", real.search("edea").getFirst().region());
     }
 }

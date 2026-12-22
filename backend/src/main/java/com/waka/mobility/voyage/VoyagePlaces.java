@@ -88,7 +88,8 @@ public final class VoyagePlaces {
         TreeMap<String, List<Integer>> words = new TreeMap<>();
         for (int i = 0; i < kept.size(); i++) {
             Row row = kept.get(i);
-            boolean namesake = row.town && sameName.get(row.plain + "\t" + row.region).size() > 1;
+            // Only another town makes a town ambiguous: a village of the same name (Douala, 41 km away) does not.
+            boolean namesake = row.town && sameName.get(row.plain + "\t" + row.region).stream().filter(Row::town).count() > 1;
             String near = row.town && !namesake ? null : nearest(towns, row);
             places[i] = new Place(row.id, row.name, row.region, near, row.latitude, row.longitude, row.town);
             plains[i] = row.plain;
