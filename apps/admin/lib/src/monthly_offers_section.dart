@@ -91,7 +91,7 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
       if (view == null && _busy) LinearProgressIndicator(color: AdminColors.ink),
       if (view == null && !_busy) Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: load, child: const Text('Réessayer'))),
       if (view != null) ...[
-        Text('${_people(view.agreed)} ${view.agreed == 1 ? 'a activé' : 'ont activé'} « Mes offres sur mesure ». '
+        Text('${view.agreed == 0 ? 'Aucun passager n’a encore' : '${_people(view.agreed)} ${view.agreed == 1 ? 'a' : 'ont'}'} activé « Mes offres sur mesure ». '
             'Prochain calcul : ${_day(view.nextAt)}.', style: text.bodyMedium),
         for (final c in view.months) ...[const SizedBox(height: 12), _card(c)],
       ],
