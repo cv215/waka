@@ -97,12 +97,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   });
 
-  Future<void> _email(bool on) => _run(() async {
-    final (session, client) = _context();
-    final preferences = await _gateway.changeNotifications(session, client, email: on);
-    if (mounted) setState(() => _preferences = preferences);
-  });
-
   (LoginSession, String) _context() {
     final session = widget.login.session, client = widget.login.clientInstance;
     if (!widget.login.confirmedNow || session == null || client == null) throw const PhotoProblem(PhotoFailure.denied);
@@ -158,17 +152,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 label: Text(tr('M’envoyer une notification maintenant')),
               ),
             ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('Rappels par e-mail')),
-            subtitle: Text(preferences.emailVerified
-                ? tr('Un rappel quand tu n’as pas ouvert Ouimoon depuis une semaine, au plus un tous les dix jours. Chaque e-mail a un lien pour ne plus en recevoir, en un clic.')
-                : tr('Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.')),
-            value: preferences.emailReminders,
-            onChanged: _busy ? null : _email,
-          ),
           const SizedBox(height: 8),
-          Text(tr('Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.'), style: muted),
+          // Founder, 22 December 2026 (« pas de fonctionnalité inutile »): the server sends no reminder by e-mail, so the
+          // switch « Rappels par e-mail » is gone; and a device that can receive nothing is told so.
+          Text(widget.phone.available
+              ? tr('Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.')
+              : tr('Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert pendant une course ou un voyage : tout s’affiche à l’écran.'), style: muted),
         ],
         if (_message != null) Padding(padding: const EdgeInsets.only(top: 16),
             child: Semantics(liveRegion: true, child: Text(_message!))),

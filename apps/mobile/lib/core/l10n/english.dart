@@ -1472,12 +1472,8 @@ const english = <String, String>{
       'Sending did not go through. Try again in a moment.',
   'Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur, puis réessaie.':
       'Notifications are blocked for this site. Allow them in the browser settings, then try again.',
-  'Rappels par e-mail':
-      'Reminders by e-mail',
-  'Un rappel quand tu n’as pas ouvert Ouimoon depuis une semaine, au plus un tous les dix jours. Chaque e-mail a un lien pour ne plus en recevoir, en un clic.':
-      'A reminder when you have not opened Ouimoon for a week, at most one every ten days. Each e-mail has a link to stop receiving them, in one click.',
-  'Ton adresse n’est pas encore vérifiée : les rappels partiront une fois qu’elle le sera.':
-      'Your address is not verified yet: reminders will be sent once it is.',
+  'Cet appareil ne peut pas recevoir de notifications. Garde Ouimoon ouvert pendant une course ou un voyage : tout s’affiche à l’écran.':
+      'This device cannot receive notifications. Keep Ouimoon open during a ride or a trip: everything shows on the screen.',
   'Les alertes de tes courses et de tes voyages arrivent toujours, comme les e-mails importants (codes, sécurité du compte), quels que soient ces choix.':
       'The alerts about your rides and trips always arrive, like important e-mails (codes, account security), whatever these choices.',
   'Recevoir les bons plans de Ouimoon ?':

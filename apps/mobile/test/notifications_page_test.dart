@@ -148,9 +148,7 @@ void main() {
     expect(gateway.registered, [phoneToken]);
     expect(tester.widget<SwitchListTile>(phoneSwitch).value, isTrue);
 
-    await tester.tap(find.widgetWithText(SwitchListTile, 'Rappels par e-mail'));
-    await settle(tester);
-    expect(gateway.email, isFalse);
+    expect(find.byType(SwitchListTile), findsOneWidget, reason: 'aucun rappel ne part par e-mail : aucun interrupteur pour cela');
     expect(find.textContaining('Les alertes de tes courses et de tes voyages arrivent toujours'), findsOneWidget,
         reason: 'les alertes des courses restent à part de ces choix');
     expect(tester.takeException(), isNull);
@@ -196,21 +194,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('permission refusée : on explique où l’autoriser ; adresse non vérifiée : on le dit', (tester) async {
+  testWidgets('permission refusée : on explique où l’autoriser', (tester) async {
     tester.view.physicalSize = const Size(390, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final (login, gateway) = await signedIn(tester, verified: false);
     await tester.pumpWidget(MaterialApp(home: NotificationsPage(login: login, phone: PhoneFixture())));
     await settle(tester);
-    expect(find.textContaining('pas encore vérifiée'), findsOneWidget);
     await tester.tap(find.widgetWithText(SwitchListTile, 'Activité et bons plans'));
     await settle(tester);
     expect(find.textContaining('Applications, Ouimoon, Notifications'), findsOneWidget);
     expect(gateway.registered, isEmpty);
   });
 
-  testWidgets('sur le web : pas d’interrupteur pour le téléphone, seulement l’e-mail', (tester) async {
+  testWidgets('sur le web : un appareil qui ne peut rien recevoir le dit, sans interrupteur', (tester) async {
     tester.view.physicalSize = const Size(390, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -218,7 +215,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: NotificationsPage(login: login, phone: PhoneFixture(available: false))));
     await settle(tester);
     expect(find.text('Activité et bons plans'), findsNothing);
-    expect(find.text('Rappels par e-mail'), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.textContaining('Cet appareil ne peut pas recevoir de notifications.'), findsOneWidget);
+    expect(find.textContaining('arrivent toujours'), findsNothing, reason: 'jamais promis à qui ne les recevra pas');
   });
 
   testWidgets('une seule fois : « Activer les notifications » inscrit le téléphone ; la déconnexion le retire', (tester) async {
