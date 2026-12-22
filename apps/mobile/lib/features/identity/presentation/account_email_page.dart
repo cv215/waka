@@ -122,6 +122,9 @@ class _AccountEmailPageState extends State<AccountEmailPage> {
       appBar: AppBar(title: Text(tr('Adresse e-mail'))),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
         if (_flow.busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
+        // What has just succeeded is read first.
+        if (_flow.notice != null)
+          Padding(padding: const EdgeInsets.only(bottom: 16), child: Semantics(liveRegion: true, child: Text(_flow.notice!))),
         if (account == null && !_flow.busy) OutlinedButton(onPressed: _flow.read, child: Text(tr('Réessayer'))),
         if (_flow.codeId != null) ..._codeStep(account)
         else if (account != null && _changing && account.changeable) ..._changeStep(account)
@@ -130,8 +133,6 @@ class _AccountEmailPageState extends State<AccountEmailPage> {
         if (_error != null && _flow.codeId == null)
           Padding(padding: const EdgeInsets.only(top: 16),
               child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)))),
-        if (_flow.notice != null)
-          Padding(padding: const EdgeInsets.only(top: 16), child: Semantics(liveRegion: true, child: Text(_flow.notice!))),
       ])),
     );
   });
@@ -208,13 +209,16 @@ class _AccountEmailPageState extends State<AccountEmailPage> {
 
 /// Why the withdrawal number waits after a change of address, and until when.
 String payoutWaitText(DateTime from) => tr(
-    'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Les retraits vers ton numéro actuel continuent.',
+    'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Si tu en as déjà un, tes retraits vers lui continuent.',
     {'when': doualaDayAndHour(from)});
 
 /// « Confirmée » or « Non confirmée », said by the words and the icon, not by the colour alone.
 class EmailState extends StatelessWidget {
-  const EmailState({super.key, required this.confirmed});
+  const EmailState({super.key, required this.confirmed, this.words});
   final bool confirmed;
+
+  /// Said instead, where nothing around tells what is confirmed.
+  final String? words;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -222,7 +226,7 @@ class EmailState extends StatelessWidget {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(confirmed ? Icons.verified_outlined : Icons.error_outline, size: 20, color: color),
       const SizedBox(width: 6),
-      Flexible(child: Text(confirmed ? tr('Confirmée') : tr('Non confirmée'),
+      Flexible(child: Text(words ?? (confirmed ? tr('Confirmée') : tr('Non confirmée')),
           style: theme.textTheme.bodyMedium?.copyWith(color: color, fontWeight: FontWeight.w600))),
     ]);
   }
@@ -238,7 +242,7 @@ class UnconfirmedEmailNotice extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(margin: const EdgeInsets.only(bottom: 12), child: Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 10), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const EmailState(confirmed: false),
+        EmailState(confirmed: false, words: tr('Adresse e-mail non confirmée')),
         const SizedBox(height: 6),
         Text(account.email!, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),

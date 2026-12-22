@@ -3274,6 +3274,7 @@ const english = <String, String>{
   'Ton adresse :': 'Your address:',
   'Confirmée': 'Confirmed',
   'Non confirmée': 'Not confirmed',
+  'Adresse e-mail non confirmée': 'Email address not confirmed',
   'Est-ce bien ton adresse ? Si elle est fausse, tu ne pourras pas retrouver ton mot de passe.':
       'Is this really your address? If it is wrong, you will not be able to recover your password.',
   'Confirmer par un code': 'Confirm with a code',
@@ -3310,6 +3311,6 @@ const english = <String, String>{
   'Si l’e-mail reçu dit que l’adresse n’est pas disponible, choisis-en une autre.':
       'If the email you receive says that the address is not available, choose another one.',
   'Corriger l’adresse ou demander un autre code': 'Correct the address or ask for another code',
-  'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Les retraits vers ton numéro actuel continuent.':
-      'Your address has just changed. To protect your money, your withdrawal number can be added or changed from {when} (Cameroon time). Withdrawals to your current number go on.',
+  'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Si tu en as déjà un, tes retraits vers lui continuent.':
+      'Your address has just changed. To protect your money, your withdrawal number can be added or changed from {when} (Cameroon time). If you already have one, your withdrawals to it go on.',
 };

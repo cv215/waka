@@ -201,7 +201,7 @@ void main() {
     final gateway = EmailGateway();
     await show(tester, AccountTab(login: await signedIn(gateway)));
     expect(find.text(_typo), findsOneWidget);
-    expect(find.text('Non confirmée'), findsOneWidget);
+    expect(find.text('Adresse e-mail non confirmée'), findsOneWidget);
     expect(find.text('Moyens de connexion'), findsOneWidget, reason: 'nothing else is blocked');
     await tester.tap(find.text('Confirmer par un code'));
     await tester.pumpAndSettle();
@@ -219,7 +219,7 @@ void main() {
     expect(find.text('Confirmée'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Non confirmée'), findsNothing);
+    expect(find.text('Adresse e-mail non confirmée'), findsNothing);
     expect(find.text('Confirmée'), findsOneWidget);
     expect(find.text(_typo), findsOneWidget);
   });
@@ -316,7 +316,7 @@ void main() {
     final login = await signedIn(gateway);
     await show(tester, AccountTab(login: login));
     expect(find.text('Adresse e-mail'), findsNothing);
-    expect(find.text('Non confirmée'), findsNothing);
+    expect(find.textContaining('onfirmée'), findsNothing);
     await show(tester, SignInMethodsPage(login: login));
     expect(find.text('Ajouter mon numéro de retrait'), findsOneWidget);
     expect(find.textContaining('illisible'), findsNothing);
