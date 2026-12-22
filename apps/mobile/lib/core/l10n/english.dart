@@ -3350,10 +3350,10 @@ const english = <String, String>{
   '{when} · {totalXaf} F · {outcome}': '{when} · {totalXaf} F · {outcome}',
   '« Démarrer le trajet » te guide sur la carte Ouimoon. Tu vois le prénom du client, et « Identité vérifiée » si l’équipe l’a vérifiée.':
       '“Start the trip” guides you on the Ouimoon map. You see the customer’s first name, and “Identity verified” if the team has checked it.',
-  'Facultatif pour voyager. Une fois ta vidéo acceptée, ton chauffeur voit « Identité vérifiée » à côté de ton prénom, rien de plus.':
-      'Optional for travelling. Once your video is accepted, your driver sees “Identity verified” next to your first name, nothing more.',
-  'L’équipe a vérifié ta vidéo. Tes chauffeurs voient « Identité vérifiée » à côté de ton prénom.':
-      'The team has checked your video. Your drivers see “Identity verified” next to your first name.',
+  'Facultatif pour voyager. Une fois ta vidéo acceptée, ton chauffeur voit « Identité vérifiée » à côté de ton prénom pendant une course en ville, rien de plus.':
+      'Optional for travelling. Once your video is accepted, your driver sees “Identity verified” next to your first name during a ride in town, nothing more.',
+  'L’équipe a vérifié ta vidéo. Pendant une course en ville, ton chauffeur voit « Identité vérifiée » à côté de ton prénom.':
+      'The team has checked your video. During a ride in town, your driver sees “Identity verified” next to your first name.',
   'Ta part attend la réponse de ton client, ou celle de l’assistance. Elle arrive ensuite dans « Mon argent ».':
       'Your share is waiting for your client’s answer, or support’s. It then reaches “My money”.',
   'Ta part': 'Your share',

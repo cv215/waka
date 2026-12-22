@@ -93,8 +93,10 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     }
   }
 
-  /// A paid seat, whatever the network: the numbers must be there on a page that could not load.
-  Widget? _urgency() => !{'confirmed', 'boarded'}.contains(_reservation.state) ? null
+  /// A paid seat, from two hours before the departure as for the driver, whatever the network: the numbers must be there on a
+  /// page that could not load. Days ahead, a touch would call the team for a trip that has not begun.
+  Widget? _urgency() => !{'confirmed', 'boarded'}.contains(_reservation.state)
+          || widget.now().isBefore(_reservation.boardingAt.subtract(const Duration(hours: 2))) ? null
       : _urgencyBar(EmergencyTrip(login: widget.login, kind: 'voyage', reservationId: _reservation.reservationId, known: () => _here));
 
   @override

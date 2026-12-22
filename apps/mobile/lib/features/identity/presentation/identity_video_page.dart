@@ -208,7 +208,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
         const SizedBox(height: 20),
         Text(widget.forDriver
             ? tr('Obligatoire pour ton dossier chauffeur : l’équipe vérifie que tu es bien la personne de ta carte nationale d’identité.')
-            : tr('Facultatif pour voyager. Une fois ta vidéo acceptée, ton chauffeur voit « Identité vérifiée » à côté de ton prénom, rien de plus.'),
+            : tr('Facultatif pour voyager. Une fois ta vidéo acceptée, ton chauffeur voit « Identité vérifiée » à côté de ton prénom pendant une course en ville, rien de plus.'),
             style: theme.textTheme.bodyLarge),
         const SizedBox(height: 16),
         for (final (icon, text) in [
@@ -256,7 +256,7 @@ class _IdentityVideoPageState extends State<IdentityVideoPage> with WidgetsBindi
     final theme = Theme.of(context);
     final (icon, title, text, color) = switch (status.state) {
       'accepted' => (Icons.verified_outlined, tr('Identité vérifiée'), widget.forDriver ? tr('L’équipe a vérifié ta vidéo. Tu n’as plus rien à faire.')
-              : tr('L’équipe a vérifié ta vidéo. Tes chauffeurs voient « Identité vérifiée » à côté de ton prénom.'),
+              : tr('L’équipe a vérifié ta vidéo. Pendant une course en ville, ton chauffeur voit « Identité vérifiée » à côté de ton prénom.'),
           theme.colorScheme.primary),
       'received' => (Icons.hourglass_top_outlined, tr('Vidéo envoyée'), tr('L’équipe Ouimoon va la regarder. Tu peux en envoyer une nouvelle si la première n’était pas nette : elle remplacera l’ancienne.'), theme.colorScheme.onSurface),
       'refused' => (Icons.error_outline, tr('Vidéo à refaire'), status.reason ?? tr('L’équipe n’a pas pu vérifier ton identité.'),
