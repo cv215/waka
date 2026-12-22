@@ -1746,12 +1746,6 @@ const english = <String, String>{
       'Details (optional)',
   'Demander mes données':
       'Request my data',
-  'Ce que Ouimoon a enregistré':
-      'What Ouimoon has recorded',
-  'L’activité n’a pas pu être lue : appuie sur l’icône Actualiser pour réessayer.':
-      'Your activity could not be read: tap the Refresh icon to try again.',
-  'Aucune activité pour l’instant.':
-      'No activity yet.',
   'Voir plus':
       'See more',
   'Identifiant de ton compte':
@@ -3263,4 +3257,13 @@ const english = <String, String>{
       'The profile is not loaded. Read it again before you change it.',
   'Position toujours refusée. Ouvre l’onglet Conduire : la marche à suivre pour ton téléphone y est écrite.':
       'Location still refused. Open the Drive tab: the steps for your phone are written there.',
+  'Tes demandes': 'Your requests',
+  'Ton dossier chauffeur, tes demandes sur tes données et les prix demandés pour une course. Tes courses sont dans « Activité ».':
+      'Your driver file, your requests about your data and the prices you asked for a ride. Your rides are in “Activity”.',
+  'Tes demandes n’ont pas pu être lues : touche l’icône Actualiser pour réessayer.':
+      'Your requests could not be read: tap the Refresh icon to try again.',
+  'Aucune demande pour l’instant.': 'No requests yet.',
+  'traitée': 'handled',
+  'remplacée par une plus récente': 'replaced by a newer one',
+  'autorisation retirée': 'authorization withdrawn',
 };

@@ -10,9 +10,11 @@ import 'package:waka_mobile/features/identity/data/driver_application_models.dar
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
+import 'package:waka_mobile/features/identity/data/privacy_models.dart';
 import 'package:waka_mobile/features/identity/data/profile_models.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
+import 'package:waka_mobile/features/privacy/presentation/my_data_page.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 import 'package:waka_mobile/features/voyages/data/voyage_route.dart';
@@ -22,6 +24,7 @@ import 'city_ride_test.dart' show RideFixture, fakeRideMap;
 import 'driver_document_test.dart' as fixture;
 import 'driver_hub_test.dart' show HubFixture;
 import 'driver_ride_test.dart' show DriverFixture;
+import 'my_data_test.dart' show PrivacyFixture;
 import 'voyages_page_test.dart' show settle;
 
 // Founder, 22 December 2026 (« fais en sorte que tout marche en fait. Qu'il n'y ait pas de fonctionnalité inutile sur
@@ -43,6 +46,14 @@ class _Profile extends DriverFixture implements ProfileGateway {
   }
   @override
   Future<ProfileSnapshot> updateProfile(LoginSession s, String c, ProfileCommand command) => throw UnimplementedError();
+}
+
+class _Requests extends PrivacyFixture {
+  _Requests(super.session);
+  List<Map<String, Object?>> listed = const [];
+  @override
+  Future<ActivityPage> activity(LoginSession s, String client, String? cursor) async =>
+      ActivityPage.parse({'items': listed, 'nextCursor': null});
 }
 
 class _NoSwitch extends HubFixture {
@@ -174,6 +185,22 @@ void main() {
         expect(find.text('Pour moi'), findsOneWidget);
       });
     }
+  });
+
+  testWidgets('« Mes données » : un titre exact, et chaque état en mots, jamais le mot du serveur', (tester) async {
+    const states = {'driver_application': ['draft', 'submitted', 'correction_requested', 'refused', 'approved', 'replaced', 'withdrawn'],
+        'privacy_request': ['received', 'closed'], 'quote': ['valid', 'expired', 'brand_new_state']};
+    await signedIn(tester, _Requests.new, (login) => MyDataPage(login: login), size: const Size(390, 2600), before: (s) => s.listed = [
+      for (final e in states.entries) for (final state in e.value)
+        {'objectType': e.key, 'objectId': randomLoginId(), 'state': state, 'at': fixture.now()},
+    ]);
+    expect(find.text('Tes demandes'), findsOneWidget);
+    expect(find.text('Ce que Ouimoon a enregistré'), findsNothing);
+    expect(find.text('Candidature chauffeur'), findsNWidgets(7));
+    for (final word in ['traitée', 'remplacée par une plus récente', 'autorisation retirée', 'brouillon', 'reçue']) {
+      expect(find.textContaining(word), findsOneWidget, reason: word);
+    }
+    for (final raw in states.values.expand((s) => s)) { expect(find.textContaining(raw), findsNothing, reason: raw); }
   });
 
   testWidgets('changement de type refusé : le motif s’affiche au lieu de rien', (tester) async {
