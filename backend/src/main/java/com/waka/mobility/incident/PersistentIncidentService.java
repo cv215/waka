@@ -250,7 +250,6 @@ public final class PersistentIncidentService {
         }));
     }
 
-    /** Shares out, inside the caller's transaction, the money of a ride that waited for its client's answer. */
     /**
      * K86 (founder, 22 December 2026: « que tout ce qui est sur l'application ait de vrais rôles »): the app promises that the
      * assistance answers; who tells the person that it did, once the decision is kept. Never for the same request sent again.
@@ -268,6 +267,7 @@ public final class PersistentIncidentService {
     private volatile AnswerAlerts answers = new AnswerAlerts() { };
     public void useAnswerAlerts(AnswerAlerts alerts) { answers = Objects.requireNonNull(alerts); }
 
+    /** Shares out, inside the caller's transaction, the money of a ride that waited for its client's answer. */
     @FunctionalInterface public interface HeldRides { void settleHeldLocked(String rideId, Instant now); }
     private volatile HeldRides heldRides;
     public void useHeldRides(HeldRides rides) { this.heldRides = rides; }

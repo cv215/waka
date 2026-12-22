@@ -481,6 +481,10 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals(com.waka.mobility.voyage.VoyageException.Code.NOT_PAID, code.apply(() -> voyages.board(driver.token, client,
                 published.voyageId(), voyages.myReservations(rider.token, client).stream()
                         .filter(r -> r.reservationId().equals(unpaid.reservationId())).findFirst().orElseThrow().boardingCode())));
+        // Founder, 22 December 2026: a code is taken within the three hours before the departure only.
+        assertEquals(com.waka.mobility.voyage.VoyageException.Code.TOO_EARLY,
+                code.apply(() -> voyages.board(driver.token, client, published.voyageId(), boardingCode)));
+        jdbc.update("UPDATE voyage_stop SET planned_at=TIMESTAMPADD(HOUR,-2,planned_at) WHERE gate_hash=? AND voyage_id=?", gate, published.voyageId().toString());
         var boarded = voyages.board(driver.token, client, published.voyageId(), boardingCode);
         assertEquals("boarded", boarded.state());
         assertEquals(5400, boarded.driverXaf(), "6 000 F minus 10 % at boarding");

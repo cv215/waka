@@ -16,7 +16,7 @@ import 'voyages_page_test.dart' show VoyageFixture, iso, reservationJson, voyage
 /// everybody, or the driver who comes to the door.
 Map<String, Object?> arrivalJson(String state, {bool? confirmable, int? advance}) => {
   'state': state, 'declaredAt': state == 'riding' ? null : '2026-12-22T14:00:00Z', 'dueAt': state == 'riding' ? null : '2026-12-22T18:00:00Z',
-  if (confirmable != null) 'confirmable': confirmable, if (advance != null) 'advanceXaf': advance,
+  'confirmable': ?confirmable, 'advanceXaf': ?advance,
 };
 const seatId = '22222222-2222-4222-8222-222222222222';
 

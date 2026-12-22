@@ -289,14 +289,16 @@ void main() {
   });
 
   testWidgets('voyage : « Urgence » pour le passager payé, même quand la page n’a pas pu se charger', (tester) async {
-    for (final (state, broken, shown) in [('confirmed', false, true), ('boarded', true, true), ('awaiting_payment', false, false)]) {
+    for (final (state, broken, shown, now) in [('confirmed', false, true, start), ('boarded', true, true, start),
+        ('awaiting_payment', false, false, start), ('confirmed', false, false, start.subtract(const Duration(days: 5))),
+        ('confirmed', false, true, start.subtract(const Duration(minutes: 119)))]) {
       final (login, server) = await _signedIn(tester, _Road.new, size: const Size(320, 568));
       if (broken) server.problem = const PhotoProblem(PhotoFailure.uncertain);
       final seat = reservation(server.voyageId, state: state);
       await tester.pumpWidget(MaterialApp(home: VoyageLivePage(login: login, reservation: seat, mapBuilder: plainMap,
-          readPosition: () async => null, now: () => start)));
+          readPosition: () async => null, now: () => now)));
       await settle(tester);
-      expect(find.byKey(const Key('urgence')), shown ? findsOneWidget : findsNothing, reason: state);
+      expect(find.byKey(const Key('urgence')), shown ? findsOneWidget : findsNothing, reason: '$state $now');
       if (shown) {
         await tester.tap(find.byKey(const Key('urgence')));
         await settle(tester);
