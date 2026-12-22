@@ -160,7 +160,8 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     }
 
     final goal = waiting ? from : to;
-    final arrival = at == null ? null : plan?.arrival(at, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live));
+    final arrival = at == null ? null
+        : plan?.arrival(at, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live), waits: waitsAhead(live, now));
     // Counted from the moment the position was taken: an old one does not push the arrival back.
     final when = arrival?.from(own || live.stillSince != null ? now : live.positionAt ?? now);
     final left = when == null || when.isBefore(now) ? Duration.zero : when.difference(now);
@@ -176,7 +177,7 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
         if (plan!.road.shortBreaks + plan.road.mealBreaks > 0) line(tr('Les pauses prévues par le chauffeur sont comptées.')),
       ] else ...[
         title(waiting ? tr('La voiture est en route') : tr('En route')),
-        line(tr('Arrivée à {place} prévue par le chauffeur vers {hour}', {'place': place, 'hour': _hour(live.stops[goal].plannedAt)}), strong: true),
+        line(_expected(live, goal, place), strong: true),
       ],
       if (live.stillSince != null)
         line(tr('La voiture est à l’arrêt depuis {time}.', {'time': roadTimeText(now.difference(live.stillSince!))})),
@@ -190,6 +191,23 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     ];
   }
 }
+
+/// Without the car's position: on a voyage whose times the server keeps, the time it expects from the driver's stopovers,
+/// with the planned one beside it when they differ (founder, 22 December 2026); otherwise the driver's own time.
+String _expected(VoyageLive live, int goal, String place) {
+  if (live.timings.length != live.stops.length) {
+    return tr('Arrivée à {place} prévue par le chauffeur vers {hour}', {'place': place, 'hour': _hour(live.stops[goal].plannedAt)});
+  }
+  final timing = live.timings[goal];
+  return timing.expectedArrival.difference(timing.arrivesAt).inMinutes.abs() < 1
+      ? tr('Arrivée à {place} vers {at}', {'place': place, 'at': clockTime(timing.arrivesAt)})
+      : tr('Arrivée à {place} vers {at} (prévu {planned})',
+          {'place': place, 'at': clockTime(timing.expectedArrival), 'planned': clockTime(timing.arrivesAt)});
+}
+
+/// « Je repars d’Edéa », « Je repars de Douala ».
+String _leaving(String place) => RegExp(r'^[AEIOUÂÉÈÊÎÔÛaeiouâéèêîôû]').hasMatch(place)
+    ? tr('Je repars d’{place}', {'place': place}) : tr('Je repars de {place}', {'place': place});
 
 /// The driver's side, on top of his passengers' page: he leaves, his phone sends the car's position, he arrives.
 class DriveVoyageCard extends StatefulWidget {
@@ -240,6 +258,7 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
       _live = live;
       if (live.onRoad) {
         _beacon.start(widget.login, live, widget.readPosition);
+        _beacon.refresh(live);
       } else if (_beacon.drives(_id)) {
         _beacon.stop();
       }
@@ -264,19 +283,18 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     }
   }
 
-  /// Founder, 15 December 2026: he is told of the paid passengers of the first stop who have not given their code; he
-  /// may still leave. Without the list (no network), nothing holds him back.
-  Future<void> _depart() async {
+  /// The paid seats of [stop] whose passengers have not given their code. Without the list (no network), none: nothing
+  /// holds him back.
+  Future<int> _notBoarded(int stop) async {
     final session = widget.login.session, client = widget.login.clientInstance, gateway = widget.login.gateway;
-    if (_busy || session == null || client == null) return;
     var missing = 0;
-    if (gateway is VoyageGateway) {
+    if (gateway is VoyageGateway && session != null && client != null) {
       setState(() => _busy = true);
       try {
         final list = await (gateway as VoyageGateway).voyagePassengers(session, client, _id);
         if (mounted) widget.onPassengers?.call(list);
         for (final p in list) {
-          if (p.fromIndex == 0 && p.state == 'confirmed') missing += p.seats;
+          if (p.fromIndex == stop && p.state == 'confirmed') missing += p.seats;
         }
       } on PhotoProblem {
         // The departure itself says what is wrong.
@@ -285,6 +303,14 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
         _moved();
       }
     }
+    return missing;
+  }
+
+  /// Founder, 15 December 2026: he is told of the paid passengers of the first stop who have not given their code; he
+  /// may still leave. Without the list (no network), nothing holds him back.
+  Future<void> _depart() async {
+    if (_busy || widget.login.session == null || widget.login.clientInstance == null) return;
+    final missing = await _notBoarded(0);
     if (!mounted) return;
     if (missing > 0) {
       final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
@@ -298,6 +324,40 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
       if (ok != true || !mounted) return;
     }
     await _call((session, client) => _gateway.departVoyage(session, client, _id));
+  }
+
+  /// Founder, 22 December 2026 (« un système qui fait dire au chauffeur quand il quitte et quand il arrive effectivement à
+  /// une escale »): the next stopover he has not left, on a voyage whose stopovers have a length; none on one of before.
+  int? _nextStopover(VoyageLive live) {
+    final timings = live.timings, last = widget.voyage.stops.length - 1;
+    if (widget.login.gateway is! VoyageTimesGateway || timings.length != last + 1) return null;
+    for (var i = 1; i < last; i++) {
+      if (timings[i].waitMinutes > 0 && timings[i].leftAt == null) return i;
+    }
+    return null;
+  }
+
+  VoyageTimesGateway get _times => widget.login.gateway as VoyageTimesGateway;
+
+  Future<void> _stopArrived(int stop) => _call((session, client) => _times.voyageStopArrived(session, client, _id, stop));
+
+  /// As at the departure: the paid passengers of this stopover who have not got on are told of; he may still leave.
+  Future<void> _stopLeft(int stop) async {
+    if (_busy) return;
+    final missing = await _notBoarded(stop);
+    if (!mounted) return;
+    if (missing > 0) {
+      final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        content: Text(missing == 1 ? tr('1 passager n’est pas encore monté. Partir quand même ?')
+            : tr('{n} passagers ne sont pas encore montés. Partir quand même ?', {'n': missing})),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Partir quand même'))),
+          FilledButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Attendre'))),
+        ],
+      ));
+      if (ok != true || !mounted) return;
+    }
+    await _call((session, client) => _times.voyageStopLeft(session, client, _id, stop));
   }
 
   Future<void> _arrive() async {
@@ -348,10 +408,15 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     // The next town to reach: the first one is where he leaves from.
     final goal = math.min(math.max((live.reachedIndex ?? 0) + 1, 1), stops.length - 1);
     final arrival = live.position == null || road == null ? null
-        : VoyagePlan(stops, road).arrival(live.position!, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live));
+        : VoyagePlan(stops, road).arrival(live.position!, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live),
+            waits: waitsAhead(live, live.serverTime));
+    final next = _nextStopover(live), at = next == null ? null : live.timings[next];
     return [
       Text(tr('Tu es en route'), style: theme.textTheme.titleMedium),
-      if (arrival != null)
+      if (at?.arrivedAt != null)
+        Text(tr('Escale à {place} : reprise de la route vers {hour}.', {'place': stops[next!].place, 'hour': clockTime(at!.expectedLeave)}),
+            style: theme.textTheme.bodyLarge)
+      else if (arrival != null)
         Text(tr('{place} dans environ {time} (vers {hour})', {'place': stops[goal].place, 'time': roadTimeText(arrival.left),
           'hour': _hour(arrival.from(live.serverTime))}), style: theme.textTheme.bodyLarge),
       Text(switch (_beacon.problem) {
@@ -360,7 +425,14 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
         null => tr('Tes passagers qui ont payé voient ta voiture. Garde Ouimoon ouvert pendant la route.'),
       }, style: soft),
       const SizedBox(height: 10),
-      OutlinedButton.icon(onPressed: _busy ? null : _arrive, icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé'))),
+      if (next == null)
+        OutlinedButton.icon(onPressed: _busy ? null : _arrive, icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé')))
+      else if (at!.arrivedAt == null)
+        FilledButton.icon(onPressed: _busy ? null : () => _stopArrived(next), icon: const Icon(Icons.place_outlined),
+            label: Text(tr('Arrivé à {place}', {'place': stops[next].place})))
+      else
+        FilledButton.icon(onPressed: _busy ? null : () => _stopLeft(next), icon: const Icon(Icons.directions_car_filled_outlined),
+            label: Text(_leaving(stops[next].place))),
     ];
   }
 }

@@ -14,7 +14,7 @@ import 'driver_document_test.dart' as fixture;
 String iso(DateTime t) => '${t.toUtc().toIso8601String().substring(0, 19)}Z';
 final departure = DateTime.utc(2026, 11, 15, 6);
 
-Map<String, Object?> voyageJson(String id, {Map<String, int>? available}) => {
+Map<String, Object?> voyageJson(String id, {Map<String, int>? available, bool times = false}) => {
   'voyageId': id, 'category': 'private', 'seats': 4, 'state': 'published',
   'stops': [
     {'place': 'Yaoundé', 'plannedAt': iso(departure)},
@@ -24,6 +24,12 @@ Map<String, Object?> voyageJson(String id, {Map<String, int>? available}) => {
   'prices': {'0-1': 4000, '0-2': 6000, '1-2': 2000},
   'availableSeats': available ?? {'0-1': 4, '0-2': 4, '1-2': 4},
   'createdAt': iso(departure.subtract(const Duration(days: 2))), 'idempotentReplay': false, 'driverFirstName': 'Paul', 'vehicle': 'Toyota Hiace',
+  // Founder, 22 December 2026: a voyage whose times the server calculated, with half an hour of stopover at Edéa.
+  if (times) 'times': [
+    {'arrivesAt': iso(departure), 'waitMinutes': 0},
+    {'arrivesAt': iso(departure.add(const Duration(hours: 2, minutes: 30))), 'waitMinutes': 30},
+    {'arrivesAt': iso(departure.add(const Duration(hours: 4))), 'waitMinutes': 0},
+  ],
 };
 
 Map<String, Object?> reservationJson(String voyage, {String state = 'awaiting_payment', int? refund, int? fee}) => {
@@ -133,7 +139,8 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, DriverAcce
   }
 
   @override
-  Future<List<VoyageView>> upcomingVoyages(LoginSession s, String c) async => [VoyageView.parse(voyageJson(voyageId))];
+  Future<List<VoyageView>> upcomingVoyages(LoginSession s, String c) async => [VoyageView.parse(voyageJson(voyageId, times: withTimes))];
+  bool withTimes = false;
   @override
   Future<List<VoyageView>> myVoyages(LoginSession s, String c) async =>
       mineHasVoyage ? [VoyageView.parse(voyageJson(voyageId))] : const [];
@@ -252,6 +259,25 @@ void main() {
     await settle(tester);
     expect(gateway.reserved.single, endsWith(':0-2:1'));
     expect(find.textContaining('Tes places sont gardées 3 minutes : paie maintenant.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('le détail d’un voyage aux heures calculées : l’arrivée et la reprise de la route à chaque escale', (tester) async {
+    expect(clockTime(DateTime(2026, 12, 23, 9, 25)), '9 h 25');
+    final (login, gateway) = await show(tester);
+    await tester.tap(find.text('Yaoundé – Edéa – Douala'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(', reprise '), findsNothing, reason: 'a voyage of before: the driver typed his times');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    gateway.withTimes = true;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Yaoundé – Edéa – Douala'));
+    await tester.pumpAndSettle();
+    final reached = departure.add(const Duration(hours: 2, minutes: 30)), leaves = departure.add(const Duration(hours: 3));
+    expect(find.text('Edéa : arrivée ${clockTime(reached)}, reprise ${clockTime(leaves)}'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });

@@ -3254,6 +3254,15 @@ const english = <String, String>{
       'No place in the list has this name. Try another spelling or the nearest town.',
   'gare routière, carrefour, station…': 'bus station, crossroads, petrol station…',
   'Durée de l’escale': 'Stopover length',
+  'Je repars d’{place}': 'Leaving {place}',
+  'Je repars de {place}': 'Leaving {place}',
+  'Escale à {place} : reprise de la route vers {hour}.': 'Stopover in {place}: back on the road around {hour}.',
+  '1 passager n’est pas encore monté. Partir quand même ?': '1 passenger has not boarded yet. Leave anyway?',
+  '{n} passagers ne sont pas encore montés. Partir quand même ?': '{n} passengers have not boarded yet. Leave anyway?',
+  'Attendre': 'Wait',
+  'Arrivée à {place} vers {at}': 'Arriving in {place} around {at}',
+  'Arrivée à {place} vers {at} (prévu {planned})': 'Arriving in {place} around {at} (planned {planned})',
+  '{place} : arrivée {at}, reprise {leaves}': '{place}: arrives {at}, leaves {leaves}',
   'Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.':
       'Choose the places from the list and the departure time: Ouimoon works out the arrival at each stop and when the trip goes on, with a safety margin.',
 };

@@ -561,7 +561,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
             Text(_route(v), style: theme.textTheme.bodySmall),
             const SizedBox(height: 4),
             Row(children: [
-              Expanded(child: Text('${_dayLabel(v.stops[a].plannedAt.toLocal())} · ${_hour(v.stops[a].plannedAt)} – ${_hour(v.stops[b].plannedAt)} · ${tripTime(v.stops[a].plannedAt, v.stops[b].plannedAt)}',
+              Expanded(child: Text('${_dayLabel(v.stops[a].plannedAt.toLocal())} · ${_hour(v.stops[a].plannedAt)} – ${_hour(v.arrivesAt(b))} · ${tripTime(v.stops[a].plannedAt, v.arrivesAt(b))}',
                   style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
               Text('${v.prices['$a-$b']} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             ]),

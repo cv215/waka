@@ -154,6 +154,8 @@ class VoyageView {
   final Map<String, int> prices, availableSeats;
   /// Founder, 22 December 2026: one per stop when the server calculated the times; null for an older server.
   final List<VoyageStopTime>? times;
+  /// When the car reaches stop [i]; a stop's planned time is when it leaves it.
+  DateTime arrivesAt(int i) => times?[i].arrivesAt ?? stops[i].plannedAt;
 
   static VoyageView parse(Object? value) {
     try {

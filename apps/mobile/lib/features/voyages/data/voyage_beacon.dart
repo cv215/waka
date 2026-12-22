@@ -42,6 +42,13 @@ class VoyageBeacon extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A newer reading of the voyage this phone drives (a stopover said): shown at once.
+  void refresh(VoyageLive voyage) {
+    if (!drives(voyage.voyageId)) return;
+    live = voyage;
+    notifyListeners();
+  }
+
   void stop() {
     _timer?.cancel();
     _timer = null;

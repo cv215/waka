@@ -42,13 +42,19 @@ class _VoyageDetailPageState extends State<_VoyageDetailPage> {
     return Scaffold(
       appBar: AppBar(title: Text('${v.stops[_from].place} – ${v.stops[_to].place}')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-        Text(tr('{v1} · départ {v2} · arrivée vers {v3} · trajet {v4}', {'v1': _dayLabel(v.stops[_from].plannedAt.toLocal()), 'v2': _hour(v.stops[_from].plannedAt), 'v3': _hour(v.stops[_to].plannedAt), 'v4': tripTime(v.stops[_from].plannedAt, v.stops[_to].plannedAt)}),
+        Text(tr('{v1} · départ {v2} · arrivée vers {v3} · trajet {v4}', {'v1': _dayLabel(v.stops[_from].plannedAt.toLocal()), 'v2': _hour(v.stops[_from].plannedAt), 'v3': _hour(v.arrivesAt(_to)), 'v4': tripTime(v.stops[_from].plannedAt, v.arrivesAt(_to))}),
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (v.driverFirstName != null || v.vehicle != null)
             Text([?v.driverFirstName, ?v.vehicle].join(' · '), style: theme.textTheme.titleMedium),
           Text(tr('Arrêts : {v1}', {'v1': _route(v)}), style: theme.textTheme.bodyMedium),
+          // Founder, 22 December 2026: at each stopover, when the car arrives and when it takes the road again.
+          if (v.times case final times?)
+            for (var i = 1; i < v.stops.length - 1; i++)
+              if (times[i].waitMinutes > 0)
+                Text(tr('{place} : arrivée {at}, reprise {leaves}', {'place': v.stops[i].place, 'at': clockTime(times[i].arrivesAt),
+                  'leaves': clockTime(v.stops[i].plannedAt)}), style: theme.textTheme.bodyMedium),
         ]))),
         if (_plan case final plan?) RoadCard(plan: plan, from: _from, to: _to, mapBuilder: widget.mapBuilder),
         const SizedBox(height: 12),
