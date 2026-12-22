@@ -186,7 +186,7 @@ class TaskBoard extends ChangeNotifier {
         for (final seat in await api.unsettledSeats(client, ref, admin)) {
           found.add(AdminTask(key: 'seat:${seat.reservationId}', section: AdminSection.assistance, icon: Icons.rule_rounded,
               title: 'Voyage à régler · ${francs(seat.totalXaf)}',
-              detail: '${seat.fromPlace} → ${seat.toPlace} · ${seat.reported ? 'problème signalé' : 'non démarré à temps'}',
+              detail: '${seat.fromPlace} → ${seat.toPlace} · ${seat.reported ? 'problème signalé' : seat.absenceClaimed ? 'absence sans preuve' : 'non démarré à temps'}',
               pill: waitedShort(seat.arrivalAt, now), urgency: byAge(seat.arrivalAt, now), at: seat.arrivalAt));
         }
       }),

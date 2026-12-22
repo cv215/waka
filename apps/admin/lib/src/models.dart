@@ -615,6 +615,9 @@ class UnsettledSeat {
   final bool reported;
   /// Started before the planned arrival: only the report holds the money.
   bool get startedInTime => startedAt?.isBefore(arrivalAt) ?? false;
+  /// Audit of 21 December 2026: started in time and nothing reported, the server keeps the seat for one reason only: the
+  /// driver wanted to declare its passenger absent without proof that his car was there.
+  bool get absenceClaimed => startedInTime && !reported;
   factory UnsettledSeat.parse(Object? value) {
     final m = exact(value, {'reservationId', 'voyageId', 'fromPlace', 'toPlace', 'arrivalAt', 'seats', 'totalXaf', 'startedAt', 'reported'});
     final from = m['fromPlace'], to = m['toPlace'], seats = m['seats'], total = m['totalXaf'], started = m['startedAt'], reported = m['reported'];
