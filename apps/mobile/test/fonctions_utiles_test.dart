@@ -11,10 +11,14 @@ import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/profile_models.dart';
+import 'package:waka_mobile/features/identity/data/ride_models.dart';
 import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
+import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
+import 'package:waka_mobile/features/voyages/data/voyage_route.dart';
 
 import 'app_variant_test.dart' show tab, variant;
+import 'city_ride_test.dart' show RideFixture, fakeRideMap;
 import 'driver_document_test.dart' as fixture;
 import 'driver_hub_test.dart' show HubFixture;
 import 'driver_ride_test.dart' show DriverFixture;
@@ -142,6 +146,34 @@ void main() {
       expect(find.text('Mon accès chauffeur'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Conduire'), findsNothing);
     });
+  });
+
+  group('accueil du client', () {
+    for (final size in const [Size(360, 640), Size(390, 844)]) {
+      testWidgets('rien ne promet une course pour plus tard, et les voyages n’y ont qu’une entrée : $size', (tester) async {
+        variant(AppVariant.client);
+        final voyages = <VoyageRoute?>[];
+        await signedIn(tester, RideFixture.new, size: size, (login) => Scaffold(body: CityRidePage(login: login, mapBuilder: fakeRideMap,
+            readPosition: () async => const RidePoint(3.8601, 11.5202), onOpenVoyages: ([route]) => voyages.add(route), onOpenOffers: () {})));
+        expect(find.text('Maintenant'), findsNothing);
+        for (final tile in ['Partagé', 'VIP', 'Offres']) { expect(find.text(tile), findsOneWidget, reason: tile); }
+        expect(find.text('Voyages'), findsNothing, reason: 'the tab and the photo card already lead there');
+        expect(tester.takeException(), isNull);
+        final card = find.text('Voyager entre les villes');
+        await tester.ensureVisible(card);
+        await settle(tester);
+        await tester.tap(card);
+        expect(voyages, [null]);
+
+        await tester.ensureVisible(find.text('Où vas-tu ?'));
+        await settle(tester);
+        await tester.tap(find.text('Où vas-tu ?'));
+        await settle(tester);
+        expect(find.text('Ton trajet'), findsOneWidget);
+        expect(find.text('Maintenant'), findsNothing);
+        expect(find.text('Pour moi'), findsOneWidget);
+      });
+    }
   });
 
   testWidgets('changement de type refusé : le motif s’affiche au lieu de rien', (tester) async {

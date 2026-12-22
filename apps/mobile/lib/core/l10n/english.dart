@@ -1881,8 +1881,6 @@ const english = <String, String>{
       'Pickup: {pickup}. Change the pickup',
   'Où vas-tu ?':
       'Where are you going?',
-  'Maintenant':
-      'Now',
   'Pour vous':
       'For you',
   'Partagé':
@@ -1897,8 +1895,6 @@ const english = <String, String>{
       'Your home address',
   'Adresse de ton travail':
       'Your work address',
-  'Planifie ta course':
-      'Plan your ride',
   'Gardée sur ce téléphone seulement. Tu pourras la changer ou la retirer.':
       'Kept on this phone only. You can change it or remove it.',
   'Pour moi':
