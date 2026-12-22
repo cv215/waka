@@ -170,7 +170,8 @@ Noter chaque anomalie avec l'heure, pour que l'équipe retrouve la trace dans le
 | Lire le journal | `ssh ubuntu@IP "sudo journalctl -u waka -n 50 --no-pager"` |
 | Redémarrer | `ssh ubuntu@IP "sudo systemctl restart waka"` |
 | Revenir à la version précédente du serveur | `ssh ubuntu@IP "sudo cp /opt/waka/waka-backend.jar.precedent /opt/waka/waka-backend.jar && sudo systemctl restart waka"` (**lire d'abord la note sur les prix, sous ce tableau**) |
-| Sauvegardes de la base | dans `/var/backups/waka/` sur le serveur, une par jour, 14 jours |
+| Sauvegardes de la base | dans `/var/backups/waka/` sur le serveur : une par jour, 14 jours ; et toutes les 15 minutes dans `quart-heure/`, 48 heures (`sauvegarder-base.sh`, à installer une fois : `sudo bash sauvegarder-base.sh --installer`) |
+| Savoir si les sauvegardes se font | `ssh ubuntu@IP "systemctl status ouimoon-sauvegarde --no-pager; sudo ls /var/backups/waka/quart-heure \| tail -3"` |
 | Nouvelle version | refaire l'étape 4 |
 
 **Revenir en arrière après le passage à la grille `launch-v3` (migration V80).** Un serveur d'avant cette grille lit mal ses prix VIP : il compte 12,5 places (4 000 F au lieu de 800 F à 4,5 km). Il refuse alors de terminer une course VIP déjà payée, et le chauffeur n'est pas payé tant que le nouveau serveur n'est pas revenu. Aucun argent n'est perdu, et le partagé n'est pas touché. Donc :
