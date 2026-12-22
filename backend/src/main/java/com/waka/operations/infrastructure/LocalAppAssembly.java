@@ -1030,6 +1030,33 @@ public class LocalAppAssembly {
         }, 1, 1, TimeUnit.MINUTES);
         return executor;
     }
+    /**
+     * Every 3 seconds: the searches whose client's phone is locked go on to the next driver (audit of 21 December 2026). Built
+     * after the alerts, which it uses. Four at a time, for each may wait for the maps; what does not fit waits for the next round.
+     */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService searchesGoOn(PersistentRideService rides, DriverAlerts alerts) {
+        ThreadPoolExecutor searching = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(200), r -> {
+            Thread thread = new Thread(r, "waka-search");
+            thread.setDaemon(true);
+            return thread;
+        }, new ThreadPoolExecutor.AbortPolicy());
+        searching.allowCoreThreadTimeOut(true);
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-searches-go-on");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                rides.goOnSearching(searching);
+                int failed = rides.searchesFailed();
+                if (failed > 0) OperationalEvents.searchesLeftForNextRound(failed);
+            } catch (RuntimeException failure) {
+                OperationalEvents.searchRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 20, 3, TimeUnit.SECONDS);
+        return executor;
+    }
     /** Two threads (kept only while there is work) and a bounded queue: a full queue drops the alert. */
     private static ThreadPoolExecutor alertThreads(String name, int waiting) {
         ThreadPoolExecutor threads = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(waiting), r -> {

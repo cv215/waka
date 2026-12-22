@@ -22,7 +22,7 @@ public interface PushSender {
      * that ring, on the phone's own ride channel ({@link #RIDE_CHANNEL}) and in the website's worker (web/push-sw.js, same
      * list); all the others arrive without a sound.
      */
-    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived");
+    java.util.Set<String> RINGING = java.util.Set.of("ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found");
     /** The Android channels, made by the app (MainActivity): the rides ring, the rest is silent. */
     String RIDE_CHANNEL = "ouimoon_course", SILENT_CHANNEL = "ouimoon_activite";
 

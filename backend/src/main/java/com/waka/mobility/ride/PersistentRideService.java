@@ -266,6 +266,7 @@ public final class PersistentRideService {
         cards.forget(now);
         names.forget(now);
         orders.forget(now);
+        forgetSearches(now);
     }
     /** The car on the client's map: told when it has moved by this much since its last position. */
     private static final double MOVED_METRES = 10;
@@ -518,14 +519,14 @@ public final class PersistentRideService {
                         kept.session().accountId().toString(), kept.departure(), micros(kept.session().serverTime())));
             } catch (com.waka.identity.session.SessionException ignored) { /* the town waits for the next ride */ }
         }
-        advance(token, client, kept.id());
+        advance(ofClient(token, client), kept.id());
         return read(token, client, kept.id(), kept.replay());
     }
 
     /** A10: the client's search; reading it also sends the next proposal when none is pending and time remains. */
     public SearchView readSearch(char[] token, String client, UUID searchId) {
         if (searchId == null) throw invalid();
-        advance(token, client, searchId);
+        advance(ofClient(token, client), searchId);
         return read(token, client, searchId, false);
     }
 
@@ -599,21 +600,119 @@ public final class PersistentRideService {
         }));
     }
 
+    /** Whose request makes a search go on: its client's own, or the server's while that phone is locked. Always (client, now). */
+    private interface Asking {
+        /** The client's phone itself: it is awake. */
+        boolean byPhone();
+        /** One read, which makes nobody wait. */
+        <T> T look(java.util.function.BiFunction<UUID, Instant, T> question);
+        /** One turn of the queue. */
+        <T> T decide(java.util.function.BiFunction<UUID, Instant, T> decision);
+    }
+    private Asking ofClient(char[] token, String client) {
+        return new Asking() {
+            @Override public boolean byPhone() { return true; }
+            @Override public <T> T look(java.util.function.BiFunction<UUID, Instant, T> question) {
+                return sessions.withAuthenticatedRead(token, client, s -> question.apply(s.accountId(), micros(s.serverTime())));
+            }
+            @Override public <T> T decide(java.util.function.BiFunction<UUID, Instant, T> decision) {
+                return sessions.withAuthenticatedSession(token, client, s -> decision.apply(s.accountId(), micros(s.serverTime())));
+            }
+        };
+    }
+    private Asking ofServer(UUID client) {
+        return new Asking() {
+            @Override public boolean byPhone() { return false; }
+            @Override public <T> T look(java.util.function.BiFunction<UUID, Instant, T> question) {
+                return sessions.afterwards(() -> question.apply(client, micros(clock.instant())));
+            }
+            @Override public <T> T decide(java.util.function.BiFunction<UUID, Instant, T> decision) {
+                return sessions.throughGate(now -> decision.apply(client, micros(now)));
+            }
+        };
+    }
+
+    // ---- The search goes on by itself (audit of 21 December 2026: it stopped when the client locked the phone) ----
+
+    /** A phone reads its search every four seconds; silent for this long, it is locked, closed or without a network. */
+    private static final Duration PHONE_SILENT = Duration.ofSeconds(8);
+    /** A search that found nobody is told within this time, or not at all (a server that was stopped meanwhile). */
+    private static final Duration NOBODY_TOLD_WITHIN = Duration.ofSeconds(60);
+    /** At most this many searches go on in one round; the next one, a few seconds later, takes the others. */
+    private static final int SEARCHES_PER_ROUND = 200;
+    /** When the client's own phone last read this search, and when anybody last made it go on. */
+    private final Map<UUID, Instant> readByPhone = new java.util.concurrent.ConcurrentHashMap<>(), wentOn = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Going on now, on one of the server's threads; and those whose client was told that nobody is free. */
+    private final Set<UUID> goingOn = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Instant> nobodyTold = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The client is still there to be told and to pay: an account in use, with a session open. */
+    private static final String STILL_THERE = "EXISTS (SELECT 1 FROM identity_session i JOIN identity_account a ON a.gate_hash=i.gate_hash AND a.id=i.account_id "
+            + "WHERE i.gate_hash=s.gate_hash AND i.account_id=s.client_account_id AND i.ended_at IS NULL AND i.absolute_expires_at>? AND i.idle_expires_at>? AND a.status='ACTIVE')";
+    private record OpenSearch(UUID search, UUID client) { }
+    private final java.util.concurrent.atomic.AtomicInteger searchesFailed = new java.util.concurrent.atomic.AtomicInteger();
+    /** How many could not go on since the last time asked: a fault that lasts shows in the server's journal. */
+    public int searchesFailed() { return searchesFailed.getAndSet(0); }
+    private boolean phoneSilent(UUID search, Instant now) {
+        Instant read = readByPhone.get(search);
+        return read == null || !now.isBefore(read.plus(PHONE_SILENT));
+    }
+
+    /**
+     * Every few seconds: the open searches whose client's phone no longer reads them are offered to the next driver, by the
+     * same rules as when it does; the client is told by notification when a driver accepts ({@link #respond}), or when the
+     * two minutes end with nobody. A phone that reads its search is left alone, so the maps are never asked twice as much.
+     * One search per task given to {@code threads}, for each may wait for the maps. Returns how many went on.
+     */
+    public int goOnSearching(java.util.concurrent.Executor threads) {
+        Instant now = micros(clock.instant());
+        int more = 0;
+        for (OpenSearch one : jdbc.query("SELECT s.id,s.client_account_id FROM ride_search s WHERE s.gate_hash=? AND s.state='searching' AND s.expires_at>? AND " + STILL_THERE
+                + " ORDER BY s.expires_at LIMIT " + SEARCHES_PER_ROUND * 5, (rs, n) -> new OpenSearch(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2))),
+                gate, sql(now), sql(now), sql(now))) {
+            if (more >= SEARCHES_PER_ROUND) break;
+            Instant last = wentOn.get(one.search());
+            if (last != null && now.isBefore(last.plus(PHONE_SILENT)) || !goingOn.add(one.search())) continue;
+            try {
+                threads.execute(() -> {
+                    try { advance(ofServer(one.client()), one.search()); }
+                    catch (RuntimeException later) { searchesFailed.incrementAndGet(); /* a busy database: the next round asks again */ }
+                    finally { goingOn.remove(one.search()); }
+                });
+                more++;
+            } catch (java.util.concurrent.RejectedExecutionException full) {
+                goingOn.remove(one.search());
+                break;
+            }
+        }
+        for (OpenSearch one : jdbc.query("SELECT s.id,s.client_account_id FROM ride_search s WHERE s.gate_hash=? AND s.state='searching' AND s.expires_at<=? AND s.expires_at>? AND "
+                + STILL_THERE + " LIMIT " + SEARCHES_PER_ROUND, (rs, n) -> new OpenSearch(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2))),
+                gate, sql(now), sql(now.minus(NOBODY_TOLD_WITHIN)), sql(now), sql(now))) {
+            if (nobodyTold.putIfAbsent(one.search(), now) != null) continue;
+            if (phoneSilent(one.search(), now)) tell(told -> told.noDriverFound(one.client()));
+        }
+        return more;
+    }
+    private void forgetSearches(Instant now) {
+        Instant old = now.minus(Duration.ofMinutes(5));
+        for (var kept : List.of(readByPhone, wentOn, nobodyTold)) kept.values().removeIf(old::isAfter);
+    }
+
     /**
      * Sends the next proposal: candidates are collected in one read, which makes nobody wait, road times are asked outside
      * any transaction, then the best candidate is rechecked and proposed in a transaction of the queue.
      */
-    private void advance(char[] token, String client, UUID searchId) {
+    private void advance(Asking asking, UUID searchId) {
         record Pending(DriverChoice.Round round, UUID client) { }
-        Pending pending = unwrap(sessions.withAuthenticatedRead(token, client, session -> {
-            Instant now = micros(session.serverTime());
+        Pending pending = asking.look((account, now) -> {
             var search = jdbc.query("SELECT quote_id,client_account_id,state,expires_at FROM ride_search WHERE gate_hash=? AND id=? AND client_account_id=?",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)) },
-                    gate, searchId.toString(), session.accountId().toString());
-            if (search.isEmpty() || !"searching".equals(search.getFirst()[2]) || !now.isBefore((Instant) search.getFirst()[3]) || liveProposal(searchId, now)) {
-                return new Out<Pending>(null, null);
-            }
-            var quote = quotes.forRideLocked(session.accountId(), UUID.fromString((String) search.getFirst()[0]));
+                    gate, searchId.toString(), account.toString());
+            if (search.isEmpty()) return null;
+            if (asking.byPhone()) readByPhone.put(searchId, now); // his own search, over or not: he sees it
+            if (!"searching".equals(search.getFirst()[2]) || !now.isBefore((Instant) search.getFirst()[3])) return null;
+            wentOn.put(searchId, now);
+            if (liveProposal(searchId, now)) return null;
+            var quote = quotes.forRideLocked(account, UUID.fromString((String) search.getFirst()[0]));
             // Cost audit (11 December 2026): nobody farther than a 10-minute drive could be is weighed, and the nearest in a
             // straight line are weighed first. Load test (15 December 2026): only the drivers this round can use are checked
             // in the database: those already weighed for this search, the first NEW_TIMINGS_PER_ROUND others, and the
@@ -642,25 +741,24 @@ public final class PersistentRideService {
                 near.add(c);
                 if (known == null) { if (more < DriverChoice.NEW_TIMINGS_PER_ROUND) more++; else waitingSeen = true; }
             }
-            return new Out<>(new Pending(new DriverChoice.Round(searchId, quote.origin(), quote.destination(), quotes.tripSeconds(quote.quoteId()),
-                    near, now), UUID.fromString((String) search.getFirst()[1])), null);
-        }));
+            return new Pending(new DriverChoice.Round(searchId, quote.origin(), quote.destination(), quotes.tripSeconds(quote.quoteId()),
+                    near, now), account);
+        });
         if (pending == null) return;
         record Sent(UUID driver, int seconds, long driverXaf, int answerSeconds) { }
         Sent[] left = new Sent[1];
         // The maps are asked between two transactions, never inside one; each driver chosen is checked again in his own.
         var outcome = choice.choose(pending.round(), (driver, seconds, detour) -> {
             boolean[] over = new boolean[1];
-            left[0] = sessions.withAuthenticatedSession(token, client, session -> {
+            left[0] = asking.decide((account, now) -> {
                 over[0] = false;
-                Instant now = micros(session.serverTime());
                 var search = jdbc.query("SELECT state,expires_at,quote_id FROM ride_search WHERE gate_hash=? AND id=? FOR UPDATE",
                         (rs, n) -> new Object[] { rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)), rs.getString(3) }, gate, searchId.toString());
                 if (search.isEmpty() || !"searching".equals(search.getFirst()[0]) || !now.isBefore((Instant) search.getFirst()[1]) || liveProposal(searchId, now)) {
                     over[0] = true;
                     return null;
                 }
-                var quote = quotes.forRideLocked(session.accountId(), UUID.fromString((String) search.getFirst()[2]));
+                var quote = quotes.forRideLocked(account, UUID.fromString((String) search.getFirst()[2]));
                 // Recheck: still online and fresh, still room (seats), never proposed for this search.
                 var still = onlineDriver(driver, now);
                 Integer seats = still == null ? null : offeredSeats(driver, now);
@@ -671,7 +769,7 @@ public final class PersistentRideService {
                 signals.changedOnceKept(UUID.fromString(driver), ScreenSignals.Part.PROPOSALS);
                 return new Sent(UUID.fromString(driver), seconds, fare(quote).driverXaf(), (int) Math.max(1, Duration.between(now, expires).toSeconds()));
             });
-            // The client's search is over, or another read of his has just sent it to somebody: nobody else is chosen.
+            // The client's search is over, or another read, his own or the server's, has just sent it to somebody: nobody else is chosen.
             return left[0] != null || over[0];
         });
         if (outcome == DriverChoice.Outcome.NOBODY) callAround(searchId, pending.client(), pending.round().pickup(), pending.round().now());
@@ -831,7 +929,8 @@ public final class PersistentRideService {
      */
     public RideView respond(char[] token, String client, UUID proposalId, boolean accept) {
         if (proposalId == null) throw invalid();
-        record Taken(String ride, String driver) { }
+        // toTell: the client, only for the acceptance that found the driver, never for the same answer sent again.
+        record Taken(String ride, String driver, UUID toTell) { }
         Taken taken = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
@@ -844,11 +943,12 @@ public final class PersistentRideService {
             var search = jdbc.query("SELECT state,expires_at,quote_id,client_account_id,reservation_id FROM ride_search WHERE gate_hash=? AND id=? FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), instant(rs.getObject(2, LocalDateTime.class)), rs.getString(3), rs.getString(4),
                             rs.getString(5) }, gate, searchId).getFirst();
-            if ("accepted".equals(rows.getFirst()[1]) && search[4] != null) return new Out<>(new Taken((String) search[4], actor), null);
+            if ("accepted".equals(rows.getFirst()[1]) && search[4] != null) return new Out<>(new Taken((String) search[4], actor, null), null);
             if (!"sent".equals(rows.getFirst()[1]) || !now.isBefore((Instant) rows.getFirst()[2])) return new Out<Taken>(null, RideException.Code.PROPOSAL_EXPIRED);
             if (!accept) {
                 jdbc.update("UPDATE ride_proposal SET state='refused',responded_at=? WHERE gate_hash=? AND id=?", sql(now), gate, proposalId.toString());
-                // The client's phone reads its search again at once: the next driver is asked without waiting.
+                // The client's phone reads its search again at once: the next driver is asked without waiting. Locked, the server does.
+                if (phoneSilent(UUID.fromString(searchId), now)) wentOn.remove(UUID.fromString(searchId));
                 signals.changedOnceKept(UUID.fromString((String) search[3]), ScreenSignals.Part.RIDES);
                 return new Out<Taken>(null, null);
             }
@@ -880,8 +980,10 @@ public final class PersistentRideService {
             jdbc.update("UPDATE ride_proposal SET state='accepted',responded_at=? WHERE gate_hash=? AND id=?", sql(now), gate, proposalId.toString());
             jdbc.update("UPDATE ride_search SET state='matched',reservation_id=? WHERE gate_hash=? AND id=?", id, gate, searchId);
             signals.rideOnceKept(UUID.fromString((String) search[3]), session.accountId());
-            return new Out<>(new Taken(id, actor), null);
+            return new Out<>(new Taken(id, actor, UUID.fromString((String) search[3])), null);
         }));
+        // The client may have locked the phone: three minutes to pay, so told at once.
+        if (taken != null && taken.toTell() != null) tell(told -> told.driverFound(taken.toTell(), (int) PAYMENT_WINDOW.toMinutes()));
         // The ride is his: the screen is read after his turn, so the next person does not wait for it.
         return taken == null ? null : sessions.afterwards(() -> ride(taken.ride(), taken.driver()));
     }

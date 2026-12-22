@@ -10,10 +10,10 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KIND = /^[a-z_]{3,24}$/;
 // Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course et ça doit être
 // arrêtable même téléphone verrouillé ». Only these kinds make a sound (same list as PushSender.RINGING); the others are silent.
-const RINGING = ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived'];
+const RINGING = ['ride_proposal', 'nearby_client', 'driver_near', 'driver_arrived', 'driver_found'];
 // The phone plays its notification sound once: a ride rings again every four seconds, about twenty seconds in all, until
 // « Arrêter la sonnerie », a swipe or a touch. Not for a driver who is offline, nor where a notification cannot carry a button.
-const REPEATED = ['ride_proposal', 'driver_near', 'driver_arrived'];
+const REPEATED = ['ride_proposal', 'driver_near', 'driver_arrived', 'driver_found'];
 const RINGS = 6, RING_EVERY = 4000, STOP = 'stop';
 const VIBRATION = [300, 150, 300, 150, 300];
 const stopped = new Set();

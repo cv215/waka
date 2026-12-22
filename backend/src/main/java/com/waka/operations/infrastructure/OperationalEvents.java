@@ -124,6 +124,15 @@ public final class OperationalEvents {
         LOG.info("VOYAGE_SETTLEMENT_FAILED failure={}", failureClass);
     }
 
+    public static void searchesLeftForNextRound(int searches) {
+        LOG.info("SEARCHES_LEFT_FOR_NEXT_ROUND searches={}", searches);
+    }
+
+    /** The searches whose client's phone is locked, offered on by the server: the round itself failed. */
+    public static void searchRoundFailed(String failureClass) {
+        LOG.info("SEARCH_ROUND_FAILED failure={}", failureClass);
+    }
+
     public static void unpaidRidesSweepFailed(String failureClass) {
         LOG.info("UNPAID_RIDES_SWEEP_FAILED failure={}", failureClass);
     }

@@ -11,6 +11,14 @@ public interface ClientAlerts {
     void driverNear(UUID client, int minutes);
     void driverArrived(UUID client);
 
+    /**
+     * A driver accepted: the client has {@code minutes} to pay. Audit of 21 December 2026: nothing said it, and with the phone
+     * locked the ride was lost while the driver waited. It rings, for the time to pay is short.
+     */
+    default void driverFound(UUID client, int minutes) { }
+    /** The search ended with nobody, while the phone was not showing it. */
+    default void noDriverFound(UUID client) { }
+
     // Founder, 15 December 2026 (« Oui, corrige »): what one of the two does, the other is told. All without a sound (the list
     // of what rings is PushSender.RINGING); each amount is the person's own, a refund or the driver's share.
 

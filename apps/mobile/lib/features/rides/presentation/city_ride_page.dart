@@ -34,7 +34,8 @@ import '../../identity/data/vehicle_condition_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
-import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
+import '../../notifications/data/phone_notifications.dart' show DevicePhoneNotifications, PhoneNotifications, markUsefulAction;
+import '../../notifications/presentation/notifications_page.dart' show LockedPhone, lockedPhone, ringForRides;
 import '../../payments/presentation/held_money.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../payments/presentation/wallet_page.dart';
@@ -181,8 +182,11 @@ class CityRidePage extends StatefulWidget {
   const CityRidePage({super.key, required this.login, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition,
       this.pollEvery = const Duration(seconds: 4), this.typingDelay = const Duration(milliseconds: 400), this.actions,
       this.onImmersive, this.onOpenVoyages, this.onOpenOffers, this.topGap = 0,
-      this.playRingtone = ringtone.playRingtone, this.prepareRingtone = ringtone.prepareRingtone});
+      this.playRingtone = ringtone.playRingtone, this.prepareRingtone = ringtone.prepareRingtone,
+      this.phone = const DevicePhoneNotifications()});
   final LoginFlow login;
+  /// This phone's notifications: whether the client may lock it while a driver is looked for.
+  final PhoneNotifications phone;
   /// True while the search or the pin on the map fills the screen: the home hides its tabs, as Uber does.
   final ValueChanged<bool>? onImmersive;
   /// The « Pour vous » tiles that lead elsewhere (the Voyages tab, the offers page); hidden when null.
@@ -242,6 +246,8 @@ class _CityRidePageState extends State<CityRidePage> {
   final MapsSetting _maps = mapsSetting;
   void _mapChanged() { if (mounted) setState(() {}); }
   RideSearchView? _search;
+  /// Whether the client may lock the phone during the search; null until it is known.
+  LockedPhone? _locked;
   /// The ride as the server last answered it, whatever asked for it: each answer may ring (see [_ringFor]).
   CityRideView? _lastRide;
   CityRideView? get _ride => _lastRide;
@@ -366,6 +372,7 @@ class _CityRidePageState extends State<CityRidePage> {
       if (mounted && search != null) {
         setState(() { _search = search; _ride = search.ride; });
         _follow();
+        unawaited(_lookAtLock());
         return;
       }
       // Otherwise the pickup is where the phone is, when it can tell: the page is used meanwhile, a position may take long.
@@ -592,6 +599,20 @@ class _CityRidePageState extends State<CityRidePage> {
     final search = await _gateway.startRideSearch(session, client, _key('search:${quote.quoteId}'), quote.quoteId);
     if (mounted) setState(() { _search = search; _ride = search.ride; });
     _follow();
+    unawaited(_lookAtLock());
+  }
+
+  Future<void> _lookAtLock() async {
+    final now = await lockedPhone(widget.login, phone: widget.phone);
+    if (mounted) setState(() => _locked = now);
+  }
+
+  /// « Me prévenir »: the phone asks, at the touch itself; refused, the page that repairs it opens.
+  Future<void> _tellMe() async {
+    if (!await ringForRides(widget.login, phone: widget.phone) && mounted) {
+      await openNotificationHelp(context, () => ringForRides(widget.login, phone: widget.phone));
+    }
+    await _lookAtLock();
   }
 
   /// The ride is read when the server tells that it changed (a driver found, paid, arrived, the car moving); the search
@@ -1563,6 +1584,20 @@ class _CityRidePageState extends State<CityRidePage> {
           Text('${quote.totalXaf} F', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700,
               fontFeatures: const [ui.FontFeature.tabularFigures()])),
         ]),
+      if (searching && _locked != null) ...[
+        const SizedBox(height: 12),
+        Row(children: [
+          Icon(_locked == LockedPhone.told ? Icons.notifications_active_outlined : Icons.notifications_none_outlined, size: 20,
+              color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(child: Text(switch (_locked!) {
+            LockedPhone.told => tr('Tu peux verrouiller ton téléphone : on te prévient dès qu’un chauffeur accepte.'),
+            LockedPhone.couldBeTold => tr('On peut te prévenir dès qu’un chauffeur accepte, même téléphone verrouillé.'),
+            LockedPhone.never => tr('Garde Ouimoon ouvert : dès qu’un chauffeur accepte, tu as 3 minutes pour payer.'),
+          }, style: muted)),
+          if (_locked == LockedPhone.couldBeTold) TextButton(onPressed: _tellMe, child: Text(tr('Me prévenir'))),
+        ]),
+      ],
       const SizedBox(height: 16),
       if (searching)
         OutlinedButton(onPressed: _busy ? null : _cancel, child: Text(tr('Annuler la recherche')))

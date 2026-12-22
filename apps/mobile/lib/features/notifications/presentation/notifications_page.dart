@@ -300,6 +300,32 @@ Future<bool> ringForRides(LoginFlow login, {PhoneNotifications phone = const Dev
   return true;
 }
 
+/// What this phone can hear about a ride while it is locked.
+enum LockedPhone {
+  /// Its notifications are allowed and Ouimoon knows it: the client is told.
+  told,
+  /// It could be told: the person has not allowed it yet, or Ouimoon could not be reached.
+  couldBeTold,
+  /// No notification can come here (an iPhone's browser before the home screen, an old one).
+  never,
+}
+
+/// Audit of 21 December 2026: during a search, « you may lock your phone » is said only when it is true. Asks the person
+/// nothing; ties this phone to the account again, for that is what makes the alert arrive.
+Future<LockedPhone> lockedPhone(LoginFlow login, {PhoneNotifications phone = const DevicePhoneNotifications()}) async {
+  final session = login.session, client = login.clientInstance, found = login.gateway;
+  await prepareWebPush(login);
+  if (!phone.available || found is! NotificationGateway || session == null || client == null) return LockedPhone.never;
+  final token = await phone.currentToken();
+  if (token == null) return LockedPhone.couldBeTold;
+  try {
+    await (found as NotificationGateway).registerPushDevice(session, client, token);
+    return LockedPhone.told;
+  } on PhotoProblem catch (_) {
+    return LockedPhone.couldBeTold;
+  }
+}
+
 /// The Android app has its own service and its own ringing (stay_online_io.dart).
 Future<bool> websiteRideAlerts(LoginFlow login) => kIsWeb ? ringForRides(login) : Future.value(true);
 

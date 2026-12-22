@@ -1626,3 +1626,13 @@ Preuves : `VoyagePlacesTest`, `VoyageTimesTest`, `VoyageRoadsTest`, `VoyageSched
 - **Les heures en route.** La vue du voyage en route (`/live`, `/departures`, `/arrivals`, `/stops/...`) porte toujours `timings`, un par arrêt : `{arrivesAt, leavesAt, waitMinutes, arrivedAt, leftAt, expectedArrival, expectedLeave}`. Le retard vaut le dernier fait réel (le départ, puis une escale atteinte ou quittée) moins son heure prévue, jamais moins de zéro ; les heures attendues qui suivent sont les heures prévues plus ce retard. Un passager ne voit rien de ce qui se passe après son propre arrêt. Une voiture arrive à un arrêt de la liste dans un rayon de 3 km d'une ville ou de 1,5 km d'un village ; un lieu saisi garde la règle des 27 villes.
 
 Preuves : `VoyageControllerTest`, `VoyageLiveControllerTest`, `VoyageLiveMySqlVerificationTest`, `DriverAlertsTest`.
+
+### K83 - La recherche d'un chauffeur continue sans le téléphone du client (22 décembre 2026)
+
+Audit du 21 décembre 2026, premier blocage ; le fondateur : « Oui, corrige les blocages qui restent dans le code ». Jusque-là, seule la lecture de la recherche par le téléphone du client proposait la course au chauffeur suivant : écran verrouillé, plus rien n'avançait, et rien n'annonçait qu'un chauffeur avait accepté. Aucune route ni forme nouvelle, aucune migration.
+
+- **Le serveur prend le relais.** Toutes les 3 secondes, il fait avancer les recherches encore ouvertes que le téléphone du client n'a pas lues depuis 8 secondes, avec les mêmes règles : un seul chauffeur à la fois, 30 secondes pour répondre, relu dans la file avant d'être proposé. Un téléphone qui lit sa recherche garde la main : les cartes ne sont jamais interrogées deux fois plus. Au plus 200 recherches par passage, quatre en même temps ; une recherche en échec attend le passage suivant et n'arrête pas les autres (`SEARCHES_LEFT_FOR_NEXT_ROUND` au journal, un nombre seulement).
+- **Pour qui.** Seulement un compte actif avec une session ouverte : une personne déconnectée ou suspendue n'envoie plus de chauffeur nulle part.
+- **« Chauffeur trouvé ».** À l'acceptation, une notification qui sonne (`driver_found`, 3 minutes de vie, le temps de payer) : « Paie dans les 3 minutes pour garder ta course. » Une seule fois, même si le téléphone du chauffeur renvoie sa réponse.
+- **Personne.** À la fin des 2 minutes, si l'écran ne le montre pas déjà : `no_driver`, sans son, une seule fois.
+- **Dans l'application**, sous la recherche : « Tu peux verrouiller ton téléphone » seulement quand ce téléphone est autorisé et inscrit ; sinon « Me prévenir » ; et quand l'appareil ne peut rien recevoir, « Garde Ouimoon ouvert ».

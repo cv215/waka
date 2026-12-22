@@ -1959,6 +1959,14 @@ const english = <String, String>{
       'Searching',
   'VIP · voiture entière':
       'VIP · whole car',
+  'Tu peux verrouiller ton téléphone : on te prévient dès qu’un chauffeur accepte.':
+      'You can lock your phone: we’ll let you know as soon as a driver accepts.',
+  'On peut te prévenir dès qu’un chauffeur accepte, même téléphone verrouillé.':
+      'We can let you know as soon as a driver accepts, even with your phone locked.',
+  'Garde Ouimoon ouvert : dès qu’un chauffeur accepte, tu as 3 minutes pour payer.':
+      'Keep Ouimoon open: once a driver accepts, you have 3 minutes to pay.',
+  'Me prévenir':
+      'Notify me',
   'Annuler la recherche':
       'Cancel the search',
   'Chercher encore':

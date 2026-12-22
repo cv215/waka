@@ -71,11 +71,11 @@ class DriverAlertsTest {
 
     /** Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». */
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
-        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived" }) {
+        for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found" }) {
             assertEquals("ouimoon_course", PushSender.channelOf(kind), kind);
         }
         for (String kind : new String[] { "voyage_match", "voyage_request", "reminder", "ride_wish", "city_moment", "weekly_rides", "voyage_seats",
-                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled" }) {
+                "drivers_nearby", "first_ride", "ride_paid", "ride_cancelled", "ride_reminder", "ride_closed", "voyage_paid", "voyage_cancelled", "no_driver" }) {
             assertEquals("ouimoon_activite", PushSender.channelOf(kind), kind);
         }
         assertTrue(new String(FcmPushSender.message("jeton-du-telephone", "Titre", "Texte"), StandardCharsets.UTF_8).contains("\"channel_id\":\"ouimoon_activite\""));

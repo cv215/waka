@@ -71,7 +71,7 @@ public final class DriverAlerts implements ClientAlerts {
     /** Drivers examined per call (each one costs a few reads): the nearest ones. */
     static final int CANDIDATES = 60;
     /** Alerts worth a few seconds only: on their own threads, never behind the calls to the drivers around. */
-    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "ride_paid", "ride_cancelled");
+    private static final Set<String> URGENT = Set.of("ride_proposal", "driver_near", "driver_arrived", "driver_found", "ride_paid", "ride_cancelled");
     /** A cell is 0.01 degree: about 1.1 km in Cameroon. */
     static final int CELLS_PER_DEGREE = 100;
 
@@ -138,6 +138,14 @@ public final class DriverAlerts implements ClientAlerts {
         var alert = new PushSender.Alert("Nouvelle course à " + minutes + " min",
                 "Tu gagnes " + money(driverXaf) + ". Ouvre Ouimoon pour accepter.", "ride_proposal", Math.max(10, Math.min(answerSeconds, 120)));
         send(driver, alert);
+    }
+
+    /** No longer worth showing once the time to pay is over. */
+    @Override public void driverFound(UUID client, int minutes) {
+        send(client, new PushSender.Alert("Chauffeur trouvé", "Paie dans les " + minutes + " minutes pour garder ta course.", "driver_found", minutes * 60));
+    }
+    @Override public void noDriverFound(UUID client) {
+        send(client, new PushSender.Alert("Aucun chauffeur pour l’instant", "Personne n’est libre près de toi. Ouvre Ouimoon pour chercher encore.", "no_driver", 900));
     }
 
     /** The client's driver is about two minutes away (founder, 15 December 2026): once per ride, the screen may be locked. */
