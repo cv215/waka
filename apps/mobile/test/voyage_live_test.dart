@@ -219,9 +219,27 @@ void main() {
       expect(waitsAhead(live(timings: timings()), now), {1: const Duration(minutes: 30)});
       expect(waitsAhead(live(timings: timings(arrivedAt: start.add(const Duration(hours: 2, minutes: 30)))), now),
           {1: const Duration(minutes: 20)});
-      expect(waitsAhead(live(timings: timings(arrivedAt: start.add(const Duration(hours: 1)))), now), isEmpty, reason: 'overdue');
+      expect(waitsAhead(live(timings: timings(arrivedAt: start.add(const Duration(hours: 2, minutes: 30)))),
+          start.add(const Duration(hours: 3, minutes: 10))), isEmpty, reason: 'overdue');
       expect(waitsAhead(live(timings: timings(arrivedAt: start, leftAt: start.add(const Duration(minutes: 30)))), now), isEmpty);
       expect(waitsAhead(live(), now), isEmpty, reason: 'a server of before');
+    });
+
+    // Android trial, 22 December 2026: at Edéa ahead of time, the driver read « reprise vers 18 h 11 » and his passenger an
+    // arrival counted from now. The start again is promised to those who board there: the car waits for it.
+    test('en avance à une escale : la voiture attend l’heure de reprise promise', () {
+      final plan = VoyagePlan(stops, road()), mid = between(yaounde, edea, 0.5);
+      const half = Duration(minutes: 30);
+      expect(plan.arrival(mid, 2, waits: {1: half}, opens: {1: const Duration(hours: 3)})!.left.inMinutes, closeTo(240, 1),
+          reason: 'the start again in 3 hours, then one hour of road');
+      expect(plan.arrival(mid, 2, waits: {1: half}, opens: {1: const Duration(hours: 1)})!.left,
+          plan.arrival(mid, 2, waits: {1: half})!.left, reason: 'late: the length of the stop, no more');
+      expect(plan.arrival(mid, 1, waits: {1: half}, opens: {1: const Duration(hours: 3)})!.left, plan.arrival(mid, 1)!.left);
+      final early = start.add(const Duration(hours: 1));
+      expect(waitsAhead(live(timings: timings(arrivedAt: early)), early.add(const Duration(minutes: 10))),
+          {1: const Duration(hours: 1, minutes: 50)});
+      expect(opensAhead(live(timings: timings()), early), {1: const Duration(hours: 2)});
+      expect(opensAhead(live(timings: timings(arrivedAt: early, leftAt: early)), early), isEmpty);
     });
 
     test('le trajet entier : la route, puis les pauses annoncées', () {
@@ -447,6 +465,29 @@ void main() {
       expect(find.textContaining('Départ prévu'), findsOneWidget);
       expect(find.text('Environ 3\u00A0h\u00A030 de route · 240\u00A0km, + 40\u00A0min de pauses'), findsOneWidget);
       expect((reads, mapCar), (0, null));
+      await close(tester, login);
+    });
+
+    testWidgets('la voiture à une escale : le passager lit la reprise de la route, et une arrivée qui en tient compte', (tester) async {
+      phone(tester);
+      final (login, gateway) = await signedIn(tester);
+      gateway.known = road();
+      final early = start.add(const Duration(hours: 1)), now = early.add(const Duration(minutes: 10));
+      final resume = 'Escale à Edéa : reprise de la route vers ${clockTime(stops[1].plannedAt)}.';
+      final arrives = stops[2].plannedAt.toLocal().toString().substring(11, 16);
+      gateway.followed = live(departed: start, reached: 1, from: 1, at: edea, now: now, timings: timings(arrivedAt: early));
+      await follow(tester, login, reservation(gateway.voyageId, from: 1), now: now);
+      expect(find.text(resume), findsOneWidget);
+      expect(find.textContaining('Vers $arrives à Douala'), findsOneWidget);
+      // On the road again without a word: the stopover is over.
+      gateway.followed = live(departed: start, reached: 1, from: 1, at: between(edea, douala, 0.5), now: now, timings: timings(arrivedAt: early));
+      await tester.pumpWidget(const SizedBox());
+      await follow(tester, login, reservation(gateway.voyageId, from: 1), now: now);
+      expect(find.text(resume), findsNothing);
+      gateway.followed = live(departed: start, reached: 1, from: 1, at: edea, now: now, timings: timings(arrivedAt: early, leftAt: now));
+      await tester.pumpWidget(const SizedBox());
+      await follow(tester, login, reservation(gateway.voyageId, from: 1), now: now);
+      expect(find.text(resume), findsNothing);
       await close(tester, login);
     });
 

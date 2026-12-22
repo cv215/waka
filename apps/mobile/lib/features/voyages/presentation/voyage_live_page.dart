@@ -104,7 +104,9 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     final plan = road == null ? null : VoyagePlan(live.stops, road);
     final path = plan?.path(from, to) ?? const <RidePoint>[];
     final reached = live.reachedIndex ?? -1, seen = live.position;
-    final waiting = !_aboard && live.onRoad &&
+    // « Arrivé à … » said at his stop: the car is there, wherever in the town it waits.
+    final told = from > 0 && from < live.timings.length && live.timings[from].arrivedAt != null;
+    final waiting = !_aboard && live.onRoad && !told &&
         (reached < from || reached == from && from > 0 && seen != null && plan != null && plan.before(seen, from));
     final approach = waiting && from > 0 ? plan?.path(0, from) ?? const <RidePoint>[] : const <RidePoint>[];
     final car = live.position ?? (_aboard ? _here : null);
@@ -159,9 +161,10 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
       ];
     }
 
-    final goal = waiting ? from : to;
+    final goal = waiting ? from : to, standing = standingAt(live, plan, to);
     final arrival = at == null ? null
-        : plan?.arrival(at, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live), waits: waitsAhead(live, now));
+        : plan?.arrival(at, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live), waits: waitsAhead(live, now),
+            opens: opensAhead(live, now), standing: standing);
     // Counted from the moment the position was taken: an old one does not push the arrival back.
     final when = arrival?.from(own || live.stillSince != null ? now : live.positionAt ?? now);
     final left = when == null || when.isBefore(now) ? Duration.zero : when.difference(now);
@@ -179,6 +182,9 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
         title(waiting ? tr('La voiture est en route') : tr('En route')),
         line(_expected(live, goal, place), strong: true),
       ],
+      if (standing != null)
+        line(tr('Escale à {place} : reprise de la route vers {hour}.',
+            {'place': live.stops[standing].place, 'hour': clockTime(live.timings[standing].expectedLeave)})),
       if (live.stillSince != null)
         line(tr('La voiture est à l’arrêt depuis {time}.', {'time': roadTimeText(now.difference(live.stillSince!))})),
       if (own)
@@ -415,7 +421,8 @@ class _DriveVoyageCardState extends State<DriveVoyageCard> {
     final goal = math.min(math.max((live.reachedIndex ?? 0) + 1, 1), stops.length - 1);
     final arrival = live.position == null || road == null ? null
         : VoyagePlan(stops, road).arrival(live.position!, goal, reached: live.reachedIndex, stopped: stoppedSoFar(live),
-            waits: waitsAhead(live, live.serverTime));
+            waits: waitsAhead(live, live.serverTime), opens: opensAhead(live, live.serverTime),
+            standing: standingAt(live, VoyagePlan(stops, road), goal));
     final next = _nextStopover(live), at = next == null ? null : live.timings[next];
     return [
       Text(tr('Tu es en route'), style: theme.textTheme.titleMedium),

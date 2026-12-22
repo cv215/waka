@@ -61,8 +61,10 @@ class VoyagePlan {
   /// announced breaks count until they are taken ([stopped]: every stop so far); when the driver skips them, they fade
   /// over the second half of the way. [reached]: the last stop whose town the car entered, so that a return trip is not
   /// mistaken for the way out. [waits]: what the car will still wait at each stopover ([waitsAhead]); those after the
-  /// road the car is on count, and the one it is at.
-  RoadArrival? arrival(RidePoint here, int to, {int? reached, Duration stopped = Duration.zero, Map<int, Duration> waits = const {}}) {
+  /// road the car is on count, and the one it is at ([standing]: where the driver said he is). [opens]: in how long each
+  /// of them may be left ([opensAhead]): ahead of time, the car waits for the hour promised to those who board there.
+  RoadArrival? arrival(RidePoint here, int to, {int? reached, Duration stopped = Duration.zero, Map<int, Duration> waits = const {},
+      Map<int, Duration> opens = const {}, int? standing}) {
     final all = legs(0, to);
     if (all.isEmpty) return null;
     final past = reached == null ? -1 : math.min(reached, all.last.toIndex - 1);
@@ -73,6 +75,8 @@ class VoyagePlan {
     final total = all.fold(0, (sum, leg) => sum + leg.seconds);
     var best = double.infinity, metres = 0.0, seconds = 0.0;
     var on = ahead.first;
+    // The road left to each stop ahead, in seconds.
+    final until = <int, double>{};
     for (var i = 0; i < ahead.length; i++) {
       final (left, off) = _left(ahead[i].points, here);
       // The nearest road; of two as near (the way out and the way back), the one that comes first.
@@ -82,6 +86,12 @@ class VoyagePlan {
       final after = ahead.skip(i + 1);
       metres = left * ahead[i].metres + after.fold(0, (sum, leg) => sum + leg.metres);
       seconds = left * ahead[i].seconds + after.fold(0, (sum, leg) => sum + leg.seconds);
+      until.clear();
+      var road = left * ahead[i].seconds;
+      until[on.toIndex] = road;
+      for (final leg in after) {
+        until[leg.toIndex] = road += leg.seconds;
+      }
     }
     // Beside the road: in a straight line at 40 km/h, as in the streets of a town.
     if (best > 300) {
@@ -93,10 +103,14 @@ class VoyagePlan {
     // Founder, 22 December 2026: the stopovers still ahead, and the rest of the one the car is at. Past a stopover's town,
     // it is over, even when the driver forgot to say he left.
     var waiting = Duration.zero;
-    waits.forEach((stop, wait) {
-      final atIt = stop == on.fromIndex && metresBetween(here, on.points.first) < 3000;
-      if (stop < to && (stop > on.fromIndex || atIt)) waiting += wait;
-    });
+    for (final stop in waits.keys.toList()..sort()) {
+      final atIt = stop == standing || stop == on.fromIndex && metresBetween(here, on.points.first) < 3000;
+      if (stop >= to || stop <= on.fromIndex && !atIt) continue;
+      final road = stop == on.fromIndex ? 0.0 : until[stop];
+      final there = road == null ? null : Duration(seconds: (road + (seconds == 0 ? 0 : breaks * road / seconds)).round()) + waiting;
+      final early = there == null ? Duration.zero : (opens[stop] ?? Duration.zero) - there;
+      waiting += early > waits[stop]! ? early : waits[stop]!;
+    }
     return RoadArrival(metres, Duration(seconds: (seconds + breaks).round()) + waiting);
   }
 
@@ -134,17 +148,38 @@ class VoyagePlan {
   }
 }
 
-/// Founder, 22 December 2026: what the car will still wait at each stopover. The whole stop before it gets there, the
-/// rest of it while there, nothing once it left or once the planned length is over.
+/// Founder, 22 December 2026: what the car will still wait at each stopover. The whole stop before it gets there; while
+/// there, until the start again the driver reads; nothing once it left or once that hour is past.
 Map<int, Duration> waitsAhead(VoyageLive live, DateTime now) {
   final waits = <int, Duration>{};
   for (final (i, timing) in live.timings.indexed) {
     if (timing.waitMinutes == 0 || timing.leftAt != null) continue;
-    final planned = Duration(minutes: timing.waitMinutes);
-    final left = timing.arrivedAt == null ? planned : planned - now.difference(timing.arrivedAt!);
+    final left = timing.arrivedAt == null ? Duration(minutes: timing.waitMinutes) : timing.expectedLeave.difference(now);
     if (left > Duration.zero) waits[i] = left;
   }
   return waits;
+}
+
+/// In how long each stopover the car has not reached may be left: never before the hour planned, promised to those who
+/// board there.
+Map<int, Duration> opensAhead(VoyageLive live, DateTime now) => {
+  for (final (i, timing) in live.timings.indexed)
+    if (timing.waitMinutes > 0 && timing.arrivedAt == null && timing.leftAt == null && timing.leavesAt.isAfter(now))
+      i: timing.leavesAt.difference(now),
+};
+
+/// The stopover before [to] where the driver said he is and that the car has not left behind; null on the road.
+int? standingAt(VoyageLive live, VoyagePlan? plan, int to) {
+  for (var i = math.min(to, live.timings.length) - 1; i > 0; i--) {
+    final timing = live.timings[i], at = live.position;
+    if (timing.arrivedAt == null) continue;
+    if (timing.waitMinutes == 0 || timing.leftAt != null || (live.reachedIndex ?? i) > i) return null;
+    final town = townCode(live.stops[i].place);
+    final away = at != null && plan != null && plan.legs(0, i).isNotEmpty && !plan.at(at, i) &&
+        (town == null || connectionCity(at.latitude, at.longitude) != town);
+    return away ? null : i;
+  }
+  return null;
 }
 
 /// Every stop of the car so far: those that are over, and the one it is in.
