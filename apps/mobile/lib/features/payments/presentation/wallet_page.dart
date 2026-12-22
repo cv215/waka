@@ -10,6 +10,7 @@ import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
+import '../../identity/data/voyage_arrival_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
@@ -130,6 +131,12 @@ class _WalletPageState extends State<WalletPage> {
     unawaited(readArrivals(widget.login).then((found) {
       if (mounted && found != null) setState(() => _waiting = [for (final a in found) if (a.viewerRole == 'driver' && a.driverXaf > 0) a]);
     }));
+    // The driver's share of the voyages under way (22 December 2026), beside the wallet too.
+    if (widget.login.gateway case final VoyageArrivalGateway voyages) {
+      unawaited(voyages.voyageMoney(session, client).then((money) {
+        if (mounted) setState(() => _voyages = money);
+      }, onError: (Object _) {}));
+    }
     await readWithHeldMoney(widget.login, () => _gateway.wallet(session, client), shown: (_held?.totalXaf ?? 0) > 0, show: (wallet, held) {
       if (mounted) setState(() { _wallet = wallet; _held = held; });
     });
@@ -160,6 +167,7 @@ class _WalletPageState extends State<WalletPage> {
     await _run(_load, reads: true);
   }
 
+  VoyageMoney? _voyages;
   _WithdrawRequest? _refusedWithdrawal;
 
   Future<void> _withdraw() async {
@@ -285,7 +293,9 @@ class _WalletPageState extends State<WalletPage> {
             Padding(padding: const EdgeInsets.only(top: 12), child: HeldMoneyCard(held: held, onAnswer: _answer)),
           if (_held == null)
             Padding(padding: const EdgeInsets.only(top: 12), child: Text(tr('Argent gardé : pas pu être lu. Touche Actualiser.'))),
-          for (final text in waitingShareTexts(_waiting))
+          for (final text in [...waitingShareTexts(_waiting),
+            if (_voyages case final money? when money.totalXaf > 0)
+              tr('{xaf} F de tes voyages en cours : bloqués jusqu’à l’arrivée des passagers.', {'xaf': money.totalXaf})])
             Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [
               Icon(Icons.schedule, size: 18, color: scheme.onSurfaceVariant),
               const SizedBox(width: 8),

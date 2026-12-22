@@ -20,6 +20,7 @@ import 'referral_models.dart';
 import 'ride_models.dart';
 import 'vehicle_condition_models.dart';
 import 'vehicle_photo_models.dart';
+import 'voyage_arrival_models.dart';
 import 'voyage_live_models.dart';
 import 'voyage_models.dart';
 import 'voyage_request_models.dart';
@@ -373,6 +374,20 @@ abstract interface class VoyageTimesGateway {
   /// The driver has reached, then leaves, the stopover [index] (neither the departure nor the arrival).
   Future<VoyageLive> voyageStopArrived(LoginSession session, String client, String voyageId, int index);
   Future<VoyageLive> voyageStopLeft(LoginSession session, String client, String voyageId, int index);
+}
+
+/// Founder, 22 December 2026: the arrival both confirm, the driver's money that waits for it, and where the passengers join
+/// the car, together at a stop or at home. Each reads and changes his own voyage or his own paid seat only.
+abstract interface class VoyageArrivalGateway {
+  Future<ReservationView> confirmVoyageArrival(LoginSession session, String client, String reservationId);
+  Future<VoyageMoney> voyageMoney(LoginSession session, String client);
+  Future<SeatMeeting> seatMeeting(LoginSession session, String client, String reservationId);
+  Future<SeatMeeting> askPickup(LoginSession session, String client, String reservationId, String place);
+  Future<SeatMeeting> withdrawPickup(LoginSession session, String client, String reservationId);
+  Future<DriverMeetings> driverMeetings(LoginSession session, String client, String voyageId);
+  Future<DriverMeetings> setMeeting(LoginSession session, String client, String voyageId, int index, String place);
+  /// Accepted when [at] says when he passes, refused when it is null.
+  Future<DriverMeetings> answerPickup(LoginSession session, String client, String voyageId, String reservationId, DateTime? at);
 }
 
 /// Audit of 21 December 2026 (K80): every published voyage can be found, and the passenger who paid knows his car.

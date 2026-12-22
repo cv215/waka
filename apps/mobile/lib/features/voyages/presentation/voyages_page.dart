@@ -16,6 +16,7 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/payment_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/data/voyage_arrival_models.dart';
 import '../../identity/data/voyage_live_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
@@ -46,6 +47,7 @@ part 'voyage_link.dart';
 part 'voyage_live_page.dart';
 part 'voyage_road.dart';
 part 'voyage_car.dart';
+part 'voyage_arrival.dart';
 
 /// Asks for a day, then an hour: from [earliest], opened on [initial].
 typedef PickDateTime = Future<DateTime?> Function(BuildContext context, {DateTime? initial, DateTime? earliest});
@@ -186,6 +188,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
     }
   }
   List<IncidentView>? _incidents;
+  /// How many times the page was read: what each seat shows of its own is read again with it.
+  int _reads = 0;
   /// The client's own intercity requests (founder, 4 and 5 December 2026); null without the feature or unread.
   List<VoyageRequestView>? _requests;
   String? _message;
@@ -201,6 +205,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
 
   @override
   void dispose() {
+    _back.dispose();
     _routeTimer?.cancel();
     _searchTimer?.cancel();
     _qrFlight.cancel();
@@ -354,9 +359,13 @@ class _VoyagesPageState extends State<VoyagesPage> {
   }
   static const _publishing = {'active', 'provisional', 'subscription_required'};
 
+  /// Back from the notification « Es-tu bien arrivé ? »: the bookings are read again.
+  late final AppLifecycleListener _back;
+
   @override
   void initState() {
     super.initState();
+    _back = AppLifecycleListener(onResume: () { if (_booked != null) _qrFlight.run(_readBookings); });
     _searchRoute();
     _refresh();
   }
@@ -433,6 +442,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       setState(() {
         _upcoming = upcoming; _reservations = reservations; _mine = mine; _incidents = incidents; _driver = driver;
         _requests = requests;
+        _reads++;
       });
       await _readSeats(session, client, reservations);
     }
@@ -636,6 +646,11 @@ class _VoyagesPageState extends State<VoyagesPage> {
           BusyNotice(busy: _busy),
           if (_message != null)
             Padding(padding: const EdgeInsets.all(12), child: Semantics(liveRegion: true, child: Text(_message!))),
+          // Whatever the tab: his driver waits for this answer.
+          if (booking && (_reservations?.any(_asked) ?? false))
+            Builder(builder: (context) => MaterialBanner(content: Text(tr('Es-tu bien arrivé ? Ton chauffeur attend ta réponse.')), actions: [
+              TextButton(onPressed: () => DefaultTabController.of(context).animateTo(1), child: Text(tr('Répondre'))),
+            ])),
           Expanded(child: TabBarView(children: [for (final (_, page) in tabs) page()])),
         ]),
       ),
@@ -774,7 +789,8 @@ class _VoyagesPageState extends State<VoyagesPage> {
     if (reservations == null) return _busy ? const WakaLoading() : _notLoaded();
     if (reservations.isEmpty) return Center(child: Text(tr('Aucune réservation.')));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
-      for (final r in reservations)
+      // The question about an arrival first: his driver waits for it.
+      for (final r in [...reservations.where(_asked), ...reservations.where((r) => !_asked(r))])
         _TripCard(
           title: Text(tr('{seats} place(s) · {totalXaf} F · {v1}', {'seats': r.seats, 'totalXaf': r.totalXaf, 'v1': _stateLabel(r.state)})),
           subtitle: Text(tr('Embarquement prévu {when}', {'when': _when(r.boardingAt)}) +
@@ -784,7 +800,13 @@ class _VoyagesPageState extends State<VoyagesPage> {
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
           details: switch (r.state) {
             'awaiting_payment' when _finder != null => Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
-            'confirmed' || 'boarded' when _cars[r.reservationId] != null => VoyageCarCard(car: _cars[r.reservationId]!),
+            'boarded' when _asked(r) => ArrivalQuestion(arrival: r.arrival!, busy: _busy, onConfirm: () => _confirmArrival(r),
+                onReport: () => _report(r.reservationId)),
+            'confirmed' || 'boarded' when _cars[r.reservationId] != null => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              VoyageCarCard(car: _cars[r.reservationId]!),
+              if (r.state == 'confirmed' && _arrivals(widget.login) != null)
+                SeatMeetingCard(key: ValueKey('${r.reservationId}-$_reads'), login: widget.login, reservationId: r.reservationId),
+            ]),
             'confirmed' || 'boarded' when _carsLost.contains(r.reservationId) =>
               Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.'), style: _soft),
             'no_show' when _contestable(r) => Text(tr('Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.',
@@ -809,6 +831,19 @@ class _VoyagesPageState extends State<VoyagesPage> {
           ],
         ),
     ]);
+  }
+
+  bool _asked(ReservationView r) => r.arrival?.state == 'asked' && r.arrival!.confirmable && _arrivals(widget.login) != null;
+
+  /// His yes pays the driver and cannot be taken back: never at the first touch.
+  Future<void> _confirmArrival(ReservationView r) async {
+    if (!await confirmsArrival(context) || !mounted) return;
+    await _run(() async {
+      final (session, client) = _context();
+      await _arrivals(widget.login)!.confirmVoyageArrival(session, client, r.reservationId);
+      _message = tr('Merci ! Ton chauffeur est payé.');
+      await _load();
+    });
   }
 
   TextStyle? get _soft {
@@ -908,7 +943,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
         label: Text(tr('Publier un voyage')),
       ),
       const SizedBox(height: 8),
-      Text(tr('Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix ; tu es payé à l’embarquement.'),
+      Text(tr('Aucun abonnement n’est demandé pour les voyages. Ouimoon garde 10 % du prix. Tu reçois 30 % de ta part quand le passager monte, le reste quand il est arrivé.'),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 12),
       if (mine != null && mine.isEmpty) Text(tr('Tu n’as publié aucun voyage.')),

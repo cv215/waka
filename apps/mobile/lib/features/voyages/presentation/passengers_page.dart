@@ -36,6 +36,28 @@ class _PassengersPageState extends State<PassengersPage> {
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
     final list = await _gateway.voyagePassengers(session, client, widget.voyage.voyageId);
     if (mounted) setState(() => _passengers = list);
+    final arrivals = _arrivals(widget.login);
+    if (arrivals == null) return;
+    try {
+      final money = await arrivals.voyageMoney(session, client);
+      if (mounted) setState(() => _waiting = money);
+    } on PhotoProblem {
+      // The passengers are there; the sum comes with the next reading.
+    }
+  }
+  /// What waits for the arrivals, all his voyages together.
+  VoyageMoney? _waiting;
+
+  /// Founder, 22 December 2026: part of the money now, the rest at the arrival.
+  String _boarded(PassengerView p) {
+    final arrival = p.arrival, due = arrival?.dueAt;
+    if (arrival == null) return tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf});
+    final advance = arrival.advanceXaf ?? 0, rest = p.driverXaf! - advance;
+    return switch (arrival.state) {
+      'paid' => tr('Arrivé · {driverXaf} F reçus', {'driverXaf': p.driverXaf}),
+      'asked' when due != null => tr('Arrivé · {rest} F bloqués jusqu’à sa réponse, {time} au plus tard sauf problème', {'rest': rest, 'time': clockTime(due)}),
+      _ => tr('À bord · {advance} F reçus, {rest} F à l’arrivée', {'advance': advance, 'rest': rest}),
+    };
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -66,8 +88,13 @@ class _PassengersPageState extends State<PassengersPage> {
     if (session == null || client == null) throw const PhotoProblem(PhotoFailure.invalid);
     final passenger = await _gateway.boardPassenger(session, client, widget.voyage.voyageId, code);
     _code.clear();
-    _message = tr('Passager embarqué : {seats} place(s). Tu recevras {driverXaf} F.', {'seats': passenger.seats, 'driverXaf': passenger.driverXaf});
+    _message = tr('Passager embarqué : {seats} place(s).', {'seats': passenger.seats});
     await _load();
+    final advance = _passengers?.where((p) => p.reservationId == passenger.reservationId).firstOrNull?.arrival?.advanceXaf;
+    if (advance != null && mounted) {
+      setState(() => _message = tr('Passager embarqué : {seats} place(s). {advance} F pour ton carburant tout de suite, {rest} F à l’arrivée.',
+          {'seats': passenger.seats, 'advance': advance, 'rest': passenger.driverXaf! - advance}));
+    }
   });
 
   Future<void> _scan() async {
@@ -126,6 +153,14 @@ class _PassengersPageState extends State<PassengersPage> {
               onPassengers: (list) { if (mounted) setState(() => _passengers = list); }),
           const SizedBox(height: 8),
         ],
+        if (_arrivals(widget.login) != null) ...[
+          DriverMeetingsCard(login: widget.login, voyage: widget.voyage),
+          const SizedBox(height: 8),
+        ],
+        if (_waiting case final money? when money.totalXaf > 0) ...[
+          WaitingMoney(money: money),
+          const SizedBox(height: 8),
+        ],
         Text(tr('Au départ, demande à chaque passager son code à 6 chiffres. Seul un passager qui a payé peut embarquer.')),
         const SizedBox(height: 8),
         // Founder, 12 December 2026: scanning the passenger's QR code is the quick way; the code stays for the others.
@@ -149,7 +184,7 @@ class _PassengersPageState extends State<PassengersPage> {
               'awaiting_payment' => tr('En attente de paiement'),
               'confirmed' => tr('Payé, à embarquer'),
               'no_show' => tr('Absent · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
-              _ => tr('Embarqué · {driverXaf} F pour toi', {'driverXaf': p.driverXaf}),
+              _ => _boarded(p),
             }),
             trailing: p.state == 'confirmed'
                 ? TextButton(onPressed: _busy ? null : () => _confirmNoShow(p), child: Text(tr('Absent')))

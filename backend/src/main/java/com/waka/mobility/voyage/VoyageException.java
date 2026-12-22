@@ -8,7 +8,9 @@ public final class VoyageException extends RuntimeException {
         // Founder, 22 December 2026: the times calculated from the places chosen.
         UNKNOWN_PLACE, ROUTE_UNAVAILABLE, NO_ROAD, RATE_LIMITED,
         // Audit of 21 December 2026 (K80): seats held without paying, and an absence the server cannot prove.
-        UNPAID_WAITING, UNPAID_PAUSE, ABSENCE_NOT_PROVEN }
+        UNPAID_WAITING, UNPAID_PAUSE, ABSENCE_NOT_PROVEN,
+        // Founder, 22 December 2026: a phone number, a link or an e-mail address in a meeting place.
+        CONTACT_BLOCKED }
     private final Code code;
     private final long retryAfterSeconds;
     public VoyageException(Code code) { this(code, 0); }

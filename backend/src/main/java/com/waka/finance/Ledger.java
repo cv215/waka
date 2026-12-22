@@ -121,6 +121,16 @@ public final class Ledger {
                 (rs, n) -> new Line(rs.getString(1), rs.getString(2), rs.getLong(3)), gate, journal);
     }
 
+    /** What {@code journal} took out of {@code from}, every line counted as {@link #spendable} counts what an account gave. */
+    public static long given(JdbcTemplate jdbc, String gate, String journal, String from) {
+        Long given = jdbc.queryForObject("SELECT COALESCE(SUM(amount_xaf),0) FROM ledger_entry WHERE gate_hash=? AND journal=? AND debit_account=?",
+                Long.class, gate, journal, from);
+        return given == null ? 0 : given;
+    }
+    /** The part of a seat paid to its driver at boarding, and the same taken back when the passenger is refunded. */
+    public static String advance(String hold) { return "advance:" + hold; }
+    public static String advanceBack(String hold) { return "advance-back:" + hold; }
+
     /** The lines the server wrote in all the journals whose name begins so ({@code refund:ride:<id>:}). */
     public static List<Line> linesUnder(JdbcTemplate jdbc, String gate, String beginning) {
         return jdbc.queryForList("SELECT DISTINCT journal FROM ledger_entry WHERE gate_hash=? AND journal LIKE CONCAT(?,'%')", String.class, gate, beginning)

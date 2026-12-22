@@ -39,7 +39,7 @@ class HelpPage extends StatelessWidget {
     (tr('Le client n’est pas là'),
         tr('Attends 5 minutes au point de départ, puis touche « Client absent ». La course est close et le client est remboursé.')),
     (tr('Quand suis-je payé ?'),
-        tr('En ville, ta part arrive dans « Mon argent » à la fin de la course. Pour un voyage, elle arrive dès que le passager est à bord, son code validé ; sinon 24 h après l’arrivée prévue, si tu as démarré le voyage. Un paiement contesté attend la décision de l’assistance.')),
+        tr('En ville, ta part arrive dans « Mon argent » à la fin de la course. Pour un voyage, tu reçois 30 % de ta part dès que le passager est à bord, son code validé, et le reste quand il confirme son arrivée, ou 4 h après s’il ne dit rien ni ne signale rien. Un paiement contesté attend la décision de l’assistance.')),
     (tr('Retirer mes gains'),
         tr('Dans « Mon argent », touche « Retirer vers mon numéro ». Les frais sont affichés avant que tu confirmes.')),
     (tr('Mon dossier attend ou a été refusé'),

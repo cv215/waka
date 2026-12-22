@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /**
  * R11, intercity voyages: prices set by the driver per pair of stops (1 to 10 000 F per seat), 10 %
- * WAKA commission, money paid to the driver only at boarding, and cancellation fees. Integer francs;
+ * WAKA commission, part of the driver's money paid at boarding and the rest at the arrival, and cancellation fees. Integer francs;
  * each amount is rounded once, half up, and the parts always add up to the price paid.
  */
 public final class VoyageRules {
@@ -38,7 +38,19 @@ public final class VoyageRules {
 
     private VoyageRules() { }
 
-    /** At boarding: the driver receives the price minus the 10 % commission, rounded half up. */
+    /**
+     * Founder, 22 December 2026 (« 30 % de sa part », « Après 4 heures »): what the driver receives when the passenger gives his
+     * code, for his fuel, and how long after he said he had arrived the rest is paid when the passenger says nothing.
+     */
+    public static final int ADVANCE_PERCENT = 30;
+    public static final Duration SILENCE = Duration.ofHours(4);
+    /** The advance on {@code driverXaf}, his part of a seat; the rest is what is left of it. */
+    public static long advance(long driverXaf) {
+        if (driverXaf < 0) throw new IllegalArgumentException("INVALID_PRICE");
+        return halfUp(driverXaf * ADVANCE_PERCENT, 100);
+    }
+
+    /** A seat travelled: the driver's part is the price minus the 10 % commission, rounded half up. */
     public static Settlement boarding(long priceXaf) {
         requirePrice(priceXaf);
         long commission = halfUp(priceXaf, 10);

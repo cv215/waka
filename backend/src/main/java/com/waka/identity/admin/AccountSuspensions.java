@@ -297,7 +297,8 @@ public final class AccountSuspensions {
         int rides = count("SELECT COUNT(*) FROM ride_reservation WHERE gate_hash=? AND (client_account_id=? OR driver_account_id=?) "
                 + "AND (state IN ('awaiting_payment','confirmed','driver_arrived','boarded') OR arrival_held=1)", account, account);
         int voyages = count("SELECT COUNT(*) FROM voyage_reservation r JOIN voyage v ON v.gate_hash=r.gate_hash AND v.id=r.voyage_id "
-                + "WHERE r.gate_hash=? AND (r.client_account_id=? OR v.driver_account_id=?) AND r.state IN ('awaiting_payment','confirmed')", account, account)
+                + "WHERE r.gate_hash=? AND (r.client_account_id=? OR v.driver_account_id=?) AND (r.state IN ('awaiting_payment','confirmed') "
+                + "OR r.state='boarded' AND r.ended_at IS NULL)", account, account)
                 + jdbc.queryForObject("SELECT COUNT(*) FROM voyage WHERE gate_hash=? AND driver_account_id=? AND state='published' AND departure_at>?",
                         Integer.class, gate, account, sql(now));
         int payments = count("SELECT COUNT(*) FROM payment WHERE gate_hash=? AND account_id=? AND state IN ('pending','review')", account)

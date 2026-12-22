@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdminAssistanceControllerTest {
     private final String client = UUID.randomUUID().toString(), bearer = "Bearer " + "C".repeat(43), adminToken = "A".repeat(43);
     private final UUID seat = UUID.randomUUID();
-    private final UnsettledSeat waiting = new UnsettledSeat(seat, UUID.randomUUID(), "Douala", "Yaoundé", Instant.EPOCH, 1, 6000, null, true);
+    private final UnsettledSeat waiting = new UnsettledSeat(seat, UUID.randomUUID(), "Douala", "Yaoundé", Instant.EPOCH, 1, 6000, null, true, null);
     private VoyageAssistanceService voyages;
     private PrivacyAdminService privacy;
     private MockMvc mvc;
