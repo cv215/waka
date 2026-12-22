@@ -1189,6 +1189,54 @@ class PromotionView {
   }
 }
 
+/// K88: one month of « Remise du mois, sur mesure », totals only. [people] had rides and had agreed; [offers] of them get
+/// something. [offeredXaf] is the most the month may cost, never above a fifth of [earnedXaf] nor 500 000 F.
+class MonthlyCampaign {
+  const MonthlyCampaign(this.month, this.basedOn, this.id, this.state, this.people, this.offers, this.rides, this.earnedXaf, this.sharePercent,
+      this.offeredXaf, this.largestXaf, this.spentXaf, this.uses, this.endsAt, this.computedAt, this.decidedAt, this.mayDecide);
+  final String month, basedOn, state;
+  final String? id;
+  final int people, offers, rides, earnedXaf, sharePercent, offeredXaf, largestXaf, spentXaf, uses;
+  final DateTime endsAt, computedAt;
+  final DateTime? decidedAt;
+  final bool mayDecide;
+
+  factory MonthlyCampaign.parse(Object? value) {
+    final m = exact(value, {'month', 'basedOn', 'id', 'state', 'people', 'offers', 'rides', 'earnedXaf', 'sharePercent', 'offeredXaf',
+      'largestXaf', 'spentXaf', 'uses', 'endsAt', 'computedAt', 'decidedAt', 'mayDecide'});
+    int n(String k) => switch (m[k]) { final int v when v >= 0 => v, _ => throw const ResponseShapeError() };
+    String month(String k) => switch (m[k]) {
+      final String v when RegExp(r'^20[0-9]{2}-(0[1-9]|1[0-2])$').hasMatch(v) => v, _ => throw const ResponseShapeError() };
+    final state = m['state'], mayDecide = m['mayDecide'];
+    if (state is! String || !{'none', 'pending', 'active', 'refused', 'ended'}.contains(state) || mayDecide is! bool) throw const ResponseShapeError();
+    final c = MonthlyCampaign(month('month'), month('basedOn'), m['id'] == null ? null : uuid(m['id']), state, n('people'), n('offers'), n('rides'),
+        n('earnedXaf'), n('sharePercent'), n('offeredXaf'), n('largestXaf'), n('spentXaf'), n('uses'), instant(m['endsAt']), instant(m['computedAt']),
+        m['decidedAt'] == null ? null : instant(m['decidedAt']), mayDecide);
+    final none = state == 'none', waits = state == 'pending';
+    if (none != (c.id == null) || none != (c.offers == 0) || none != (c.offeredXaf == 0) || c.offers > c.people || c.rides < c.offers || c.rides > c.offers * 10 ||
+        c.sharePercent > 20 || c.offeredXaf > 500000 || c.offeredXaf * 5 > c.earnedXaf || c.largestXaf > c.offeredXaf || c.spentXaf > c.offeredXaf ||
+        c.uses > c.rides || (c.decidedAt == null) != (none || waits) || (waits && c.spentXaf != 0) || (mayDecide && !waits)) {
+      throw const ResponseShapeError();
+    }
+    return c;
+  }
+}
+
+/// How many passengers agreed, when the next calculation comes, and the last months, newest first.
+class MonthlyOffersView {
+  const MonthlyOffersView(this.agreed, this.nextAt, this.months);
+  final int agreed;
+  final DateTime nextAt;
+  final List<MonthlyCampaign> months;
+
+  factory MonthlyOffersView.parse(Object? value) {
+    final m = exact(value, {'agreed', 'nextAt', 'months'});
+    final agreed = m['agreed'], months = m['months'];
+    if (agreed is! int || agreed < 0 || months is! List || months.length > 12) throw const ResponseShapeError();
+    return MonthlyOffersView(agreed, instant(m['nextAt']), List.unmodifiable(months.map(MonthlyCampaign.parse)));
+  }
+}
+
 /// EMAIL_BUDGET (founder, 6 December 2026): how long a raise lasts, as the server names it, with the words shown.
 const emailBudgetDurations = {'24h': '24 heures', '7d': '7 jours', '30d': '30 jours'};
 const emailBudgetDurationDays = {'24h': 1, '7d': 7, '30d': 30};

@@ -45,6 +45,8 @@ public final class MoneySeals {
         /** Sealed once the offer may be used: created by the super administrator, or accepted by a second person. */
         OFFER("promotion", "id", "state NOT IN ('pending','refused')", "kind", "code", "discount_kind", "discount_value", "max_discount_xaf",
                 "rides_per_client", "max_uses", "budget_xaf", "CAST(starts_at AS CHAR)", "CAST(ends_at AS CHAR)", "created_by"),
+        /** What one person may use of the offer of a month (K88). */
+        MONTHLY_OFFER("monthly_offer", "id", "TRUE", "promotion_id", "account_id", "discount_xaf", "rides"),
         REFUND("refund_request", "id", "TRUE", "incident_id", "reservation_kind", "voyage_reservation_id", "ride_reservation_id",
                 "client_account_id", "driver_account_id", "amount_xaf", "fault", "decided_by"),
         /** Where the withdrawals of a person go, and the address that may change it. Only the last number counts. */
@@ -92,6 +94,7 @@ public final class MoneySeals {
                 case "POST" -> new int[] { 0, 1, 2 };
                 case "INVITATION" -> new int[] { 1, 2, 3, 4 };
                 case "OFFER" -> new int[] { 0, 2, 3, 7, 9 };
+                case "MONTHLY_OFFER" -> new int[] { 0, 2, 3 };
                 case "PAYMENT" -> new int[] { 1, 4 };
                 case "REFUND" -> new int[] { 6 };
                 case "BONUS" -> new int[] { 1, 2 };

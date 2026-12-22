@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_page.dart';
-import '../../../core/presentation/waka_theme.dart';
 import '../../identity/application/login_flow.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
+import '../../identity/data/monthly_offer_models.dart';
 import '../../identity/data/offer_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../../core/presentation/language_choice.dart';
+import 'monthly_offer_section.dart';
+import 'offer_card.dart';
 
 /// « Offres et codes promo » (K43): the launch offers this account may use, and a code to type. The discount is applied
 /// by the server when a driver accepts the ride; nothing is chosen or computed here.
@@ -23,6 +25,7 @@ class _OffersPageState extends State<OffersPage> {
   OfferGateway get _gateway => widget.login.gateway as OfferGateway;
   final _code = TextEditingController();
   List<OfferView>? _offers;
+  MonthlyOfferView? _monthly;
   PhotoFailure? _failure;
   String? _message;
   bool _busy = false;
@@ -95,6 +98,7 @@ class _OffersPageState extends State<OffersPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final offers = _offers;
+    final monthly = _monthly?.offer != null;
     final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return WakaPage(
       busy: _busy,
@@ -102,6 +106,8 @@ class _OffersPageState extends State<OffersPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         OuimoonPhoto('amies-offres.webp', height: 150, alignment: Alignment(0, -0.3), caption: tr('Les offres de lancement Ouimoon')),
         const SizedBox(height: 16),
+        if (widget.login.gateway is MonthlyOfferGateway)
+          MonthlyOfferSection(login: widget.login, onView: (view) => setState(() => _monthly = view)),
         if (offers == null && _busy) const WakaLoading(),
         if (offers == null && !_busy) ...[
           Text(tr('Tes offres n’ont pas pu être chargées. Vérifie ta connexion puis réessaie.')),
@@ -109,15 +115,19 @@ class _OffersPageState extends State<OffersPage> {
           OutlinedButton(onPressed: () => _run(_load), child: Text(tr('Réessayer'))),
           const SizedBox(height: 16),
         ],
-        if (offers != null && offers.isEmpty) ...[
+        if (offers != null && offers.isEmpty && !monthly) ...[
           Text(tr('Aucune offre pour le moment'), style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
           Text(tr('Si on t’a donné un code promo, ajoute-le ci-dessous.'), style: muted),
           const SizedBox(height: 20),
         ],
         if (offers != null)
-          for (final offer in offers) ...[_card(theme, offer), const SizedBox(height: 12)],
-        if (offers != null && offers.isNotEmpty) ...[
+          for (final offer in offers) ...[
+            OfferCard(title: offer.label, amount: offer.amountText, detail: '${offer.ridesText} · ${_until(offer.endsAt)}',
+                icon: offer.kind == 'code' ? Icons.confirmation_number_outlined : Icons.celebration_outlined),
+            const SizedBox(height: 12),
+          ],
+        if (offers != null && (offers.isNotEmpty || monthly)) ...[
           Text(tr('La réduction s’applique toute seule quand tu paies ta course. Ton chauffeur reçoit son prix normal : c’est Ouimoon qui paie la différence.'), style: muted),
           const Divider(height: 32),
         ],
@@ -140,32 +150,6 @@ class _OffersPageState extends State<OffersPage> {
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 12),
             child: Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)))),
       ]),
-    );
-  }
-
-  /// One offer: the amount first, large, then what it covers and until when.
-  Widget _card(ThemeData theme, OfferView offer) {
-    final ink = theme.colorScheme.onInverseSurface;
-    return Semantics(
-      container: true,
-      label: '${offer.label}. ${offer.amountText}. ${offer.ridesText}. ${_until(offer.endsAt)}.',
-      child: ExcludeSemantics(child: Container(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-        decoration: BoxDecoration(color: theme.colorScheme.inverseSurface, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
-        child: Row(children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(offer.label, style: theme.textTheme.titleMedium?.copyWith(color: ink, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            Text(offer.amountText, style: theme.textTheme.headlineSmall?.copyWith(color: ink, fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()])),
-            const SizedBox(height: 6),
-            Text('${offer.ridesText} · ${_until(offer.endsAt)}',
-                style: theme.textTheme.bodySmall?.copyWith(color: ink.withValues(alpha: 0.78))),
-          ])),
-          const SizedBox(width: 12),
-          Icon(offer.kind == 'code' ? Icons.confirmation_number_outlined : Icons.celebration_outlined, color: ink, size: 30),
-        ]),
-      )),
     );
   }
 }

@@ -1789,3 +1789,47 @@ L'application promettait « L'assistance te répond sous 24 h, dans Activité »
 - **Le chauffeur d'un voyage bloqué.** `GET /api/v1/admin/locked-voyages/{voyageId}/driver`, droit ASSISTANCE, `no-store` : `{"voyageId", "accountId"}`, pour ouvrir sa fiche et le joindre avant de débloquer. Seulement tant que l'embarquement est bloqué ; sinon, comme pour le voyage de l'agent lui-même, 404. Chaque lecture est au journal (`LOCKED_VOYAGE_DRIVER_READ`).
 
 Preuves : `IncidentRefundMySqlVerificationTest`, `DriverAlertsTest`, `AssistanceMySqlVerificationTest`, `AdminAssistanceControllerTest`.
+
+### K88 - Mes offres sur mesure : le bilan du mois et la remise du mois (22 décembre 2026)
+
+Fondateur, 22 décembre 2026 : « garder une trace de l'activité de chaque passager. Et en fonction de leur bilan d'activité sur le mois, leur proposer une offre sur mesure qui est adaptée à leur utilisation de la plateforme », puis « Bilan et offre, avec accord ». Migration `V107`.
+
+**Rien de nouveau n'est collecté.** Le bilan est lu dans les courses et les places que le compte garde déjà. Aucune adresse, aucun trajet, aucune heure n'entre dans le calcul.
+
+**L'accord d'abord.** Éteint pour tout le monde au départ. Sans accord : ni bilan, ni calcul, ni remise. L'arrêter retire la remise en attente ; une remise déjà appliquée à une course en cours reste honorée.
+
+- `GET /api/v1/me/monthly-offer`, compte connecté, sans paramètre (400 sinon), sans session 401, `no-store` :
+
+```json
+{"active": true, "since": "2026-12-22T19:00:00Z",
+ "months": [{"month": "2027-01", "rides": 3, "voyages": 0, "spentXaf": 1140, "savedXaf": 100, "favorite": "shared"},
+            {"month": "2026-12", "rides": 20, "voyages": 1, "spentXaf": 12600, "savedXaf": 0, "favorite": "shared"}],
+ "offer": {"discountXaf": 100, "rides": 2, "ridesLeft": 1, "endsAt": "2027-01-31T23:00:00Z"},
+ "nextAt": "2027-02-01T05:00:00Z"}
+```
+
+  Sans accord : `active` faux, `since` et `offer` nuls, `months` vide. Toujours ses propres courses : aucun identifiant n'est accepté. `months` : le mois en cours puis le précédent, à l'heure de Douala, courses terminées et places où la personne est montée. `spentXaf` : ce que la personne a payé, remises et remboursements déduits. `favorite` : `shared`, `vip` ou `null`. `offer` : seulement validée, valable aujourd'hui et pas encore épuisée.
+- `PUT /api/v1/me/monthly-offer`, corps exact `{"consent": "on"}` ou `{"consent": "off"}` : la même réponse. Le redemander ne change rien.
+- `GET /api/v1/me/offers` ne montre jamais la remise du mois : les applications installées refusent un type inconnu.
+
+**Le calcul**, une fois par mois, à partir de 6 h (Douala) le premier jour, sur le mois qui vient de finir :
+
+1. Ce que la personne a rapporté : pour chaque course terminée et payée, la commission reçue par Ouimoon, moins les bonus de parrainage, moins la remise déjà payée par Ouimoon, moins les 3,5 % de SasPay sur le prix. Une course remboursée, en cours de remboursement ou avec un signalement encore ouvert ne compte pas. Les voyages entre villes ne comptent pas : la remise porte sur les courses en ville.
+2. La valeur de la remise : 20 % de ce total au plus, arrondi vers le bas.
+3. Sa forme suit l'usage : par course, le quart du prix habituel de ses courses, avant remise, arrondi à 50 F (50 F au moins) ; sur autant de courses que la valeur le permet, dix au plus. Si la valeur ne couvre pas une telle remise, une seule course avec la valeur arrondie aux 50 F du dessous. Sous 50 F, pas de remise, et l'application le dit.
+4. Le total de toutes les remises ne dépasse jamais 500 000 F : au-delà, la part baisse pour tout le monde (19 %, 18 %…).
+
+**Le fondateur valide le budget.** Rien n'arrive aux passagers avant. Les remises s'arrêtent à la fin du mois. Une seule remise par course, la plus forte ; le chauffeur reçoit son prix normal ; le client paie toujours au moins 100 F. Le montant de chacun, son nombre de courses et le budget sont scellés : une ligne ajoutée ou changée à la main ne donne rien.
+
+- `GET /api/v1/admin/monthly-offers`, droit `PROMOTIONS` ou `PROMOTION_APPROVAL`, `no-store` : `{"agreed", "nextAt", "months": [{"month", "basedOn", "id", "state", "people", "offers", "rides", "earnedXaf", "sharePercent", "offeredXaf", "largestXaf", "spentXaf", "uses", "endsAt", "computedAt", "decidedAt", "mayDecide"}]}`, les 12 derniers mois, le plus récent d'abord. `state` : `none` (personne n'a de remise), `pending`, `active`, `refused`, `ended`. Des totaux seulement, jamais une personne.
+- `POST /api/v1/admin/monthly-offers/{id}/decisions`, corps `{"decision": "accept" | "refuse" | "stop"}` : le fondateur seul (`SUPER_ADMIN_ONLY` sinon). La même réponse deux fois ne change rien ; une autre après coup : `ALREADY_DECIDED`.
+- La remise du mois n'est ni listée ni modifiable par les routes des offres de lancement (K43).
+- **L'équipe** : une ligne « Remise du mois à accorder » dans la cloche et dans « À traiter », pour le fondateur seul.
+
+**Prévenir le passager** : une notification, une fois, seulement si la personne a aussi activé « Activité et bons plans » (`monthly_offer`).
+
+**Durées.** L'accord reste tant que le compte existe (date de l'accord et date de l'arrêt). Une remise jamais utilisée est effacée après la fin du mois ou l'arrêt ; une remise utilisée reste avec l'histoire de l'argent. La fermeture du compte efface l'accord et retire la remise ; l'effacement définitif efface le reste.
+
+**Ordre de mise en ligne.** Le serveur d'abord, puis l'administration et l'application. Avant la première remise, la page de confidentialité doit le dire (accord du fondateur). `V107` part après `V106` (voyages payés à l'arrivée) ou `V106` doit être renumérotée : en production, Flyway refuse une migration plus ancienne que la dernière appliquée.
+
+**Retour en arrière.** La version d'avant ne connaît pas le type `monthly` : elle le lirait comme une offre de bienvenue ouverte à tous. Avant de remettre une version sans K88, arrêter la remise du mois dans l'administration (ou refuser celle qui attend).

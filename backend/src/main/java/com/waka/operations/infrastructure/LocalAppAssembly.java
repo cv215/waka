@@ -882,6 +882,32 @@ public class LocalAppAssembly {
         return new PromotionService(sessions, admin, jdbc, team, new com.waka.identity.admin.PromotionNotices(admin, emailAccounts, clock,
                 alertThreads("waka-promotion-notices", 50)));
     }
+    /** K88 (founder, 22 December 2026): « Mes offres sur mesure », with the person's agreement and the founder's budget. */
+    @Bean com.waka.finance.MonthlyOffers monthlyOffers(PersistentSessionService sessions, PersistentAdminService admin, JdbcTemplate jdbc,
+            DataSourceTransactionManager tx) {
+        return new com.waka.finance.MonthlyOffers(sessions, admin, jdbc, tx);
+    }
+    /**
+     * Every hour: what is over goes, and on the first day of the month the offers are computed, once. Built after the guard of
+     * the money: what is written before it opens would carry no seal.
+     */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService monthlyOfferRounds(com.waka.finance.MonthlyOffers offers, LedgerGuard guard, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-monthly-offers");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                offers.sweep(clock.instant());
+                var prepared = offers.prepare(clock.instant());
+                if (prepared.done()) OperationalEvents.monthlyOffers(prepared.offers(), prepared.offeredXaf());
+            } catch (RuntimeException failure) {
+                OperationalEvents.monthlyOffersFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 7, 60, TimeUnit.MINUTES);
+        return executor;
+    }
     /** E6: the statistics of the marketing and advertising posts (STATISTICS), counts only. */
     @Bean AdminStatistics adminStatistics(PersistentAdminService admin) { return new AdminStatistics(admin); }
     /** Founder, 13 December 2026: the reset of a category of statistics (STATISTICS_RESET); nothing is deleted. */

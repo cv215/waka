@@ -193,6 +193,9 @@ public final class AccountDeletions {
         for (String table : List.of("voyage_route_interest", "activity_notification_sent", "activity_optout_day")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
+        // K88 (founder, 22 December 2026): the agreement to « Mes offres sur mesure » goes, and the month's offer is over.
+        jdbc.update("DELETE FROM personal_offer_consent WHERE gate_hash=? AND account_id=?", gate, account);
+        jdbc.update("UPDATE monthly_offer SET withdrawn_at=? WHERE gate_hash=? AND account_id=? AND withdrawn_at IS NULL", sql(at), gate, account);
         // K61 (founder, 16 December 2026): what a member of the team was told about the work, and the phones it was told on.
         for (String table : STAFF_NOTICES) jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         // Identity video (founder, 6 December 2026; security review of 7 December, point 3): its content goes at the
@@ -350,6 +353,10 @@ public final class AccountDeletions {
         }
         jdbc.update("UPDATE identity_session_recovery r JOIN identity_session s ON s.id=r.session_id AND s.gate_hash=r.gate_hash "
                 + "SET r.token_cipher=NULL WHERE r.gate_hash=? AND s.account_id=?", gate, account);
+        // K88: what the person was offered each month goes too; the discounts themselves stay in the accounts.
+        for (String table : List.of("personal_offer_consent", "monthly_offer")) {
+            jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
+        }
         // Founder, 13 December 2026: the activity notifications received (the counts by kind lose them) and the routes looked
         // for; 14 December 2026: today's turn-off mark too. Nothing of the notifications is left that leads to the person.
         for (String table : List.of("push_device", "notification_preference", "driver_alert_setting", "driver_alert_area", "driver_presence",

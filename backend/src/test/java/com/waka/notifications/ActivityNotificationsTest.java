@@ -119,4 +119,16 @@ class ActivityNotificationsTest {
         assertThrows(IllegalArgumentException.class, () -> new PushSender.Message("T".repeat(81), "Texte", "ride_wish", Map.of(), null, 60, false));
         assertThrows(IllegalArgumentException.class, () -> new PushSender.Message("Titre", "Texte", "Ride Wish", Map.of(), null, 60, false));
     }
+
+    /** K88: what is left to this person, in their language, with the last day in Douala; never what they spent. */
+    @Test void theOfferOfTheMonthSaysWhatIsLeft() {
+        var end = java.time.Instant.parse("2027-02-28T23:00:00Z");
+        var one = new com.waka.finance.PromotionService.Monthly(java.util.UUID.randomUUID(), 1250, 3, 1, end);
+        assertEquals("\u22121 250 F sur ta prochaine course, jusqu'au 28 février. Elle s'applique toute seule.",
+                ActivityNotifications.monthlyOffer(one, false).body().replaceAll("[\\u00a0\\u202f]", " "));
+        assertEquals("\u22121,250\u00a0F on your next ride, until 28 February. It applies by itself.", ActivityNotifications.monthlyOffer(one, true).body());
+        var three = new com.waka.finance.PromotionService.Monthly(java.util.UUID.randomUUID(), 50, 3, 3, end);
+        assertEquals("\u221250\u00a0F on your next 3 rides, until 28 February. It applies by itself.", ActivityNotifications.monthlyOffer(three, true).body());
+        assertEquals(three.promotionId().toString(), ActivityNotifications.monthlyOffer(three, true).ref());
+    }
 }

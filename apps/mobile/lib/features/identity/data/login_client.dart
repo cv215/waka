@@ -11,6 +11,7 @@ import 'driver_document_models.dart';
 import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
+import 'monthly_offer_models.dart';
 import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
 import '../../home/data/connection_zone.dart' show connectionCities, otherCity;
@@ -39,7 +40,7 @@ class LoginClient
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, AccountEmailGateway,
-        EmergencyAlertGateway, DriverRefusalGateway, DrivenRidesGateway {
+        EmergencyAlertGateway, DriverRefusalGateway, DrivenRidesGateway, MonthlyOfferGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -619,6 +620,15 @@ class LoginClient
   @override
   Future<List<OfferView>> offers(LoginSession session, String client) async =>
       OfferView.parseList(await _photoSend(session, client, 'GET', '/api/v1/me/offers', 200, maxBytes: 32768));
+
+  @override
+  Future<MonthlyOfferView> monthlyOffer(LoginSession session, String client) async =>
+      MonthlyOfferView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/monthly-offer', 200, maxBytes: 4096));
+
+  @override
+  Future<MonthlyOfferView> agreeToMonthlyOffer(LoginSession session, String client, bool on) async =>
+      MonthlyOfferView.parse(await _photoSend(session, client, 'PUT', '/api/v1/me/monthly-offer', 200, maxBytes: 4096,
+          contentType: 'application/json', bytes: _json({'consent': on ? 'on' : 'off'})));
 
   /// The same code again changes nothing on the server (200 instead of 201).
   @override

@@ -33,6 +33,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Founder, 16 December 2026 (« moi ou le chef des finance ou l'admin adjoint »): an offer created by anyone but the super
  * administrator stays « pending », usable by nobody, until a second person who holds PROMOTION_APPROVAL accepts it. Nobody
  * accepts their own, and nothing of an offer can be changed after it was accepted: only paused, resumed or ended.
+ *
+ * K88 (founder, 22 December 2026): the offer of a month (kind « monthly ») is made and decided in {@link MonthlyOffers}. Here
+ * it is an offer like the others, except that each person has their own amount and number of rides, on a sealed row, and only
+ * while they agree to « Mes offres sur mesure ». The other routes never show it nor change it: the installed apps and the
+ * administration refuse a kind they do not know.
  */
 public final class PromotionService {
     /** Ledger account that pays the discounts; its balance is minus what the offers cost so far. */
@@ -114,7 +119,7 @@ public final class PromotionService {
 
     private List<PromotionView> latest(PersistentAdminService.AdminContext context) {
         record Row(String id, String creator, String decider) { }
-        var rows = jdbc.query("SELECT id,created_by,decided_by FROM promotion WHERE gate_hash=? ORDER BY state='pending' DESC,created_at DESC LIMIT 100",
+        var rows = jdbc.query("SELECT id,created_by,decided_by FROM promotion WHERE gate_hash=? AND kind<>'monthly' ORDER BY state='pending' DESC,created_at DESC LIMIT 100",
                 (rs, n) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3)), gate);
         var people = new java.util.HashSet<String>();
         rows.forEach(row -> { people.add(row.creator); if (row.decider != null) people.add(row.decider); });
@@ -188,7 +193,7 @@ public final class PromotionService {
         if (id == null) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         UUID[] told = { null, null };
         PromotionView decided = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTION_APPROVAL, (session, context) -> {
-            var rows = jdbc.query("SELECT state,created_by,decided_by,ends_at,budget_xaf FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE",
+            var rows = jdbc.query("SELECT state,created_by,decided_by,ends_at,budget_xaf FROM promotion WHERE gate_hash=? AND id=? AND kind<>'monthly' FOR UPDATE",
                     (rs, n) -> new Object[] { rs.getString(1), rs.getString(2), rs.getString(3), instant(rs.getObject(4, LocalDateTime.class)), rs.getLong(5) },
                     gate, id.toString());
             if (rows.isEmpty()) return new Out<PromotionView>(null, AdminException.Code.NOT_FOUND);
@@ -223,7 +228,7 @@ public final class PromotionService {
     public PromotionView change(char[] token, String client, char[] adminToken, UUID id, String action) {
         if (id == null || !Set.of("pause", "resume", "end").contains(action)) throw new AdminException(AdminException.Code.INVALID_REQUEST);
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.PROMOTIONS, (session, context) -> {
-            var rows = jdbc.query("SELECT state FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
+            var rows = jdbc.query("SELECT state FROM promotion WHERE gate_hash=? AND id=? AND kind<>'monthly' FOR UPDATE", (rs, n) -> rs.getString(1), gate, id.toString());
             if (rows.isEmpty()) return new Out<PromotionView>(null, AdminException.Code.NOT_FOUND);
             String state = rows.getFirst(), next = switch (action) { case "pause" -> "paused"; case "resume" -> "active"; default -> "ended"; };
             if (state.equals(next)) return new Out<>(view(id.toString(), context), null);
@@ -246,7 +251,7 @@ public final class PromotionService {
             Instant now = micros(session.serverTime());
             String actor = session.accountId().toString();
             List<OfferView> found = new ArrayList<>();
-            for (Candidate c : candidates(jdbc, gate, actor, now, false)) found.add(offer(c, actor));
+            for (Candidate c : candidates(jdbc, gate, actor, now, false)) if (!MONTHLY.equals(c.kind)) found.add(offer(c, actor));
             found.sort((a, b) -> Integer.compare(b.maxDiscountXaf(), a.maxDiscountXaf()));
             return new Got<>(List.copyOf(found), null);
         }));
@@ -296,8 +301,9 @@ public final class PromotionService {
         if (best == null) return null;
         // Under the lock, the offer is read again: another ride may have spent its budget meanwhile.
         String id = best.id;
-        Candidate locked = jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> candidate(rs), gate, id).getFirst();
-        if (!usable(jdbc, gate, locked, clientAccount, now, false) || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, id)) return null;
+        Candidate locked = own(jdbc, gate, jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND id=? FOR UPDATE", (rs, n) -> candidate(rs), gate, id).getFirst(),
+                clientAccount, true);
+        if (locked == null || !usable(jdbc, gate, locked, clientAccount, now, false) || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, id)) return null;
         long discount = discount(locked, priceXaf);
         if (discount <= 0) return null;
         jdbc.update("INSERT INTO promotion_use (gate_hash,ride_id,promotion_id,account_id,discount_xaf,state,created_at,updated_at) VALUES (?,?,?,?,?,'reserved',?,?)",
@@ -309,17 +315,25 @@ public final class PromotionService {
     /**
      * Whether Ouimoon may pay this discount: all the offers together never cost more than the budgets decided by the team,
      * nor give one client more rides than they allow, whatever the counters of the offers say (those can be changed by hand).
-     * What was spent, and the rides this client already had with a discount, are read in the ledger.
+     * What was spent, and the rides this client already had with a discount, are read in the ledger. The offer of a month
+     * allows the rides of the client's own row, withdrawn or not: a ride accepted before keeps its price.
      */
     static boolean covers(JdbcTemplate jdbc, String gate, String clientAccount, long discount) {
         if (discount <= 0) return true;
         var offers = new java.util.HashMap<String, long[]>();
-        jdbc.query("SELECT id,budget_xaf,rides_per_client FROM promotion WHERE gate_hash=? AND state NOT IN ('pending','refused')",
+        jdbc.query("SELECT id,budget_xaf,IF(kind='monthly',0,rides_per_client) FROM promotion WHERE gate_hash=? AND state NOT IN ('pending','refused')",
                 rs -> { offers.put(rs.getString(1), new long[] { rs.getLong(2), rs.getLong(3) }); }, gate);
         long budget = 0, rides = 0;
-        for (String id : MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, offers.keySet())) {
+        var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, offers.keySet());
+        for (String id : genuine) {
             budget += offers.get(id)[0];
             rides += offers.get(id)[1];
+        }
+        var months = new java.util.HashMap<String, Object[]>();
+        jdbc.query("SELECT m.id,m.promotion_id,m.rides FROM monthly_offer m JOIN promotion p ON p.gate_hash=m.gate_hash AND p.id=m.promotion_id AND p.kind='monthly' "
+                + "WHERE m.gate_hash=? AND m.account_id=?", rs -> { months.put(rs.getString(1), new Object[] { rs.getString(2), rs.getLong(3) }); }, gate, clientAccount);
+        for (String id : MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.MONTHLY_OFFER, months.keySet())) {
+            if (genuine.contains((String) months.get(id)[0])) rides += (Long) months.get(id)[1];
         }
         return discount - Ledger.spendable(jdbc, gate, ACCOUNT) <= budget && discounted(jdbc, gate, clientAccount) < rides;
     }
@@ -346,6 +360,36 @@ public final class PromotionService {
         jdbc.update("UPDATE promotion SET spent_xaf=spent_xaf-? WHERE gate_hash=? AND id=?", rows.getFirst()[1], gate, rows.getFirst()[0]);
     }
 
+    // ---- The offer of a month ----
+
+    static final String MONTHLY = "monthly";
+    /** What this person may still use of the month's offer. */
+    public record Monthly(UUID promotionId, long discountXaf, int rides, int ridesLeft, Instant endsAt) { }
+
+    /** The month's offer of this account, once accepted by the founder and while there is a ride left to use; null otherwise. */
+    public static Monthly monthly(JdbcTemplate jdbc, String gate, String account, Instant now) {
+        return candidates(jdbc, gate, account, now, false).stream().filter(c -> MONTHLY.equals(c.kind)).findFirst()
+                .map(c -> new Monthly(UUID.fromString(c.id), c.discountValue, c.ridesPerClient, c.ridesPerClient - uses(jdbc, gate, c.id, account), c.endsAt))
+                .orElse(null);
+    }
+
+    /**
+     * An offer as this account has it. For the offer of a month: the amount and the rides of the person's own row, genuine,
+     * not withdrawn, within those of the offer, and while they agree; null without all of it. {@code locked}: read as it is
+     * now and held until the ride is written, so that nobody stops it in between.
+     */
+    private static Candidate own(JdbcTemplate jdbc, String gate, Candidate c, String account, boolean locked) {
+        if (!MONTHLY.equals(c.kind)) return c;
+        record Own(String id, int discount, int rides) { }
+        var rows = jdbc.query("SELECT m.id,m.discount_xaf,m.rides FROM monthly_offer m JOIN personal_offer_consent k ON k.gate_hash=m.gate_hash "
+                + "AND k.account_id=m.account_id AND k.active=1 WHERE m.gate_hash=? AND m.promotion_id=? AND m.account_id=? AND m.withdrawn_at IS NULL"
+                + (locked ? " FOR SHARE" : ""), (rs, n) -> new Own(rs.getString(1), rs.getInt(2), rs.getInt(3)), gate, c.id, account);
+        if (rows.isEmpty()) return null;
+        Own own = rows.getFirst();
+        if (own.discount > c.maxDiscountXaf || own.rides > c.ridesPerClient || !MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.MONTHLY_OFFER, own.id)) return null;
+        return new Candidate(c.id, c.kind, c.label, "amount", own.discount, own.discount, own.rides, c.maxUses, c.budgetXaf, c.spentXaf, c.startsAt, c.endsAt, c.state);
+    }
+
     // ---- Rules ----
 
     private record Candidate(String id, String kind, String label, String discountKind, int discountValue, int maxDiscountXaf,
@@ -362,7 +406,7 @@ public final class PromotionService {
     private static List<Candidate> candidates(JdbcTemplate jdbc, String gate, String account, Instant now, boolean typing) {
         var found = jdbc.query("SELECT * FROM promotion WHERE gate_hash=? AND state='active' AND starts_at<=? AND ends_at>? AND spent_xaf<budget_xaf "
                 + "ORDER BY created_at LIMIT 50", (rs, n) -> candidate(rs), gate, sql(now), sql(now))
-                .stream().filter(c -> usable(jdbc, gate, c, account, now, typing)).toList();
+                .stream().map(c -> own(jdbc, gate, c, account, false)).filter(c -> c != null && usable(jdbc, gate, c, account, now, typing)).toList();
         if (found.isEmpty()) return found;
         // An offer added or changed by hand in the database is no offer.
         var genuine = MoneySeals.genuine(jdbc, gate, MoneySeals.Kind.OFFER, found.stream().map(Candidate::id).toList());
@@ -373,6 +417,7 @@ public final class PromotionService {
         if (!"active".equals(c.state) || now.isBefore(c.startsAt) || !now.isBefore(c.endsAt) || c.spentXaf >= c.budgetXaf) return false;
         if (c.maxUses != null && uses(jdbc, gate, c.id, null) >= c.maxUses) return false;
         if (uses(jdbc, gate, c.id, account) >= c.ridesPerClient) return false;
+        if (MONTHLY.equals(c.kind)) return true;
         if ("code".equals(c.kind)) {
             if (typing) return true;
             Integer claimed = jdbc.queryForObject("SELECT COUNT(*) FROM promotion_claim WHERE gate_hash=? AND promotion_id=? AND account_id=?",

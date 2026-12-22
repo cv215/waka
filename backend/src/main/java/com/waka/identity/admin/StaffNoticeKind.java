@@ -86,18 +86,24 @@ enum StaffNoticeKind {
     PROVIDER_GAP(Subject.GAPS, AdminFunction.FINANCE, "finance", "Écart avec SasPay à regarder", "écarts avec SasPay à regarder",
             "SELECT id AS ref,found_at AS since FROM provider_gap WHERE gate_hash=? AND closed_at IS NULL"),
     OFFER_WAITING(Subject.OFFERS, AdminFunction.PROMOTION_APPROVAL, "promotions", "Une offre attend ton accord", "offres attendent ton accord",
-            "SELECT id AS ref,created_at AS since,created_by AS a FROM promotion WHERE gate_hash=? AND state='pending' AND ends_at>?") {
+            "SELECT id AS ref,created_at AS since,created_by AS a FROM promotion WHERE gate_hash=? AND kind<>'monthly' AND state='pending' AND ends_at>?") {
         @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now) }; }
     },
+    /** K88 (founder, 22 December 2026): the budget of the month's offers, which the founder alone accepts. */
+    MONTHLY_OFFER_WAITING(Subject.OFFERS, AdminFunction.HABILITATIONS, "promotions", "La remise du mois attend ton accord", "remises du mois attendent ton accord",
+            "SELECT id AS ref,created_at AS since FROM promotion WHERE gate_hash=? AND kind='monthly' AND state='pending' AND ends_at>?") {
+        @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now) }; }
+        @Override boolean suits(Member member) { return member.founder(); }
+    },
     OFFER_ACCEPTED(Subject.OFFERS, AdminFunction.PROMOTIONS, "promotions", "Une offre a été accordée", "offres accordées",
-            "SELECT id AS ref,decided_at AS since,decided_by AS a,created_by AS extra FROM promotion WHERE gate_hash=? "
+            "SELECT id AS ref,decided_at AS since,decided_by AS a,created_by AS extra FROM promotion WHERE gate_hash=? AND kind<>'monthly' "
                     + "AND state NOT IN ('pending','refused') AND decided_by<>created_by AND decided_at>?") {
         @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now.minus(NEWS)) }; }
         @Override boolean mayHandle(Member member, Waiting waiting) { return toAuthor(member, waiting); }
         @Override boolean news() { return true; }
     },
     OFFER_REFUSED(Subject.OFFERS, AdminFunction.PROMOTIONS, "promotions", "Une offre a été refusée", "offres refusées",
-            "SELECT id AS ref,decided_at AS since,decided_by AS a,created_by AS extra FROM promotion WHERE gate_hash=? "
+            "SELECT id AS ref,decided_at AS since,decided_by AS a,created_by AS extra FROM promotion WHERE gate_hash=? AND kind<>'monthly' "
                     + "AND state='refused' AND decided_by<>created_by AND decided_at>?") {
         @Override Object[] values(String gate, Instant now) { return new Object[] { gate, sql(now.minus(NEWS)) }; }
         @Override boolean mayHandle(Member member, Waiting waiting) { return toAuthor(member, waiting); }
@@ -221,6 +227,7 @@ enum StaffNoticeKind {
             case REFUND -> "remboursement" + s;
             case PROVIDER_GAP -> "écart" + s + " avec SasPay";
             case OFFER_WAITING -> "offre" + s + " à accorder";
+            case MONTHLY_OFFER_WAITING -> "remise" + s + " du mois à accorder";
             case OFFER_ACCEPTED -> "offre" + s + " accordée" + s;
             case OFFER_REFUSED -> "offre" + s + " refusée" + s;
             case PRIVACY_REQUEST -> "demande" + s + " sur des données personnelles";

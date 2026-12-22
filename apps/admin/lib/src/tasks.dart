@@ -199,6 +199,14 @@ class TaskBoard extends ChangeNotifier {
               pill: waitedShort(p.createdAt, now), urgency: byAge(p.createdAt, now), at: p.createdAt));
         }
       }),
+      if (session.canManageGrants) read('Remise du mois', () async {
+        for (final c in (await api.monthlyOffers(client, ref, admin)).months) {
+          if (!c.mayDecide || !c.endsAt.isAfter(now)) continue;
+          found.add(AdminTask(key: 'monthly-offer:${c.id}', section: AdminSection.promotions, icon: Icons.event_available_outlined,
+              title: 'Remise du mois à accorder', detail: '${francs(c.offeredXaf)} au plus · calculée ${waited(c.computedAt, now)}',
+              pill: waitedShort(c.computedAt, now), urgency: byAge(c.computedAt, now), at: c.computedAt));
+        }
+      }),
       if (session.canAssist) read('Incidents', () async {
         for (final i in await api.incidents(client, ref, admin)) {
           // Review 7, L3: as the server's 24-hour summary counts them, a decided dispute whose refund still waits included.

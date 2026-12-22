@@ -1464,6 +1464,58 @@ const english = <String, String>{
       'The answer could not be checked. Try again.',
   'Jusqu’au {v1}/{v2}/{year}':
       'Until {v1}/{v2}/{year}',
+  'Mes offres sur mesure':
+      'My tailored offers',
+  'Chaque mois, une remise adaptée à tes courses.':
+      'Every month, a discount that fits your rides.',
+  'Recevoir des offres sur mesure ?':
+      'Get tailored offers?',
+  'Au début de chaque mois, Ouimoon regarde ton mois passé et te propose une remise adaptée. Certains mois, il n’y en a pas.':
+      'At the start of each month, Ouimoon looks at your past month and offers you a discount that fits. Some months, there is none.',
+  'Ce qui est regardé :':
+      'What is looked at:',
+  'tes courses terminées, leur prix, partagées ou VIP, et celles qui ont été remboursées ou signalées.':
+      'your finished rides, their price, shared or VIP, and those refunded or reported.',
+  'Jamais :':
+      'Never:',
+  'tes adresses, tes trajets, tes messages.':
+      'your addresses, your routes, your messages.',
+  'Tu restes libre :':
+      'You stay free:',
+  'tu peux tout arrêter ici, quand tu veux.':
+      'you can stop it all here, whenever you want.',
+  'Activer':
+      'Turn on',
+  'Pas maintenant':
+      'Not now',
+  'Arrêter tes offres sur mesure ?':
+      'Stop your tailored offers?',
+  'Ta remise du mois sera perdue, même si tu les réactives plus tard.':
+      'You will lose this month’s discount, even if you turn them on again later.',
+  'Tes offres sur mesure n’ont pas pu être chargées.':
+      'Your tailored offers could not be loaded.',
+  'Remise du mois':
+      'Discount of the month',
+  'Jusqu’au {day} {month}':
+      'Until {day} {month}',
+  'Aucune remise pour le moment. La prochaine sera calculée le 1er {month}, selon tes courses du mois.':
+      'No discount for now. The next one will be worked out on 1 {month}, from your rides of the month.',
+  'Ton bilan':
+      'Your summary',
+  'Aucun trajet':
+      'No trips',
+  '1 course':
+      '1 ride',
+  '{n} courses, surtout VIP':
+      '{n} rides, mostly VIP',
+  '{n} courses, surtout partagées':
+      '{n} rides, mostly shared',
+  '1 voyage':
+      '1 long trip',
+  '{n} voyages':
+      '{n} long trips',
+  '{amount} économisés':
+      '{amount} saved',
   'Aucune offre pour le moment':
       'No offers for now',
   'Si on t’a donné un code promo, ajoute-le ci-dessous.':

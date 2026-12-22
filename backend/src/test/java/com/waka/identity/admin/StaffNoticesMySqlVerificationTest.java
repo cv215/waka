@@ -226,6 +226,26 @@ class StaffNoticesMySqlVerificationTest {
         assertEquals(0, calls.usedToday(service, java.time.LocalDate.ofInstant(now(), ZoneOffset.UTC)));
     }
 
+    /** K88 (founder, 22 December 2026): the budget of the month's offers waits for the founder alone, and is no other offer. */
+    @Test void theBudgetOfTheMonthWaitsForTheFounderAlone() {
+        Staff founder = staff(signUp(FOUNDER));
+        Staff deputy = member(founder, CARINE, StaffPost.SUPPLEANT, CHEF), finances = member(founder, BRUNO, StaffPost.FINANCES, CHEF);
+        Staff marketing = member(founder, DENIS, StaffPost.MARKETING, CHEF);
+        String month = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
+                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',100,100,2,NULL,1000,0,?,?,"
+                + "'pending',?,?,?)", gate, month, at(), at().plusDays(30), new UUID(0, 0).toString(), at(), at());
+        notices.run(now());
+        assertEquals(Map.of("MONTHLY_OFFER_WAITING", 1), withoutTeam(told(founder)));
+        for (Staff other : List.of(deputy, finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)));
+        jdbc.update("UPDATE promotion SET state='active',decided_by=?,decided_at=?,updated_at=? WHERE gate_hash=? AND id=?", founder.person.account.toString(),
+                at(), at(), gate, month);
+        clock.advance(120);
+        notices.run(now());
+        assertTrue(listed(founder).stream().filter(notice -> notice.kind().equals("MONTHLY_OFFER_WAITING")).allMatch(StaffNotices.Notice::done));
+        for (Staff other : List.of(deputy, finances, marketing)) assertEquals(Map.of(), withoutTeam(told(other)), "nor told that it was accepted");
+    }
+
     /** « Jamais son propre dossier, sa propre course, son propre argent »; the founder alone examines his own file. */
     @Test void nobodyIsToldAboutWhatConcernsHimself() {
         Staff founder = staff(signUp(FOUNDER));

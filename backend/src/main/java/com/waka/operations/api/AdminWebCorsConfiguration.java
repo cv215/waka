@@ -42,7 +42,9 @@ public class AdminWebCorsConfiguration implements WebMvcConfigurer {
             // 18 December 2026: the kind of device the app opens on (founder, « Oui, le type seulement »).
             "/api/v1/me/device",
             // 22 December 2026: where the person is, sent just after « Urgence » by the site of the drivers too (K82).
-            "/api/v1/emergency-alerts/{alertId}/position");
+            "/api/v1/emergency-alerts/{alertId}/position",
+            // 22 December 2026: « Mes offres sur mesure », on or off, in the site of the drivers too (K88).
+            "/api/v1/me/monthly-offer");
     private final List<String> origins, administration;
 
     public AdminWebCorsConfiguration(@Value("${waka.admin-web.allowed-origins:}") String configured,

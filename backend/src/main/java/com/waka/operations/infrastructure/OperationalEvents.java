@@ -100,6 +100,14 @@ public final class OperationalEvents {
         LOG.info("FORGOTTEN_RIDES reminded={} finished={} refunded={} busy={}", reminded, finished, refunded, busy);
     }
 
+    /** K88: the month's offers were computed and wait for the founder; counts only. */
+    public static void monthlyOffers(int offers, long offeredXaf) {
+        LOG.info("MONTHLY_OFFERS_PREPARED offers={} offered_xaf={}", offers, offeredXaf);
+    }
+    public static void monthlyOffersFailed(String reason) {
+        LOG.warn("MONTHLY_OFFERS_FAILED reason={}", reason);
+    }
+
     /** The rides ended far from their arrival whose driver was paid in this round (16 December 2026). Counts only. */
     public static void arrivals(int paid, int busy) {
         LOG.info("ARRIVALS_SETTLED paid={} busy={}", paid, busy);

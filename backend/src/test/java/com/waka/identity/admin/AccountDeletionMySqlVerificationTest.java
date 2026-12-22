@@ -114,7 +114,8 @@ class AccountDeletionMySqlVerificationTest {
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
                         "driver_application", "privacy_request_command",
                         "privacy_request", "admin_session", "admin_totp", "admin_grant", "identity_email_code", "identity_password_failure",
-                        "identity_session_recovery", "identity_session", "identity_video", "connection_city", "connection_city_day", "account_device", "identity_account", "identity_session_gate")) {
+                        "identity_session_recovery", "identity_session", "identity_video", "connection_city", "connection_city_day", "account_device", "monthly_offer", "personal_offer_consent",
+                        "promotion", "identity_account", "identity_session_gate")) {
                     jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
                 }
             }
@@ -156,6 +157,16 @@ class AccountDeletionMySqlVerificationTest {
         provider.settle(pending.paymentId(), PaymentProvider.State.FAILED);
         assertEquals("failed", payments.read(paul.token, client, pending.paymentId()).state());
 
+        // K88 (founder, 22 December 2026): Paul agreed to « Mes offres sur mesure » and has this month's offer.
+        var agreedAt = java.time.LocalDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC);
+        String month = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO personal_offer_consent (gate_hash,account_id,active,notice,agreed_at) VALUES (?,?,1,'2026-12-22',?)", gate, account, agreedAt);
+        jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
+                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',100,100,2,NULL,1000,0,?,?,"
+                + "'active',?,?,?)", gate, month, agreedAt, agreedAt.plusDays(60), new UUID(0, 0).toString(), agreedAt, agreedAt);
+        jdbc.update("INSERT INTO monthly_offer (gate_hash,id,promotion_id,account_id,discount_xaf,rides,created_at) VALUES (?,?,?,?,100,2,?)",
+                gate, UUID.randomUUID().toString(), month, account, agreedAt);
+
         // The code goes to the account's own address.
         UUID codeId = emails.startDeletion(paul.token, client);
         assertEquals(PAUL, mailbox.last().to());
@@ -181,6 +192,10 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM account_deletion WHERE gate_hash=? AND account_id=? AND state='closing' "
                 + "AND origin='APP' AND renounce_accepted=1 AND renounced_xaf=1900", Integer.class, gate, account));
         assertEquals(1, audits("ACCOUNT_CLOSING", account), "the closure is in the audit journal");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM personal_offer_consent WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "the agreement to « Mes offres sur mesure » goes at the closing");
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM monthly_offer WHERE gate_hash=? AND account_id=? AND withdrawn_at IS NOT NULL",
+                Integer.class, gate, account), "and the month's offer is over");
 
         // Not before the 30 days.
         clock.advance(AccountDeletions.DELAY.toSeconds() - 60);
@@ -219,6 +234,8 @@ class AccountDeletionMySqlVerificationTest {
         assertEquals(new AccountDeletions.Round(1, 0, 0, List.of()), emails.deletions().eraseDue(100));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM identity_nickname WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
                 "no nickname remains");
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM monthly_offer WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
+                "nor what he was offered");
         assertEquals("DELETED", status(paul.account));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM vehicle_condition WHERE gate_hash=? AND account_id=?", Integer.class, gate, account),
                 "no condition of his car remains");

@@ -17,8 +17,8 @@ class OfferView {
 
   /// « −50 % (jusqu’à 1 000 F) » or « −300 F ».
   String get amountText => discountKind == 'percent'
-      ? tr('−{discountValue} % (jusqu’à {v1})', {'discountValue': discountValue, 'v1': _francs(maxDiscountXaf)})
-      : '−${_francs(discountValue)}';
+      ? tr('−{discountValue} % (jusqu’à {v1})', {'discountValue': discountValue, 'v1': francs(maxDiscountXaf)})
+      : '−${francs(discountValue)}';
 
   /// « Sur tes 2 prochaines courses » / « Sur ta prochaine course ».
   String get ridesText => ridesLeft <= 1 ? tr('Sur ta prochaine course') : tr('Sur tes {ridesLeft} prochaines courses', {'ridesLeft': ridesLeft});
@@ -57,7 +57,8 @@ class OfferView {
   }
 }
 
-String _francs(int amount) {
+/// « 1 000 F », as every offer writes it.
+String francs(int amount) {
   final digits = amount.toString();
   final out = StringBuffer();
   for (var i = 0; i < digits.length; i++) {

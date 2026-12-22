@@ -146,7 +146,7 @@ void main() {
   });
 
   testWidgets('petit téléphone : le code d’une offre reste entier, sur une seule ligne', (tester) async {
-    tester.view.physicalSize = const Size(320, 900);
+    tester.view.physicalSize = const Size(320, 1400); // « Remise du mois » comes first on this page
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final (server, s, _) = (await tester.runAsync(() => g.ready(['PROMOTION_APPROVAL'])))!;

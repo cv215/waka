@@ -14,14 +14,15 @@ import 'tasks.dart' show LoadingBar;
 /// 12 345 with a narrow no-break space between thousands, as French writes it.
 String grouped(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '\u202f');
 
-const _months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre',
+/// The months in French, for every page that writes one.
+const monthNames = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre',
   'décembre'];
 const _shortMonths = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const _weekdays = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
 /// The days are calendar days of Douala, read as they come: never moved to the browser's time zone.
 String _dayNumber(DateTime d) => d.day == 1 ? '1er' : '${d.day}';
-String dayLabel(DateTime d) => '${_dayNumber(d)} ${_months[d.month - 1]}';
+String dayLabel(DateTime d) => '${_dayNumber(d)} ${monthNames[d.month - 1]}';
 String shortDayLabel(DateTime d) => '${d.day} ${_shortMonths[d.month - 1]}';
 String longDayLabel(DateTime d) {
   final w = _weekdays[d.weekday - 1];

@@ -6,6 +6,7 @@ import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'finance_page.dart' show francs;
 import 'models.dart';
+import 'monthly_offers_section.dart';
 import 'tasks.dart' show Urgency, UrgencyPill;
 
 /// The most one offer may cost (founder, 16 December 2026); the server refuses more.
@@ -23,6 +24,7 @@ class PromotionsPage extends StatefulWidget {
 }
 
 class _PromotionsPageState extends State<PromotionsPage> {
+  final _monthly = GlobalKey<MonthlyOffersSectionState>();
   List<PromotionView>? _offers;
   String? _message;
   bool _busy = false;
@@ -113,9 +115,11 @@ class _PromotionsPageState extends State<PromotionsPage> {
     final side = narrow ? 16.0 : 24.0;
     final offers = _offers;
     final spent = (offers ?? const <PromotionView>[]).fold<int>(0, (sum, o) => sum + o.spentXaf);
-    return RefreshIndicator(onRefresh: () => _run(_load), color: AdminColors.ink, child: ListView(
+    return RefreshIndicator(onRefresh: () => Future.wait([_run(_load), ?_monthly.currentState?.load()]), color: AdminColors.ink, child: ListView(
       padding: EdgeInsets.fromLTRB(side, narrow ? 12 : 28, side, 32),
       children: [
+        MonthlyOffersSection(key: _monthly, session: s),
+        const Divider(height: 48),
         Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
           Text('Offres de lancement', style: text.headlineSmall),
           if (s.canManagePromotions) FilledButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.add),

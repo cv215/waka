@@ -34,6 +34,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * fits, on real data only, is sent:
  * <ol>
  *   <li><b>first_ride</b>: the day after a sign-up with no ride yet, once;</li>
+ *   <li><b>monthly_offer</b> (K88, founder, 22 December 2026): the person's own offer of the month, once accepted by the
+ *       founder and while they agree to « Mes offres sur mesure », with its real amount, rides and last day, once a month;</li>
  *   <li><b>voyage_seats</b>: a published intercity voyage with free seats on a route the person looked for, its real
  *       price and day, once per voyage and at most once a day;</li>
  *   <li><b>drivers_nearby</b>: at rush hours, when at least three drivers are online within 3 km of the person's last
@@ -368,6 +370,9 @@ public final class ActivityNotifications {
                     : new Choice("first_ride", "first", null, "Ta première course t'attend",
                     "Dis-nous où tu vas : Ouimoon te montre le prix avant que tu commandes.", 6 * 3600);
         }
+        // K88: the person's own offer of the month, once.
+        var offer = com.waka.finance.PromotionService.monthly(jdbc, gate, person.id, now);
+        if (offer != null && never(history, "monthly_offer", offer.promotionId().toString())) return monthlyOffer(offer, en);
         // 2. Free seats on a route the person looked for.
         if (sources.seats() != null && !sentToday(history, "voyage_seats", today)) {
             Set<String> routes = routes(person.id, now);
@@ -554,6 +559,19 @@ public final class ActivityNotifications {
     }
 
     /** « 6 500 F » (narrow no-break space) or « 6,500 F ». */
+    /** « −100 F sur tes 2 prochaines courses, jusqu'au 31 janvier. »: what is left to this person, never what they spent. */
+    static Choice monthlyOffer(com.waka.finance.PromotionService.Monthly offer, boolean en) {
+        LocalDate last = offer.endsAt().minusSeconds(1).atZone(DOUALA).toLocalDate();
+        String amount = "\u2212" + money((int) offer.discountXaf(), en), ref = offer.promotionId().toString();
+        String day = last.getDayOfMonth() + " " + last.getMonth().getDisplayName(TextStyle.FULL, en ? Locale.ENGLISH : Locale.FRENCH);
+        int left = offer.ridesLeft();
+        return en ? new Choice("monthly_offer", "ready", ref, "Your discount of the month is ready",
+                amount + " on your next " + (left == 1 ? "ride" : left + " rides") + ", until " + day + ". It applies by itself.", 6 * 3600)
+                : new Choice("monthly_offer", "ready", ref, "Ta remise du mois est prête",
+                amount + (left == 1 ? " sur ta prochaine course" : " sur tes " + left + " prochaines courses") + ", jusqu'au " + day
+                        + ". Elle s'applique toute seule.", 6 * 3600);
+    }
+
     static String money(int amount, boolean en) { return number(amount, en) + " F"; }
 
     static String number(int value, boolean en) {

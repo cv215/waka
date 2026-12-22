@@ -11,6 +11,7 @@ import 'driver_document_models.dart';
 import 'driver_pieces_models.dart';
 import 'identity_video_models.dart';
 import 'login_models.dart';
+import 'monthly_offer_models.dart';
 import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
 import 'payment_models.dart';
@@ -295,6 +296,12 @@ abstract interface class ReferralGateway {
 abstract interface class OfferGateway {
   Future<List<OfferView>> offers(LoginSession session, String client);
   Future<OfferView> claimOfferCode(LoginSession session, String client, String code);
+}
+
+/// K88 (founder, 22 December 2026): « Mes offres sur mesure », the person's own month and discount, on or off.
+abstract interface class MonthlyOfferGateway {
+  Future<MonthlyOfferView> monthlyOffer(LoginSession session, String client);
+  Future<MonthlyOfferView> agreeToMonthlyOffer(LoginSession session, String client, bool on);
 }
 
 /// K45: the account's reminder switches, and the phones that accepted notifications.

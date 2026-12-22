@@ -115,7 +115,7 @@ class ActivityNotificationsMySqlVerificationTest {
 
     @AfterEach void cleanOnlyOurRandomNamespace() {
         if (jdbc != null && gate != null) {
-            for (String table : List.of("ride_reservation", "ride_search", "quote", "web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting",
+            for (String table : List.of("promotion_use", "monthly_offer", "personal_offer_consent", "promotion", "ride_reservation", "ride_search", "quote", "web_push_key", "activity_notification_sent", "activity_notification_optout", "activity_optout_day", "activity_notification_setting",
                     "voyage_route_interest", "connection_city", "driver_application", "push_device", "notification_preference", "identity_email_code",
                     "identity_password_failure", "identity_session_recovery", "identity_session", "identity_account", "identity_session_gate")) {
                 jdbc.update("DELETE FROM " + table + " WHERE gate_hash=?", gate);
@@ -196,6 +196,47 @@ class ActivityNotificationsMySqlVerificationTest {
         clock.atDouala(LocalDate.of(2026, 12, 6), 9, 0);
         first.run(clock.instant(), 2000);
         assertTrue(to(PHONE_PAUL).stream().filter(s -> s.message().kind().equals("first_ride")).count() == 1, "the welcome once only");
+    }
+
+    /**
+     * K88 (founder, 22 December 2026): the person's own offer of the month, with its real figures, once, only once the
+     * founder has accepted it and while the person agrees; whoever has none hears nothing about it.
+     */
+    @Test void theOffersOfTheMonthAreToldOnceToWhoeverHasOne() {
+        char[] paul = open(PAUL), amina = open(AMINA);
+        notifications.registerDevice(paul, client, PHONE_PAUL, "android");
+        notifications.registerDevice(amina, client, PHONE_AMINA, "android");
+        notifications.change(paul, client, true, null);
+        notifications.change(amina, client, true, null);
+        String month = UUID.randomUUID().toString();
+        var from = LocalDateTime.of(2026, 12, 31, 23, 0);
+        jdbc.update("INSERT INTO promotion (gate_hash,id,kind,code,label,discount_kind,discount_value,max_discount_xaf,rides_per_client,max_uses,budget_xaf,"
+                + "spent_xaf,starts_at,ends_at,state,created_by,created_at,updated_at) VALUES (?,?,'monthly',NULL,'Remise du mois','amount',150,150,3,NULL,1000,0,?,?,"
+                + "'pending',?,?,?)", gate, month, from, from.plusMonths(1), new UUID(0, 0).toString(), from, from);
+        for (String person : List.of(PAUL, AMINA)) {
+            jdbc.update("INSERT INTO monthly_offer (gate_hash,id,promotion_id,account_id,discount_xaf,rides,created_at) VALUES (?,?,?,?,100,2,?)",
+                    gate, UUID.randomUUID().toString(), month, account(person).toString(), from);
+        }
+        jdbc.update("INSERT INTO personal_offer_consent (gate_hash,account_id,active,notice,agreed_at) VALUES (?,?,1,'2026-12-22',?)", gate, account(PAUL).toString(), from);
+        jdbc.update("INSERT INTO personal_offer_consent (gate_hash,account_id,active,notice,agreed_at,stopped_at) VALUES (?,?,0,'2026-12-22',?,?)", gate,
+                account(AMINA).toString(), from, from);
+        var activity = activity(sources());
+        clock.atDouala(LocalDate.of(2027, 1, 4), 9, 30);
+        next(activity, PHONE_PAUL);
+        assertTrue(to(PHONE_PAUL).stream().noneMatch(s -> s.message().kind().equals("monthly_offer")), "not before the founder has accepted");
+        jdbc.update("UPDATE promotion SET state='active' WHERE gate_hash=? AND id=?", gate, month);
+        PushSender.Message told = next(activity, PHONE_PAUL).message();
+        assertEquals("monthly_offer", told.kind());
+        assertEquals("Ta remise du mois est prête", told.title());
+        assertEquals("\u2212100\u00a0F sur tes 2 prochaines courses, jusqu'au 31 janvier. Elle s'applique toute seule.", told.body());
+        assertEquals(Set.of("id"), told.data().keySet());
+        for (int day = 5; day < 8; day++) {
+            clock.atDouala(LocalDate.of(2027, 1, day), 9, 0);
+            next(activity, PHONE_PAUL);
+        }
+        assertEquals(1, to(PHONE_PAUL).stream().filter(s -> s.message().kind().equals("monthly_offer")).count(), "once");
+        assertFalse(to(PHONE_AMINA).isEmpty());
+        assertTrue(to(PHONE_AMINA).stream().noneMatch(s -> s.message().kind().equals("monthly_offer")), "she stopped « Mes offres sur mesure »");
     }
 
     /**

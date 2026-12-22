@@ -37,7 +37,12 @@ void main() {
       expect(page, contains(word), reason: word);
     }
     expect(page.contains('—'), isFalse);
-    expect(File('web/confidentialite.html').readAsStringSync(), contains('conditions.html'));
+    final privacy = File('web/confidentialite.html').readAsStringSync();
+    // K88: « Mes offres sur mesure » says what it looks at, that it waits for an agreement, and how to stop.
+    for (final word in ['conditions.html', '« Mes offres sur mesure »', 'seulement si vous l\'activez', 'Vous arrêtez quand vous voulez']) {
+      expect(privacy, contains(word), reason: word);
+    }
+    expect(privacy.contains('—'), isFalse);
   });
 
   test('les pages du site s’ouvrent en https sur l’adresse du serveur, ou sur ouimoon.com', () {

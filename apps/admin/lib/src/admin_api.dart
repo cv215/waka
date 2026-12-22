@@ -504,6 +504,18 @@ class AdminApi {
       PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/decisions', 200, session: session,
           clientRef: clientRef, admin: admin, body: {'decision': accept ? 'accept' : 'refuse'}));
 
+  /// K88: « Remise du mois, sur mesure », month by month, totals only.
+  Future<MonthlyOffersView> monthlyOffers(ClientSession session, String clientRef, AdminSession admin) async =>
+      MonthlyOffersView.parse(await _json('GET', '/api/v1/admin/monthly-offers', 200, session: session, clientRef: clientRef, admin: admin,
+          maxBytes: 16384));
+
+  /// [decision]: accept, refuse, or stop once accepted. The founder's alone.
+  Future<MonthlyCampaign> decideMonthlyOffer(ClientSession session, String clientRef, AdminSession admin, String id, String decision) async {
+    if (!{'accept', 'refuse', 'stop'}.contains(decision)) throw const ApiProblem(400, null);
+    return MonthlyCampaign.parse(await _json('POST', '/api/v1/admin/monthly-offers/${uuid(id)}/decisions', 200, session: session,
+        clientRef: clientRef, admin: admin, body: {'decision': decision}));
+  }
+
   /// Review 7, H1: the server's worst cases (bilan-H1-tailles.md, 6 December 2026) × 1.25, rounded up. One assistance view
   /// of an incident is at most 136 110 bytes (40 party messages filling the 32 000 bytes of text with escaped quotes, 20
   /// decisions, 20 refunds with their two fixed sentences, 20 contests outside the total); the list holds 100 of them.
