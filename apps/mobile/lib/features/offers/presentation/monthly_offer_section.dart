@@ -85,6 +85,7 @@ class _MonthlyOfferSectionState extends State<MonthlyOfferSection> {
           const SizedBox(height: 8),
           Text(tr('Au début de chaque mois, Ouimoon regarde ton mois passé et te propose une remise adaptée. Certains mois, il n’y en a pas.')),
           line(Icons.receipt_long_outlined, tr('Ce qui est regardé :'), tr('tes courses terminées, leur prix, partagées ou VIP, et celles qui ont été remboursées ou signalées.')),
+          line(Icons.insights_outlined, tr('Ton bilan te montre aussi :'), tr('tes voyages et ce que tu as payé.')),
           line(Icons.lock_outline, tr('Jamais :'), tr('tes adresses, tes trajets, tes messages.')),
           line(Icons.toggle_off_outlined, tr('Tu restes libre :'), tr('tu peux tout arrêter ici, quand tu veux.')),
           const SizedBox(height: 24),

@@ -109,9 +109,10 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
       'active' when over => ('Terminée', Urgency.normal),
       'active' => ('En cours', Urgency.normal),
       'refused' => ('Refusée', Urgency.normal),
+      'ended' when c.decidedAt == null => ('Sans réponse', Urgency.normal),
       _ => ('Arrêtée', Urgency.normal),
     };
-    final spent = c.state == 'active' || c.state == 'ended';
+    final unanswered = c.state == 'ended' && c.decidedAt == null, spent = !unanswered && {'active', 'ended'}.contains(c.state);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: AdminColors.paper, borderRadius: AdminRadii.tile, border: Border.all(color: AdminColors.line)),
@@ -121,7 +122,9 @@ class MonthlyOffersSectionState extends State<MonthlyOffersSection> {
           UrgencyPill(word, urgency),
         ]),
         const SizedBox(height: 8),
-        if (c.state == 'none') Text('Les courses ${_of(before)} ne permettaient aucune remise sans perte.', style: text.bodyMedium)
+        if (c.state == 'none') Text(c.people == 0 ? 'Aucune course ${_of(before)} ne donnait droit à une remise.'
+            : 'Les courses ${_of(before)} ne permettaient aucune remise sans perte.', style: text.bodyMedium)
+        else if (unanswered) Text('Personne n’a eu de remise ce mois-là.', style: text.bodyMedium)
         else ...[
           Text(spent ? '${francs(c.spentXaf)} utilisés sur ${francs(c.offeredXaf)} au plus' : '${francs(c.offeredXaf)} au plus',
               style: text.titleSmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
