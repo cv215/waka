@@ -510,6 +510,9 @@ class PastRideView {
   final bool disputeUntilSent;
   final RidePoint? dropoff;
 
+  /// Paid by the client, as the server counts it: a cancellation before the payment ends without any refund.
+  bool get paid => {'finished', 'client_absent'}.contains(state) || (state.startsWith('cancelled') && refundXaf != null);
+
   static const _fields = {'reservationId', 'mode', 'seats', 'priceXaf', 'refundXaf', 'state', 'createdAt', 'dropoff'};
   /// Each one optional (an older server), alone; any other field is still refused.
   static const _optional = {'endedAt', 'disputeUntil'};

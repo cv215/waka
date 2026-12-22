@@ -218,6 +218,10 @@ class ReservationView {
   /// Six digits to give the driver at boarding; shown only while the reservation can still board.
   final String? boardingCode;
 
+  /// Paid by the client, as the server counts it: a cancellation before the payment ends without any refund. Only a paid
+  /// seat may be reported (founder, 22 December 2026: no button the server always refuses).
+  bool get paid => {'confirmed', 'boarded', 'no_show'}.contains(state) || (state.startsWith('cancelled') && refundXaf != null);
+
   static ReservationView parse(Object? value) {
     try {
       final m = _exact(value, {'reservationId', 'voyageId', 'fromIndex', 'toIndex', 'seats', 'seatPriceXaf', 'totalXaf', 'state',

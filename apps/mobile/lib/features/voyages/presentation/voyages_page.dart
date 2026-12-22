@@ -636,7 +636,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
                   onPressed: () => _showQr(r)),
             if (r.state == 'awaiting_payment' && widget.login.gateway is PaymentGateway)
               FilledButton(onPressed: _busy ? null : () => _pay(r.reservationId, r.totalXaf), child: Text(tr('Payer'))),
-            TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
+            if (r.paid) TextButton(onPressed: _busy ? null : () => _report(r.reservationId), child: Text(tr('Signaler'))),
             if ({'awaiting_payment', 'confirmed'}.contains(r.state))
               TextButton(onPressed: _busy ? null : () => _confirmCancel(r), child: Text(tr('Annuler'))),
           ],

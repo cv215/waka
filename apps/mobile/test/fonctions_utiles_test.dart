@@ -6,20 +6,23 @@ import 'package:waka_mobile/features/drivers/presentation/driver_access_page.dar
 import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_guide_page.dart';
 import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
+import 'package:waka_mobile/features/home/presentation/activity_detail_page.dart';
 import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
-import 'package:waka_mobile/features/identity/data/privacy_models.dart';
+import 'package:waka_mobile/features/identity/data/privacy_models.dart' hide ActivityItem;
 import 'package:waka_mobile/features/identity/data/profile_models.dart';
 import 'package:waka_mobile/features/identity/data/ride_models.dart';
+import 'package:waka_mobile/features/identity/data/voyage_models.dart';
 import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
 import 'package:waka_mobile/features/privacy/presentation/my_data_page.dart';
 import 'package:waka_mobile/features/rides/presentation/city_ride_page.dart';
 import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 import 'package:waka_mobile/features/voyages/data/voyage_route.dart';
+import 'package:waka_mobile/features/voyages/presentation/voyages_page.dart';
 
 import 'app_variant_test.dart' show tab, variant;
 import 'city_ride_test.dart' show RideFixture, fakeRideMap;
@@ -28,7 +31,7 @@ import 'driver_hub_test.dart' show HubFixture;
 import 'driver_ride_test.dart' show DriverFixture;
 import 'identity_video_test.dart' show VideoFixture, status;
 import 'my_data_test.dart' show PrivacyFixture;
-import 'voyages_page_test.dart' show settle;
+import 'voyages_page_test.dart' show VoyageFixture, departure, iso, reservationJson, settle;
 
 // Founder, 22 December 2026 (« fais en sorte que tout marche en fait. Qu'il n'y ait pas de fonctionnalité inutile sur
 // l'application, que tout ce qui est sur l'application ait de vrais rôles »): what an application shows must be true and
@@ -256,6 +259,35 @@ void main() {
         expect(find.textContaining(unsaid), findsNothing);
       });
     }
+  });
+
+  group('« Signaler » seulement pour ce qui a été payé', () {
+    test('un trajet non payé, ou annulé avant le paiement, n’a rien à signaler', () {
+      for (final (state, refund, reportable) in const [('awaiting_payment', null, false), ('expired', null, false),
+          ('cancelled_by_client', null, false), ('cancelled_by_driver', null, false), ('cancelled_by_client', 10200, true),
+          ('cancelled_by_driver', 12000, true), ('confirmed', null, true), ('boarded', null, true), ('no_show', 8400, true)]) {
+        final seat = ReservationView.parse(reservationJson(randomLoginId(), state: state, refund: refund, fee: refund == null ? null : 15));
+        expect(ActivityItem.voyage(seat, '').reportFrom != null, reportable, reason: 'voyage $state $refund');
+      }
+      for (final (state, refund, reportable) in const [('expired', null, false), ('cancelled_by_client', null, false),
+          ('cancelled_by_driver', null, false), ('cancelled_by_driver', 370, true), ('client_absent', 370, true), ('finished', null, true)]) {
+        final ride = PastRideView.parseList([{'reservationId': randomLoginId(), 'mode': 'shared', 'seats': 1, 'priceXaf': 370,
+          'refundXaf': refund, 'state': state, 'createdAt': iso(departure), 'dropoff': null}]).single;
+        expect(ActivityItem.ride(ride, '', '').reportFrom != null, reportable, reason: 'course $state $refund');
+      }
+    });
+
+    testWidgets('« Mes réservations » : pas de bouton que le serveur refuse toujours', (tester) async {
+      variant(AppVariant.client);
+      await signedIn(tester, VoyageFixture.new, (login) => VoyagesPage(login: login), before: (s) {
+        s.reservations.add(reservationJson(s.voyageId));
+      });
+      await tester.tap(find.text('Mes réservations'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('en attente de paiement'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Annuler'), findsOneWidget);
+      expect(find.text('Signaler'), findsNothing);
+    });
   });
 
   testWidgets('changement de type refusé : le motif s’affiche au lieu de rien', (tester) async {

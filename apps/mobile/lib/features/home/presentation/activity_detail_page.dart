@@ -30,14 +30,14 @@ class ActivityItem {
     final end = r.endedAt ?? r.createdAt;
     final until = r.state != 'finished' ? null : r.disputeUntilSent ? r.disputeUntil : end.add(disputeWindow);
     return ActivityItem(kind: 'ride', reservationId: r.reservationId, title: title, at: r.createdAt, priceXaf: r.priceXaf,
-        outcome: outcome, disputeUntil: until, reportFrom: r.state == 'expired' ? null : end);
+        outcome: outcome, disputeUntil: until, reportFrom: r.paid ? end : null);
   }
 
   /// A voyage seat: its payment is contested once boarded, within 48 hours of the boarding time.
   factory ActivityItem.voyage(ReservationView t, String outcome) => ActivityItem(kind: 'voyage', reservationId: t.reservationId,
       title: tr('Voyage entre villes'), at: t.boardingAt, priceXaf: t.totalXaf, outcome: outcome,
       disputeUntil: t.state == 'boarded' ? t.boardingAt.add(disputeWindow) : null,
-      reportFrom: {'awaiting_payment', 'expired'}.contains(t.state) ? null : t.boardingAt);
+      reportFrom: t.paid ? t.boardingAt : null);
 
   /// 'ride' or 'voyage'.
   final String kind, reservationId, title, outcome;
