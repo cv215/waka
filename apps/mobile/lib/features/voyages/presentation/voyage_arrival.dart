@@ -54,9 +54,11 @@ class _PlaceDialogState extends State<_PlaceDialog> {
 /// Founder, 22 December 2026 (« Le passager doit aussi confirmer l'arrivée »): his answer pays the driver; a problem said
 /// first keeps the money for the assistance.
 class ArrivalQuestion extends StatelessWidget {
-  const ArrivalQuestion({super.key, required this.arrival, required this.busy, required this.onConfirm, required this.onReport});
+  const ArrivalQuestion({super.key, required this.arrival, required this.busy, required this.onConfirm, required this.onReport, this.reported = false});
   final VoyageArrival arrival;
   final bool busy;
+  /// He reported a problem: the money waits for the assistance, not for the four hours.
+  final bool reported;
   final VoidCallback onConfirm, onReport;
 
   @override
@@ -68,13 +70,14 @@ class ArrivalQuestion extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(tr('Es-tu bien arrivé ?'), style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        Text(due == null ? tr('Ton oui paie ton chauffeur. Un problème ? Signale-le avant.')
+        Text(reported ? tr('Problème signalé : l’argent de ton chauffeur est bloqué, l’assistance décide. Si tout est réglé, dis que tu es arrivé.')
+            : due == null ? tr('Ton oui paie ton chauffeur. Un problème ? Signale-le avant.')
             : tr('Ton oui paie ton chauffeur. Sans réponse ni signalement, il est payé {when}.',
                 {'when': tr('{day} à {time}', {'day': _dayLabel(due.toLocal()).toLowerCase(), 'time': clockTime(due)})}),
             style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         FilledButton.icon(onPressed: busy ? null : onConfirm, icon: const Icon(Icons.check), label: Text(tr('Je suis bien arrivé'))),
-        TextButton(onPressed: busy ? null : onReport, child: Text(tr('Signaler un problème'))),
+        if (!reported) TextButton(onPressed: busy ? null : onReport, child: Text(tr('Signaler un problème'))),
       ]),
     );
   }

@@ -4,7 +4,9 @@ part of 'voyages_page.dart';
 /// Audit of 21 December 2026: the passenger who paid recognises the car at the bus station: the plate first, the car and
 /// its colour, the driver's first name, then where and when he is expected. The same car as on a city ride.
 class VoyageCarCard extends StatelessWidget {
-  const VoyageCarCard({super.key, required this.car});
+  const VoyageCarCard({super.key, required this.car, this.aboard = false});
+  /// Already in the car: no advice for the meeting any more.
+  final bool aboard;
   final VoyageCar car;
 
   @override
@@ -43,8 +45,8 @@ class VoyageCarCard extends StatelessWidget {
             Text(tr('{day} à {time}', {'day': _dayLabel(car.meetingAt.toLocal()), 'time': clockTime(car.meetingAt)}), style: muted),
           ])),
         ]),
-        const SizedBox(height: 8),
-        Text(tr('Vérifie la plaque avant de monter. Sois là à l’heure : 10 min après, le chauffeur peut te déclarer absent.'), style: muted),
+        if (!aboard) const SizedBox(height: 8),
+        if (!aboard) Text(tr('Vérifie la plaque avant de monter. Sois là à l’heure : 10 min après, le chauffeur peut te déclarer absent.'), style: muted),
       ]),
     );
   }

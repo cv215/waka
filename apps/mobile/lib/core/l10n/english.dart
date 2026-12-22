@@ -2213,6 +2213,8 @@ const english = <String, String>{
       'confirmed',
   'embarqué':
       'boarded',
+  'arrivé':
+      'arrived',
   'annulée par toi':
       'cancelled by you',
   'annulée par le chauffeur':
@@ -3329,6 +3331,7 @@ const english = <String, String>{
   'Lieu exact': 'Exact place',
   'Ton oui paie ton chauffeur. Un problème ? Signale-le avant.': 'Your yes pays your driver. A problem? Report it first.',
   'Ton oui paie ton chauffeur. Sans réponse ni signalement, il est payé {when}.': 'Your yes pays your driver. Without an answer or a report, they are paid {when}.',
+  'Problème signalé : l’argent de ton chauffeur est bloqué, l’assistance décide. Si tout est réglé, dis que tu es arrivé.': 'Problem reported: your driver’s money is blocked, the support team decides. If all is settled, say that you have arrived.',
   'Je suis bien arrivé': 'I have arrived',
   'Tu es bien arrivé ?': 'Have you arrived?',
   'Ton chauffeur reçoit le reste de son argent tout de suite. Ensuite, tu as encore 48 h pour contester le paiement, dans Activité.': 'Your driver receives the rest of their money right away. You then still have 48 h to dispute the payment, in Activity.',

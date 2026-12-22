@@ -8,11 +8,13 @@ const _oldPosition = Duration(minutes: 3);
 /// the car by its driver's phone; aboard, his own phone works out the arrival, even when the driver's is off.
 class VoyageLivePage extends StatefulWidget {
   const VoyageLivePage({super.key, required this.login, required this.reservation, required this.mapBuilder, required this.readPosition,
-      this.every = const Duration(seconds: 20), this.now = DateTime.now, this.car});
+      this.every = const Duration(seconds: 20), this.now = DateTime.now, this.car, this.reported = false});
   final LoginFlow login;
   final ReservationView reservation;
   /// The car to look for at the stop (K80); null when it is not known.
   final VoyageCar? car;
+  /// He reported a problem on this seat: the money waits for the assistance.
+  final bool reported;
   final RideMapBuilder mapBuilder;
   final ReadPosition readPosition;
   final Duration every;
@@ -150,7 +152,7 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   ..._words(theme, live, plan, waiting),
                   if (_reservation.arrival case final arrival? when arrival.state == 'asked' && arrival.confirmable && _arrivals(widget.login) != null)
-                    Padding(padding: const EdgeInsets.only(top: 12), child: ArrivalQuestion(arrival: arrival, busy: _answering, onConfirm: _confirm,
+                    Padding(padding: const EdgeInsets.only(top: 12), child: ArrivalQuestion(arrival: arrival, busy: _answering, onConfirm: _confirm, reported: widget.reported,
                         // The form is with his bookings, where he comes from.
                         onReport: () => Navigator.of(context).pop()))
                   else if (_answer != null)

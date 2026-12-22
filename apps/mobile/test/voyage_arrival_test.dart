@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/features/home/presentation/activity_tab.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
@@ -100,7 +101,7 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<ArrivalFixture> open(WidgetTester tester, void Function(ArrivalFixture) ready, {Size size = const Size(360, 2600)}) async {
+Future<ArrivalFixture> open(WidgetTester tester, void Function(ArrivalFixture) ready, {Size size = const Size(360, 2600), Widget Function(LoginFlow)? page}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -115,7 +116,7 @@ Future<ArrivalFixture> open(WidgetTester tester, void Function(ArrivalFixture) r
     return (login, gateway);
   }))!;
   addTearDown(login.dispose);
-  await tester.pumpWidget(MaterialApp(home: VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null)));
+  await tester.pumpWidget(MaterialApp(home: page?.call(login) ?? VoyagesPage(login: login, pickDateTime: (_, {initial, earliest}) async => null)));
   await settle(tester);
   return gateway;
 }
@@ -164,6 +165,49 @@ void main() {
     expect(find.text('Merci ! Ton chauffeur est payé.'), findsOneWidget);
     expect(find.text('Es-tu bien arrivé ?'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('de retour sur l’onglet Voyages, la question de l’arrivée est là sans rien toucher', (tester) async {
+    final visit = ValueNotifier(0);
+    addTearDown(visit.dispose);
+    final gateway = await open(tester, (g) => g.reservations.add(reservationJson(g.voyageId, state: 'confirmed')),
+        page: (login) => ValueListenableBuilder(valueListenable: visit, builder: (_, v, _) => VoyagesPage(login: login, visit: v)));
+    await bookings(tester);
+    expect(find.text('Je suis bien arrivé'), findsNothing);
+    gateway.reservations.single.addAll({'state': 'boarded', 'boardingCode': null, 'arrival': arrivalJson('asked', confirmable: true)});
+    visit.value++;
+    await settle(tester);
+    expect(find.text('Je suis bien arrivé'), findsOneWidget);
+  });
+
+  testWidgets('Activité : un voyage à confirmer est en cours, jamais « Avant »', (tester) async {
+    var opened = 0;
+    final gateway = await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'),
+      'arrival': arrivalJson('asked', confirmable: true)}), page: (login) => ActivityTab(login: login, openRide: () {}, openBookings: () => opened++));
+    expect(gateway.reservations, hasLength(1));
+    expect(find.text('En cours'), findsOneWidget);
+    expect(find.text('Avant'), findsNothing);
+    await tester.tap(find.textContaining('Arrivée à confirmer'));
+    expect(opened, 1, reason: 'the bookings, where he confirms');
+  });
+
+  testWidgets('après un signalement, l’écran dit que l’argent est bloqué et ne promet plus d’heure', (tester) async {
+    await open(tester, (g) => g
+      ..reservations.add({...reservationJson(g.voyageId, state: 'boarded'), 'arrival': arrivalJson('asked', confirmable: true)})
+      ..incidents.add({...g.incidentJson('open', [g.msg('report', 'client', 'Laissé à Edéa.')]), 'reservationId': g.reservations.single['reservationId']}));
+    await bookings(tester);
+    expect(find.textContaining('l’assistance décide'), findsOneWidget);
+    expect(find.textContaining('Sans réponse ni signalement'), findsNothing);
+    expect(find.text('Signaler un problème'), findsNothing);
+    expect(find.text('Je suis bien arrivé'), findsOneWidget);
+  });
+
+  testWidgets('arrivé et payé : plus rien à suivre ni à vérifier', (tester) async {
+    await open(tester, (g) => g.reservations.add({...reservationJson(g.voyageId, state: 'boarded'), 'arrival': arrivalJson('paid', confirmable: false)}));
+    await bookings(tester);
+    expect(find.textContaining('· arrivé'), findsOneWidget);
+    expect(find.text('Suivre le voyage'), findsNothing);
+    expect(find.textContaining('Vérifie la plaque'), findsNothing);
   });
 
   testWidgets('en route, rien n’est demandé au passager', (tester) async {

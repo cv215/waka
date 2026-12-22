@@ -135,11 +135,13 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
-      this.route, this.routeVisit = 0, this.bookings = false, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
+      this.route, this.routeVisit = 0, this.visit = 0, this.bookings = false, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
   final LoginFlow login;
   /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
   final VoyageRoute? route;
   final int routeVisit;
+  /// A new value (the tab opened again) reads the bookings again: the page stays alive behind the other tabs.
+  final int visit;
   /// This opening shows « Mes réservations » first (a trip to come touched in Activité).
   final bool bookings;
   final PickDateTime pickDateTime;
@@ -188,6 +190,12 @@ class _VoyagesPageState extends State<VoyagesPage> {
     } on PhotoProblem {
       // Not read this time: the code stays shown, the next reading comes soon.
     }
+  }
+  /// Back on this tab: a driver who arrived meanwhile must find « Je suis bien arrivé » shown. Nothing written is lost.
+  Future<void> _readAgain() async {
+    if (_booked == null) return _refresh();
+    await _qrFlight.run(_readBookings);
+    if (mounted) setState(() => _reads++);
   }
   List<IncidentView>? _incidents;
   /// How many times the page was read: what each seat shows of its own is read again with it.
@@ -375,7 +383,10 @@ class _VoyagesPageState extends State<VoyagesPage> {
   @override
   void didUpdateWidget(VoyagesPage old) {
     super.didUpdateWidget(old);
-    if (old.routeVisit == widget.routeVisit) return;
+    if (old.routeVisit == widget.routeVisit) {
+      if (old.visit != widget.visit) unawaited(_readAgain());
+      return;
+    }
     _searchRoute();
     if (_busy) unawaited(_search()); // the reading under way began with the words of before
     _refresh();
@@ -774,7 +785,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       // The question about an arrival first: his driver waits for it.
       for (final r in [...reservations.where(_asked), ...reservations.where((r) => !_asked(r))])
         _TripCard(
-          title: Text(tr('{seats} place(s) · {totalXaf} F · {v1}', {'seats': r.seats, 'totalXaf': r.totalXaf, 'v1': _stateLabel(r.state)})),
+          title: Text(tr('{seats} place(s) · {totalXaf} F · {v1}', {'seats': r.seats, 'totalXaf': r.totalXaf, 'v1': _arrived(r) ? tr('arrivé') : _stateLabel(r.state)})),
           subtitle: Text(tr('Embarquement prévu {when}', {'when': _when(r.boardingAt)}) +
               (r.refundXaf == null || r.state == 'boarded' ? ''
                   : tr(' · remboursé {refundXaf} F (frais {feePercent} %)', {'refundXaf': r.refundXaf, 'feePercent': r.feePercent})) +
@@ -782,14 +793,16 @@ class _VoyagesPageState extends State<VoyagesPage> {
                   : '\n${tr('Code d’embarquement : {code} – à donner au chauffeur au départ, à personne d’autre.', {'code': r.boardingCode})}')),
           details: switch (r.state) {
             'awaiting_payment' when _finder != null => Text(tr('Une fois payé, tu vois ici la voiture, sa plaque et le rendez-vous.'), style: _soft),
-            'boarded' when _asked(r) => ArrivalQuestion(arrival: r.arrival!, busy: _busy, onConfirm: () => _confirmArrival(r),
+            'boarded' when _asked(r) => ArrivalQuestion(arrival: r.arrival!, busy: _busy, reported: _reported(r), onConfirm: () => _confirmArrival(r),
                 onReport: () => _report(r.reservationId)),
             // The meeting place is shown even when the car could not be read: he must know where to go.
             'confirmed' when _arrivals(widget.login) != null => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               ?_carOf(r),
               SeatMeetingCard(key: ValueKey(r.reservationId), login: widget.login, reservationId: r.reservationId, reads: _reads),
             ]),
-            'confirmed' || 'boarded' => _carOf(r),
+            'confirmed' => _carOf(r),
+            // Arrived: nothing left to find or to check.
+            'boarded' when !_arrived(r) => _carOf(r),
             'no_show' when _contestable(r) => Text(tr('Le chauffeur ou l’assistance t’a déclaré absent. Tu étais au rendez-vous ? Tu peux contester {until}.',
                 {'until': disputeUntilText(_contestUntil[r.reservationId]!, DateTime.now())}), style: _soft),
             _ => null,
@@ -814,9 +827,16 @@ class _VoyagesPageState extends State<VoyagesPage> {
     ]);
   }
 
-  Widget? _carOf(ReservationView r) => _cars[r.reservationId] != null ? VoyageCarCard(car: _cars[r.reservationId]!)
+  Widget? _carOf(ReservationView r) => _cars[r.reservationId] != null ? VoyageCarCard(car: _cars[r.reservationId]!, aboard: r.state == 'boarded')
       : _carsLost.contains(r.reservationId)
           ? Text(tr('La voiture et le rendez-vous n’ont pas pu être lus : touche Actualiser.'), style: _soft) : null;
+
+  bool _arrived(ReservationView r) => r.state == 'boarded' && r.arrival?.state == 'paid';
+
+  /// The server's rule: any report of his keeps the money for the assistance, except an answered emergency. An emergency is
+  /// read here as « Sécurité »: once answered, nothing is said rather than something wrong.
+  bool _reported(ReservationView r) => _incidents?.any((i) => i.reservationId == r.reservationId && i.viewerRole == 'client' &&
+      !(i.category == 'safety' && i.state != 'open')) ?? false;
 
   bool _asked(ReservationView r) => r.arrival?.state == 'asked' && r.arrival!.confirmable && _arrivals(widget.login) != null;
 
@@ -837,11 +857,12 @@ class _VoyagesPageState extends State<VoyagesPage> {
   }
 
   /// A paid seat, until a day after its departure.
-  bool _followed(ReservationView r) => widget.login.gateway is VoyageLiveGateway && {'confirmed', 'boarded'}.contains(r.state) &&
+  bool _followed(ReservationView r) => widget.login.gateway is VoyageLiveGateway && {'confirmed', 'boarded'}.contains(r.state) && !_arrived(r) &&
       DateTime.now().isBefore(r.boardingAt.add(const Duration(days: 1)));
 
   void _follow(ReservationView r) => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => VoyageLivePage(
-      login: widget.login, reservation: r, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition, car: _cars[r.reservationId])));
+      login: widget.login, reservation: r, mapBuilder: widget.mapBuilder, readPosition: widget.readPosition, car: _cars[r.reservationId],
+      reported: _reported(r))));
 
   /// The quick form shared with city rides (contract E1); the payment is contested from Activité only.
   Future<void> _report(String reservationId) async {
