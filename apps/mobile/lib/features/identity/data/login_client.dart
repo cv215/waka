@@ -1308,9 +1308,11 @@ class LoginClient
   );
 
   @override
-  Future<void> linkGoogle(LoginSession session, String client, String idToken) async {
-    if (!isGoogleIdToken(idToken)) throw const LoginProblem(LoginFailure.invalid);
-    await _send('/api/v1/me/google-links', null, 204, {'idToken': idToken}, _bearer(session, client));
+  Future<void> linkGoogle(LoginSession session, String client, String idToken, {String? password}) async {
+    if (!isGoogleIdToken(idToken) || (password != null && (password.isEmpty || password.length > 128))) {
+      throw const LoginProblem(LoginFailure.invalid);
+    }
+    await _send('/api/v1/me/google-links', null, 204, {'idToken': idToken, 'password': ?password}, _bearer(session, client));
   }
 
   static const _ownEmail = '/api/v1/me/email', _noEmailService = {503: LoginFailure.emailUnavailable};

@@ -3313,4 +3313,7 @@ const english = <String, String>{
   'Corriger l’adresse ou demander un autre code': 'Correct the address or ask for another code',
   'Ton adresse vient de changer. Pour protéger ton argent, ton numéro de retrait pourra être ajouté ou changé à partir du {when} (heure du Cameroun). Si tu en as déjà un, tes retraits vers lui continuent.':
       'Your address has just changed. To protect your money, your withdrawal number can be added or changed from {when} (Cameroon time). If you already have one, your withdrawals to it go on.',
+  'Pour prouver que c’est toi, saisis d’abord le mot de passe de ce compte.':
+      'To prove that it is you, first enter the password of this account.',
+  'Choisis maintenant le compte Google à associer.': 'Now choose the Google account to link.',
 };

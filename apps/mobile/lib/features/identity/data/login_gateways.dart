@@ -56,7 +56,8 @@ abstract interface class GoogleSignInGateway {
   Future<LoginSession> googleSession(String idToken, String client);
   Future<SignInMethods> signInMethods(LoginSession session, String client);
   /// 409 [LoginFailure.conflict]: this Google account opens another Ouimoon account. 422: this one already has one.
-  Future<void> linkGoogle(LoginSession session, String client, String idToken);
+  /// K81: an account that has a password gives it; 422 with the code WRONG_PROOF when it is wrong.
+  Future<void> linkGoogle(LoginSession session, String client, String idToken, {String? password});
   void dispose();
 }
 

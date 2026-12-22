@@ -27,8 +27,9 @@ import tools.jackson.core.json.JsonFactory;
  * <ul>
  *   <li>{@code POST /api/v1/auth/google-sessions} {idToken, clientInstanceRef}: the same session answer as an SMS sign-in.</li>
  *   <li>{@code GET /api/v1/me/sign-in-methods}: {phone, google, googleAvailable}.</li>
- *   <li>{@code POST /api/v1/me/google-links} {idToken}: 204 ; 409 if this Google account opens another account, 422 if
- *   this account already has a Google account.</li>
+ *   <li>{@code POST /api/v1/me/google-links} {idToken}, or {idToken, password} for an account that has a password (K81): 204 ;
+ *   409 if this Google account opens another account, 422 if this account already has a Google account, 422 WRONG_PROOF for a
+ *   wrong password, 503 PROOF_NEEDED when it is missing, 429 after too many wrong ones.</li>
  *   <li>{@code POST /api/v1/me/phone-links} {challengeId, phoneNumber, code} with Idempotency-Key: 204 ; 409 if the
  *   number opens another account, 422 if this account already has another number.</li>
  * </ul>
@@ -82,13 +83,20 @@ public class GoogleSignInController {
 
     @PostMapping(path = "/api/v1/me/google-links", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Void> linkGoogle(HttpServletRequest request) throws IOException {
-        char[] token = MeRequestReader.bearer(request);
+        char[] token = MeRequestReader.bearer(request), password = null;
         try {
             String client = MeRequestReader.client(request);
-            var input = LoginRequestReader.googleBody(request, Set.of("idToken"));
-            invoke(() -> { service().linkGoogle(token, client, input.get("idToken")); return Boolean.TRUE; });
+            var input = LoginRequestReader.linkBody(request);
+            String secret = input.remove("password");
+            if (secret != null && (secret.isEmpty() || secret.length() > 512)) throw LoginRequestReader.invalid();
+            password = secret == null ? null : secret.toCharArray();
+            char[] given = password;
+            invoke(() -> { service().linkGoogle(token, client, given, input.get("idToken")); return Boolean.TRUE; });
             return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
-        } finally { Arrays.fill(token, '\0'); }
+        } finally {
+            Arrays.fill(token, '\0');
+            if (password != null) Arrays.fill(password, '\0');
+        }
     }
 
     @PostMapping(path = "/api/v1/me/phone-links", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -122,7 +130,15 @@ public class GoogleSignInController {
         try { return operation.get(); }
         catch (GoogleSignInService.Unavailable unavailable) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE); }
         catch (GoogleSignInService.Refused refused) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED); }
-        catch (com.waka.identity.email.EmailException error) { throw EmailSignInController.status(error); }
+        catch (com.waka.identity.email.EmailException error) {
+            throw switch (error.code()) {
+                case WRONG_PROOF -> new ProfileHttpException(HttpStatus.UNPROCESSABLE_CONTENT, "WRONG_PROOF");
+                // Only an app installed before leaves the password out. It reads a 503 as « Service momentanément indisponible.
+                // Réessaie plus tard. »; any other status would tell it something false about one of the two accounts.
+                case PROOF_NEEDED -> new ProfileHttpException(HttpStatus.SERVICE_UNAVAILABLE, "PROOF_NEEDED");
+                default -> EmailSignInController.status(error);
+            };
+        }
         catch (OtpException error) {
             throw new ResponseStatusException(switch (error.code()) {
                 case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;

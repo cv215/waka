@@ -23,6 +23,8 @@ class GoogleGateway extends Gateway implements GoogleSignInGateway, PayoutNumber
   final googleTokens = <String>[], payoutPhones = <String>[], payoutCodes = <String>[];
   SignInMethods methods = const SignInMethods(phone: false, google: true, googleAvailable: true, email: true, password: false);
   LoginFailure? linkFailure, payoutFailure, confirmFailure;
+  String? linkCode;
+  final linkPasswords = <String?>[];
   String? codeId;
   @override
   Future<LoginSession> googleSession(String idToken, String client) async {
@@ -32,8 +34,9 @@ class GoogleGateway extends Gateway implements GoogleSignInGateway, PayoutNumber
   @override
   Future<SignInMethods> signInMethods(LoginSession session, String client) async => methods;
   @override
-  Future<void> linkGoogle(LoginSession session, String client, String idToken) async {
-    if (linkFailure != null) throw LoginProblem(linkFailure!);
+  Future<void> linkGoogle(LoginSession session, String client, String idToken, {String? password}) async {
+    linkPasswords.add(password);
+    if (linkFailure != null) throw LoginProblem(linkFailure!, code: linkCode);
     methods = SignInMethods(phone: methods.phone, google: true, googleAvailable: true, email: methods.email,
         password: methods.password);
   }
@@ -158,6 +161,46 @@ void main() {
     }
   }));
 
+  test('associer Google : le mot de passe part avec la preuve, et chaque refus reste lisible', () => withRealHttp(() async {
+    final context = randomLoginId(), bodies = <Object?>[];
+    final signedIn = session();
+    var status = 204;
+    String? problem;
+    final (server, client) = await serve((request) async {
+      expect(request.uri.path, '/api/v1/me/google-links');
+      bodies.add(jsonDecode(await utf8.decoder.bind(request).join()));
+      request.response.statusCode = status;
+      if (problem == null) return;
+      request.response.headers.contentType = ContentType('application', 'problem+json');
+      request.response.write(jsonEncode({'code': problem}));
+    });
+    try {
+      await client.linkGoogle(signedIn, context, idToken);
+      await client.linkGoogle(signedIn, context, idToken, password: 'Soleil de Kribi 7');
+      expect(bodies, [{'idToken': idToken}, {'idToken': idToken, 'password': 'Soleil de Kribi 7'}]);
+      for (final (answer, code, failure, kept) in [
+        (422, 'WRONG_PROOF', LoginFailure.alreadyLinked, 'WRONG_PROOF'),
+        (409, 'CONFLICT', LoginFailure.conflict, null),
+        (429, 'RATE_LIMITED', LoginFailure.limited, null),
+        (503, 'PROOF_NEEDED', LoginFailure.unavailable, null),
+      ]) {
+        status = answer;
+        problem = code;
+        await expectLater(client.linkGoogle(signedIn, context, idToken, password: 'Soleil'),
+            throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', failure).having((p) => p.code, 'code', kept)));
+      }
+      final sent = bodies.length;
+      for (final bad in ['', 'x' * 129]) {
+        await expectLater(client.linkGoogle(signedIn, context, idToken, password: bad),
+            throwsA(isA<LoginProblem>().having((p) => p.failure, 'failure', LoginFailure.invalid)));
+      }
+      expect(bodies.length, sent);
+    } finally {
+      client.dispose();
+      await server.close(force: true);
+    }
+  }));
+
   test('une réponse incohérente sur les moyens de connexion est refusée', () {
     expect(() => SignInMethods.parse({'phone': false, 'google': false, 'googleAvailable': true, 'email': false, 'password': true}),
         throwsA(isA<LoginProblem>()));
@@ -219,6 +262,9 @@ void main() {
   });
 
   group('Compte > Moyens de connexion', () {
+    const withPassword = SignInMethods(phone: false, google: false, googleAvailable: true, email: true, password: true);
+    final password = find.byKey(const ValueKey('Ton mot de passe actuel'));
+
     Future<GoogleGateway> open(WidgetTester tester, {SignInMethods? methods, bool payoutFirst = false}) async {
       final gateway = GoogleGateway();
       if (methods != null) gateway.methods = methods;
@@ -227,7 +273,8 @@ void main() {
       await login.initialize();
       await login.signInWithGoogle(idToken);
       await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(),
-          home: SignInMethodsPage(login: login, payoutFirst: payoutFirst)));
+          home: SignInMethodsPage(key: UniqueKey(), login: login, payoutFirst: payoutFirst,
+              googleButton: (onToken, enabled) => FilledButton(onPressed: enabled ? () => onToken(idToken) : null, child: const Text('Google')))));
       await tester.pumpAndSettle();
       return gateway;
     }
@@ -293,6 +340,63 @@ void main() {
       await tester.tap(find.text('Recevoir un code par e-mail'));
       await tester.pumpAndSettle();
       expect(find.text('L’envoi des e-mails n’est pas encore ouvert. Réessaie plus tard.'), findsOneWidget);
+    });
+
+    testWidgets('associer Google demande d’abord le mot de passe du compte ; un mot de passe faux se retape', (tester) async {
+      final gateway = await open(tester, methods: withPassword);
+      expect(find.text('Google'), findsNothing, reason: 'the password comes before Google');
+      await tester.tap(find.text('Continuer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Saisis ton mot de passe.'), findsOneWidget);
+      expect(find.text('Google'), findsNothing);
+
+      await tester.enterText(password, 'Soleil de Kribi');
+      await tester.tap(find.text('Continuer'));
+      await tester.pumpAndSettle();
+      expect(password, findsNothing);
+      expect(find.text('Choisis maintenant le compte Google à associer.'), findsOneWidget);
+      gateway.linkFailure = LoginFailure.alreadyLinked;
+      gateway.linkCode = 'WRONG_PROOF';
+      await tester.tap(find.text('Google'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mot de passe incorrect.'), findsOneWidget);
+      expect(find.textContaining('a déjà son propre compte Google'), findsNothing);
+      expect(tester.widget<TextField>(password).controller!.text, isEmpty);
+
+      await tester.enterText(password, 'Soleil de Kribi 7');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Mot de passe incorrect.'), findsNothing);
+      // Another Google account may be chosen without typing the password again.
+      gateway.linkFailure = LoginFailure.conflict;
+      gateway.linkCode = null;
+      await tester.tap(find.text('Google'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ce compte Google ouvre déjà un autre compte Ouimoon.'), findsOneWidget);
+      gateway.linkFailure = null;
+      await tester.tap(find.text('Google'));
+      await tester.pumpAndSettle();
+      expect(gateway.linkPasswords, ['Soleil de Kribi', 'Soleil de Kribi 7', 'Soleil de Kribi 7']);
+      expect(find.text('Ton compte Google est associé : il ouvre maintenant ce compte Ouimoon.'), findsOneWidget);
+      expect(find.text('Associé'), findsOneWidget);
+      expect(password, findsNothing);
+    });
+
+    testWidgets('associer Google : on peut revenir en arrière, et un compte sans mot de passe n’en donne pas', (tester) async {
+      await open(tester, methods: withPassword);
+      await tester.enterText(password, 'Soleil de Kribi 7');
+      await tester.tap(find.text('Continuer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(password).controller!.text, isEmpty);
+
+      final phone = await open(tester, methods: const SignInMethods(phone: true, google: false, googleAvailable: true, email: false, password: false));
+      expect(password, findsNothing);
+      await tester.tap(find.text('Google'));
+      await tester.pumpAndSettle();
+      expect(phone.linkPasswords, [null]);
+      expect(find.text('Associé'), findsOneWidget);
     });
 
     testWidgets('un compte sans adresse e-mail apprend pourquoi le code ne part pas', (tester) async {

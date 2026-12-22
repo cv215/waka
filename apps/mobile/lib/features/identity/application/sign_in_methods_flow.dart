@@ -19,6 +19,8 @@ class SignInMethodsFlow extends ChangeNotifier {
   /// The number being set and its code. Kept in memory only: after a restart, a new code is asked.
   String? payoutPhone, payoutCodeId;
   LoginFailure? failure;
+  /// The server's own word for a refusal: WRONG_PROOF, the password given to link Google is wrong.
+  String? code;
   /// With [LoginFailure.limited]: the wait the server asked for (Retry-After), when it said one.
   Duration? retryAfter;
   String? notice;
@@ -41,8 +43,9 @@ class SignInMethodsFlow extends ChangeNotifier {
     }
   });
 
-  Future<void> linkGoogle(String idToken) => _run((session, client) async {
-    await _gateway!.linkGoogle(session, client, idToken);
+  /// [password]: the account's own, when it has one. Google opens the account from then on: an open session is not enough.
+  Future<void> linkGoogle(String idToken, {String? password}) => _run((session, client) async {
+    await _gateway!.linkGoogle(session, client, idToken, password: password);
     notice = tr('Ton compte Google est associé : il ouvre maintenant ce compte Ouimoon.');
     methods = await _gateway!.signInMethods(session, client);
   });
@@ -82,6 +85,13 @@ class SignInMethodsFlow extends ChangeNotifier {
     _changed();
   }
 
+  void clearFailure() {
+    if (busy) return;
+    failure = null;
+    code = null;
+    _changed();
+  }
+
   Future<void> _run(Future<void> Function(LoginSession session, String client) operation) async {
     final session = login.session, client = login.clientInstance;
     if (busy || _closed) return;
@@ -92,6 +102,7 @@ class SignInMethodsFlow extends ChangeNotifier {
     }
     busy = true;
     failure = null;
+    code = null;
     retryAfter = null;
     notice = null;
     _changed();
@@ -99,6 +110,7 @@ class SignInMethodsFlow extends ChangeNotifier {
       await operation(session, client);
     } on LoginProblem catch (problem) {
       failure = problem.failure;
+      code = problem.code;
       retryAfter = problem.retryAfter;
       // A refusal is a wrong code, a refused Google sign-in, or a session that ended: reading the account tells which.
       if (problem.failure == LoginFailure.denied) {

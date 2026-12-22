@@ -49,9 +49,11 @@ public final class GoogleSignInService {
         return sessions.openGoogle(identity.subject(), idToken, identity.expiresAt(), client);
     }
 
-    public void linkGoogle(char[] token, String client, String idToken) {
+    /** @param password the one of the signed-in account, asked when it has one (EmailAccounts); null when none was given */
+    public void linkGoogle(char[] token, String client, char[] password, String idToken) {
         var identity = check(idToken);
-        sessions.linkGoogle(token, client, identity.subject(), idToken, identity.expiresAt());
+        if (emails != null) emails.linkGoogle(token, client, password, identity.subject(), idToken, identity.expiresAt());
+        else sessions.linkGoogle(token, client, identity.subject(), idToken, identity.expiresAt());
     }
 
     /** K81: the new address of an account without a password; the Google account that opens it is the proof. */

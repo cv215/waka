@@ -210,16 +210,28 @@ public final class PersistentSessionService {
         });
     }
 
-    /** Links a Google account to the signed-in account, so that both open it. A Google account opens one account only. */
+    /**
+     * Links a Google account to the signed-in account, so that both open it. A Google account opens one account only. An
+     * account that has a password goes through {@link EmailAccounts#linkGoogle}, which checks it: nothing is linked here.
+     */
     public void linkGoogle(char[] token, String client, String googleSubject, String idToken, Instant tokenExpiresAt) {
+        Boolean unchecked = linkGoogle(token, client, googleSubject, idToken, tokenExpiresAt, account -> Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT password_hash IS NOT NULL FROM identity_account WHERE gate_hash=? AND id=?", Boolean.class, gate, account.toString())) ? Boolean.TRUE : null);
+        if (unchecked != null) throw failure(SessionException.Code.SERVICE_UNAVAILABLE);
+    }
+
+    /** The same, once {@code refusal} has said nothing (null) about the account, in the same transaction; else what it said. */
+    <R> R linkGoogle(char[] token, String client, String googleSubject, String idToken, Instant tokenExpiresAt, Function<UUID, R> refusal) {
         validateGoogle(googleSubject, idToken, tokenExpiresAt);
-        withAuthenticatedSession(token, client, session -> {
+        return withAuthenticatedSession(token, client, session -> {
+            R refused = refusal.apply(session.accountId());
+            if (refused != null) return refused;
             useGoogleToken(idToken, tokenExpiresAt, now());
             String googleHash = crypto.googleHash(googleSubject);
             var owners = jdbc.query("SELECT id FROM identity_account WHERE gate_hash=? AND google_lookup_mac=? FOR UPDATE",
                     (rs, n) -> UUID.fromString(rs.getString(1)), gate, googleHash);
             if (!owners.isEmpty()) {
-                if (owners.getFirst().equals(session.accountId())) return Boolean.TRUE;
+                if (owners.getFirst().equals(session.accountId())) return null;
                 throw failure(SessionException.Code.GOOGLE_ALREADY_USED);
             }
             var current = jdbc.query("SELECT google_lookup_mac FROM identity_account WHERE gate_hash=? AND id=? FOR UPDATE",
@@ -228,7 +240,7 @@ public final class PersistentSessionService {
             jdbc.update("UPDATE identity_account SET google_lookup_mac=?,google_linked_at=? WHERE gate_hash=? AND id=?",
                     googleHash, sql(now()), gate, session.accountId().toString());
             MoneySeals.sealValues(jdbc, gate, MoneySeals.Kind.GOOGLE, session.accountId().toString(), googleHash);
-            return Boolean.TRUE;
+            return null;
         });
     }
 

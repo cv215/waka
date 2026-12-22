@@ -201,21 +201,74 @@ class AccountEmailMySqlVerificationTest {
         int sent = mailbox.sent.size();
         assertCode(EmailException.Code.WRONG_PROOF, () -> emails.startAddressChange(paul.token, client, AMINA, OTHER, null));
         assertCode(EmailException.Code.INVALID_REQUEST, () -> emails.startAddressChange(paul.token, client, AMINA, new char[0], null));
-        // They link their own Google account with the open session, then give it as proof: this account has a password.
-        String theirs = googleToken();
-        sessions.linkGoogle(paul.token, client, "108234567890123456783", theirs, clock.instant().plusSeconds(3_600));
+        // Even the Google account linked to this account is not the proof: it has a password.
+        emails.linkGoogle(paul.token, client, PASSWORD, "108234567890123456783", googleToken(), clock.instant().plusSeconds(3_600));
         assertCode(EmailException.Code.PROOF_NEEDED, () -> emails.startAddressChange(paul.token, client, AMINA, "108234567890123456783", googleToken(),
                 clock.instant().plusSeconds(3_600), null));
         assertCode(EmailException.Code.INVALID_CREDENTIALS, () -> emails.startAddressChange(paul.token, otherClient, AMINA, PASSWORD, null), "another device");
         assertEquals(sent, mailbox.sent.size(), "nothing leaves without the proof");
-        // One wrong password was tried: nine more, then the address is locked, here and at the sign-in.
-        for (int i = 1; i < 10; i++) assertCode(EmailException.Code.WRONG_PROOF, () -> emails.startAddressChange(paul.token, client, AMINA, OTHER, null));
+        // Ten wrong passwords, then the address is locked, here and at the sign-in.
+        for (int i = 0; i < 10; i++) assertCode(EmailException.Code.WRONG_PROOF, () -> emails.startAddressChange(paul.token, client, AMINA, OTHER, null));
         assertEquals(15 * 60, retryAfter(() -> emails.startAddressChange(paul.token, client, AMINA, PASSWORD, null)));
         assertCode(EmailException.Code.RATE_LIMITED, () -> emails.signIn(PAUL, PASSWORD, client));
         clock.advance(15 * 60);
         assertNotNull(emails.startAddressChange(paul.token, client, AMINA, PASSWORD, null));
         assertEquals(PAUL, emails.ownAddress(paul.token, client).email());
     }
+
+    /** Whoever holds the open session could link their own Google account, and keep the account even after a new password. */
+    @Test void aGoogleAccountIsLinkedWithThePasswordOfTheAccount() {
+        String theirs = "108234567890123456783", his = "108234567890123456784";
+        Person paul = signUp(PAUL, client);
+        Instant until = clock.instant().plusSeconds(3_600);
+        String token = googleToken();
+        assertCode(EmailException.Code.PROOF_NEEDED, run(() -> emails.linkGoogle(paul.token, client, null, theirs, token, until)), "an app that does not ask for it");
+        assertEquals(0, failures(), "no password was tried");
+        assertCode(EmailException.Code.INVALID_CREDENTIALS, run(() -> emails.linkGoogle(paul.token, otherClient, PASSWORD, theirs, token, until)), "another device");
+        for (int i = 0; i < 10; i++) assertCode(EmailException.Code.WRONG_PROOF, run(() -> emails.linkGoogle(paul.token, client, OTHER, theirs, token, until)));
+        assertEquals(15 * 60, retryAfter(() -> { emails.linkGoogle(paul.token, client, PASSWORD, theirs, token, until); return null; }));
+        assertCode(EmailException.Code.RATE_LIMITED, () -> emails.signIn(PAUL, PASSWORD, client), "counted with the failed sign-ins");
+        assertCode(EmailException.Code.RATE_LIMITED, () -> emails.startAddressChange(paul.token, client, AMINA, PASSWORD, null));
+        assertFalse(sessions.signInMethods(paul.token, client).google());
+        assertNotEquals(paul.account, google(theirs, null).account, "their Google account opens their own account");
+
+        clock.advance(15 * 60);
+        // A password of theirs, put by hand in the database, is not the one of the account.
+        String kept = jdbc.queryForObject("SELECT password_hash FROM identity_account WHERE gate_hash=? AND id=?", String.class, gate, paul.account.toString());
+        jdbc.update("UPDATE identity_account SET password_hash=? WHERE gate_hash=? AND id=?", new PasswordHasher(1_000, random).hash(OTHER), gate, paul.account.toString());
+        assertCode(EmailException.Code.WRONG_PROOF, run(() -> emails.linkGoogle(paul.token, client, OTHER, his, token, until)));
+        jdbc.update("UPDATE identity_account SET password_hash=? WHERE gate_hash=? AND id=?", kept, gate, paul.account.toString());
+        // A Google account that opens another account stays there.
+        assertEquals(SessionException.Code.GOOGLE_ALREADY_USED,
+                assertThrows(SessionException.class, () -> emails.linkGoogle(paul.token, client, PASSWORD, theirs, googleToken(), until)).code());
+        // Without EmailAccounts nobody checks the password: nothing is linked.
+        assertThrows(SessionException.class, () -> sessions.linkGoogle(paul.token, client, his, googleToken(), until));
+        assertFalse(sessions.signInMethods(paul.token, client).google());
+
+        emails.linkGoogle(paul.token, client, PASSWORD, his, token, until);
+        assertEquals(0, failures());
+        assertEquals(paul.account, google(his, null).account, "both open it");
+        assertEquals(paul.account, signIn(PAUL, client).account);
+    }
+
+    @Test void anAccountWithoutAPasswordLinksGoogleAsBefore() {
+        Person grace = google("108234567890123456781", GRACE);
+        Instant until = clock.instant().plusSeconds(3_600);
+        emails.linkGoogle(grace.token, client, null, "108234567890123456781", googleToken(), until);
+        assertEquals(SessionException.Code.ALREADY_LINKED,
+                assertThrows(SessionException.class, () -> emails.linkGoogle(grace.token, client, null, "108234567890123456784", googleToken(), until)).code());
+        // An account of the first weeks, opened with a number: neither password nor Google.
+        jdbc.update("UPDATE identity_account SET google_lookup_mac=NULL,google_linked_at=NULL WHERE gate_hash=? AND id=?", gate, grace.account.toString());
+        emails.linkGoogle(grace.token, client, null, "108234567890123456784", googleToken(), until);
+        assertEquals(grace.account, google("108234567890123456784", null).account);
+        // The other way round: a password is only ever added with the code sent to the address, and every open session ends.
+        UUID reset = emails.startReset(GRACE, client);
+        assertEquals(GRACE, mailbox.last().to());
+        try (SessionGrant grant = emails.confirmReset(reset, mailbox.code(), PASSWORD, client)) { assertEquals(grace.account, grant.accountId()); }
+        assertThrows(SessionException.class, () -> sessions.authenticate(grace.token, client));
+    }
+
+    private int failures() { return jdbc.queryForObject("SELECT COUNT(*) FROM identity_password_failure WHERE gate_hash=?", Integer.class, gate); }
 
     @Test void anAccountWithoutAPasswordGivesItsOwnGoogleAccountOnce() {
         Person grace = google("108234567890123456781", GRACE);

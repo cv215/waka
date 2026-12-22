@@ -58,6 +58,11 @@ final class LoginRequestReader {
         return body(request, Set.of("email"), Set.of("password", "idToken"), 8192, 4096);
     }
 
+    /** K81: a Google account to link, and the password of the signed-in account when it has one. */
+    static Map<String, String> linkBody(HttpServletRequest request) throws IOException {
+        return body(request, Set.of("idToken"), Set.of("password"), 8192, 4096);
+    }
+
     /** « Personnes » (founder, 21 December 2026): what is searched may be a whole address, 254 characters. */
     static Map<String, String> searchBody(HttpServletRequest request, Set<String> expected, Set<String> optional) throws IOException {
         return body(request, expected, optional, 2048, 254);
