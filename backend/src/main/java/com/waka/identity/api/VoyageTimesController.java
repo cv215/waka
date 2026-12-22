@@ -115,7 +115,7 @@ public final class VoyageTimesController {
                         }
                         case "stops" -> {
                             if (stops != null || value != JsonToken.START_ARRAY) throw LoginRequestReader.invalid();
-                            stops = plannedStops(parser);
+                            stops = plannedStops(rawStops(parser));
                         }
                         case "shortBreaks" -> {
                             if (shortBreaks != null || value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[0-6]")) throw LoginRequestReader.invalid();
@@ -142,21 +142,38 @@ public final class VoyageTimesController {
         return Instant.parse(text);
     }
 
-    /** Exactly [{placeId, detail?, waitMinutes}], 2 to 6 stops, each wait one the server knows. */
-    static List<VoyageSchedule.StopInput> plannedStops(JsonParser parser) {
-        List<VoyageSchedule.StopInput> stops = new ArrayList<>();
+    /** One value of a stop as sent: a string, or a whole number. */
+    record Raw(String text, boolean number) { }
+
+    /** The stops of a body, 6 at most, each an object of strings and whole numbers, every name once; read before knowing which form. */
+    static List<Map<String, Raw>> rawStops(JsonParser parser) {
+        List<Map<String, Raw>> stops = new ArrayList<>();
         while (parser.nextToken() != JsonToken.END_ARRAY) {
             if (parser.currentToken() != JsonToken.START_OBJECT || stops.size() >= 6) throw LoginRequestReader.invalid();
-            Map<String, String> item = new HashMap<>();
+            Map<String, Raw> item = new HashMap<>();
             while (parser.nextToken() != JsonToken.END_OBJECT) {
                 String name = parser.getString();
                 JsonToken value = parser.nextToken();
-                boolean text = Set.of("placeId", "detail").contains(name) && value == JsonToken.VALUE_STRING;
-                boolean number = name.equals("waitMinutes") && value == JsonToken.VALUE_NUMBER_INT;
-                if (item.containsKey(name) || !(text || number)) throw LoginRequestReader.invalid();
-                item.put(name, parser.getText());
+                if (item.containsKey(name) || item.size() >= 3 || value != JsonToken.VALUE_STRING && value != JsonToken.VALUE_NUMBER_INT) {
+                    throw LoginRequestReader.invalid();
+                }
+                item.put(name, new Raw(parser.getText(), value == JsonToken.VALUE_NUMBER_INT));
             }
-            String place = item.get("placeId"), wait = item.get("waitMinutes"), detail = item.get("detail");
+            stops.add(item);
+        }
+        return stops;
+    }
+
+    /** Exactly [{placeId, detail?, waitMinutes}], 2 to 6 stops, each wait one the server knows. */
+    static List<VoyageSchedule.StopInput> plannedStops(List<Map<String, Raw>> raw) {
+        List<VoyageSchedule.StopInput> stops = new ArrayList<>();
+        for (var item : raw) {
+            for (var field : item.entrySet()) {
+                boolean text = Set.of("placeId", "detail").contains(field.getKey()) && !field.getValue().number();
+                boolean number = field.getKey().equals("waitMinutes") && field.getValue().number();
+                if (!(text || number)) throw LoginRequestReader.invalid();
+            }
+            String place = text(item.get("placeId")), wait = text(item.get("waitMinutes")), detail = text(item.get("detail"));
             if (place == null || !place.matches("[A-Za-z0-9_-]{1,40}") || wait == null || !wait.matches("0|[1-9][0-9]{1,2}")
                     || detail != null && detail.length() > 200) throw LoginRequestReader.invalid();
             int minutes = Integer.parseInt(wait);
@@ -166,4 +183,6 @@ public final class VoyageTimesController {
         if (stops.size() < 2) throw LoginRequestReader.invalid();
         return List.copyOf(stops);
     }
+
+    private static String text(Raw raw) { return raw == null ? null : raw.text(); }
 }

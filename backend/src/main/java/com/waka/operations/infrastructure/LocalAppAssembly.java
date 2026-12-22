@@ -625,9 +625,11 @@ public class LocalAppAssembly {
         throw new IllegalStateException("MAPS_DAILY_LIMIT");
     }
     @Bean PersistentVoyageService voyages(PersistentSessionService sessions, JdbcTemplate jdbc, PersistentDriverApplicationService applications,
-            PersistentProfileService profiles, Clock clock, com.waka.controls.AppControls appControls) {
+            PersistentProfileService profiles, Clock clock, com.waka.controls.AppControls appControls,
+            com.waka.mobility.voyage.VoyageSchedule schedule) {
         var voyages = new PersistentVoyageService(sessions, jdbc, applications, profiles, profileCrypto("voyage"), clock);
         voyages.askingFirst(appControls::require);
+        voyages.useSchedule(schedule);
         return voyages;
     }
     /** Founder, 15 December 2026: the road of a voyage (one maps call a day at most per pair of towns) and the voyage on the road. */

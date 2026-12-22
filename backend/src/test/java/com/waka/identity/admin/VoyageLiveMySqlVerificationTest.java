@@ -9,7 +9,9 @@ import com.waka.geo.RoutePathProvider;
 import com.waka.mobility.voyage.PersistentVoyageService;
 import com.waka.mobility.voyage.VoyageException;
 import com.waka.mobility.voyage.VoyageLiveService;
+import com.waka.mobility.voyage.VoyagePlaces;
 import com.waka.mobility.voyage.VoyageRoads;
+import com.waka.mobility.voyage.VoyageSchedule;
 import com.waka.identity.admission.AdmissionCrypto;
 import com.waka.identity.admission.AdmissionReviewService;
 import com.waka.identity.admission.DocumentCatalog;
@@ -129,6 +131,20 @@ class VoyageLiveMySqlVerificationTest {
         voyages = new PersistentVoyageService(sessions, jdbc, applications, new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
         live = new VoyageLiveService(sessions, jdbc, new VoyageRoads(RoutePathProvider.STRAIGHT, clock),
                 new ProfileCrypto(keys[11], keys[12], "test-key", random), clock);
+        // Founder, 22 December 2026: the times come from the places and the engine, an hour of road between two of them.
+        var places = new VoyagePlaces(new java.io.ByteArrayInputStream(String.join("\n",
+                String.join("\t", "yde", "Yaoundé", "", "Centre", "3.864", "11.517", "100", "osm", "ville"),
+                String.join("\t", "eda", "Edéa", "", "Littoral", "3.799", "10.126", "100", "osm", "ville"),
+                String.join("\t", "dla", "Douala", "", "Littoral", "4.05", "9.7", "100", "osm", "ville"),
+                String.join("\t", "nkb", "Nkolbisson", "", "Centre", "3.87", "11.45", "40", "osm", "village"))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        voyages.useSchedule(new VoyageSchedule(sessions, places, new VoyageRoads(new RoutePathProvider() {
+            @Override public String encodedPath(List<GeoPoint> stops) { throw new AssertionError(); }
+            @Override public Road road(GeoPoint from, GeoPoint to) throws com.waka.geo.RouteDistanceProvider.RouteUnavailableException {
+                if (engineDown) throw new com.waka.geo.RouteDistanceProvider.RouteUnavailableException();
+                return new Road(100_000, legSeconds, "_p~iF~ps|U");
+            }
+        }, clock, 60, 2_000), clock));
         BufferedImage image = new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB);
         var out = new ByteArrayOutputStream();
         ImageIO.write(image, "jpeg", out);
@@ -181,6 +197,80 @@ class VoyageLiveMySqlVerificationTest {
                 new PersistentVoyageService.Stop("Edéa", start.plus(Duration.ofHours(3))),
                 new PersistentVoyageService.Stop("Douala, Akwa", start.plus(Duration.ofHours(4)))), 4,
                 Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000), shortBreaks, mealBreaks);
+    }
+
+    private int legSeconds = 3_600;
+    private boolean engineDown;
+    private static VoyageSchedule.StopInput at(String place, String detail, int wait) { return new VoyageSchedule.StopInput(place, detail, wait); }
+    private static final Map<String, Integer> PRICES = Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000);
+
+    /** Paul's trip chosen in the list: Yaoundé (gare de Mvan), half an hour at Edéa, Douala; leaving at {@code departure}. */
+    private PersistentVoyageService.VoyageView planned(UUID key, Instant departure, int wait) {
+        start = departure;
+        return voyages.publishPlanned(paul.token, client, key, departure, List.of(at("yde", "gare de Mvan", 0), at("eda", null, wait),
+                at("dla", null, 0)), 4, PRICES, 0, 0);
+    }
+    private Instant inThreeHours() { return clock.instant().plus(Duration.ofHours(3)).truncatedTo(java.time.temporal.ChronoUnit.MINUTES); }
+
+    /** Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »). */
+    @Test void theServerCalculatesEveryTimeFromTheDeparture() {
+        var view = planned(UUID.randomUUID(), inThreeHours(), 30);
+        assertEquals(List.of("Yaoundé, gare de Mvan", "Edéa", "Douala"), view.stops().stream().map(PersistentVoyageService.Stop::place).toList());
+        assertEquals(List.of(start, start.plus(Duration.ofMinutes(100)), start.plus(Duration.ofMinutes(170))),
+                view.stops().stream().map(PersistentVoyageService.Stop::plannedAt).toList(), "the time the car leaves each stop");
+        assertEquals(List.of(new PersistentVoyageService.StopTimes(start, 0), new PersistentVoyageService.StopTimes(start.plus(Duration.ofMinutes(70)), 30),
+                new PersistentVoyageService.StopTimes(start.plus(Duration.ofMinutes(170)), 0)), view.times(), "1 h of road and 10 min of margin");
+        var row = jdbc.queryForMap("SELECT place_id,wait_minutes,arrives_at,planned_at,latitude,longitude,arrived_at,left_at FROM voyage_stop "
+                + "WHERE gate_hash=? AND voyage_id=? AND stop_index=1", gate, view.voyageId().toString());
+        assertEquals("eda", row.get("place_id"));
+        assertEquals(30, ((Number) row.get("wait_minutes")).intValue());
+        assertEquals(new BigDecimal("3.799000"), row.get("latitude"));
+        assertNull(row.get("arrived_at"));
+        assertNull(row.get("left_at"));
+        assertEquals(view.times(), voyages.mine(paul.token, client).getFirst().times(), "read again the same");
+        // Who boards at Edéa boards when the car leaves it: the money rules read that time, as before.
+        var seat = voyages.reserve(stranger.token, client, UUID.randomUUID(), view.voyageId(), 1, 2, 1);
+        assertEquals(start.plus(Duration.ofMinutes(100)), seat.boardingAt());
+    }
+
+    @Test void aVoyageOfBeforeShowsItsTimesAsTyped() {
+        var view = trip(0, 0);
+        assertEquals(view.stops().stream().map(s -> new PersistentVoyageService.StopTimes(s.plannedAt(), 0)).toList(), view.times());
+    }
+
+    @Test void anEngineThatDoesNotAnswerPublishesNothing() {
+        engineDown = true;
+        refused(VoyageException.Code.ROUTE_UNAVAILABLE, () -> planned(UUID.randomUUID(), inThreeHours(), 30));
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage WHERE gate_hash=?"));
+    }
+
+    @Test void theRulesOfAVoyageStillApply() {
+        refused(VoyageException.Code.INVALID_REQUEST, () -> planned(UUID.randomUUID(), clock.instant().plus(Duration.ofMinutes(30)), 30),
+                "an hour's notice at least");
+        legSeconds = 30 * 3_600; // two roads not read yet (those of Edéa are kept for the day)
+        refused(VoyageException.Code.INVALID_REQUEST, () -> voyages.publishPlanned(paul.token, client, UUID.randomUUID(), inThreeHours(),
+                List.of(at("yde", null, 0), at("nkb", null, 30), at("dla", null, 0)), 4, PRICES, 0, 0), "48 hours at most");
+        legSeconds = 3_600;
+        refused(VoyageException.Code.UNKNOWN_PLACE, () -> voyages.publishPlanned(paul.token, client, UUID.randomUUID(), inThreeHours(),
+                List.of(at("yde", null, 0), at("bafoussam", null, 0)), 4, Map.of("0-1", 3000), 0, 0));
+        refused(VoyageException.Code.INVALID_REQUEST, () -> voyages.publishPlanned(paul.token, client, UUID.randomUUID(), inThreeHours(),
+                List.of(at("yde", null, 0), at("dla", null, 0)), 4, PRICES, 0, 0), "a price for each pair of stops, no more");
+        refused(VoyageException.Code.DRIVER_NOT_ALLOWED, () -> voyages.publishPlanned(stranger.token, client, UUID.randomUUID(), inThreeHours(),
+                List.of(at("yde", null, 0), at("dla", null, 0)), 4, Map.of("0-1", 3000), 0, 0));
+        assertEquals(0, count("SELECT COUNT(*) FROM voyage WHERE gate_hash=?"));
+    }
+
+    @Test void theSameKeyGivesTheSameVoyageEvenIfTheRoadChanged() {
+        UUID key = UUID.randomUUID();
+        Instant departure = inThreeHours();
+        var first = planned(key, departure, 30);
+        legSeconds = 4_000;
+        var again = planned(key, departure, 30);
+        assertEquals(first.voyageId(), again.voyageId());
+        assertTrue(again.idempotentReplay());
+        assertEquals(first.times(), again.times());
+        refused(VoyageException.Code.IDEMPOTENCY_KEY_REUSED, () -> planned(key, departure, 45));
+        assertEquals(1, count("SELECT COUNT(*) FROM voyage WHERE gate_hash=?"));
     }
 
     private UUID seat(Login who, UUID voyage, int from, int to, String state) {

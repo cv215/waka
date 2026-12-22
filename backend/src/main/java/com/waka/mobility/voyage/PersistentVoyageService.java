@@ -40,12 +40,27 @@ public final class PersistentVoyageService {
     /** {@code driverFirstName}, {@code vehicle}: who drives and with what (make and model), nothing more; each may be null. */
     public record VoyageView(UUID voyageId, String category, int seats, String state, List<Stop> stops,
             Map<String, Integer> prices, Map<String, Integer> availableSeats, Instant createdAt, boolean idempotentReplay,
-            String driverFirstName, String vehicle) {
+            String driverFirstName, String vehicle,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<StopTimes> times) {
+        public VoyageView(UUID voyageId, String category, int seats, String state, List<Stop> stops, Map<String, Integer> prices,
+                Map<String, Integer> availableSeats, Instant createdAt, boolean idempotentReplay, String driverFirstName, String vehicle) {
+            this(voyageId, category, seats, state, stops, prices, availableSeats, createdAt, idempotentReplay, driverFirstName, vehicle, null);
+        }
         public VoyageView(UUID voyageId, String category, int seats, String state, List<Stop> stops, Map<String, Integer> prices,
                 Map<String, Integer> availableSeats, Instant createdAt, boolean idempotentReplay) {
-            this(voyageId, category, seats, state, stops, prices, availableSeats, createdAt, idempotentReplay, null, null);
+            this(voyageId, category, seats, state, stops, prices, availableSeats, createdAt, idempotentReplay, null, null, null);
+        }
+        /** The same voyage for an app from before 22 December 2026, which knows nothing of the times (it refuses a field more). */
+        public VoyageView withoutTimes() {
+            return times == null ? this : new VoyageView(voyageId, category, seats, state, stops, prices, availableSeats, createdAt,
+                    idempotentReplay, driverFirstName, vehicle, null);
         }
     }
+    /**
+     * Founder, 22 December 2026: when the car reaches each stop and how long it waits there; it leaves at the stop's
+     * {@code plannedAt}. A voyage published before has no calculated arrival: its typed time, without any wait.
+     */
+    public record StopTimes(Instant arrivesAt, int waitMinutes) { }
     /**
      * A seat reservation on one section. {@code state} is awaiting_payment, expired (payment window over),
      * confirmed, boarded, cancelled_by_client or cancelled_by_driver; the settlement amounts are set on a
@@ -114,6 +129,10 @@ public final class PersistentVoyageService {
     private volatile com.waka.notifications.DriverAlerts alerts;
     public void useAlerts(com.waka.notifications.DriverAlerts alerts) { this.alerts = alerts; }
 
+    /** Founder, 22 December 2026: the times calculated from the places; null when not assembled. */
+    private volatile VoyageSchedule schedule;
+    public void useSchedule(VoyageSchedule schedule) { this.schedule = schedule; }
+
     /** The breaks a driver may announce: short ones and meals. */
     public static final int MAX_SHORT_BREAKS = 6, MAX_MEAL_BREAKS = 3;
 
@@ -142,13 +161,43 @@ public final class PersistentVoyageService {
         if (stops.size() < VoyageRules.MIN_STOPS || stops.size() > VoyageRules.MAX_STOPS || !VoyageRules.validPrices(stops.size(), prices)) {
             throw invalid();
         }
+        String canonical = stops.stream().map(s -> s.place + "@" + s.plannedAt.getEpochSecond()).collect(Collectors.joining("|"))
+                + "#" + seats + "#" + VoyageRules.pairs(stops.size()).stream().map(p -> p + "=" + prices.get(p)).collect(Collectors.joining(","))
+                + (shortBreaks + mealBreaks == 0 ? "" : "#" + shortBreaks + "+" + mealBreaks);
+        return publish(token, client, key, stops, null, canonical, seats, prices, shortBreaks, mealBreaks);
+    }
+
+    /**
+     * Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »): the driver gives the
+     * departure, the places chosen in the list and the length of each stopover; the server calculates every other time (with
+     * our own engine, outside any transaction) and keeps them. Same key and same choices: the same voyage, even if the road
+     * read since has changed; same key with other choices: refused.
+     */
+    public VoyageView publishPlanned(char[] token, String client, UUID key, Instant departure, List<VoyageSchedule.StopInput> input,
+            int seats, Map<String, Integer> prices, int shortBreaks, int mealBreaks) {
+        VoyageSchedule calculation = schedule;
+        if (calculation == null) throw new VoyageException(VoyageException.Code.SERVICE_UNAVAILABLE);
+        if (key == null || departure == null || input == null || seats < 1 || seats > VoyageRules.MAX_VEHICLE_SEATS
+                || input.size() < VoyageRules.MIN_STOPS || input.size() > VoyageRules.MAX_STOPS || !VoyageRules.validPrices(input.size(), prices)) {
+            throw invalid();
+        }
+        String account = sessions.withAuthenticatedRead(token, client, session -> session.accountId().toString());
+        List<VoyageSchedule.PlannedStop> planned = calculation.plan(account, departure, input, shortBreaks, mealBreaks).stops();
+        List<Stop> stops = planned.stream().map(p -> new Stop(p.text(), p.leavesAt())).toList();
+        String canonical = "planned-v1@" + planned.getFirst().leavesAt().getEpochSecond() + "|"
+                + planned.stream().map(p -> p.place().id() + "~" + p.text() + "~" + p.waitMinutes()).collect(Collectors.joining("|"))
+                + "#" + seats + "#" + VoyageRules.pairs(stops.size()).stream().map(p -> p + "=" + prices.get(p)).collect(Collectors.joining(","))
+                + "#" + shortBreaks + "+" + mealBreaks;
+        return publish(token, client, key, stops, planned, canonical, seats, prices, shortBreaks, mealBreaks);
+    }
+
+    /** {@code planned}: the calculated stops (same order as {@code stops}), null for a voyage whose times were typed. */
+    private VoyageView publish(char[] token, String client, UUID key, List<Stop> stops, List<VoyageSchedule.PlannedStop> planned,
+            String canonical, int seats, Map<String, Integer> prices, int shortBreaks, int mealBreaks) {
         for (int i = 1; i < stops.size(); i++) {
             if (!stops.get(i).plannedAt.isAfter(stops.get(i - 1).plannedAt)) throw invalid();
         }
         if (Duration.between(stops.getFirst().plannedAt, stops.getLast().plannedAt).compareTo(MAX_LENGTH) > 0) throw invalid();
-        String canonical = stops.stream().map(s -> s.place + "@" + s.plannedAt.getEpochSecond()).collect(Collectors.joining("|"))
-                + "#" + seats + "#" + VoyageRules.pairs(stops.size()).stream().map(p -> p + "=" + prices.get(p)).collect(Collectors.joining(","))
-                + (shortBreaks + mealBreaks == 0 ? "" : "#" + shortBreaks + "+" + mealBreaks);
         VoyageView published = unwrap(sessions.withAuthenticatedSession(token, client, session -> {
             String actor = session.accountId().toString();
             String request = crypto.requestMac(actor, "voyage-publish-v1", key.toString());
@@ -183,8 +232,16 @@ public final class PersistentVoyageService {
                     shortBreaks, mealBreaks);
             com.waka.finance.MoneySeals.seal(jdbc, gate, com.waka.finance.MoneySeals.Kind.VOYAGE, id.toString());
             for (int i = 0; i < stops.size(); i++) {
-                jdbc.update("INSERT INTO voyage_stop (gate_hash,voyage_id,stop_index,place,planned_at) VALUES (?,?,?,?,?)",
-                        gate, id.toString(), i, stops.get(i).place, sql(stops.get(i).plannedAt));
+                if (planned == null) {
+                    jdbc.update("INSERT INTO voyage_stop (gate_hash,voyage_id,stop_index,place,planned_at) VALUES (?,?,?,?,?)",
+                            gate, id.toString(), i, stops.get(i).place, sql(stops.get(i).plannedAt));
+                    continue;
+                }
+                var stop = planned.get(i);
+                jdbc.update("INSERT INTO voyage_stop (gate_hash,voyage_id,stop_index,place,planned_at,place_id,latitude,longitude,arrives_at,"
+                        + "wait_minutes) VALUES (?,?,?,?,?,?,?,?,?,?)", gate, id.toString(), i, stops.get(i).place, sql(stops.get(i).plannedAt),
+                        stop.place().id(), degrees(stop.place().latitude()), degrees(stop.place().longitude()), sql(stop.arrivesAt()),
+                        stop.waitMinutes());
             }
             for (String pair : VoyageRules.pairs(stops.size())) {
                 String[] ends = pair.split("-");
@@ -732,8 +789,14 @@ public final class PersistentVoyageService {
 
     private VoyageView view(UUID id, boolean replay, Instant now) {
         var row = jdbc.queryForMap("SELECT category,seats,state,created_at,driver_account_id,application_id FROM voyage WHERE gate_hash=? AND id=?", gate, id.toString());
-        List<Stop> stops = jdbc.query("SELECT place,planned_at FROM voyage_stop WHERE gate_hash=? AND voyage_id=? ORDER BY stop_index",
-                (rs, n) -> new Stop(rs.getString(1), instant(rs.getObject(2, LocalDateTime.class))), gate, id.toString());
+        List<StopTimes> times = new ArrayList<>();
+        List<Stop> stops = jdbc.query("SELECT place,planned_at,arrives_at,wait_minutes FROM voyage_stop WHERE gate_hash=? AND voyage_id=? "
+                + "ORDER BY stop_index", (rs, n) -> {
+                    Instant leaves = instant(rs.getObject(2, LocalDateTime.class));
+                    LocalDateTime arrives = rs.getObject(3, LocalDateTime.class);
+                    times.add(new StopTimes(arrives == null ? leaves : instant(arrives), rs.getInt(4)));
+                    return new Stop(rs.getString(1), leaves);
+                }, gate, id.toString());
         Map<String, Integer> prices = new LinkedHashMap<>();
         jdbc.query("SELECT from_index,to_index,seat_price_xaf FROM voyage_price WHERE gate_hash=? AND voyage_id=? ORDER BY from_index,to_index",
                 rs -> { prices.put(rs.getInt(1) + "-" + rs.getInt(2), rs.getInt(3)); }, gate, id.toString());
@@ -753,7 +816,7 @@ public final class PersistentVoyageService {
         String name = profiles == null ? null : profiles.displayNameLocked(driver);
         return new VoyageView(id, (String) row.get("category"), seats, (String) row.get("state"),
                 List.copyOf(stops), Map.copyOf(prices), Map.copyOf(available), instant((LocalDateTime) row.get("created_at")), replay,
-                name == null ? null : name.trim().split("\\s+")[0], vehicle == null || vehicle.isEmpty() ? null : vehicle);
+                name == null ? null : name.trim().split("\\s+")[0], vehicle == null || vehicle.isEmpty() ? null : vehicle, List.copyOf(times));
     }
 
     /** A place name: NFC, trimmed, 2 to 60 characters, no control or invisible character. */
@@ -775,6 +838,9 @@ public final class PersistentVoyageService {
     private static <T> T unwrap(Out<T> out) {
         if (out.refusal != null) throw new VoyageException(out.refusal);
         return out.value;
+    }
+    private static java.math.BigDecimal degrees(double value) {
+        return java.math.BigDecimal.valueOf(value).setScale(6, java.math.RoundingMode.HALF_UP);
     }
     private static LocalDateTime sql(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC); }
     private static Instant instant(LocalDateTime value) { return value.toInstant(ZoneOffset.UTC); }

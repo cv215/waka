@@ -38,7 +38,9 @@ import tools.jackson.core.json.JsonFactory;
 /** R11 intercity listings (K25). No driver identity, reservation or payment is exposed here. */
 @RestController
 public final class VoyageController {
-    record PublishInput(List<PersistentVoyageService.Stop> stops, int seats, Map<String, Integer> prices, int shortBreaks, int mealBreaks) {
+    /** {@code departure} and {@code planned} for the calculated times (K78), {@code stops} for the typed ones; never both. */
+    record PublishInput(List<PersistentVoyageService.Stop> stops, int seats, Map<String, Integer> prices, int shortBreaks, int mealBreaks,
+            Instant departure, List<com.waka.mobility.voyage.VoyageSchedule.StopInput> planned) {
         @Override public String toString() { return "VoyageInput[REDACTED]"; }
     }
     private static final JsonFactory JSON = new JsonFactory();
@@ -53,8 +55,13 @@ public final class VoyageController {
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            var voyage = invoke(() -> service().publish(token, client, key, input.stops(), input.seats(), input.prices(),
-                    input.shortBreaks(), input.mealBreaks()));
+            // Founder, 22 December 2026: an app that sends the places and the stopovers reads the times calculated; an app from
+            // before sends its own times and reads the voyage as it always did.
+            var voyage = input.departure() != null
+                    ? invoke(() -> service().publishPlanned(token, client, key, input.departure(), input.planned(), input.seats(), input.prices(),
+                            input.shortBreaks(), input.mealBreaks()))
+                    : invoke(() -> service().publish(token, client, key, input.stops(), input.seats(), input.prices(),
+                            input.shortBreaks(), input.mealBreaks())).withoutTimes();
             return ResponseEntity.status(voyage.idempotentReplay() ? HttpStatus.OK : HttpStatus.CREATED)
                     .cacheControl(CacheControl.noStore()).body(voyage);
         } finally { Arrays.fill(token, '\0'); }
@@ -62,21 +69,21 @@ public final class VoyageController {
 
     @GetMapping(path = "/api/v1/voyages", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentVoyageService.VoyageView>> upcoming(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
+        boolean times = timesAsked(request);
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().upcoming(token, client)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(shown(invoke(() -> service().upcoming(token, client)), times));
         } finally { Arrays.fill(token, '\0'); }
     }
 
     @GetMapping(path = "/api/v1/driver/voyages", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<PersistentVoyageService.VoyageView>> mine(HttpServletRequest request) throws IOException {
-        MeRequestReader.emptyGet(request);
+        boolean times = timesAsked(request);
         char[] token = MeRequestReader.bearer(request);
         try {
             String client = MeRequestReader.client(request);
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(invoke(() -> service().mine(token, client)));
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(shown(invoke(() -> service().mine(token, client)), times));
         } finally { Arrays.fill(token, '\0'); }
     }
 
@@ -174,6 +181,23 @@ public final class VoyageController {
         } finally { Arrays.fill(token, '\0'); }
     }
 
+    /**
+     * Founder, 22 December 2026: {@code ?heures=1} asks for the calculated times (K78); an app from before 22 December asks
+     * nothing and reads the voyages exactly as before. Any other query is refused, as before.
+     */
+    private static boolean timesAsked(HttpServletRequest request) throws IOException {
+        String query = request.getQueryString();
+        if (query != null && !query.equals("heures=1")) throw LoginRequestReader.invalid();
+        MeRequestReader.emptyGet(new jakarta.servlet.http.HttpServletRequestWrapper(request) {
+            @Override public String getQueryString() { return null; }
+        });
+        return query != null;
+    }
+
+    private static List<PersistentVoyageService.VoyageView> shown(List<PersistentVoyageService.VoyageView> voyages, boolean times) {
+        return times ? voyages : voyages.stream().map(PersistentVoyageService.VoyageView::withoutTimes).toList();
+    }
+
     private static int[] reservation(HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
         byte[] body = request.getInputStream().readNBytes(257);
@@ -201,7 +225,8 @@ public final class VoyageController {
 
     /**
      * Exactly {stops:[{place, plannedAt}], seats, prices:{"0-1": int, ...}}; plannedAt is an ISO instant in UTC. The
-     * announced breaks, {shortBreaks, mealBreaks}, may be left out (an app from before 15 December 2026).
+     * announced breaks, {shortBreaks, mealBreaks}, may be left out (an app from before 15 December 2026). Or, since 22
+     * December 2026 (K78), {departureAt, stops:[{placeId, detail?, waitMinutes}], seats, prices, ...}: no other time at all.
      */
     static PublishInput read(HttpServletRequest request) throws IOException {
         if (request.getQueryString() != null) throw LoginRequestReader.invalid();
@@ -215,7 +240,8 @@ public final class VoyageController {
             try (var reader = new InputStreamReader(new ByteArrayInputStream(body), decoder);
                     JsonParser parser = JSON.createParser(reader)) {
                 if (parser.nextToken() != JsonToken.START_OBJECT) throw LoginRequestReader.invalid();
-                List<PersistentVoyageService.Stop> stops = null;
+                List<Map<String, VoyageTimesController.Raw>> stops = null;
+                Instant departure = null;
                 Integer seats = null, shortBreaks = null, mealBreaks = null;
                 Map<String, Integer> prices = null;
                 while (parser.nextToken() != JsonToken.END_OBJECT) {
@@ -225,7 +251,11 @@ public final class VoyageController {
                     switch (name) {
                         case "stops" -> {
                             if (stops != null || value != JsonToken.START_ARRAY) throw LoginRequestReader.invalid();
-                            stops = stops(parser);
+                            stops = VoyageTimesController.rawStops(parser);
+                        }
+                        case "departureAt" -> {
+                            if (departure != null || value != JsonToken.VALUE_STRING) throw LoginRequestReader.invalid();
+                            departure = VoyageTimesController.instant(parser.getString());
                         }
                         case "seats" -> {
                             if (seats != null || value != JsonToken.VALUE_NUMBER_INT || !parser.getText().matches("[1-9]|[12][0-9]|30")) throw LoginRequestReader.invalid();
@@ -247,29 +277,26 @@ public final class VoyageController {
                     }
                 }
                 if (stops == null || seats == null || prices == null || parser.nextToken() != null) throw LoginRequestReader.invalid();
-                return new PublishInput(stops, seats, prices, shortBreaks == null ? 0 : shortBreaks, mealBreaks == null ? 0 : mealBreaks);
+                int breaks = shortBreaks == null ? 0 : shortBreaks, meals = mealBreaks == null ? 0 : mealBreaks;
+                return departure != null ? new PublishInput(null, seats, prices, breaks, meals, departure, VoyageTimesController.plannedStops(stops))
+                        : new PublishInput(typedStops(stops), seats, prices, breaks, meals, null, null);
             } catch (JacksonException | IllegalArgumentException | DateTimeParseException | IOException hidden) {
                 throw LoginRequestReader.invalid();
             }
         } finally { Arrays.fill(body, (byte) 0); }
     }
 
-    private static List<PersistentVoyageService.Stop> stops(JsonParser parser) {
+    /** Each stop exactly {place, plannedAt}, both strings. */
+    private static List<PersistentVoyageService.Stop> typedStops(List<Map<String, VoyageTimesController.Raw>> raw) {
         List<PersistentVoyageService.Stop> stops = new ArrayList<>();
-        while (parser.nextToken() != JsonToken.END_ARRAY) {
-            if (parser.currentToken() != JsonToken.START_OBJECT || stops.size() >= 6) throw LoginRequestReader.invalid();
-            Map<String, String> item = new HashMap<>();
-            while (parser.nextToken() != JsonToken.END_OBJECT) {
-                String name = parser.getString();
-                if (!Set.of("place", "plannedAt").contains(name) || item.containsKey(name) || parser.nextToken() != JsonToken.VALUE_STRING) {
-                    throw LoginRequestReader.invalid();
-                }
-                item.put(name, parser.getString());
-            }
-            if (item.size() != 2 || !item.get("plannedAt").matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z")) {
+        for (var item : raw) {
+            var place = item.get("place");
+            var at = item.get("plannedAt");
+            if (item.size() != 2 || place == null || at == null || place.number() || at.number()
+                    || !at.text().matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z")) {
                 throw LoginRequestReader.invalid();
             }
-            stops.add(new PersistentVoyageService.Stop(item.get("place"), Instant.parse(item.get("plannedAt"))));
+            stops.add(new PersistentVoyageService.Stop(place.text(), Instant.parse(at.text())));
         }
         return stops;
     }

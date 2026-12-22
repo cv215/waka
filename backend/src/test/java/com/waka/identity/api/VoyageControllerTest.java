@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -130,6 +131,65 @@ class VoyageControllerTest {
         mvc.perform(own(get("/api/v1/voyages/" + voyage + "/passengers"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].seats").value(2)).andExpect(jsonPath("$[0].clientAccountId").doesNotExist())
                 .andExpect(jsonPath("$[0].boardingCode").doesNotExist());
+    }
+
+    // Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »): K78.
+    private static final String PLANNED = "{\"departureAt\":\"2026-11-15T06:00:00Z\",\"stops\":[{\"placeId\":\"yde\",\"waitMinutes\":0},"
+            + "{\"placeId\":\"eda\",\"detail\":\"gare routière\",\"waitMinutes\":30},{\"placeId\":\"dla\",\"waitMinutes\":0}],"
+            + "\"seats\":3,\"prices\":{\"0-1\":3000,\"0-2\":6000,\"1-2\":3000},\"mealBreaks\":1}";
+    private static final Map<String, Integer> PRICES = Map.of("0-1", 3000, "0-2", 6000, "1-2", 3000);
+
+    private static PersistentVoyageService.VoyageView timed(UUID id) {
+        var stops = List.of(new PersistentVoyageService.Stop("Yaoundé", Instant.parse("2026-11-15T06:00:00Z")),
+                new PersistentVoyageService.Stop("Edéa, gare routière", Instant.parse("2026-11-15T07:55:00Z")),
+                new PersistentVoyageService.Stop("Douala", Instant.parse("2026-11-15T09:20:00Z")));
+        return new PersistentVoyageService.VoyageView(id, "taxi", 3, "published", stops, PRICES, Map.of("0-1", 3, "0-2", 3, "1-2", 3),
+                Instant.parse("2026-10-29T10:00:00Z"), false, "Paul", "Toyota Hiace",
+                List.of(new PersistentVoyageService.StopTimes(Instant.parse("2026-11-15T06:00:00Z"), 0),
+                        new PersistentVoyageService.StopTimes(Instant.parse("2026-11-15T07:25:00Z"), 30),
+                        new PersistentVoyageService.StopTimes(Instant.parse("2026-11-15T09:20:00Z"), 0)));
+    }
+
+    @Test void theNewFormatSendsPlacesAndWaitsButNeverATime() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        UUID id = UUID.randomUUID();
+        var input = List.of(new com.waka.mobility.voyage.VoyageSchedule.StopInput("yde", null, 0),
+                new com.waka.mobility.voyage.VoyageSchedule.StopInput("eda", "gare routière", 30),
+                new com.waka.mobility.voyage.VoyageSchedule.StopInput("dla", null, 0));
+        when(service.publishPlanned(any(), eq(client), eq(key), eq(Instant.parse("2026-11-15T06:00:00Z")), eq(input), eq(3), eq(PRICES), eq(0), eq(1)))
+                .thenReturn(timed(id)).thenThrow(new VoyageException(VoyageException.Code.ROUTE_UNAVAILABLE));
+        MockMvc mvc = mvc(service);
+        mvc.perform(publish(PLANNED)).andExpect(status().isCreated()).andExpect(jsonPath("$.stops[1].place").value("Edéa, gare routière"))
+                .andExpect(jsonPath("$.times[1].arrivesAt").value("2026-11-15T07:25:00Z")).andExpect(jsonPath("$.times[1].waitMinutes").value(30));
+        mvc.perform(publish(PLANNED)).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("ROUTE_UNAVAILABLE"));
+        for (String body : new String[] {
+                PLANNED.replace("{\"placeId\":\"dla\",\"waitMinutes\":0}", "{\"placeId\":\"dla\",\"waitMinutes\":0,\"plannedAt\":\"2026-11-15T09:00:00Z\"}"),
+                PLANNED.replace("{\"placeId\":\"dla\",\"waitMinutes\":0}", "{\"place\":\"Douala\",\"plannedAt\":\"2026-11-15T09:00:00Z\"}"),
+                BODY.replace("\"seats\":3", "\"departureAt\":\"2026-11-15T06:00:00Z\",\"seats\":3"),
+                PLANNED.replace("\"waitMinutes\":30", "\"waitMinutes\":20"),
+                PLANNED.replace("\"departureAt\":\"2026-11-15T06:00:00Z\",", ""),
+                PLANNED.replace("2026-11-15T06:00:00Z", "demain") }) {
+            mvc.perform(publish(body)).andExpect(status().isBadRequest());
+        }
+        verify(service, times(2)).publishPlanned(any(), any(), any(), any(), any(), anyInt(), any(), anyInt(), anyInt());
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test void anAppOfBeforeNeverReceivesTheTimes() throws Exception {
+        var service = mock(PersistentVoyageService.class);
+        UUID id = UUID.randomUUID();
+        when(service.upcoming(any(), eq(client))).thenReturn(List.of(timed(id)));
+        when(service.mine(any(), eq(client))).thenReturn(List.of(timed(id)));
+        when(service.publish(any(), eq(client), eq(key), any(), eq(3), eq(Map.of("0-1", 6000)), eq(0), eq(0))).thenReturn(timed(id));
+        MockMvc mvc = mvc(service);
+        for (String path : List.of("/api/v1/voyages", "/api/v1/driver/voyages")) {
+            mvc.perform(own(get(path))).andExpect(status().isOk()).andExpect(jsonPath("$[0].times").doesNotExist())
+                    .andExpect(jsonPath("$[0].driverFirstName").value("Paul"));
+            mvc.perform(own(get(path + "?heures=1"))).andExpect(status().isOk()).andExpect(jsonPath("$[0].times[1].waitMinutes").value(30));
+            mvc.perform(own(get(path + "?heures=2"))).andExpect(status().isBadRequest());
+            mvc.perform(own(get(path + "?heures=1&x=1"))).andExpect(status().isBadRequest());
+        }
+        mvc.perform(publish(BODY)).andExpect(status().isCreated()).andExpect(jsonPath("$.times").doesNotExist());
     }
 
     private MockHttpServletRequestBuilder publish(String body) {
