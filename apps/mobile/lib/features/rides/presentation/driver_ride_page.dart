@@ -51,7 +51,7 @@ String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.notEditable => tr('Ta voiture n’a plus de place pour ce client, ou cette étape n’est pas possible maintenant.'),
   PhotoFailure.notPaid => tr('Le client n’a pas encore payé : attends la confirmation du paiement.'),
   PhotoFailure.wrongCode => tr('Ce code ne correspond pas : demande au client le code affiché sur son téléphone.'),
-  PhotoFailure.boardingLocked => tr('Trop de codes erronés : l’embarquement de cette course est bloqué. Contacte l’assistance Ouimoon.'),
+  PhotoFailure.boardingLocked => lockedRideText,
   PhotoFailure.tooEarly => tr('Le client peut être déclaré absent seulement après 5 minutes d’attente.'),
   PhotoFailure.notFound => tr('Cette course n’existe plus.'),
   PhotoFailure.tooFarFromReport => tr('Tu dois être en ligne et à moins d’un kilomètre de l’endroit pour le signaler ou le confirmer.'),
@@ -59,6 +59,10 @@ String driverRideMessage(PhotoFailure failure) => switch (failure) {
   PhotoFailure.uncertain => tr('La réponse n’est pas arrivée. Réessaie.'),
   _ => tr('Cette action n’est pas possible maintenant.'),
 };
+
+/// After ten wrong codes the server takes none any more, and nobody can give one back: the ride can only be ended.
+String get lockedRideText =>
+    tr('Trop de codes faux : cette course ne peut plus commencer. Annule-la : le client est remboursé en entier et peut en commander une autre.');
 
 String driverStateLabel(String state) => switch (state) {
   'awaiting_payment' => tr('Course acceptée : le client a 3 minutes pour payer.'),
@@ -911,6 +915,9 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   /// The client still at the door, his code not entered yet.
   bool _waitsForCode(String reservationId) => _rides.any((r) => r.reservationId == reservationId && r.state == 'driver_arrived');
+  /// The rides whose code the server refuses for good ([lockedRideText]).
+  final Set<String> _lockedRides = {};
+  bool _locked(CityRideView ride) => ride.state == 'driver_arrived' && _lockedRides.contains(ride.reservationId);
   /// The ride whose six digits are asked, and whether they still are.
   String? _codeOf;
   final _codeWaiting = ValueNotifier(false);
@@ -919,11 +926,14 @@ class _DriverRidePageState extends State<DriverRidePage> {
   Future<void> _askCode(CityRideView ride) async {
     _codeOf = ride.reservationId;
     _codeWaiting.value = _waitsForCode(ride.reservationId);
+    var giveUp = false;
     await askBoardingCode(context, who: ride.clientFirstName, waiting: _codeWaiting,
-        onHelp: _incidents.available ? () => _report(ride) : null, send: (code) async {
+        onHelp: _incidents.available ? () => _report(ride) : null,
+        locked: () => _lockedRides.contains(ride.reservationId), onCancel: () => giveUp = true, send: (code) async {
       await _act(ride, 'board', code: code);
       return _waitsForCode(ride.reservationId) ? _message ?? tr('La réponse n’est pas arrivée. Réessaie.') : null;
     });
+    if (giveUp && mounted) await _confirmCancel(ride);
   }
 
   String _mode(CityRideView ride) => ride.mode == 'vip' ? 'VIP' : tr('{seats} place(s)', {'seats': ride.seats});
@@ -955,7 +965,13 @@ class _DriverRidePageState extends State<DriverRidePage> {
 
   Future<void> _act(CityRideView ride, String action, {String? code}) => _run(() async {
     final (session, client) = _context();
-    final fresh = await _gateway.driverRideAction(session, client, ride.reservationId, action, code);
+    final CityRideView fresh;
+    try {
+      fresh = await _gateway.driverRideAction(session, client, ride.reservationId, action, code);
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.boardingLocked) _lockedRides.add(ride.reservationId);
+      rethrow;
+    }
     if (!mounted) return;
     setState(() {
       _rides = [for (final r in _rides) r.reservationId == fresh.reservationId ? fresh : r];
@@ -1132,7 +1148,12 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (ride.state == 'confirmed')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _act(ride, 'arrive'),
               icon: const Icon(Icons.flag_outlined), label: Text(tr('Je suis arrivé au départ')))),
-        if (ride.state == 'driver_arrived') ...[
+        if (_locked(ride)) ...[
+          Text(lockedRideText, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 8),
+          FilledButton.icon(onPressed: _busy ? null : () => _confirmCancel(ride), icon: const Icon(Icons.close),
+              label: Text(tr('Annuler la course'))),
+        ] else if (ride.state == 'driver_arrived') ...[
           // Founder, 12 December 2026: scanning the client's QR code boards him at once; the code stays for the others.
           if (canScanQr) ...[
             FilledButton.icon(onPressed: _busy ? null : () => _scan(ride), icon: const Icon(Icons.qr_code_scanner),
@@ -1148,7 +1169,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
         if (ride.state == 'boarded')
           Padding(padding: const EdgeInsets.only(top: 8), child: FilledButton.icon(onPressed: _busy ? null : () => _finish(ride),
               icon: const Icon(Icons.check_circle_outline), label: Text(tr('Terminer la course')))),
-        if (_cancellable.contains(ride.state))
+        if (_cancellable.contains(ride.state) && !_locked(ride))
           TextButton(onPressed: _busy ? null : () => _confirmCancel(ride), child: Text(tr('Annuler cette course (client remboursé)'))),
         // During the ride and once it ended, as for the client; not before it is paid.
         if (_incidents.available && reportableRideStates.contains(ride.state))
@@ -1413,6 +1434,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       ].take(short ? 1 : 3).toList(),
       actions: short || ride == null ? const [] : switch (ride.state) {
         'confirmed' => [_barAction(Icons.flag_outlined, tr('Je suis arrivé au départ'), () => _act(ride, 'arrive'))],
+        'driver_arrived' when _locked(ride) => [_barAction(Icons.close, tr('Annuler la course'), () => _confirmCancel(ride))],
         'driver_arrived' => [
           if (canScanQr) _barAction(Icons.qr_code_scanner, tr('Scanner le QR code'), () => _scan(ride))
           else _barAction(Icons.dialpad, tr('Écrire le code du client'), () => _askCode(ride)),

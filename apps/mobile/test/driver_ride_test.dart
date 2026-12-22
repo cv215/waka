@@ -110,6 +110,9 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
     return CityRideView.parse(driverRide(ride));
   }
 
+  /// Ten wrong codes: the server takes no code any more.
+  bool locked = false;
+
   /// Audit of 21 December 2026 (F3): the server takes the answer, the reply is lost on the way back.
   bool loseAnswer = false;
 
@@ -127,6 +130,7 @@ class DriverFixture extends RideFixture implements DriverRideGateway {
   @override
   Future<CityRideView> driverRideAction(LoginSession s, String c, String id, String action, String? code) async {
     driverCalls.add('action:$action:${code ?? '-'}');
+    if (action == 'board' && locked) throw const PhotoProblem(PhotoFailure.boardingLocked);
     if (action == 'board' && code != '048213') throw const PhotoProblem(PhotoFailure.wrongCode);
     states[id] = switch (action) { 'arrive' => 'driver_arrived', 'board' => 'boarded', 'finish' => 'finished', _ => 'cancelled_by_driver' };
     return CityRideView.parse(driverRide(id));
@@ -383,6 +387,37 @@ void main() {
     expect(find.textContaining('Course terminée : ta part est dans tes gains.'), findsOneWidget);
     expect(server.driverCalls, containsAllInOrder(['answer:true', 'action:arrive:-', 'action:board:111111', 'action:board:048213',
       'action:finish:-']));
+  });
+
+  // Founder, 22 December 2026 (« fais en sorte que tout marche »): after ten wrong codes nobody can unlock the ride, so the
+  // driver is not sent to the assistance: he reads the true way out and has its button under his thumb.
+  testWidgets('dix codes faux : le vrai texte et « Annuler la course », dans la fenêtre puis sur la course', (tester) async {
+    final server = await _open(tester, before: (s) { s.offers = 0; s.accepted.add(_rideIds.first); s.rideState = 'driver_arrived'; });
+    await openDrivingPanel(tester);
+    await tester.tap(find.text('Écrire le code du client'));
+    await settle(tester);
+    server.locked = true;
+    await typeBoardingCode(tester, '111111');
+    final truth = find.textContaining('Annule-la : le client est remboursé en entier');
+    expect(truth.hitTestable(), findsWidgets);
+    expect(find.textContaining('Contacte l’assistance'), findsNothing);
+    expect(find.byKey(const Key('chiffre-1')), findsNothing, reason: 'no code is taken any more');
+    await tester.tap(find.byKey(const Key('annuler-course-bloquee')));
+    await tester.pumpAndSettle();
+    expect(find.text('Annuler cette course\u00a0?'), findsOneWidget, reason: 'never at the first touch');
+    await tester.tap(find.text('Garder'));
+    await settle(tester);
+    expect(server.driverCalls.where((c) => c == 'action:cancel:-'), isEmpty);
+
+    expect(truth, findsWidgets, reason: 'the ride still says it once the window is closed');
+    expect(find.text('Écrire le code du client'), findsNothing);
+    final cancel = find.widgetWithText(FilledButton, 'Annuler la course').first;
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Annuler la course')));
+    await settle(tester);
+    expect(server.driverCalls, contains('action:cancel:-'));
   });
 
   // Founder, 15 December 2026 (« Oui, ajoute »): both end the ride for good, so never at the first touch.

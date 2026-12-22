@@ -3265,4 +3265,6 @@ const english = <String, String>{
   '{place} : arrivée {at}, reprise {leaves}': '{place}: arrives {at}, leaves {leaves}',
   'Choisis les lieux dans la liste et l’heure du départ : Ouimoon calcule l’arrivée à chaque arrêt et la reprise de la route, avec une marge de sécurité.':
       'Choose the places from the list and the departure time: Ouimoon works out the arrival at each stop and when the trip goes on, with a safety margin.',
+  'Trop de codes faux : cette course ne peut plus commencer. Annule-la : le client est remboursé en entier et peut en commander une autre.':
+      'Too many wrong codes: this ride can no longer start. Cancel it: the client gets a full refund and can order another one.',
 };
