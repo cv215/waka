@@ -56,6 +56,23 @@ Future<DateTime?> pickWithDialogs(BuildContext context, {DateTime? initial, Date
 
 String _when(DateTime value) => value.toLocal().toString().substring(0, 16);
 String _hour(DateTime value) => value.toLocal().toString().substring(11, 16);
+/// Founder, 22 December 2026: a calculated time as said aloud, « 9 h 25 » (« 9:25 » in English), at the phone's time.
+String clockTime(DateTime at) {
+  final local = at.toLocal();
+  return tr('{hour} h {minutes}', {'hour': local.hour, 'minutes': local.minute.toString().padLeft(2, '0')});
+}
+/// How long a stopover lasts: « 15 min », « 1 h », « 1 h 30 ».
+String stopoverLength(int minutes) {
+  final hours = minutes ~/ 60, rest = minutes % 60;
+  if (hours == 0) return tr('{minutes} min', {'minutes': rest});
+  return rest == 0 ? tr('{hours} h', {'hours': hours}) : tr('{hours} h {minutes}', {'hours': hours, 'minutes': rest});
+}
+/// A calculated time of a voyage, with its day when it is not the departure's (« sam. 15, 2 h 10 »).
+String _onTheDay(DateTime at, DateTime departure) {
+  final day = at.toLocal(), start = departure.toLocal();
+  if (day.year == start.year && day.month == start.month && day.day == start.day) return clockTime(at);
+  return '${_weekdays[day.weekday - 1]} ${day.day}, ${clockTime(at)}';
+}
 /// The trip time between two stops, from the times the driver planned (founder, 11 December 2026: « le temps de
 /// trajet »): « 45 min », « 4 h », « 4 h 30 ».
 String tripTime(DateTime from, DateTime to) {
@@ -382,6 +399,54 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _load();
   });
 
+  /// Founder, 22 December 2026: the times calculated by the server, when this app's server knows them.
+  VoyageTimesGateway? get _times {
+    final gateway = widget.login.gateway;
+    return gateway is VoyageTimesGateway ? gateway as VoyageTimesGateway : null;
+  }
+
+  /// A refused session sends the account to be read again; the page says the rest.
+  Future<T> _timesCall<T>(Future<T> Function(VoyageTimesGateway times, LoginSession session, String client) call) async {
+    try {
+      final (session, client) = _context();
+      return await call(_times!, session, client);
+    } on PhotoProblem catch (problem) {
+      if (problem.failure == PhotoFailure.denied) unawaited(widget.login.checkAccount());
+      rethrow;
+    }
+  }
+
+  Future<List<VoyagePlace>> _searchPlaces(String query) => _timesCall((times, session, client) => times.voyagePlaces(session, client, query));
+
+  Future<List<PlannedStop>> _computeTimes(DateTime departure, List<StopChoice> stops, int shortBreaks, int mealBreaks) =>
+      _timesCall((times, session, client) => times.voyageTimes(session, client, departure, stops, shortBreaks, mealBreaks));
+
+  /// Like [_publish], with places of the list: the server calculates and keeps every time.
+  Future<String?> _publishPlanned(DateTime departure, List<StopChoice> stops, int seats, Map<String, int> prices, int shortBreaks,
+      int mealBreaks) async {
+    if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
+    final request = 'publish-planned:${departure.toUtc().toIso8601String()}:'
+        '${stops.map((s) => '${s.place.id}~${s.detail.trim()}~${s.waitMinutes}').join('|')}:$seats:$prices:$shortBreaks+$mealBreaks';
+    try {
+      await _timesCall((times, session, client) =>
+          times.publishPlannedVoyage(session, client, _key(request), departure, stops, seats, prices, shortBreaks, mealBreaks));
+    } on PhotoProblem catch (problem) {
+      return _publishRefusal(problem.failure);
+    }
+    _keys.remove(request);
+    _published();
+    return null;
+  }
+
+  void _published() => unawaited(_run(() async {
+    try {
+      await _load();
+      _message = tr('Voyage publié.');
+    } on PhotoProblem {
+      _message = tr('Voyage publié. La liste n’a pas pu être relue : touche Actualiser.');
+    }
+  }));
+
   /// Null once published; otherwise the words the form shows (this page is hidden behind it).
   Future<String?> _publish(List<VoyageStop> stops, int seats, Map<String, int> prices, int shortBreaks, int mealBreaks) async {
     if (!widget.login.confirmedNow) return tr('Ta connexion doit d’abord être confirmée. Reconnecte-toi puis reviens ici.');
@@ -397,14 +462,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
       return _publishRefusal(problem.failure);
     }
     _keys.remove(request);
-    unawaited(_run(() async {
-      try {
-        await _load();
-        _message = tr('Voyage publié.');
-      } on PhotoProblem {
-        _message = tr('Voyage publié. La liste n’a pas pu être relue : touche Actualiser.');
-      }
-    }));
+    _published();
     return null;
   }
 
@@ -664,6 +722,9 @@ class _VoyagesPageState extends State<VoyagesPage> {
       FilledButton.icon(
         onPressed: _busy ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
             builder: (_) => PublishVoyagePage(pickDateTime: widget.pickDateTime, onPublish: _publish, breaks: _gateway is VoyageLiveGateway,
+                searchPlaces: _times == null ? null : _searchPlaces,
+                computeTimes: _times == null ? null : _computeTimes,
+                onPublishPlanned: _times == null ? null : _publishPlanned,
                 onCompleteCar: () => openCarSeats(context, widget.login),
                 loadMaxSeats: () {
               final (session, client) = _context();
