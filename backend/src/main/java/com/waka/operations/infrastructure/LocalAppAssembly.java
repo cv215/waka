@@ -1015,7 +1015,8 @@ public class LocalAppAssembly {
     @Bean DriverAlerts driverAlerts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
             PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
             PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
-            AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos) {
+            AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos,
+            PersistentIncidentService incidents) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
@@ -1026,6 +1027,8 @@ public class LocalAppAssembly {
         reviews.useDecisionAlerts(alerts::fileDecided);
         pieces.useCorrectionAlerts(alerts::pieceToSendAgain);
         videos.useRefusalAlerts(alerts::videoToMakeAgain);
+        // K86 (founder, 22 December 2026): the answer of the assistance, and the money it gave or took back.
+        incidents.useAnswerAlerts(alerts.answers());
         // Founder, 15 December 2026: the driver learns that his client paid, for a ride as for a booking on his voyage.
         payments.useServicePaid((purpose, id) -> {
             if ("ride".equals(purpose)) rides.paid(id);

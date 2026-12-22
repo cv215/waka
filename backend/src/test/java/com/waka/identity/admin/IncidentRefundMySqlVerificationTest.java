@@ -1746,6 +1746,77 @@ class IncidentRefundMySqlVerificationTest {
     // ---- Helpers: incidents ----
 
     /** Test data: an account's status, as a closure (CLOSING, with its date) or a suspension by the team (DISABLED) sets it. */
+    /** K86 (founder, 22 December 2026: « que tout ce qui est sur l'application ait de vrais rôles »): who is told, and what. */
+    private List<String> toldFrom(PersistentIncidentService service) {
+        var told = new java.util.ArrayList<String>();
+        service.useAnswerAlerts(new PersistentIncidentService.AnswerAlerts() {
+            @Override public void reportAnswered(UUID reporter) { told.add("answered " + reporter); }
+            @Override public void reportDecided(UUID otherParty) { told.add("decided " + otherParty); }
+            @Override public void refundGranted(UUID client, long refundXaf) { told.add("granted " + client + " " + refundXaf); }
+            @Override public void refundRefused(UUID client) { told.add("refused " + client); }
+            @Override public void shareTakenBack(UUID driver, long takenXaf) { told.add("taken " + driver + " " + takenXaf); }
+        });
+        return told;
+    }
+
+    @Test void aPersonIsToldWhenTheAssistanceAnswersAndWhenTheirMoneyMoves() {
+        var told = toldFrom(incidents);
+        Login jean = driver(phone(11), "CE 641-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 20_000);
+        Login marcelle = financeAgent(phone(2));
+        char[] marcelleAdmin = openSession(marcelle);
+        UUID vip = finished(aminata, jean, Mode.VIP, 1);
+        IncidentView dispute = report(aminata, "ride", vip, "payment", DISPUTE, true);
+        assertTrue(told.isEmpty(), "a report alone tells nobody here");
+        assertEquals(IncidentException.Code.REFUND_TOO_HIGH, refusal(() -> decide(dispute, 1, 3939L, "driver")));
+        assertTrue(told.isEmpty(), "a refused decision tells nobody");
+
+        UUID key = UUID.randomUUID();
+        Runnable decision = () -> incidents.decide(odile.token, odile.client, odileAdmin, key, dispute.incidentId(), 1, "refund_review",
+                "LONG_DETOUR", "Le trajet enregistré montre un détour.", 3000L, "driver");
+        decision.run();
+        assertEquals(List.of("answered " + aminata.account, "decided " + jean.account), told, "her answer, and the decision about his ride");
+        decision.run();
+        assertEquals(2, told.size(), "the same decision sent again tells nobody twice");
+
+        told.clear();
+        RefundItem item = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        UUID settle = UUID.randomUUID();
+        incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, settle, item.refundId(), 1);
+        incidents.approve(marcelle.token, marcelle.client, marcelleAdmin, settle, item.refundId(), 1);
+        assertEquals(List.of("granted " + aminata.account + " 3000", "taken " + jean.account + " 3000"), told, "once, each their own amount");
+
+        // Refused by FINANCE: the client alone is told, without any amount; nothing was taken from the driver.
+        told.clear();
+        incidents.message(aminata.token, aminata.client, UUID.randomUUID(), dispute.incidentId(), "contest", "Il manque encore le reste du prix.");
+        decide(dispute, queued(dispute.incidentId()).version(), 900L, "none");
+        told.clear();
+        RefundItem second = pending(marcelle, marcelleAdmin, dispute.incidentId());
+        incidents.reject(marcelle.token, marcelle.client, marcelleAdmin, UUID.randomUUID(), second.refundId(), 1, "NO_EVIDENCE", null);
+        assertEquals(List.of("refused " + aminata.account), told);
+    }
+
+    @Test void theAnswerToACashOrSafetyReportIsToldToItsAuthorOnly() {
+        var told = toldFrom(incidents);
+        Login jean = driver(phone(11), "CE 642-AB");
+        Login aminata = login(phone(21));
+        fund(aminata, 20_000);
+        UUID ride = paidNotBoarded(aminata, jean);
+        noAction(report(aminata, "ride", ride, "cash_request", "Le chauffeur m'a demandé 1 000 F en espèces.", null));
+        noAction(report(aminata, "ride", ride, "safety", "Le chauffeur roulait beaucoup trop vite.", null));
+        assertEquals(List.of("answered " + aminata.account, "answered " + aminata.account), told, "the driver must not learn that she reported him");
+        told.clear();
+        noAction(report(jean, "ride", ride, "behaviour", "La cliente a claqué la portière.", null));
+        assertEquals(List.of("answered " + jean.account, "decided " + aminata.account), told);
+
+        // An alert that fails never undoes the decision.
+        incidents.useAnswerAlerts(new PersistentIncidentService.AnswerAlerts() {
+            @Override public void reportAnswered(UUID reporter) { throw new IllegalStateException("NO_PUSH"); }
+        });
+        assertEquals("decided", noAction(report(aminata, "ride", ride, "vehicle", "La ceinture arrière ne marche pas.", null)).state());
+    }
+
     private void status(Login who, String status) {
         jdbc.update("UPDATE identity_account SET status=?,deletion_due_at=? WHERE gate_hash=? AND id=?", status,
                 "CLOSING".equals(status) ? sql(clock.instant().plus(Duration.ofDays(30))) : null, gate, who.account.toString());

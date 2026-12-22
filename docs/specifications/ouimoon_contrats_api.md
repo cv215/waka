@@ -1719,3 +1719,13 @@ Le fondateur : « que tout ce qui est sur l'application ait de vrais rôles ». 
 - **À la clôture** d'une demande d'accès, ou au refus d'une suppression, la personne reçoit un e-mail, une seule fois, en mots simples et sans le code de motif de l'équipe ; seulement à une adresse confirmée. Un compte fermé à sa demande garde son propre e-mail.
 - **« À traiter »** montre aussi ce que seule la cloche connaissait : vidéos d'identité (sauf celle d'un dossier déjà dans la liste), états de voiture, retraits de chauffeur à décider par la personne connectée, e-mails sans réponse, offres à accorder. Une liste illisible est dite, jamais « tout est à jour ».
 - **« Rappels par e-mail »** n'est plus dans l'application : aucun ne part tant que `WAKA_REMINDER_EMAILS` n'est pas `on`. Les routes restent pour les applications déjà installées.
+
+### K86 - La réponse de l'assistance est annoncée à la personne (22 décembre 2026)
+
+L'application promettait « L'assistance te répond sous 24 h, dans Activité » : rien ne disait que la réponse était arrivée. Aucune route, aucune migration : des notifications silencieuses (`report_answer`, gardées un jour), envoyées après l'enregistrement, jamais deux fois pour la même demande renvoyée. Une notification impossible n'annule pas la décision.
+
+- **Une décision** : l'auteur du signalement (« L'assistance t'a répondu ») ; l'autre personne du trajet aussi, sauf pour une demande d'espèces ou une question de sécurité, qu'elle ne doit pas apprendre.
+- **Un remboursement réglé par la finance** : le client, avec le montant revenu sur son crédit, ou que la réponse est arrivée s'il est refusé ; le chauffeur en faute, avec le montant repris sur ses gains.
+- Le texte ne dit jamais de quoi parlait le signalement : un téléphone verrouillé se lit par n'importe qui.
+
+Preuves : `IncidentRefundMySqlVerificationTest`, `DriverAlertsTest`.

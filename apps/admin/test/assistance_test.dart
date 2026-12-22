@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_admin/src/admin_api.dart' show ApiProblem;
 import 'package:waka_admin/src/assistance_pages.dart';
 import 'package:waka_admin/src/models.dart';
+import 'package:waka_admin/src/people_page.dart' show PersonSheetView;
 
 import 'governance_test.dart' as g;
 import 'statistics_test.dart' show nb;
@@ -252,6 +253,32 @@ void main() {
     expect(jsonDecode(post.body), {'reasonCode': 'PASSENGER_IDENTIFIED'});
     expect(find.text('Voyage débloqué.'), findsOneWidget);
     expect(find.text('Aucun voyage bloqué.'), findsOneWidget);
+  });
+
+  testWidgets('voyage bloqué (fondateur, 22 décembre) : la fiche du chauffeur s’ouvre d’ici, un voyage débloqué entre-temps le dit', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (server, s, _) = (await tester.runAsync(() => g.ready(['ASSISTANCE'])))!;
+    final voyage = g.id(), driver = g.id();
+    server.on('GET /api/v1/admin/incidents', (_) => g.json(200, []));
+    server.routes['GET /api/v1/admin/locked-voyages'] = [(_) => g.json(200, [{'voyageId': voyage, 'departureAt': g.now(), 'failures': 10}])];
+    server.routes['GET /api/v1/admin/locked-voyages/$voyage/driver'] = [
+      (_) => g.json(404, {'code': 'NOT_FOUND'}), (_) => g.json(200, {'voyageId': voyage, 'accountId': driver})];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AssistancePage(session: s))));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+    Future<void> tap() async {
+      await tester.tap(find.widgetWithText(TextButton, 'Fiche du chauffeur'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    await tap();
+    expect(find.text('Ce voyage n’est plus bloqué. Actualise la liste.'), findsOneWidget);
+    expect(find.byType(PersonSheetView), findsNothing);
+    await tap();
+    expect(tester.widget<PersonSheetView>(find.byType(PersonSheetView)).accountId, driver);
   });
 
   testWidgets('incidents : décision motivée envoyée avec la version lue, sans identité affichée', (tester) async {

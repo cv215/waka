@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'governance_pages.dart' show shortDate;
 import 'incident_context.dart' show EmergencyLine;
 import 'incident_context_page.dart';
 import 'models.dart';
+import 'people_page.dart' show PersonSheetView;
 import 'support_mail.dart' show supportMailbox, writeFromSupport;
 import 'unsettled_seats.dart';
 
@@ -363,6 +365,23 @@ class _AssistancePageState extends State<AssistancePage> {
     }
   }
 
+  /// K86 (founder, 22 December 2026): « vérifie avec le chauffeur » had no way to know who drives. The sheet gives the
+  /// name, the account and what may be done; the reading is written to the journal.
+  Future<void> _openDriver(String voyageId) async {
+    final String driver;
+    try {
+      driver = await s.api.lockedVoyageDriver(s.client!, s.clientRef, s.admin!, voyageId);
+    } on ApiProblem catch (problem) {
+      if (problem.status != 404) rethrow;
+      if (mounted) setState(() => _message = 'Ce voyage n’est plus bloqué. Actualise la liste.');
+      return;
+    }
+    if (!mounted) return;
+    unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Fiche')),
+        body: SafeArea(top: false, child: PersonSheetView(session: s, accountId: driver))))));
+  }
+
   Future<void> _run(Future<void> Function() action, {bool incidents = false}) async {
     if (_busy) return;
     setState(() { _busy = true; _message = null; _incidentMessage = null; });
@@ -516,14 +535,17 @@ class _AssistancePageState extends State<AssistancePage> {
         Card(child: ListTile(
           title: Text('Voyage ${v.voyageId.substring(0, 8)} · départ ${shortDate(v.departureAt)}'),
           subtitle: Text('${v.failures} codes erronés'),
-          trailing: TextButton(
-            onPressed: _busy || !reasonPattern.hasMatch(_reason.text.trim()) ? null : () => _run(() async {
-              await s.api.unlockVoyage(s.client!, s.clientRef, s.admin!, v.voyageId, _reason.text.trim());
-              _message = 'Voyage débloqué.';
-              await _load();
-            }),
-            child: const Text('Débloquer'),
-          ),
+          trailing: Wrap(spacing: 4, children: [
+            TextButton(onPressed: _busy ? null : () => _run(() => _openDriver(v.voyageId)), child: const Text('Fiche du chauffeur')),
+            TextButton(
+              onPressed: _busy || !reasonPattern.hasMatch(_reason.text.trim()) ? null : () => _run(() async {
+                await s.api.unlockVoyage(s.client!, s.clientRef, s.admin!, v.voyageId, _reason.text.trim());
+                _message = 'Voyage débloqué.';
+                await _load();
+              }),
+              child: const Text('Débloquer'),
+            ),
+          ]),
         )),
       const Divider(height: 32),
       // Founder, 19 December 2026 (« Les 4 corrections »): suspending an account, and lifting it.

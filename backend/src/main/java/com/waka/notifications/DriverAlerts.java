@@ -279,6 +279,36 @@ public final class DriverAlerts implements ClientAlerts {
         send(person, new PushSender.Alert("Ta vidéo d’identité est à refaire", "Ouvre Ouimoon pour voir pourquoi et la refaire.", FILE_KIND, 86_400));
     }
 
+    // ---- The assistance (K86, 22 December 2026): fixed words, never what the report was about: a locked phone is read by anybody. ----
+
+    private static final String ANSWER_KIND = "report_answer";
+    static PushSender.Alert answeredAlert() {
+        return new PushSender.Alert("L’assistance t’a répondu", "Ouvre Ouimoon, dans « Activité », pour lire sa réponse.", ANSWER_KIND, 86_400);
+    }
+    static PushSender.Alert decidedAlert() {
+        return new PushSender.Alert("Une décision de l’assistance", "Elle concerne un de tes trajets. Ouvre Ouimoon, dans « Activité ».", ANSWER_KIND, 86_400);
+    }
+    static PushSender.Alert refundGrantedAlert(long xaf) {
+        return new PushSender.Alert("Tu es remboursé", money(xaf) + " sont revenus sur ton crédit Ouimoon.", ANSWER_KIND, 86_400);
+    }
+    static PushSender.Alert refundRefusedAlert() {
+        return new PushSender.Alert("Ta demande de remboursement", "La réponse est arrivée. Ouvre Ouimoon, dans « Activité », pour la lire.", ANSWER_KIND, 86_400);
+    }
+    static PushSender.Alert shareTakenAlert(long xaf) {
+        return new PushSender.Alert("Un remboursement a été accordé", money(xaf) + " sont repris sur tes gains. Ouvre Ouimoon, dans « Activité », pour lire pourquoi.",
+                ANSWER_KIND, 86_400);
+    }
+    /** What {@code PersistentIncidentService} tells once a decision is kept. */
+    public com.waka.mobility.incident.PersistentIncidentService.AnswerAlerts answers() {
+        return new com.waka.mobility.incident.PersistentIncidentService.AnswerAlerts() {
+            @Override public void reportAnswered(UUID reporter) { send(reporter, answeredAlert()); }
+            @Override public void reportDecided(UUID otherParty) { send(otherParty, decidedAlert()); }
+            @Override public void refundGranted(UUID client, long refundXaf) { send(client, refundGrantedAlert(refundXaf)); }
+            @Override public void refundRefused(UUID client) { send(client, refundRefusedAlert()); }
+            @Override public void shareTakenBack(UUID driver, long takenXaf) { send(driver, shareTakenAlert(takenXaf)); }
+        };
+    }
+
     private static final String FILE_KIND = "driver_file";
     /** Fixed words, and never the reason: anybody can read a locked phone. The reason is read in the app. */
     static PushSender.Alert fileAlert(String action) {

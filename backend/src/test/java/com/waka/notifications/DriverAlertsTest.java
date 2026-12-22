@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** The rules of the driver alerts that need no database (the rest: AdmissionReviewMySqlVerificationTest). */
@@ -54,6 +55,19 @@ class DriverAlertsTest {
         assertThrows(IllegalArgumentException.class, () -> new PushSender.Alert("Titre", "Texte", "Bad Kind!", 30));
         assertThrows(IllegalArgumentException.class, () -> new PushSender.Alert("Titre", "Texte", "ride_proposal", 5));
         assertEquals("Alert[ride_proposal]", new PushSender.Alert("Titre", "Texte", "ride_proposal", 30).toString(), "no text in logs");
+    }
+
+    /** K86 (22 December 2026): the answer of the assistance, in words anybody may read on a locked phone. */
+    @Test void theAnswerToAReportNeverSaysWhatItIsAbout() {
+        for (var alert : List.of(DriverAlerts.answeredAlert(), DriverAlerts.decidedAlert(), DriverAlerts.refundRefusedAlert())) {
+            assertEquals("ouimoon_activite", PushSender.channelOf(alert.kind()), "silent");
+            assertTrue(alert.body().contains("Activité"), alert.body());
+            String all = (alert.title() + " " + alert.body()).toLowerCase(java.util.Locale.ROOT);
+            assertFalse(all.contains("sécurité") || all.contains("espèces") || all.contains("signalement"), all);
+        }
+        assertEquals("3" + (char) 0x202F + "000 F sont revenus sur ton crédit Ouimoon.", DriverAlerts.refundGrantedAlert(3000).body());
+        assertEquals("3" + (char) 0x202F + "000 F sont repris sur tes gains. Ouvre Ouimoon, dans « Activité », pour lire pourquoi.",
+                DriverAlerts.shareTakenAlert(3000).body());
     }
 
     /** Founder, 22 December 2026: the stopover and the delay of a voyage, in the words of the design, silent. */

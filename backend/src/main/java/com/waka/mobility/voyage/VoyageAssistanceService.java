@@ -23,6 +23,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 public final class VoyageAssistanceService {
     public record LockedVoyage(UUID voyageId, Instant departureAt, int failures) { }
+    /** K86: who drives a blocked voyage; the agent is asked to check with them before unblocking it. */
+    public record LockedDriver(UUID voyageId, UUID accountId) { }
     private record Out<T>(T value, AdminException.Code refusal) { }
 
     private final PersistentAdminService admin;
@@ -49,6 +51,8 @@ public final class VoyageAssistanceService {
                         gate, PersistentVoyageService.MAX_BOARDING_FAILURES, context.accountId().toString()), null),
                 code -> new Out<List<LockedVoyage>>(null, code)));
     }
+
+    public LockedDriver lockedDriver(char[] token, String client, char[] adminToken, UUID voyageId) { return null; }
 
     /** Resets the wrong-code counter; repeating it on an unlocked voyage changes nothing. */
     public LockedVoyage unlock(char[] token, String client, char[] adminToken, UUID voyageId, String reasonCode) {

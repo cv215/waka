@@ -145,7 +145,19 @@ class AssistanceMySqlVerificationTest {
                 org.mockito.Mockito.mock(com.waka.mobility.voyage.PersistentVoyageService.class));
         assertEquals(List.of(voyage), assistance.locked(founder.token, client, adminToken).stream()
                 .map(com.waka.mobility.voyage.VoyageAssistanceService.LockedVoyage::voyageId).toList());
+        // K86: who drives it, for a blocked voyage only, never the agent's own, and each reading is in the journal.
+        UUID its = UUID.fromString(jdbc.queryForObject("SELECT driver_account_id FROM voyage WHERE gate_hash=? AND id=?", String.class, gate, voyage.toString()));
+        assertEquals(new com.waka.mobility.voyage.VoyageAssistanceService.LockedDriver(voyage, its),
+                assistance.lockedDriver(founder.token, client, adminToken, voyage));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='LOCKED_VOYAGE_DRIVER_READ' AND object_ref=? AND actor_ref=?",
+                Integer.class, voyage.toString(), founder.account.toString()));
+        for (UUID refused : List.of(ownVoyage, UUID.randomUUID())) {
+            assertEquals(AdminException.Code.NOT_FOUND, assertThrows(AdminException.class,
+                    () -> assistance.lockedDriver(founder.token, client, adminToken, refused)).code());
+        }
         assertEquals(0, assistance.unlock(founder.token, client, adminToken, voyage, "PASSENGER_IDENTIFIED").failures());
+        assertEquals(AdminException.Code.NOT_FOUND, assertThrows(AdminException.class,
+                () -> assistance.lockedDriver(founder.token, client, adminToken, voyage)).code(), "no longer blocked");
         assertEquals(0, jdbc.queryForObject("SELECT boarding_failures FROM voyage WHERE gate_hash=? AND id=?", Integer.class, gate, voyage.toString()));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='VOYAGE_BOARDING_UNLOCKED' AND object_ref=?",
                 Integer.class, voyage.toString()));

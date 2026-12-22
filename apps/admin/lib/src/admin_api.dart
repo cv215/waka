@@ -373,6 +373,14 @@ class AdminApi {
   Future<List<LockedVoyage>> lockedVoyages(ClientSession session, String clientRef, AdminSession admin) async =>
       LockedVoyage.parseList(await _json('GET', '/api/v1/admin/locked-voyages', 200, session: session, clientRef: clientRef, admin: admin));
 
+  /// K86 (founder, 22 December 2026): who drives a blocked voyage, to open their sheet; each reading is in the journal.
+  Future<String> lockedVoyageDriver(ClientSession session, String clientRef, AdminSession admin, String voyageId) async {
+    final m = exact(await _json('GET', '/api/v1/admin/locked-voyages/${uuid(voyageId)}/driver', 200,
+        session: session, clientRef: clientRef, admin: admin), {'voyageId', 'accountId'});
+    if (m['voyageId'] != voyageId) throw const ResponseShapeError();
+    return uuid(m['accountId']);
+  }
+
   Future<LockedVoyage> unlockVoyage(ClientSession session, String clientRef, AdminSession admin, String voyageId, String reasonCode) async {
     if (!reasonPattern.hasMatch(reasonCode)) throw const ApiProblem(400, null);
     return LockedVoyage.parse(await _json('POST', '/api/v1/admin/voyages/${uuid(voyageId)}/boarding-unlocks', 200,

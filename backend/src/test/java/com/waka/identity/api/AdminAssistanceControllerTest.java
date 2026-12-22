@@ -87,6 +87,22 @@ class AdminAssistanceControllerTest {
         mvc.perform(proofs(get(path))).andExpect(status().isNotFound());
     }
 
+    /** K86 (22 December 2026): the driver of a blocked voyage. */
+    @Test void theDriverOfABlockedVoyageNeedsBothProofs() throws Exception {
+        UUID voyage = UUID.randomUUID(), driver = UUID.randomUUID();
+        String path = "/api/v1/admin/locked-voyages/" + voyage + "/driver";
+        when(voyages.lockedDriver(any(), eq(client), any(), eq(voyage))).thenReturn(
+                new com.waka.mobility.voyage.VoyageAssistanceService.LockedDriver(voyage, driver));
+        mvc.perform(proofs(get(path))).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.voyageId").value(voyage.toString())).andExpect(jsonPath("$.accountId").value(driver.toString()))
+                .andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get(path).header("Authorization", bearer).header("X-Waka-Client-Instance", client)).andExpect(status().isUnauthorized());
+        mvc.perform(proofs(get(path + "?voyage=autre"))).andExpect(status().isBadRequest());
+        verify(voyages, times(1)).lockedDriver(any(), any(), any(), any());
+        when(voyages.lockedDriver(any(), any(), any(), any())).thenThrow(new AdminException(AdminException.Code.NOT_FOUND));
+        mvc.perform(proofs(get(path))).andExpect(status().isNotFound());
+    }
+
     private MockHttpServletRequestBuilder proofs(MockHttpServletRequestBuilder request) {
         return request.header("Authorization", bearer).header("X-Waka-Client-Instance", client).header("X-Waka-Admin-Session", adminToken);
     }

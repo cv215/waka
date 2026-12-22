@@ -251,6 +251,23 @@ public final class PersistentIncidentService {
     }
 
     /** Shares out, inside the caller's transaction, the money of a ride that waited for its client's answer. */
+    /**
+     * K86 (founder, 22 December 2026: « que tout ce qui est sur l'application ait de vrais rôles »): the app promises that the
+     * assistance answers; who tells the person that it did, once the decision is kept. Never for the same request sent again.
+     */
+    public interface AnswerAlerts {
+        /** The author of the report has an answer to read. */
+        default void reportAnswered(UUID reporter) { }
+        /** The other party of the ride or voyage, only when the report is one they may read. */
+        default void reportDecided(UUID otherParty) { }
+        default void refundGranted(UUID client, long refundXaf) { }
+        default void refundRefused(UUID client) { }
+        /** What was taken back from the driver at fault. */
+        default void shareTakenBack(UUID driver, long takenXaf) { }
+    }
+    private volatile AnswerAlerts answers = new AnswerAlerts() { };
+    public void useAnswerAlerts(AnswerAlerts alerts) { answers = Objects.requireNonNull(alerts); }
+
     @FunctionalInterface public interface HeldRides { void settleHeldLocked(String rideId, Instant now); }
     private volatile HeldRides heldRides;
     public void useHeldRides(HeldRides rides) { this.heldRides = rides; }
@@ -423,7 +440,8 @@ public final class PersistentIncidentService {
             throw invalid();
         }
         if (SUPERSEDED.equals(reasonCode)) throw new IncidentException(IncidentException.Code.REASON_RESERVED);
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
+        var kept = new java.util.concurrent.atomic.AtomicReference<Row>();
+        IncidentView view = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ASSISTANCE, (session, context) -> {
             String agent = context.accountId().toString();
             String request = crypto.requestMac(agent, "incident-decision-v1", key.toString());
             String fields = incidentId + "|" + expectedVersion + "|" + decision + "|" + reasonCode + "|" + (body == null ? "" : body);
@@ -509,8 +527,23 @@ public final class PersistentIncidentService {
                         definitive ? "BY_AGENT" : decisions + 1 >= MAX_DECISIONS ? "MAX_DECISIONS" : "PAYMENT_FINAL", adminSession);
                 if ("payment".equals(incident.category)) closeOtherPayments(incident, agent, reasonCode, adminSession, now);
             }
+            kept.set(incident);
             return new Out<>(adminView(row(incident.id), false), null);
         }, code -> new Out<IncidentView>(null, refused(code))));
+        // K86: outside the transaction, and never for the same decision sent again.
+        Row decided = kept.get();
+        if (decided != null) {
+            tell(() -> answers.reportAnswered(UUID.fromString(decided.reporter)));
+            if (!CONFIDENTIAL.contains(decided.category)) {
+                tell(() -> answers.reportDecided(UUID.fromString(decided.reporter.equals(decided.client) ? decided.driver : decided.client)));
+            }
+        }
+        return view;
+    }
+
+    /** A phone that cannot be told never undoes a decision: the person reads it in the app all the same. */
+    private static void tell(Runnable alert) {
+        try { alert.run(); } catch (RuntimeException untold) { /* read in « Activité » */ }
     }
 
     // ---- FINANCE (E5) ----
@@ -529,9 +562,16 @@ public final class PersistentIncidentService {
     /** Credits the client in one ledger journal, which a repeat cannot post twice; the bound is checked again first. */
     public RefundOutcome approve(char[] token, String client, char[] adminToken, UUID key, UUID refundId, long expectedVersion) {
         if (key == null || refundId == null || expectedVersion < 1) throw invalid();
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) ->
-                settle(session.serverTime(), context, key, refundId, expectedVersion, true, null, null),
+        var settled = new java.util.concurrent.atomic.AtomicReference<Refund>();
+        RefundOutcome outcome = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) ->
+                settle(session.serverTime(), context, key, refundId, expectedVersion, true, null, null, settled),
                 code -> new Out<RefundOutcome>(null, refused(code))));
+        Refund refund = settled.get();
+        if (refund != null) {
+            tell(() -> answers.refundGranted(UUID.fromString(refund.client), outcome.amountXaf()));
+            if (outcome.driverTakenXaf() > 0) tell(() -> answers.shareTakenBack(UUID.fromString(refund.driver), outcome.driverTakenXaf()));
+        }
+        return outcome;
     }
 
     /** Refuses with a reason code (never SUPERSEDED); the text, when given, follows the sentence both parties read. */
@@ -540,13 +580,18 @@ public final class PersistentIncidentService {
         String body = text == null ? null : text(text);
         if (key == null || refundId == null || expectedVersion < 1 || !reason(reasonCode)) throw invalid();
         if (SUPERSEDED.equals(reasonCode)) throw new IncidentException(IncidentException.Code.REASON_RESERVED);
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) ->
-                settle(session.serverTime(), context, key, refundId, expectedVersion, false, reasonCode, body),
+        var settled = new java.util.concurrent.atomic.AtomicReference<Refund>();
+        RefundOutcome outcome = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.FINANCE, (session, context) ->
+                settle(session.serverTime(), context, key, refundId, expectedVersion, false, reasonCode, body, settled),
                 code -> new Out<RefundOutcome>(null, refused(code))));
+        Refund refund = settled.get();
+        if (refund != null) tell(() -> answers.refundRefused(UUID.fromString(refund.client)));
+        return outcome;
     }
 
     private Out<RefundOutcome> settle(Instant serverTime, PersistentAdminService.AdminContext context, UUID key, UUID refundId,
-            long expectedVersion, boolean approve, String reasonCode, String body) {
+            long expectedVersion, boolean approve, String reasonCode, String body,
+            java.util.concurrent.atomic.AtomicReference<Refund> settled) {
         String agent = context.accountId().toString();
         String request = crypto.requestMac(agent, "refund-settlement-v1", key.toString());
         String payload = crypto.requestMac(agent, "refund-settlement-payload-v1", refundId + "|" + (approve ? "approve" : "reject") + "|"
@@ -646,6 +691,7 @@ public final class PersistentIncidentService {
         jdbc.update("UPDATE incident SET version=version+1,updated_at=? WHERE gate_hash=? AND id=?", sql(now), gate, refund.incident);
         audit(now, approve ? "REFUND_APPROVED" : "REFUND_REJECTED", agent, "FINANCE", refund.id,
                 approve ? "FAULT_" + refund.fault.toUpperCase() : reasonCode, approve ? "APPROVED" : "REJECTED", adminSession);
+        settled.set(refund);
         return new Out<>(outcome(refund.id, false), null);
     }
 
