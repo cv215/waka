@@ -166,6 +166,8 @@ const _seatStates = {
   'cancelled_by_driver': 'Annulé par le chauffeur',
   'no_show': 'Absent au départ',
 };
+/// K82: the state of the reservation a report is about, in the words of the sheet.
+String? reservationState(String kind, String state) => (kind == 'ride' ? _rideStates : _seatStates)[state];
 const _voyageStates = {'published': 'Publié', 'cancelled': 'Annulé'};
 
 /// One of the 20 latest rides and voyages. [to] is null for a city ride: the server keeps no readable arrival.

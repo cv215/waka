@@ -295,6 +295,8 @@ class DriverPiecesMySqlVerificationTest {
         send(paul, paulsFile, "document", "DRIVING_LICENCE");
         send(paul, paulsFile, "document", "INSURANCE");
         send(paul, paulsFile, "photo", "PH01");
+        List<UUID> told = new java.util.ArrayList<>();
+        pieces.useCorrectionAlerts(who -> { told.add(who); throw new IllegalStateException("PHONE_SERVICE_DOWN"); });
         correct(waiting("DRIVING_LICENCE").pieceId(), "LICENCE_CATEGORY_WRONG");
         correct(waiting("INSURANCE").pieceId(), "INSURANCE_NOT_COVERING");
         correct(waiting("PH01").pieceId(), "PLATE_UNREADABLE");
@@ -314,6 +316,7 @@ class DriverPiecesMySqlVerificationTest {
         accept(waiting("DRIVING_LICENCE").pieceId());
         accept(waiting("PH01").pieceId());
         assertEquals("accepted", piece("PH01").state(), "the latest examination counts");
+        assertEquals(List.of(paul.account, paul.account, paul.account), told, "K82: told for each piece to send again, never for one accepted");
         assertNull(piece("PH01").reasonCode());
         assertEquals("active", driving(paul));
     }

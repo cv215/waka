@@ -59,6 +59,7 @@ public final class DriverPieces {
     private final JdbcTemplate jdbc;
     private final PersistentProfileService profiles;
     private final String gate;
+    private volatile java.util.function.Consumer<UUID> corrections = driver -> { };
 
     /** {@code profiles} may be null: the examiner then sees no first name rather than a guess. */
     public DriverPieces(PersistentSessionService sessions, PersistentAdminService admin, PersistentDriverApplicationService applications,
@@ -71,6 +72,9 @@ public final class DriverPieces {
         if (!sessions.usesDataSource(jdbc.getDataSource())) throw new IllegalArgumentException("PIECES_DEPENDENCIES_MISMATCH");
         this.gate = sessions.identityGateHash();
     }
+
+    /** K82: who tells the driver that a piece is to send again, once the decision is kept. */
+    public void useCorrectionAlerts(java.util.function.Consumer<UUID> alerts) { corrections = Objects.requireNonNull(alerts); }
 
     /** The driver's own approved file, piece by piece; another driver's file is indistinguishable from an unknown one. */
     public Pieces pieces(char[] token, String client, UUID applicationId) {
@@ -164,7 +168,8 @@ public final class DriverPieces {
         boolean accept = "accept".equals(action);
         if (pieceId == null || key == null || !(accept || "request_correction".equals(action)) || accept != (reasonCode == null)) throw invalid();
         String target = accept ? "accepted" : "to_correct";
-        return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
+        var driver = new java.util.concurrent.atomic.AtomicReference<UUID>();
+        Decision made = unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             Instant now = session.serverTime().truncatedTo(ChronoUnit.MICROS);
             String agent = context.accountId().toString(), id = pieceId.toString();
             Out<Decision> replay = replay(key, id, agent, target, reasonCode, read);
@@ -208,8 +213,14 @@ public final class DriverPieces {
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",
                     sql(now), own ? "DRIVER_OWN_PIECE_DECIDED" : "DRIVER_PIECE_DECIDED", agent, "ADMISSION", "driver_piece_review", id,
                     accept ? "ACCEPTED" : reasonCode, "APPLIED", context.adminSessionId().toString());
+            driver.set(found.account);
             return new Out<>(new Decision(pieceId, target, reasonCode, now, false), null);
         }, DriverPieces::refusedByAdmin));
+        if (!accept && !made.idempotentReplay() && driver.get() != null) {
+            try { corrections.accept(driver.get()); }
+            catch (RuntimeException untold) { /* « Mes pièces » says it too */ }
+        }
+        return made;
     }
 
     /** Trying to decide one's own piece is written down, at most one line a minute for each person. */

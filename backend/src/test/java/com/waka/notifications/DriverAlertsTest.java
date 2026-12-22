@@ -69,6 +69,19 @@ class DriverAlertsTest {
         assertEquals("Retard d’environ 25 min : arrivée vers 11 h 15.", DriverAlerts.lateAlert(null, 25, java.time.Instant.parse("2026-12-23T10:15:00Z")).body());
     }
 
+    /** K82 (audit of 21 December 2026): the candidate learns each decision, silently, and a locked phone never shows the reason. */
+    @Test void aDecisionOnAFileIsToldWithFixedWordsOnly() {
+        assertEquals("Ton dossier chauffeur est accepté", DriverAlerts.fileAlert("approve").title());
+        assertEquals("Ton dossier chauffeur n’est pas accepté", DriverAlerts.fileAlert("refuse").title());
+        assertEquals("Ton dossier chauffeur est à corriger", DriverAlerts.fileAlert("request_correction").title());
+        for (String action : new String[] { "approve", "refuse", "request_correction" }) {
+            var alert = DriverAlerts.fileAlert(action);
+            assertEquals("ouimoon_activite", PushSender.channelOf(alert.kind()), "only the rides ring");
+            assertTrue(alert.body().contains("Ouvre Ouimoon"), action);
+        }
+        assertThrows(IllegalArgumentException.class, () -> DriverAlerts.fileAlert("grant"));
+    }
+
     /** Founder, 15 December 2026: « les notifications sonores et les rappels sonores c'est que pour une course ». */
     @Test void onlyTheRidesRingOnThePhoneAndTheWebsiteAgrees() throws Exception {
         for (String kind : new String[] { "ride_proposal", "nearby_client", "driver_near", "driver_arrived", "driver_found" }) {

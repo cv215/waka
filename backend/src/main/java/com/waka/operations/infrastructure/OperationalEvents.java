@@ -87,6 +87,10 @@ public final class OperationalEvents {
         LOG.info("IDENTITY_VIDEO_SWEEP_FAILED failure={}", failureClass);
     }
 
+    public static void emergencyPositionSweepFailed(String failureClass) {
+        LOG.info("EMERGENCY_POSITION_SWEEP_FAILED failure={}", failureClass);
+    }
+
     public static void voyagePositionSweepFailed(String failureClass) {
         LOG.info("VOYAGE_POSITION_SWEEP_FAILED failure={}", failureClass);
     }

@@ -40,6 +40,8 @@ class DriverApplicationControllerTest {
                 .andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(read(CURRENT)).andExpect(status().isServiceUnavailable());
         mvc.perform(read(CREATE + "/" + id)).andExpect(status().isServiceUnavailable());
+        mvc.perform(read(CURRENT + "/refusal")).andExpect(status().isServiceUnavailable());
+        mvc.perform(get(CURRENT + "/refusal")).andExpect(status().isUnauthorized());
         mvc.perform(update(full)).andExpect(status().isServiceUnavailable());
         mvc.perform(get(CURRENT)).andExpect(status().isUnauthorized());
     }
@@ -169,6 +171,32 @@ class DriverApplicationControllerTest {
                 .andExpect(jsonPath("$.code").value("APPLICATION_ALREADY_OPEN"));
         verify(service, times(9)).updateVehicle(any(), eq(client), eq(id), any(UUID.class), eq(1L),
                 eq(new VehicleFields("Marque", "Modele", 2020, "Bleu", "AB 12", 5, 4, "holder")));
+    }
+
+    /** K82: an installed app refuses a whole answer for one field more, and the waivers hid every decision from its candidate. */
+    @Test void theCandidateReadsHisDecisionsAsEveryInstalledAppKnowsThemAndHisRefusal() throws Exception {
+        var reviews = mock(com.waka.identity.admission.AdmissionReviewService.class);
+        Instant at = Instant.parse("2026-12-22T09:00:00Z");
+        when(reviews.candidateDecisions(any(), eq(client), eq(id))).thenReturn(java.util.List.of(new com.waka.identity.admission.AdmissionReviewService.Decision(
+                UUID.randomUUID(), id, 3, "approve", "APPROVED_WITH_WAIVER", "Bienvenue.", java.util.List.of(), java.util.List.of(),
+                java.util.List.of(new com.waka.identity.admission.AdmissionReviewService.Waiver("INSURANCE", "TO_PROVIDE_AFTER_START")), at, false)));
+        when(reviews.candidateRefusal(any(), eq(client))).thenReturn(null)
+                .thenReturn(new com.waka.identity.admission.AdmissionReviewService.Refusal(id, "taxi", "VEHICLE_NOT_ELIGIBLE", null, at))
+                .thenThrow(new SessionException(SessionException.Code.INVALID_SESSION));
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("reviews", reviews);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new DriverApplicationController(beans.getBeanProvider(PersistentDriverApplicationService.class),
+                        beans.getBeanProvider(com.waka.identity.admission.AdmissionReviewService.class)))
+                .setControllerAdvice(new ApiExceptionHandler()).addFilters(new RequestDiagnosticsFilter()).build();
+        mvc.perform(read(CREATE + "/" + id + "/decisions")).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$[0].*", org.hamcrest.Matchers.hasSize(10))).andExpect(jsonPath("$[0].waivers").doesNotExist())
+                .andExpect(jsonPath("$[0].reasonCode").value("APPROVED_WITH_WAIVER")).andExpect(jsonPath("$[0].details").value("Bienvenue."))
+                .andExpect(jsonPath("$[0].examinedVersion").value(3)).andExpect(jsonPath("$[0].decidedAt").value("2026-12-22T09:00:00Z"));
+        mvc.perform(read(CURRENT + "/refusal")).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().json("{\"refusal\":null}", true));
+        mvc.perform(read(CURRENT + "/refusal")).andExpect(status().isOk()).andExpect(jsonPath("$.refusal.*", org.hamcrest.Matchers.hasSize(5)))
+                .andExpect(jsonPath("$.refusal.requestedCategory").value("taxi")).andExpect(jsonPath("$.refusal.details").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(read(CURRENT + "/refusal")).andExpect(status().isUnauthorized());
     }
 
     private MockHttpServletRequestBuilder create(String body) {

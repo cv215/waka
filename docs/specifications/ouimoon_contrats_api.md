@@ -1645,6 +1645,61 @@ Depuis le 4 décembre 2026, l'inscription par adresse et mot de passe ouvre le c
 
 Preuves : `AccountEmailMySqlVerificationTest`, `AccountEmailControllerTest`, `account_email_test.dart`.
 
+### K82 - Urgence : l'équipe prévenue, le bon compte à l'écran, la décision dite au candidat (22 décembre 2026)
+
+Trois manques de l'audit du 21 décembre 2026.
+
+- **Prévenir l'équipe.** `POST /api/v1/emergency-alerts`, compte connecté, `Idempotency-Key`, corps de 512 octets au plus :
+
+```json
+{"reservationKind": "ride", "reservationId": "…", "called": "117", "latitude": 3.893412, "longitude": 11.5}
+```
+
+  `called` : `117`, `113` ou `118`, le numéro composé au même moment ; absent ou `null` pour « Prévenir l'équipe Ouimoon ». La position est facultative, les deux degrés ensemble, 6 décimales au plus. Tout autre champ : 400. Réponse 201 au premier appui, 200 aux suivants :
+
+```json
+{"alertId": "…", "firstAt": "…", "lastAt": "…", "presses": 1, "positionKept": false, "idempotentReplay": false}
+```
+
+- **La position arrivée après.** `PUT /api/v1/emergency-alerts/{alertId}/position`, corps `{"latitude", "longitude"}`, par l'auteur de l'alerte, dans l'heure qui suit son dernier appui. Elle remplace la précédente et ne prévient personne de plus.
+- **Règles.** Le client et le chauffeur de la réservation seulement, sinon 404. Un trajet payé (sinon 422 `NOT_REPORTABLE`), jusqu'à 24 heures après sa fin (ensuite 422 `REPORT_WINDOW_CLOSED`) ; un voyage encore sur la route n'est pas fini. Une alerte par personne et par réservation, une seule par voyage pour le chauffeur : un appui de plus est compté, il ne crée rien. Un appui après une décision, même définitive, rouvre l'alerte et sonne à nouveau ; au bout de 20 décisions, 409 `DECISION_FINAL`. Limites par compte : 30 appuis et 60 positions par 10 minutes, 5 trajets différents par 24 heures, puis 429 `TOO_MANY_REPORTS` avec `Retry-After`. Même clé et autre demande : 409 `IDEMPOTENCY_KEY_REUSED`.
+- **Qui le sait.** L'alerte est un signalement de catégorie `safety` : l'équipe est prévenue par la notification `DANGER`, urgente jour et nuit, au passage suivant (30 secondes au plus). L'autre partie ne la voit pas et ne reçoit rien. Un signalement ordinaire reste possible à côté, et l'alerte ne compte pas dans ses 10 par jour. Comme tout signalement ouvert, elle fait attendre l'assistance avant le paiement automatique d'une place de voyage.
+- **La position gardée.** Chiffrée, jamais dans un journal, effacée après 30 jours ou à la fermeture du compte.
+- **Écran.** L'appel part d'abord et n'attend rien. « L'équipe Ouimoon est prévenue » n'est écrit qu'après la réponse 200 ou 201 ; sans réponse, l'application réessaie seule pendant une minute environ avec la même clé. Pendant un appel, le téléphone ne pose aucune question sur la position. Le texte renvoie toujours aux numéros d'urgence.
+- **Base.** Migration V105 : `incident.emergency` et la table `emergency_alert`.
+
+Preuves : `EmergencyAlertMySqlVerificationTest`, `EmergencyAlertControllerTest`, `team_alert_test.dart`.
+
+- **Les alertes, côté équipe.** `GET /api/v1/admin/emergency-alerts`, droit ASSISTANCE : `[{"incidentId", "firstAt", "lastAt", "presses"}]`, le dernier appui d'abord, 100 au plus, sans les alertes closes par une décision définitive ni celles des trajets de l'agent lui-même. La file des signalements garde sa réponse d'avant.
+- **Le contexte d'un signalement.** `GET /api/v1/admin/incidents/{incidentId}/context`, droit ASSISTANCE, `no-store` :
+
+```json
+{"incidentId": "…", "reservationId": "…", "reservationKind": "ride", "reportedBy": "client",
+ "trip": {"state": "…", "underWay": true, "seats": 1, "from": "…", "to": "…", "plannedAt": null, "startedAt": "…", "endedAt": null},
+ "client": {"accountId": "…", "name": "…", "state": "active"}, "driver": {"accountId": "…", "name": "…", "state": "active"},
+ "others": [{"person": {"accountId": "…", "name": "…", "state": "active"}, "state": "…", "seats": 1}],
+ "alert": {"firstAt": "…", "lastAt": "…", "presses": 2, "called": "117", "latitude": 3.893412, "longitude": 11.5,
+           "positionAt": "…", "positionErased": false}}
+```
+
+  `state` d'une personne : `active`, `suspended` ou `restricted` (compte fermé, ou membre de l'équipe que l'assistance ne peut pas ouvrir), et alors `accountId` et `name` valent `null`. `others` : les autres passagers payés de la voiture au moment de l'alerte, 30 au plus, liste vide pour un signalement ordinaire. `alert` vaut `null` pour un signalement ordinaire. 404 si l'agent est partie à la réservation, si le signalement n'existe pas ou s'il est clos par une décision définitive. Chaque lecture est écrite au journal (`INCIDENT_CONTEXT_READ`, motif `EMERGENCY_POSITION` quand une position est lue), sans la position.
+- **Suspendre depuis là.** L'écran ouvre la fiche existante : mêmes droits, mêmes 60 fiches par jour, mêmes motifs, même journal qu'avant. Aucune route de suspension nouvelle.
+
+Preuves : `IncidentContextMySqlVerificationTest`, `AdminIncidentContextControllerTest`, `incident_context_test.dart`.
+
+- **La décision dite au candidat.** À l'acceptation, au refus et à une demande de correction, une notification silencieuse (`driver_file`, 24 heures) part au candidat après l'enregistrement, une seule fois même si la demande de l'agent est rejouée ; un téléphone injoignable n'annule jamais la décision. Le texte est fixe, sans motif ni explication : un écran verrouillé se lit par n'importe qui. De même pour une pièce à renvoyer après l'approbation et pour une vidéo d'identité refusée.
+- **Le dossier refusé.** `GET /api/v1/me/driver-application/refusal`, compte connecté, corps vide :
+
+```json
+{"refusal": {"applicationId": "…", "requestedCategory": "private", "reasonCode": "VEHICLE_NOT_ELIGIBLE", "details": null, "decidedAt": "…"}}
+```
+
+  `refusal` vaut `null` sans refus, ou dès qu'un autre dossier a été ouvert depuis. Un chauffeur qui garde un profil approuvé (changement de situation refusé) le lit pendant 30 jours ; un candidat sans autre dossier, sans limite. `GET /api/v1/me/driver-application` répond toujours 404 après un refus.
+- **Les décisions lues par le candidat.** `GET /api/v1/driver-applications/{id}/decisions` ne porte plus `waivers` (ajouté le 29 octobre 2026) : les applications installées refusent un champ en plus et ne lisaient donc plus aucune décision. L'agent le reçoit toujours. L'application lit désormais les deux formes.
+- **Écran.** « Devenir chauffeur » montre le refus avant tout nouveau choix : le motif en mots, l'explication de l'agent, quoi faire ensuite, l'adresse de l'assistance. Un code hors de la liste fixe se lit « Autre motif ». Si la décision n'a pas pu être lue, la page le dit et propose de réessayer.
+
+Preuves : `AdmissionReviewMySqlVerificationTest`, `DriverPiecesMySqlVerificationTest`, `IdentityVideoMySqlVerificationTest`, `DriverApplicationControllerTest`, `DriverAlertsTest`, `driver_hub_test.dart`, `driver_document_test.dart`.
+
 ### K83 - La recherche d'un chauffeur continue sans le téléphone du client (22 décembre 2026)
 
 Audit du 21 décembre 2026, premier blocage ; le fondateur : « Oui, corrige les blocages qui restent dans le code ». Jusque-là, seule la lecture de la recherche par le téléphone du client proposait la course au chauffeur suivant : écran verrouillé, plus rien n'avançait, et rien n'annonçait qu'un chauffeur avait accepté. Aucune route ni forme nouvelle, aucune migration.

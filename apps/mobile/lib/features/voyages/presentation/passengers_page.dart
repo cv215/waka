@@ -3,10 +3,11 @@ part of 'voyages_page.dart';
 
 /// The driver's passengers (K27): sections and seats only; boarding with the code the passenger gives.
 class PassengersPage extends StatefulWidget {
-  const PassengersPage({super.key, required this.login, required this.voyage, this.readPosition = devicePosition});
+  const PassengersPage({super.key, required this.login, required this.voyage, this.readPosition = devicePosition, this.now = DateTime.now});
   final LoginFlow login;
   final VoyageView voyage;
   final ReadPosition readPosition;
+  final DateTime Function() now;
   @override
   State<PassengersPage> createState() => _PassengersPageState();
 }
@@ -98,6 +99,18 @@ class _PassengersPageState extends State<PassengersPage> {
     await _load();
   });
 
+  /// « Urgence » from two hours before the departure to a day after the last stop. The alert names a passenger on board
+  /// first; the team sees every one of them.
+  Widget? _urgency() {
+    final stops = widget.voyage.stops, now = widget.now();
+    if (now.isBefore(stops.first.plannedAt.subtract(const Duration(hours: 2))) || now.isAfter(stops.last.plannedAt.add(const Duration(days: 1)))) {
+      return null;
+    }
+    final all = _passengers ?? const <PassengerView>[];
+    final paid = all.where((p) => p.state == 'boarded').firstOrNull ?? all.where((p) => p.state == 'confirmed').firstOrNull;
+    return _urgencyBar(paid == null ? null : EmergencyTrip(login: widget.login, kind: 'voyage', reservationId: paid.reservationId));
+  }
+
   String _section(PassengerView p) => '${widget.voyage.stops[p.fromIndex].place} – ${widget.voyage.stops[p.toIndex].place}';
 
   @override
@@ -144,9 +157,13 @@ class _PassengersPageState extends State<PassengersPage> {
           ),
       ]),
       // Always in view, however long the list of passengers.
-      bottomNavigationBar: _message == null ? null : Material(color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Semantics(liveRegion: true, child: Text(_message!))))),
+      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ?_urgency(),
+        if (_message != null)
+          Material(color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Semantics(liveRegion: true, child: Text(_message!))))),
+      ]),
     );
   }
 }

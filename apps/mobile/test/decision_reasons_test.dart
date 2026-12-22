@@ -36,8 +36,8 @@ void main() {
     }
   });
 
-  test('un code saisi à la main par l’examinateur reste affiché tel quel', () {
-    expect(decisionReasonLabel('COVER_NOT_SHOWN'), 'COVER_NOT_SHOWN');
+  test('un code saisi à la main par l’examinateur : « Autre motif », jamais le code brut', () {
+    expect(decisionReasonLabel('COVER_NOT_SHOWN'), 'Autre motif');
   });
 
   test('résumé d’une correction : l’explication de l’agent d’abord, sinon le motif en mots', () {

@@ -310,6 +310,24 @@ class IncidentMessage {
 }
 
 /// R12 incident (K30), seen by one of its parties: roles only, never the other party's identity.
+/// What the server confirms of an « Urgence » (K82): only then does the screen say that the team is told.
+class EmergencyReceipt {
+  const EmergencyReceipt(this.alertId, this.lastAt, this.positionKept);
+  final String alertId;
+  final DateTime lastAt;
+  final bool positionKept;
+
+  /// Read loosely on purpose: a field added later must never make a confirmed alert look like a failure.
+  static EmergencyReceipt parse(Object? value) {
+    try {
+      if (value is! Map || value['positionKept'] is! bool) throw const FormatException();
+      return EmergencyReceipt(_id(value['alertId']), _instant(value['lastAt']), value['positionKept'] as bool);
+    } on FormatException {
+      throw const PhotoProblem(PhotoFailure.invalidResponse);
+    }
+  }
+}
+
 class IncidentView {
   const IncidentView(this.incidentId, this.reservationId, this.category, this.state, this.version, this.viewerRole, this.messages,
       {this.reservationKind, this.existing = false, this.decisionDueAt, this.decisionFinal = false});

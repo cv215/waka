@@ -1745,9 +1745,16 @@ class AdmissionReviewMySqlVerificationTest {
                 "refuse", "VEHICLE_NOT_ELIGIBLE", null, List.of(), allDocuments(detail, "acceptable"));
         assertEquals("taxi", access.access(driver.token, client).category());
         assertEquals(taxi, current.applications.readCurrent(driver.token, client).applicationId());
+        // K82: he reads that his change was refused, for thirty days; his taxi file never says it.
+        assertEquals(change, current.reviews.candidateRefusal(driver.token, client).applicationId());
+        jdbc.update("UPDATE admission_decision SET decided_at=decided_at-INTERVAL 31 DAY WHERE gate_hash=? AND application_id=?", gate, change.toString());
+        jdbc.update("UPDATE driver_application SET created_at=created_at-INTERVAL 40 DAY WHERE gate_hash=? AND account_id=?", gate, driver.account.toString());
+        assertNull(current.reviews.candidateRefusal(driver.token, client));
+        jdbc.update("UPDATE admission_decision SET decided_at=decided_at+INTERVAL 31 DAY WHERE gate_hash=? AND application_id=?", gate, change.toString());
 
         // Asked again and approved: the private profile replaces the taxi, closed.
         UUID again = changeFile(driver, "private", "CS 10-AA");
+        assertNull(current.reviews.candidateRefusal(driver.token, client), "another change is being examined");
         clock.advance(61);
         approveWithWaivers(agent, adminToken, again);
         var after = access.access(driver.token, client);
@@ -1756,6 +1763,48 @@ class AdmissionReviewMySqlVerificationTest {
         assertEquals("replaced", current.applications.read(driver.token, client, taxi).state());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM driver_application WHERE gate_hash=? AND account_id=? AND state='approved'",
                 Integer.class, gate, driver.account.toString()), "one profile at a time");
+    }
+
+    /** K82 (audit of 21 December 2026): a candidate never learnt the decision, and his refused file read as « no file ». */
+    @Test void aCandidateLearnsEachDecisionAndReadsWhyHisFileWasRefused() {
+        record Told(UUID candidate, String action) { }
+        List<Told> told = new ArrayList<>();
+        current.reviews.useDecisionAlerts((who, action) -> { told.add(new Told(who, action)); throw new IllegalStateException("PHONE_SERVICE_DOWN"); });
+        Login candidate = login(candidatePhone);
+        assertNull(current.reviews.candidateRefusal(candidate.token, client), "nothing sent, nothing to tell");
+        UUID app = readyFile(current, candidate, "private", "holder", "LT 20-AB", false);
+        clock.advance(61);
+        Login agent = login(agentPhone);
+        char[] adminToken = adminSession(agent);
+        long version = current.reviews.detail(agent.token, client, adminToken, app).application().version();
+        assertAdmission(AdmissionException.Code.VERSION_CONFLICT, () -> current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(),
+                version + 1, "refuse", "VEHICLE_NOT_ELIGIBLE", null, List.of(), List.of()));
+        assertEquals(List.of(), told, "a decision not kept is told to nobody");
+
+        UUID key = UUID.randomUUID();
+        current.reviews.decide(agent.token, client, adminToken, app, key, version, "request_correction", "MISSING_ITEMS", "Ajoute ta carte grise.", List.of(), List.of());
+        assertEquals("correction_requested", current.applications.readCurrent(candidate.token, client).state(), "a phone that cannot be reached never undoes the decision");
+        assertTrue(current.reviews.decide(agent.token, client, adminToken, app, key, version, "request_correction", "MISSING_ITEMS", "Ajoute ta carte grise.",
+                List.of(), List.of()).idempotentReplay());
+        assertEquals(List.of(new Told(candidate.account, "request_correction")), told, "told once, even when the examiner's request is sent again");
+        assertNull(current.reviews.candidateRefusal(candidate.token, client), "a correction is read in the file itself");
+
+        long corrected = current.applications.submit(candidate.token, client, app, UUID.randomUUID(), current.applications.readCurrent(candidate.token, client).version()).version();
+        clock.advance(61);
+        current.reviews.decide(agent.token, client, adminToken, app, UUID.randomUUID(), corrected, "refuse", "VEHICLE_NOT_ELIGIBLE", "Le véhicule a plus de quinze ans.",
+                List.of(), List.of());
+        assertEquals(new Told(candidate.account, "refuse"), told.getLast());
+        assertAdmission(AdmissionException.Code.NOT_FOUND, () -> current.applications.readCurrent(candidate.token, client));
+        var refusal = current.reviews.candidateRefusal(candidate.token, client);
+        assertEquals(new AdmissionReviewService.Refusal(app, "private", "VEHICLE_NOT_ELIGIBLE", "Le véhicule a plus de quinze ans.", clock.instant()), refusal);
+        assertEquals("Refusal[REDACTED]", refusal.toString());
+        assertNull(current.reviews.candidateRefusal(agent.token, client), "nobody reads it for him");
+        jdbc.update("UPDATE admission_decision SET decided_at=decided_at-INTERVAL 90 DAY WHERE gate_hash=? AND application_id=?", gate, app.toString());
+        jdbc.update("UPDATE driver_application SET created_at=created_at-INTERVAL 100 DAY WHERE gate_hash=? AND id=?", gate, app.toString());
+        assertEquals(app, current.reviews.candidateRefusal(candidate.token, client).applicationId(), "without any other file, it stays readable");
+
+        current.applications.create(candidate.token, client, UUID.randomUUID(), "taxi");
+        assertNull(current.reviews.candidateRefusal(candidate.token, client), "his new file leads the page");
     }
 
     /** A change of situation as the app makes it: the pieces already valid carry over, only the missing ones are sent. */
@@ -2135,6 +2184,11 @@ class AdmissionReviewMySqlVerificationTest {
             var quote = quotes.create(rider.token, client, UUID.randomUUID(), com.waka.mobility.quote.PersistentQuoteService.Mode.SHARED, 2, centre, there);
             return rides.search(rider.token, client, UUID.randomUUID(), quote.quoteId());
         };
+
+        // K82: the decision on his file, silent, without the reason.
+        alerts.fileDecided(driver.account, "refuse");
+        assertEquals(List.of(new Push(driverPhone, "driver_file", "Ton dossier chauffeur n’est pas accepté", "Ouvre Ouimoon pour lire le motif et voir quoi faire.")), pushes);
+        pushes.clear();
 
         // 1. Online: the chosen driver is alerted, with his share and the pickup time, nothing about the client.
         rides.presence(driver.token, client, true, centre);

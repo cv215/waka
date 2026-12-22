@@ -266,6 +266,30 @@ public final class DriverAlerts implements ClientAlerts {
         send(client, new PushSender.Alert("Ta place est réglée", xaf + " F sont revenus sur ton crédit Ouimoon.", "voyage_refunded", 86_400));
     }
 
+    /** K82 (audit of 21 December 2026): the candidate learns the decision on his file; {@code action} as the examiner sent it. */
+    public void fileDecided(UUID candidate, String action) { send(candidate, fileAlert(action)); }
+
+    /** A piece sent after the approval is to send again (K82). */
+    public void pieceToSendAgain(UUID driver) {
+        send(driver, new PushSender.Alert("Une pièce est à renvoyer", "Ouvre « Mes pièces » dans ton profil chauffeur pour voir laquelle et pourquoi.", FILE_KIND, 86_400));
+    }
+
+    /** The identity video was refused (K82). */
+    public void videoToMakeAgain(UUID person) {
+        send(person, new PushSender.Alert("Ta vidéo d’identité est à refaire", "Ouvre Ouimoon pour voir pourquoi et la refaire.", FILE_KIND, 86_400));
+    }
+
+    private static final String FILE_KIND = "driver_file";
+    /** Fixed words, and never the reason: anybody can read a locked phone. The reason is read in the app. */
+    static PushSender.Alert fileAlert(String action) {
+        return switch (action) {
+            case "approve" -> new PushSender.Alert("Ton dossier chauffeur est accepté", "Bienvenue ! Ouvre Ouimoon pour voir la suite.", FILE_KIND, 86_400);
+            case "refuse" -> new PushSender.Alert("Ton dossier chauffeur n’est pas accepté", "Ouvre Ouimoon pour lire le motif et voir quoi faire.", FILE_KIND, 86_400);
+            case "request_correction" -> new PushSender.Alert("Ton dossier chauffeur est à corriger", "Ouvre Ouimoon pour voir quoi reprendre, puis renvoie-le.", FILE_KIND, 86_400);
+            default -> throw new IllegalArgumentException("UNKNOWN_ADMISSION_ACTION");
+        };
+    }
+
     /** Going offline: his area to about 1 km is kept 12 hours, unless he turned alerts off. */
     public void wentOffline(UUID driver, GeoPoint last, Instant now) {
         if (driver == null || last == null || now == null) return;

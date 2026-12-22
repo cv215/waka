@@ -702,6 +702,26 @@ public class LocalAppAssembly {
         incidents.useHeldRides(rides::settleHeldLocked);
         return incidents;
     }
+    /** K82 (21 December 2026): the « Urgence » button also tells the team; the positions received are erased after 30 days. */
+    @Bean com.waka.mobility.incident.EmergencyAlerts emergencyAlerts(PersistentSessionService sessions, PersistentIncidentService incidents,
+            JdbcTemplate jdbc, Clock clock) {
+        return new com.waka.mobility.incident.EmergencyAlerts(sessions, incidents, jdbc, profileCrypto("incident"), clock);
+    }
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService emergencyPositionSweep(com.waka.mobility.incident.EmergencyAlerts emergencyAlerts, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-emergency-position-sweep");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                emergencyAlerts.erasePositions(clock.instant());
+            } catch (RuntimeException failure) {
+                OperationalEvents.emergencyPositionSweepFailed(failure.getClass().getSimpleName()); // the next hour tries again
+            }
+        }, 7, 60, TimeUnit.MINUTES);
+        return executor;
+    }
     /** K49 (founder, 6 December 2026): the payment-dispute window of a city ride, 1 to 4 hours, HABILITATIONS only. */
     @Bean com.waka.identity.admin.PlatformSettingsAdmin platformSettings(PersistentAdminService admin, AdminTeam team) {
         return new com.waka.identity.admin.PlatformSettingsAdmin(admin, team);
@@ -886,6 +906,11 @@ public class LocalAppAssembly {
         return new com.waka.identity.admin.PeopleDirectory(admin, accountSuspensions, emailAccounts, profiles, applications, payments,
                 com.waka.identity.admin.PeopleDirectory.NAMES_READ);
     }
+    /** K82 (21 December 2026): the trip and the two accounts of a report, for the assistance; each reading is in the journal. */
+    @Bean com.waka.identity.admin.IncidentContexts incidentContexts(PersistentAdminService admin, com.waka.identity.admin.AccountSuspensions accountSuspensions,
+            PersistentProfileService profiles, com.waka.mobility.incident.EmergencyAlerts emergencyAlerts) {
+        return new com.waka.identity.admin.IncidentContexts(admin, accountSuspensions, profiles, emergencyAlerts);
+    }
     /**
      * E6: the media library (MEDIA), encrypted in its own private folder ({@link #mediaFileStore}). 50 uploads per agent
      * per Douala day and 2 GiB in all, unless waka.media.uploads-per-day or waka.media.total-bytes say otherwise.
@@ -989,13 +1014,18 @@ public class LocalAppAssembly {
      */
     @Bean DriverAlerts driverAlerts(PersistentSessionService sessions, JdbcTemplate jdbc, DataSourceTransactionManager tx,
             PersistentDriverApplicationService applications, NotificationService notifications, PersistentRideService rides,
-            PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive) {
+            PersistentVoyageService voyages, PaymentService payments, com.waka.mobility.voyage.VoyageLiveService voyageLive,
+            AdmissionReviewService reviews, com.waka.identity.admission.DriverPieces pieces, com.waka.identity.files.IdentityVideoService videos) {
         DriverAlerts alerts = new DriverAlerts(sessions, jdbc, tx, applications, notifications, key("driver-alerts:mac"),
                 alertThreads("waka-driver-alerts", 500), alertThreads("waka-ride-alerts", 100));
         rides.useAlerts(alerts);
         voyages.useAlerts(alerts);
         // Founder, 22 December 2026: the passengers of a voyage told of a stopover and of a delay.
         voyageLive.useAlerts(alerts);
+        // K82 (audit of 21 December 2026): the candidate learns the decision on his file, and what he must send again.
+        reviews.useDecisionAlerts(alerts::fileDecided);
+        pieces.useCorrectionAlerts(alerts::pieceToSendAgain);
+        videos.useRefusalAlerts(alerts::videoToMakeAgain);
         // Founder, 15 December 2026: the driver learns that his client paid, for a ride as for a booking on his voyage.
         payments.useServicePaid((purpose, id) -> {
             if ("ride".equals(purpose)) rides.paid(id);

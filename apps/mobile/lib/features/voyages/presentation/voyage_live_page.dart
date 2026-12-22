@@ -91,11 +91,15 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     }
   }
 
+  /// A paid seat, whatever the network: the numbers must be there on a page that could not load.
+  Widget? _urgency() => !{'confirmed', 'boarded'}.contains(_reservation.state) ? null
+      : _urgencyBar(EmergencyTrip(login: widget.login, kind: 'voyage', reservationId: _reservation.reservationId, known: () => _here));
+
   @override
   Widget build(BuildContext context) {
     final live = _live, theme = Theme.of(context);
     if (_gone || live == null) {
-      return Scaffold(appBar: AppBar(title: Text(tr('Mon voyage'))),
+      return Scaffold(appBar: AppBar(title: Text(tr('Mon voyage'))), bottomNavigationBar: _urgency(),
           body: !_gone && !_lost ? const WakaLoading() : Center(child: Padding(padding: const EdgeInsets.all(24),
               child: Text(_gone ? tr('Ce voyage ne peut plus être suivi.') : tr('Connexion perdue. On réessaie tout seul.'),
                   textAlign: TextAlign.center))));
@@ -112,6 +116,7 @@ class _VoyageLivePageState extends State<VoyageLivePage> {
     final car = live.position ?? (_aboard ? _here : null);
     return Scaffold(
       appBar: AppBar(title: Text('${live.stops[from].place} – ${live.stops[to].place}')),
+      bottomNavigationBar: _urgency(),
       body: Column(children: [
         if (path.isNotEmpty || car != null)
           Expanded(child: widget.mapBuilder(context, path.isEmpty ? null : path.first, path.isEmpty ? null : path.last, (_) {},

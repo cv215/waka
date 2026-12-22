@@ -19,7 +19,9 @@ import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/voyage_live_models.dart';
 import '../../identity/data/voyage_models.dart';
 import '../../identity/data/voyage_request_models.dart';
+import '../../incidents/application/team_alert.dart';
 import '../../incidents/presentation/incident_forms.dart';
+import '../../incidents/presentation/urgency_sheet.dart';
 import '../../payments/presentation/pay_dialog.dart';
 import '../../home/data/connection_zone.dart' show connectionCity, townCode, townLabel;
 import '../../notifications/data/phone_notifications.dart' show markUsefulAction;
@@ -55,6 +57,11 @@ Future<DateTime?> pickWithDialogs(BuildContext context, {DateTime? initial, Date
   if (time == null) return null;
   return DateTime(day.year, day.month, day.day, time.hour, time.minute);
 }
+
+/// « Urgence » (K82), at the bottom of the two pages of a trip on the road, under the thumb and always in sight. Without
+/// [trip] (nobody has paid, or the list could not be read), the numbers alone.
+Widget _urgencyBar(EmergencyTrip? trip) => SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+    child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: UrgencyButton(trip: trip))));
 
 String _when(DateTime value) => value.toLocal().toString().substring(0, 16);
 String _hour(DateTime value) => value.toLocal().toString().substring(11, 16);

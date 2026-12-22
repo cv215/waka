@@ -18,6 +18,7 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/ride_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../incidents/application/team_alert.dart';
 import '../../incidents/presentation/incident_forms.dart';
 import '../../incidents/presentation/urgency_sheet.dart';
 import '../../notifications/presentation/notifications_page.dart' show websiteRideAlerts;
@@ -181,6 +182,8 @@ class _DriverRidePageState extends State<DriverRidePage> {
   String _placeSession = randomLoginId();
   Timer? _typing;
   RidePoint? _position, _destination;
+  /// The phone's own last reading, never a place he typed: it leaves with an « Urgence » (K82) without waiting.
+  (RidePoint, DateTime)? _phoneRead;
   /// The driver's own route to his direction, as the server drew it (green).
   List<RidePoint>? _myRoute;
   /// The map the server drew [_myRoute] and the lines of [_proposals] for (review of 20 December 2026): a line drawn
@@ -355,6 +358,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
       final gps = await widget.readPosition();
       if (!mounted || choice != _offlineAsked) return;
       _gpsMissing = gps == null;
+      if (gps != null) _phoneRead = (gps, DateTime.now());
       where = gps ?? _position;
       if (where == null) {
         if (mounted) setState(() => _message = tr('Ta position est introuvable : écris où tu es, ou touche la carte.'));
@@ -1301,7 +1305,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
               if (_online && _roads != null)
                 SizedBox(width: math.min(media.size.width, 640), child: Align(alignment: Alignment.centerRight,
                     child: Padding(padding: const EdgeInsets.fromLTRB(0, 0, 16, 10), child: _reportButton()))),
-              if (_urgent) const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 10), child: UrgencyButton()),
+              if (_urgent) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 10), child: UrgencyButton(trip: _emergencyTrip)),
             ],
             if (_following && !_panelOpen)
               MapShield(child: SizeReporter(
@@ -1336,6 +1340,19 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// Contract E1: a paid client not yet dropped off.
   bool get _urgent => _rides.any((r) => urgencyRideStates.contains(r.state));
 
+  /// With several clients, the alert names the ride furthest along (on board first); the team sees the others beside it.
+  EmergencyTrip? get _emergencyTrip {
+    for (final state in ['boarded', 'driver_arrived', 'confirmed']) {
+      final ride = _rides.where((r) => r.state == state).firstOrNull;
+      if (ride == null) continue;
+      return EmergencyTrip(login: widget.login, kind: 'ride', reservationId: ride.reservationId, known: () {
+        final read = _phoneRead;
+        return read != null && DateTime.now().difference(read.$2) < const Duration(minutes: 2) ? read.$1 : null;
+      });
+    }
+    return null;
+  }
+
   Widget _backButton(ColorScheme scheme) => MapShield(child: Material(
     color: scheme.surface, shape: const CircleBorder(), elevation: 3,
     child: IconButton(tooltip: tr('Retour'), onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back)),
@@ -1347,7 +1364,7 @@ class _DriverRidePageState extends State<DriverRidePage> {
   /// while he looks around, the road report on the right.
   Widget _thumbRow() => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 10), child: MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3, child: Row(children: [
-    if (_urgent) const UrgencyButton(),
+    if (_urgent) UrgencyButton(trip: _emergencyTrip),
     Expanded(child: Center(heightFactor: 1, child: ValueListenableBuilder(valueListenable: _lookingAround, builder: (context, away, _) => away
         ? Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: RecentreButton(onPressed: () => _lookingAround.value = false))
         : const SizedBox.shrink()))),
