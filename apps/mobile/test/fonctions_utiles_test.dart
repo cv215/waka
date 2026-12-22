@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:waka_mobile/core/app_variant.dart';
+import 'package:waka_mobile/features/drivers/presentation/driver_application_page.dart';
+import 'package:waka_mobile/features/drivers/presentation/driver_guide_page.dart';
+import 'package:waka_mobile/features/drivers/presentation/driver_hub_page.dart';
+import 'package:waka_mobile/features/home/presentation/home_shell.dart';
 import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/driver_application_models.dart';
 import 'package:waka_mobile/features/identity/data/login_client.dart';
 import 'package:waka_mobile/features/identity/data/login_models.dart';
 import 'package:waka_mobile/features/identity/data/login_store.dart';
 import 'package:waka_mobile/features/identity/data/profile_models.dart';
 import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
+import 'package:waka_mobile/features/rides/presentation/driver_ride_page.dart';
 
-import 'app_variant_test.dart' show variant;
+import 'app_variant_test.dart' show tab, variant;
 import 'driver_document_test.dart' as fixture;
+import 'driver_hub_test.dart' show HubFixture;
 import 'driver_ride_test.dart' show DriverFixture;
 import 'voyages_page_test.dart' show settle;
 
@@ -32,6 +39,16 @@ class _Profile extends DriverFixture implements ProfileGateway {
   }
   @override
   Future<ProfileSnapshot> updateProfile(LoginSession s, String c, ProfileCommand command) => throw UnimplementedError();
+}
+
+class _NoSwitch extends HubFixture {
+  _NoSwitch(super.session);
+  int asked = 0;
+  @override
+  Future<DriverApplicationSnapshot> sendApplication(LoginSession s, String client, ApplicationCommand c) async {
+    asked++;
+    throw const ApplicationProblem(ApplicationFailure.unavailable);
+  }
 }
 
 /// The page opened by a phone already signed in, on a phone-sized screen.
@@ -90,5 +107,51 @@ void main() {
         expect(find.text(words), findsOneWidget);
       });
     }
+  });
+
+  group('« Conduire » : un seul écran de conduite', () {
+    for (final (row, step) in const [('Mon profil chauffeur', null), ('Guide du chauffeur', 'Passe en ligne')]) {
+      testWidgets('$row mène à l’onglet déjà ouvert, sans second écran par-dessus', (tester) async {
+        variant(AppVariant.driver);
+        await signedIn(tester, DriverFixture.new, size: const Size(390, 2400), (login) => HomeShell(login: login,
+            voyages: const Text('voyages'), driver: const Text('écran chauffeur'), hub: const Text('dossier chauffeur')));
+        await tester.tap(tab('Compte'));
+        await settle(tester);
+        await tester.tap(find.text(row));
+        await settle(tester);
+        if (step != null) {
+          await tester.tap(find.text(step));
+          await settle(tester);
+        }
+        expect(find.text('écran chauffeur'), findsNothing);
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Conduire'));
+        await settle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Conduire'));
+        await settle(tester);
+        expect(find.text('écran chauffeur').hitTestable(), findsOneWidget);
+        expect(find.byType(DriverRidePage), findsNothing, reason: 'no second driving screen');
+        expect(find.byType(DriverHubPage), findsNothing);
+        expect(find.byType(DriverGuidePage), findsNothing);
+      });
+    }
+
+    testWidgets('sans droit de conduire, aucun bouton qui ne mènerait nulle part', (tester) async {
+      variant(AppVariant.driver);
+      await signedIn(tester, HubFixture.new, (login) => DriverHubPage(login: login),
+          before: (s) { s.fileCategory = 'private'; s.fileState = 'approved'; s.access = 'subscription_required'; s.accessCategory = 'private'; });
+      expect(find.text('Mon accès chauffeur'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Conduire'), findsNothing);
+    });
+  });
+
+  testWidgets('changement de type refusé : le motif s’affiche au lieu de rien', (tester) async {
+    final server = await signedIn(tester, _NoSwitch.new, (login) => DriverHubPage(login: login),
+        before: (s) { s.fileCategory = 'taxi'; s.fileState = 'draft'; });
+    await tester.tap(find.text('Particulier'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Devenir particulier'));
+    await settle(tester);
+    expect(server.asked, 1);
+    expect(find.text(applicationMessage(ApplicationFailure.unavailable)!), findsOneWidget);
   });
 }

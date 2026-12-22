@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 
@@ -7,7 +8,6 @@ import '../../identity/data/driver_access_models.dart';
 import '../../identity/data/driver_pieces_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
-import '../../rides/presentation/driver_ride_page.dart';
 import 'driver_access_page.dart';
 import 'authorization_withdrawn.dart';
 import 'driver_application_page.dart';
@@ -136,7 +136,9 @@ class _DriverHubPageState extends State<DriverHubPage> {
         FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(toTaxi ? tr('Devenir taxi') : tr('Devenir particulier'))),
       ],
     ));
-    if (ok == true) await _login.switchApplication(category);
+    if (ok != true) return;
+    await _login.switchApplication(category);
+    if (mounted && _login.applicationFailure != null) tellApplicationFailure(context, _login);
   }
 
   /// What the driver reads before opening « Mes pièces ».
@@ -230,10 +232,11 @@ class _DriverHubPageState extends State<DriverHubPage> {
             )),
             const SizedBox(height: 8),
           ],
-          if (_login.gateway is DriverRideGateway)
-            FilledButton.icon(onPressed: () => _open(DriverRidePage(login: _login)), icon: const Icon(Icons.drive_eta_outlined),
-                label: Text(tr('Mode chauffeur'))),
-          const SizedBox(height: 8),
+          if (_login.gateway is DriverRideGateway && canDriveCityRides(access) && showDrivingTab != null) ...[
+            FilledButton.icon(onPressed: () => openDrivingTab(context), icon: const Icon(Icons.drive_eta_outlined),
+                label: Text(tr('Conduire'))),
+            const SizedBox(height: 8),
+          ],
           OutlinedButton(onPressed: () => _open(DriverAccessPage(login: _login)), child: Text(tr('Mon accès chauffeur'))),
           // Founder, 11 December 2026: the driver classes his car on three levels; Ouimoon checks it on the photos.
           if (_login.gateway is VehicleConditionGateway) ...[

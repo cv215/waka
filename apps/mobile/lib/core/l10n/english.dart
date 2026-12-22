@@ -887,8 +887,6 @@ const english = <String, String>{
       'Send without a date',
   'Rien de nouveau à enregistrer : remplis d’abord un champ vide.':
       'Nothing new to save: fill in an empty field first.',
-  'Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.':
-      'Location still refused. Open driver mode: the steps for your phone are written there.',
   'Relancer Ouimoon':
       'Restart Ouimoon',
   'Vérification…':
@@ -2631,8 +2629,6 @@ const english = <String, String>{
       'Record my video',
   'Corriger mon dossier':
       'Correct my file',
-  'Ouvrir le mode chauffeur':
-      'Open driver mode',
   'Ouvrir mes voyages':
       'Open my trips',
   'Ouvrir Mon argent':
@@ -3269,4 +3265,6 @@ const english = <String, String>{
   'Dernière étape : tes clients verront ton prénom.': 'Last step: your clients will see your first name.',
   'Le profil n’est pas chargé. Relis-le avant de le modifier.':
       'The profile is not loaded. Read it again before you change it.',
+  'Position toujours refusée. Ouvre l’onglet Conduire : la marche à suivre pour ton téléphone y est écrite.':
+      'Location still refused. Open the Drive tab: the steps for your phone are written there.',
 };

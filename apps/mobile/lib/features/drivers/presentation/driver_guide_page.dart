@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_photo.dart';
 import '../../../core/presentation/waka_theme.dart';
 import '../../../core/presentation/language_choice.dart';
@@ -13,7 +14,6 @@ import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../../payments/presentation/wallet_page.dart';
-import '../../rides/presentation/driver_ride_page.dart';
 import '../../voyages/presentation/voyages_page.dart';
 import '../application/driver_document_flow.dart';
 import '../application/vehicle_photo_flow.dart';
@@ -146,7 +146,7 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
     setState(() => _position = allowed);
     if (allowed == false) {
       ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(duration: const Duration(seconds: 8),
-          content: Text(tr('Position toujours refusée. Ouvre le mode chauffeur : la marche à suivre pour ton téléphone y est écrite.'))));
+          content: Text(tr('Position toujours refusée. Ouvre l’onglet Conduire : la marche à suivre pour ton téléphone y est écrite.'))));
     }
   }
 
@@ -283,8 +283,8 @@ class _DriverGuidePageState extends State<DriverGuidePage> {
         return button(tr('Autoriser la position'), _askPosition);
       case GuideStepId.online:
         if (!approved) return later();
-        return _canDrive && gateway is DriverRideGateway
-            ? button(tr('Ouvrir le mode chauffeur'), () => _open(DriverRidePage(login: login))) : null;
+        return _canDrive && gateway is DriverRideGateway && showDrivingTab != null
+            ? button(tr('Conduire'), () => openDrivingTab(context)) : null;
       case GuideStepId.publishVoyage:
         if (!approved) return later();
         return gateway is VoyageGateway ? button(tr('Ouvrir mes voyages'), () => _open(VoyagesPage(login: login))) : null;

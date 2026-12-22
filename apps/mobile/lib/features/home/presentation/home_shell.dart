@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/app_variant.dart';
+import '../../../core/presentation/driving_tab.dart';
 import '../../../core/presentation/ouimoon_glass.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/waka_theme.dart';
@@ -74,6 +75,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (appVariant.drives) showDrivingTab = _showDriving;
     _readAccess();
     _reportZone();
     _reportDevice();
@@ -125,6 +127,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (showDrivingTab == _showDriving) showDrivingTab = null;
     usefulActions.removeListener(_usefulAction);
     appLanguage.removeListener(_languageChanged);
     _notificationsOffer?.cancel();
@@ -196,6 +199,12 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   void _openVoyages([VoyageRoute? route]) {
     _select(1);
     if (route != null) setState(() { _route = route; _routeVisit++; _backToRide = true; });
+  }
+
+  void _showDriving() {
+    _select(0);
+    // Where one app holds both sides, the first tab must show the driver's.
+    if (appVariant == AppVariant.combined && canDriveCityRides(_access)) setState(() => _driving = true);
   }
 
   void _select(int i) {
