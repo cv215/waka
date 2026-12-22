@@ -103,6 +103,10 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 void main() {
+  // The phone's own store, played in memory: the real one of the computer answers in its own time (34 ms measured, more when
+  // other programs run), and the sheets below are looked for after 100 ms.
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
   test('lecture stricte : champ en trop ou valeur qui n’est pas oui ou non refusés', () {
     expect(NotificationPreferences.parse({'pushReminders': true, 'emailReminders': false, 'emailVerified': true}).emailReminders, isFalse);
     expect(() => NotificationPreferences.parse({'pushReminders': 'true', 'emailReminders': false, 'emailVerified': true}),
