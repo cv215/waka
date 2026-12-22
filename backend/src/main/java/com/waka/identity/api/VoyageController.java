@@ -301,7 +301,7 @@ public final class VoyageController {
                     ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNAUTHORIZED);
         } catch (VoyageException error) {
             HttpStatus status = switch (error.code()) {
-                case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
+                case INVALID_REQUEST, UNKNOWN_PLACE -> HttpStatus.BAD_REQUEST;
                 case DRIVER_NOT_ALLOWED -> HttpStatus.FORBIDDEN;
                 case TOO_MANY_SEATS, OWN_VOYAGE, DEPARTED -> HttpStatus.UNPROCESSABLE_CONTENT;
                 case NOT_ENOUGH_SEATS, ALREADY_BOARDED, NOT_PAID, NOT_ON_ROAD -> HttpStatus.CONFLICT;
@@ -309,7 +309,9 @@ public final class VoyageController {
                 case BOARDING_LOCKED -> HttpStatus.TOO_MANY_REQUESTS;
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case IDEMPOTENCY_KEY_REUSED -> HttpStatus.CONFLICT;
-                case SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+                case SERVICE_UNAVAILABLE, ROUTE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+                case NO_ROAD -> HttpStatus.UNPROCESSABLE_CONTENT;
+                case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             };
             throw new ProfileHttpException(status, error.code() == VoyageException.Code.NOT_FOUND ? "RESOURCE_NOT_FOUND" : error.code().name());
         }

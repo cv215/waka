@@ -1583,3 +1583,39 @@ Le fondateur : « il nous faut garder les infos des utilisateurs dans l'admin et
 - **Écran.** Rubrique « Personnes » dans « Opérations » : liste puis fiche dans une nouvelle page sur téléphone, côte à côte à partir de 1 180 px. La suspension y est le bloc de « Assistance », avec ses règles et ses limites (`POST /api/v1/admin/accounts/{accountId}/suspensions` et `/suspension-lifts`).
 
 Preuves : `PeopleDirectoryMySqlVerificationTest` (droits, totaux, pages, recherche, plafond, équipe invisible, limites sous demandes simultanées, comptes fermés, argent et trajets de la fiche, journal sans donnée personnelle, aucune autre écriture), `AdminPeopleControllerTest` (les deux preuves, corps strict, refus sans écho), `people_page_test.dart` (lecture stricte, recherche dans le corps, nom contenant du script affiché en texte, refus à l'endroit du geste, 280 à 1 920 px en clair et en sombre).
+
+### K78 - Voyages : lieux de la liste et heures calculées par le serveur (22 décembre 2026)
+
+Fondateur, 22 décembre 2026 : « l'heure d'arrivée devrait être calculée par l'app directement (la map) ». Conception : `ouimoon_voyages_heures_calculees.md`.
+
+- **Chercher un lieu.** `POST /api/v1/voyage-places/search`, compte connecté, corps exactement `{"query": "ede"}` (2 à 100 caractères ; rien dans l'adresse). Réponse 200, jamais gardée en cache :
+
+```json
+{"places": [{"id": "osmn331133522", "name": "Edéa", "region": "Littoral"},
+            {"id": "osmn…", "name": "Nkolbisson", "region": "Centre", "near": "Yaoundé"}]}
+```
+
+  Dix lieux au plus, villes d'abord, tirés de notre liste (genres `ville` et `village`). `near` : pour un village, la ville la plus proche ; pour une ville qui partage son nom avec une autre de sa région, la ville la plus proche d'un autre nom ; absent sinon. Deux lieux de même nom et de même région à moins de 2 km n'en font qu'un. 60 recherches par minute et 3 000 par jour pour un compte, puis 429 `RATE_LIMITED`.
+- **Calculer les heures.** `POST /api/v1/voyage-times`, compte connecté, corps :
+
+```json
+{"departureAt": "2026-12-23T07:00:00Z",
+ "stops": [{"placeId": "osmn331136682", "waitMinutes": 0},
+           {"placeId": "osmn331133522", "detail": "gare routière", "waitMinutes": 30},
+           {"placeId": "osmn732125487", "waitMinutes": 0}],
+ "shortBreaks": 1, "mealBreaks": 0}
+```
+
+  Réponse 200, rien n'est gardé :
+
+```json
+{"stops": [{"place": "Yaoundé", "arrivesAt": "2026-12-23T07:00:00Z", "leavesAt": "2026-12-23T07:00:00Z", "waitMinutes": 0},
+           {"place": "Edéa, gare routière", "arrivesAt": "2026-12-23T09:25:00Z", "leavesAt": "2026-12-23T09:55:00Z", "waitMinutes": 30},
+           {"place": "Douala", "arrivesAt": "2026-12-23T11:20:00Z", "leavesAt": "2026-12-23T11:20:00Z", "waitMinutes": 0}]}
+```
+
+  2 à 6 arrêts. `waitMinutes` vaut 0 au départ et à l'arrivée, et 15, 30, 45, 60, 90 ou 120 à chaque escale. `detail` (facultatif) : 40 caractères au plus, sur une ligne ; le nom affiché (« lieu, précision ») fait 60 caractères au plus. Deux arrêts qui se suivent ne sont pas le même lieu. `shortBreaks` (0 à 6) et `mealBreaks` (0 à 3) sont facultatifs. Aucune heure n'est lue sauf `departureAt`.
+- **Le calcul.** Chaque tronçon vaut le temps de route de notre moteur (jamais celui de Google, quelle que soit la carte de l'écran), plus sa part des pauses annoncées (10 min la courte, 30 min le repas, au prorata du temps de route), plus une marge de 10 % de la route et de 10 minutes au moins ; le tout est arrondi aux 5 minutes supérieures. Une escale ajoute sa durée avant la reprise.
+- **Refus.** 400 `INVALID_REQUEST` (corps, durée, nombre d'arrêts, précision) ou `UNKNOWN_PLACE` (lieu hors de la liste) ; 422 `NO_ROAD` (aucune route ne relie deux arrêts) ; 503 `ROUTE_UNAVAILABLE` (moteur muet, ou trop de routes nouvelles du jour pour ce compte : réessayer plus tard) ; 429 `RATE_LIMITED` au-delà de 20 calculs par minute ou 600 par jour.
+
+Preuves : `VoyagePlacesTest`, `VoyageTimesTest`, `VoyageRoadsTest`, `VoyageScheduleTest`, `VoyageTimesControllerTest`.

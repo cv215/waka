@@ -639,6 +639,21 @@ public class LocalAppAssembly {
         return new com.waka.mobility.voyage.VoyageLiveService(sessions, jdbc,
                 new com.waka.mobility.voyage.VoyageRoads(roads != null ? roads : RoutePathProvider.STRAIGHT, clock), profileCrypto("voyage"), clock);
     }
+    /** Founder, 22 December 2026 (« élargis juste la liste des villes »): the towns and villages a voyage may stop at. */
+    @Bean com.waka.mobility.voyage.VoyagePlaces voyagePlaces() { return com.waka.mobility.voyage.VoyagePlaces.load(); }
+    /**
+     * Founder, 22 December 2026 (« l'heure d'arrivée devrait être calculée par l'app directement »): the times of a voyage,
+     * always from our own engine whatever map the screen shows (they are kept with the voyage and its money deadlines), or
+     * from the straight line on a machine without any engine.
+     */
+    @Bean com.waka.mobility.voyage.VoyageSchedule voyageSchedule(PersistentSessionService sessions,
+            com.waka.mobility.voyage.VoyagePlaces places, Clock clock, com.waka.identity.admin.MapsCalls mapsCalls,
+            com.waka.geo.MapsChoice mapsChoice) {
+        com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
+        RoutePathProvider ours = router == null ? RoutePathProvider.STRAIGHT : router.drawingFor(com.waka.geo.MapProvider.OUIMOON);
+        return new com.waka.mobility.voyage.VoyageSchedule(sessions, places,
+                new com.waka.mobility.voyage.VoyageRoads(ours, clock, 60, 2_000), clock);
+    }
     /** Every 10 minutes: the car positions of voyages that are over, or silent for two hours, are erased. */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService voyagePositionSweep(com.waka.mobility.voyage.VoyageLiveService voyageLive) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
