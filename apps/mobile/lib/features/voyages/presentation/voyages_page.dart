@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../core/app_variant.dart';
 import '../../../core/presentation/ask_before.dart';
@@ -135,6 +136,7 @@ String voyageMessage(PhotoFailure failure) => switch (failure) {
 /// « Voyage » : intercity trips. A reservation is paid within three minutes (R14), by Mobile Money or from the WAKA credit.
 class VoyagesPage extends StatefulWidget {
   const VoyagesPage({super.key, required this.login, this.pickDateTime = pickWithDialogs, this.pollEvery = const Duration(seconds: 4),
+      this.readEvery = const Duration(seconds: 30),
       this.route, this.routeVisit = 0, this.visit = 0, this.bookings = false, this.mapBuilder = chosenRideMap, this.readPosition = devicePosition});
   final LoginFlow login;
   /// The towns to search when the tab is opened from a ride that is too long; [routeVisit] changes at each opening.
@@ -146,6 +148,8 @@ class VoyagesPage extends StatefulWidget {
   final bool bookings;
   final PickDateTime pickDateTime;
   final Duration? pollEvery;
+  /// How often the bookings are read again while a trip of his is near or under way and the page is on screen.
+  final Duration? readEvery;
   /// The map and the position of this phone (tests replace both).
   final RideMapBuilder mapBuilder;
   final ReadPosition readPosition;
@@ -197,6 +201,24 @@ class _VoyagesPageState extends State<VoyagesPage> {
     await _qrFlight.run(_readBookings);
     if (mounted) setState(() => _reads++);
   }
+  /// Boarded, on the road, arrived: what the driver does shows here by itself, without « Actualiser ». Only while a trip
+  /// is near or under way, and only for a page he is looking at: nothing is asked of the server for the others.
+  Timer? _reading;
+  bool _shown = true;
+
+  bool _moving(ReservationView r) => _awaitsCar(r) && !_arrived(r) &&
+      DateTime.now().isAfter(r.boardingAt.subtract(const Duration(hours: 2)));
+
+  Future<void> _keepUpToDate() async {
+    final app = WidgetsBinding.instance.lifecycleState;
+    if (!mounted || !_shown || _busy || (app != null && app != AppLifecycleState.resumed)) return;
+    if (!(_booked?.any(_moving) ?? false) || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    List<(String, String)> states() => [for (final r in _booked ?? const <ReservationView>[]) (r.reservationId, r.state)];
+    final before = states();
+    await _readBookings();
+    // Another state: the meeting place and the car of each seat are read again with it.
+    if (mounted && !listEquals(before, states())) setState(() => _reads++);
+  }
   List<IncidentView>? _incidents;
   /// How many times the page was read: what each seat shows of its own is read again with it.
   int _reads = 0;
@@ -216,6 +238,7 @@ class _VoyagesPageState extends State<VoyagesPage> {
   @override
   void dispose() {
     _back.dispose();
+    _reading?.cancel();
     _routeTimer?.cancel();
     _searchTimer?.cancel();
     _qrFlight.cancel();
@@ -376,8 +399,15 @@ class _VoyagesPageState extends State<VoyagesPage> {
   void initState() {
     super.initState();
     _back = AppLifecycleListener(onResume: () { if (_booked != null) _qrFlight.run(_readBookings); });
+    if (widget.readEvery case final every?) _reading = Timer.periodic(every, (_) => _qrFlight.run(_keepUpToDate));
     _searchRoute();
     _refresh();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shown = Visibility.of(context); // behind another tab, the page stays alive but nobody looks at it
   }
 
   @override

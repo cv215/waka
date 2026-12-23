@@ -193,8 +193,12 @@ class VoyageFixture extends fixture.Gateway implements VoyageGateway, VoyageTime
     return ReservationView.parse(json);
   }
   @override
-  Future<List<ReservationView>> myVoyageReservations(LoginSession s, String c) async =>
-      ReservationView.parseList(reservations);
+  Future<List<ReservationView>> myVoyageReservations(LoginSession s, String c) async {
+    bookingReads++;
+    return ReservationView.parseList(reservations);
+  }
+  /// How many times the bookings were read.
+  int bookingReads = 0;
   /// The server: the car has left this passenger's stop.
   bool carGone = false;
   @override
@@ -363,6 +367,58 @@ void main() {
     expect(find.text('Montre ce QR code au chauffeur'), findsNothing);
     expect(find.byTooltip('Montrer mon QR code'), findsNothing, reason: 'the list says it too');
     expect(find.text('Mes réservations'), findsOneWidget, reason: 'only the window went');
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  // Founder, 23 December 2026: seen while filming a whole voyage, the page left open still said « confirmée » after boarding.
+  testWidgets('la page restée ouverte dit toute seule que le passager est embarqué', (tester) async {
+    final (login, gateway) = await show(tester);
+    final booked = {...reservationJson(gateway.voyageId, state: 'confirmed'), 'boardingAt': iso(DateTime.now())};
+    gateway.reservations.add(booked);
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    await tester.tap(find.text('Mes réservations'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('confirmée'), findsOneWidget);
+    gateway.reservations..clear()..add({...booked, 'state': 'boarded', 'boardingCode': null});
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.textContaining('confirmée'), findsNothing);
+    expect(find.textContaining('embarqué'), findsOneWidget);
+    expect(find.textContaining('Code d’embarquement'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    login.dispose();
+  });
+
+  testWidgets('rien n’est demandé au serveur pour un voyage lointain, un onglet caché ou une application en arrière-plan', (tester) async {
+    final (login, gateway) = await show(tester);
+    Future<int> asked() async {
+      final before = gateway.bookingReads;
+      await tester.pump(const Duration(seconds: 61));
+      await settle(tester);
+      return gateway.bookingReads - before;
+    }
+    final booked = reservationJson(gateway.voyageId, state: 'confirmed');
+    gateway.reservations.add({...booked, 'boardingAt': iso(DateTime.now().add(const Duration(hours: 5)))});
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    expect(await asked(), 0, reason: 'the trip is far');
+    gateway.reservations..clear()..add({...booked, 'boardingAt': iso(DateTime.now())});
+    await tester.tap(find.byIcon(Icons.refresh));
+    await settle(tester);
+    expect(await asked(), 2, reason: 'the trip is now');
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    expect(await asked(), 0, reason: 'nobody looks at the phone');
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    await tester.pumpWidget(MaterialApp(home: IndexedStack(index: 1, children: [VoyagesPage(login: login), const SizedBox()])));
+    await settle(tester);
+    expect(await asked(), 0, reason: 'another tab is shown');
     await tester.pumpWidget(const SizedBox());
     login.dispose();
   });
