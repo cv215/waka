@@ -242,6 +242,28 @@ void main() {
     expect(tester.widget<ReviewPage>(find.byType(ReviewPage)).applicationId, application);
   });
 
+  testWidgets('dossier pas encore envoyé : ouvert au super administrateur, expliqué aux autres', (tester) async {
+    final samuel = g.id(), application = g.id();
+    void answers(g.Server server) {
+      server.on('POST $_people', (_) => g.json(200, pageJson([line(samuel, name: 'Samuel Ondoa', kind: 'private')])));
+      server.on('GET $_people/$samuel', (_) => g.json(200, sheet(samuel, kind: 'private',
+          driver: driverJson(application: application, state: 'draft'))));
+    }
+    await show(tester, ['ASSISTANCE', 'ADMISSION'], tall, answers);
+    await tester.tap(find.text('Samuel Ondoa'));
+    await settle(tester);
+    expect(find.text('Ouvrir son dossier de chauffeur'), findsNothing);
+    expect(find.textContaining('seul le super administrateur peut l’ouvrir'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, ['HABILITATIONS', 'ADMISSION'], tall, answers);
+    await tester.tap(find.text('Samuel Ondoa'));
+    await settle(tester);
+    await tester.tap(find.text('Ouvrir son dossier de chauffeur'));
+    await settle(tester);
+    expect(tester.widget<ReviewPage>(find.byType(ReviewPage)).applicationId, application);
+    expect(find.text('Réessayer'), findsOneWidget, reason: 'une panne se répare depuis l’écran');
+  });
+
   testWidgets('suspendre depuis la fiche : le même bloc qu’en assistance, et la liste le montre aussitôt', (tester) async {
     final paul = g.id();
     final history = [a.decision('suspend', a.reason)];

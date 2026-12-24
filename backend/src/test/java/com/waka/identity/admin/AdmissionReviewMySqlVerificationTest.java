@@ -1947,6 +1947,47 @@ class AdmissionReviewMySqlVerificationTest {
                 UUID.randomUUID(), completed.version(), full), "a complete car is closed");
     }
 
+    /**
+     * Founder, 24 December 2026 (« je n'arrive pas à avoir la main sur certains fichiers »): a file started but not sent
+     * opens for him alone, its photos and pieces too, each reading in the journal; nobody decides it before its sending.
+     */
+    @Test void theFounderAloneReadsAFileNotSentYetAndNobodyDecidesIt() {
+        Login driver = login(candidatePhone);
+        UUID app = current.applications.create(driver.token, client, UUID.randomUUID(), "private").applicationId();
+        UUID identity = upload(current, driver, app, "IDENTITY").documentId();
+        UUID photo = photos.upload(driver.token, client, app, "PH01", UUID.randomUUID(), "image/jpeg", jpeg).fileId();
+        clock.advance(61);
+        Login founder = login(agentPhone);
+        admin.bootstrapFounder(founder.account, Set.of(AdminFunction.ADMISSION, AdminFunction.HABILITATIONS));
+        char[] founderToken = openSession(founder);
+        assertTrue(current.reviews.workItems(founder.token, client, founderToken).isEmpty(), "it waits for nobody");
+        var detail = current.reviews.detail(founder.token, client, founderToken, app);
+        assertEquals("draft", detail.application().state());
+        assertNull(detail.submittedAt());
+        assertEquals(photo, detail.photos().getFirst().fileId());
+        assertTrue(photos.examinationContent(founder.token, client, founderToken, photo).jpeg().length > 0);
+        assertTrue(current.documents.examinationContent(founder.token, client, founderToken, identity).jpeg().length > 0);
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM audit_event WHERE event_type='PRIVATE_FILE_READ' AND actor_ref=? AND object_ref IN (?,?)",
+                Integer.class, founder.account.toString(), photo.toString(), identity.toString()));
+        for (String action : List.of("approve", "refuse", "request_correction")) {
+            assertAdmission(AdmissionException.Code.NOT_FOUND, () -> current.reviews.decide(founder.token, client, founderToken, app,
+                    UUID.randomUUID(), detail.application().version(), action, "APPROVED_WITH_WAIVER", null, List.of(), List.of()), action);
+        }
+        clock.advance(61);
+        Login agent = login(thirdPhone);
+        jdbc.update("INSERT INTO admin_grant (gate_hash,id,account_id,admin_function,granted_at,granted_by,reason_code) VALUES (?,?,?,?,NOW(6),'TEST','TEST')",
+                gate, UUID.randomUUID().toString(), agent.account.toString(), "ADMISSION");
+        char[] agentToken = openSession(agent);
+        for (String[] post : new String[][] { null, { "EXAMINATEUR", "CHEF" }, { "SUPPLEANT", "CHEF" } }) {
+            if (post != null) post(agent, post[0], post[1]);
+            String who = post == null ? "examiner" : post[0];
+            assertTrue(current.reviews.workItems(agent.token, client, agentToken).isEmpty(), who);
+            assertAdmission(AdmissionException.Code.NOT_FOUND, () -> current.reviews.detail(agent.token, client, agentToken, app), who);
+            assertFile(FileException.Code.NOT_FOUND, () -> photos.examinationContent(agent.token, client, agentToken, photo), who);
+            assertFile(FileException.Code.NOT_FOUND, () -> current.documents.examinationContent(agent.token, client, agentToken, identity), who);
+        }
+    }
+
     private PersistentDriverApplicationService.AccessBasis access(Login driver) {
         return new org.springframework.transaction.support.TransactionTemplate(manager).execute(s ->
                 current.applications.accessBasisLocked(driver.account, clock.instant()));

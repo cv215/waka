@@ -492,7 +492,11 @@ class _PersonSheetViewState extends State<PersonSheetView> {
           (francs(driver.earnedXaf), 'Gagné en tout'),
           (francs(driver.withdrawnXaf), 'Retiré, frais compris'),
         ]),
-        if (driver.applicationId != null) Padding(padding: const EdgeInsets.only(top: 14), child: Align(alignment: Alignment.centerLeft,
+        // A file never sent is read by the super administrator alone: say it instead of opening a refusal.
+        if (driver.applicationId != null && driver.fileState == 'draft' && !s.canManageGrants)
+          const Padding(padding: EdgeInsets.only(top: 14),
+              child: Text('Dossier pas encore envoyé : seul le super administrateur peut l’ouvrir.'))
+        else if (driver.applicationId != null) Padding(padding: const EdgeInsets.only(top: 14), child: Align(alignment: Alignment.centerLeft,
             child: OutlinedButton(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => ReviewPage(session: s, applicationId: driver.applicationId!))),

@@ -1851,3 +1851,14 @@ Fondateur, 22 décembre 2026 : « garder une trace de l'activité de chaque pass
 **Ordre de mise en ligne.** Le serveur d'abord, puis l'administration et l'application. Avant la première remise, la page de confidentialité doit le dire (accord du fondateur). `V107` part après `V106` (voyages payés à l'arrivée) ou `V106` doit être renumérotée : en production, Flyway refuse une migration plus ancienne que la dernière appliquée.
 
 **Retour en arrière.** La version d'avant ne connaît pas le type `monthly` : elle le lirait comme une offre de bienvenue ouverte à tous. `max_uses` vaut donc toujours 0 pour ce type (contrainte de la base) : cette version-là ne la donne à personne. Dès qu'un mois a eu une remise, la page « Offres » de l'administration d'avant ne s'ouvre plus (type inconnu) : revenir aussi à une administration qui connaît K88, ou s'en passer. Un compte fermé puis rouvert pendant le retour garde son accord : au retour de K88, effacer les accords des comptes qui ne sont pas actifs.
+
+### K89 - Lire un dossier commencé, pas encore envoyé (24 décembre 2026)
+
+Fondateur : « je n'arrive pas à avoir la main sur certains fichiers, c'est pas normal ». Aucune migration.
+
+- `GET /api/v1/admin/driver-applications/{id}` : pour le super administrateur seul, un dossier `draft` répond 200 avec `submittedAt` à `null`. Pour tout autre examinateur : 404, comme avant.
+- Lecture des photos et des pièces d'un dossier `draft` : super administrateur seul, chaque lecture au journal (`PRIVATE_FILE_READ`).
+- Aucune décision avant l'envoi, pour personne : A38 répond toujours 404. Un dossier `draft` n'entre pas dans la file.
+- La fiche d'une personne ne propose plus d'ouvrir un dossier `draft` à qui ne peut pas le lire : elle le dit.
+
+Preuves : `AdmissionReviewMySqlVerificationTest`, `people_page_test.dart`, `admin_test.dart`.

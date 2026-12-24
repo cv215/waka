@@ -160,17 +160,18 @@ public final class VehiclePhotoService {
     }
 
     /**
-     * A31 for an ADMISSION agent: only a photo of a file already sent to examination, never the agent's
-     * own file, and every read is written to the audit journal (opaque references, no content).
+     * A31 for an ADMISSION agent: only a photo of a file already sent to examination (the founder also
+     * reads a file not sent yet, 24 December 2026), never the agent's own file, and every read is written to the audit journal (opaque references, no content).
      */
     public Content examinationContent(char[] token, String client, char[] adminToken, UUID fileId) {
         if (admin == null) throw new FileException(FileException.Code.SERVICE_UNAVAILABLE);
         if (fileId == null) throw new FileException(FileException.Code.INVALID_REQUEST);
         Outcome<UUID> outcome = admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
+            boolean founder = context.allows(AdminFunction.HABILITATIONS);
             var rows = jdbc.query("SELECT p.account_id FROM vehicle_photo p JOIN driver_application a ON a.gate_hash=p.gate_hash AND a.id=p.application_id "
-                    + "WHERE p.gate_hash=? AND p.id=? AND a.state<>'draft'", (rs, n) -> rs.getString(1), gate, fileId.toString());
+                    + "WHERE p.gate_hash=? AND p.id=?" + (founder ? "" : " AND a.state<>'draft'"), (rs, n) -> rs.getString(1), gate, fileId.toString());
             // The founder alone reads his own file as an examiner (16 December 2026); the reading is written like any other.
-            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !context.allows(AdminFunction.HABILITATIONS))) {
+            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !founder)) {
                 return new Outcome<UUID>(null, FileException.Code.NOT_FOUND);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",

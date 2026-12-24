@@ -552,6 +552,21 @@ void main() {
       return detail;
     }
 
+    testWidgets('dossier pas encore envoyé : tout se lit, aucune décision proposée', (tester) async {
+      tall(tester);
+      final app = id();
+      final detail = incomplete(app, 'founder', identity: true);
+      detail['application'] = {...(detail['application'] as Map).cast<String, Object?>(), 'state': 'draft'};
+      detail['submittedAt'] = null;
+      await ready(tester, detail, app);
+      expect(find.textContaining('commencé, pas encore envoyé'), findsOneWidget);
+      expect(find.textContaining('la décision s’ouvre seulement quand il envoie son dossier'), findsOneWidget);
+      expect(find.text('Afficher (lecture tracée)'), findsWidgets);
+      expect(find.byType(ChoiceChip), findsNothing, reason: 'rien à juger avant l’envoi');
+      expect(find.text('Approuver'), findsNothing);
+      expect(find.text('Enregistrer la décision'), findsNothing);
+    });
+
     testWidgets('le fondateur valide son propre dossier vide, sans motif, en sachant ce qui manque', (tester) async {
       tall(tester);
       final app = id();

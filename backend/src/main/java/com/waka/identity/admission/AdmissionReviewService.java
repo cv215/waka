@@ -107,13 +107,18 @@ public final class AdmissionReviewService {
         }, AdmissionReviewService::refusedByAdmin));
     }
 
-    /** The exact submitted version with its current photos and decision history. */
+    /**
+     * The exact submitted version with its current photos and decision history. A file started but never sent
+     * ({@code submittedAt} null) is read by the founder alone (24 December 2026: « je n'arrive pas à avoir la main sur
+     * certains fichiers »); nobody decides it before its sending.
+     */
     public Detail detail(char[] token, String client, char[] adminToken, UUID applicationId) {
         if (applicationId == null) throw invalid();
         return unwrap(admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
             var examined = applications.examinedLocked(applicationId, session.serverTime());
-            if (examined == null || examined.submittedAt() == null) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
+            if (examined == null) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
             var level = ExaminerLevel.of(jdbc, gate, context);
+            if (examined.submittedAt() == null && level != ExaminerLevel.FOUNDER) return new Out<Detail>(null, AdmissionException.Code.NOT_FOUND);
             boolean own = examined.candidate().equals(context.accountId());
             if (own && level != ExaminerLevel.FOUNDER) return new Out<Detail>(null, AdmissionException.Code.CONFLICT_OF_INTEREST);
             List<PhotoRef> photos = currentPhotos(applicationId).entrySet().stream()

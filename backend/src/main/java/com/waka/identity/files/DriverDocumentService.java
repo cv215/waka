@@ -150,17 +150,18 @@ public final class DriverDocumentService {
 
     /**
      * ADMISSION agent: only documents of a candidate who has at least one file already sent to
-     * examination, never the agent's own; every read is written to the audit journal.
+     * examination (the founder also reads those of a file not sent yet, 24 December 2026), never the agent's own; every read is written to the audit journal.
      */
     public Content examinationContent(char[] token, String client, char[] adminToken, UUID documentId) {
         if (admin == null) throw new FileException(FileException.Code.SERVICE_UNAVAILABLE);
         if (documentId == null) throw new FileException(FileException.Code.INVALID_REQUEST);
         Outcome<UUID> outcome = admin.withAdmin(token, client, adminToken, AdminFunction.ADMISSION, (session, context) -> {
+            boolean founder = context.allows(AdminFunction.HABILITATIONS);
             var rows = jdbc.query("SELECT d.account_id FROM driver_document d WHERE d.gate_hash=? AND d.id=? AND EXISTS "
-                    + "(SELECT 1 FROM driver_application a WHERE a.gate_hash=d.gate_hash AND a.account_id=d.account_id AND a.state<>'draft')",
+                    + "(SELECT 1 FROM driver_application a WHERE a.gate_hash=d.gate_hash AND a.account_id=d.account_id" + (founder ? ")" : " AND a.state<>'draft')"),
                     (rs, n) -> rs.getString(1), gate, documentId.toString());
             // The founder alone reads his own file as an examiner (16 December 2026); the reading is written like any other.
-            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !context.allows(AdminFunction.HABILITATIONS))) {
+            if (rows.isEmpty() || (rows.getFirst().equals(context.accountId().toString()) && !founder)) {
                 return new Outcome<UUID>(null, FileException.Code.NOT_FOUND);
             }
             jdbc.update("INSERT INTO audit_event (occurred_at,event_type,actor_ref,actor_scope,object_type,object_ref,reason_code,outcome,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?)",

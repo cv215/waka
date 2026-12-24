@@ -440,7 +440,7 @@ class _QueuePageState extends State<QueuePage> {
   }
 }
 
-const _fileStates = {'draft': 'brouillon', 'submitted': 'à examiner', 'correction_requested': 'correction demandée', 'refused': 'refusé',
+const _fileStates = {'draft': 'commencé, pas encore envoyé', 'submitted': 'à examiner', 'correction_requested': 'correction demandée', 'refused': 'refusé',
   'approved': 'approuvé', 'withdrawn': 'retiré'};
 const _pieceStates = {'received': 'à examiner', 'accepted': 'acceptée', 'to_correct': 'à corriger'};
 
@@ -702,10 +702,18 @@ class _ReviewPageState extends State<ReviewPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Examen du dossier')),
       body: detail == null
-          ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
+          ? Center(child: _error == null ? const CircularProgressIndicator() : Padding(padding: const EdgeInsets.all(24), child: Column(
+              mainAxisSize: MainAxisSize.min, children: [
+                Semantics(liveRegion: true, child: Text(_error!, textAlign: TextAlign.center)),
+                const SizedBox(height: 16),
+                OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Réessayer')),
+              ])))
           : ListView(padding: const EdgeInsets.all(24), children: [
               Text('Dossier ${detail.category == 'taxi' ? 'taxi' : 'voiture personnelle'} · version ${detail.version} · ${_fileStates[detail.state] ?? 'état inconnu'}',
                   style: Theme.of(context).textTheme.titleLarge),
+              if (detail.state == 'draft')
+                Card(color: Theme.of(context).colorScheme.secondaryContainer, child: const Padding(padding: EdgeInsets.all(12),
+                    child: Text('Le chauffeur n’a pas fini : tu peux tout lire, mais la décision s’ouvre seulement quand il envoie son dossier.'))),
               if (detail.decisionCount > 0) Text('${detail.decisionCount} décision(s) précédente(s) sur ce dossier.'),
               if (detail.own) const Text('C’est ton propre dossier : toi seul peux décider du tien, et c’est écrit au journal.',
                   key: Key('own-file')),
@@ -756,7 +764,8 @@ class _ReviewPageState extends State<ReviewPage> {
               ],
               const Divider(height: 32),
               // Founder, 13 December 2026: an approved file is read, never decided again; its withdrawal is asked.
-              if (detail.state != 'submitted') ...[
+              if (detail.state == 'draft') const Text('Aucune décision tant que le dossier n’est pas envoyé.')
+              else if (detail.state != 'submitted') ...[
                 Text(switch (detail.state) {
                   'approved' => 'Ce chauffeur est approuvé. Pour le retirer, fais une demande avec un motif : le chef '
                       'examinateur ou un administrateur décide.',
@@ -871,7 +880,7 @@ class _ReviewPageState extends State<ReviewPage> {
             icon: const Icon(Icons.visibility_outlined), label: const Text('Afficher (lecture tracée)')))
       else
         ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: Image.memory(image, fit: BoxFit.contain)),
-      Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (detail.state != 'draft') Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         ChoiceChip(label: const Text('Acceptable'), selected: review.result == 'acceptable',
             onSelected: (_) => _judge(review, 'acceptable')),
         ChoiceChip(label: const Text('À corriger'), selected: review.result == 'to_correct',
