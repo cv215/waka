@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/platform/address_code.dart';
@@ -25,7 +27,8 @@ Future<String?> scannedCode() async {
   return code != null && commercialCodePattern.hasMatch(code) ? code : null;
 }
 
-Future<void> forgetScannedCode() => writePreference(_codeKey, '');
+/// Nobody waits for it: a phone whose storage does not answer must still sign out, and still show what was sent.
+void forgetScannedCode() => unawaited(writePreference(_codeKey, '').catchError((Object _) {}));
 
 /// What was typed, without the spaces and dashes people add.
 String cleanCode(String typed) => typed.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
@@ -72,7 +75,7 @@ Future<String?> keepCommercialCode(BuildContext context, LoginFlow login, String
   ));
   if (yes != true) return null;
   final name = await gateway.attachCommercial(session, client, code);
-  await forgetScannedCode();
+  forgetScannedCode();
   return name;
 }
 
