@@ -1862,3 +1862,22 @@ Fondateur : « je n'arrive pas à avoir la main sur certains fichiers, c'est pas
 - La fiche d'une personne ne propose plus d'ouvrir un dossier `draft` à qui ne peut pas le lire : elle le dit.
 
 Preuves : `AdmissionReviewMySqlVerificationTest`, `people_page_test.dart`, `admin_test.dart`.
+
+### K90 - Relance quotidienne des dossiers chauffeurs pas finis (24 décembre 2026)
+
+Fondateur : « met aussi une relance à ceux qui commence sans finir leur dossier de revenir le finaliser tout les jours », puis « Tous les jours sans fin » et « Les deux chaque jour ». Migrations `V108` (`driver_file_reminder` : le dernier jour de relance par personne et par moyen, rien du dossier) et `V109` (`key_file_piece_setting` : les pièces importantes, et chaque changement).
+
+- **Qui** : un compte actif dont le dossier est commencé et pas envoyé (`draft`), ou renvoyé à corriger (`correction_requested`). L'envoi, l'abandon, un refus, une suspension ou la fermeture du compte arrêtent la relance.
+- **Quand** : chaque soir entre 18 h et 21 h (Douala), dès le lendemain du début du dossier ou de la demande de correction, sans fin.
+- **Comment** : une notification silencieuse sur les téléphones inscrits (`driver_file`), même sans « Activité et bons plans », et un e-mail à une adresse vérifiée. Chacun une fois par jour au plus : le jour est noté avant l'envoi, donc un redémarrage ou un second serveur n'envoie pas deux fois. Un envoi manqué est repris le lendemain.
+- **Arrêter les e-mails** : le lien en un clic de chaque e-mail, ou l'interrupteur des e-mails dans Compte. Les notifications s'arrêtent dans les réglages du téléphone.
+- **Limites** : 100 e-mails de relance par jour, 10 par passage de dix minutes, comptés dans la limite générale des e-mails ordinaires ; quand elle est atteinte, rien ne part et personne ne perd son tour. Ceux qui attendent depuis le plus longtemps passent d'abord.
+- Cette relance ne dépend pas de `WAKA_REMINDER_EMAILS`, qui reste l'interrupteur des rappels généraux.
+- **Pièces importantes** (fondateur, le même jour : « la relance doit comporter les pieces les plus importante dans l'imediat et permet aux admin de definir les pieces les plus importante de facon libre dans l'admin ») : la relance cite d'abord les pièces choisies par l'équipe que la personne doit encore envoyer, dans l'ordre choisi : trois au plus dans la notification, toutes dans l'e-mail. Une pièce reçue ou acceptée n'est jamais citée ; une pièce absente, expirée ou à reprendre l'est ; une pièce que sa situation ne demande pas (taxi ou voiture personnelle, propriétaire ou non) ne l'est jamais. Sans pièce à citer, ou si le dossier ne peut pas être lu, le texte général part.
+- Les textes, en français ou en anglais, ne disent jamais pourquoi une pièce est refusée. Le jour de relance est effacé à la fermeture du compte.
+
+`GET /api/v1/admin/settings/key-file-pieces` (fonction `ADMISSION`) : `200 {pieces, known, mayChange, updatedAt, updatedBy}`. `pieces` : la liste choisie, dans l'ordre ; au départ `IDENTITY`, `DRIVING_LICENCE`, `IDENTITY_VIDEO`. `known` : tout ce qui peut être choisi (les documents en vigueur, `IDENTITY_VIDEO`, `VEHICLE_PHOTOS` pour les six photos). `updatedBy` : un poste, jamais une adresse ; nul avec `updatedAt` avant le premier changement.
+
+`PUT` sur la même adresse, avec `Idempotency-Key` et exactement `{"pieces": [...]}` : le fondateur, le suppléant et le chef examinateur seulement (`403 ACTION_NOT_ALLOWED` sinon, vérifié avant la liste). Une liste vide est permise. Code inconnu, répété ou autre champ : `400` ; même clé avec une autre liste : `409 IDEMPOTENCY_KEY_REUSED`. Chaque changement est gardé avec son auteur et inscrit au journal (`KEY_FILE_PIECES_CHANGED`). Ce choix change seulement les mots de la relance, jamais ce qu'il faut pour envoyer ou valider un dossier.
+
+Preuves : `KeyFilePiecesMySqlVerificationTest`, `apps/admin/test/key_file_pieces_test.dart`, `DriverFileRemindersMySqlVerificationTest`, `AccountDeletionMySqlVerificationTest`.

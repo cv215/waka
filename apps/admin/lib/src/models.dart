@@ -1434,6 +1434,33 @@ class ActivitySettings {
   }
 }
 
+/// K90 (founder, 24 December 2026): the pieces the daily reminder of a driver file names first, in order. [known]: every
+/// piece that can be chosen; [mayChange]: the founder, the deputy and the chief examiner, as the server says.
+class KeyFilePieces {
+  const KeyFilePieces(this.pieces, this.known, this.mayChange, this.updatedAt, this.updatedBy);
+  final List<String> pieces, known;
+  final bool mayChange;
+  final DateTime? updatedAt;
+  final String? updatedBy;
+
+  static final _code = RegExp(r'^[A-Z_]{3,40}$');
+  static bool valid(List<String> pieces) => pieces.length <= 20 && pieces.every(_code.hasMatch) && pieces.toSet().length == pieces.length;
+
+  factory KeyFilePieces.parse(Object? value) {
+    final m = exact(value, {'pieces', 'known', 'mayChange', 'updatedAt', 'updatedBy'});
+    final at = optionalInstant(m['updatedAt']), by = m['updatedBy'];
+    List<String> codes(Object? list) {
+      if (list is! List || list.any((c) => c is! String) || !valid(list.cast<String>())) throw const ResponseShapeError();
+      return List.unmodifiable(list.cast<String>());
+    }
+    final pieces = codes(m['pieces']), known = codes(m['known']);
+    if (!known.toSet().containsAll(pieces) || m['mayChange'] is! bool || (at == null) != (by == null) || (by != null && !_postLabel(by))) {
+      throw const ResponseShapeError();
+    }
+    return KeyFilePieces(pieces, known, m['mayChange'] as bool, at, by as String?);
+  }
+}
+
 /// The contract's bounds (13 December 2026): nothing outside them is sent or accepted.
 const activityMaxPerDay = 10, activityEarliestHour = 7, activityLatestHour = 21;
 

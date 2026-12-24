@@ -1055,6 +1055,27 @@ class AdminApi {
       ActivityMetrics.parse(await _json('GET', '/api/v1/admin/statistics/activity-notifications', 200, session: session,
           clientRef: clientRef, admin: admin));
 
+  /// K90 (founder, 24 December 2026): the pieces the daily reminder of a driver file names first (ADMISSION to read).
+  Future<KeyFilePieces> keyFilePieces(ClientSession session, String clientRef, AdminSession admin) async =>
+      KeyFilePieces.parse(await _json('GET', _keyFilePieces, 200, session: session, clientRef: clientRef, admin: admin));
+
+  /// The whole list, in order; [key] stays the same when the agent retries after a lost answer. An answer that does not
+  /// carry the list asked is [settingChanged]; one that cannot be read leaves the outcome unknown.
+  Future<KeyFilePieces> setKeyFilePieces(ClientSession session, String clientRef, AdminSession admin, String key, List<String> pieces) async {
+    if (!uuidPattern.hasMatch(key) || !KeyFilePieces.valid(pieces)) throw const ApiProblem(400, null);
+    final response = await _send('PUT', _keyFilePieces, session: session, clientRef: clientRef, admin: admin, key: key, body: {'pieces': pieces});
+    final value = _accepted(response, {200});
+    final KeyFilePieces settings;
+    try {
+      settings = KeyFilePieces.parse(value);
+    } on ResponseShapeError {
+      throw const ApiProblem(0, null);
+    }
+    if (settings.pieces.join(',') != pieces.join(',')) throw ApiProblem(response.statusCode, settingChanged);
+    return settings;
+  }
+  static const _keyFilePieces = '/api/v1/admin/settings/key-file-pieces';
+
   static const settingChanged = 'SETTING_CHANGED';
   static const _activitySettings = '/api/v1/admin/settings/activity-notifications';
   static const _disputeWindow = '/api/v1/admin/settings/payment-dispute-window';

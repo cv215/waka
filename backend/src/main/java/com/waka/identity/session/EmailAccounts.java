@@ -135,6 +135,18 @@ public final class EmailAccounts {
         }
     }
 
+    /** K90: whether the ordinary e-mails of the hour and of the day still have room (nothing is counted). */
+    public boolean reminderRoom() { return !sending.usage().reached(); }
+
+    /** K90: as {@link #sendReminder}, counted in the service-wide budget among the ordinary e-mails; over it, nothing leaves. */
+    public boolean sendCountedReminder(UUID accountId, String subject, String text, java.util.Map<String, String> headers) {
+        EmailBudget.Ticket ticket = sending.take(null, EmailBudget.Use.ORDINARY);
+        if (!ticket.counted()) return false;
+        boolean sent = false;
+        try { return sent = sendReminder(accountId, subject, text, headers); }
+        finally { if (!sent) sending.release(ticket); }
+    }
+
     /** To an address of the server's own settings, never one given by a request. */
     public boolean sendTo(String address, String subject, String text) {
         if (sender == null || address == null) return false;
