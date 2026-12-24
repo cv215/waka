@@ -108,7 +108,7 @@ class AccountDeletionMySqlVerificationTest {
                 jdbc.update("DELETE FROM audit_event WHERE object_type='admin_grant' AND object_ref IN (SELECT id FROM admin_grant WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE correlation_ref IN (SELECT id FROM admin_session WHERE gate_hash=?)", gate);
                 jdbc.update("DELETE FROM audit_event WHERE object_type='identity_account' AND object_ref IN (SELECT id FROM identity_account WHERE gate_hash=?)", gate);
-                for (String table : List.of("driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
+                for (String table : List.of("driver_file_reminder", "driver_piece_review", "vehicle_photo", "activity_notification_optout", "activity_notification_sent", "activity_optout_day", "voyage_route_interest",
                         "push_device", "notification_preference", "identity_nickname", "commercial_link", "commercial", "account_welcome", "voyage_vehicle_seats", "vehicle_condition", "driver_alert_sent", "ride_alert_round", "voyage_request_match", "voyage_request",
                         "driver_alert_setting", "driver_alert_area", "privacy_email_deletion", "ledger_entry", "payment", "subscription_policy", "subscription_period", "account_deletion",
                         "refund_request", "incident_message", "incident", "voyage_reservation", "voyage",
@@ -915,6 +915,7 @@ class AccountDeletionMySqlVerificationTest {
                 + "VALUES (?,?,?,?,1,'city_moment','v2','claimed',?)", gate, UUID.randomUUID().toString(), account, now.toLocalDate(), now);
         jdbc.update("INSERT INTO activity_optout_day (gate_hash,account_id,slot_day,cause) VALUES (?,?,?,'switch')", gate, account, now.toLocalDate());
         jdbc.update("INSERT INTO activity_optout_day (gate_hash,account_id,slot_day,cause) VALUES (?,?,?,'device')", gate, account, now.toLocalDate());
+        jdbc.update("INSERT INTO driver_file_reminder (gate_hash,account_id,pushed_on,emailed_on) VALUES (?,?,?,?)", gate, account, now.toLocalDate(), now.toLocalDate());
         jdbc.update("INSERT INTO voyage_route_interest (gate_hash,account_id,from_city,to_city,searched_at) VALUES (?,?,'DOUALA','YAOUNDE',?)",
                 gate, account, now);
         jdbc.update("INSERT INTO activity_notification_optout (gate_hash,id,kind,cause,created_at) VALUES (?,?,'ride_wish','switch',?)",
@@ -923,7 +924,7 @@ class AccountDeletionMySqlVerificationTest {
         UUID codeId = emails.startDeletion(paul.token, client);
         emails.confirmDeletion(paul.token, client, codeId, mailbox.code(), 0);
         assertEquals("CLOSING", status(paul.account));
-        for (String table : List.of("push_device", "activity_notification_sent", "activity_optout_day", "voyage_route_interest")) {
+        for (String table : List.of("push_device", "activity_notification_sent", "activity_optout_day", "voyage_route_interest", "driver_file_reminder")) {
             assertEquals(0, rows(table, "account_id", account), table + " goes with the closing, without waiting");
         }
 
@@ -933,7 +934,7 @@ class AccountDeletionMySqlVerificationTest {
         // Every notification table that names an account, the ones to come included: not one row of Paul's.
         List<String> tables = jdbc.queryForList("SELECT DISTINCT TABLE_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
                 + "AND COLUMN_NAME='account_id' AND (TABLE_NAME LIKE 'activity\\_%' OR TABLE_NAME LIKE '%notification%' OR TABLE_NAME LIKE 'push\\_%' "
-                + "OR TABLE_NAME LIKE 'staff\\_%' OR TABLE_NAME='voyage_route_interest') ORDER BY TABLE_NAME", String.class);
+                + "OR TABLE_NAME LIKE 'staff\\_%' OR TABLE_NAME IN ('voyage_route_interest','driver_file_reminder')) ORDER BY TABLE_NAME", String.class);
         assertTrue(tables.containsAll(List.of("activity_notification_sent", "activity_optout_day", "notification_preference", "push_device",
                 "staff_notice_mute", "staff_notice_recipient", "staff_push_device", "voyage_route_interest")), tables.toString());
         for (String table : tables) assertEquals(0, rows(table, "account_id", account), table + " keeps nothing of the erased account");

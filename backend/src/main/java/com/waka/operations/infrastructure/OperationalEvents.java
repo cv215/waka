@@ -27,6 +27,15 @@ public final class OperationalEvents {
         LOG.info("REMINDER_ROUND_FAILED failure={}", failureClass);
     }
 
+    /** K90: the daily reminders of the driver files not finished. Counts only. */
+    public static void fileReminderRound(int pushed, int emailed, int failed, boolean stopped) {
+        LOG.info("FILE_REMINDER_ROUND pushed={} emailed={} failed={} stopped={}", pushed, emailed, failed, stopped);
+    }
+
+    public static void fileReminderRoundFailed(String failureClass) {
+        LOG.info("FILE_REMINDER_ROUND_FAILED failure={}", failureClass);
+    }
+
     /** Founder, 13 December 2026: a round of the activity notifications that met failures or stopped early. Counts only. */
     public static void activityRound(int sent, int failed, int none, boolean stopped) {
         LOG.info("ACTIVITY_ROUND sent={} failed={} none={} stopped={}", sent, failed, none, stopped);

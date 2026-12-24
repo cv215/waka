@@ -1153,6 +1153,36 @@ public class LocalAppAssembly {
         }, 7, 60, TimeUnit.MINUTES);
         return executor;
     }
+    /** K90 (founder, 24 December 2026): the driver files begun or sent back, reminded every evening until they are sent. */
+    @Bean com.waka.notifications.DriverFileReminders driverFileReminders(PersistentSessionService sessions, JdbcTemplate jdbc,
+            NotificationService notifications, EmailAccounts emailAccounts, com.waka.identity.admission.KeyFilePieces keyPieces) {
+        return new com.waka.notifications.DriverFileReminders(sessions, jdbc, notifications, emailAccounts, "https://ouimoon.com", keyPieces::toSend);
+    }
+    /** The pieces this reminder names first, chosen in the administration by the founder, the deputy or the chief examiner. */
+    @Bean com.waka.identity.admission.KeyFilePieces keyFilePieces(PersistentAdminService admin, AdminTeam team, PersistentDriverApplicationService applications,
+            JdbcTemplate jdbc, DataSourceTransactionManager tx, AdmissionCrypto crypto, PersistentSessionService sessions) {
+        return new com.waka.identity.admission.KeyFilePieces(admin, team, applications, jdbc, tx, crypto, sessions.identityGateHash());
+    }
+    /** A round every ten minutes (the service itself keeps to 18:00 to 21:00 in Douala, once a day per person). */
+    @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService fileReminderRounds(com.waka.notifications.DriverFileReminders reminders, Clock clock) {
+        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "waka-file-reminders");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(() -> {
+            try {
+                var round = reminders.run(clock.instant());
+                if (round.pushed() + round.emailed() + round.failed() > 0 || round.stopped()) {
+                    OperationalEvents.fileReminderRound(round.pushed(), round.emailed(), round.failed(), round.stopped());
+                }
+            } catch (RuntimeException failure) {
+                OperationalEvents.fileReminderRoundFailed(failure.getClass().getSimpleName()); // the next round tries again
+            }
+        }, 3, 10, TimeUnit.MINUTES);
+        return executor;
+    }
+
     /** One reminder round every hour (the service itself keeps to 9:00 to 19:00 in Douala). */
     @Bean(destroyMethod = "shutdownNow") ScheduledExecutorService reminderRounds(NotificationService notifications, Clock clock) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {

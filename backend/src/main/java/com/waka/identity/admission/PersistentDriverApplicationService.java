@@ -306,18 +306,7 @@ public final class PersistentDriverApplicationService {
             if (!EDITABLE.contains(row.state)) return new Outcome(null, AdmissionException.Code.NOT_EDITABLE);
             if (expectedVersion != row.version || row.version == MAX_VERSION) return new Outcome(null, AdmissionException.Code.VERSION_CONFLICT);
             VehicleFields fields = current(account, row, now).vehicleFields();
-            // What is still missing now: empty vehicle fields, absent views, documents absent, expired or to correct.
-            Set<String> missing = new HashSet<>(fields.missing());
-            Set<String> received = new HashSet<>(jdbc.queryForList(
-                    "SELECT photo_view FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND current_marker=1",
-                    String.class, gate, applicationId.toString()));
-            for (String view : AdmissionReviewService.VIEWS) if (!received.contains(view)) missing.add(view);
-            for (RequirementStatus status : statuses(account, row.category, fields, now)) {
-                if (status.documentId() == null || status.expired() || "to_correct".equals(status.reviewState())) missing.add(status.code());
-            }
-            // Founder, 6 December 2026: the identity video belongs to the file; missing while none is waiting or accepted.
-            if (jdbc.queryForList("SELECT id FROM identity_video WHERE gate_hash=? AND account_id=? AND (state='accepted' OR (current_marker=1 AND state='received')) LIMIT 1",
-                    String.class, gate, actor).isEmpty()) missing.add(IDENTITY_VIDEO);
+            Set<String> missing = missing(account, row, fields, now);
             jdbc.update("DELETE FROM admission_declaration WHERE gate_hash=? AND application_id=?", gate, applicationId.toString());
             for (Declaration declaration : declarations) {
                 if (!missing.contains(declaration.item())) continue;
@@ -333,6 +322,39 @@ public final class PersistentDriverApplicationService {
             remember(actor, request, payload, view, now);
             return new Outcome(view, null);
         }));
+    }
+
+    /** What is still missing now: empty vehicle fields, absent views, documents absent, expired or to correct, the identity video. */
+    private Set<String> missing(UUID account, Row row, VehicleFields fields, Instant now) {
+        Set<String> missing = new HashSet<>(fields.missing());
+        Set<String> received = new HashSet<>(jdbc.queryForList(
+                "SELECT photo_view FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND current_marker=1",
+                String.class, gate, row.id.toString()));
+        for (String view : AdmissionReviewService.VIEWS) if (!received.contains(view)) missing.add(view);
+        for (RequirementStatus status : statuses(account, row.category, fields, now)) {
+            if (status.documentId() == null || status.expired() || "to_correct".equals(status.reviewState())) missing.add(status.code());
+        }
+        // Founder, 6 December 2026: the identity video belongs to the file; missing while none is waiting or accepted.
+        if (jdbc.queryForList("SELECT id FROM identity_video WHERE gate_hash=? AND account_id=? AND (state='accepted' OR (current_marker=1 AND state='received')) LIMIT 1",
+                String.class, gate, account.toString()).isEmpty()) missing.add(IDENTITY_VIDEO);
+        return missing;
+    }
+
+    /**
+     * K90: the pieces the person has still to send for the open file, only those their situation asks for, a photo sent
+     * back included; the six photos count as {@link KeyFilePieces#VEHICLE_PHOTOS}. Empty without a file to finish.
+     */
+    Set<String> piecesToSend(UUID candidate, Instant now) {
+        requireTransaction();
+        Row row = single(jdbc.query("SELECT id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application "
+                + "WHERE gate_hash=? AND account_id=? AND open_marker=1", (rs, n) -> row(rs), gate, candidate.toString()));
+        if (row == null || !EDITABLE.contains(row.state)) return Set.of();
+        Set<String> missing = missing(candidate, row, current(candidate, row, now).vehicleFields(), now);
+        var judged = PieceReviews.photoJudgements(jdbc, gate, row.id);
+        boolean photoSentBack = jdbc.queryForList("SELECT id FROM vehicle_photo WHERE gate_hash=? AND application_id=? AND current_marker=1",
+                String.class, gate, row.id.toString()).stream().anyMatch(id -> judged.containsKey(id) && "to_correct".equals(judged.get(id).result()));
+        if (photoSentBack || AdmissionReviewService.VIEWS.stream().anyMatch(missing::contains)) missing.add(KeyFilePieces.VEHICLE_PHOTOS);
+        return missing;
     }
 
     /** The candidate's answers kept with the last sending, for the agent who examines the file. */

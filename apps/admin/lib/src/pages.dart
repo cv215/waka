@@ -10,6 +10,7 @@ import 'end_date.dart';
 import 'agent_session.dart';
 import 'google_sign_in_box.dart';
 import 'identity_videos_page.dart';
+import 'key_file_pieces_page.dart';
 import 'models.dart';
 import 'qr_square.dart';
 import 'review_reasons.dart';
@@ -392,6 +393,15 @@ class _QueuePageState extends State<QueuePage> {
         subtitle: const Text('Pièces et photos envoyées après l’approbation : accepter, ou demander une correction avec un motif.'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriverPiecesQueuePage(session: s))),
+      )),
+      // Founder, 24 December 2026: the team chooses the pieces the daily reminder names first.
+      Card(child: ListTile(
+        key: const Key('open-key-pieces'),
+        leading: const Icon(Icons.priority_high_outlined),
+        title: const Text('Pièces importantes de la relance'),
+        subtitle: const Text('Les pièces citées en premier, chaque soir, à ceux qui n’ont pas fini leur dossier.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => KeyFilePiecesPage(session: s))),
       )),
       // Founder, 11 December 2026: the passenger seats of a minibus or a coach, for voyages only (up to 30).
       Card(child: ListTile(

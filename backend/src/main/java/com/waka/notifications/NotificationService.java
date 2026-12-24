@@ -415,6 +415,15 @@ public final class NotificationService {
         if (jdbc.update("DELETE FROM push_device WHERE gate_hash=? AND id=?", gate, device) == 1) ActivityLog.optedOut(jdbc, gate, account, "device", now);
     }
 
+    /** K90: the daily reminder of a driver file, with the link that turns the e-mail reminders off. False when nothing left. */
+    boolean fileReminderEmail(String account, String subject, String text, boolean english, Instant now) {
+        if (emails == null) return false;
+        ensure(account, now); // the link works only once the account's row is there
+        return emails.sendCountedReminder(UUID.fromString(account), subject, text + (english
+                ? "\n\nTo stop receiving reminders by e-mail, one click:\n\n" : "\n\nPour ne plus recevoir de rappels par e-mail, un seul clic :\n\n")
+                + unsubscribeLink(account), unsubscribeHeaders(account));
+    }
+
     String emailText(String account) {
         return "Bonjour,\n\nBesoin de te déplacer ? Ouvre Ouimoon : tes adresses enregistrées et tes trajets récents sont à un toucher,"
                 + " et tu connais le prix avant de commander, le même avec un taxi ou un particulier.\n\n" + settings.site()
