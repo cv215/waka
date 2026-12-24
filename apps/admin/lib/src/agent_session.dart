@@ -142,6 +142,8 @@ class AgentSession extends ChangeNotifier {
   bool get canManagePromotions => _admin?.functions.contains('PROMOTIONS') ?? false;
   /// Founder, 16 December 2026: accepts or refuses an offer created by someone else (him, the deputy, the chief of finances).
   bool get canApprovePromotions => _admin?.functions.contains('PROMOTION_APPROVAL') ?? false;
+  /// Founder, 24 December 2026: « Commerciaux », for him, the deputy and the chief of finances, whose posts carry this function.
+  bool get canSeeCommercials => canApprovePromotions;
   bool get canSeePromotions => canManagePromotions || canApprovePromotions;
   /// Founder, 6 December 2026: the super administrator, and whoever he gave « Budget d'e-mails » to.
   bool get canManageEmailBudget => _admin?.functions.contains('EMAIL_BUDGET') ?? false;

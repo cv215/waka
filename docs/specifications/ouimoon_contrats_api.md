@@ -1862,3 +1862,28 @@ Fondateur : « je n'arrive pas à avoir la main sur certains fichiers, c'est pas
 - La fiche d'une personne ne propose plus d'ouvrir un dossier `draft` à qui ne peut pas le lire : elle le dit.
 
 Preuves : `AdmissionReviewMySqlVerificationTest`, `people_page_test.dart`, `admin_test.dart`.
+
+### K92 - Les commerciaux et « Comment as-tu connu Ouimoon ? » (24 décembre 2026)
+
+Fondateur : à la première ouverture après la création du compte, demander comment la personne a connu Ouimoon, avec une case pour le code. Le code se donne avant l'envoi du dossier, sans correction ensuite. Les comptes sont lus par lui, le suppléant et le responsable des Finances. Aucun montant, aucun paiement automatique.
+
+**Deux codes, une seule case.** Un parrain a 8 caractères (K37, inchangé), un commercial 6, dans le même alphabet. Un commercial n'est pas un parrain : il ne reçoit aucun bonus de parrainage.
+
+**La personne** (sa session, jamais un identifiant dans la requête, `no-store`) :
+
+- `GET /api/v1/me/welcome` : `{"ask", "source", "commercial", "codeOpen"}`. `ask` : compte de moins de 7 jours, sans réponse. `commercial` : « Emile M. » ou `null`. `codeOpen` : aucun commercial gardé et aucun dossier jamais envoyé.
+- `POST /api/v1/me/welcome`, corps `{"source"}` parmi `COMMERCIAL`, `FRIEND`, `DRIVER`, `FLYER`, `SOCIAL`, `SEARCH`, `OTHER`, `SKIPPED`. La première réponse reste.
+- `POST /api/v1/me/commercial/lookups`, corps `{"code"}` : `{"name", "city"}`, pour montrer à qui est le code avant de le garder. Un code inconnu et un commercial arrêté répondent pareil (`CODE_NOT_RECOGNIZED`).
+- `POST /api/v1/me/commercial`, corps `{"code"}` : `{"name", "attachedAt", "created"}`. Le même code renvoyé retrouve le même rattachement ; un autre : `REFERRER_ALREADY_SET` ; après le premier envoi d'un dossier : `WINDOW_CLOSED`. Cinq codes faux en 24 heures au plus, codes de parrain et de commercial comptés ensemble (`TOO_MANY_ATTEMPTS`).
+
+**L'administration** (`no-store`) :
+
+- `GET /api/v1/admin/commercials/months/{AAAA-MM}`, droit `PROMOTION_APPROVAL` (porté par le fondateur, le suppléant et le responsable des Finances) : `{"month", "commercials": [{"id", "name", "city", "code", "active", "createdAt", "registered", "sent", "approved", "toCheck", "allRegistered", "allSent", "allApproved"}], "sources": [{"source", "count"}], "mayManage", "mayReadDrivers"}`. Mois à l'heure de Douala, à partir de décembre 2026. Un chauffeur compte comme validé le mois de la première validation de l'un de ses dossiers. `toCheck` : parmi les validés du mois, ceux à regarder avant de payer (compte suspendu ou fermé, ou même voiture envoyée par un autre compte). Rien n'est retiré d'office : deux chauffeurs peuvent partager un taxi.
+- `GET /api/v1/admin/commercials/{id}/drivers`, droits `PROMOTION_APPROVAL` et `ADMISSION` (fondateur et suppléant) : `{"drivers": [{"accountId", "name", "category", "fileState", "account", "sameCar", "linkedAt", "sentAt", "approvedAt"}], "more"}`, 300 au plus. `account` : `open`, `suspended` ou `closed`. `sameCar` : un autre compte a envoyé un dossier pour la même plaque, sans dire lequel. Chaque lecture au journal.
+- `POST /api/v1/admin/commercials`, corps `{"commercialId", "name", "city"}`, et `POST /api/v1/admin/commercials/{id}/changes`, corps `{"action": "stop" | "resume"}` : le fondateur seul (`HABILITATIONS`). Le code est tiré par le serveur. Aucune route ne change le commercial d'un chauffeur.
+
+**Données.** `V110` : `commercial` (nom chiffré), `commercial_link` (un seul commercial par compte), `account_welcome`. La réponse à la question est effacée à la fermeture du compte ; le rattachement reste, sans nom, pour que les comptes déjà réglés ne changent pas.
+
+**Ordre de mise en ligne.** `V110` après `V108` et `V109` : en production, Flyway refuse une migration plus ancienne que la dernière appliquée. Le serveur d'abord, puis l'administration et l'application.
+
+Preuves : `CommercialsMySqlVerificationTest`, `CommercialControllerTest`, `AccountDeletionMySqlVerificationTest`, `welcome_question_test.dart`, `commercials_test.dart`.

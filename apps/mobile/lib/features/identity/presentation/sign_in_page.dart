@@ -21,6 +21,7 @@ import '../data/login_models.dart';
 import '../data/platform_login_store.dart';
 import '../data/profile_models.dart';
 import '../../../core/presentation/language_choice.dart';
+import 'invitation_code.dart';
 
 class SignInPage extends StatefulWidget {
   const SignInPage({super.key, this.flow});
@@ -170,7 +171,10 @@ class _SignInPageState extends State<SignInPage> {
                 ),
               if (!_flow.cleanupPending || _flow.logoutPending)
                 OutlinedButton.icon(
-                  onPressed: _flow.busy ? null : _flow.revoke,
+                  onPressed: _flow.busy ? null : () async {
+                    await forgetScannedCode();
+                    await _flow.revoke();
+                  },
                   icon: const Icon(Icons.logout),
                   label: Text(
                     _flow.logoutPending

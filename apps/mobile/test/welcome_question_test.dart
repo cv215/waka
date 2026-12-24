@@ -1,0 +1,272 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:waka_mobile/core/presentation/waka_theme.dart';
+import 'package:waka_mobile/features/identity/application/login_flow.dart';
+import 'package:waka_mobile/features/identity/data/commercial_models.dart';
+import 'package:waka_mobile/features/identity/data/login_client.dart';
+import 'package:waka_mobile/features/identity/data/login_models.dart';
+import 'package:waka_mobile/features/identity/data/referral_models.dart';
+import 'package:waka_mobile/features/identity/data/vehicle_photo_models.dart';
+import 'package:waka_mobile/features/identity/presentation/invitation_code.dart';
+import 'package:waka_mobile/features/identity/presentation/welcome_page.dart';
+import 'package:waka_mobile/features/identity/presentation/welcome_question.dart';
+
+import 'login_flow_test.dart' show MemoryStore, paulEmail, paulPassword;
+import 'navigation_test.dart' show SignUpGateway;
+
+/// Mirrors K92: one answer, one commercial, before the first sending.
+class WelcomeServer extends SignUpGateway implements WelcomeGateway, ReferralGateway {
+  bool ask = true, codeOpen = true, failing = false;
+  Duration delay = Duration.zero;
+  String? commercial;
+  final calls = <String>[];
+  static const emile = 'EMBRGA', sponsor = 'BCDFGH78';
+
+  @override
+  Future<WelcomeView> welcome(LoginSession s, String client) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+    if (failing) throw const PhotoProblem(PhotoFailure.uncertain);
+    return WelcomeView(ask: ask, commercial: commercial, codeOpen: codeOpen && commercial == null);
+  }
+  @override
+  Future<void> answerWelcome(LoginSession s, String client, String source) async {
+    if (failing) throw const PhotoProblem(PhotoFailure.uncertain);
+    calls.add('answer:$source');
+  }
+  @override
+  Future<CommercialName> lookCommercial(LoginSession s, String client, String code) async {
+    calls.add('look:$code');
+    if (code != emile) throw const PhotoProblem(PhotoFailure.codeNotRecognized);
+    return const CommercialName('Emile M.', 'YAOUNDE');
+  }
+  @override
+  Future<String> attachCommercial(LoginSession s, String client, String code) async {
+    calls.add('attach:$code');
+    return commercial = 'Emile M.';
+  }
+  @override
+  Future<ReferralView> referral(LoginSession s, String client) => throw UnimplementedError();
+  @override
+  Future<LinkageView> attachReferrer(LoginSession s, String client, String code) async {
+    calls.add('sponsor:$code');
+    if (code != sponsor) throw const PhotoProblem(PhotoFailure.codeNotRecognized);
+    return LinkageView(DateTime.utc(2026, 12, 24), true);
+  }
+}
+
+final _question = find.text('Comment as-tu connu Ouimoon ?');
+final _codeField = find.byKey(const Key('invitation-code'));
+final _map = find.text('carte de Paul Etoa');
+
+Future<void> _tap(WidgetTester tester, Finder what) async {
+  await tester.ensureVisible(what);
+  await tester.tap(what);
+  await tester.pumpAndSettle();
+}
+
+/// The button turns while the name is being shown: time passes instead of waiting for it to stop.
+Future<void> _continueToName(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('Continuer'));
+  await tester.tap(find.text('Continuer'));
+  for (var i = 0; i < 6; i++) { await tester.pump(const Duration(milliseconds: 100)); }
+}
+
+/// A new account, up to its name: what comes next is what these tests look at.
+Future<WelcomeServer> _signUp(WidgetTester tester, {void Function(WelcomeServer s)? before, Size size = const Size(390, 844)}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final server = WelcomeServer();
+  before?.call(server);
+  final flow = LoginFlow(server, MemoryStore());
+  addTearDown(flow.dispose);
+  await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: WelcomePage(flow: flow,
+      home: (context, f) => Scaffold(body: Text('carte de ${f.profile!.displayName}')))));
+  await tester.pumpAndSettle();
+  await _tap(tester, find.text('Créer un compte'));
+  await tester.enterText(find.byKey(const ValueKey('email')), paulEmail);
+  await tester.enterText(find.byKey(const ValueKey('Mot de passe')), paulPassword);
+  await _tap(tester, find.text('Créer mon compte'));
+  if (find.byKey(const ValueKey('code')).evaluate().isNotEmpty) {
+    await tester.enterText(find.byKey(const ValueKey('code')), server.codes.isEmpty ? '123456' : server.codes.last);
+    await tester.pumpAndSettle();
+  }
+  await tester.enterText(find.byType(TextField), 'Paul Etoa');
+  await _tap(tester, find.text('C’est parti'));
+  return server;
+}
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  test('lecture stricte des réponses du serveur', () {
+    const good = {'ask': true, 'source': null, 'commercial': null, 'codeOpen': true};
+    expect(WelcomeView.parse(good).ask, isTrue);
+    for (final bad in [{...good, 'ask': 1}, {...good, 'source': 'RADIO'}, {...good, 'commercial': ''}, {...good, 'phone': '6'}, null]) {
+      expect(() => WelcomeView.parse(bad), throwsA(isA<PhotoProblem>()), reason: '$bad');
+    }
+    expect(() => CommercialName.parse({'name': 'Emile M.', 'city': 'PARIS'}), throwsA(isA<PhotoProblem>()));
+    expect(cleanCode(' emb-rga '), 'EMBRGA');
+    expect(isInvitationCode('EMBRGA') && isInvitationCode('BCDFGH78'), isTrue);
+    expect(isInvitationCode('EMBRG0') || isInvitationCode('EMBRGAA'), isFalse);
+  });
+
+  testWidgets('après la création du compte, la question est posée une fois puis la carte s’ouvre', (tester) async {
+    final server = await _signUp(tester);
+    expect(_question, findsOneWidget);
+    expect(_map, findsNothing);
+    await _tap(tester, find.text('Continuer'));
+    expect(find.text('Choisis une réponse, ou touche « Passer ».'), findsOneWidget);
+    await _tap(tester, find.text('Un proche'));
+    await _tap(tester, find.text('Continuer'));
+    expect(server.calls, ['answer:FRIEND']);
+    expect(_map, findsOneWidget);
+  });
+
+  testWidgets('« Passer » ouvre toujours la carte, même sans réseau', (tester) async {
+    final server = await _signUp(tester);
+    server.failing = true;
+    await _tap(tester, find.text('Un proche'));
+    await _tap(tester, find.text('Continuer'));
+    expect(find.textContaining('n’a pas pu être envoyée'), findsOneWidget);
+    await _tap(tester, find.text('Passer'));
+    expect(_map, findsOneWidget);
+  });
+
+  testWidgets('sans réponse du serveur ou déjà répondu, rien ne retient la personne', (tester) async {
+    await _signUp(tester, before: (s) => s.failing = true);
+    expect(_question, findsNothing);
+    expect(_map, findsOneWidget);
+  });
+
+  testWidgets('un compte à qui on ne demande rien va droit à la carte', (tester) async {
+    await _signUp(tester, before: (s) => s.ask = false);
+    expect(_question, findsNothing);
+    expect(_map, findsOneWidget);
+  });
+
+  testWidgets('le code d’un commercial : son nom est montré, « Non » n’enregistre rien, « Oui » l’enregistre', (tester) async {
+    final server = await _signUp(tester);
+    await tester.enterText(_codeField, 'emb rga');
+    await _continueToName(tester);
+    expect(find.text('Emile M. · Yaoundé'), findsOneWidget);
+    await _tap(tester, find.text('Non, corriger'));
+    expect(server.commercial, isNull);
+    expect(_question, findsOneWidget);
+    await _continueToName(tester);
+    await _tap(tester, find.text('Oui, enregistrer'));
+    expect(server.calls, ['look:EMBRGA', 'look:EMBRGA', 'attach:EMBRGA', 'answer:COMMERCIAL']);
+    expect(_map, findsOneWidget);
+  });
+
+  testWidgets('le code d’un parrain garde son chemin ; un code faux se voit sous la case', (tester) async {
+    final server = await _signUp(tester);
+    await tester.enterText(_codeField, 'ABC');
+    await _tap(tester, find.text('Continuer'));
+    expect(find.textContaining('6 ou 8 caractères'), findsOneWidget);
+    await tester.enterText(_codeField, 'ZZZZZZ');
+    await _tap(tester, find.text('Continuer'));
+    expect(find.textContaining('n’est pas reconnu'), findsOneWidget);
+    await tester.enterText(_codeField, WelcomeServer.sponsor);
+    await _tap(tester, find.text('Continuer'));
+    expect(server.calls, ['look:ZZZZZZ', 'sponsor:BCDFGH78', 'answer:FRIEND']);
+    expect(_map, findsOneWidget);
+  });
+
+  testWidgets('le code du QR est déjà dans la case, puis oublié une fois enregistré', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA'});
+    final server = await _signUp(tester);
+    expect(tester.widget<TextField>(_codeField).controller!.text, 'EMBRGA');
+    await _continueToName(tester);
+    await _tap(tester, find.text('Oui, enregistrer'));
+    expect(server.commercial, 'Emile M.');
+    expect(await scannedCode(), isNull);
+  });
+
+  testWidgets('application fermée avant la réponse : la question revient, et jamais après une réponse', (tester) async {
+    await _signUp(tester);
+    expect(await doesWelcomeWait(), isTrue);
+    await _tap(tester, find.text('Un proche'));
+    await _tap(tester, find.text('Continuer'));
+    expect(await doesWelcomeWait(), isFalse);
+  });
+
+  for (final size in const [Size(320, 568), Size(844, 390)]) {
+    testWidgets('la question tient sur un écran de ${size.width.toInt()} × ${size.height.toInt()}', (tester) async {
+      await _signUp(tester, size: size);
+      expect(_question, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.text('Passer'));
+      expect(_map, findsOneWidget);
+    });
+  }
+
+  group('à l’envoi du dossier chauffeur', () {
+    Future<(WelcomeServer, GlobalKey<CommercialCodeCardState>)> card(WidgetTester tester, {void Function(WelcomeServer s)? before, bool settled = true}) async {
+      final server = WelcomeServer()..name = 'Paul Etoa';
+      before?.call(server);
+      final flow = LoginFlow(server, MemoryStore());
+      addTearDown(flow.dispose);
+      await flow.initialize();
+      await flow.signInWithEmail(paulEmail, paulPassword);
+      await flow.checkAccount();
+      final key = GlobalKey<CommercialCodeCardState>();
+      await tester.pumpWidget(MaterialApp(theme: buildWakaTheme(), home: Scaffold(body: CommercialCodeCard(key: key, login: flow))));
+      if (settled) await tester.pumpAndSettle();
+      return (server, key);
+    }
+
+    testWidgets('un code tapé et oublié est enregistré avant l’envoi ; un code faux retient l’envoi', (tester) async {
+      final (server, key) = await card(tester);
+      expect(await key.currentState!.keepTyped(), isTrue, reason: 'an empty box never stops the sending');
+      await tester.enterText(find.byKey(const Key('commercial-code')), 'ABC');
+      expect(await key.currentState!.keepTyped(), isFalse);
+      await tester.enterText(find.byKey(const Key('commercial-code')), 'ZZZZZZ');
+      expect(await key.currentState!.keepTyped(), isFalse);
+      await tester.enterText(find.byKey(const Key('commercial-code')), 'EMBRGA');
+      final kept = key.currentState!.keepTyped();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Oui, enregistrer'));
+      expect(await kept, isTrue);
+      expect(server.commercial, 'Emile M.');
+      expect(find.text('Inscrit avec Emile M.'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('réseau lent ou coupé : le code scanné n’est jamais perdu à l’envoi', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA'});
+      final (slow, key) = await card(tester, before: (s) => s.delay = const Duration(seconds: 3), settled: false);
+      final kept = key.currentState!.keepTyped();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Oui, enregistrer'));
+      expect(await kept, isTrue);
+      expect(slow.commercial, 'Emile M.');
+
+      await tester.pumpWidget(const SizedBox());
+      FlutterSecureStorage.setMockInitialValues({'ouimoon.commercialCode': 'EMBRGA'});
+      await card(tester, before: (s) => s.failing = true);
+      expect(tester.widget<TextField>(find.byKey(const Key('commercial-code'))).controller!.text, 'EMBRGA');
+    });
+
+    testWidgets('un code refusé dit comment envoyer sans lui, et n’use qu’un seul essai', (tester) async {
+      final (server, key) = await card(tester);
+      await tester.enterText(find.byKey(const Key('commercial-code')), 'ZZZZZZ');
+      expect(await key.currentState!.keepTyped(), isFalse);
+      expect(await key.currentState!.keepTyped(), isFalse);
+      await tester.pump();
+      expect(server.calls.where((c) => c == 'look:ZZZZZZ'), hasLength(1));
+      expect(find.textContaining('Pour envoyer sans code, vide la case.'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('commercial-code')), '');
+      expect(await key.currentState!.keepTyped(), isTrue);
+    });
+
+    testWidgets('dossier déjà envoyé : aucune case ; déjà inscrit : le nom du commercial', (tester) async {
+      await card(tester, before: (s) => s.codeOpen = false);
+      expect(find.byType(TextField), findsNothing);
+      await card(tester, before: (s) => s.commercial = 'Emile M.');
+      expect(find.text('Inscrit avec Emile M.'), findsOneWidget);
+    });
+  });
+}

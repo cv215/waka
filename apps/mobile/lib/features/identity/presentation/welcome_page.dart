@@ -19,9 +19,11 @@ import '../data/profile_models.dart';
 import 'account_fields.dart';
 import 'address_help.dart';
 import 'google_button.dart';
+import 'invitation_code.dart' show keepCodeFromAddress;
 import '../../rides/data/recent_places.dart';
 import '../../rides/presentation/price_preview_page.dart';
 import 'sign_in_page.dart';
+import 'welcome_question.dart';
 
 /// The password rules, said simply; also the answer to a refused password (422).
 String get passwordRule => tr('Choisis un mot de passe d’au moins 10 caractères, différent de ton adresse et pas trop courant.');
@@ -60,10 +62,15 @@ class _WelcomePageState extends State<WelcomePage> {
   /// read again never sends the client back to the first tab.
   bool _homeShown = false;
 
+  /// « Comment as-tu connu Ouimoon ? » may wait for this account: just signed in here, or left without an answer.
+  bool _question = false;
+
   @override
   void initState() {
     super.initState();
     _flow.addListener(_changed);
+    keepCodeFromAddress();
+    doesWelcomeWait().then((waits) { if (waits && mounted && !_homeShown) setState(() => _question = true); });
     _flow.initialize();
   }
 
@@ -95,6 +102,7 @@ class _WelcomePageState extends State<WelcomePage> {
       _code.clear();
       _password.clear();
       _homeShown = false;
+      _question = false;
       _path = null;
     }
     _hadSession = has;
@@ -137,7 +145,7 @@ class _WelcomePageState extends State<WelcomePage> {
     setState(() => _viaGoogle = true);
     await _flow.signInWithGoogle(idToken);
     // Reads the account and the profile: the name screen or the map follows.
-    if (_flow.session != null) await _flow.checkAccount();
+    if (_flow.session != null) await _justSignedIn();
   }
 
   /// A session is open: the typed password and code leave the screen, and the phone may offer to save the password.
@@ -146,6 +154,15 @@ class _WelcomePageState extends State<WelcomePage> {
     _code.clear();
     TextInput.finishAutofillContext();
     // Reads the account and the profile: the name screen or the map follows.
+    await _justSignedIn();
+  }
+
+  Future<void> _justSignedIn() async {
+    if (_flow.gateway is WelcomeGateway) {
+      _question = true;
+      // Not waited for: the name screen or the map follows at once.
+      welcomeWaits(true);
+    }
     await _flow.checkAccount();
   }
 
@@ -266,6 +283,9 @@ class _WelcomePageState extends State<WelcomePage> {
     if (f.session != null) {
       final profile = f.profile;
       final named = profile != null && profile.displayName != null && f.pendingProfile == null;
+      if (f.confirmedNow && named && !_homeShown && _question && f.gateway is WelcomeGateway) {
+        return WelcomeQuestion(login: f, waiting: const _Splash(), onDone: () => setState(() => _question = false));
+      }
       if ((f.confirmedNow && (named || _homeShown)) || (_homeShown && f.busy)) {
         _homeShown = true;
         return widget.home?.call(context, f) ?? HomeShell(login: f);

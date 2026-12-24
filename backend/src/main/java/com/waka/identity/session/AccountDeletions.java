@@ -194,6 +194,8 @@ public final class AccountDeletions {
         for (String table : List.of("voyage_route_interest", "activity_notification_sent", "activity_optout_day")) {
             jdbc.update("DELETE FROM " + table + " WHERE gate_hash=? AND account_id=?", gate, account);
         }
+        // K92 (24 December 2026): how the person heard about Ouimoon.
+        jdbc.update("DELETE FROM account_welcome WHERE gate_hash=? AND account_id=?", gate, account);
         // K88 (founder, 22 December 2026): the agreement to « Mes offres sur mesure » goes, and the month's offer is over.
         jdbc.update("DELETE FROM personal_offer_consent WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("UPDATE monthly_offer SET withdrawn_at=? WHERE gate_hash=? AND account_id=? AND withdrawn_at IS NULL", sql(at), gate, account);
@@ -346,6 +348,8 @@ public final class AccountDeletions {
         jdbc.update("DELETE FROM voyage_vehicle_seats WHERE gate_hash=? AND account_id=?", gate, account);
         // The nickname a driver called him by (12 December 2026) goes with it.
         jdbc.update("DELETE FROM identity_nickname WHERE gate_hash=? AND account_id=?", gate, account);
+        // How the person heard about Ouimoon (K92), already gone at the closing. The commercial's count stays, like the decisions: it leads to no name.
+        jdbc.update("DELETE FROM account_welcome WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_profile WHERE gate_hash=? AND account_id=?", gate, account);
         jdbc.update("DELETE FROM identity_email_code WHERE gate_hash=? AND account_id=?", gate, account);
         if (emailMac != null) {

@@ -22,6 +22,7 @@ import '../../identity/data/login_models.dart';
 import '../../identity/data/profile_models.dart';
 import '../../identity/presentation/account_email_page.dart';
 import '../../identity/presentation/identity_video_page.dart';
+import '../../identity/presentation/invitation_code.dart';
 import '../../identity/presentation/sign_in_methods_page.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../payments/presentation/held_money.dart';
@@ -219,6 +220,8 @@ class _AccountTabState extends State<AccountTab> {
           title: Text(tr('Se déconnecter'), style: TextStyle(color: theme.colorScheme.error)),
           onTap: login.busy ? null : () async {
             await forgetThisPhone(login);
+            // A shared phone: the scanned code of one person is not the next one's.
+            await forgetScannedCode();
             await login.revoke();
           },
         ),

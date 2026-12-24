@@ -65,6 +65,10 @@ void main() {
     expect(await of(['STATISTICS', 'MEDIA', 'TEAM']), [AdminSection.statistics, AdminSection.media, AdminSection.team],
         reason: 'responsable publicité : plus seulement « Équipe »');
     expect(await of(['MEDIA']), [AdminSection.media], reason: 'membre design ou graphisme');
+    expect(await of(['FINANCE', 'PROMOTION_APPROVAL']), contains(AdminSection.commercials), reason: 'responsable des Finances');
+    for (final other in ['FINANCE', 'PROMOTIONS', 'ADMISSION', 'ASSISTANCE', 'STATISTICS', 'TEAM']) {
+      expect(await of([other]), isNot(contains(AdminSection.commercials)), reason: '$other ne voit pas les commerciaux');
+    }
     expect(await of(['MEDIA', 'TEAM']), [AdminSection.media, AdminSection.team], reason: 'responsable design ou graphisme');
     final deputy = await of(['ADMISSION', 'ASSISTANCE', 'PRIVACY', 'AUDIT', 'TEAM', 'STATISTICS', 'MEDIA']);
     expect(deputy, containsAll([AdminSection.tasks, AdminSection.statistics, AdminSection.media, AdminSection.team]));

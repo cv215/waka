@@ -11,6 +11,7 @@ import '../../identity/data/driver_application_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/vehicle_photo_models.dart';
 import '../../identity/data/driver_document_models.dart';
+import '../../identity/presentation/invitation_code.dart';
 import '../../identity/presentation/identity_camera.dart';
 import '../../identity/presentation/identity_video_page.dart';
 import '../application/driver_document_flow.dart';
@@ -77,6 +78,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   bool _askAnswers = false;
   /// The step shown while the file can be edited: 0 vehicle, 1 photos, 2 documents, 3 sending.
   late int _step = widget.initialStep.clamp(0, 3);
+  final _commercial = GlobalKey<CommercialCodeCardState>();
   static List<String> get _steps => [tr('Ton véhicule'), tr('Photos du véhicule'), tr('Tes pièces'), tr('Envoi')];
   late final VehiclePhotoFlow? _photos =
       _flow.gateway is VehiclePhotoGateway ? VehiclePhotoFlow(_flow, _flow.gateway as VehiclePhotoGateway) : null;
@@ -142,7 +144,11 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
   }
 
   Future<void> _submit(Map<String, String> declarations) async {
+    // A commercial's code typed and not yet kept: afterwards it would be too late (founder, 24 December 2026).
+    if (await _commercial.currentState?.keepTyped() == false || !mounted) return;
     await _flow.submitApplication(declarations: declarations);
+    // Sent: no code can follow any more from this phone.
+    if (_flow.application != null && _flow.application!.state != 'draft') await forgetScannedCode();
     if (mounted) {
       _fill();
       await _documents?.refresh();
@@ -440,7 +446,9 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
                 tr('Tu n’as pas toutes les photos ? Continue : à la dernière étape, tu indiqueras celles qui manquent.'), style: hint)),
             _nav(next: () => setState(() => _step = 2))],
         2 => [..._documentSection(current), _nav(next: () => setState(() => _step = 3))],
-        _ => [..._sending(current), _sendNav(current)],
+        _ => [..._sending(current),
+            if (_flow.gateway is WelcomeGateway) CommercialCodeCard(key: _commercial, login: _flow),
+            _sendNav(current)],
       },
     ];
   }

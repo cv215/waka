@@ -4,6 +4,7 @@ import 'account_id.dart';
 import 'admin_theme.dart';
 import 'agent_session.dart';
 import 'assistance_pages.dart';
+import 'commercials_page.dart';
 import 'controls_page.dart';
 import 'driver_pieces_page.dart';
 import 'email_budget_page.dart';
@@ -43,6 +44,7 @@ const _infos = {
   AdminSection.supportMail: _Info('Boîte assistance', 'Boîte', Icons.mail_outline, Icons.mail),
   AdminSection.finance: _Info('Argent', 'Argent', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
   AdminSection.promotions: _Info('Offres de lancement', 'Offres', Icons.local_offer_outlined, Icons.local_offer),
+  AdminSection.commercials: _Info('Commerciaux', 'Commerciaux', Icons.handshake_outlined, Icons.handshake),
   AdminSection.privacy: _Info('Données personnelles', 'Données', Icons.shield_outlined, Icons.shield),
   AdminSection.statistics: _Info('Statistiques', 'Statistiques', Icons.insights_outlined, Icons.insights),
   AdminSection.zones: _Info('Connexions par ville', 'Villes', Icons.place_outlined, Icons.place),
@@ -62,7 +64,7 @@ IconData sectionIcon(AdminSection section) => _infos[section]!.icon;
 const _groups = [
   ('Pilotage', [AdminSection.today, AdminSection.tasks, AdminSection.controls]),
   ('Opérations', [AdminSection.applications, AdminSection.assistance, AdminSection.people, AdminSection.supportMail, AdminSection.finance,
-    AdminSection.promotions, AdminSection.privacy]),
+    AdminSection.promotions, AdminSection.commercials, AdminSection.privacy]),
   ('Communication', [AdminSection.statistics, AdminSection.zones, AdminSection.media]),
   ('Ouimoon', [AdminSection.team, AdminSection.grants, AdminSection.emailBudget, AdminSection.settings, AdminSection.maps, AdminSection.notes,
     AdminSection.audit,
@@ -90,6 +92,8 @@ List<AdminSection> sectionsFor(AgentSession s) {
     if (s.canUseSupportMail) AdminSection.supportMail,
     if (s.canFinance) AdminSection.finance,
     if (s.canSeePromotions) AdminSection.promotions,
+    // Founder, 24 December 2026 (« Toi, l'adjoint, les finances »): who signed up which driver.
+    if (s.canSeeCommercials) AdminSection.commercials,
     if (s.canHandlePrivacy) AdminSection.privacy,
     if (s.canSeeStatistics) AdminSection.statistics,
     if (s.canSeeConnectionZones) AdminSection.zones,
@@ -309,6 +313,7 @@ class _WorkspaceState extends State<Workspace> with SingleTickerProviderStateMix
     AdminSection.supportMail => SupportMailPage(session: s),
     AdminSection.finance => FinancePage(session: s),
     AdminSection.promotions => PromotionsPage(session: s),
+    AdminSection.commercials => CommercialsPage(session: s),
     AdminSection.privacy => PrivacyPage(session: s),
     AdminSection.statistics => StatisticsPage(session: s),
     AdminSection.zones => ZonesPage(session: s),

@@ -8,10 +8,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/presentation/waka_page.dart';
 import '../../identity/application/login_flow.dart';
+import '../../identity/data/commercial_models.dart';
 import '../../identity/data/login_client.dart';
 import '../../identity/data/login_models.dart';
 import '../../identity/data/referral_models.dart';
 import '../../identity/data/vehicle_photo_models.dart';
+import '../../identity/presentation/invitation_code.dart' show cleanCode;
 import '../../../core/presentation/language_choice.dart';
 
 /// Digits grouped by three with a narrow no-break space, as in « 1 250 ».
@@ -154,6 +156,8 @@ class _ReferralPageState extends State<ReferralPage> {
     PhotoFailure.mutualReferral => tr('Cette personne est déjà ton filleul : vous ne pouvez pas vous parrainer l’un l’autre.'),
     PhotoFailure.referralWindowClosed => tr('Le parrain ne peut plus être ajouté : il se choisit avant ta première course.'),
     PhotoFailure.tooManyAttempts => tr('Trop de codes non reconnus. Réessaie dans 24 heures.'),
+    PhotoFailure.invalid when commercialCodePattern.hasMatch(cleanCode(_code.text)) =>
+        tr('C’est le code d’un commercial : il s’ajoute à la dernière étape du dossier chauffeur.'),
     PhotoFailure.invalid => tr('Le code compte 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).'),
     PhotoFailure.denied => tr('La session est refusée. Reconnecte-toi.'),
     PhotoFailure.unavailable => tr('Le parrainage est momentanément indisponible. Réessaie plus tard.'),

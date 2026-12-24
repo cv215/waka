@@ -2,6 +2,63 @@
 // missing here stays in French: test/language_test.dart fails for any tr('…') of lib/ without its English entry.
 // `{name}` parts are kept as they are; the English sentence places them where English needs them.
 const english = <String, String>{
+  // « Comment as-tu connu Ouimoon ? » and the commercial's code (24 December 2026).
+  'C’est bien ton commercial ?':
+      'Is this your Ouimoon agent?',
+  'Une fois enregistré, il ne peut plus être changé.':
+      'Once saved, it cannot be changed.',
+  'Non, corriger':
+      'No, correct it',
+  'Oui, enregistrer':
+      'Yes, save',
+  'Un autre commercial est déjà enregistré pour ton compte. Il ne peut plus changer.':
+      'Another agent is already saved for your account. It can no longer change.',
+  'Trop tard : ce code s’ajoute avant l’envoi du dossier chauffeur.':
+      'Too late: this code is added before the driver file is sent.',
+  'Le code d’un commercial compte 6 caractères (lettres et chiffres). Efface-le si tu n’en as pas.':
+      'An agent’s code has 6 characters (letters and digits). Clear it if you do not have one.',
+  'Inscrit avec {name}':
+      'Signed up with {name}',
+  'Un commercial Ouimoon t’a aidé ?':
+      'Did an Ouimoon agent help you?',
+  'Code de ton commercial':
+      'Your agent’s code',
+  'Facultatif. Il ne pourra plus être ajouté après l’envoi.':
+      'Optional. It can no longer be added after sending.',
+  'Pour envoyer sans code, vide la case.':
+      'To send without a code, clear the box.',
+  'Enregistrer ce code':
+      'Save this code',
+  'Comment as-tu connu Ouimoon ?':
+      'How did you hear about Ouimoon?',
+  'Un commercial Ouimoon':
+      'An Ouimoon agent',
+  'Un proche':
+      'A friend or relative',
+  'Un chauffeur Ouimoon':
+      'An Ouimoon driver',
+  'Un flyer ou une affiche':
+      'A flyer or a poster',
+  'Les réseaux sociaux':
+      'Social media',
+  'Une recherche internet':
+      'An internet search',
+  'Un code compte 6 ou 8 caractères (lettres et chiffres, sans 0, O, 1 ni I).':
+      'A code has 6 or 8 characters (letters and digits, without 0, O, 1 or I).',
+  'Choisis une réponse, ou touche « Passer ».':
+      'Choose an answer, or tap “Skip”.',
+  'Ta réponse n’a pas pu être envoyée. Réessaie, ou touche « Passer ».':
+      'Your answer could not be sent. Try again, or tap “Skip”.',
+  'On t’a donné un code ?':
+      'Were you given a code?',
+  'Code de ton parrain ou de ton commercial':
+      'Code from your referrer or your agent',
+  'Facultatif. Ce choix est définitif.':
+      'Optional. This choice is final.',
+  'Passer':
+      'Skip',
+  'C’est le code d’un commercial : il s’ajoute à la dernière étape du dossier chauffeur.':
+      'This is an agent’s code: it is added at the last step of the driver file.',
   // The time left before the taxi and before the destination, and the arrival ringtone (15 December 2026).
   'Ton chauffeur arrive dans {n} min': 'Your driver is coming in {n} min',
   'Ton chauffeur arrive dans moins d’une minute': 'Your driver is coming in less than a minute',

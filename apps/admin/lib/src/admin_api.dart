@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'commercials_models.dart';
 import 'controls_models.dart';
 import 'device_client_none.dart' if (dart.library.js_interop) 'device_client_web.dart' as device;
 import 'driver_withdrawals.dart';
@@ -503,6 +504,28 @@ class AdminApi {
   Future<PromotionView> decidePromotion(ClientSession session, String clientRef, AdminSession admin, String id, {required bool accept}) async =>
       PromotionView.parse(await _json('POST', '/api/v1/admin/promotions/${uuid(id)}/decisions', 200, session: session,
           clientRef: clientRef, admin: admin, body: {'decision': accept ? 'accept' : 'refuse'}));
+
+  /// K92: the commercials and what each brought in [month] (« 2026-12 »).
+  Future<CommercialMonth> commercials(ClientSession session, String clientRef, AdminSession admin, String month) async {
+    if (!RegExp(r'^20\d\d-(0[1-9]|1[0-2])$').hasMatch(month)) throw const ApiProblem(400, null);
+    return CommercialMonth.parse(await _json('GET', '/api/v1/admin/commercials/months/$month', 200, session: session, clientRef: clientRef,
+        admin: admin, maxBytes: 262144));
+  }
+
+  /// The founder only. [id] stays the same when he tries again: the same commercial is found.
+  Future<CommercialView> createCommercial(ClientSession session, String clientRef, AdminSession admin, String id, String name, String city) async =>
+      CommercialView.parse(await _json('POST', '/api/v1/admin/commercials', 200, session: session, clientRef: clientRef, admin: admin,
+          body: {'commercialId': uuid(id), 'name': name, 'city': city}));
+
+  /// The founder only: the code stops working, or works again.
+  Future<CommercialView> changeCommercial(ClientSession session, String clientRef, AdminSession admin, String id, {required bool active}) async =>
+      CommercialView.parse(await _json('POST', '/api/v1/admin/commercials/${uuid(id)}/changes', 200, session: session, clientRef: clientRef,
+          admin: admin, body: {'action': active ? 'resume' : 'stop'}));
+
+  /// The drivers' names, for the founder and the deputy; true when there are more than those listed.
+  Future<(List<CommercialDriver>, bool)> commercialDrivers(ClientSession session, String clientRef, AdminSession admin, String id) async =>
+      CommercialDriver.parseList(await _json('GET', '/api/v1/admin/commercials/${uuid(id)}/drivers', 200, session: session, clientRef: clientRef,
+          admin: admin, maxBytes: 262144));
 
   /// K88: « Remise du mois, sur mesure », month by month, totals only.
   Future<MonthlyOffersView> monthlyOffers(ClientSession session, String clientRef, AdminSession admin) async =>

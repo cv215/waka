@@ -5,6 +5,7 @@ library;
 
 import 'account_deletion_models.dart';
 import 'account_email_models.dart';
+import 'commercial_models.dart';
 import 'driver_access_models.dart';
 import 'driver_application_models.dart';
 import 'driver_document_models.dart';
@@ -291,6 +292,18 @@ abstract interface class ReferralGateway {
   Future<ReferralView> referral(LoginSession session, String client);
   Future<LinkageView> attachReferrer(LoginSession session, String client, String code);
   void dispose();
+}
+
+/// K92 (founder, 24 December 2026): « Comment as-tu connu Ouimoon ? » for a new account, and the commercial who signed a
+/// driver up, before his file is first sent.
+abstract interface class WelcomeGateway {
+  Future<WelcomeView> welcome(LoginSession session, String client);
+  /// One of [welcomeSources]; the first answer stays.
+  Future<void> answerWelcome(LoginSession session, String client, String source);
+  /// Whose code it is, before it is kept: changes nothing.
+  Future<CommercialName> lookCommercial(LoginSession session, String client, String code);
+  /// Keeps the commercial, once for all; his short name.
+  Future<String> attachCommercial(LoginSession session, String client, String code);
 }
 
 /// Launch offers (K43): those this account may use, and a code to type.

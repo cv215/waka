@@ -327,6 +327,8 @@ public final class PersistentDriverApplicationService {
             long next = reencrypt(actor, row, fields, now);
             jdbc.update("UPDATE driver_application SET state='submitted',submitted_at=? WHERE gate_hash=? AND id=?",
                     sql(now), gate, applicationId.toString());
+            // K92 (founder, 24 December 2026): the first sending counts for the commercial who signed the driver up, if any.
+            com.waka.identity.admin.Commercials.fileSent(jdbc, gate, actor, now);
             ApplicationView view = view(applicationId, account, row.category, "submitted", next, fields, row.createdAt, now, now, false);
             remember(actor, request, payload, view, now);
             return new Outcome(view, null);
@@ -513,6 +515,26 @@ public final class PersistentDriverApplicationService {
         if (row == null) row = single(jdbc.query(sql + "open_marker=1", (rs, n) -> row(rs), gate, candidate.toString()));
         if (row == null || !"approved".equals(row.state)) return null;
         return new ApprovedCar(row.id, current(candidate, row, now).vehicleFields());
+    }
+
+    /**
+     * K92: the accounts that sent a file for a car another account sent one for too. For a warning to the team only: two
+     * drivers may share a taxi. Nothing is locked, no plate leaves this method, a file that cannot be read is passed over.
+     */
+    public java.util.Set<UUID> accountsSharingACar(Instant now) {
+        var first = new java.util.HashMap<String, UUID>();
+        var shared = new java.util.HashSet<UUID>();
+        jdbc.query("SELECT account_id,id,requested_category,state,version,key_id,vehicle_cipher,created_at,updated_at FROM driver_application "
+                + "WHERE gate_hash=? AND submitted_at IS NOT NULL AND key_id=?", rs -> {
+            UUID account = UUID.fromString(rs.getString("account_id"));
+            VehicleFields fields;
+            try { fields = current(account, row(rs), now).vehicleFields(); }
+            catch (RuntimeException unreadable) { return; }
+            if (fields == null || fields.registration() == null) return;
+            UUID other = first.putIfAbsent(fields.registration().replaceAll("[^A-Za-z0-9]", "").toUpperCase(java.util.Locale.ROOT), account);
+            if (other != null && !other.equals(account)) { shared.add(other); shared.add(account); }
+        }, gate, crypto.keyId());
+        return shared;
     }
 
     /** Founder, 11 December 2026: true when the file the driver works with is a taxi one (his car shows a TAXI sign to the client). */

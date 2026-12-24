@@ -15,6 +15,7 @@ import 'monthly_offer_models.dart';
 import 'offer_models.dart';
 import '../../notifications/data/notification_models.dart';
 import '../../home/data/connection_zone.dart' show connectionCities, otherCity;
+import 'commercial_models.dart';
 import 'payment_models.dart';
 import 'privacy_models.dart';
 import 'profile_models.dart';
@@ -41,7 +42,7 @@ class LoginClient
         ConnectionZoneGateway, DeviceKindGateway, MeetingPointGateway, RideChatGateway, RoadReportGateway, VehicleConditionGateway, DriverPiecesGateway, NicknameGateway,
         ActivityGateway, VoyageLiveGateway, VoyageDisputeGateway, ArrivalGateway, HeldMoneyGateway, ChangesGateway,
         DriverWayGateway, MapsGateway, ControlsGateway, VoyageTimesGateway, VoyageSearchGateway, VoyageArrivalGateway, AccountEmailGateway,
-        EmergencyAlertGateway, DriverRefusalGateway, DrivenRidesGateway, MonthlyOfferGateway {
+        EmergencyAlertGateway, DriverRefusalGateway, DrivenRidesGateway, MonthlyOfferGateway, WelcomeGateway {
   LoginClient(this.configuration);
 
   /// Review 7, H1 (6 December 2026): the largest answers the server can write for one party, measured by its
@@ -616,6 +617,31 @@ class LoginClient
     if (!referralCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
     return LinkageView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/referral-linkages', 201,
         alsoExpected: 200, contentType: 'application/json', bytes: utf8.encode(jsonEncode({'referralCode': code}))));
+  }
+
+  @override
+  Future<WelcomeView> welcome(LoginSession session, String client) async =>
+      WelcomeView.parse(await _photoSend(session, client, 'GET', '/api/v1/me/welcome', 200, maxBytes: 4096));
+
+  @override
+  Future<void> answerWelcome(LoginSession session, String client, String source) async {
+    if (!welcomeSources.contains(source)) throw const PhotoProblem(PhotoFailure.invalid);
+    WelcomeView.parse(await _photoSend(session, client, 'POST', '/api/v1/me/welcome', 200, maxBytes: 4096,
+        contentType: 'application/json', bytes: _json({'source': source})));
+  }
+
+  @override
+  Future<CommercialName> lookCommercial(LoginSession session, String client, String code) async {
+    if (!commercialCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
+    return CommercialName.parse(await _photoSend(session, client, 'POST', '/api/v1/me/commercial/lookups', 200, maxBytes: 4096,
+        contentType: 'application/json', bytes: _json({'code': code})));
+  }
+
+  @override
+  Future<String> attachCommercial(LoginSession session, String client, String code) async {
+    if (!commercialCodePattern.hasMatch(code)) throw const PhotoProblem(PhotoFailure.invalid);
+    return parseCommercialLink(await _photoSend(session, client, 'POST', '/api/v1/me/commercial', 200, maxBytes: 4096,
+        contentType: 'application/json', bytes: _json({'code': code})));
   }
 
   @override

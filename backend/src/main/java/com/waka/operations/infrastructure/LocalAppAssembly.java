@@ -938,6 +938,11 @@ public class LocalAppAssembly {
         return new com.waka.identity.admin.PeopleDirectory(admin, accountSuspensions, emailAccounts, profiles, applications, payments,
                 com.waka.identity.admin.PeopleDirectory.NAMES_READ);
     }
+    /** K92 (founder, 24 December 2026): the commercials, the drivers each one signed up, and « Comment as-tu connu Ouimoon ? ». */
+    @Bean com.waka.identity.admin.Commercials commercials(PersistentSessionService sessions, PersistentAdminService admin, PersistentProfileService profiles,
+            PersistentDriverApplicationService applications) {
+        return new com.waka.identity.admin.Commercials(sessions, admin, profiles, applications, random);
+    }
     /** K82 (21 December 2026): the trip and the two accounts of a report, for the assistance; each reading is in the journal. */
     @Bean com.waka.identity.admin.IncidentContexts incidentContexts(PersistentAdminService admin, com.waka.identity.admin.AccountSuspensions accountSuspensions,
             PersistentProfileService profiles, com.waka.mobility.incident.EmergencyAlerts emergencyAlerts) {
