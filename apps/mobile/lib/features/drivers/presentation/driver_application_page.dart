@@ -148,7 +148,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     if (await _commercial.currentState?.keepTyped() == false || !mounted) return;
     await _flow.submitApplication(declarations: declarations);
     // Sent: no code can follow any more from this phone.
-    if (_flow.application != null && _flow.application!.state != 'draft') await forgetScannedCode();
+    if (_flow.application != null && _flow.application!.state != 'draft') forgetScannedCode();
     if (mounted) {
       _fill();
       await _documents?.refresh();

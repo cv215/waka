@@ -172,7 +172,7 @@ class _SignInPageState extends State<SignInPage> {
               if (!_flow.cleanupPending || _flow.logoutPending)
                 OutlinedButton.icon(
                   onPressed: _flow.busy ? null : () async {
-                    await forgetScannedCode();
+                    forgetScannedCode();
                     await _flow.revoke();
                   },
                   icon: const Icon(Icons.logout),

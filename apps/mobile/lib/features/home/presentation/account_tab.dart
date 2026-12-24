@@ -221,7 +221,7 @@ class _AccountTabState extends State<AccountTab> {
           onTap: login.busy ? null : () async {
             await forgetThisPhone(login);
             // A shared phone: the scanned code of one person is not the next one's.
-            await forgetScannedCode();
+            forgetScannedCode();
             await login.revoke();
           },
         ),
