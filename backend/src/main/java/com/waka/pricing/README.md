@@ -15,7 +15,8 @@ partagee plus 20 %, la base `base_unit_price_xaf` garde l'ancien prix de place, 
 migration V97 (21 decembre 2026) ajoute `launch-v7` : chaque VIP plus 10 %, la base `base_vip_price_xaf` garde
 l'ancien prix VIP, moitie de la hausse a Ouimoon. La migration V111 (25 decembre 2026) ajoute `launch-v8` : chaque place
 partagee plus 25 %, 250 F au moins, et jamais deux places plus cheres que le VIP ; memes bases, donc moitie de la hausse a
-Ouimoon et VIP inchange. La migration V113 (25 decembre 2026) ajoute `launch-v9` : les prix de `launch-v8`, et
+Ouimoon et VIP inchange. La migration V113 (26 decembre 2026) ajoute `launch-v9` : chaque place et chaque VIP
+plus 20 %, le VIP a 1 000 F au moins et jamais sous deux places, et
 `fare_schedule.commission_ceiling_percent` a 15, la part du prix qu'Ouimoon ne depasse jamais, places et VIP (le chauffeur
 recoit donc au moins 85 %, au franc pres) ; NULL dans les grilles d'avant : aucun plafond. La version en vente est
 `launch-v9` (`AppControls.DEFAULT_FARES`) ; les

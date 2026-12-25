@@ -453,9 +453,9 @@ class ReferralBonusMySqlVerificationTest {
             assertEquals("finished", rides.driverAction(paul.token, paul.client, last, "finish", null).state());
             assertEquals(List.of(first + 359, kept + 121), List.of(earnings(paul), revenue()), "ordered on launch-v8, settled on its parts");
             UUID today = finished(aminata, paul, Mode.SHARED, 4), car = finished(aminata, paul, Mode.VIP, 4);
-            assertEquals(List.of(1_920L, 1_050L), List.of(price(today), price(car)), "the client pays the same");
-            assertEquals(first + 359 + 1_632 + 892, earnings(paul), "85 % to the driver, by the seat and VIP");
-            assertEquals(kept + 121 + 288 + 158, revenue(), "15 % to Ouimoon");
+            assertEquals(List.of(2_320L, 1_260L), List.of(price(today), price(car)), "four seats at 580 F, the whole car");
+            assertEquals(first + 359 + 1_972 + 1_071, earnings(paul), "85 % to the driver, by the seat and VIP");
+            assertEquals(kept + 121 + 348 + 189, revenue(), "15 % to Ouimoon");
             assertArrayEquals(new int[] { 20, 8 }, bonuses(today));
             assertArrayEquals(new int[] { 20, 10 }, bonuses(car));
             assertNoMoneyInHolds();

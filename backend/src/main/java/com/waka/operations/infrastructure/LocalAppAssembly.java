@@ -499,8 +499,7 @@ public class LocalAppAssembly {
             com.waka.controls.AppControls appControls) {
         // The prices follow the passengers' map, chosen again at each new road.
         com.waka.geo.MapsRouter router = router(mapsChoice, mapsCalls);
-        // Founder, 21 December 2026 (« 20% », « Moitié-moitié »): shared seats plus 20 % (V96); then « VIP + 10% »,
-        // « Moitié-moitié »: every VIP plus 10 %, the seats unchanged (V97).
+        // The grid on sale and its history: com/waka/pricing/README.md.
         var quotes = new PersistentQuoteService(sessions, jdbc, profileCrypto("quote"), fares, com.waka.controls.AppControls.DEFAULT_FARES,
                 router != null ? router.measuring(com.waka.geo.MapsChoice.Audience.PASSENGERS) : LocalAppAssembly::straightLineMetres,
                 servedAreas, clock);

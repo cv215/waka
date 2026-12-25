@@ -100,7 +100,7 @@ class PricingMySqlVerificationTest {
         datasource.setUsername(required("WAKA_DB_USER"));
         datasource.setPassword(required("WAKA_DB_PASSWORD"));
         var repository = new JdbcFareScheduleRepository(new JdbcTemplate(datasource));
-        assertEquals(PricingOracle.driverEightyFivePercent(), repository.findByVersion("launch-v9"), "V113, 25 December 2026");
+        assertEquals(PricingOracle.driverEightyFivePercent(), repository.findByVersion("launch-v9"), "V113, 26 December 2026");
         assertEquals(PricingOracle.sharedSeatsPlusTwentyFive(), repository.findByVersion("launch-v8"), "launch-v8 is unchanged");
         assertEquals(PricingOracle.vipPlusTen(), repository.findByVersion("launch-v7"), "launch-v7 is unchanged");
         assertEquals(PricingOracle.sharedSeatsPlusTwenty(), repository.findByVersion("launch-v6"), "launch-v6 is unchanged");
@@ -112,12 +112,12 @@ class PricingMySqlVerificationTest {
     }
 
     /**
-     * V113 where the founder had already chosen prices from the administration: the client keeps paying them, the driver gets his
-     * 85 % on them, and « Revenir aux prix d'avant » never leads back to a grid with the former parts. The last part of the
-     * migration is played on such choices, then undone.
+     * V113 where prices had already been chosen from the administration: the new ones go on sale for everybody, and « Revenir aux
+     * prix d'avant » never leads back to a grid with the former parts. The last part of the migration is played on such choices,
+     * then undone.
      */
     @Test
-    void thePricesChosenBeforeTheEightyFivePercentStayTheSameForTheClient() throws Exception {
+    void theNewPricesReplaceThoseChosenFromTheAdministration() throws Exception {
         String script;
         try (var file = getClass().getResourceAsStream("/db/migration/V113__driver_eighty_five_percent.sql")) {
             script = new String(file.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).replace("\r", "");
@@ -139,22 +139,11 @@ class PricingMySqlVerificationTest {
                             + choice[0].repeat(64) + "', '" + choice[1] + "', '" + choice[2] + "', UTC_TIMESTAMP(6), '" + java.util.UUID.randomUUID() + "')");
                 }
                 for (String order : script.split(";")) if (!order.isBlank()) statement.executeUpdate(order);
-                String[] expected = { "launch-v9", sold + "-85", sold + "-85" };
                 for (int i = 0; i < choices.length; i++) {
                     try (var row = statement.executeQuery("SELECT version, previous_version FROM fare_choice WHERE gate_hash='" + choices[i][0].repeat(64) + "'")) {
                         assertTrue(row.next());
-                        assertEquals(List.of(expected[i], "launch-v9"), List.of(row.getString(1), row.getString(2)), choices[i][1]);
+                        assertEquals(List.of("launch-v9", "launch-v9"), List.of(row.getString(1), row.getString(2)), choices[i][1]);
                     }
-                }
-                try (var row = statement.executeQuery("SELECT COUNT(*), SUM(n.unit_price_xaf = o.unit_price_xaf AND n.vip_price_xaf = o.vip_price_xaf "
-                        + "AND n.base_unit_price_xaf = o.base_unit_price_xaf AND n.base_vip_price_xaf = o.base_vip_price_xaf "
-                        + "AND n.vip_rule_unit_price_xaf = o.vip_rule_unit_price_xaf AND n.upper_metres = o.upper_metres AND n.upper_inclusive = o.upper_inclusive), "
-                        + "MIN(s.commission_ceiling_percent), SUM(f.commission_ceiling_percent IS NULL) FROM fare_band n JOIN fare_band o "
-                        + "ON o.schedule_version='" + sold + "' AND o.lower_metres=n.lower_metres JOIN fare_schedule s ON s.version=n.schedule_version "
-                        + "JOIN fare_schedule f ON f.version=o.schedule_version WHERE n.schedule_version='" + sold + "-85'")) {
-                    assertTrue(row.next());
-                    assertEquals(List.of(58, 58, 15, 58), List.of(row.getInt(1), row.getInt(2), row.getInt(3), row.getInt(4)),
-                            "the same 58 bands with the ceiling; the grid of the rides already ordered has none");
                 }
             } finally {
                 connection.rollback();

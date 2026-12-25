@@ -86,11 +86,15 @@ final class PricingOracle {
     }
 
     /**
-     * launch-v9 (founder, 25 December 2026: « le chauffeur doit prendre plus de pourcentage encore », « 85 % partout »): the
-     * prices of launch-v8 to the franc; Ouimoon never keeps more than 15 % of a ride.
+     * launch-v9 (founder, 26 December 2026: « 420 francs même » at 3 km, « on va rester 85% », « mets le VIP en question à 1000
+     * francs »): the launch-v8 grid, each seat and VIP plus 20 %, the VIP never under 1 000 F nor under two seats; Ouimoon
+     * never keeps more than 15 % of a ride.
      */
     static FareSchedule driverEightyFivePercent() {
-        return new FareSchedule("launch-v9", "XAF", sharedSeatsPlusTwentyFive().bands(), 2, 5, 2, 15);
+        var bands = rows("15_grille_places_vip_plus_20.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]), Boolean.parseBoolean(row[3]),
+                Integer.parseInt(row[4]), Integer.valueOf(row[5]), Integer.valueOf(row[6]), Integer.valueOf(row[7]))).toList();
+        return new FareSchedule("launch-v9", "XAF", bands, 2, 5, 2, 15);
     }
 
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {

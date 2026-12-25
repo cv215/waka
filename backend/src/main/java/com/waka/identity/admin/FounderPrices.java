@@ -24,8 +24,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * shares keep their own. Above the price the commission was made for, half of a rise goes to the driver, half to Ouimoon, as
  * for his +20 % and +10 %; below it, each keeps his usual part of the price. In every case Ouimoon never keeps more than the
  * ceiling of the first grid (15 %: « 85 % partout », 25 December 2026). The shares depend on the price alone, never on
- * the way it was reached, and the first prices (launch-v9 since 25 December 2026) come back in one touch. Every price stays
- * between half and twice the first one, and no seat goes under the cheapest of them (250 F: « le prix minimal devra monter à
+ * the way it was reached, and the first prices (launch-v9 since 26 December 2026) come back in one touch. Every price stays
+ * between half and twice the first one, and no seat goes under the cheapest of them (300 F; first 250 F: « le prix minimal devra monter à
  * 250 meme pour une courte distance »): a slip of the finger never sells a ride for nothing. HABILITATIONS only, with
  * the limits, the history and the audit of {@link FounderControls}.
  */
@@ -103,7 +103,7 @@ public final class FounderPrices {
         return view(token, client, adminToken);
     }
 
-    /** The first prices ({@link AppControls#DEFAULT_FARES}, 25 December 2026), on sale again however many changes came after. */
+    /** The first prices ({@link AppControls#DEFAULT_FARES}, 26 December 2026), on sale again however many changes came after. */
     public PricesView first(char[] token, String client, char[] adminToken, UUID key, String from) {
         controls.change(token, client, adminToken, key, "prices", "first|" + from, (now, actor) -> {
             Sold sold = sold(true);
