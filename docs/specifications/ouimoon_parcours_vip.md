@@ -12,7 +12,9 @@ Le maximum est **quatre passagers hors chauffeur** en ville depuis le 25 décemb
 
 ## T02 - Prix et parts : cas à p = 600 F
 
-> **Règle en vigueur depuis le 16 décembre 2026 (grille launch-v4, R03 et R04).** Le prix VIP suit celui de Yango (100 à 300 F de plus au maximum, jamais plus de 3,8 places) et il est écrit dans chaque tranche de distance ; les bonus VIP valent 20 F et 10 F. À 4,5 km, le client paie 950 F : 827 F au chauffeur, 123 F de commission, dont 20 F et 10 F pour les parrains éligibles. Les montants de ce document (7 500 F, 2 563 F, bonus 100/50 F) sont ceux des grilles précédentes. Ils restent justes pour un devis fait avec elles et montrent la méthode, qui ne change pas : le nombre d’occupants ne change pas le prix, la commission comprend les bonus, et les remboursements partent des montants initiaux.
+> **Aujourd'hui (grille launch-v9, 25 décembre 2026, R03) :** à 4,5 km, le client paie 1 050 F : 892 F au chauffeur, 158 F de commission, dont 20 F et 10 F pour les parrains éligibles ; le chauffeur reçoit toujours au moins 85 % du prix, au franc près.
+>
+> **Règle du 16 décembre 2026 (grille launch-v4, R03 et R04).** Le prix VIP suit celui de Yango (100 à 300 F de plus au maximum, jamais plus de 3,8 places) et il est écrit dans chaque tranche de distance ; les bonus VIP valent 20 F et 10 F. À 4,5 km, le client paie 950 F : 827 F au chauffeur, 123 F de commission, dont 20 F et 10 F pour les parrains éligibles. Les montants de ce document (7 500 F, 2 563 F, bonus 100/50 F) sont ceux des grilles précédentes. Ils restent justes pour un devis fait avec elles et montrent la méthode, qui ne change pas : le nombre d’occupants ne change pas le prix, la commission comprend les bonus, et les remboursements partent des montants initiaux.
 
 Le départ A et la destination D sont abstraits. La distance routière de référence est 7 200 m, dans la tranche `[7 000 ; 7 800[`, soit p = 600 F. Le véhicule du cas est approuvé pour cinq passagers hors chauffeur, sans engagement concurrent. Les deux parrains sont supposés éligibles à la fin de la prestation payée et contrôlée.
 

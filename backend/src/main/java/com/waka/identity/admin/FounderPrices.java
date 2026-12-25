@@ -22,8 +22,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * percentage of those on sale, looked at before they are confirmed, and the prices before given back in one touch. A new
  * grid is published under a new name; none is ever changed or erased, so a price already given, a ride under way and its
  * shares keep their own. Above the price the commission was made for, half of a rise goes to the driver, half to Ouimoon, as
- * for his +20 % and +10 %; below it, each keeps his usual part of the price. The shares depend on the price alone, never on
- * the way it was reached, and the first prices (launch-v8 since 25 December 2026) come back in one touch. Every price stays
+ * for his +20 % and +10 %; below it, each keeps his usual part of the price. In every case Ouimoon never keeps more than the
+ * ceiling of the first grid (15 %: « 85 % partout », 25 December 2026). The shares depend on the price alone, never on
+ * the way it was reached, and the first prices (launch-v9 since 25 December 2026) come back in one touch. Every price stays
  * between half and twice the first one, and no seat goes under the cheapest of them (250 F: « le prix minimal devra monter à
  * 250 meme pour une courte distance »): a slip of the finger never sells a ride for nothing. HABILITATIONS only, with
  * the limits, the history and the audit of {@link FounderControls}.

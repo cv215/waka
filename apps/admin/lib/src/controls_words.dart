@@ -94,7 +94,7 @@ String changeWords(ControlLine line) {
     case 'prices':
       final seats = parts.length >= 4 ? int.tryParse(parts[1]) : null, vip = parts.length >= 4 ? int.tryParse(parts[3]) : null;
       return seats != null && vip != null ? 'Prix : places ${percentLabel(seats)}, VIP ${percentLabel(vip)}'
-          : parts.last == firstPricesVersion ? 'Retour aux prix du 25 décembre'
+          : parts.last == firstPricesVersion || parts.last == 'launch-v8' ? 'Retour aux prix du 25 décembre'
           : parts.last == 'launch-v7' ? 'Retour aux prix du 21 décembre' : 'Retour aux prix d’avant';
   }
   return 'Changement enregistré';

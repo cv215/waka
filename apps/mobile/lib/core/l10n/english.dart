@@ -639,8 +639,8 @@ const english = <String, String>{
       '+ {xaf} F kept safe',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 480 F, ta part est de 359 F ; pour un VIP à 1 050 F, elle est de 877 F.':
-      'Your share is shown before you accept. For example: for a 480 F seat, your share is 359 F; for a 1,050 F VIP ride, it is 877 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 480 F, ta part est de 408 F ; pour un VIP à 1 050 F, elle est de 892 F.':
+      'Your share is shown before you accept. For example: for a 480 F seat, your share is 408 F; for a 1,050 F VIP ride, it is 892 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':

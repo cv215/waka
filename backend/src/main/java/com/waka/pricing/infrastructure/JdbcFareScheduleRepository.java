@@ -31,8 +31,10 @@ public class JdbcFareScheduleRepository {
 
     /** Une grille faite depuis l'administration (V99), sous un nom jamais utilise ; dans la transaction de l'appelant. */
     public void publish(FareSchedule schedule) {
-        jdbc.update("INSERT INTO fare_schedule (version,currency,vip_referral_units,seat_payer_referral_xaf,seat_driver_referral_xaf) VALUES (?,?,?,?,?)",
-                schedule.version(), schedule.currency(), schedule.vipReferralUnits(), schedule.seatPayerReferralXaf(), schedule.seatDriverReferralXaf());
+        jdbc.update("INSERT INTO fare_schedule (version,currency,vip_referral_units,seat_payer_referral_xaf,seat_driver_referral_xaf,"
+                + "commission_ceiling_percent) VALUES (?,?,?,?,?,?)",
+                schedule.version(), schedule.currency(), schedule.vipReferralUnits(), schedule.seatPayerReferralXaf(), schedule.seatDriverReferralXaf(),
+                schedule.commissionCeilingPercent());
         for (FareBand band : schedule.bands()) {
             jdbc.update("INSERT INTO fare_band (schedule_version,band_code,lower_metres,upper_metres,upper_inclusive,unit_price_xaf,vip_price_xaf,"
                     + "base_unit_price_xaf,base_vip_price_xaf,vip_rule_unit_price_xaf) VALUES (?,?,?,?,?,?,?,?,?,?)", schedule.version(), band.id(),
@@ -45,7 +47,7 @@ public class JdbcFareScheduleRepository {
         // Une requete liee et un seul resultat coherent, sans concatenation SQL.
         return jdbc.query("""
                 SELECT s.version, s.currency, s.vip_referral_units, s.seat_payer_referral_xaf,
-                       s.seat_driver_referral_xaf, b.band_code, b.lower_metres,
+                       s.seat_driver_referral_xaf, s.commission_ceiling_percent, b.band_code, b.lower_metres,
                        b.upper_metres, b.upper_inclusive, b.unit_price_xaf, b.vip_price_xaf, b.base_unit_price_xaf, b.base_vip_price_xaf,
                        b.vip_rule_unit_price_xaf
                 FROM fare_schedule s
@@ -58,12 +60,14 @@ public class JdbcFareScheduleRepository {
             String currency = null;
             int vipReferralUnits = FareSchedule.ORIGINAL_VIP_REFERRAL_UNITS;
             int seatPayer = FareSchedule.ORIGINAL_PAYER_REFERRAL_XAF, seatDriver = FareSchedule.ORIGINAL_DRIVER_REFERRAL_XAF;
+            Integer ceiling = null;
             while (rs.next()) {
                 foundVersion = rs.getString("version");
                 currency = rs.getString("currency");
                 vipReferralUnits = rs.getInt("vip_referral_units");
                 seatPayer = rs.getInt("seat_payer_referral_xaf");
                 seatDriver = rs.getInt("seat_driver_referral_xaf");
+                ceiling = rs.getObject("commission_ceiling_percent", Integer.class);
                 if (rs.getString("band_code") != null) {
                     bands.add(new FareBand(rs.getString("band_code"), rs.getInt("lower_metres"),
                             rs.getInt("upper_metres"), rs.getBoolean("upper_inclusive"),
@@ -75,7 +79,7 @@ public class JdbcFareScheduleRepository {
             if (foundVersion == null) {
                 throw new PricingException(PricingException.Code.UNKNOWN_FARE_VERSION);
             }
-            return new FareSchedule(foundVersion, currency, bands, vipReferralUnits, seatPayer, seatDriver);
+            return new FareSchedule(foundVersion, currency, bands, vipReferralUnits, seatPayer, seatDriver, ceiling);
         }, version);
     }
 }

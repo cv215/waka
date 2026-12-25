@@ -71,7 +71,7 @@ public record FareBand(String id, int lowerMetres, int upperMetres,
      * La meme tranche, la place et le VIP montes ou baisses de ces pourcentages, arrondis a 10 F. Les bases restent celles de
      * {@code first}, la meme tranche de la grille de depart : au-dessus, la hausse (ou la baisse) se partage moitie-moitie ; en
      * dessous, la regle R03 s'applique au nouveau prix, et chacun baisse en proportion de sa part. Les parts ne dependent donc
-     * que du prix : descendre puis remonter ne change rien pour le chauffeur. Une place ne descend pas sous {@code leastSeat}.
+     * que du prix (et du plafond de la grille, depuis launch-v9) : descendre puis remonter ne change rien pour le chauffeur. Une place ne descend pas sous {@code leastSeat}.
      */
     FareBand adjusted(int seatPercent, int vipPercent, int leastSeat, FareBand first) {
         int seat = Math.max(leastSeat, percent(unitPriceXaf, seatPercent)), vip = percent(vipPriceXaf, vipPercent);

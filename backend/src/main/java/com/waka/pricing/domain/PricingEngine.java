@@ -51,6 +51,9 @@ public final class PricingEngine {
         // d = p : (V - h) x 2 (b + 300) / 30 p + h / 2, toujours en un seul arrondi. Sans hausse (h = 0), rien ne change.
         long commission = halfUp(((long) numerator - vipRiseXaf) * (2L * (base + 300L) + 15L * (seatPriceXaf - base))
                 + 15L * denominator * vipRiseXaf, denominator * 30L);
+        // Depuis launch-v9 (fondateur, 25 decembre 2026 : « 85 % partout ») : jamais plus que ce pourcentage du prix pour
+        // Ouimoon. Le plus petit des deux : un chauffeur qui touchait deja davantage (VIP longs) ne perd rien.
+        if (schedule.commissionCeilingPercent() != null) commission = Math.min(commission, halfUp(price * schedule.commissionCeilingPercent(), 100));
         long payerBonus = payerEligible ? (long) payerReferralXaf * referrals : 0;
         long driverBonus = driverEligible ? (long) driverReferralXaf * referrals : 0;
         return new FareCalculation(schedule.version(), schedule.currency(), metres, band, mode,

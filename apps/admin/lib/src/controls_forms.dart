@@ -221,7 +221,7 @@ class _PricesFormState extends State<PricesForm> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _choice(context, 'Places partagées', 'seats', _seats, (v) => _set(seats: v)),
       _choice(context, 'VIP', 'vip', _vip, (v) => _set(vip: v)),
-      Text('Par rapport aux prix en vente aujourd’hui. La hausse ou la baisse se partage entre le chauffeur et Ouimoon. '
+      Text('Par rapport aux prix en vente aujourd’hui. Le chauffeur reçoit toujours au moins 85 % du prix, au franc près. '
           'Une place ne descend jamais sous ${francs(seatFloor)}.', style: text.bodySmall),
       if (_problem != null) Padding(padding: const EdgeInsets.only(top: 12),
           child: Semantics(liveRegion: true, child: Text(_problem!, style: text.titleSmall))),

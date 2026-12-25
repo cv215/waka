@@ -6,9 +6,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Instantane immuable : aucune modification de grille ne change un calcul deja rendu. */
+/**
+ * Instantane immuable : aucune modification de grille ne change un calcul deja rendu.
+ * commissionCeilingPercent : depuis launch-v9 (fondateur, 25 decembre 2026 : « le chauffeur doit prendre plus de pourcentage
+ * encore », « 85 % partout »), la part du prix qu'Ouimoon ne depasse jamais, places et VIP. Null : aucun plafond.
+ */
 public record FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits,
-        int seatPayerReferralXaf, int seatDriverReferralXaf) {
+        int seatPayerReferralXaf, int seatDriverReferralXaf, Integer commissionCeilingPercent) {
     /** Bonus VIP d'origine (launch-v1, launch-v2) : celui de dix places, 100/50 F. */
     public static final int ORIGINAL_VIP_REFERRAL_UNITS = 10;
     /** Bonus d'origine par place partagee (jusqu'a launch-v3) ; launch-v4 les ramene a 5 F et 2 F. */
@@ -20,6 +24,11 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
 
     public FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits) {
         this(version, currency, bands, vipReferralUnits, ORIGINAL_PAYER_REFERRAL_XAF, ORIGINAL_DRIVER_REFERRAL_XAF);
+    }
+
+    public FareSchedule(String version, String currency, List<FareBand> bands, int vipReferralUnits, int seatPayerReferralXaf,
+            int seatDriverReferralXaf) {
+        this(version, currency, bands, vipReferralUnits, seatPayerReferralXaf, seatDriverReferralXaf, null);
     }
 
     /**
@@ -41,7 +50,8 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
                 || bands.stream().anyMatch(java.util.Objects::isNull)
                 || vipReferralUnits < 0 || vipReferralUnits > ORIGINAL_VIP_REFERRAL_UNITS
                 || seatPayerReferralXaf < 0 || seatPayerReferralXaf > ORIGINAL_PAYER_REFERRAL_XAF
-                || seatDriverReferralXaf < 0 || seatDriverReferralXaf > ORIGINAL_DRIVER_REFERRAL_XAF) {
+                || seatDriverReferralXaf < 0 || seatDriverReferralXaf > ORIGINAL_DRIVER_REFERRAL_XAF
+                || (commissionCeilingPercent != null && (commissionCeilingPercent < 1 || commissionCeilingPercent > 100))) {
             throw invalid();
         }
         bands = List.copyOf(bands);
@@ -71,7 +81,8 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
      * change pas, un devis ou une course deja faits gardent leur prix. Refusee hors des bornes, sans prix VIP ecrit, ou si le
      * VIP deviendrait moins cher qu'une place. {@code first} : la grille de depart, dont les bases partagent chaque prix, et
      * dont la place la moins chere est un minimum (fondateur, 25 decembre 2026 : « le prix minimal devra monter a 250 meme
-     * pour une courte distance ») : une baisse ne descend jamais une place dessous.
+     * pour une courte distance ») : une baisse ne descend jamais une place dessous. Son plafond de commission suit aussi : un
+     * changement de prix ne touche jamais aux 85 % du chauffeur.
      */
     public FareSchedule adjusted(String newVersion, int seatPercent, int vipPercent, FareSchedule first) {
         if (seatPercent < MIN_PERCENT || seatPercent > MAX_PERCENT || vipPercent < MIN_PERCENT || vipPercent > MAX_PERCENT
@@ -81,7 +92,7 @@ public record FareSchedule(String version, String currency, List<FareBand> bands
         int leastSeat = first.bands.stream().mapToInt(FareBand::unitPriceXaf).min().orElseThrow(FareSchedule::invalid);
         return new FareSchedule(newVersion, currency, bands.stream().map(band -> band.adjusted(seatPercent, vipPercent, leastSeat, first.bands.stream()
                 .filter(known -> known.id().equals(band.id()) && known.vipPriceXaf() != null).findFirst().orElseThrow(FareSchedule::invalid))).toList(),
-                vipReferralUnits, seatPayerReferralXaf, seatDriverReferralXaf);
+                vipReferralUnits, seatPayerReferralXaf, seatDriverReferralXaf, first.commissionCeilingPercent);
     }
 
     /** Derniere distance admise par cette grille, borne incluse. */

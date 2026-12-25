@@ -396,7 +396,8 @@ class ReferralBonusMySqlVerificationTest {
     /**
      * Founder, 25 December 2026: « +25 % », « Moitié-moitié » as before, « 3 places derriere et une devant » (V111). Four seats
      * on launch-v8, from the order to the driver's money: 1 920 F, the driver 1 435 F, Ouimoon 485 F, bonuses of 5 F and 2 F a
-     * seat; a ride of five people ordered before the change still ends at its price.
+     * seat; a ride of five people ordered before the change still ends at its price. The same evening (« 85 % partout », V113),
+     * the grid on sale gives him 1 632 F of the same 1 920 F, and a ride ordered on launch-v8 keeps its parts.
      */
     @Test void fourSeatsPlusTwentyFivePercentSettleHalfTheRiseToEachWhileARideOfFiveStillEnds() {
         Login paul = driver(phone(10), "CE 101-AB", 7, 5), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
@@ -420,7 +421,7 @@ class ReferralBonusMySqlVerificationTest {
             rides.search(aminata.token, aminata.client, UUID.randomUUID(), quote.quoteId());
             UUID older = rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true).reservationId();
             assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", older, "credit", null, null).applied());
-            quotes = selling.apply(com.waka.controls.AppControls.DEFAULT_FARES);
+            quotes = selling.apply("launch-v8");
             rides.driverAction(paul.token, paul.client, older, "board", rides.ride(aminata.token, aminata.client, older).boardingCode());
             rides.presence(paul.token, paul.client, true, THERE);
             assertEquals("finished", rides.driverAction(paul.token, paul.client, older, "finish", null).state());
@@ -436,6 +437,26 @@ class ReferralBonusMySqlVerificationTest {
             assertEquals(first + 1_435, earnings(paul), "half of the rise to the driver");
             assertEquals(kept + 485, revenue(), "the other half to Ouimoon");
             assertEquals(1_920, released(four));
+
+            // A price given on launch-v8 just before the installation, accepted, paid and ended just after.
+            var given = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 1, CENTRE, THERE);
+            quotes = selling.apply(com.waka.controls.AppControls.DEFAULT_FARES);
+            rides.presence(paul.token, paul.client, true, CENTRE);
+            rides.search(aminata.token, aminata.client, UUID.randomUUID(), given.quoteId());
+            UUID last = rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true).reservationId();
+            assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", last, "credit", null, null).applied());
+            rides.driverAction(paul.token, paul.client, last, "board", rides.ride(aminata.token, aminata.client, last).boardingCode());
+            first = earnings(paul);
+            kept = revenue();
+            rides.presence(paul.token, paul.client, true, THERE);
+            assertEquals("finished", rides.driverAction(paul.token, paul.client, last, "finish", null).state());
+            assertEquals(List.of(first + 359, kept + 121), List.of(earnings(paul), revenue()), "ordered on launch-v8, settled on its parts");
+            UUID today = finished(aminata, paul, Mode.SHARED, 4), car = finished(aminata, paul, Mode.VIP, 4);
+            assertEquals(List.of(1_920L, 1_050L), List.of(price(today), price(car)), "the client pays the same");
+            assertEquals(first + 359 + 1_632 + 892, earnings(paul), "85 % to the driver, by the seat and VIP");
+            assertEquals(kept + 121 + 288 + 158, revenue(), "15 % to Ouimoon");
+            assertArrayEquals(new int[] { 20, 8 }, bonuses(today));
+            assertArrayEquals(new int[] { 20, 10 }, bonuses(car));
             assertNoMoneyInHolds();
         } finally { quotes = before; }
     }

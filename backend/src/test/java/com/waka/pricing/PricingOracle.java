@@ -85,6 +85,14 @@ final class PricingOracle {
         return new FareSchedule("launch-v8", "XAF", bands, 2, 5, 2);
     }
 
+    /**
+     * launch-v9 (founder, 25 December 2026: « le chauffeur doit prendre plus de pourcentage encore », « 85 % partout »): the
+     * prices of launch-v8 to the franc; Ouimoon never keeps more than 15 % of a ride.
+     */
+    static FareSchedule driverEightyFivePercent() {
+        return new FareSchedule("launch-v9", "XAF", sharedSeatsPlusTwentyFive().bands(), 2, 5, 2, 15);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),

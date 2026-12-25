@@ -12,7 +12,7 @@ const subscriptionMinPrice = 500, subscriptionMaxPrice = 20000, subscriptionMaxT
 const messageMin = 3, messageMax = 240, messageMaxDays = 30, buildMax = 100000;
 const priceMinPercent = -30, priceMaxPercent = 50;
 /// The prices of 25 December 2026, on sale until the founder changes them; no seat ever goes under [seatFloor].
-const firstPricesVersion = 'launch-v8';
+const firstPricesVersion = 'launch-v9';
 const seatFloor = 250;
 
 int _count(Object? value, [int max = 1000000000]) {
