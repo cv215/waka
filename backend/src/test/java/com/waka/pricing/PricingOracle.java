@@ -74,6 +74,17 @@ final class PricingOracle {
         return new FareSchedule("launch-v7", "XAF", bands, 2, 5, 2);
     }
 
+    /**
+     * launch-v8 (founder, 25 December 2026: « +25 % », « le prix minimal devra monter à 250 »): the launch-v7 grid, each
+     * shared seat plus 25 %, never under 250 F, and two seats never dearer than the whole car; the same bases, the same VIP.
+     */
+    static FareSchedule sharedSeatsPlusTwentyFive() {
+        var bands = rows("14_grille_places_plus_25.csv").stream().map(row -> new FareBand(
+                row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]), Boolean.parseBoolean(row[3]),
+                Integer.parseInt(row[4]), Integer.valueOf(row[5]), Integer.valueOf(row[6]), Integer.valueOf(row[7]))).toList();
+        return new FareSchedule("launch-v8", "XAF", bands, 2, 5, 2);
+    }
+
     private static FareSchedule writtenVip(String version, String file, int payer, int driver) {
         var bands = rows(file).stream().map(row -> new FareBand(
                 row[0], Integer.parseInt(row[1]), Integer.parseInt(row[2]),

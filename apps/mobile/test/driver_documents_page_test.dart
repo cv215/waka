@@ -116,14 +116,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('L’année s’écrit en 4 chiffres'), findsOneWidget);
     expect(find.textContaining('au moins 2 caractères'), findsOneWidget);
-    expect(find.textContaining('Entre 1 et 5 places'), findsOneWidget);
+    expect(find.text('Entre 1 et 5 places. En ville, une course prend 4 passagers au plus.'), findsOneWidget);
     expect(find.text('3 champs sont à corriger : regarde les messages en rouge.'), findsOneWidget,
         reason: '85 is a possible capacity (a bus): only year, plate and seats are wrong');
     expect(find.text('Étape 1 sur 4'), findsOneWidget, reason: 'not sent, still on the vehicle step');
     await type('Places passagers proposées (5 au maximum)', '4');
     await tester.pumpAndSettle();
     expect(find.textContaining('Entre 1 et 5 places'), findsNothing, reason: 'the message goes as soon as the value is right');
-    expect(find.text('De 1 à 5, et pas plus que la capacité moins le chauffeur.'), findsOneWidget,
+    expect(find.text('De 1 à 5, et pas plus que la capacité moins le chauffeur. En ville, une course prend 4 passagers au plus.'), findsOneWidget,
         reason: 'the rule is back under the field, in grey');
     await tester.pumpWidget(const SizedBox());
     login.dispose();

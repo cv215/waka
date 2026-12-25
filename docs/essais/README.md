@@ -138,7 +138,7 @@ Ouimoon ne propose un client qu'à un chauffeur situé à **10 minutes de route 
 |---|---|---|
 | 6.1 | **Mode chauffeur**, **Passer en ligne**. Chrome demande la position : **Autoriser**. Vérifier « Position envoyée à … » | |
 | 6.2 | | Onglet **Course**. **Départ** : le quartier de ton ami. **Arrivée** : un lieu à quelques kilomètres |
-| 6.3 | | Choisir **Personnes** = 1, comparer **Partagé** et **VIP** (à 4,5 km : 380 F la place et 1 050 F le VIP depuis le 21 décembre 2026), choisir **Partagé** et lancer la recherche |
+| 6.3 | | Choisir **Personnes** = 1, comparer **Partagé** et **VIP** (à 4,5 km : 480 F la place depuis le 25 décembre 2026, et 1 050 F le VIP ; 4 personnes au plus), choisir **Partagé** et lancer la recherche |
 | 6.4 | Une **Nouvelle course** sonne, avec un compte à rebours, le prix et **Ta part**. **Accepter** | |
 | 6.5 | | **Payer la course** dans les **3 minutes** : Mobile Money MTN avec le numéro **670000000** (il réussit toujours en bac à sable) |
 | 6.6 | **Je suis arrivé au départ** | Le chauffeur apparaît dans **Ton chauffeur** ; note **Ton code à donner au chauffeur** |

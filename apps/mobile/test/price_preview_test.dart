@@ -73,6 +73,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  /// Founder, 25 December 2026: « 4 places de ce fait 3 places derriere et une devant ».
+  testWidgets('quatre personnes au plus : le bouton « plus » s’arrête là', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final gateway = GroupFixture();
+    await tester.pumpWidget(MaterialApp(home: PricePreviewPage(gateway: gateway,
+        readPosition: () async => const RidePoint(3.8667, 11.5167), typingDelay: Duration.zero, onAccount: ({required bool signUp}) {})));
+    await settle(tester);
+    IconButton plus() => tester.widget<IconButton>(find.ancestor(of: find.byIcon(Icons.add), matching: find.byType(IconButton)).first);
+    for (var n = 2; n <= 4; n++) {
+      expect(plus().onPressed, isNotNull, reason: '$n personnes');
+      await tester.tap(find.byTooltip('Une personne de plus'));
+      await settle(tester);
+    }
+    expect(find.text('4 personnes'), findsOneWidget);
+    expect(plus().onPressed, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   test('lecture stricte : un prix qui ne correspond pas à la demande est refusé', () {
     Map<String, Object?> body({int count = 1, int shared = 650, int vip = 8125, String currency = 'XAF'}) => {
       'distanceMetres': 3120, 'passengerCount': count, 'sharedXaf': shared, 'vipXaf': vip, 'currency': currency, 'fareVersion': 'v1'};

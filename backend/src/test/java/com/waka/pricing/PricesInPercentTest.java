@@ -49,6 +49,7 @@ class PricesInPercentTest {
     @Test void theSeatsGoDownBelowTheRulePriceWithoutTouchingTheVip() {
         FareSchedule down = today.adjusted("prix-3", -30, 0, today);
         assertEquals(270, seat(down).priceXaf(), "266 F, rounded to 10 F");
+        assertEquals(180, engine.shared(down, BigDecimal.ZERO, 1, false, false).priceXaf(), "never under the cheapest seat of the first grid");
         assertEquals(38, seat(down).commissionXaf(), "(270 + 300) / 15");
         assertEquals(vip(today).priceXaf(), vip(down).priceXaf());
         assertEquals(vip(today).commissionXaf(), vip(down).commissionXaf(), "the VIP keeps its own rule price");
@@ -90,6 +91,25 @@ class PricesInPercentTest {
                         assertEquals(0, fare.priceXaf() % 10);
                     }
                 }
+            }
+        }
+    }
+
+    /** Founder, 25 December 2026: « le prix minimal devra monter à 250 meme pour une courte distance », whatever he lowers later. */
+    @Test void noSeatGoesUnderTheFoundersMinimum() {
+        FareSchedule first = PricingOracle.sharedSeatsPlusTwentyFive();
+        FareSchedule down = first.adjusted("prix-15", -30, 0, first), again = down.adjusted("prix-16", -30, 0, first), up = again.adjusted("prix-17", 10, 0, first);
+        for (FareSchedule grid : List.of(down, again)) {
+            assertEquals(250, grid.bands().stream().mapToInt(FareBand::unitPriceXaf).min().orElseThrow(), grid.version());
+        }
+        assertEquals(340, seat(down).priceXaf(), "480 F less 30 %, rounded to 10 F");
+        assertEquals(250, seat(again).priceXaf(), "238 F would be under the minimum");
+        assertEquals(280, up.bands().getFirst().unitPriceXaf(), "250 F plus 10 %, rounded to 10 F");
+        for (FareSchedule grid : List.of(down, again, up)) {
+            for (int metres : new int[] { 0, 4500, 60_000 }) {
+                FareCalculation fare = engine.shared(grid, BigDecimal.valueOf(metres), 4, true, true);
+                assertEquals(fare.priceXaf(), fare.commissionXaf() + fare.driverXaf());
+                assertTrue(fare.wakaBeforeCostsXaf() > 0, grid.version() + " at " + metres);
             }
         }
     }

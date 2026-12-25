@@ -22,7 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * les transport transville ». Answers to the questions that followed: up to 30 passenger seats; set by the examiners
  * (ADMISSION: examiner, deputy administrator, founder); a client still books five seats at most at once.
  * <ul>
- *   <li>City rides never change: five passengers at most, within the seats of the approved file (R01).</li>
+ *   <li>City rides never change: four passengers at most since 25 December 2026, within the seats of the approved file (R01).</li>
  *   <li>For voyages, an examiner sets the passenger seats of an approved driver's current car, from 6 to the authorized
  *   capacity of the car minus the driver (as declared and checked on the registration certificate at approval), and never
  *   above 30. Removing it brings the driver back to the seats of his approved file.</li>

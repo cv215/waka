@@ -995,11 +995,11 @@ class _CityRidePageState extends State<CityRidePage> {
     _message = null;
   });
 
-  /// The number of people before the prices: kept, the prices are asked with it (five at most besides the driver).
+  /// The number of people before the prices: kept, the prices are asked with it ([cityPeopleMax] besides the driver).
   Future<void> _choosePeople() async {
     final chosen = await showModalBottomSheet<int>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        for (var n = 1; n <= 5; n++)
+        for (var n = 1; n <= cityPeopleMax; n++)
           ListTile(
             leading: Icon(n == 1 ? Icons.person_outline : Icons.group_outlined),
             title: Text(n == 1 ? tr('Une personne') : '$n personnes'),
@@ -1457,7 +1457,7 @@ class _CityRidePageState extends State<CityRidePage> {
       _option('shared', tr('Partagé'), shared == null ? null : '${shared.totalXaf} F',
           _people == 1 ? tr('une place') : '$_people places', vip: false),
       const SizedBox(height: 6),
-      // People: five at most besides the driver, within the legal capacity.
+      // People: [cityPeopleMax] besides the driver, within the legal capacity.
       Row(children: [
         Text(tr('Personnes'), style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(width: 10),
@@ -1465,7 +1465,7 @@ class _CityRidePageState extends State<CityRidePage> {
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(OuimoonRadius.medium)),
           child: Row(children: [
-            for (var n = 1; n <= 5; n++)
+            for (var n = 1; n <= cityPeopleMax; n++)
               Expanded(child: Semantics(
                 button: true,
                 selected: n == _people,

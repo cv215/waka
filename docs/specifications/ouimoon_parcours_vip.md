@@ -8,7 +8,7 @@ Le client réserve **le véhicule entier pour un parcours exclusif**, de son dé
 
 Le VIP et le partagé existent dès le lancement. VIP ne désigne pas une gamme de confort ; aucune catégorie ou majoration de confort n’est créée. Taxi et particulier approuvés gardent le même prix et la même commission. L’abonnement particulier reste distinct du montant de la réservation et du net chauffeur.
 
-Le maximum est **cinq passagers hors chauffeur**, limité par la capacité passagers autorisée du véhicule. Le nombre de passagers annoncé sert à vérifier cette capacité ; il ne multiplie ni ne divise le prix VIP. Une réservation couvre de une à cinq personnes dans cette limite réelle.
+Le maximum est **quatre passagers hors chauffeur** en ville depuis le 25 décembre 2026 (cinq avant), limité par la capacité passagers autorisée du véhicule. Le nombre de passagers annoncé sert à vérifier cette capacité ; il ne multiplie ni ne divise le prix VIP. Une réservation couvre de une à quatre personnes dans cette limite réelle.
 
 ## T02 - Prix et parts : cas à p = 600 F
 
@@ -56,13 +56,13 @@ Les exemples suivants supposent que la capacité totale autorisée inclut le cha
 
 | Cas de capacité | Capacité totale autorisée | Passagers annoncés | Maximum Ouimoon hors chauffeur | Recevabilité | Prix VIP si recevable |
 |---|---:|---:|---:|---|---:|
-| L01 | 6 | 1 | 5 | Recevable | 7 500 |
-| L02 | 6 | 3 | 5 | Recevable | 7 500 |
-| L03 | 6 | 5 | 5 | Recevable | 7 500 |
+| L01 | 6 | 1 | 4 | Recevable | 7 500 |
+| L02 | 6 | 3 | 4 | Recevable | 7 500 |
+| L03 | 6 | 5 | 4 | Refusé (recevable avant le 25 décembre 2026) | - |
 | L04 | 5 | 4 | 4 | Recevable | 7 500 |
 | L05 | 5 | 5 | 4 | Refusé | - |
-| L06 | 7 | 6 | 5 | Refusé | - |
-| L07 | 6 | 0 | 5 | Refusé | - |
+| L06 | 7 | 6 | 4 | Refusé | - |
+| L07 | 6 | 0 | 4 | Refusé | - |
 
 Une capacité inférieure ne réduit pas le prix VIP ; elle réduit le nombre admissible de passagers. Une capacité totale de cinq personnes autorise ici quatre passagers avec le chauffeur, pas cinq. Une demande excessive est corrigée explicitement ou refusée ; Ouimoon ne transforme pas automatiquement la quantité ni ne répartit le groupe entre véhicules.
 

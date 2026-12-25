@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'admin_api.dart';
@@ -8,7 +10,7 @@ import 'tasks.dart';
 /// « Places des voyages » (founder, 11 December 2026: « permet aux services d'ajouter le nombre de place d'un véhicule
 /// mais c'est éligible que pour les transport transville »). Examiners (ADMISSION) set the passenger seats a minibus or a
 /// coach offers in voyages, after its registration certificate: from 6 to its capacity minus the driver, 30 at most.
-/// City rides never change (five passengers at most), and a client books five seats at most at once.
+/// City rides never change (four passengers at most), and a client books five seats at most at once.
 class VoyageSeatsPage extends StatefulWidget {
   const VoyageSeatsPage({super.key, required this.session});
   final AgentSession session;
@@ -52,7 +54,7 @@ class _VoyageSeatsPageState extends State<VoyageSeatsPage> {
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(side, 16, side, 32), children: [
         Text('Seules les voitures approuvées de 7 occupants ou plus (chauffeur compris) apparaissent. Les courses en ville '
-            'restent à 5 passagers au plus, et un client réserve 5 places au plus à la fois.', style: text.bodySmall),
+            'restent à 4 passagers au plus, et un client réserve 5 places au plus à la fois.', style: text.bodySmall),
         const SizedBox(height: 12),
         if (_error != null) Semantics(liveRegion: true, child: Text(_error!)),
         if (_items != null && items.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 24),
@@ -125,7 +127,7 @@ class _VoyageSeatsEditPageState extends State<VoyageSeatsEditPage> {
         Text([if (item.firstName != null) item.firstName!, if (item.car.isNotEmpty) item.car].join(' · '), style: text.titleMedium),
         const SizedBox(height: 4),
         Text('Carte grise : ${item.authorizedTotalCapacity} occupants, chauffeur compris.'),
-        Text('Courses en ville : ${item.cityPassengers ?? '?'} passagers (dossier approuvé, inchangé).'),
+        Text('Courses en ville : ${item.cityPassengers == null ? '?' : math.min(4, item.cityPassengers!)} passagers (dossier approuvé, inchangé).'),
         const SizedBox(height: 16),
         DropdownButtonFormField<int>(
           initialValue: _seats,

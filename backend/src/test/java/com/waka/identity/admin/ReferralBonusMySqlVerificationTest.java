@@ -393,6 +393,74 @@ class ReferralBonusMySqlVerificationTest {
         } finally { quotes = before; }
     }
 
+    /**
+     * Founder, 25 December 2026: « +25 % », « Moitié-moitié » as before, « 3 places derriere et une devant » (V111). Four seats
+     * on launch-v8, from the order to the driver's money: 1 920 F, the driver 1 435 F, Ouimoon 485 F, bonuses of 5 F and 2 F a
+     * seat; a ride of five people ordered before the change still ends at its price.
+     */
+    @Test void fourSeatsPlusTwentyFivePercentSettleHalfTheRiseToEachWhileARideOfFiveStillEnds() {
+        Login paul = driver(phone(10), "CE 101-AB", 7, 5), aminata = login(phone(20)), brice = login(phone(30)), chantal = login(phone(31));
+        attach(aminata, brice);
+        attach(paul, chantal);
+        fund(aminata, 50_000);
+        var before = quotes;
+        java.util.function.Function<String, PersistentQuoteService> selling = version -> new PersistentQuoteService(sessions, jdbc,
+                new ProfileCrypto(keys[9], keys[10], "cle-1", new SecureRandom()),
+                new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc), version,
+                (a, b) -> new BigDecimal("4500"), com.waka.geo.CircleServiceArea.LAUNCH, clock);
+        try {
+            quotes = selling.apply("launch-v7");
+            rides.presence(paul.token, paul.client, true, CENTRE, THERE);
+            // The quote the version of 24 December gave to five people (today's refuses it), as it wrote it: searched, accepted,
+            // paid, boarded and ended by the new version.
+            var quote = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 4, CENTRE, THERE);
+            var five = new com.waka.pricing.domain.PricingEngine().shared(new com.waka.pricing.infrastructure.JdbcFareScheduleRepository(jdbc)
+                    .findByVersion("launch-v7"), new BigDecimal("4500"), 5, false, false);
+            assertEquals(1, jdbc.update("UPDATE quote SET passenger_count=5,total_xaf=? WHERE gate_hash=? AND id=?", five.priceXaf(), gate, quote.quoteId().toString()));
+            rides.search(aminata.token, aminata.client, UUID.randomUUID(), quote.quoteId());
+            UUID older = rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true).reservationId();
+            assertTrue(pay.pay(aminata.token, aminata.client, UUID.randomUUID(), "ride", older, "credit", null, null).applied());
+            quotes = selling.apply(com.waka.controls.AppControls.DEFAULT_FARES);
+            rides.driverAction(paul.token, paul.client, older, "board", rides.ride(aminata.token, aminata.client, older).boardingCode());
+            rides.presence(paul.token, paul.client, true, THERE);
+            assertEquals("finished", rides.driverAction(paul.token, paul.client, older, "finish", null).state());
+            assertEquals(1_900, price(older), "five seats at 380 F");
+            long first = earnings(paul), kept = revenue();
+            assertEquals(List.of(five.driverXaf(), five.commissionXaf()), List.of(first, kept));
+
+            UUID four = finished(aminata, paul, Mode.SHARED, 4);
+            assertEquals(1_920, price(four));
+            assertArrayEquals(new int[] { 20, 8 }, bonuses(four));
+            assertEquals("20:HELD", bonus(four, brice));
+            assertEquals("8:HELD", bonus(four, chantal));
+            assertEquals(first + 1_435, earnings(paul), "half of the rise to the driver");
+            assertEquals(kept + 485, revenue(), "the other half to Ouimoon");
+            assertEquals(1_920, released(four));
+            assertNoMoneyInHolds();
+        } finally { quotes = before; }
+    }
+
+    /**
+     * « 3 places derriere et une devant »: whatever the file says (five seats here), the people of a car in town are four at
+     * most, all the groups a driver takes on his way together.
+     */
+    @Test void aCarInTownNeverCarriesMoreThanFourPeople() {
+        Login paul = driver(phone(10), "CE 101-AB", 7, 5), aminata = login(phone(20)), brice = login(phone(21));
+        java.util.function.Function<Integer, Boolean> offered = people -> {
+            var quote = quotes.create(brice.token, brice.client, UUID.randomUUID(), Mode.SHARED, people, CENTRE, THERE);
+            return rides.search(brice.token, brice.client, UUID.randomUUID(), quote.quoteId()).proposalPending();
+        };
+        rides.presence(paul.token, paul.client, true, CENTRE, THERE);
+        var three = quotes.create(aminata.token, aminata.client, UUID.randomUUID(), Mode.SHARED, 3, CENTRE, THERE);
+        rides.search(aminata.token, aminata.client, UUID.randomUUID(), three.quoteId());
+        rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true);
+        assertFalse(offered.apply(2), "three and two make five");
+        assertTrue(rides.nearby(paul.token, paul.client).isEmpty(), "nor shown to him");
+        assertTrue(offered.apply(1), "three and one make four");
+        rides.respond(paul.token, paul.client, rides.proposals(paul.token, paul.client).getFirst().proposalId(), true);
+        assertEquals(2, rides.driverRides(paul.token, paul.client).size());
+    }
+
     @Test void aPartWithoutAnEligibleReferrerStaysWithOuimoon() {
         Login joseph = driver(phone(10), "CE 202-CD");        // driver without referrer
         Login clarisse = login(phone(20)), rodrigue = login(phone(21)), mireille = login(phone(22)), ibrahim = login(phone(23));
@@ -906,10 +974,11 @@ class ReferralBonusMySqlVerificationTest {
     // ---- People ----
 
     /** An approved taxi driver (missing vehicle pieces waived by the agent, as the founder allows). */
-    private Login driver(String phone, String plate) {
+    private Login driver(String phone, String plate) { return driver(phone, plate, 5, 4); }
+    private Login driver(String phone, String plate, int total, int seats) {
         Login driver = login(phone);
         UUID app = applications.create(driver.token, driver.client, UUID.randomUUID(), "taxi").applicationId();
-        applications.updateVehicle(driver.token, driver.client, app, UUID.randomUUID(), 1, new VehicleFields("Toyota", "Corolla", 2020, "Jaune", plate, 5, 4, "holder"));
+        applications.updateVehicle(driver.token, driver.client, app, UUID.randomUUID(), 1, new VehicleFields("Toyota", "Corolla", 2020, "Jaune", plate, total, seats, "holder"));
         for (String view : AdmissionReviewService.VIEWS) photos.upload(driver.token, driver.client, app, view, UUID.randomUUID(), "image/jpeg", jpeg);
         for (var requirement : applications.requirements(driver.token, driver.client, app)) {
             if (requirement.requiredForSubmission()) {

@@ -11,8 +11,9 @@ const controlChangesPerDay = 40, controlPushesPerDay = 3;
 const subscriptionMinPrice = 500, subscriptionMaxPrice = 20000, subscriptionMaxTrial = 90;
 const messageMin = 3, messageMax = 240, messageMaxDays = 30, buildMax = 100000;
 const priceMinPercent = -30, priceMaxPercent = 50;
-/// The prices of 21 December 2026, on sale until the founder changes them.
-const firstPricesVersion = 'launch-v7';
+/// The prices of 25 December 2026, on sale until the founder changes them; no seat ever goes under [seatFloor].
+const firstPricesVersion = 'launch-v8';
+const seatFloor = 250;
 
 int _count(Object? value, [int max = 1000000000]) {
   if (value is! int || value < 0 || value > max) throw const ResponseShapeError();

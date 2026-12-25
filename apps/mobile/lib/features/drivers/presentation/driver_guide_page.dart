@@ -568,6 +568,7 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.vehicle, Icons.directions_car_outlined, tr('Décris ton véhicule'), [
         tr('Marque, modèle, année, couleur et immatriculation.'),
         tr('Capacité totale autorisée (chauffeur compris) et places passagers proposées : 5 au maximum.'),
+        tr('En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.'),
         tr('Dis si tu es titulaire du véhicule ou si tu as un droit de l’utiliser.'),
       ]),
       GuideStep(GuideStepId.photos, Icons.photo_camera_outlined, tr('Prends les six photos'), [
@@ -641,7 +642,7 @@ List<GuideChapter> driverGuideFor(String category) {
       GuideStep(GuideStepId.earnings, Icons.payments_outlined, tr('Ce que tu gagnes'), [
         tr('Le client paie par MTN Mobile Money, Orange Money ou son crédit Ouimoon. Jamais d’espèces.'),
         tr('Demander des espèces à un client est interdit : un signalement vaut un avertissement, puis la suspension de ton compte.'),
-        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 380 F, ta part est de 309 F ; pour un VIP à 1 050 F, elle est de 877 F.'),
+        tr('Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 480 F, ta part est de 359 F ; pour un VIP à 1 050 F, elle est de 877 F.'),
         tr('Taxi et particulier ont les mêmes prix et la même commission.'),
       ]),
       GuideStep(GuideStepId.withdraw, Icons.account_balance_wallet_outlined, tr('Retire ton argent'), [

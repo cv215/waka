@@ -257,8 +257,8 @@ const english = <String, String>{
       'The year has 4 digits, between 1900 and {v1} (for example 2015).',
   'Nombre de personnes autorisées, chauffeur compris : entre 2 et 99 (souvent 5 pour une berline).':
       'Number of people allowed, driver included: between 2 and 99 (often 5 for a saloon car).',
-  'Entre 1 et 5 places : Ouimoon ne transporte pas plus de 5 passagers.':
-      'Between 1 and 5 seats: Ouimoon carries no more than 5 passengers.',
+  'Entre 1 et 5 places. En ville, une course prend 4 passagers au plus.':
+      'Between 1 and 5 seats. In town, a ride takes 4 passengers at most.',
   'Au plus {v1} : la capacité de {total} compte déjà le chauffeur.':
       'At most {v1}: the capacity of {total} already counts the driver.',
   'Lettres et chiffres, avec espaces ou tirets au milieu, au moins 2 caractères (par exemple CE 123 AB).':
@@ -379,8 +379,8 @@ const english = <String, String>{
       'Number of people written on the registration card, driver included: 2 to 99.',
   'Places passagers proposées (5 au maximum)':
       'Passenger seats offered (5 at most)',
-  'De 1 à 5, et pas plus que la capacité moins le chauffeur.':
-      '1 to 5, and no more than the capacity minus the driver.',
+  'De 1 à 5, et pas plus que la capacité moins le chauffeur. En ville, une course prend 4 passagers au plus.':
+      '1 to 5, and no more than the capacity minus the driver. In town, a ride takes 4 passengers at most.',
   'Titulaire : la carte grise est à ton nom. Sinon, le titulaire t’autorise à l’utiliser.':
       'Owner: the registration card is in your name. Otherwise, the owner allows you to use it.',
   'Je suis titulaire':
@@ -639,8 +639,8 @@ const english = <String, String>{
       '+ {xaf} F kept safe',
   'Espèces demandées':
       'Cash requested',
-  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 380 F, ta part est de 309 F ; pour un VIP à 1 050 F, elle est de 877 F.':
-      'Your share is shown before you accept. For example: for a 380 F seat, your share is 309 F; for a 1,050 F VIP ride, it is 877 F.',
+  'Ta part est affichée avant que tu acceptes. Par exemple : pour une place à 480 F, ta part est de 359 F ; pour un VIP à 1 050 F, elle est de 877 F.':
+      'Your share is shown before you accept. For example: for a 480 F seat, your share is 359 F; for a 1,050 F VIP ride, it is 877 F.',
   'Taxi et particulier ont les mêmes prix et la même commission.':
       'Taxi and private drivers have the same prices and the same commission.',
   'Retire ton argent':
@@ -2737,6 +2737,8 @@ const english = <String, String>{
       'Make, model, year, colour and registration number.',
   'Capacité totale autorisée (chauffeur compris) et places passagers proposées : 5 au maximum.':
       'Total authorised capacity (driver included) and passenger seats offered: 5 at most.',
+  'En ville, une course prend 4 passagers au plus : 3 derrière, 1 devant. Une cinquième place, si ta voiture en a une, sert aux voyages.':
+      'In town, a ride takes 4 passengers at most: 3 in the back, 1 in the front. A fifth seat, if your car has one, is for trips between towns.',
   'Carte nationale d’identité ou passeport, permis de conduire de la catégorie du véhicule, carte grise et attestation d’assurance en cours de validité.':
       'National identity card or passport, driving licence for the vehicle’s category, registration certificate and a valid insurance certificate.',
   'Pour ton taxi, en plus : certificat de visite technique, licence de transport de première catégorie et carte bleue du taxi.':

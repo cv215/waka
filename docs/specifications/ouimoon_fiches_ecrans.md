@@ -93,7 +93,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Rôle et source :** client ; P01/P02, V01, R01 et P/E01.
 
-**Informations :** points corrigibles, axes/créneaux réellement ouverts, partagé ou VIP, quantité annoncée, limite de cinq passagers hors chauffeur et capacité autorisée à vérifier. En VIP : véhicule entier, sans promesse de confort.
+**Informations :** points corrigibles, axes/créneaux réellement ouverts, partagé ou VIP, quantité annoncée, limite de quatre passagers hors chauffeur en ville (depuis le 25 décembre 2026) et capacité autorisée à vérifier. En VIP : véhicule entier, sans promesse de confort.
 
 **Actions :** choisir ou corriger les points, sélectionner le mode et la quantité, demander un devis E06.
 
@@ -107,7 +107,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Rôle et source :** client ; P03/P04, V02/V03, R03/R04/R10.
 
-**Informations :** distance de référence, prix d'une place et total partagé selon quantité, ou total du véhicule VIP indépendant des occupants ; quantité, mode, conditions d'annulation, validité et version utiles. À 4,5 km (`launch-v4`) : une place 320 F, trois places 960 F, VIP 950 F. Quand la voiture entière coûte moins que les places du groupe, l'écran le dit (« Moins cher pour ton groupe ») et le client garde le choix.
+**Informations :** distance de référence, prix d'une place et total partagé selon quantité, ou total du véhicule VIP indépendant des occupants ; quantité, mode, conditions d'annulation, validité et version utiles. À 4,5 km (`launch-v8`) : une place 480 F, deux places 960 F, trois places 1 440 F, VIP 1 050 F. Quand la voiture entière coûte moins que les places du groupe, l'écran le dit (« Moins cher pour ton groupe ») et le client garde le choix.
 
 **Actions :** accepter le devis et lancer la recherche ; revenir corriger la demande ; accepter explicitement un nouveau devis si nécessaire.
 
@@ -295,7 +295,7 @@ Les permissions de localisation, de caméra ou de fichiers servent uniquement à
 
 **Rôle et source :** candidat ou chauffeur demandant un changement ; A03, A/C03/C08 et R02.
 
-**Informations :** huit champs : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places passagers Ouimoon et titulaire ou droit d'utilisation. Plafond cinq hors chauffeur ; total cinq occupants donne au maximum quatre passagers.
+**Informations :** huit champs : marque, modèle, année, couleur, immatriculation, capacité totale autorisée, places passagers Ouimoon et titulaire ou droit d'utilisation. Plafond cinq hors chauffeur sur le dossier (les voyages s'en servent), quatre par course en ville ; total cinq occupants donne au maximum quatre passagers.
 
 **Actions :** renseigner/corriger les informations et soumettre le véhicule au dossier ; demander une nouvelle approbation lors d'un changement.
 

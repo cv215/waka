@@ -201,13 +201,13 @@ class _ControlsPageState extends State<ControlsPage> {
 
   /// Those of [firstPricesVersion], however many changes came after.
   Future<void> _firstPrices() async {
-    final ok = await _confirm('Revenir aux prix du 21 décembre ?', const [
-      'Les prix du 21 décembre 2026 reviennent pour les prochaines courses : 380 F la place et 1\u202f050 F le VIP pour 4,5 km.',
+    final ok = await _confirm('Revenir aux prix du 25 décembre ?', const [
+      'Les prix du 25 décembre 2026 reviennent pour les prochaines courses : 480 F la place et 1\u202f050 F le VIP pour 4,5 km.',
       'Un prix déjà affiché ou une course en cours ne change pas.',
     ], 'Revenir');
     if (!ok || !mounted) return;
     await _change('prices', ControlChange.firstPrices(randomKey(), _prices!.version,
-        done: 'Les prix du 21 décembre sont de nouveau en vente.', what: 'revenir aux prix du 21 décembre'));
+        done: 'Les prix du 25 décembre sont de nouveau en vente.', what: 'revenir aux prix du 25 décembre'));
   }
 
   // ---- The messages and the Android versions ----
@@ -362,7 +362,7 @@ class _ControlsPageState extends State<ControlsPage> {
   Widget _priceList(PricesView prices) {
     final text = Theme.of(context).textTheme, at = prices.changedAt;
     return _tile('prices', 'Prix des courses en ville', [
-      Text(at == null ? 'Les prix du 21 décembre 2026, jamais changés d’ici.' : 'Changés le ${doualaMoment(at)}, heure de Douala.',
+      Text(at == null ? 'Les prix du 25 décembre 2026, jamais changés d’ici.' : 'Changés le ${doualaMoment(at)}, heure de Douala.',
           style: text.bodySmall),
       const SizedBox(height: 10),
       PriceTable(trips: prices.trips),
@@ -373,7 +373,7 @@ class _ControlsPageState extends State<ControlsPage> {
         if (prices.previousVersion != null) OutlinedButton(onPressed: _busy ? null : _restorePrices,
             child: const Text('Revenir aux prix d’avant')),
         if (prices.version != firstPricesVersion && prices.previousVersion != firstPricesVersion) OutlinedButton(
-            onPressed: _busy ? null : _firstPrices, child: const Text('Prix du 21 décembre')),
+            onPressed: _busy ? null : _firstPrices, child: const Text('Prix du 25 décembre')),
       ]),
     ]);
   }

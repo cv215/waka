@@ -9,6 +9,9 @@ const rideStates = {'awaiting_payment', 'confirmed', 'driver_arrived', 'boarded'
   'cancelled_by_driver', 'client_absent', 'expired'};
 /// A ride still in progress: the client can follow it, pay it (awaiting_payment) or cancel it before boarding.
 const activeRideStates = {'awaiting_payment', 'confirmed', 'driver_arrived', 'boarded'};
+/// The most people of a city ride, by the seat and VIP (founder, 25 December 2026: « 3 places derriere et une devant »). A ride
+/// of five ordered before is still read.
+const cityPeopleMax = 4;
 
 Map<String, dynamic> _exact(Object? value, Set<String> fields) {
   if (value is! Map<String, dynamic> || value.length != fields.length || !value.keys.every(fields.contains)) {

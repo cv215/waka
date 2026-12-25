@@ -287,7 +287,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
     }
     if (_seats.text.trim().isNotEmpty) {
       if (seats == null || seats < 1 || seats > 5) {
-        errors['seats'] = tr('Entre 1 et 5 places : Ouimoon ne transporte pas plus de 5 passagers.');
+        errors['seats'] = tr('Entre 1 et 5 places. En ville, une course prend 4 passagers au plus.');
       } else if (total != null && errors['total'] == null && seats > total - 1) {
         errors['seats'] = tr('Au plus {v1} : la capacité de {total} compte déjà le chauffeur.', {'v1': total - 1, 'total': total});
       }
@@ -635,7 +635,7 @@ class _DriverApplicationPageState extends State<DriverApplicationPage> {
       gap(),
       TextField(controller: _seats, readOnly: !open(v.offeredPassengerSeats), keyboardType: TextInputType.number, inputFormatters: digits, maxLength: 1,
           onChanged: changed, decoration: label(tr('Places passagers proposées (5 au maximum)'), 'seats',
-              tr('De 1 à 5, et pas plus que la capacité moins le chauffeur.'))),
+              tr('De 1 à 5, et pas plus que la capacité moins le chauffeur. En ville, une course prend 4 passagers au plus.'))),
       gap(),
       DropdownButtonFormField<String>(
         initialValue: _usageRight,

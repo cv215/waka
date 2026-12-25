@@ -10,9 +10,9 @@ import 'governance_test.dart' as g;
 
 /// Founder, 11 December 2026: examiners set the passenger seats of a minibus or a coach for voyages only (up to 30). The
 /// rules are the server's (VoyageSeatsMySqlVerificationTest); here, what the administration reads, shows and sends.
-Map<String, Object?> item({String? applicationId, int total = 16, int? max, int? seats, String? setAt}) => {
+Map<String, Object?> item({String? applicationId, int total = 16, int? max, int? seats, String? setAt, int city = 4}) => {
   'applicationId': applicationId ?? id(), 'firstName': 'Paul', 'brand': 'Toyota', 'model': 'Hiace', 'year': 2019,
-  'color': 'Blanc', 'authorizedTotalCapacity': total, 'cityPassengers': 4, 'voyageSeats': seats,
+  'color': 'Blanc', 'authorizedTotalCapacity': total, 'cityPassengers': city, 'voyageSeats': seats,
   'maxVoyageSeats': max ?? (total - 1 > 30 ? 30 : total - 1), 'setAt': seats == null ? null : (setAt ?? now()),
 };
 
@@ -58,14 +58,16 @@ void main() {
     addTearDown(tester.view.reset);
     final (server, s, _) = (await tester.runAsync(() => g.ready(['ADMISSION'])))!;
     final file = id();
-    server.on('GET /api/v1/admin/voyage-seats', (_) => g.json(200, [item(applicationId: file)]));
+    server.on('GET /api/v1/admin/voyage-seats', (_) => g.json(200, [item(applicationId: file, city: 5)]));
     server.on('POST /api/v1/admin/voyage-seats/$file', (_) => g.json(200, item(applicationId: file, seats: 15)));
     server.on('GET /api/v1/admin/voyage-seats', (_) => g.json(200, [item(applicationId: file, seats: 15)]));
     await tester.pumpWidget(MaterialApp(theme: buildAdminTheme(), home: VoyageSeatsPage(session: s)));
     await settle(tester);
     expect(find.text('À fixer'), findsOneWidget);
+    expect(find.textContaining('restent à 4 passagers au plus'), findsOneWidget, reason: 'founder, 25 December 2026');
     await tester.tap(find.textContaining('Paul · Toyota'));
     await settle(tester);
+    expect(find.textContaining('Courses en ville : 4 passagers'), findsOneWidget, reason: 'five seats on the file, four in town');
     await tester.tap(find.byType(DropdownButtonFormField<int>));
     await settle(tester);
     await tester.tap(find.text('15 places').last);

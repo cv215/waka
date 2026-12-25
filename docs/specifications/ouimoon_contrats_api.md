@@ -488,7 +488,7 @@ Règles :
 `POST /api/v1/quotes`, réservé au client connecté, exige `Idempotency-Key`. Corps exact : `{mode, passengerCount, origin:{latitude, longitude}, destination:{latitude, longitude}}`.
 
 - `mode` vaut `shared` ou `vip`.
-- `passengerCount` va de 1 à 5. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé : à partir de trois places dans la plupart des tranches.
+- `passengerCount` va de 1 à 4 depuis le 25 décembre 2026 (K93), 1 à 5 avant. En partagé, c'est le nombre de places payées. En VIP, ce sont les occupants : ils ne changent jamais le prix, écrit dans la tranche depuis `launch-v3` (15 décembre 2026), égal à 25/2 fois une place jusqu'à `launch-v2`. Le prix VIP peut donc être inférieur au total partagé : à partir de trois places dans la plupart des tranches.
 - Les coordonnées sont des nombres décimaux simples, avec six décimales au plus. Une notation exponentielle, une chaîne de caractères, une valeur hors bornes ou deux points identiques sont refusées (400).
 - **Aucun prix, aucune distance, aucune version de grille ni aucune tranche n'est accepté du client** : un champ en plus est refusé (400).
 
@@ -1524,9 +1524,9 @@ Le fondateur, le 21 décembre : « laisse moi la main pour decider depuis cet es
 | `POST /prices/preview` | `{"from", "seatPercent", "vipPercent"}` (sans clé, rien n'est enregistré) |
 | `PUT /prices` | même corps |
 | `PUT /prices/previous` | `{"from"}` : les prix d'avant le dernier changement |
-| `PUT /prices/first` | `{"from"}` : les prix du 21 décembre 2026 (`launch-v7`), quel que soit le nombre de changements |
+| `PUT /prices/first` | `{"from"}` : les premiers prix (`launch-v8` depuis le 25 décembre 2026, `launch-v7` avant), quel que soit le nombre de changements |
 
-Limites : 40 changements par 24 h en tout (429 `RATE_LIMITED` avec `Retry-After`) ; 3 messages par notification par 24 h ; prix de l'abonnement de 500 à 20 000 F ; pourcentages de −30 à +50, chaque prix restant entre la moitié et le double de `launch-v7` ; message de 3 à 240 caractères, 30 jours au plus. Refus : 409 `PRICES_CHANGED` (les prix ont changé depuis la lecture), 422 `SETTING_OUT_OF_RANGE`, 422 `PRICES_OUT_OF_RANGE`, 409 `IDEMPOTENCY_KEY_REUSED`, 404 message inconnu, 413 corps trop long.
+Limites : 40 changements par 24 h en tout (429 `RATE_LIMITED` avec `Retry-After`) ; 3 messages par notification par 24 h ; prix de l'abonnement de 500 à 20 000 F ; pourcentages de −30 à +50, chaque prix restant entre la moitié et le double du premier prix (`launch-v8`), et une place jamais sous 250 F ; message de 3 à 240 caractères, 30 jours au plus. Refus : 409 `PRICES_CHANGED` (les prix ont changé depuis la lecture), 422 `SETTING_OUT_OF_RANGE`, 422 `PRICES_OUT_OF_RANGE`, 409 `IDEMPOTENCY_KEY_REUSED`, 404 message inconnu, 413 corps trop long.
 
 **Pauses, côté clients.** 409 `SERVICE_PAUSED` sur : prix et recherche d'une course (`rides`, ou `vip` pour le VIP seul), publication et réservation d'un voyage (`voyages`), nouveau compte par e-mail, Google ou téléphone (`sign_ups`), nouvelle recharge (`top_ups`), nouveau retrait (`withdrawals`). Ce qui est commencé continue : une course acceptée, une place réservée, la connexion d'un compte connu, le paiement d'une course, d'une place ou de l'abonnement. L'aperçu des prix sans compte continue aussi.
 
@@ -1538,7 +1538,7 @@ Les chauffeurs particuliers sont prévenus par notification du premier jour, d'u
 
 Quand les droits d'un chauffeur s'arrêtent pendant une course (essai fini, pièce expirée), `PUT /api/v1/driver/presence` accepte encore sa position jusqu'à la fin de cette course, pour que son client voie la voiture ; aucune nouvelle course ne lui est proposée.
 
-**Prix.** Un changement crée une nouvelle version de grille, contrôlée comme les autres (parts du chauffeur et d'Ouimoon, bonus, arrondis). Au-dessus des prix de base de `launch-v7`, la hausse ou la baisse se partage moitié-moitié entre le chauffeur et Ouimoon ; en dessous, chacun garde sa part habituelle du prix (règle R03). Les parts ne dépendent que du prix : baisser puis revenir au même prix rend au chauffeur la même part. Un prix déjà donné, une course acceptée ou en route gardent leur version.
+**Prix.** Un changement crée une nouvelle version de grille, contrôlée comme les autres (parts du chauffeur et d'Ouimoon, bonus, arrondis). Au-dessus des prix de base (`launch-v7` et `launch-v8` ont les mêmes), la hausse ou la baisse se partage moitié-moitié entre le chauffeur et Ouimoon ; en dessous, chacun garde sa part habituelle du prix (règle R03). Les parts ne dépendent que du prix : baisser puis revenir au même prix rend au chauffeur la même part. Un prix déjà donné, une course acceptée ou en route gardent leur version.
 
 **Message à tous.** En haut de l'application (`shown`), par notification silencieuse (`push`, genre `announcement`), ou les deux, dans la langue de chacun. Un message retiré ne part plus à ceux qui restent. « Important » part avant un envoi « information » en cours, à toute heure et vers tous les téléphones inscrits.
 
@@ -1906,3 +1906,17 @@ Fondateur : à la première ouverture après la création du compte, demander co
 **Ordre de mise en ligne.** `V110` après `V108` et `V109` : en production, Flyway refuse une migration plus ancienne que la dernière appliquée. Le serveur d'abord, puis l'administration et l'application.
 
 Preuves : `CommercialsMySqlVerificationTest`, `CommercialControllerTest`, `AccountDeletionMySqlVerificationTest`, `welcome_question_test.dart`, `commercials_test.dart`.
+
+### K93 - Places partagées plus 25 %, 250 F au moins, quatre passagers en ville (25 décembre 2026)
+
+Fondateur : « il faut encore augmenter les prix du transport en commun et aussi restreindre le nombre de place à 4 places de ce fait 3 places derriere et une devant donc le prix minimal devra monter à 250 meme pour une courte distance », puis par formulaire « +25 % (Recommandé) » et « En ville (Recommandé) ».
+
+- **Grille.** Les nouveaux devis prennent la version `launch-v8` (migration V111) : les 58 tranches, les VIP et les bases de `launch-v7` ; chaque place à 1,25 fois son prix de `launch-v7` arrondi à 10 F près, 250 F au moins, et la moitié du VIP au plus (4,5 km : 480 F au lieu de 380 F). Aucun champ nouveau dans les réponses de l'API.
+- **Parts.** Les bases ne bougent pas : la moitié de la hausse va au chauffeur, l'autre à Ouimoon. À 4,5 km, une place : le chauffeur 359 F au lieu de 309 F, Ouimoon 121 F au lieu de 71 F. Bonus inchangés (5 F et 2 F par place). Le VIP garde son prix, sa commission et ses bonus.
+- **Quatre personnes.** `passengerCount` de 1 à 4, en partagé comme en VIP, sur `POST /quotes` et `POST /public/quote-previews` ; cinq : 400. Un chauffeur qui suit une direction et prend plusieurs groupes sur son chemin ne dépasse pas quatre personnes en tout, même si son dossier offre cinq places. Les voyages entre villes ne changent pas (K25 et R11), ni les places écrites sur un dossier (cinq au plus).
+- **Déjà donné.** Un devis ou une course garde sa version et son nombre de personnes : une course à cinq commandée avant finit et paie son chauffeur.
+- **Administration.** « Prix du 25 décembre » remet `launch-v8`. Une baisse en pourcentage s'arrête à 250 F la place : après une baisse arrêtée par ce minimum, remonter du même pourcentage donne un prix plus haut qu'au départ sur les courtes distances ; « Revenir aux prix d'avant » rend les prix exacts. Si des prix avaient été choisis depuis l'administration, V111 met `launch-v8` en vente et les garde comme prix d'avant.
+
+**Ordre de mise en ligne.** Le serveur et l'administration ensemble (`firstPricesVersion` doit être la version de départ du serveur), puis l'application. Une ancienne application ouverte peut encore proposer cinq personnes : le serveur refuse.
+
+Preuves : `SharedSeatsPlusTwentyFiveGridTest`, `PricesInPercentTest.noSeatGoesUnderTheFoundersMinimum`, `PricingMySqlVerificationTest`, `QuoteMySqlVerificationTest.sharedSeatsRiseTwentyFivePercentAndACarTakesFourPeople`, `ReferralBonusMySqlVerificationTest` (`fourSeatsPlusTwentyFivePercentSettleHalfTheRiseToEachWhileARideOfFiveStillEnds`, `aCarInTownNeverCarriesMoreThanFourPeople`), `FounderControlsMySqlVerificationTest`, `price_preview_test.dart`, `city_ride_test.dart`, `controls_page_test.dart`.
