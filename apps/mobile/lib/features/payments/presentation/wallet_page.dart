@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../core/platform/device_lock.dart';
 import '../../../core/presentation/dialog_notice.dart';
 import '../../../core/presentation/waka_theme.dart';
 
@@ -181,6 +182,14 @@ class _WalletPageState extends State<WalletPage> {
     if (request == null) return;
     // Kept until it leaves: after a refusal, nothing has to be written again.
     _refusedWithdrawal = request;
+    // Founder, 25 December 2026 (« Retraits et ouverture »): the face, the fingerprint or the phone's code, each time money
+    // leaves. A phone without any of them, or the website, keeps the withdrawal as it was.
+    final owner = await deviceLock.confirm(tr('Retirer {total} F', {'total': request.total}), tr('Confirme que c’est toi.'));
+    if (!mounted) return;
+    if (owner == DeviceLockAnswer.refused) {
+      setState(() { _message = tr('Retrait non confirmé. Rien n’est parti : ton argent est toujours là.'); _refused = true; });
+      return;
+    }
     var soon = false, answered = false;
     await _run(() async {
       final (session, client) = _context();

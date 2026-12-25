@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_variant.dart';
 import '../../../core/platform/ringtone.dart' as ringtone;
+import '../../../core/presentation/app_lock.dart';
 import '../../../core/presentation/language_choice.dart';
 import '../../../core/presentation/language_step.dart';
 import '../../../core/presentation/theme_choice.dart';
@@ -205,6 +206,7 @@ class _AccountTabState extends State<AccountTab> {
           ValueListenableBuilder<int>(valueListenable: ringtone.ringtoneChoice, builder: (context, choice, _) =>
               _row(Icons.music_note_outlined, tr('Sonnerie d’arrivée du taxi'), () => _ringtone(context),
                   detail: ringtone.ringtoneLabel(choice))),
+        const AppLockSwitch(),
         _row(Icons.palette_outlined, tr('Apparence'), () => _appearance(context)),
         _row(Icons.translate, tr('Langue'), () => _language(context), detail: appLanguage.value.label),
         _row(Icons.help_outline, tr('Aide'), () => _open(context, const HelpPage())),
@@ -222,6 +224,7 @@ class _AccountTabState extends State<AccountTab> {
             await forgetThisPhone(login);
             // A shared phone: the scanned code of one person is not the next one's.
             forgetScannedCode();
+            await appLock.forget();
             await login.revoke();
           },
         ),

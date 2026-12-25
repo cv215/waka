@@ -3511,4 +3511,18 @@ const english = <String, String>{
   '{day} · aucun gain · {outcome}': '{day} · nothing earned · {outcome}',
   'Les courses que tu as conduites apparaîtront ici. Tes voyages sont dans l’onglet Voyages.':
       'The rides you have driven will appear here. Your trips are in the Trips tab.',
+  'Verrou de l’application': 'App lock',
+  'Ton visage, ton empreinte ou le code du téléphone à l’ouverture': 'Your face, your fingerprint or the phone’s code when you open the app',
+  'Confirme que c’est toi pour allumer le verrou.': 'Confirm it is you to turn the lock on.',
+  'Confirme que c’est toi pour éteindre le verrou.': 'Confirm it is you to turn the lock off.',
+  'Non confirmé : le verrou n’a pas changé.': 'Not confirmed: the lock has not changed.',
+  'Ton téléphone n’a ni empreinte, ni visage, ni code. Ajoutes-en un dans ses réglages.':
+      'Your phone has no fingerprint, face or code. Add one in its settings.',
+  'Ouvrir Ouimoon': 'Open Ouimoon',
+  'Confirme que c’est toi.': 'Confirm it is you.',
+  'Ouimoon est verrouillé': 'Ouimoon is locked',
+  'Utilise ton visage, ton empreinte ou le code de ton téléphone.': 'Use your face, your fingerprint or your phone’s code.',
+  'Déverrouiller': 'Unlock',
+  'Retirer {total} F': 'Withdraw {total} F',
+  'Retrait non confirmé. Rien n’est parti : ton argent est toujours là.': 'Withdrawal not confirmed. Nothing has left: your money is still there.',
 };

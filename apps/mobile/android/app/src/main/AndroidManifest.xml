@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <!-- The face, the fingerprint or the phone's code before a withdrawal and at the opening (founder, 25 December 2026).
+         Android compares them by itself: Ouimoon only learns yes or no. A phone without a sensor can still install. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />
     <application
         android:allowBackup="false"

@@ -1,6 +1,8 @@
 package com.waka.waka_mobile
 
 import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,11 +13,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -36,6 +41,8 @@ class MainActivity : FlutterActivity() {
     private var stopLabel = ""
     /** The ride now in the notification: title, text, end of the time to answer. */
     private var ride: Triple<String, String, Long>? = null
+    /** Who asked whether the owner holds the phone, while Android's question is on the screen. */
+    private var owner: MethodChannel.Result? = null
     private val ringSound get() = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
     private val ringUse = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -123,6 +130,56 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ouimoon/device_lock").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "ready" -> result.success(getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true)
+                "confirm" -> confirmOwner(call.argument<String>("title").orEmpty(), call.argument<String>("reason").orEmpty(), result)
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /**
+     * Founder, 25 December 2026: the face, the fingerprint or the phone's code, before a withdrawal and at the opening
+     * (lib/core/platform/device_lock_io.dart). Android asks and compares by itself; the app only learns yes or no.
+     * « none »: this phone has no lock at all. Whatever goes wrong is « refused », never a yes.
+     */
+    private fun confirmOwner(title: String, reason: String, result: MethodChannel.Result) {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard == null || !keyguard.isDeviceSecure) return result.success("none")
+        // One question at a time: the one on the screen keeps its answer.
+        if (owner != null) return result.success("refused")
+        owner = result
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                BiometricPrompt.Builder(this).setTitle(title).setDescription(reason)
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(success: BiometricPrompt.AuthenticationResult?) = ownerAnswered(true)
+                        override fun onAuthenticationError(code: Int, message: CharSequence?) = ownerAnswered(false)
+                        // A finger not recognised is not the end: Android lets the person try again or type the code.
+                    })
+            } else {
+                // Before Android 11 the phone's own screen asks for the code, and for the finger where it can.
+                @Suppress("DEPRECATION")
+                startActivityForResult(keyguard.createConfirmDeviceCredentialIntent(title, reason), OWNER)
+            }
+        } catch (_: Exception) {
+            ownerAnswered(false)
+        }
+    }
+
+    private fun ownerAnswered(confirmed: Boolean) {
+        val waiting = owner ?: return
+        owner = null
+        waiting.success(if (confirmed) "confirmed" else "refused")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == OWNER) return ownerAnswered(resultCode == Activity.RESULT_OK)
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     /** Only Ouimoon Chauffeur declares the location service; starting it without that closes the app. */
@@ -203,6 +260,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val NEW_RIDE = 7115
+        const val OWNER = 7116
         const val RIDES = "ouimoon_course"
         const val STOP = "com.ouimoon.ARRETER_SONNERIE"
         val PATTERN = longArrayOf(0, 300, 150, 300, 150, 300)

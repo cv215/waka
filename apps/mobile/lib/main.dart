@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'app.dart';
 import 'core/app_build.dart';
 import 'core/app_variant.dart';
+import 'core/presentation/app_lock.dart';
 import 'core/presentation/language_choice.dart';
 import 'core/presentation/theme_choice.dart';
 import 'core/config/local_api_configuration.dart';
@@ -19,6 +20,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadThemeChoice();
   await loadLanguageChoice();
+  // Known before the first screen: a locked app never shows an account, even for an instant.
+  if (!kIsWeb) await appLock.load();
   // Founder, 20 December 2026: the map of this app's public, asked once at the opening (the last one known meanwhile).
   mapsSetting = MapsSetting(LoginClient(LocalApiConfiguration.fromDefines()));
   appControls = AppControls(LoginClient(LocalApiConfiguration.fromDefines()));
